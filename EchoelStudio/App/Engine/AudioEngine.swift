@@ -647,6 +647,7 @@ final class AudioEngine {
 
     /// The user asks for audio again after the automatic tries ran out.
     func restartAudio() {
+        guard !isInBackground || !recovery.waitingForForeground else { return }
         step("engine: restart asked")
         wantsAudio = true
         suspendedInput = nil
@@ -657,6 +658,7 @@ final class AudioEngine {
 
     /// The graph as it was before the background, or rebuilt when iOS stopped it underneath.
     private func wake(_ reason: StaticString) {
+        guard !isInBackground || !recovery.waitingForForeground else { return }
         guard let input = suspendedInput else {
             healIfStopped(reason)
             return
@@ -1078,6 +1080,20 @@ final class AudioEngine {
         } catch {
             failed("engine: configure failed", error)
             lastError = error.localizedDescription
+            let systemError = error as NSError
+            let startDenied = systemError.domain == NSOSStatusErrorDomain
+                && systemError.code == AVAudioSession.ErrorCode.cannotStartPlaying.rawValue
+            if recovery.deferIfStartDenied(inBackground: isInBackground, startDenied: startDenied) {
+                step("engine: playback start denied in background, waiting for foreground", level: .error)
+                tellSuspending()
+                suspendedInput = wantsInput
+                if isPlaying {
+                    pauseFromOutside("Audio paused in the background. Return to the app, then press Play.")
+                }
+                isStalled = false
+                lastError = "Audio could not start in the background. Return to the app to restart it."
+                return
+            }
             // A rebuild that failed in the background with nothing playing leaves an idle app the
             // system may suspend: the lights hear it as they would a suspend.
             if isInBackground && !isPlaying { tellSuspending() }
