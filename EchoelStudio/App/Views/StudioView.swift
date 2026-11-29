@@ -1652,11 +1652,11 @@ struct SongMenu: View {
             Button("Export Subtitles (SRT)…", systemImage: "captions.bubble") {
                 if let url = documents.exportSubtitles(.srt) { Task { await shareExport(url) } }
             }
-            .disabled(store.project.subtitles.isEmpty)
+            .disabled(documents.isExporting || store.project.subtitles.isEmpty)
             Button("Export Subtitles (WebVTT)…", systemImage: "captions.bubble") {
                 if let url = documents.exportSubtitles(.webVTT) { Task { await shareExport(url) } }
             }
-            .disabled(store.project.subtitles.isEmpty)
+            .disabled(documents.isExporting || store.project.subtitles.isEmpty)
             // The Field alone with transparency (ProRes 4444 or HEVC with alpha), a layer to lay
             // over the picture in Resolve or Final Cut (PRO-W2).
             Menu("Export Field Layer (Alpha)", systemImage: "square.2.layers.3d") {
