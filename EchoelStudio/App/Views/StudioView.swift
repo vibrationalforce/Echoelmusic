@@ -1371,18 +1371,21 @@ struct SongMenu: View {
     @Environment(JamSession.self) private var jam: JamSession?
     /// What Export WAV brings the mix to (CUT): kept on this device, never in the song; Off at first.
     @AppStorage(SongMenu.wavLoudnessKey) private var wavLoudness = ExportLoudness.exportDefault
+    /// Whether ordinary exports are packaged for sharing; kept on this device, never in the song.
+    @AppStorage(SongMenu.zipExportsKey) private var zipExports = false
     /// Whether the place of a touch on a screen key sets its loudness (`PlayKeysView`); kept on
     /// this device. The default is the keys' own.
     @AppStorage(PlayKeysView.touchLoudnessKey) private var touchLoudness = true
 
     nonisolated static let wavLoudnessKey = "export.wav.loudness"
+    nonisolated static let zipExportsKey = "export.zip.enabled"
 
     var body: some View {
         Menu {
             // In sections, so its entries read as five groups (device video 10021). The rarer
             // exports wait under More Formats and every MIDI entry under Connect › MIDI (simplify
             // audit 2026-11-27, SIMP-4 and SIMP-5). Counted then, one per control at a section's own
-            // level: 28 entries, 30 while the export wait reason and the assistant show (41 and 44
+            // level: 29 entries, 31 while the export wait reason and the assistant show (41 and 44
             // before).
             Section("Song") {
                 Menu("New Song", systemImage: "plus") {
@@ -1456,7 +1459,7 @@ struct SongMenu: View {
                         let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
                         if let url = await documents.exportWAV(plugins: engine.plugins, loudness: wavLoudness) {
                             if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                            router.share(url)
+                            await shareExport(url)
                         }
                     }
                 }
@@ -1470,19 +1473,24 @@ struct SongMenu: View {
                         let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
                         if let folder = await documents.exportStems(plugins: engine.plugins) {
                             if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                            router.share(folder)
+                            await shareExport(folder)
                         }
                     }
                 }
                 .disabled(documents.isExporting || !store.project.arrangementHasSound)
                 Button("Export MIDI…", systemImage: "pianokeys") {
-                    if let url = documents.exportMIDI() { router.share(url) }
+                    if let url = documents.exportMIDI() { Task { await shareExport(url) } }
                 }
-                .disabled(!store.project.arrangementHasEvents)
+                .disabled(documents.isExporting || !store.project.arrangementHasEvents)
                 // The song as an MP4 for social platforms or a screen: the mix under the video tracks.
                 Button("Export Video…", systemImage: "film") { router.sheet = .exportVideo }
                     .disabled(documents.isExporting || VideoPlan.program(of: store.project).isEmpty)
                 moreFormatsMenu
+                Toggle(isOn: $zipExports) {
+                    Label("Share Exports as ZIP", systemImage: "archivebox")
+                }
+                .accessibilityHint("Bundles exports for sharing. OTIOZ and DAWproject are already ZIP files.")
+                .disabled(documents.isExporting)
             }
             Section("Play and Sync") {
                 // Every track at its pan's place around you, for headphones (Recovery 5). Only what
@@ -1572,6 +1580,12 @@ struct SongMenu: View {
         }
     }
 
+    /// Packages the result only when the on-device ZIP preference is enabled.
+    private func shareExport(_ url: URL) async {
+        guard let shareURL = await documents.shareExport(url, asZIP: zipExports) else { return }
+        router.share(shareURL)
+    }
+
     /// The formats besides WAV, stems, MIDI and video, in one submenu under Export, so the section
     /// shows six entries rather than thirteen (simplify audit 2026-11-27, SIMP-4). Its name is the
     /// one Learn quotes (`StudioPlace.moreFormats`); every entry keeps the condition it had.
@@ -1584,7 +1598,7 @@ struct SongMenu: View {
                     if let url = await documents.exportWAV(plugins: engine.plugins, loudness: .off,
                                                            headphoneSpatial: true) {
                         if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                        router.share(url)
+                        await shareExport(url)
                     }
                 }
             }
@@ -1597,7 +1611,7 @@ struct SongMenu: View {
                     let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
                     if let url = await documents.exportADMBWF(plugins: engine.plugins) {
                         if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                        router.share(url)
+                        await shareExport(url)
                     }
                 }
             }
@@ -1607,7 +1621,9 @@ struct SongMenu: View {
             Menu("Export EDL for Resolve", systemImage: "list.and.film") {
                 ForEach(EDLExport.FrameRate.allCases, id: \.self) { rate in
                     Button(rate.title) {
-                        Task { if let folder = await documents.exportEDL(rate: rate) { router.share(folder) } }
+                        Task {
+                            if let folder = await documents.exportEDL(rate: rate) { await shareExport(folder) }
+                        }
                     }
                 }
             }
@@ -1617,7 +1633,9 @@ struct SongMenu: View {
             Menu("Export for Resolve (OTIO)", systemImage: "film.stack") {
                 ForEach(OTIOExport.FrameRate.allCases, id: \.self) { rate in
                     Button(rate.title) {
-                        Task { if let url = await documents.exportOTIO(rate: rate) { router.share(url) } }
+                        Task {
+                            if let url = await documents.exportOTIO(rate: rate) { await shareExport(url) }
+                        }
                     }
                 }
             }
@@ -1625,16 +1643,18 @@ struct SongMenu: View {
             // The song as a DAWproject — tracks, clips, notes, tempo, markers and the audio — for
             // Bitwig, Studio One, Cubase and other DAWs (PRO-W2).
             Button("Export DAWproject", systemImage: "square.and.arrow.up.on.square") {
-                Task { if let url = await documents.exportDAWproject() { router.share(url) } }
+                Task {
+                    if let url = await documents.exportDAWproject() { await shareExport(url) }
+                }
             }
             .disabled(documents.isExporting || store.project.tracks.isEmpty)
             // The subtitles as SubRip and WebVTT text files, for an editor or a video platform (SUBS).
             Button("Export Subtitles (SRT)…", systemImage: "captions.bubble") {
-                if let url = documents.exportSubtitles(.srt) { router.share(url) }
+                if let url = documents.exportSubtitles(.srt) { Task { await shareExport(url) } }
             }
             .disabled(store.project.subtitles.isEmpty)
             Button("Export Subtitles (WebVTT)…", systemImage: "captions.bubble") {
-                if let url = documents.exportSubtitles(.webVTT) { router.share(url) }
+                if let url = documents.exportSubtitles(.webVTT) { Task { await shareExport(url) } }
             }
             .disabled(store.project.subtitles.isEmpty)
             // The Field alone with transparency (ProRes 4444 or HEVC with alpha), a layer to lay
@@ -1644,7 +1664,7 @@ struct SongMenu: View {
                     Button(shape.title) {
                         Task {
                             if let url = await documents.exportFieldAlpha(plugins: engine.plugins, shape: shape) {
-                                router.share(url)
+                                await shareExport(url)
                             }
                         }
                     }

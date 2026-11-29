@@ -428,7 +428,7 @@ public enum LearnGuide {
             id: "export", title: "Export to Resolve, DAWproject, MIDI, Stems and Spatial",
             summary: "Take the song to another app, an editor or a DAW.",
             paragraphs: [
-                "Every export is in the “Song menu” under “Export”; a finished file comes up in the share sheet. WAV, stems, MIDI and video are right there; every other format is under “More Formats”.",
+                "Every export is in the “Song menu” under “Export”; a finished file comes up in the share sheet. WAV, stems, MIDI and video are right there; every other format is under “More Formats”. Turn on “Share Exports as ZIP” there to package exports for sharing; OTIOZ and DAWproject are already ZIP files.",
                 "“Export WAV…” renders the arrangement and reports its loudness and true peak. “Export Stems…” writes one WAV per track the mix hears, before the master effects. “Export MIDI…” writes a Standard MIDI File, and “Export Video…” the song as an MP4.",
                 "For DaVinci Resolve, “More Formats” holds “Export EDL for Resolve” and “Export for Resolve (OTIO)”, which write the song's video and audio parts with their files, and “Export Field Layer (Alpha)”, which writes the Field alone with transparency. “Export DAWproject”, there too, hands tracks, clips, notes, tempo, markers and audio to another DAW.",
                 "Spatial: “Headphone Spatial Monitor” under “Play and Sync” places every track around you on headphones, and “Export Spatial Headphone Mix (WAV)…” under “More Formats” renders exactly that. “ADM-OSC” in “Connections…” sends every track as an audio object to an immersive renderer.",
