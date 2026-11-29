@@ -38,7 +38,7 @@ final class LearnGuideTests: XCTestCase {
     /// The exports the Song menu keeps in sight under Export, and the submenu that holds the others
     /// (SIMP-4, 2026-11-27): read off `SongMenu` by hand, as every title of the list is.
     private static let exportsInSight: Set<StudioPlace> = [.exportWAV, .exportStems, .exportMIDI, .exportVideo,
-                                                           .moreFormats]
+                                                           .moreFormats, .zipExports]
 
     /// What the Instrument page's one row for the body, “Body: Off”, holds while no body source is
     /// on, the Body Voice is off and the tempo is Fixed (SIMP-6, `InstrumentPage`): read off

@@ -22,6 +22,7 @@ public enum ExportBundleWriter {
         case symbolicLink
         case notRegularFile
         case destinationInsideSource
+        case destinationNotFile
     }
 
     private static let chunk = 1 << 20
@@ -79,7 +80,14 @@ public enum ExportBundleWriter {
         }
         let rootValues = try source.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard rootValues.isSymbolicLink != true else { throw Failure.symbolicLink }
-        if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
+        if files.fileExists(atPath: destination.path) {
+            let destinationValues = try destination.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey,
+                                                                               .isSymbolicLinkKey])
+            guard destinationValues.isRegularFile == true, destinationValues.isSymbolicLink != true else {
+                throw Failure.destinationNotFile
+            }
+            try files.removeItem(at: destination)
+        }
         do {
             let parts: [Part]
             if rootValues.isRegularFile == true {

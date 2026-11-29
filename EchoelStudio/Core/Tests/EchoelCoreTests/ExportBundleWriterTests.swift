@@ -82,4 +82,19 @@ final class ExportBundleWriterTests: XCTestCase {
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     }
+
+    func testRefusesAnExistingDirectoryAsTheArchiveDestination() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = root.appendingPathComponent("Song.wav")
+        let destination = root.appendingPathComponent("Other", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try Data("mix".utf8).write(to: source)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        XCTAssertThrowsError(try ExportBundleWriter.archive(source, to: destination)) {
+            XCTAssertEqual($0 as? ExportBundleWriter.Failure, .destinationNotFile)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
+    }
 }

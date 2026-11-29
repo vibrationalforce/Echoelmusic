@@ -55,7 +55,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     case go, blackout, look, snapshot, goThisCue, placeAtPlayhead, onTheTimeline, renderDMX, shareDMX
     // Export, and the submenu that holds the formats not in sight.
     case exportWAV, exportSpatialHeadphoneMix, exportStems, exportMIDI, exportEDL, exportOTIO
-    case exportDAWproject, exportVideo, exportFieldLayer, headphoneSpatialMonitor, moreFormats
+    case exportDAWproject, exportVideo, exportFieldLayer, headphoneSpatialMonitor, moreFormats, zipExports
     // Siri and Shortcuts: the actions as the Shortcuts app lists them.
     case setTempo, launchScene, setKey, muteOrUnmuteTrack, stop, exportStemsAction
     // Help with the song's frame: its key, a style's parts, exact lengths.
@@ -225,6 +225,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .exportFieldLayer: "Export Field Layer (Alpha)"
         case .headphoneSpatialMonitor: "Headphone Spatial Monitor"
         case .moreFormats: "More Formats"
+        case .zipExports: "Share Exports as ZIP"
         case .setTempo: "Set Tempo"
         case .launchScene: "Launch Scene"
         case .setKey: "Set Key"
@@ -434,6 +435,7 @@ public enum LearnGuide {
                 "Spatial: “Headphone Spatial Monitor” under “Play and Sync” places every track around you on headphones, and “Export Spatial Headphone Mix (WAV)…” under “More Formats” renders exactly that. “ADM-OSC” in “Connections…” sends every track as an audio object to an immersive renderer.",
             ],
             paths: [[.songMenu, .exportSection], [.songMenu, .exportSection, .moreFormats],
+                    [.songMenu, .exportSection, .zipExports],
                     [.songMenu, .playAndSyncSection, .headphoneSpatialMonitor]],
             keywords: ["resolve", "edl", "otio", "dawproject", "midi", "stems", "wav", "video", "spatial", "share"]),
         LearnChapter(
