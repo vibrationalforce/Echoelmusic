@@ -19,6 +19,8 @@ struct ClipEditorView: View {
     /// of a full touch target, 45 pt (audit 2026-11-19, UX #4: at the base a row was 18 pt); a
     /// smaller zoom stays one tap away.
     @AppStorage(PianoRoll.zoomKey) private var zoom = PianoRoll.standardZoom
+    /// The live magnification is transient; it becomes one stored zoom level when the fingers lift.
+    @GestureState private var pinch: CGFloat = 1
 
     enum Page: Hashable { case notes, sound }
 
@@ -27,8 +29,12 @@ struct ClipEditorView: View {
     /// The stored zoom as one of the levels, so a value no level has (written by another version,
     /// or not a number) still lands on one.
     private var zoomIndex: Int {
-        let levels = PianoRoll.zoomLevels
-        return levels.indices.min { abs(levels[$0] - zoom) < abs(levels[$1] - zoom) } ?? 0
+        PianoRollZoom.index(for: zoom)
+    }
+
+    /// The level shown beneath the fingers, before it snaps to an accessible stop.
+    private var shownZoom: Double {
+        PianoRollZoom.zoomed(PianoRoll.zoomLevels[zoomIndex], by: Double(pinch))
     }
 
     /// The magnet's step in this clip's own meter; 0 with it off.
@@ -81,10 +87,11 @@ struct ClipEditorView: View {
                     StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: drumStep(for: clip))
                 } else if let track, let clip = editedClip(track) {
                     PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
-                              snap: snap, zoom: PianoRoll.zoomLevels[zoomIndex])
+                              snap: snap, zoom: shownZoom)
                         // The same strip as at Arrange's side: touch or drag to set the zoom; the
                         // two buttons in the bottom bar stay.
                         .overlay(alignment: .trailing) { zoomStrip }
+                        .simultaneousGesture(pinchGesture)
                 } else if let track {
                     emptyState(track)
                 } else {
@@ -236,6 +243,16 @@ struct ClipEditorView: View {
             .padding(.trailing, Theme.Space.xs)
     }
 
+    private var pinchGesture: some Gesture {
+        MagnifyGesture()
+            .updating($pinch) { value, state, _ in state = value.magnification }
+            .onEnded { value in
+                zoom = PianoRollZoom.snapped(
+                    PianoRollZoom.zoomed(PianoRoll.zoomLevels[zoomIndex], by: Double(value.magnification))
+                )
+            }
+    }
+
     /// Zoom Out and Zoom In for the piano roll; the top bar has no room left on a phone.
     @ViewBuilder private var zoomButtons: some View {
         let levels = PianoRoll.zoomLevels
@@ -329,11 +346,11 @@ struct PianoRoll: View {
     var zoom: Double = 1
 
     /// Where the zoom is kept: on this device, never in the song.
-    nonisolated static let zoomKey = "pianoRoll.zoom"
-    /// From the drawn base (18 pt rows) to rows of a full touch target (45 pt).
-    nonisolated static let zoomLevels: [Double] = [1, 1.5, 2, 2.5]
+    nonisolated static let zoomKey = PianoRollZoom.storageKey
+    /// From a compact overview (18 pt rows) to close editing (63 pt rows).
+    nonisolated static let zoomLevels = PianoRollZoom.levels
     /// The zoom a new install starts at: rows of a full touch target.
-    nonisolated static let standardZoom: Double = 2.5
+    nonisolated static let standardZoom = PianoRollZoom.standard
 
     @ScaledMetric(relativeTo: .caption) private var baseRowHeight: CGFloat = 18
     @ScaledMetric(relativeTo: .caption) private var keyWidth: CGFloat = 52
