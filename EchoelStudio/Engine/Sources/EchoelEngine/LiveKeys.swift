@@ -76,8 +76,20 @@ public struct LiveKeys: Sendable {
 
     /// By source × channel × key: the slot a held key sounds in, -1 while it is up, and the pitch
     /// it sounds. Allocated once, here; nothing on the MIDI thread grows them.
-    private var slots = [Int16](repeating: -1, count: LiveKeys.sourceCapacity * 16 * 128)
-    private var pitches = [UInt8](repeating: 0, count: LiveKeys.sourceCapacity * 16 * 128)
+    private var slots = [Int16](repeating: -1, count: LiveKeys.previewIndex + 1)
+    private var pitches = [UInt8](repeating: 0, count: LiveKeys.previewIndex + 1)
+
+    // A separate holder for the editor. It cannot collide with a MIDI port or an on-screen key.
+    private static let previewIndex = sourceCapacity * 16 * 128
+
+    public mutating func preview(pitch: UInt8, velocity: UInt8, slot: Int) -> Output {
+        guard pitch < 128, velocity > 0, velocity < 128, slot >= 0, slot <= Int(Int16.max) else { return Output() }
+        return press(at: Self.previewIndex, channel: 0, pitch: pitch, velocity: velocity, slot: slot)
+    }
+
+    public mutating func endPreview() -> Output {
+        release(at: Self.previewIndex, channel: 0)
+    }
 
     public init(lock: [UInt8]? = nil) {
         self.lock = lock
@@ -132,13 +144,16 @@ public struct LiveKeys: Sendable {
     public mutating func press(source: UInt8, channel: UInt8, key: UInt8, velocity: UInt8, slot: Int) -> Output {
         guard velocity & 0x7F > 0 else { return release(source: source, channel: channel, key: key) }
         let channel = channel & 0x0F, index = Self.index(source, channel, key)
+        return press(at: index, channel: channel, pitch: sounding(key & 0x7F), velocity: velocity, slot: slot)
+    }
+
+    private mutating func press(at index: Int, channel: UInt8, pitch: UInt8, velocity: UInt8, slot: Int) -> Output {
         let slot = Int16(clamping: slot)
         var output = Output()
         if slots[index] >= 0 {
             // Struck again without a release: what it held ends first, in its own slot.
-            output = release(source: source, channel: channel, key: key)
+            output = release(at: index, channel: channel)
         }
-        let pitch = sounding(key & 0x7F)
         if holder(slot: slot, pitch: pitch, besides: index) != nil {
             output.append(Message(slot: Int(slot), channel: channel, pitch: pitch, velocity: 0))
         }

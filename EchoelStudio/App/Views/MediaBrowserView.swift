@@ -23,6 +23,7 @@ struct MediaBrowserView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model = MediaBrowserModel()
     @State private var kind: MediaBrowser.Kind?
+    @State private var category: MediaBrowser.Category?
     @State private var query = ""
     @State private var sort: MediaBrowser.Sort = .name
     @State private var isPicking = false
@@ -36,7 +37,7 @@ struct MediaBrowserView: View {
     var body: some View {
         NavigationStack {
             list
-                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search by name")
+                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, folder, category, pitch or BPM")
                 .navigationTitle("Browser")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
@@ -56,8 +57,11 @@ struct MediaBrowserView: View {
         }
         // Back from the Files app with new samples: read again.
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active { model.stopListening(engine.preview) }
             if phase == .active { model.reload(songs: documents.songs, current: documents.currentURL) }
         }
+        .onChange(of: streaming.isOn) { _, on in if on { model.stopListening(engine.preview) } }
+        .onChange(of: kind) { _, next in if let next, next != .audio { category = nil } }
         .onChange(of: listeningLevel) { _, level in engine.preview.setLevel(decibels: Double(level)) }
         .onChange(of: listensOnCue) { _, on in engine.preview.setCueOutput(on) }
         .task(id: pitchJobIDs) { model.index(pitchJobs) }
@@ -111,10 +115,22 @@ struct MediaBrowserView: View {
 
     private var list: some View {
         let all = allItems
-        let shown = MediaBrowser.shown(all, kind: kind, query: query, sort: sort)
+        var analysis = model.listeningAnalysis
+        for (id, reading) in model.pitches {
+            if case .note(let note) = reading { analysis[id, default: .init()].pitch = note.note }
+        }
+        let shown = MediaBrowser.shown(all, kind: kind, query: query, sort: sort, category: category, analysis: analysis)
         return List {
             EchoelSection {
                 kindPicker(counts: MediaBrowser.counts(all), total: all.count)
+                if kind == nil || kind == .audio {
+                    Picker("Sound category", selection: $category) {
+                        Text("All sounds").tag(MediaBrowser.Category?.none)
+                        ForEach(MediaBrowser.Category.allCases, id: \.self) { tag in
+                            Text(tag.rawValue).tag(Optional(tag))
+                        }
+                    }
+                }
                 if !model.isLoading, !all.contains(where: { if case .samples = $0.origin { true } else { false } }) {
                     NoteText("Put your samples into the Files app, in Echoelmusic › Samples, in folders if you like. They show here to hear and to place.")
                 }
@@ -209,6 +225,14 @@ struct MediaBrowserView: View {
     /// What is measured about a file, and where it is. Nothing else.
     private func details(of item: MediaBrowser.Item) -> [String] {
         var parts = [item.kind.title, item.origin.title]
+        let tags = item.categories.filter { $0 != .untagged }.map(\.rawValue)
+        if !tags.isEmpty { parts.append("Name/folder: " + tags.joined(separator: ", ")) }
+        if let result = model.listeningAnalysis[item.id] {
+            if let bpm = result.bpm { parts.append("Estimated " + NumberText.string(bpm, decimalsUpTo: 1) + " BPM") }
+            if let pitch = result.pitch, model.pitches[item.id] == nil {
+                parts.append("Measured " + NoteEditing.name(of: pitch))
+            }
+        }
         if let seconds = item.duration { parts.append(Self.length(seconds)) }
         if let rate = item.sampleRate { parts.append(NumberText.string(rate / 1_000, decimalsUpTo: 1) + " kHz") }
         if let bpm = item.tempo { parts.append(NumberText.string(bpm, decimalsUpTo: 1) + " BPM") }
@@ -233,11 +257,21 @@ struct MediaBrowserView: View {
     private func listenAction(_ item: MediaBrowser.Item) -> (() -> Void)? {
         // A sound that plays can always be stopped, as with the Listen button.
         let playing = model.listening?.id == item.id
-        guard item.canListen, playing || (engine.isUp && !streaming.isOn) else { return nil }
-        return {
-            model.listen(item, url: url(of: item), loaded: item.media.flatMap { documents.samples[$0] },
-                         player: engine.preview)
+        guard item.canListen, playing || !streaming.isOn else { return nil }
+        return { listen(item) }
+    }
+
+    private func listen(_ item: MediaBrowser.Item) {
+        if let current = model.listening, current.id == item.id, engine.preview.isPlaying(current.take) {
+            model.stopListening(engine.preview)
+            return
         }
+        guard !streaming.isOn else { return }
+        guard engine.isUp || engine.canPlay() else {
+            model.message = "Audio output is unavailable."
+            return
+        }
+        model.listen(item, url: url(of: item), loaded: item.media.flatMap { documents.samples[$0] }, player: engine.preview)
     }
 
     @ViewBuilder private func listenButton(_ item: MediaBrowser.Item) -> some View {
@@ -255,9 +289,8 @@ struct MediaBrowserView: View {
             .accessibilityHint("Shows the picture at the top of the list, without its sound.")
         } else if item.canListen {
             ListenButton(name: item.name, take: model.listening?.id == item.id ? model.listening?.take : nil,
-                         player: engine.preview, enabled: engine.isUp && !streaming.isOn) {
-                model.listen(item, url: url(of: item), loaded: item.media.flatMap { documents.samples[$0] },
-                             player: engine.preview)
+                         player: engine.preview, enabled: !streaming.isOn) {
+                listen(item)
             }
         }
     }

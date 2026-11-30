@@ -18,6 +18,9 @@ final class MediaBrowserModel {
     /// judge a sound and costs at most a few megabytes, whatever the file's length.
     nonisolated static let listeningSeconds: Double = 30
 
+    private(set) var listeningAnalysis: [String: MediaBrowser.Analysis] = [:]
+    @ObservationIgnored private var analysisTask: Task<Void, Never>?
+
     /// The files of the library's other songs and the imported ones, as last read.
     private(set) var items: [MediaBrowser.Item] = []
     private(set) var isLoading = false
@@ -105,6 +108,8 @@ final class MediaBrowserModel {
                 stop.request()
             }
             guard let self, !Task.isCancelled, !stop.isRequested else { return }
+            self.analysisTask?.cancel()
+            self.listeningAnalysis.removeAll()
             self.items = found.items
             self.samplesCapped = found.capped
             self.isLoading = false
@@ -294,13 +299,16 @@ final class MediaBrowserModel {
             return
         }
         listenTask?.cancel()
+        analysisTask?.cancel()
         guard item.canListen else { return }
         if let loaded {
             listening = (item.id, player.play(loaded))
+            analyse(loaded, item: item)
             message = nil
             return
         }
         guard let url else {
+            stopListening(player)
             message = "This file is not on the device."
             return
         }
@@ -317,12 +325,29 @@ final class MediaBrowserModel {
                 return
             }
             self.listening = (id, player.play(decoded))
+            self.analyse(decoded, item: item)
             self.message = nil
+        }
+    }
+
+    private func analyse(_ buffer: SampleBuffer, item: MediaBrowser.Item) {
+        guard listeningAnalysis[item.id] == nil else { return }
+        analysisTask = Task { [weak self] in
+            let work = Task.detached(priority: .utility) {
+                let pitch = SamplePitch.reading(of: buffer)?.note
+                let beat = item.tempo == nil && !Task.isCancelled
+                    ? TempoDetector.detect(buffer, isCancelled: { Task.isCancelled })?.bpm : nil
+                return MediaBrowser.Analysis(pitch: pitch, bpm: beat)
+            }
+            let reading = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard !Task.isCancelled else { return }
+            self?.listeningAnalysis[item.id] = reading
         }
     }
 
     func stopListening(_ player: PreviewPlayer) {
         listenTask?.cancel()
+        analysisTask?.cancel()
         player.stop()
         listening = nil
     }

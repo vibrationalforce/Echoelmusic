@@ -14,6 +14,9 @@ struct ClipEditorView: View {
     var clipID: ClipID?
     /// The one magnet, shared with the arrangement and kept on this device (`SnapGrid`).
     @AppStorage(SnapGrid.storageKey) private var snap: SnapGrid = .standard
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("clipEditor.hearNotes") private var hearNotes = true
+    @State private var alternateEditor = false
     @State private var page: Page = .notes
     /// The piano roll's zoom, kept on this device, never in the song. A new install starts at rows
     /// of a full touch target, 45 pt (audit 2026-11-19, UX #4: at the base a row was 18 pt); a
@@ -50,7 +53,7 @@ struct ClipEditorView: View {
 
     /// Whether the page shows the piano roll, the one view the zoom is for.
     private func showsPianoRoll(_ track: Track?) -> Bool {
-        guard page == .notes, let track, track.instrument.device != .drums else { return false }
+        guard page == .notes, let track, (track.instrument.device != .drums) != alternateEditor else { return false }
         return editedClip(track) != nil
     }
 
@@ -77,11 +80,11 @@ struct ClipEditorView: View {
             Group {
                 if let track, page == .sound {
                     SoundPanel(track: track)
-                } else if let track, let clip = editedClip(track), track.instrument.device == .drums {
-                    StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: drumStep(for: clip))
+                } else if let track, let clip = editedClip(track), !showsRoll && clip.audio == nil {
+                    StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: drumStep(for: clip), drumKit: track.instrument.device == .drums, audition: audition)
                 } else if let track, let clip = editedClip(track) {
                     PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
-                              snap: snap, zoom: PianoRoll.zoomLevels[zoomIndex])
+                              snap: snap, zoom: PianoRoll.zoomLevels[zoomIndex], audition: audition)
                         // The same strip as at Arrange's side: touch or drag to set the zoom; the
                         // two buttons in the bottom bar stay.
                         .overlay(alignment: .trailing) { zoomStrip }
@@ -123,7 +126,7 @@ struct ClipEditorView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     Picker("Page", selection: $page) {
-                        Text(track?.instrument.device == .drums ? "Steps" : "Notes").tag(Page.notes)
+                        Text((track?.instrument.device == .drums) != alternateEditor ? "Steps" : "Notes").tag(Page.notes)
                         Text("Sound").tag(Page.sound)
                     }
                     .pickerStyle(.segmented)
@@ -149,12 +152,30 @@ struct ClipEditorView: View {
                         lengthMenu(clip)
                     }
                     Spacer()
+                    if showsLengthMenu(track) {
+                        Button(showsRoll ? "Steps" : "Piano Roll") { alternateEditor.toggle() }
+                        Button {
+                            hearNotes.toggle()
+                            if !hearNotes { engine.stopAudition() }
+                        } label: { Image(systemName: hearNotes ? "speaker.wave.2" : "speaker.slash") }
+                        .accessibilityLabel("Hear edited notes")
+                        .accessibilityValue(hearNotes ? "On" : "Off")
+                    }
                     if showsRoll { zoomButtons }
                 }
             }
             .toolbar(showsLengthMenu(track) ? .visible : .hidden, for: .bottomBar)
         }
+        .onDisappear { engine.stopAudition() }
+        .onChange(of: page) { _, _ in engine.stopAudition() }
+        .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }
         .preferredColorScheme(.dark)
+    }
+
+    private func audition(_ pitch: Int, _ velocity: Int) {
+        guard hearNotes, !recording.isRecording else { return }
+        engine.audition(track: trackID, pitch: pitch, velocity: velocity)
     }
 
     /// Whether the bottom bar shows: on the Notes or Steps page of a note clip (not audio).
@@ -327,6 +348,7 @@ struct PianoRoll: View {
     /// One of `zoomLevels`: rows grow by it, columns half as fast, so bigger notes do not cost the
     /// whole bar (accessibility audit 2026-11-01, M5).
     var zoom: Double = 1
+    let audition: (Int, Int) -> Void
 
     /// Where the zoom is kept: on this device, never in the song.
     nonisolated static let zoomKey = "pianoRoll.zoom"
@@ -345,6 +367,7 @@ struct PianoRoll: View {
     /// adds a note to it or takes it out — a switch to see, never a hidden hold.
     @State private var selected: Set<NoteID> = []
     @State private var addsToSelection = false
+    @State private var showsNoteDetails = false
     /// What the last Revoice said, with the notes it left: shown above the tools while the clip
     /// still holds exactly those notes, so it never describes an edit since.
     @State private var revoiceNote: (text: String, notes: [Note])?
@@ -385,6 +408,16 @@ struct PianoRoll: View {
                 }
             }
             .padding(Theme.Space.m)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showsNoteDetails, selected.count == 1, let note = clip.notes.first(where: { selected.contains($0.id) }) {
+                HStack {
+                    noteField("Pitch", note, \.pitch, Note.pitchRange)
+                    noteField("Start", note, \.start, 0...max(0, Int(clip.length - note.length)))
+                    noteField("Length", note, \.length, 1...max(1, Int(clip.length - note.start)))
+                    Button("Done") { showsNoteDetails = false }
+                }.padding(Theme.Space.s).background(Theme.Color.surface)
+            }
         }
         // Velocity typed in opens Echoel's number pad at the editor's bottom edge.
         .numberPadHost()
@@ -437,8 +470,14 @@ struct PianoRoll: View {
                 Rectangle().fill(Theme.Color.textSecondary).frame(height: Theme.Space.hairline)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { audition(pitch, StepEditing.normalVelocity) }
         .id(pitch)
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(NoteEditing.name(of: pitch))
+        .accessibilityHint("Preview this pitch.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { audition(pitch, StepEditing.normalVelocity) }
     }
 
     private var noteGrid: some View {
@@ -450,7 +489,7 @@ struct PianoRoll: View {
             ForEach(clip.notes) { note in
                 NoteBlock(note: note, clip: clip, color: color, grid: grid, meter: meter,
                           pointsPerTick: pointsPerTick, rowHeight: rowHeight,
-                          isSelected: selected.contains(note.id), select: { choose(note.id) },
+                          isSelected: selected.contains(note.id), select: { audition(note.pitch, note.velocity); choose(note.id) },
                           group: together.count > 1 && selected.contains(note.id) ? together : [])
                     // VoiceOver reads the notes in time, a chord from its lowest note, after the grid.
                     .accessibilitySortPriority(-(Double(note.start) * 128 + Double(note.pitch)))
@@ -529,6 +568,18 @@ struct PianoRoll: View {
     @ViewBuilder private func selectionEdits(_ notes: [Note]) -> some View {
         // One menu, so the bar still fits a phone held upright beside the chord and timing menus.
         Menu {
+            if notes.count == 1, let note = notes.first {
+                Button("Edit Pitch and Timing") { showsNoteDetails = true }
+                Menu("Repeat within Note") {
+                    ForEach(2...8, id: \.self) { count in
+                        Button("\(count) hits") {
+                            guard let commands = StepEditing.repeated(note, count: count, in: clip) else { return }
+                            do { try store.perform(commands, title: "Repeat Note"); audition(note.pitch, note.velocity) }
+                            catch { announce("The note could not be repeated.", urgent: true) }
+                        }.disabled(Tick(count) > note.length)
+                    }
+                }
+            }
             Section("Transpose") {
                 Button("Up an Octave", systemImage: "arrow.up.to.line") { transpose(notes, by: 12) }
                 Button("Up a Semitone", systemImage: "arrow.up") { transpose(notes, by: 1) }
@@ -607,6 +658,20 @@ struct PianoRoll: View {
         }
         let count = chosen.count
         announce(count == 1 ? "1 note chosen." : "\(count) notes chosen.")
+    }
+
+    private func noteField<T: BinaryInteger>(_ title: String, _ note: Note, _ field: WritableKeyPath<Note, T>,
+                                             _ range: ClosedRange<Int>) -> some View {
+        SettingField(title: title, value: Int(note[keyPath: field]), range: range, standard: Int(note[keyPath: field]),
+                     commit: { value in
+                         guard var current = store.project.clip(clip.id)?.notes.first(where: { $0.id == note.id }),
+                               let exact = T(exactly: value) else { return }
+                         current[keyPath: field] = exact
+                         do {
+                             try store.perform(.updateNotes(clip.id, [current]), coalescingKey: "note.\(title).\(note.id)")
+                             if title == "Pitch" { audition(current.pitch, current.velocity) }
+                         } catch { announce("That value is outside the clip.", urgent: true) }
+                     }, ended: { store.endGesture() })
     }
 
     /// The chosen note's velocity in Echoel's value field: drag up or down, tap to type it, swipe
@@ -863,8 +928,18 @@ struct PianoRoll: View {
     private func tap(at location: CGPoint) {
         let pitch = Note.pitchRange.upperBound - Int(location.y / rowHeight)
         let tick = Tick(location.x / pointsPerTick)
-        guard let command = NoteEditing.tap(in: clip, pitch: pitch, tick: tick, grid: grid) else { return }
-        try? store.perform(command)
+        if let hit = NoteEditing.note(in: clip, pitch: pitch, tick: tick) {
+            audition(hit.pitch, hit.velocity)
+            choose(hit.id)
+            return
+        }
+        guard let command = NoteEditing.tap(in: clip, pitch: pitch, tick: tick, grid: grid),
+              case .addNotes(_, let notes) = command, let note = notes.first else { return }
+        do {
+            try store.perform(command)
+            selected = [note.id]
+            audition(note.pitch, note.velocity)
+        } catch { announce("The note could not be added.", urgent: true) }
     }
 
     /// Add Note: a note one grid step after the last one at its pitch (C4 at the start of an empty
@@ -877,6 +952,8 @@ struct PianoRoll: View {
         }
         do {
             try store.perform(command)
+            selected = [note.id]
+            audition(note.pitch, note.velocity)
             let place = NoteEditing.spokenPosition(note.start, meter: store.project.clipMeter(clip.id),
                                                    grid: NoteEditing.spokenStep(for: grid))
             announce("Added \(NoteEditing.name(of: note.pitch)), \(place).")

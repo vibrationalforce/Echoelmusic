@@ -100,10 +100,45 @@ public enum MediaBrowser {
         }
     }
 
+    /// Filename and folder classifications. One sample can be a drum sound and a loop.
+    public enum Category: String, CaseIterable, Sendable {
+        case drums = "Drums", bass = "Bass", melodic = "Melodic", vocals = "Vocals"
+        case effects = "Effects", loops = "Loops", untagged = "Uncategorized"
+
+        private var terms: Set<String> {
+            switch self {
+            case .drums: ["drum", "drums", "kick", "kicks", "bd", "sd", "snare", "snares", "hh", "hat", "hats", "hihat", "hihats", "clap", "claps", "tom", "perc", "percussion", "cymbal", "shaker"]
+            case .bass: ["bass", "bassline", "sub", "808"]
+            case .melodic: ["synth", "lead", "keys", "piano", "guitar", "pad", "pads", "chord", "strings", "melody"]
+            case .vocals: ["vocal", "vocals", "vox", "voice", "gesang", "acapella"]
+            case .effects: ["fx", "sfx", "riser", "impact", "foley", "sweep", "atmo"]
+            case .loops: ["loop", "loops", "break", "breaks", "breakbeat"]
+            case .untagged: []
+            }
+        }
+
+        static func infer(name: String, origin: Origin, kind: Kind) -> [Self] {
+            guard kind == .audio else { return [] }
+            var text = name
+            if case .samples(let folder) = origin { text += " " + folder }
+            let tokens = Set(text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+            let found = allCases.filter { !$0.terms.isDisjoint(with: tokens) }
+            return found.isEmpty ? [.untagged] : found
+        }
+    }
+
+    /// The indexed item’s measured properties are separate from class hints in its name.
+    public struct Analysis: Equatable, Sendable {
+        public var pitch: Int?
+        public var bpm: Double?
+        public init(pitch: Int? = nil, bpm: Double? = nil) { self.pitch = pitch; self.bpm = bpm }
+    }
+
     public struct Item: Hashable, Sendable, Identifiable {
         /// Stable across a reload of the same files: the origin and the file.
         public let id: String
         public let name: String
+        public let categories: [Category]
         public let kind: Kind
         public let origin: Origin
         /// The file's id in the open song; nil for a file the open song does not hold.
@@ -121,6 +156,7 @@ public enum MediaBrowser {
                     duration: Double? = nil, sampleRate: Double? = nil, tempo: Double? = nil) {
             self.id = id
             self.name = name
+            self.categories = Category.infer(name: name, origin: origin, kind: kind)
             self.kind = kind
             self.origin = origin
             self.media = media
@@ -179,11 +215,23 @@ public enum MediaBrowser {
 
     /// The items of `kind` (all with nil) whose name holds every word of `query`, ignoring case and
     /// accents. A query of only spaces matches everything.
-    public static func filtered(_ items: [Item], kind: Kind?, query: String) -> [Item] {
+    public static func filtered(_ items: [Item], kind: Kind?, query: String, category: Category? = nil,
+                                analysis: [String: Analysis] = [:]) -> [Item] {
         let words = searchWords(query)
         return items.filter { item in
             if let kind, item.kind != kind { return false }
-            return matches(item.name, words: words)
+            if let category, !item.categories.contains(category) { return false }
+            guard !words.isEmpty else { return true }
+            var fields = [item.name, item.origin.title, item.kind.title] + item.categories.map(\.rawValue)
+            if let pitch = analysis[item.id]?.pitch, Note.pitchRange.contains(pitch) {
+                let key = NoteEditing.name(of: pitch)
+                fields += [key, key.replacingOccurrences(of: "♯", with: "#")]
+            }
+            if let tempo = item.tempo ?? analysis[item.id]?.bpm, tempo.isFinite, (1...999).contains(tempo) {
+                fields.append("\(Int(tempo.rounded())) bpm")
+                fields.append("\(Int(tempo.rounded()))bpm")
+            }
+            return matches(fields.joined(separator: " "), words: words)
         }
     }
 
@@ -218,8 +266,9 @@ public enum MediaBrowser {
     }
 
     /// Filter, search and sort in one: what the browser shows.
-    public static func shown(_ items: [Item], kind: Kind?, query: String, sort: Sort) -> [Item] {
-        sorted(filtered(items, kind: kind, query: query), by: sort)
+    public static func shown(_ items: [Item], kind: Kind?, query: String, sort: Sort, category: Category? = nil,
+                             analysis: [String: Analysis] = [:]) -> [Item] {
+        sorted(filtered(items, kind: kind, query: query, category: category, analysis: analysis), by: sort)
     }
 
     /// How many of `items` are of each kind, for the filter's labels.

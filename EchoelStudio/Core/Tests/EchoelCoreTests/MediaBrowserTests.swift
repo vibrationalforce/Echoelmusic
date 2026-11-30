@@ -12,6 +12,20 @@ final class MediaBrowserTests: XCTestCase {
 
     private func names(_ items: [Item]) -> [String] { items.map(\.name) }
 
+    func testCategoriesAndMeasuredMetadataCanBeCombined() {
+        let hat = item("HH_07", origin: .samples(folder: "Percussion › Loops"))
+        let unknown = item("Bassoonist")
+        let movie = item("Drum Loop", .video)
+        let results = [hat, unknown, movie]
+        XCTAssertEqual(hat.categories, [.drums, .loops])
+        XCTAssertEqual(unknown.categories, [.untagged])
+        XCTAssertTrue(movie.categories.isEmpty)
+        let measured = [hat.id: MediaBrowser.Analysis(pitch: 69, bpm: 132.1)]
+        XCTAssertEqual(MediaBrowser.filtered(results, kind: .audio, query: "132bpm A4 percussion",
+                                             category: .loops, analysis: measured), [hat])
+        XCTAssertTrue(MediaBrowser.filtered(results, kind: .audio, query: "132bpm").isEmpty)
+    }
+
     // MARK: - Filter and search
 
     func testTheKindFilterKeepsOnlyThatKindAndNilKeepsAll() {

@@ -213,6 +213,28 @@ final class AudioEngine {
         tappedNode = nil
     }
 
+    @ObservationIgnored private var previewRelease: Task<Void, Never>?
+
+    /// Stop the previous audition before replacing it. The release belongs to the preview
+    /// holder, even if a different live track is chosen while the short note is sounding.
+    func audition(track: TrackID, pitch: Int, velocity: Int) {
+        guard Note.pitchRange.contains(pitch), Note.velocityRange.contains(velocity),
+              project?.track(track)?.kind == .instrument, canPlay(),
+              let slot = slots.slots[track] else { return }
+        previewRelease?.cancel()
+        live.preview(slot: slot, pitch: UInt8(pitch), velocity: UInt8(velocity))
+        previewRelease = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
+            self?.stopAudition()
+        }
+    }
+
+    func stopAudition() {
+        previewRelease?.cancel()
+        previewRelease = nil
+        live.preview(slot: nil)
+    }
+
     func setLiveTrack(_ track: TrackID?) {
         liveTrack = track
         if let project { publish(project) }

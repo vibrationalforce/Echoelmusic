@@ -16,6 +16,53 @@ final class StepEditingTests: XCTestCase {
 
     private func clip(_ p: Project, _ id: ClipID) throws -> Clip { try XCTUnwrap(p.clip(id)) }
 
+    func testStepRepeatsAtOddLengthEndAndLeavesOtherVoicesIntact() throws {
+        var (project, id) = try project()
+        let length = try clip(project, id).length
+        let hit = Note(pitch: kick, velocity: 56, start: length - 40, length: 1)
+        let snare = Note(pitch: 38, velocity: 99, start: length - 40, length: 3)
+        try Command.addNotes(id, [hit, snare]).apply(to: &project)
+        let cell = StepEditing.Cell(pitch: kick, index: Int((length - 1) / 100))
+        let original = try clip(project, id)
+        XCTAssertNil(StepEditing.pitch(38, of: cell, in: original, step: 100))
+        let commands = try XCTUnwrap(StepEditing.repeated(cell, count: 3, in: original, step: 100))
+        for command in commands { try command.apply(to: &project) }
+        let edited = try clip(project, id)
+        let hits = cell.hits(in: edited, step: 100)
+        XCTAssertEqual(hits.map(\.start), [length - 40, length - 27, length - 14])
+        XCTAssertEqual(hits.map(\.length), [13, 13, 14])
+        XCTAssertEqual(hits.first?.id, hit.id)
+        XCTAssertEqual(hits.map(\.velocity), [56, 56, 56])
+        XCTAssertTrue(edited.notes.contains(snare))
+        XCTAssertNil(StepEditing.repeated(cell, count: 3, in: edited, step: 100))
+        try XCTUnwrap(StepEditing.velocity(72, of: cell, in: edited, step: 100)).apply(to: &project)
+        try XCTUnwrap(StepEditing.gate(50, of: cell, in: try clip(project, id), step: 100)).apply(to: &project)
+        let gated = cell.hits(in: try clip(project, id), step: 100)
+        XCTAssertEqual(gated.map(\.length), [6, 6, 7])
+        let louder = try clip(project, id)
+        try XCTUnwrap(StepEditing.pitch(41, of: cell, in: louder, step: 100)).apply(to: &project)
+        let moved = try clip(project, id).notes.filter { $0.pitch == 41 }.sorted { $0.start < $1.start }
+        XCTAssertEqual(moved.map(\.velocity), [72, 72, 72])
+        XCTAssertEqual(moved.map(\.id), hits.map(\.id))
+        XCTAssertEqual(moved.map(\.start), hits.map(\.start))
+        XCTAssertNil(StepEditing.Cell(pitch: kick, index: .max).range(in: edited, step: 100))
+    }
+
+    func testNoteRepeatsKeepItsOffGridStartAndExactEnd() throws {
+        var (project, id) = try project()
+        let note = Note(pitch: 59, velocity: 78, start: 17, length: 8)
+        try Command.addNotes(id, [note]).apply(to: &project)
+        let original = try clip(project, id)
+        XCTAssertNil(StepEditing.repeated(note, count: 9, in: original))
+        for command in try XCTUnwrap(StepEditing.repeated(note, count: 3, in: original)) {
+            try command.apply(to: &project)
+        }
+        let notes = try clip(project, id).notes.sorted { $0.start < $1.start }
+        XCTAssertEqual(notes.map(\.start), [17, 19, 22])
+        XCTAssertEqual(notes.map(\.length), [2, 3, 3])
+        XCTAssertEqual(notes.map(\.velocity), [78, 78, 78])
+    }
+
     func testAOneBarClipHasSixteenSixteenths() throws {
         let (p, id) = try project()
         XCTAssertEqual(StepEditing.stepCount(of: try clip(p, id), step: step), 16)

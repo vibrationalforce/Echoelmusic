@@ -12,6 +12,10 @@ struct StepGridView: View {
     let color: Color
     /// Step length in ticks: the editor's grid.
     let step: Tick
+    let drumKit: Bool
+    let audition: (Int, Int) -> Void
+    @State private var editing = false
+    @State private var selected: StepEditing.Cell?
 
     /// One step, a full touch target (44 pt) at the standard text size and growing with it — up
     /// to `largestCell`, so a bar of steps still reads as a row at the largest sizes (M3).
@@ -23,24 +27,31 @@ struct StepGridView: View {
     private static let largestCell: CGFloat = 72
     private static let widestName: CGFloat = 128
 
-    private let lanes = DrumLane.standardKit
+    private var lanes: [DrumLane] {
+        let defaults = drumKit ? DrumLane.standardKit : [72, 71, 69, 67, 65, 64, 62, 60].map {
+            DrumLane(pitch: $0, name: NoteEditing.name(of: $0))
+        }
+        let extras = Set(clip.notes.map(\.pitch)).subtracting(defaults.map(\.pitch)).sorted(by: >)
+        return defaults + extras.map { DrumLane(pitch: $0, name: NoteEditing.name(of: $0)) }
+    }
 
     private var cellSize: CGFloat { Swift.min(cell, Self.largestCell) }
     private var nameColumn: CGFloat { Swift.min(nameWidth, Self.widestName) }
 
     var body: some View {
+        let lanes = self.lanes
         let count = StepEditing.stepCount(of: clip, step: step)
         // The bars of the clip's own meter: the song's from where the clip is placed.
         let meter = store.project.clipMeter(clip.id)
         ScrollView(.vertical) {
             HStack(alignment: .top, spacing: Theme.Space.xs) {
-                laneNames
+                laneNames(lanes)
                 // Column by column, and lazily: a sixteen-bar clip has 256 steps a lane, and only
                 // the columns on screen are built (clip length menu, 2026-11-18).
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: Theme.Space.xxs) {
                         ForEach(0..<count, id: \.self) { index in
-                            stepColumn(index, meter: meter)
+                            stepColumn(index, meter: meter, lanes: lanes)
                         }
                     }
                     .overlay(alignment: .topLeading) {
@@ -51,6 +62,17 @@ struct StepGridView: View {
             }
             .padding(Theme.Space.m)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Toggle("Edit step values", isOn: $editing)
+                if editing {
+                    if let selected { inspector(selected) } else { Text("Tap a step to edit its hits.") }
+                }
+            }.padding(Theme.Space.s).background(Theme.Color.surface)
+        }
+        .onChange(of: step) { _, _ in selected = nil }
+        .onChange(of: clip.id) { _, _ in selected = nil }
+        .numberPadHost()
         .background(Theme.Color.background)
         .accessibilityRotor("Lanes") {
             ForEach(lanes) { lane in
@@ -60,7 +82,7 @@ struct StepGridView: View {
         }
     }
 
-    private var laneNames: some View {
+    private func laneNames(_ lanes: [DrumLane]) -> some View {
         VStack(spacing: Theme.Space.xxs) {
             ForEach(lanes) { lane in
                 Text(lane.name)
@@ -115,7 +137,7 @@ struct StepGridView: View {
     }
 
     /// One step of every lane, top to bottom in the lanes' order.
-    private func stepColumn(_ index: Int, meter: MeterMap) -> some View {
+    private func stepColumn(_ index: Int, meter: MeterMap, lanes: [DrumLane]) -> some View {
         VStack(spacing: Theme.Space.xxs) {
             ForEach(lanes) { lane in
                 rotorMark(stepCell(lane, index, meter: meter), lane: lane, index: index)
@@ -124,6 +146,7 @@ struct StepGridView: View {
     }
 
     private func stepCell(_ lane: DrumLane, _ index: Int, meter: MeterMap) -> some View {
+        let cell = StepEditing.Cell(pitch: lane.pitch, index: index)
         let mark = state(lane, index)
         let place = NoteEditing.spokenStep(index, step: step, meter: meter, clipLength: clip.length)
         let accentAction = mark == .accent ? "Remove Accent" : "Accent"
@@ -133,13 +156,18 @@ struct StepGridView: View {
         let tick = Tick(index) * step
         let onBeat = meter.beatStart(at: tick) == tick
         return StepCell(state: mark, color: color, downbeat: onBeat, size: cellSize)
-            .onTapGesture { toggle(lane, index) }
-            .onLongPressGesture { accent(lane, index) }
+            .overlay {
+                if editing && selected == cell {
+                    RoundedRectangle(cornerRadius: Theme.Radius.small).strokeBorder(Theme.Color.text, lineWidth: 3)
+                }
+            }
+            .onTapGesture { activate(lane, index) }
+            .onLongPressGesture { if !editing { accent(lane, index) } }
             .accessibilityElement()
             .accessibilityLabel("\(lane.name), \(place)")
             .accessibilityValue(mark.spoken)
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { toggle(lane, index) }
+            .accessibilityAction { activate(lane, index) }
             .accessibilityAction(named: accentAction) { accent(lane, index, announced: true) }
     }
 
@@ -158,9 +186,74 @@ struct StepGridView: View {
         return hit.velocity >= StepEditing.accentVelocity ? .accent : .on
     }
 
+    private func activate(_ lane: DrumLane, _ index: Int) {
+        if editing {
+            selected = StepEditing.Cell(pitch: lane.pitch, index: index)
+            if let hit = StepEditing.hit(in: clip, pitch: lane.pitch, step: index, step: step) {
+                audition(hit.pitch, hit.velocity)
+            }
+        } else { toggle(lane, index) }
+    }
+
+    @ViewBuilder private func inspector(_ cell: StepEditing.Cell) -> some View {
+        let hits = cell.hits(in: clip, step: step)
+        Text("\(NoteEditing.name(of: cell.pitch)) · Step \(cell.index + 1)")
+        if let hit = hits.first {
+            let end = hits.dropFirst().first?.start ?? cell.range(in: clip, step: step)?.upperBound ?? hit.start + 1
+            let gate = Int(min(100, max(1, (100 * Double(hit.length) / Double(max(1, end - hit.start))).rounded())))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92))]) {
+                SettingField(title: "Gate", value: gate, range: 1...100, unit: "%", standard: 100,
+                             commit: { value in
+                                 if let command = StepEditing.gate(value, of: cell, in: clip, step: step) {
+                                     apply([command], title: "Step Gate", key: "step.gate.\(clip.id).\(hit.id)")
+                                 }
+                             }, ended: { store.endGesture() })
+                SettingField(title: "Velocity", value: hit.velocity, range: Note.velocityRange, standard: 100,
+                             commit: { value in
+                                 if let command = StepEditing.velocity(value, of: cell, in: clip, step: step) {
+                                     apply([command], title: "Step Velocity", key: "step.velocity.\(clip.id).\(hit.id)")
+                                 }
+                             }, ended: { store.endGesture() })
+                SettingField(title: "Pitch", value: cell.pitch, range: Note.pitchRange, standard: cell.pitch,
+                             drags: false, commit: { pitch in
+                                 guard pitch != cell.pitch else { return }
+                                 guard let command = StepEditing.pitch(pitch, of: cell, in: clip, step: step) else {
+                                     Theme.Accessibility.announce(Announcement("That step already has a hit at this pitch.", priority: .normal))
+                                     return
+                                 }
+                                 if apply([command], title: "Step Pitch") {
+                                     selected = StepEditing.Cell(pitch: pitch, index: cell.index)
+                                     audition(pitch, hit.velocity)
+                                 }
+                             })
+                Menu("Hits ×\(hits.count)") {
+                    ForEach(1...8, id: \.self) { count in
+                        Button("\(count) hits") {
+                            if let commands = StepEditing.repeated(cell, count: count, in: clip, step: step) {
+                                apply(commands, title: "Repeat Step")
+                            }
+                        }.disabled(Tick(count) > min(step, clip.length - hit.start + (hit.start % step)))
+                    }
+                }.accessibilityLabel("Repeat step").accessibilityValue("\(hits.count) hits")
+            }
+        } else if cell.range(in: clip, step: step) != nil {
+            Button("Add Hit") { toggle(DrumLane(pitch: cell.pitch, name: ""), cell.index) }
+        }
+    }
+
+    @discardableResult private func apply(_ commands: [Command], title: String, key: String? = nil) -> Bool {
+        do { try store.perform(commands, title: title, coalescingKey: key); return true }
+        catch {
+            Theme.Accessibility.announce(Announcement("The step could not be edited.", priority: .urgent))
+            return false
+        }
+    }
+
     private func toggle(_ lane: DrumLane, _ index: Int) {
         if let command = StepEditing.toggle(in: clip, pitch: lane.pitch, step: index, step: step) {
-            try? store.perform(command)
+            if apply([command], title: "Toggle Step"), case .addNotes(_, let notes) = command, let note = notes.first {
+                audition(note.pitch, note.velocity)
+            }
         }
     }
 

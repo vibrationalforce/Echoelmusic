@@ -54,6 +54,17 @@ final class LiveRouter: Sendable {
         }
     }
 
+    /// The note editor uses its own holder, in the edited track, at the exact written pitch.
+    /// No take is written. Push under the same producer lock as hardware and the on-screen keys.
+    func preview(slot: Int?, pitch: UInt8 = 0, velocity: UInt8 = 0) {
+        target.withLock { state in
+            guard let core = state.core else { return }
+            let notes = slot.map { state.keys.preview(pitch: pitch, velocity: velocity, slot: $0) }
+                ?? state.keys.endPreview()
+            for note in notes { core.playLive(slot: note.slot, status: note.status, note.pitch, note.velocity) }
+        }
+    }
+
     /// Main thread: notes played from now on are kept for the take.
     func startCapture() {
         capture.withLock { $0 = [] }

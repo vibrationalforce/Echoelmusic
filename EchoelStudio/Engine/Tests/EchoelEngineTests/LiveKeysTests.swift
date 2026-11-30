@@ -19,6 +19,22 @@ final class LiveKeysTests: XCTestCase {
     /// C major: every key to the nearest pitch in the scale, a tie to the lower one.
     private let cMajor: [UInt8] = (0...127).map { (pitch: Int) -> UInt8 in UInt8(MusicalContext(scale: .major).nearest(pitch)) }
 
+    func testEditorAuditionUsesWrittenPitchAndReleasesInTheEditedSlot() {
+        var keys = LiveKeys(lock: Array(repeating: 60, count: 128))
+        XCTAssertEqual(Array(keys.preview(pitch: 61, velocity: 37, slot: 2)), [on(61, slot: 2, velocity: 37)])
+        XCTAssertEqual(Array(keys.preview(pitch: 72, velocity: 100, slot: 3)), [off(61, slot: 2), on(72, slot: 3)])
+        XCTAssertEqual(Array(keys.endPreview()), [off(72, slot: 3)])
+        XCTAssertTrue(keys.endPreview().isEmpty)
+    }
+
+    func testEndingAPreviewDoesNotReleaseAHeldControllerKeyAtTheSamePitch() {
+        var keys = LiveKeys()
+        _ = keys.press(source: 1, channel: 0, key: 60, velocity: 80, slot: 1)
+        _ = keys.preview(pitch: 60, velocity: 100, slot: 1)
+        XCTAssertTrue(keys.endPreview().isEmpty)
+        XCTAssertEqual(Array(keys.release(source: 1, channel: 0, key: 60)), [off(60, slot: 1)])
+    }
+
     /// The lock holds a melodic instrument's keys in the key and scale, and leaves alone what has
     /// nothing to hold: a drum kit, whose keys pick drums, and a scale that frames nothing.
     func testTheLockHoldsAMelodicInstrumentInTheScaleAndLeavesDrumsAlone() throws {
