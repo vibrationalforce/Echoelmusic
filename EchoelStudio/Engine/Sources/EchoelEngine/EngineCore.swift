@@ -1905,6 +1905,11 @@ public final class EngineCore: @unchecked Sendable {
             var cursor = PlaybackPlan.firstIndex(in: clip.events, atOrAfter: tick - session.base)
             while cursor < clip.events.count,
                   snapshot.time.sample(at: session.base + clip.events[cursor].tick, nudge: clip.events[cursor].nudge) < playhead { cursor += 1 }
+            // Seeking past the final event leaves silence until the next pass.
+            if cursor == clip.events.count && !clip.events.isEmpty {
+                session.base += length
+                cursor = 0
+            }
             session.cursor = cursor
             sessions[lane.slot] = session
         }

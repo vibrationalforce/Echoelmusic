@@ -19,6 +19,19 @@ final class PluginCatalogFilterTests: XCTestCase {
     private lazy var amp = unit("Amp Room", maker: "Alpha Labs", subtype: "ampr")
     private lazy var echo = unit("Échoes", maker: "Beta", subtype: "echs")
 
+    func testSourcesFilterTheCatalogueAndRecentsBeforeSearching() {
+        let own = [echoelDelay], installed = [amp, shimmer, echoelDelay]
+        let external = PluginCatalogFilter.sections(installed: installed, own: own, recents: [amp, echoelDelay],
+                                                    query: "Alpha", source: .external)
+        XCTAssertEqual(external.map(\.kind), [.recent, .maker("Alpha Labs")])
+        XCTAssertEqual(external.flatMap(\.components), [amp, amp])
+        let local = PluginCatalogFilter.sections(installed: installed, own: own, recents: [amp, echoelDelay],
+                                                 query: "", source: .echoel)
+        XCTAssertEqual(Set(local.flatMap(\.components)), Set(own))
+        XCTAssertTrue(PluginCatalogFilter.sections(installed: [], own: own, recents: [amp],
+                                                   query: "", source: .external).isEmpty)
+    }
+
     private func titles(_ sections: [PluginCatalogFilter.Section]) -> [String] { sections.map(\.title) }
 
     private func names(_ section: PluginCatalogFilter.Section?) -> [String] { section?.components.map(\.name) ?? [] }

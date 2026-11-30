@@ -40,6 +40,8 @@ struct PluginBrowser: View {
     let choose: (PluginComponent) -> Void
 
     @Environment(AudioEngine.self) private var engine
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var source = PluginCatalogFilter.Source.all
     @State private var isOpen = false
     @State private var query = ""
     @State private var recents: [PluginComponent] = []
@@ -87,10 +89,15 @@ struct PluginBrowser: View {
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textSecondary)
         } else {
+            if typeSize.isAccessibilitySize {
+                sourcePicker.pickerStyle(.menu)
+            } else {
+                sourcePicker.pickerStyle(.segmented)
+            }
             searchField
-            let sections = PluginCatalogFilter.sections(installed: installed, own: own, recents: recents, query: query)
+            let sections = PluginCatalogFilter.sections(installed: installed, own: own, recents: recents, query: query, source: source)
             if sections.isEmpty {
-                Text("Nothing matches “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                Text(emptyResult)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
             } else {
@@ -107,6 +114,20 @@ struct PluginBrowser: View {
                 }
             }
         }
+    }
+
+    private var sourcePicker: some View {
+        Picker("Plugin source", selection: $source) {
+            ForEach(PluginCatalogFilter.Source.allCases, id: \.self) { source in
+                Text(source.rawValue).tag(source)
+            }
+        }
+    }
+
+    private var emptyResult: String {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !term.isEmpty { return "Nothing matches “\(term)”." }
+        return source == .external ? "No external Audio Units are available for this slot." : emptyText
     }
 
     private var searchField: some View {

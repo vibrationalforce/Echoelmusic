@@ -57,6 +57,54 @@ final class SessionQuarterQuantumTests: XCTestCase {
         Array(sequence(state: core.launchReports) { $0.pop() })
     }
 
+    /// Reposition in the silent tail, then keep the session clip running over three passes.
+    /// The chord and the last-tick note exercise coincident note-offs/ons and non-aligned buffers.
+    func testSeekIntoSilentTailKeepsEveryNoteOfLaterLoops() throws {
+        let s = try song()
+        var project = s.project
+        try Command.addNotes(s.clip, [Note(pitch: 64, start: 0, length: 240),
+                                      Note(pitch: 67, start: quarter, length: 1)]).apply(to: &project)
+        let core = engine(for: project)
+        _ = render(core, frames: 256)
+        core.setNoteOut(slot: 0)
+        core.launch(slot: 0, .launch(s.clip))
+        _ = render(core, frames: 256)
+        core.play()
+        _ = render(core, frames: 200)
+        while core.noteOut.pop() != nil {}
+        core.seek(toSample: 48_001)
+        _ = render(core, frames: 3 * 96_000)
+        var heard: [UInt8] = []
+        while let event = core.noteOut.pop() {
+            if event.status == 0x90 && event.data2 > 0 { heard.append(event.data1) }
+        }
+        XCTAssertEqual(heard, [60, 64, 67, 60, 64, 67, 60, 64, 67])
+    }
+
+    func testArrangementLoopPlaysFirstAndFinalTickOnEveryPass() throws {
+        let s = try song()
+        var project = s.project
+        let track = try XCTUnwrap(project.tracks.first?.id)
+        try Command.addNotes(s.clip, [Note(pitch: 65, start: 0, length: 240),
+                                      Note(pitch: 71, start: bar - 1, length: 1)]).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: s.clip, start: 0).apply(to: &project)
+        let core = engine(for: project)
+        _ = render(core, frames: 256)
+        core.setNoteOut(slot: 0)
+        core.setLoop(0..<bar)
+        core.play()
+        // Vary the host block partition; the final note sits 25 samples before the wrap.
+        for _ in 0..<3 {
+            _ = render(core, frames: 95_981)
+            _ = render(core, frames: 19)
+        }
+        var heard: [UInt8] = []
+        while let event = core.noteOut.pop() {
+            if event.status == 0x90 && event.data2 > 0 { heard.append(event.data1) }
+        }
+        XCTAssertEqual(heard, [60, 65, 71, 60, 65, 71, 60, 65, 71])
+    }
+
     func testAClipLaunchedOnTheQuarterQuantumStartsOnTheNextQuarterNotTheNextBar() throws {
         let s = try song()
         let core = engine(for: s.project)

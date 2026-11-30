@@ -17,8 +17,7 @@ import SwiftUI
 /// the bar, and Place at Next Hit moves one to the next hit.
 /// Its body reads no playhead, so nothing here rebuilds while the song plays: the playhead line
 /// over the lanes is a leaf of its own (`PlayheadLine`), the one view on this page that polls it.
-/// Two fingers spread or narrow the song's time (`ArrangeZoom`), and Zoom Out / Zoom In under the
-/// lanes do the same one step at a time, so one finger is enough. The ruler, the lanes and the
+/// Two fingers spread or narrow the song's time (`ArrangeZoom`); the ruler offers VoiceOver zoom actions. The ruler, the lanes and the
 /// playhead line sit in ONE horizontal scroll view and draw with ONE ticks-per-point, so they
 /// never drift apart at any zoom; a drag spans as many ticks as the points it covers at that zoom.
 /// The zoom is kept on this device, never in the song, and is not an edit. Arrange opens where it
@@ -58,6 +57,7 @@ struct ArrangeView: View {
     @State private var visibleHeight: CGFloat = 0
     /// The live factor of a pinch in progress; it resets itself on release or when a scroll takes
     /// the touch, and the zoom changes once, when the fingers lift.
+    @State private var contacts = ArrangeContacts()
     @GestureState private var pinch: CGFloat = 1
     /// Empty bars drawn past the song's end, so there is always room to place the next clip.
     private static let spareBars = 8
@@ -93,13 +93,10 @@ struct ArrangeView: View {
         }
         .background(Theme.Color.background)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
-        .overlay(alignment: .trailing) {
-            SideZoomStrip(zoom: $zoom)
-                .padding(.vertical, Theme.Space.l)
-                .padding(.trailing, Theme.Space.xs)
-        }
+        .background { ArrangeContactObserver(contacts: contacts) }
+        .environment(contacts)
         .environment(\.arrangeRowHeight, rowHeight(project))
-        .safeAreaInset(edge: .bottom, spacing: 0) { zoomBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { arrangeBar }
         // A video file added to the song is searched for its hits once, off the main thread.
         .task(id: videoMedia(of: project)) {
             videoHits?.find(in: store.project) { documents.mediaURL($0) }
@@ -128,7 +125,7 @@ struct ArrangeView: View {
                 .foregroundStyle(Theme.Color.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(height: Self.rulerRowHeight)
+                .frame(height: Self.headerHeight)
                 .accessibilityLabel("Song length " + Self.barsLabel(Arranging.songBars(of: project)))
                 .contextMenu {
                     AutomateMenu(owner: .master)
@@ -214,18 +211,13 @@ struct ArrangeView: View {
             .onEnded { value in zoom = ArrangeZoom.zoomed(zoom, by: Double(value.magnification)) }
     }
 
-    /// Add Marker, Zoom Out and Zoom In under the lanes: the pinch is a shortcut, never the only
-    /// way, and a marker is one tap away instead of only behind a hold on the ruler.
-    private var zoomBar: some View {
+    /// Arrange actions below the lanes. Zoom uses a pinch or the ruler’s VoiceOver actions.
+    private var arrangeBar: some View {
         HStack(spacing: Theme.Space.s) {
             MarkerAddButton(compact: true)
             modulationToggle
             followToggle
             Spacer()
-            zoomButton("Zoom Out", systemImage: "minus.magnifyingglass",
-                       enabled: ArrangeZoom.canZoomOut(zoom)) { zoom = ArrangeZoom.zoomedOut(zoom) }
-            zoomButton("Zoom In", systemImage: "plus.magnifyingglass",
-                       enabled: ArrangeZoom.canZoomIn(zoom)) { zoom = ArrangeZoom.zoomedIn(zoom) }
         }
         .padding(.horizontal, Theme.Space.s)
         .background(Theme.Color.surface)
@@ -267,21 +259,6 @@ struct ArrangeView: View {
         .accessibilityLabel("Modulation Rows")
         .accessibilityValue(showsModulation ? "Shown" : "Hidden")
         .accessibilityHint("Shows or hides the modulation rows under the tracks. Hidden routes still play.")
-    }
-
-    private func zoomButton(_ title: String, systemImage: String, enabled: Bool,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(Theme.Font.label)
-                .foregroundStyle(enabled ? Theme.Color.text : Theme.Color.textTertiary)
-                .frame(width: Theme.Size.touch, height: Theme.Size.touch)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(title)
-        .accessibilityValue(ArrangeZoom.spoken(zoom))
     }
 
     private func videoMedia(of project: Project) -> [MediaID] {
@@ -330,7 +307,7 @@ extension ArrangeView {
         project.modRoutes.filter { $0.target.owner == owner }
     }
 
-    /// A track row's height: the room the ruler, the zoom bar and the lanes of fixed height leave,
+    /// A track row's height: the room the ruler, the controls and the lanes of fixed height leave,
     /// shared by the tracks — never less than a row always was, never more than twice it. The
     /// 10083 recording showed six rows over an empty half screen with names too small to read.
     private func rowHeight(_ project: Project) -> CGFloat {
@@ -345,7 +322,7 @@ extension ArrangeView {
     static func rowHeight(_ project: Project, visible: CGFloat, showsModulation: Bool = true) -> CGFloat {
         let base = Theme.Size.trackRowHeight
         guard !project.tracks.isEmpty, visible.isFinite, visible > 0 else { return base }
-        var fixed = rulerRowHeight + Theme.Size.touch
+        var fixed = headerHeight + Theme.Size.touch
         for track in project.tracks {
             fixed += CGFloat(TakeLanes.rows(of: track).count) * TakeLanes.rowHeight
             fixed += CGFloat(lanes(of: .track(track.id), in: project).count
@@ -364,6 +341,8 @@ extension ArrangeView {
     /// The ruler row is a tap target, so at least a touch target high; the numbers keep their own
     /// height at its foot, and the names column gives the same height to its first cell.
     static let rulerRowHeight = Swift.max(Theme.Size.rulerHeight, Theme.Size.touch)
+
+    private static let headerHeight = LoopStrip.height + Theme.Space.hairline + rulerRowHeight
 
     /// The hit a start dragged to `tick` lands on; nil with snapping off or no hit within reach.
     static func hit(near tick: Tick, in hits: [Tick], ticksPerPoint: Double, snapping: Bool) -> Tick? {
@@ -449,6 +428,7 @@ private struct BarRuler: View {
 /// Reads the drawn region and the loop switch — both change with a press, never with the clock
 /// (Law 6).
 private struct LoopStrip: View {
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(AudioEngine.self) private var engine
     @Environment(RecordController.self) private var recording
     @Environment(DocumentController.self) private var documents
@@ -470,7 +450,7 @@ private struct LoopStrip: View {
         let region = engine.loopRegion
         ZStack(alignment: .leading) {
             Rectangle().fill(Theme.Color.surface)
-            if let drawing, !locked, let shown = self.region(from: drawing.from, to: drawing.to) {
+            if let drawing, !locked, !contacts.blocksEdits, let shown = self.region(from: drawing.from, to: drawing.to) {
                 band(shown, active: true, drawing: true)
             } else if let region {
                 band(region, active: engine.loopsSong, drawing: false)
@@ -487,7 +467,7 @@ private struct LoopStrip: View {
                     state = (value.startLocation.x, value.location.x)
                 }
                 .onEnded { value in
-                    guard !locked else { return }
+                    guard !locked, !contacts.blocksEdits else { return }
                     if Swift.abs(value.location.x - value.startLocation.x) < Self.tapSlop {
                         if engine.loopRegion != nil { engine.setLoopsSong(!engine.loopsSong) }
                         return
@@ -538,6 +518,8 @@ private struct LoopStrip: View {
 }
 
 private struct RulerLocator: View {
+    @AppStorage(ArrangeZoom.storageKey) private var zoom = ArrangeZoom.base
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @Environment(RecordController.self) private var recording
@@ -561,7 +543,7 @@ private struct RulerLocator: View {
             if let cue {
                 line(at: cue, color: Theme.Color.text)
             }
-            if let finger, !locked {
+            if let finger, !locked, !contacts.blocksEdits {
                 line(at: landing(finger), color: Theme.Color.accent)
             }
         }
@@ -571,9 +553,11 @@ private struct RulerLocator: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .updating($finger) { value, state, _ in state = value.location.x }
-                .onEnded { value in locate(atX: value.location.x) }
+                .onEnded { value in if !contacts.blocksEdits { locate(atX: value.location.x) } }
         )
         .accessibilityElement(children: .ignore)
+        .accessibilityAction(named: "Zoom In") { zoom = ArrangeZoom.zoomedIn(zoom) }
+        .accessibilityAction(named: "Zoom Out") { zoom = ArrangeZoom.zoomedOut(zoom) }
         .accessibilityLabel("Play from")
         .accessibilityValue(spokenBar)
         .accessibilityHint(locked ? "Locked while a take records or an export is written."
@@ -853,6 +837,7 @@ private struct MarkerFlag: View {
 
 /// One track's lane: bar lines, its placements, and taps on empty space.
 private struct ArrangeLane: View {
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     let track: Track
@@ -898,7 +883,7 @@ private struct ArrangeLane: View {
             }
             .background(Theme.Color.surface)
             .contentShape(Rectangle())
-            .onTapGesture { location in tapEmpty(at: location.x) }
+            .onTapGesture { location in if !contacts.blocksEdits { tapEmpty(at: location.x) } }
             .accessibilityElement()
             .accessibilityLabel("\(track.name) lane")
             .accessibilityHint(laneHint)
@@ -994,6 +979,7 @@ private struct ArrangeLane: View {
 /// A placed clip. The drag offset lives in view state while the finger is down and becomes
 /// one move command when it lifts.
 private struct PlacementBlock: View {
+    @Environment(ArrangeContacts.self) private var contacts
     /// The track row's height (`ArrangeView.rowHeight`): the block fills it.
     @Environment(\.arrangeRowHeight) private var rowHeight
     @Environment(ProjectStore.self) private var store
@@ -1029,6 +1015,9 @@ private struct PlacementBlock: View {
 
     var body: some View {
         accessible(block.contextMenu { menu })
+            .onChange(of: contacts.blocksEdits) { _, blocked in
+                if blocked { dragX = 0; trimLeft = 0; trimRight = 0 }
+            }
     }
 
     /// The block itself: shape, name, size, position, the edge grips and the move drag.
@@ -1058,12 +1047,13 @@ private struct PlacementBlock: View {
             .frame(width: width, height: rowHeight - Theme.Space.s)
             .offset(x: CGFloat(Double(placement.start) / ticksPerPoint) + dragX + trimLeft, y: Theme.Space.xs)
             .opacity(dragging ? 0.8 : 1)
-            .onTapGesture { open(track.id, clip.id) }
+            .onTapGesture { if !contacts.blocksEdits { open(track.id, clip.id) } }
             .gesture(
                 DragGesture(minimumDistance: 6, coordinateSpace: .named(ArrangeLane.space))
-                    .onChanged { dragX = dragOffset($0.translation.width) }
+                    .onChanged { if !contacts.blocksEdits { dragX = dragOffset($0.translation.width) } }
                     .onEnded { value in
                         dragX = 0
+                        guard !contacts.blocksEdits else { return }
                         drop(movedBy: value.translation.width)
                     }
             )
@@ -1089,6 +1079,7 @@ private struct PlacementBlock: View {
     private func trimGesture(_ edge: Arranging.Edge) -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
             .onChanged { value in
+                guard !contacts.blocksEdits else { return }
                 let from: Tick = edge == .start ? placement.start : placement.start + clip.length
                 let shown = snap.previewOffset(from: from, translation: value.translation.width,
                                                ticksPerPoint: ticksPerPoint, meter: meter)
@@ -1097,6 +1088,7 @@ private struct PlacementBlock: View {
             .onEnded { value in
                 trimLeft = 0
                 trimRight = 0
+                guard !contacts.blocksEdits else { return }
                 let delta = ArrangeZoom.ticks(dragged: Double(value.translation.width), ticksPerPoint: ticksPerPoint)
                 trim(edge, byTicks: delta, snap: snap)
             }
@@ -1280,6 +1272,7 @@ private struct PlacementBlock: View {
 /// shows its hits (CUT); an audio region lands on one within reach and moves to the next on Place
 /// at Next Hit.
 private struct RegionBlock: View {
+    @Environment(ArrangeContacts.self) private var contacts
     /// The track row's height (`ArrangeView.rowHeight`): the block fills it.
     @Environment(\.arrangeRowHeight) private var rowHeight
     @Environment(ProjectStore.self) private var store
@@ -1343,7 +1336,10 @@ private struct RegionBlock: View {
         // A tap opens the region's settings — fades, gain, warp, and the doors to Convert to
         // MIDI, Pitch & Texture, Transcribe, Color and Bake — which were only behind a hold; an audio region
         // (hidden-features audit 2026-11-20, #1). The hold menu stays.
-        accessible(block.onTapGesture { editFades() }.contextMenu { menu })
+        accessible(block.onTapGesture { if !contacts.blocksEdits { editFades() } }.contextMenu { menu })
+            .onChange(of: contacts.blocksEdits) { _, blocked in
+                if blocked { dragX = 0; trimLeft = 0; trimRight = 0; fadeDrag = nil }
+            }
     }
 
     /// The block itself: shape, name, size, position and the move drag.
@@ -1413,15 +1409,18 @@ private struct RegionBlock: View {
     /// The move drag: the block follows the finger onto the magnet or a hit, one undo step on release.
     private var moveGesture: some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .named(ArrangeLane.space))
-            .onChanged { value in dragX = dragOffset(value.translation.width) }
+            .onChanged { value in
+                if !contacts.blocksEdits { dragX = dragOffset(value.translation.width) }
+            }
             .onEnded { value in
                 dragX = 0
+                guard !contacts.blocksEdits else { return }
                 drop(movedBy: value.translation.width)
             }
     }
 
     /// An audio region's file as it sounds over the stretch the region plays: drawn from the
-    /// file's picture, read once (`WaveformCache`), at the region's own level. A video part has none.
+    /// source range, read off the main thread (`WaveformCache`), at the region's own level. A video part has none.
     @ViewBuilder private func waveform(tint: Color) -> some View {
         if file.kind == .audio {
             RegionWaveform(url: documents.mediaURL(file), offset: region.offset, length: region.length,
@@ -1627,6 +1626,7 @@ private struct RegionBlock: View {
     private func trimGesture(_ edge: Arranging.Edge) -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
             .onChanged { value in
+                guard !contacts.blocksEdits else { return }
                 let from: Tick = edge == .start ? region.start : region.start + length
                 let shown = snap.previewOffset(from: from, translation: value.translation.width,
                                                ticksPerPoint: ticksPerPoint, meter: meter)
@@ -1635,6 +1635,7 @@ private struct RegionBlock: View {
             .onEnded { value in
                 trimLeft = 0
                 trimRight = 0
+                guard !contacts.blocksEdits else { return }
                 let delta = ArrangeZoom.ticks(dragged: Double(value.translation.width), ticksPerPoint: ticksPerPoint)
                 apply(edge, byTicks: delta, snap: snap)
             }
@@ -1677,12 +1678,14 @@ private struct RegionBlock: View {
         let drawnWidth = Double(length) / ticksPerPoint
         return DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
             .onChanged { value in
+                guard !contacts.blocksEdits else { return }
                 let frames = Arranging.fadeFrames(region, edge: edge, dragged: Double(value.translation.width),
                                                   widthPoints: drawnWidth)
                 fadeDrag = (edge: edge, frames: frames)
             }
             .onEnded { value in
                 fadeDrag = nil
+                guard !contacts.blocksEdits else { return }
                 let frames = Arranging.fadeFrames(region, edge: edge, dragged: Double(value.translation.width),
                                                   widthPoints: drawnWidth)
                 setFade(edge, toFrames: frames)
@@ -1774,11 +1777,8 @@ private struct RegionBlock: View {
 }
 
 /// The waveform inside an audio region: each column's lowest-to-highest sample in the track's hue,
-/// softened, with its RMS over it, a flat hairline for silence. The file's picture is read once,
-/// off the main thread and cancellable (`WaveformCache`), and lands in `@State` once per file: a
-/// cold image. It reads no playhead and no clock, so it redraws only when its size or its window
-/// changes (a zoom, a trim, a gain edit). It takes no touches and says nothing: a tap or hold
-/// reaches the block, and the block speaks for the region.
+/// with its RMS inside those bounds. The picture follows the source range and display resolution.
+/// The cache reads off the main thread. The region owns all gestures and accessibility actions.
 private struct RegionWaveform: View {
     let url: URL?
     /// The first frame of the file the region plays, and how many.
@@ -1788,53 +1788,49 @@ private struct RegionWaveform: View {
     let level: Float
     let tint: Color
 
-    /// The file's picture: nil while it is read, and for a file that cannot be read (the block
-    /// then stays plain).
-    @State private var overview: WaveformOverview?
+    @Environment(\.displayScale) private var displayScale
+    @State private var loaded: (request: WaveformCache.Request, overview: WaveformOverview)?
 
     var body: some View {
-        // Read in `body`, not only in the renderer, so the landing read re-renders the leaf. A
-        // different name than the property: the task below writes `overview`, and a local of
-        // the same name would shadow it as a constant.
-        let picture = self.overview
-        let offset = self.offset, length = self.length, level = self.level, tint = self.tint
-        Canvas { context, size in
-            guard let picture, size.width > 0, size.height > 0 else { return }
-            let columns = picture.window(offset: offset, length: length,
-                                          columns: Self.columnCount(forWidth: Double(size.width)))
-            guard !columns.isEmpty else { return }
-            let mid = size.height / 2
-            let width = size.width / CGFloat(columns.count)
-            var peaks = Path()
-            var bodies = Path()
-            for (index, column) in columns.enumerated() {
-                let x = CGFloat(index) * width
-                let top = mid - Self.drawn(column.max, level) * mid
-                let bottom = mid - Self.drawn(column.min, level) * mid
-                peaks.addRect(CGRect(x: x, y: top, width: width, height: Swift.max(Self.hairline, bottom - top)))
-                let rms = Swift.max(0, Self.drawn(column.rms, level)) * mid
-                bodies.addRect(CGRect(x: x, y: mid - rms, width: width, height: rms * 2))
+        GeometryReader { geometry in
+            let request = WaveformCache.Request(url: url, offset: offset, length: length,
+                                                pixels: geometry.size.width * displayScale)
+            Canvas { context, size in
+                guard let request, let loaded, loaded.request.sameRange(as: request),
+                      size.width > 0, size.height > 0 else { return }
+                let picture = loaded.overview
+                let mid = size.height / 2
+                let pointsPerFrame = size.width / CGFloat(length)
+                var peaks = Path(), bodies = Path()
+                for (index, column) in picture.columns.enumerated() {
+                    let frame = index * picture.framesPerColumn
+                    let x = CGFloat(frame) * pointsPerFrame
+                    let width = CGFloat(min(picture.framesPerColumn, picture.frameCount - frame)) * pointsPerFrame
+                    let top = mid - Self.drawn(column.max, level) * mid
+                    let bottom = mid - Self.drawn(column.min, level) * mid
+                    peaks.addRect(CGRect(x: x, y: top, width: width, height: max(Self.hairline, bottom - top)))
+                    let rms = max(0, Self.drawn(column.rms, level)) * mid
+                    let bodyTop = max(top, mid - rms)
+                    let bodyBottom = min(bottom, mid + rms)
+                    if bodyBottom > bodyTop {
+                        bodies.addRect(CGRect(x: x, y: bodyTop, width: width, height: bodyBottom - bodyTop))
+                    }
+                }
+                context.fill(peaks, with: .color(tint.opacity(Self.peakOpacity)))
+                context.fill(bodies, with: .color(tint.opacity(Self.bodyOpacity)))
             }
-            // Peaks behind, the RMS body in front: the extremes stay visible, the energy reads.
-            context.fill(peaks, with: .color(tint.opacity(Self.peakOpacity)))
-            context.fill(bodies, with: .color(tint.opacity(Self.bodyOpacity)))
+            .task(id: request) {
+                guard let request else { loaded = nil; return }
+                if let loaded, loaded.request.sameRange(as: request),
+                   loaded.overview.framesPerColumn <= request.framesPerColumn { return }
+                // During a continuous pinch draw the existing picture until the new detail settles.
+                do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
+                guard let read = await WaveformCache.shared.overview(request), !Task.isCancelled else { return }
+                loaded = (request, read)
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id: url) {
-            overview = nil
-            guard let url else { return }
-            let read = await WaveformCache.shared.overview(of: url)
-            // A read for a file the region no longer plays must not land over the newer one.
-            guard !Task.isCancelled else { return }
-            overview = read
-        }
-    }
-
-    /// One column per two points, at least one, at most 1 024 at any zoom; none for no width.
-    private nonisolated static func columnCount(forWidth width: Double) -> Int {
-        guard width.isFinite, width > 0 else { return 0 }
-        return Int(Swift.min(width / 2, 1_024).rounded(.up))
     }
 
     /// A sample at the region's level, held to the block (±1); a value that is not a number is silence.

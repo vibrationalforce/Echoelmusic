@@ -9,11 +9,14 @@ import Foundation
 public enum PluginViewSize {
     /// The full-size interface, as a tablet host shows it.
     public static let expanded = CGSize(width: 1024, height: 700)
-    /// What the page offers a unit, largest first. Only the full size: a unit that does not
-    /// override `supportedViewConfigurations` accepts every size it is offered, so a small offered
-    /// size (320 × 240) would shrink nearly every interface on a phone below the full width it
-    /// gets without one.
-    public static let offered: [CGSize] = [expanded]
+    /// Offer the actual host width for a compact or expanded editor. Some units adapt their
+    /// controls only after the host selects a configuration with a phone-sized width.
+    public static func offered(width: CGFloat, preferredHeight: CGFloat, isExpanded: Bool) -> [CGSize] {
+        guard width.isFinite, width > 0 else { return [expanded] }
+        let height = isExpanded ? expanded.height : clampedHeight(preferredHeight)
+        let page = CGSize(width: width, height: height)
+        return page == expanded ? [expanded] : [expanded, page]
+    }
 
     /// The lowest height an interface without a reported size gets.
     public static let minimumHeight: CGFloat = 240

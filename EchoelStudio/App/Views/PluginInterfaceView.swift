@@ -16,7 +16,7 @@ struct PluginInterfaceSection: View {
 
     @State private var controller: UIViewController?
     @State private var hasNoInterface = false
-    /// The sizes the unit says its interface can take, asked once per load.
+    /// The sizes the unit says its interface can take, queried for the page width and display mode.
     @State private var sizes: [CGSize] = []
     /// The interface drawn full size, in place.
     @State private var isExpanded = false
@@ -42,7 +42,6 @@ struct PluginInterfaceSection: View {
             sizes = []
             let found = await engine.plugins.interface(for: slot)
             guard !Task.isCancelled else { return }
-            sizes = found == nil ? [] : engine.plugins.interfaceSizes(for: slot)
             controller = found
             hasNoInterface = found == nil && engine.plugins.isLoaded(slot)
         }
@@ -53,6 +52,11 @@ struct PluginInterfaceSection: View {
         if let controller {
             expandButton
             sized(controller)
+                .onChange(of: PluginViewSize.offered(width: width, preferredHeight: controller.preferredContentSize.height,
+                                                     isExpanded: isExpanded), initial: true) { _, offers in
+                    sizes = engine.plugins.interfaceSizes(for: slot, candidates: offers)
+                }
+                .id(ObjectIdentifier(controller))
         } else if hasNoInterface {
             Text("This plugin has no interface of its own. Its parameters:")
                 .font(Theme.Font.caption)

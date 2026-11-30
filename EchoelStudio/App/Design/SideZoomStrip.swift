@@ -1,12 +1,8 @@
 import EchoelCore
 import SwiftUI
 
-/// A zoom strip at the side of a timeline (Michael on 10084: "Navigation und das Zoomen besser
-/// mit Slider an der Seite"): touch or drag anywhere on it to set the zoom, the top most zoomed
-/// in. Arrange's bars take the same travel for every doubling (`ArrangeZoom.position`); the piano
-/// roll's few levels share the strip evenly. Double-tap returns to the standard zoom. With
-/// VoiceOver it is one adjustable element: swipe up or down zooms in or out by one step. Drawn
-/// with a border and a plain thumb — no pill, no glow.
+/// The piano roll’s levels share the strip evenly. Drag to zoom, double-tap to reset,
+/// or adjust one level at a time with VoiceOver.
 struct SideZoomStrip: View {
     /// Where the zoom sits, 0 (most zoomed out) … 1 (most zoomed in).
     let position: Double
@@ -65,19 +61,6 @@ struct SideZoomStrip: View {
 }
 
 extension SideZoomStrip {
-    /// Arrange's strip: the width of the bars.
-    init(zoom: Binding<Double>) {
-        self.init(position: ArrangeZoom.position(zoom.wrappedValue),
-                  spoken: ArrangeZoom.spoken(zoom.wrappedValue),
-                  hint: "Swipe up to widen the bars, down to narrow them.",
-                  setPosition: { zoom.wrappedValue = ArrangeZoom.value(atPosition: $0) },
-                  step: { zoomIn in
-                      zoom.wrappedValue = zoomIn ? ArrangeZoom.zoomedIn(zoom.wrappedValue)
-                          : ArrangeZoom.zoomedOut(zoom.wrappedValue)
-                  },
-                  reset: { zoom.wrappedValue = ArrangeZoom.base })
-    }
-
     /// A strip over a few fixed levels, spread evenly from the first (bottom) to the last (top).
     init(levels: [Double], index: Int, standard: Double, spoken: String, hint: String,
          set: @escaping (Double) -> Void) {

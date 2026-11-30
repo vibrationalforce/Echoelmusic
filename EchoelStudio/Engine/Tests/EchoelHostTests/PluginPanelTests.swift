@@ -83,7 +83,18 @@ final class PluginPanelTests: XCTestCase {
         XCTAssertEqual(PluginViewSize.choose(reported: [PluginViewSize.expanded], available: CGSize(width: 1100, height: 760),
                                              preferredHeight: 760, ceiling: 760),
                        .height(760), "a full width taller than the full size draws the full width")
-        XCTAssertEqual(PluginViewSize.offered, [PluginViewSize.expanded], "no small size is offered, so none can be accepted by default")
+    }
+
+    func testCompactAndExpandedOfferTheActualPhoneWidth() {
+        let compact = CGSize(width: 373, height: 360)
+        let big = CGSize(width: 373, height: 700)
+        XCTAssertEqual(PluginViewSize.offered(width: 373, preferredHeight: 0, isExpanded: false),
+                       [PluginViewSize.expanded, compact])
+        XCTAssertEqual(PluginViewSize.offered(width: 373, preferredHeight: 0, isExpanded: true),
+                       [PluginViewSize.expanded, big])
+        XCTAssertEqual(PluginViewSize.choose(reported: [big], available: big, preferredHeight: 360, ceiling: 760),
+                       .configuration(index: 0, size: big))
+        XCTAssertEqual(PluginViewSize.offered(width: .nan, preferredHeight: 0, isExpanded: false), [PluginViewSize.expanded])
     }
 
     /// No reported size — or none that fits — keeps the unit's preferred height between 240 and

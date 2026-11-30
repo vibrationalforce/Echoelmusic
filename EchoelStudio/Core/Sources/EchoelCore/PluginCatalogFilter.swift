@@ -6,6 +6,12 @@ import Foundation
 /// The search matches the component's name and its maker, every word of it, ignoring case and
 /// accents. Local only: it reads the catalogue the system reported and the device's recent list.
 public enum PluginCatalogFilter {
+    public enum Source: String, CaseIterable, Sendable {
+        case all = "All"
+        case echoel = "Echoelmusic"
+        case external = "External"
+    }
+
     /// How many components the recent section keeps.
     public static let recentLimit = 8
     /// The manufacturer code of Echoel's own components ('Echo').
@@ -48,14 +54,14 @@ public enum PluginCatalogFilter {
     /// joins it. `recents` is most recent first, as `recording(_:in:)` keeps it; a recent component
     /// no longer in the catalogue is not offered, and one that is shows with the catalogue's names.
     public static func sections(installed: [PluginComponent], own: [PluginComponent] = [],
-                                recents: [PluginComponent], query: String) -> [Section] {
+                                recents: [PluginComponent], query: String, source: Source = .all) -> [Section] {
         let words = searchWords(query)
         var ownList: [PluginComponent] = []
         for component in own + installed.filter({ $0.manufacturer == ownManufacturer })
-        where !ownList.contains(component) {
+        where source != .external && !ownList.contains(component) {
             ownList.append(component)
         }
-        let others = installed.filter { $0.manufacturer != ownManufacturer }
+        let others = source == .echoel ? [] : installed.filter { $0.manufacturer != ownManufacturer && !own.contains($0) }
         let catalogue = ownList + others
 
         var sections: [Section] = []

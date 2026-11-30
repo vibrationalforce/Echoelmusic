@@ -645,13 +645,13 @@ final class PluginHost {
 
     /// Of the sizes the plugin page offers (`PluginViewSize.offered`), those the unit in `slot`
     /// says its interface can take, in the offered order; none while it is not loaded.
-    func interfaceSizes(for slot: Slot) -> [CGSize] {
+    func interfaceSizes(for slot: Slot, candidates: [CGSize]) -> [CGSize] {
         guard let unit = loaded[slot]?.unit else { return [] }
-        let offered = PluginViewSize.offered.map {
+        let offered = candidates.map {
             AUAudioUnitViewConfiguration(width: $0.width, height: $0.height, hostHasController: false)
         }
         let supported = unit.supportedViewConfigurations(offered)
-        return offered.indices.filter { supported.contains($0) }.map { PluginViewSize.offered[$0] }
+        return offered.indices.filter { supported.contains($0) }.map { candidates[$0] }
     }
 
     /// Tells the unit in `slot` which of its reported sizes the page draws its interface at.

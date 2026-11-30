@@ -72,18 +72,39 @@ public struct WaveformOverview: Sendable, Equatable {
         public mutating func append(_ samples: UnsafeBufferPointer<Float>) {
             for raw in samples {
                 let value: Float = raw.isFinite ? raw : 0
-                if inColumn == 0 {
-                    low = value
-                    high = value
-                } else {
-                    low = Swift.min(low, value)
-                    high = Swift.max(high, value)
-                }
-                squares += Double(value) * Double(value)
-                inColumn += 1
-                frames += 1
-                if inColumn == framesPerColumn { closeColumn() }
+                appendFrame(low: value, high: value, meanSquare: Double(value) * Double(value))
             }
+        }
+
+        /// Preserve signed extremes and mean power across channels. A polarity-reversed
+        /// stereo pair has full energy even though its mono sum is silent.
+        public mutating func append(planar data: UnsafePointer<UnsafeMutablePointer<Float>>,
+                                    channels: Int, frames count: Int) {
+            guard channels > 0, count > 0 else { return }
+            if channels == 1 {
+                append(UnsafeBufferPointer(start: data[0], count: count))
+                return
+            }
+            for frame in 0..<count {
+                var minValue = Float.infinity, maxValue = -Float.infinity, power = 0.0
+                for channel in 0..<channels {
+                    let sample = data[channel][frame]
+                    let value: Float = sample.isFinite ? sample : 0
+                    minValue = Swift.min(minValue, value)
+                    maxValue = Swift.max(maxValue, value)
+                    power += Double(value) * Double(value)
+                }
+                appendFrame(low: minValue, high: maxValue, meanSquare: power / Double(channels))
+            }
+        }
+
+        private mutating func appendFrame(low frameLow: Float, high frameHigh: Float, meanSquare: Double) {
+            low = inColumn == 0 ? frameLow : Swift.min(low, frameLow)
+            high = inColumn == 0 ? frameHigh : Swift.max(high, frameHigh)
+            squares += meanSquare
+            inColumn += 1
+            frames += 1
+            if inColumn == framesPerColumn { closeColumn() }
         }
 
         /// The overview of everything appended.
@@ -133,7 +154,8 @@ public struct WaveformOverview: Sendable, Equatable {
                 let column = columns[source]
                 low = Swift.min(low, column.min)
                 high = Swift.max(high, column.max)
-                let covered = frames(inColumn: source)
+                let sourceStart = source * framesPerColumn
+                let covered = Swift.min(to, sourceStart + frames(inColumn: source)) - Swift.max(from, sourceStart)
                 squares += Double(column.rms) * Double(column.rms) * Double(covered)
                 weight += covered
             }

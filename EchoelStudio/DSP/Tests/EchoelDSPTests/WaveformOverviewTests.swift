@@ -13,6 +13,28 @@ final class WaveformOverviewTests: XCTestCase {
         XCTAssertEqual(column.rms, rms, accuracy: 1e-6, file: file, line: line)
     }
 
+    func testStereoPolarityAndHardPannedTransientRemainVisible() {
+        var left: [Float] = [1, -1, 0, 0], right: [Float] = [-1, 1, 0, 0.8]
+        var builder = WaveformOverview.Builder(framesPerColumn: 2)
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                [l.baseAddress!, r.baseAddress!].withUnsafeBufferPointer {
+                    builder.append(planar: $0.baseAddress!, channels: 2, frames: 4)
+                }
+            }
+        }
+        let picture = builder.finished()
+        XCTAssertEqual(picture.frameCount, 4)
+        assertColumn(picture.columns.first, min: -1, max: 1, rms: 1)
+        assertColumn(picture.columns.last, min: 0, max: 0.8, rms: 0.4)
+    }
+
+    func testTrimmedWindowWeightsOnlyTheCoveredFrames() {
+        let picture = WaveformOverview(samples: [0, 0, 0, 0, 1, 1, 1, 1], framesPerColumn: 4)
+        assertColumn(picture.window(offset: 3, length: 4, columns: 1).first,
+                     min: 0, max: 1, rms: Float(0.75).squareRoot())
+    }
+
     /// One full-scale sample in four: the peak is the impulse, the RMS the root of a quarter.
     func testAnImpulseHasItsPeakAndTheRootOfItsShare() {
         let overview = WaveformOverview(samples: [1, 0, 0, 0, 0, 0, 0, 0], framesPerColumn: 4)
