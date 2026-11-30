@@ -103,6 +103,15 @@ final class TempoDetectorTests: XCTestCase {
         XCTAssertEqual(heard.bpm, 128, accuracy: 0.5)
     }
 
+    func testBrowserPreviewUsesSourceDurationForLoopSnap() throws {
+        let opening = train(kick(), bpm: 128, seconds: 7.5)
+        let buffer = try XCTUnwrap(SampleBuffer(samples: opening, sampleRate: rate))
+        let heard = try XCTUnwrap(TempoDetector.detect(buffer, mediaDurationSeconds: 15))
+        XCTAssertEqual(heard.loopBars, 8)
+        XCTAssertEqual(heard.mediaDurationSeconds, 15)
+        XCTAssertEqual(heard.bpm, 128, accuracy: 1e-9)
+    }
+
     func testTooShortSilentOrCancelledHearsNothing() {
         XCTAssertNil(TempoDetector.detect(train(click(), bpm: 128, seconds: 1), sampleRate: rate), "one second")
         XCTAssertNil(TempoDetector.detect([Float](repeating: 0, count: Int(8 * rate)), sampleRate: rate), "silence")

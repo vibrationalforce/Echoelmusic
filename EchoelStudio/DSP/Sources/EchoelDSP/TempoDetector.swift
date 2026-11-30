@@ -195,13 +195,15 @@ public enum TempoDetector {
 
     /// As `detect(_:sampleRate:…)`, over a decoded sample — a stereo one's two sides averaged —
     /// read where it is, so a long file is not copied to be heard.
-    public static func detect(_ buffer: SampleBuffer, beatsPerBar: Double = 4,
+    /// A file browser can pass the source duration when the buffer holds only a preview.
+    /// This keeps the loop-length check tied to the file instead of the preview boundary.
+    public static func detect(_ buffer: SampleBuffer, beatsPerBar: Double = 4, mediaDurationSeconds: Double? = nil,
                               isCancelled: () -> Bool = { false }) -> DetectedTempo? {
-        detect(frameCount: buffer.frameCount, sampleRate: buffer.sampleRate, beatsPerBar: beatsPerBar,
+        detect(frameCount: buffer.frameCount, sampleRate: buffer.sampleRate, beatsPerBar: beatsPerBar, mediaDurationSeconds: mediaDurationSeconds,
                isCancelled: isCancelled) { buffer.mono($0) }
     }
 
-    private static func detect(frameCount: Int, sampleRate: Double, beatsPerBar: Double,
+    private static func detect(frameCount: Int, sampleRate: Double, beatsPerBar: Double, mediaDurationSeconds: Double? = nil,
                                isCancelled: () -> Bool, sample: (Int) -> Float) -> DetectedTempo? {
         guard sampleRate.isFinite, sampleRate > 0, frameCount > 0,
               var envelope = TempoOnsetEnvelope(sampleRate: sampleRate, maxSeconds: analysisSeconds) else { return nil }
@@ -217,7 +219,7 @@ public enum TempoDetector {
             first = stop
         }
         guard let tempo = estimate(envelope: envelope.values, envelopeRate: envelope.rate,
-                                   mediaDurationSeconds: Double(frameCount) / sampleRate,
+                                   mediaDurationSeconds: mediaDurationSeconds ?? Double(frameCount) / sampleRate,
                                    beatsPerBar: beatsPerBar),
               tempo.isKnown else { return nil }
         return tempo

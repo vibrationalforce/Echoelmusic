@@ -103,7 +103,7 @@ public enum MediaBrowser {
     /// Filename and folder classifications. One sample can be a drum sound and a loop.
     public enum Category: String, CaseIterable, Sendable {
         case drums = "Drums", bass = "Bass", melodic = "Melodic", vocals = "Vocals"
-        case effects = "Effects", loops = "Loops", untagged = "Uncategorized"
+        case effects = "Effects", loops = "Loops", pitched = "Stable pitch", timed = "Known tempo", untagged = "No name tag"
 
         private var terms: Set<String> {
             switch self {
@@ -113,7 +113,7 @@ public enum MediaBrowser {
             case .vocals: ["vocal", "vocals", "vox", "voice", "gesang", "acapella"]
             case .effects: ["fx", "sfx", "riser", "impact", "foley", "sweep", "atmo"]
             case .loops: ["loop", "loops", "break", "breaks", "breakbeat"]
-            case .untagged: []
+            case .pitched, .timed, .untagged: []
             }
         }
 
@@ -220,14 +220,24 @@ public enum MediaBrowser {
         let words = searchWords(query)
         return items.filter { item in
             if let kind, item.kind != kind { return false }
-            if let category, !item.categories.contains(category) { return false }
+            let measured = analysis[item.id]
+            let pitch = measured?.pitch.flatMap { Note.pitchRange.contains($0) ? $0 : nil }
+            let tempo = (item.tempo ?? measured?.bpm).flatMap { AudioRegion.nativeBPMRange.contains($0) && $0.isFinite ? $0 : nil }
+            if let category {
+                switch category {
+                case .pitched: guard item.kind == .audio, pitch != nil else { return false }
+                case .timed: guard item.kind == .audio, tempo != nil else { return false }
+                default: guard item.categories.contains(category) else { return false }
+                }
+            }
             guard !words.isEmpty else { return true }
             var fields = [item.name, item.origin.title, item.kind.title] + item.categories.map(\.rawValue)
-            if let pitch = analysis[item.id]?.pitch, Note.pitchRange.contains(pitch) {
+            if let pitch, item.kind == .audio {
                 let key = NoteEditing.name(of: pitch)
-                fields += [key, key.replacingOccurrences(of: "♯", with: "#")]
+                fields += [Category.pitched.rawValue, key, key.replacingOccurrences(of: "♯", with: "#")]
             }
-            if let tempo = item.tempo ?? analysis[item.id]?.bpm, tempo.isFinite, (1...999).contains(tempo) {
+            if let tempo, item.kind == .audio {
+                fields.append(Category.timed.rawValue)
                 fields.append("\(Int(tempo.rounded())) bpm")
                 fields.append("\(Int(tempo.rounded()))bpm")
             }

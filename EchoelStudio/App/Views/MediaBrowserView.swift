@@ -64,7 +64,10 @@ struct MediaBrowserView: View {
         .onChange(of: kind) { _, next in if let next, next != .audio { category = nil } }
         .onChange(of: listeningLevel) { _, level in engine.preview.setLevel(decibels: Double(level)) }
         .onChange(of: listensOnCue) { _, on in engine.preview.setCueOutput(on) }
-        .task(id: pitchJobIDs) { model.index(pitchJobs) }
+        .task(id: indexInput) {
+            guard scenePhase == .active, !model.isLoading else { return }
+            await model.index(soundJobs)
+        }
         .onDisappear { model.stopListening(engine.preview) }
     }
 
@@ -97,28 +100,27 @@ struct MediaBrowserView: View {
         MediaBrowser.items(of: store.project, origin: .song, package: documents.currentURL) + model.items
     }
 
-    /// The audio files whose note the browser measures, with where each is read from. Not the
-    /// Samples folder: measuring up to its 2,000 sounds would hold back the song's own files.
-    private var pitchJobs: [MediaBrowserModel.PitchJob] {
-        allItems.filter(Self.measuresNote).map { item in
-            MediaBrowserModel.PitchJob(id: item.id, url: url(of: item), loaded: item.media.flatMap { documents.samples[$0] })
-        }
+    private struct IndexInput: Equatable {
+        let revision: Int
+        let media: [MediaID]
+        let active: Bool
     }
 
-    private var pitchJobIDs: [String] { allItems.filter(Self.measuresNote).map(\.id) }
+    private var indexInput: IndexInput {
+        IndexInput(revision: model.indexRevision, media: store.project.media.map(\.id),
+                   active: scenePhase == .active && !model.isLoading)
+    }
 
-    private static func measuresNote(_ item: MediaBrowser.Item) -> Bool {
-        guard item.kind == .audio else { return false }
-        if case .samples = item.origin { return false }
-        return true
+    private var soundJobs: [MediaBrowserModel.SoundJob] {
+        allItems.filter { $0.kind == .audio }.map { item in
+            MediaBrowserModel.SoundJob(id: item.id, url: url(of: item), loaded: item.media.flatMap { documents.samples[$0] },
+                                       duration: item.duration)
+        }
     }
 
     private var list: some View {
         let all = allItems
-        var analysis = model.listeningAnalysis
-        for (id, reading) in model.pitches {
-            if case .note(let note) = reading { analysis[id, default: .init()].pitch = note.note }
-        }
+        let analysis = model.readings.mapValues { MediaBrowser.Analysis(pitch: $0.pitch?.note, bpm: $0.bpm) }
         let shown = MediaBrowser.shown(all, kind: kind, query: query, sort: sort, category: category, analysis: analysis)
         return List {
             EchoelSection {
@@ -133,6 +135,9 @@ struct MediaBrowserView: View {
                 }
                 if !model.isLoading, !all.contains(where: { if case .samples = $0.origin { true } else { false } }) {
                     NoteText("Put your samples into the Files app, in Echoelmusic › Samples, in folders if you like. They show here to hear and to place.")
+                }
+                if model.isIndexing {
+                    Text("Analysing pitch and tempo on this device…").font(Theme.Font.label)
                 }
                 if model.samplesCapped {
                     NoteText("The Samples folder holds more than \(MediaBrowserModel.samplesLimit) sounds; the browser lists \(MediaBrowserModel.samplesLimit) of them. Fewer folders in Samples bring the rest in.")
@@ -227,22 +232,13 @@ struct MediaBrowserView: View {
         var parts = [item.kind.title, item.origin.title]
         let tags = item.categories.filter { $0 != .untagged }.map(\.rawValue)
         if !tags.isEmpty { parts.append("Name/folder: " + tags.joined(separator: ", ")) }
-        if let result = model.listeningAnalysis[item.id] {
-            if let bpm = result.bpm { parts.append("Estimated " + NumberText.string(bpm, decimalsUpTo: 1) + " BPM") }
-            if let pitch = result.pitch, model.pitches[item.id] == nil {
-                parts.append("Measured " + NoteEditing.name(of: pitch))
-            }
+        if let result = model.readings[item.id] {
+            if item.tempo == nil, let bpm = result.bpm { parts.append("Estimated " + NumberText.string(bpm, decimalsUpTo: 1) + " BPM") }
+            if let pitch = result.pitch { parts.append(MediaBrowser.pitchText(note: pitch.note, cents: pitch.cents)) }
         }
         if let seconds = item.duration { parts.append(Self.length(seconds)) }
         if let rate = item.sampleRate { parts.append(NumberText.string(rate / 1_000, decimalsUpTo: 1) + " kHz") }
         if let bpm = item.tempo { parts.append(NumberText.string(bpm, decimalsUpTo: 1) + " BPM") }
-        if item.kind == .audio, let pitch = model.pitches[item.id] {
-            switch pitch {
-            case .measuring: break
-            case .none: parts.append("Note —")
-            case .note(let reading): parts.append(MediaBrowser.pitchText(note: reading.note, cents: reading.cents))
-            }
-        }
         return parts
     }
 
@@ -338,8 +334,7 @@ struct MediaBrowserView: View {
     }
 
     private func measuredNote(of item: MediaBrowser.Item) -> Int? {
-        if case .note(let reading) = model.pitches[item.id] { return reading.note }
-        return nil
+        model.readings[item.id]?.pitch?.note
     }
 
     /// Puts `item` at `destination`: the playhead's tick read now, at the tap, never in the body.

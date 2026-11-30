@@ -18,8 +18,7 @@ final class MediaBrowserModel {
     /// judge a sound and costs at most a few megabytes, whatever the file's length.
     nonisolated static let listeningSeconds: Double = 30
 
-    private(set) var listeningAnalysis: [String: MediaBrowser.Analysis] = [:]
-    @ObservationIgnored private var analysisTask: Task<Void, Never>?
+    private(set) var indexRevision = 0
 
     /// The files of the library's other songs and the imported ones, as last read.
     private(set) var items: [MediaBrowser.Item] = []
@@ -29,22 +28,17 @@ final class MediaBrowserModel {
     /// Why the last action did nothing, in a sentence; nil when it worked.
     var message: String?
 
-    /// What is known of an audio file's note.
-    enum Pitch: Equatable {
-        /// Not measured yet.
-        case measuring
-        /// Measured, and no note could be told: noise, a drum, a chord, a sweep.
-        case none
-        case note(SamplePitch.Reading)
+    struct SoundReading: Sendable {
+        let pitch: SamplePitch.Reading?
+        let bpm: Double?
     }
 
-    /// The note of each audio item, by item id, as far as the index has come.
-    private(set) var pitches: [String: Pitch] = [:]
-    /// Every reading this run of the app has made, by file (path, size, date): the browser opens
-    /// again without measuring again. The song stores none of it.
-    private static var pitchCache: [String: SamplePitch.Reading?] = [:]
-    @ObservationIgnored private var indexTask: Task<Void, Never>?
-    @ObservationIgnored private var indexed: Set<String> = []
+    private(set) var isIndexing = false
+    private var indexGeneration = 0
+    private(set) var readings: [String: SoundReading] = [:]
+    /// File revisions, shared across browser presentations. Holds descriptions only.
+    private static var fileReadings: [String: SoundReading] = [:]
+    @ObservationIgnored private var preferredItem: String?
 
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var listenTask: Task<Void, Never>?
@@ -108,8 +102,7 @@ final class MediaBrowserModel {
                 stop.request()
             }
             guard let self, !Task.isCancelled, !stop.isRequested else { return }
-            self.analysisTask?.cancel()
-            self.listeningAnalysis.removeAll()
+            self.indexRevision += 1
             self.items = found.items
             self.samplesCapped = found.capped
             self.isLoading = false
@@ -182,44 +175,73 @@ final class MediaBrowserModel {
         return nil
     }
 
-    // MARK: - Measuring the note
+    // MARK: - Local sound index
 
-    /// One file to measure: the item, where it is, and its decoded buffer when the song holds one.
-    struct PitchJob: Sendable {
+    struct SoundJob: Sendable {
         let id: String
         let url: URL?
         let loaded: SampleBuffer?
+        let duration: Double?
     }
 
-    /// Measures the note of every audio file in `jobs` not measured yet, one after the other, off
-    /// the main thread, and shows each as it comes. A file measured before — in this browser or an
-    /// earlier one — is taken from the cache.
-    func index(_ jobs: [PitchJob]) {
-        let fresh = jobs.filter { !indexed.contains($0.id) }
-        guard !fresh.isEmpty else { return }
-        for job in fresh {
-            indexed.insert(job.id)
-            pitches[job.id] = .measuring
-        }
-        let previous = indexTask
-        indexTask = Task { [weak self] in
-            await previous?.value
-            for job in fresh {
+    /// One analysis worker for the visible browser. A tap moves a file to the head of the
+    /// remaining queue. Leaving the browser cancels the task, including its current analysis.
+    func index(_ jobs: [SoundJob]) async {
+        indexGeneration += 1
+        let generation = indexGeneration
+        isIndexing = !jobs.isEmpty
+        defer { if indexGeneration == generation { isIndexing = false } }
+        var pending: [String: SoundJob] = [:]
+        for job in jobs { pending[job.id] = job }
+        var ordered = jobs.makeIterator()
+        var batch: [String: SoundReading] = [:]
+        readings.removeAll()
+        while !Task.isCancelled, !pending.isEmpty {
+            let next: SoundJob?
+            if let id = preferredItem, let preferred = pending.removeValue(forKey: id) {
+                next = preferred
+            } else {
+                guard let job = ordered.next() else { break }
+                next = pending.removeValue(forKey: job.id)
+            }
+            guard let job = next else { continue }
+            let key = await Task.detached(priority: .utility) { job.url.flatMap(Self.fileKey) }.value
+            guard !Task.isCancelled else { return }
+            let result: SoundReading
+            if let key, let cached = Self.fileReadings[key] {
+                result = cached
+            } else {
+                let work = Task.detached(priority: .utility) {
+                    Self.measure(job)
+                }
+                let measured = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
                 guard !Task.isCancelled else { return }
-                let known = MediaBrowserModel.pitchCache
-                let result = await Task.detached(priority: .utility) { () -> (key: String?, reading: SamplePitch.Reading?) in
-                    let key = job.url.flatMap { MediaBrowserModel.fileKey($0) }
-                    if let key, let hit = known[key] { return (key, hit) }
-                    let buffer = job.loaded ?? job.url.flatMap {
-                        MediaBrowserModel.decodeOpening(of: $0, seconds: SamplePitch.analysedSeconds)
-                    }
-                    return (key, buffer.flatMap { SamplePitch.reading(of: $0) })
-                }.value
-                guard let self else { return }
-                if let key = result.key { MediaBrowserModel.pitchCache[key] = .some(result.reading) }
-                self.pitches[job.id] = result.reading.map { .note($0) } ?? Pitch.none
+                guard let measured else { continue }
+                result = measured
+                if let key {
+                    if Self.fileReadings.count >= 4096 { Self.fileReadings.removeAll(keepingCapacity: true) }
+                    Self.fileReadings[key] = result
+                }
+            }
+            batch[job.id] = result
+            if readings.isEmpty || batch.count >= 8 || preferredItem == job.id {
+                readings.merge(batch) { _, new in new }
+                batch.removeAll(keepingCapacity: true)
             }
         }
+        if !Task.isCancelled { readings.merge(batch) { _, new in new } }
+    }
+
+    nonisolated private static func measure(_ job: SoundJob) -> SoundReading? {
+        guard !Task.isCancelled, let buffer = job.loaded ?? job.url.flatMap({
+            decodeOpening(of: $0, seconds: listeningSeconds)
+        }) else { return nil }
+        let pitch = SamplePitch.reading(of: buffer)
+        guard !Task.isCancelled else { return nil }
+        let duration = job.duration ?? Double(buffer.frameCount) / buffer.sampleRate
+        let bpm = duration >= TempoDetector.minimumSeconds
+            ? TempoDetector.detect(buffer, mediaDurationSeconds: duration, isCancelled: { Task.isCancelled })?.bpm : nil
+        return SoundReading(pitch: pitch, bpm: bpm)
     }
 
     /// A file's identity for the cache: its path, size and date, so a changed file is measured again.
@@ -299,11 +321,10 @@ final class MediaBrowserModel {
             return
         }
         listenTask?.cancel()
-        analysisTask?.cancel()
         guard item.canListen else { return }
+        preferredItem = item.id
         if let loaded {
             listening = (item.id, player.play(loaded))
-            analyse(loaded, item: item)
             message = nil
             return
         }
@@ -325,29 +346,12 @@ final class MediaBrowserModel {
                 return
             }
             self.listening = (id, player.play(decoded))
-            self.analyse(decoded, item: item)
             self.message = nil
-        }
-    }
-
-    private func analyse(_ buffer: SampleBuffer, item: MediaBrowser.Item) {
-        guard listeningAnalysis[item.id] == nil else { return }
-        analysisTask = Task { [weak self] in
-            let work = Task.detached(priority: .utility) {
-                let pitch = SamplePitch.reading(of: buffer)?.note
-                let beat = item.tempo == nil && !Task.isCancelled
-                    ? TempoDetector.detect(buffer, isCancelled: { Task.isCancelled })?.bpm : nil
-                return MediaBrowser.Analysis(pitch: pitch, bpm: beat)
-            }
-            let reading = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
-            guard !Task.isCancelled else { return }
-            self?.listeningAnalysis[item.id] = reading
         }
     }
 
     func stopListening(_ player: PreviewPlayer) {
         listenTask?.cancel()
-        analysisTask?.cancel()
         player.stop()
         listening = nil
     }

@@ -26,6 +26,16 @@ final class MediaBrowserTests: XCTestCase {
         XCTAssertTrue(MediaBrowser.filtered(results, kind: .audio, query: "132bpm").isEmpty)
     }
 
+    func testMeasuredFiltersFindUnnamedSoundsAndRejectInvalidAndMissingReadings() {
+        let tone = item("001"), loop = item("002"), unknown = item("003"), bad = item("004")
+        let sounds = [tone, loop, unknown, bad]
+        let readings = [tone.id: MediaBrowser.Analysis(pitch: 61), loop.id: .init(bpm: 140),
+                        bad.id: .init(pitch: 128, bpm: .nan)]
+        XCTAssertEqual(MediaBrowser.filtered(sounds, kind: .audio, query: "", category: .pitched, analysis: readings), [tone])
+        XCTAssertEqual(MediaBrowser.filtered(sounds, kind: .audio, query: "140bpm", category: .timed, analysis: readings), [loop])
+        XCTAssertEqual(MediaBrowser.filtered(sounds, kind: nil, query: "stable pitch", analysis: readings), [tone])
+    }
+
     // MARK: - Filter and search
 
     func testTheKindFilterKeepsOnlyThatKindAndNilKeepsAll() {
