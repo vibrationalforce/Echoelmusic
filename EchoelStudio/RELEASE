@@ -1,41 +1,12 @@
-11.0.0 — note values by default on delay and LFO fields, a loop strip in Arrange, and the note editor's Transpose, Duplicate and Legato
+11.0.0 — Bass articulation and effect browser
 
-New since 10090, built by the Echoel Studio run; nothing here is device-verified yet.
-- Times and slow rates read as note values first: a delay's time, a chorus, phaser, flanger or
-  tremolo rate, an envelope time where it lies on a note. "1/8 dotted" for 375 ms at 120 BPM,
-  "≈ 1/8 dotted" when near, and the exact time and rate beside it in the small line. A long press
-  chooses how times read on this device (Note Value, Seconds, Milliseconds, Hertz), sets a note
-  value exactly, and copies each form. Pitches and filter frequencies stay in Hz.
-- While times read as note values, moving a delay time or a modulation rate lands on note values
-  (straight, dotted, triplet) at the song's tempo. Envelope and compressor times stay free. A
-  later tempo change does not move a time that was set before it.
-- Arrange: a loop strip above the ruler. Drag across it to draw the bars the song loops over, tap
-  the drawn bars to turn the loop on or off, "Loop the Whole Song" in its menu goes back. The
-  drawn loop is kept for the song while the app runs and is not saved in the song file.
-- Arrange: a tap on a marker plays from it. On a hardware keyboard "[" and "]" go to the marker
-  before or after the playhead.
-- Note editor: Select All (⌘A) when nothing is chosen; for chosen notes, "Edit Notes" with Up or
-  Down a semitone (⌥↑, ⌥↓) or an octave, Duplicate (⌘D) and Legato. Each is one undo step.
-- The note editor and the drum step grid show where the song plays, while it plays the clip from
-  Arrange.
+Pocket Pulse joins the Bass presets. Onset Softness shapes the first 12 ms of a new strike.
+The instrument surface and track inspector group presets by sound. The insert browser groups
+the 25 standard effects by mix function. Existing Audio Unit identifiers are preserved.
 
-Still new for a first look, from 10089 and 10090: exact values, "Tempo Calculator…", the note
-grid on the full-screen Field and on the Instrument page with colourless clouds, 57 scales with
-chords for every one, "Styles…", "Find Key…", "Idea…", "Report…", songs as format 5.
-
-Previous: 10090. A green commit that changes this file uploads build 10000 + run number. A test
-list, not a source for claims (ContentPipeline/CLAIMS.md).
-
-Five checks, each one action and a yes or no. A screen recording of all five is the best answer.
-1. Add a Delay. Does its Time read as a note value with the ms beside it, and does dragging it
-   land on note values? Long press: switch to Milliseconds and back. Does the field follow?
-2. Arrange: drag across the strip above the ruler over bars 3 to 4, Play. Does the song loop
-   there, and does a tap on the band stop the looping?
-3. Note editor: choose some notes, "Edit Notes", Duplicate, then Up an Octave. Did each land
-   right, and does Undo take back one step at a time?
-4. Add a marker, Stop, tap it, Play. Does the song start at the marker? With a keyboard, do "["
-   and "]" jump between markers?
-5. Sixteen bars in two to five minutes, as before: a beat, a bass line or a chord, then Play.
-   Where does it stop being possible or pleasant?
-
-The open checks of 10079 to 10090 rest until this recording exists.
+Five device checks
+1. On an instrument track, choose Bass → Pocket Pulse. Does the name appear in the inspector?
+2. Play detached sixteenths and change Onset Softness from zero to full. Does the attack soften?
+3. With 808 Glide, overlap two notes. Does the second note slide continuously?
+4. In Add Effect, search for Dynamics Compressor. Can you insert the chosen compressor?
+5. In AUM, save a session with the Echoelmusic Synth set to Pocket Pulse. After reopening, does it recall the sound?
