@@ -66,7 +66,7 @@ public final class FieldHaptics {
         state = reason
         last = nil
         previousBeat = nil
-        lastTime = nil
+        // Keep the last physical request across rapid mute/re-arm cycles.
         output.stop()
     }
 

@@ -75,6 +75,20 @@ final class FieldHapticsTests: XCTestCase {
         }
     }
 
+    @MainActor func testRearmingCannotBypassTheOutputRateLimit() async {
+        let sink = HapticSink(), session = FieldHaptics(output: sink)
+        let meter = MeterMap(signature: .common)
+        session.arm()
+        session.observe(tick: 0, meter: meter, uptime: 1)
+        session.mute()
+        session.arm()
+        session.observe(tick: 0, meter: meter, uptime: 1.01)
+        XCTAssertNil(session.last)
+        XCTAssertEqual(sink.pulses.count, 1)
+        session.observe(tick: MusicalTime.ticksPerQuarter, meter: meter, uptime: 1.125)
+        XCTAssertEqual(sink.pulses.count, 2)
+    }
+
     @MainActor func testUnavailableFailureInterruptionAndExplicitRetry() async {
         let sink = HapticSink(), session = FieldHaptics(output: sink)
         let meter = MeterMap(signature: .common)

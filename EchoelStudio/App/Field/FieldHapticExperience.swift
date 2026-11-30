@@ -85,8 +85,12 @@ struct FieldHapticExperience: View {
             guard phase == .active, haptics.state == .armed, audio.isPlaying else { return }
             while !Task.isCancelled && audio.isPlaying && phase == .active && haptics.state == .armed {
                 let project = store.project
-                haptics.observe(tick: audio.playheadTick(in: project), meter: audio.playedMeterMap(of: project),
-                                uptime: ProcessInfo.processInfo.systemUptime)
+                let heard = audio.heardTick(in: project)
+                if heard.isFinite, heard >= 0, heard <= Double(MusicalTime.maximumTick) {
+                    haptics.observe(tick: TimelineGeometry.tick(clamping: heard),
+                                    meter: audio.playedMeterMap(of: project),
+                                    uptime: ProcessInfo.processInfo.systemUptime)
+                }
                 do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
             }
         }
