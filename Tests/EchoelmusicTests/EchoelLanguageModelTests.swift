@@ -82,8 +82,11 @@ final class EchoelLanguageModelTests: XCTestCase {
                 throw EchoelAIError.unavailable
             }
         }
-        let router = EchoelAIRouter(mode: .onDevice, onDevice: FailingLocal(),
-                                    cloud: MockModel(available: true, tag: "remote"))
+        let router = EchoelAIRouter(
+            mode: .onDevice,
+            onDevice: FailingLocal(),
+            cloud: MockModel(available: true, tag: "CLOUD")
+        )
         let response = await router.respond(to: "describe", grounding: "One selected track")
         XCTAssertEqual(response, "One selected track")
     }
