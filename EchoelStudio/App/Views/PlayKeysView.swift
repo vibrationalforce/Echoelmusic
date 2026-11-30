@@ -211,24 +211,9 @@ struct PlayKeysView: View {
     }
 
     /// The live track as the menu's selection: it reads the track the keys play now, and a choice
-    /// points them at another (`choose(_:)`).
+    /// points them at another.
     private func liveTrack(_ current: TrackID) -> Binding<TrackID> {
-        Binding(get: { current }, set: { choose($0) })
-    }
-
-    /// Points the keys at `track`, as the keys button on its row in Tracks does
-    /// (`AudioEngine.setLiveTrack`). While another instrument track is armed, `track` is armed in its
-    /// place (`LiveTrackChoice.movesArm`): arming an instrument track makes it the live one and opens
-    /// or closes no input (`RecordController.toggleArm`), and the next take goes to the track the
-    /// keys play. Nothing while a take records: the menu has gone, and a choice that arrives as one
-    /// begins is dropped.
-    private func choose(_ track: TrackID) {
-        guard !recording.isRecording else { return }
-        if LiveTrackChoice.movesArm(to: track, armed: recording.armedTrack, in: store.project) {
-            Task { await recording.toggleArm(track) }
-        } else {
-            engine.setLiveTrack(track)
-        }
+        Binding(get: { current }, set: { id in Task { await recording.chooseLiveInstrument(id) } })
     }
 }
 

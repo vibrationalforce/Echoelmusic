@@ -78,6 +78,17 @@ final class RecordController {
         }
     }
 
+    /// The keys picker and Arrange select the same live instrument. Keep an existing
+    /// instrument arm with the keys, and leave an armed audio input alone.
+    func chooseLiveInstrument(_ track: TrackID) async {
+        guard !isRecording, store.project.track(track)?.kind == .instrument else { return }
+        if LiveTrackChoice.movesArm(to: track, armed: armedTrack, in: store.project) {
+            await toggleArm(track)
+        } else if engine.liveTrackID(in: store.project) != track {
+            engine.setLiveTrack(track)
+        }
+    }
+
     /// Arms `track`, or disarms it when it is the armed one. An instrument track records what is
     /// played on MIDI and plays it live; it needs no audio input.
     func toggleArm(_ track: TrackID) async {

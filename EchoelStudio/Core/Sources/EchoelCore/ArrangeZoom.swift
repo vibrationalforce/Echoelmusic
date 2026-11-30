@@ -22,6 +22,16 @@ public enum ArrangeZoom {
     /// What one press of Zoom In multiplies the level by; Zoom Out divides by it.
     public static let step: Double = 2
 
+    /// Keep a point in the visible timeline over the same musical instant as its width changes.
+    public static func anchoredLeft(left: Double, finger: Double, width: Double, content: Double,
+                                    from initial: Double, to final: Double) -> Double? {
+        guard left.isFinite, finger.isFinite, width.isFinite, width > 0, content.isFinite, content > 0 else { return nil }
+        let x = min(max(finger, 0), width)
+        let ratio = level(final) / level(initial)
+        let target = (max(0, left) + x) * ratio - x
+        return min(max(0, target), max(0, content * ratio - width))
+    }
+
     /// The stored `value` as a level the arrangement can draw: not a number, zero or negative read
     /// as `base`; anything else held inside `range`.
     public static func level(_ value: Double) -> Double {

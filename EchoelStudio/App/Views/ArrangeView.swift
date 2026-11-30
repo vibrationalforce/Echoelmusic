@@ -26,6 +26,8 @@ import SwiftUI
 /// of sight from the kept place (`ArrangePaging`).
 struct ArrangeView: View {
     @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var liveEngine
+    @Environment(RecordController.self) private var liveRecording
     @Environment(StudioRouter.self) private var router
     @Environment(DocumentController.self) private var documents
     /// The video files' hits; they change only when a file's search ends.
@@ -58,12 +60,20 @@ struct ArrangeView: View {
     /// The live factor of a pinch in progress; it resets itself on release or when a scroll takes
     /// the touch, and the zoom changes once, when the fingers lift.
     @State private var contacts = ArrangeContacts()
-    @GestureState private var pinch: CGFloat = 1
+    private struct Pinch: Equatable {
+        let zoom: Double
+        let left: Double
+        let finger: Double
+        let width: Double
+        let content: Double
+        var factor: Double
+    }
+    @GestureState private var pinch: Pinch?
     /// Empty bars drawn past the song's end, so there is always room to place the next clip.
     private static let spareBars = 8
 
     /// The zoom shown now: the one at rest times the pinch under the fingers.
-    private var shownZoom: Double { ArrangeZoom.zoomed(zoom, by: Double(pinch)) }
+    private var shownZoom: Double { pinch.map { ArrangeZoom.zoomed($0.zoom, by: $0.factor) } ?? zoom }
 
     var body: some View {
         let project = store.project
@@ -198,16 +208,29 @@ struct ArrangeView: View {
             viewport.visible = shown
         }
         .background {
-            PlayheadFollower(ticksPerPoint: ticksPerPoint, follows: followsPlayhead, contentWidth: Double(laneWidth),
+            PlayheadFollower(ticksPerPoint: ticksPerPoint, follows: followsPlayhead && pinch == nil, contentWidth: Double(laneWidth),
                              viewport: viewport, position: $lanePosition)
         }
-        .simultaneousGesture(pinchGesture)
+        .simultaneousGesture(pinchGesture(contentWidth: laneWidth))
+        .onChange(of: pinch) { previous, current in
+            guard let start = current ?? previous,
+                  let left = ArrangeZoom.anchoredLeft(left: start.left, finger: start.finger, width: start.width,
+                                                     content: start.content, from: start.zoom, to: shownZoom) else { return }
+            lanePosition.scrollTo(x: CGFloat(left))
+        }
     }
 
     /// Two fingers zoom the song's time; the zoom is written once, when they lift.
-    private var pinchGesture: some Gesture {
+    private func pinchGesture(contentWidth: CGFloat) -> some Gesture {
         MagnifyGesture()
-            .updating($pinch) { value, state, _ in state = value.magnification }
+            .updating($pinch) { value, state, _ in
+                if state == nil {
+                    let rect = viewport.visible
+                    state = Pinch(zoom: zoom, left: rect.minX, finger: value.startAnchor.x * rect.width,
+                                  width: rect.width, content: contentWidth, factor: 1)
+                }
+                state?.factor = Double(value.magnification)
+            }
             .onEnded { value in zoom = ArrangeZoom.zoomed(zoom, by: Double(value.magnification)) }
     }
 
@@ -268,7 +291,9 @@ struct ArrangeView: View {
     /// A track name's hold menu; a video track with hits also switches Snap to Hits.
     /// A track's name in the names column, with its menu on a long press.
     private func trackName(_ track: Track, showsHits: Bool) -> some View {
-        Text(track.name)
+        let playable = track.kind == .instrument
+        let selected = playable && liveEngine.liveTrackID(in: store.project) == track.id
+        let label = Text(track.name)
             .font(Theme.Font.label)
             .foregroundStyle(Theme.Color.text)
             .lineLimit(2)
@@ -277,11 +302,24 @@ struct ArrangeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: rowHeight(store.project))
             .background(Theme.Color.surface)
+            .overlay(alignment: .leading) {
+                if selected { Rectangle().fill(Theme.Color.accent).frame(width: 3).accessibilityHidden(true) }
+            }
+        return Group {
+            if playable && !liveRecording.isRecording {
+                Button {
+                    guard !contacts.blocksEdits else { return }
+                    Task { await liveRecording.chooseLiveInstrument(track.id) }
+                } label: { label }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityHint("Play this track on the keys. Hold for track actions.")
+            } else {
+                label.accessibilityHint("Hold for track actions.")
+            }
+        }
             .contextMenu { trackMenu(track, showsHits: showsHits) }
-            // VoiceOver reaches the track's menu here — Automate and Modulate are nowhere else in
-            // Arrange (audit 2026-11-19, UX #3): double-tap and hold opens it.
             .accessibilityLabel(track.name)
-            .accessibilityHint("Double-tap and hold for the track's menu: Automate, Modulate, Rename.")
             .accessibilityAction(named: "Rename Track") { router.sheet = .rename(.track(track.id)) }
     }
 
@@ -1033,6 +1071,16 @@ private struct PlacementBlock: View {
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.small).stroke(color, lineWidth: 1)
             )
+            .overlay(alignment: .bottom) {
+                if !clip.notes.isEmpty {
+                    ClipNoteMarks(notes: clip.notes, length: clip.length, tint: color)
+                        .equatable()
+                        .frame(height: max(4, (rowHeight - Theme.Space.s) * 0.48))
+                        .padding(.bottom, Theme.Space.xs)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 Text(clip.name)
                     .font(Theme.Font.caption)
@@ -1219,7 +1267,9 @@ private struct PlacementBlock: View {
 
     /// The block's VoiceOver label: name, where, how long, and whether it is a linked copy.
     private var spokenLabel: String {
-        let base = "\(clip.name), bar \(startBar), " + ArrangeView.barsLabel(lengthBars)
+        let count = clip.notes.count
+        let summary = clip.audio == nil ? (count == 1 ? ", 1 note" : ", \(count) notes") : ""
+        let base = "\(clip.name), bar \(startBar), " + ArrangeView.barsLabel(lengthBars) + summary
         return uses >= 2 ? "\(base), linked, plays in \(uses) places" : base
     }
 
@@ -1773,6 +1823,28 @@ private struct RegionBlock: View {
     /// Joins the region with the pieces of the same file it continues — only when no bounce is needed.
     private func consolidate() {
         if let command = Arranging.consolidated(region, in: track, project: store.project) { documents.attempt(command) }
+    }
+}
+
+/// A preview of the saved notes. Zoom only rescales the canvas; the marks change with the clip.
+private struct ClipNoteMarks: View, Equatable {
+    let notes: [Note]
+    let length: Tick
+    let tint: Color
+
+    var body: some View {
+        let picture = ClipNoteOverview(notes: notes, length: length)
+        Canvas { context, size in
+            var path = Path()
+            for mark in picture.marks {
+                let x = mark.minX * size.width
+                path.addRect(CGRect(x: x, y: mark.minY * size.height,
+                                    width: min(size.width - x, max(1, mark.width * size.width)),
+                                    height: max(1, mark.height * size.height)))
+            }
+            context.fill(path, with: .color(tint))
+        }
+        .clipped()
     }
 }
 

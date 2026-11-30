@@ -2,6 +2,19 @@ import XCTest
 @testable import EchoelCore
 
 final class ArrangeZoomTests: XCTestCase {
+    func testPinchKeepsTheBeatUnderTheFingersAndClampsAtEitherEdge() {
+        XCTAssertEqual(ArrangeZoom.anchoredLeft(left: 500, finger: 100, width: 300, content: 2400,
+                                                from: 1, to: 2), 1100)
+        XCTAssertEqual(ArrangeZoom.anchoredLeft(left: 1100, finger: 100, width: 300, content: 4800,
+                                                from: 2, to: 1), 500)
+        XCTAssertEqual(ArrangeZoom.anchoredLeft(left: 10, finger: 220, width: 300, content: 1200,
+                                                from: 1, to: 0.5), 0)
+        XCTAssertEqual(ArrangeZoom.anchoredLeft(left: 700, finger: 30, width: 300, content: 1000,
+                                                from: 1, to: 0.5), 200)
+        XCTAssertNil(ArrangeZoom.anchoredLeft(left: 0, finger: .nan, width: 300, content: 1000,
+                                             from: 1, to: 2))
+    }
+
     private let bar = MusicalTime.ticksPerBar(.common)
     private let levels: [Double] = [0.25, 0.5, 1, 1.5, 2, 4, 8]
     /// Two bars of 4/4, then 7/8 from bar 3 on.
