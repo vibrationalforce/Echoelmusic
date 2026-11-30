@@ -243,23 +243,9 @@ jobs:
 
   # Job 5: Security Scan
   security-scan:
-    name: Security Vulnerability Scan
-    runs-on: ubuntu-latest
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-    - name: Run Security Scan
-      run: |
-        echo "🔒 Running security scan..."
-        # Check for common security issues
-        find Sources -name "*.swift" -exec grep -Hn "TODO.*security\|FIXME.*security" {} \; || true
-        # Check for hardcoded secrets
-        grep -rn "password\s*=\s*[\"']" Sources --include='*.swift' 2>/dev/null | grep -v '//' | head -5 || true
-        grep -rn "apiKey\s*=\s*[\"']" Sources --include='*.swift' 2>/dev/null | grep -v '//' | head -5 || true
-        echo "✅ Security scan completed"
-      continue-on-error: true
+    permissions:
+      contents: read
+    uses: ./.github/workflows/secret-scan.yml
 
   # Job 6: Build Archive (Release)
   build-archive:
