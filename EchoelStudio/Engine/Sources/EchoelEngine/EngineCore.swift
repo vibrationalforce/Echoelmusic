@@ -280,6 +280,8 @@ public final class EngineCore: @unchecked Sendable {
     private var nudgedBy: Int64 = 0
     private var wasPlaying = false
     private var nextBeat: Tick = 0
+    /// Render-owned. A Start or locate did not fit; rejoin at an exact sixteenth when space returns.
+    private var clockNeedsResume = false
     private var nextClock: Tick = 0
     /// Ticks at the start and end of the chunk being mixed; automated gains ramp between them.
     private var mixFrom: Double = 0
@@ -991,7 +993,11 @@ public final class EngineCore: @unchecked Sendable {
         }
         let playing = transportAsked
         let clocking = clockFlag.load(ordering: .relaxed)
-        if clocking { sendTransport(playing: playing, sought: seek >= 0) }
+        if clocking {
+            sendTransport(playing: playing, sought: seek >= 0)
+        } else {
+            clockNeedsResume = false
+        }
         let timecoding = sendTimecodeTransport(playing: playing, sought: seek >= 0)
         let stopping = wasPlaying && !playing
         // What a hosted unit learns as "the transport changed": a start, a stop or a jump.
@@ -1920,9 +1926,12 @@ public final class EngineCore: @unchecked Sendable {
         nextClock = clock
     }
 
-    private func emit(_ status: UInt8, _ data1: UInt8 = 0, _ data2: UInt8 = 0, at offset: Int = 0) {
+    /// One slot stays free for Stop. A locate also needs room for Continue and its first tick.
+    @discardableResult
+    private func emit(_ status: UInt8, _ data1: UInt8 = 0, _ data2: UInt8 = 0,
+                      at offset: Int = 0, reserving slots: Int = 1) -> Bool {
         clockOut.push(TimedMIDIMessage(hostTime: callHostTime, frame: chunkStart + offset,
-                                       status: status, data1: data1, data2: data2))
+                                       status: status, data1: data1, data2: data2), reserving: slots)
     }
 
     /// One channel message of the `noteOut` slot, at its frame in this chunk. One the ring has no
@@ -1943,19 +1952,26 @@ public final class EngineCore: @unchecked Sendable {
     /// following the clock lands on the same sixteenth.
     private func sendTransport(playing: Bool, sought: Bool) {
         if wasPlaying, !playing {
-            emit(0xFC)
+            clockNeedsResume = false
+            emit(0xFC, reserving: 0)
             return
         }
         guard playing, !wasPlaying || sought else { return }
         if !wasPlaying, playhead == 0 {
-            emit(0xFA)
+            clockNeedsResume = !emit(0xFA, reserving: 2)
             return
         }
-        if wasPlaying { emit(0xFC) }
+        if wasPlaying { emit(0xFC, reserving: 0) }
         let tick = current?.snapshot.time.tick(atSample: playhead) ?? 0
+        clockNeedsResume = !sendClockLocation(tick: tick, offset: 0)
+    }
+
+    private func sendClockLocation(tick: Tick, offset: Int) -> Bool {
         let sixteenth = Swift.min(Swift.max(tick / (MusicalTime.ticksPerQuarter / 4), 0), 0x3FFF)
-        emit(0xF2, UInt8(sixteenth & 0x7F), UInt8(sixteenth >> 7))
-        emit(0xFB)
+        guard emit(0xF2, UInt8(sixteenth & 0x7F), UInt8(sixteenth >> 7), at: offset, reserving: 3)
+        else { return false }
+        // This is the ring's only producer; a reader can only increase the space just reserved.
+        return emit(0xFB, at: offset)
     }
 
     /// MTC's transport, before `wasPlaying` moves on: a full frame of where the song stands at a
@@ -1983,7 +1999,13 @@ public final class EngineCore: @unchecked Sendable {
         while true {
             let sample = snapshot.time.sample(at: nextClock)
             guard sample < blockEnd else { break }
-            if emitting { emit(0xF8, at: Int(Swift.max(sample - playhead, 0))) }
+            if emitting {
+                let offset = Int(Swift.max(sample - playhead, 0))
+                if clockNeedsResume, nextClock.isMultiple(of: MusicalTime.ticksPerQuarter / 4) {
+                    clockNeedsResume = !sendClockLocation(tick: nextClock, offset: offset)
+                }
+                if !clockNeedsResume { emit(0xF8, at: offset) }
+            }
             nextClock += clockTicks
         }
     }

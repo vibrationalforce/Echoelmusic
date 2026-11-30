@@ -53,10 +53,11 @@ public final class SPSCRing<Element: Sendable>: @unchecked Sendable {
         storage.deallocate()
     }
 
+    /// The producer can leave room for a later transport message in the same FIFO.
     @discardableResult
-    func push(_ element: Element) -> Bool {
+    func push(_ element: Element, reserving slots: Int = 0) -> Bool {
         let w = written.load(ordering: .relaxed)
-        guard w - consumed.load(ordering: .acquiring) < capacity else { return false }
+        guard w - consumed.load(ordering: .acquiring) < capacity - Swift.max(slots, 0) else { return false }
         storage[w % capacity] = element
         written.store(w + 1, ordering: .releasing)
         return true

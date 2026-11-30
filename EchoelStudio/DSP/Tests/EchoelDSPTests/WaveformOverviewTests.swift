@@ -18,8 +18,10 @@ final class WaveformOverviewTests: XCTestCase {
         var builder = WaveformOverview.Builder(framesPerColumn: 2)
         left.withUnsafeMutableBufferPointer { l in
             right.withUnsafeMutableBufferPointer { r in
-                [l.baseAddress!, r.baseAddress!].withUnsafeBufferPointer {
-                    builder.append(planar: $0.baseAddress!, channels: 2, frames: 4)
+                guard let left = l.baseAddress, let right = r.baseAddress else { return XCTFail("missing channel") }
+                [left, right].withUnsafeBufferPointer { pointers in
+                    guard let channels = pointers.baseAddress else { return XCTFail("missing channel pointers") }
+                    builder.append(planar: channels, channels: pointers.count, frames: l.count)
                 }
             }
         }
