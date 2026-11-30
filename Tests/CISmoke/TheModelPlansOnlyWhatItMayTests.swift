@@ -136,6 +136,43 @@ final class TheModelPlansOnlyWhatItMayTests: XCTestCase {
         XCTAssertEqual(thrown, .modelFailed)
     }
 
+    /// Providers can return normally even when cancellation is requested during an await.
+    /// No cancelled availability check may start inference; no late answer may become an edit.
+    func testCancellationOnEitherSideOfTheModelDropsTheProposal() async {
+        actor CancellingBrain: BrainBackend {
+            let whenChecking: Bool
+            var calls = 0
+
+            init(whenChecking: Bool) { self.whenChecking = whenChecking }
+            var isAvailable: Bool {
+                get async {
+                    if whenChecking { withUnsafeCurrentTask { $0?.cancel() } }
+                    return true
+                }
+            }
+            func respond(to prompt: String) async throws -> String {
+                calls += 1
+                withUnsafeCurrentTask { $0?.cancel() }
+                return #"{"actions":[{"command":"project.describeState","arguments":{}}]}"#
+            }
+        }
+
+        for whenChecking in [true, false] {
+            let brain = CancellingBrain(whenChecking: whenChecking)
+            let snapshot = basis
+            let cancelled = await Task {
+                do {
+                    _ = try await EchoelModelPlanner(brain: brain).propose("describe", state: snapshot)
+                    return false
+                } catch is CancellationError { return true }
+                catch { return false }
+            }.value
+            XCTAssertTrue(cancelled)
+            let calls = await brain.calls
+            XCTAssertEqual(calls, whenChecking ? 0 : 1)
+        }
+    }
+
     // MARK: 6
 
     func testThePromptKeepsTheRequestAndTheFactsAsData() async {
