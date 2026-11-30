@@ -19,12 +19,12 @@ on:
       # what holds such a merge — every docs/webapp/ path from the merge base on (2026-11).
       - '!docs/webapp/**'
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
+    # Integration requires a pull request and human review.
+    if: ${{ false }}
     name: Auto-Merge Docs Changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
