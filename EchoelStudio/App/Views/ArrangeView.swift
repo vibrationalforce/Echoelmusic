@@ -1837,8 +1837,8 @@ private struct ClipNoteMarks: View, Equatable {
         Canvas { context, size in
             var path = Path()
             for mark in picture.marks {
-                let x = mark.minX * size.width
-                path.addRect(CGRect(x: x, y: mark.minY * size.height,
+                let x = mark.x * size.width
+                path.addRect(CGRect(x: x, y: mark.y * size.height,
                                     width: min(size.width - x, max(1, mark.width * size.width)),
                                     height: max(1, mark.height * size.height)))
             }
