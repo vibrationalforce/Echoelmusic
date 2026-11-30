@@ -63,6 +63,20 @@ final class StepEditingTests: XCTestCase {
         XCTAssertEqual(notes.map(\.velocity), [78, 78, 78])
     }
 
+    func testBeatLabelsFollowTheClipMeterAtEachStepStart() {
+        let quarter = MusicalTime.ticksPerQuarter
+        let meter = MeterMap(signature: .common, changes: [
+            TimeSignatureChange(tick: 4 * quarter, signature: TimeSignature(7, 8))
+        ])
+        XCTAssertEqual(StepEditing.beatLabel(at: 0, meter: meter), "1.1")
+        XCTAssertEqual(StepEditing.beatLabel(at: quarter * 3, meter: meter), "1.4")
+        XCTAssertNil(StepEditing.beatLabel(at: quarter * 2 / 3, meter: meter))
+        XCTAssertNil(StepEditing.beatLabel(at: -1, meter: meter))
+        XCTAssertEqual(StepEditing.beatLabel(at: quarter * 4, meter: meter), "2.1")
+        XCTAssertEqual(StepEditing.beatLabel(at: quarter * 7, meter: meter), "2.7")
+        XCTAssertEqual(StepEditing.beatLabel(at: quarter * 15 / 2, meter: meter), "3.1")
+    }
+
     func testAOneBarClipHasSixteenSixteenths() throws {
         let (p, id) = try project()
         XCTAssertEqual(StepEditing.stepCount(of: try clip(p, id), step: step), 16)

@@ -39,11 +39,20 @@ struct ClipEditorView: View {
         snap.editorStep(meter: store.project.clipMeter(clip.id))
     }
 
-    /// The step grid's cell: the magnet's step from a thirty-second triplet up to a quarter, else
-    /// a sixteenth — a drum row needs cells, and 128 to a bar would not fit a finger.
-    private func drumStep(for clip: Clip) -> Tick {
-        let step = grid(for: clip)
-        return (80...MusicalTime.ticksPerQuarter).contains(step) ? step : NoteEditing.freeNoteLength
+    private func stepLengthPicker(meter: MeterMap) -> some View {
+        let choice = snap.stepGridChoice(meter: meter)
+        let selection = Binding(get: { snap.stepGridChoice(meter: meter) }, set: { snap = $0 })
+        return Menu {
+            Picker("Step length", selection: selection) {
+                ForEach(SnapGrid.allCases.filter { $0.stepGridChoice(meter: meter) == $0 }, id: \.self) { value in
+                    Text(value.title).tag(value).accessibilityLabel(value.spokenTitle)
+                }
+            }
+        } label: {
+            Text("Step \(choice.title)")
+        }
+        .accessibilityLabel("Step length")
+        .accessibilityValue(choice.spokenTitle)
     }
 
     private func editedClip(_ track: Track) -> Clip? {
@@ -81,7 +90,10 @@ struct ClipEditorView: View {
                 if let track, page == .sound {
                     SoundPanel(track: track)
                 } else if let track, let clip = editedClip(track), !showsRoll && clip.audio == nil {
-                    StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: drumStep(for: clip), drumKit: track.instrument.device == .drums, audition: audition)
+                    let meter = store.project.clipMeter(clip.id)
+                    let choice = snap.stepGridChoice(meter: meter)
+                    StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: choice.editorStep(meter: meter),
+                                 drumKit: track.instrument.device == .drums, audition: audition)
                 } else if let track, let clip = editedClip(track) {
                     PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
                               snap: snap, zoom: PianoRoll.zoomLevels[zoomIndex], audition: audition)
@@ -133,7 +145,9 @@ struct ClipEditorView: View {
                     .fixedSize()
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if page == .notes {
+                    if page == .notes, !showsRoll, let track, let clip = editedClip(track), clip.audio == nil {
+                        stepLengthPicker(meter: store.project.clipMeter(clip.id))
+                    } else if page == .notes {
                         Picker("Snap", selection: $snap) {
                             ForEach(SnapGrid.allCases, id: \.self) { choice in
                                 Text(choice.title).tag(choice).accessibilityLabel(choice.spokenTitle)

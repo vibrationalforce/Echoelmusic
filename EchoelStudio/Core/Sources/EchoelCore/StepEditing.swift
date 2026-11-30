@@ -33,6 +33,13 @@ public enum StepEditing {
     public static let normalVelocity = 100
     public static let accentVelocity = 127
 
+    /// Label a step whose start is exactly on a beat of the clip's meter.
+    public static func beatLabel(at tick: Tick, meter: MeterMap) -> String? {
+        guard tick >= 0, tick <= MusicalTime.maximumTick, meter.beatStart(at: tick) == tick else { return nil }
+        let beat = (tick - meter.barStart(at: tick)) / meter.ticksPerBeat(at: tick) + 1
+        return "\(meter.bar(at: tick) + 1).\(beat)"
+    }
+
     /// How many steps of `step` ticks fit in the clip; never fewer than one.
     public static func stepCount(of clip: Clip, step: Tick) -> Int {
         guard step > 0 else { return 1 }

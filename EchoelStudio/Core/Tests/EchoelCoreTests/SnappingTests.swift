@@ -25,6 +25,24 @@ final class SnappingTests: XCTestCase {
         for snap in SnapGrid.allCases { XCTAssertEqual(SnapGrid(rawValue: snap.rawValue), snap) }
     }
 
+    func testStepLengthShowsTheSubdivisionTheCellsActuallyUse() {
+        let choices = SnapGrid.allCases.filter { $0.stepGridChoice(meter: common) == $0 }
+        XCTAssertEqual(choices, [.beat, .eighth, .sixteenth, .thirtySecond, .quarterTriplet,
+                                 .eighthTriplet, .sixteenthTriplet, .thirtySecondTriplet])
+        for snap in [SnapGrid.off, .bar, .sixtyFourth, .hundredTwentyEighth] {
+            let choice = snap.stepGridChoice(meter: common)
+            XCTAssertEqual(choice.title, "1/16")
+            XCTAssertEqual(choice.spokenTitle, "sixteenth")
+            XCTAssertEqual(choice.editorStep(meter: common), NoteEditing.freeNoteLength)
+        }
+        XCTAssertEqual(SnapGrid.off.editorStep(meter: common), 0)
+        XCTAssertEqual(SnapGrid.sixtyFourth.editorStep(meter: common), 60)
+        let shortBar = MeterMap(signature: TimeSignature(1, 8))
+        XCTAssertEqual(SnapGrid.bar.stepGridChoice(meter: shortBar), .bar)
+        XCTAssertEqual(SnapGrid.bar.editorStep(meter: shortBar), 480)
+        XCTAssertEqual(SnapGrid.beat.stepGridChoice(meter: MeterMap(signature: TimeSignature(3, 2))), .sixteenth)
+    }
+
     func testOffPlacesToTheTick() {
         XCTAssertEqual(SnapGrid.off.nearest(1_234, meter: common), 1_234)
         XCTAssertEqual(SnapGrid.off.nearest(-7, meter: common), 0)

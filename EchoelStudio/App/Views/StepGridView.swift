@@ -21,6 +21,7 @@ struct StepGridView: View {
     /// to `largestCell`, so a bar of steps still reads as a row at the largest sizes (M3).
     @ScaledMetric(relativeTo: .body) private var cell: CGFloat = 44
     @ScaledMetric(relativeTo: .body) private var nameWidth: CGFloat = 92
+    @ScaledMetric(relativeTo: .caption) private var rulerHeight: CGFloat = 24
     /// The rotor's marks: the first step of each lane.
     @Namespace private var lanesRotor
 
@@ -57,6 +58,7 @@ struct StepGridView: View {
                     .overlay(alignment: .topLeading) {
                         StepPlayhead(clip: clip.id, step: step, columnWidth: cellSize + Theme.Space.xxs,
                                      height: CGFloat(lanes.count) * (cellSize + Theme.Space.xxs))
+                            .offset(y: rulerHeight + Theme.Space.xxs)
                     }
                 }
             }
@@ -84,6 +86,10 @@ struct StepGridView: View {
 
     private func laneNames(_ lanes: [DrumLane]) -> some View {
         VStack(spacing: Theme.Space.xxs) {
+            Text("Bar.beat")
+                .font(Theme.Font.caption)
+                .frame(width: nameColumn, height: rulerHeight, alignment: .leading)
+                .accessibilityHidden(true)
             ForEach(lanes) { lane in
                 Text(lane.name)
                     .font(Theme.Font.label)
@@ -138,23 +144,26 @@ struct StepGridView: View {
 
     /// One step of every lane, top to bottom in the lanes' order.
     private func stepColumn(_ index: Int, meter: MeterMap, lanes: [DrumLane]) -> some View {
-        VStack(spacing: Theme.Space.xxs) {
+        let beat = StepEditing.beatLabel(at: Tick(index) * step, meter: meter)
+        return VStack(spacing: Theme.Space.xxs) {
+            Text(verbatim: beat ?? "")
+                .font(Theme.Font.caption)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: cellSize, height: rulerHeight)
+                .accessibilityHidden(true)
             ForEach(lanes) { lane in
-                rotorMark(stepCell(lane, index, meter: meter), lane: lane, index: index)
+                rotorMark(stepCell(lane, index, meter: meter, onBeat: beat != nil), lane: lane, index: index)
             }
         }
     }
 
-    private func stepCell(_ lane: DrumLane, _ index: Int, meter: MeterMap) -> some View {
+    private func stepCell(_ lane: DrumLane, _ index: Int, meter: MeterMap, onBeat: Bool) -> some View {
         let cell = StepEditing.Cell(pitch: lane.pitch, index: index)
         let mark = state(lane, index)
         let place = NoteEditing.spokenStep(index, step: step, meter: meter, clipLength: clip.length)
         let accentAction = mark == .accent ? "Remove Accent" : "Accent"
-        // A step on a beat of the clip's own meter is marked — every fourth only held for
-        // sixteenths in 4/4, and put the marks on the wrong steps for eighths and triplets
-        // (audit A3 #15).
-        let tick = Tick(index) * step
-        let onBeat = meter.beatStart(at: tick) == tick
         return StepCell(state: mark, color: color, downbeat: onBeat, size: cellSize)
             .overlay {
                 if editing && selected == cell {

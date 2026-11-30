@@ -87,6 +87,13 @@ public enum SnapGrid: String, CaseIterable, Sendable {
         step(at: 0, meter: meter) ?? 0
     }
 
+    /// The subdivision the step sequencer can edit. Reading an unsupported shared snap setting
+    /// leaves that preference in place for the piano roll and arrangement.
+    public func stepGridChoice(meter: MeterMap) -> SnapGrid {
+        let ticks = editorStep(meter: meter)
+        return (MusicalTime.ticksPerQuarter / 12...MusicalTime.ticksPerQuarter).contains(ticks) ? self : .sixteenth
+    }
+
     /// `tick` on the nearest grid line, half way rounding up; never before tick 0, never past
     /// the last tick a song holds. The grid counts from the bar line before `tick`, so a triplet
     /// in 7/8 or a beat after a meter change lands where the musician sees it, and a bar's last
