@@ -67,6 +67,7 @@ extension SynthParameter.Name {
         case .vibrato: patch.vibrato = v
         case .slide: patch.slide = v
         case .accent: patch.accent = v
+        case .onsetSoftness: patch.onsetSoftness = v == 0 ? nil : v
         // A value that is not a number plays the default; the door never lets one in, a route clamps.
         case .textureRule: patch.textureRule = value.isFinite ? Int(Swift.min(Swift.max(value, 0), 7).rounded()) : 0
         case .textureDensity: patch.textureDensity = v

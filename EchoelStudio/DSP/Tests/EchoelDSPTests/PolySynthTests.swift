@@ -30,6 +30,35 @@ final class PolySynthTests: XCTestCase {
 
     private func peak(_ samples: [Float]) -> Float { samples.reduce(0) { Swift.max($0, Swift.abs($1)) } }
 
+    func testOnsetSoftnessRoundsTheStrikeAndLeavesTheSustainAndSlideAlone() {
+        for sampleRate: Float in [44_100, 48_000, 96_000] {
+            var patch = SynthPatch(waveform: .saw, cutoff: 12_000, resonance: 0.1, filterEnvelopeAmount: 0,
+                                   ampEnvelope: .init(attack: 0.001, decay: 0.1, sustain: 1, release: 0.1))
+            patch.slide = 0.12
+            var dry = PolySynth(patch: patch, sampleRate: sampleRate)
+            patch.onsetSoftness = 1
+            var soft = PolySynth(patch: patch, sampleRate: sampleRate)
+            dry.noteOn(pitch: 36, velocity: 110)
+            soft.noteOn(pitch: 36, velocity: 110)
+            let length = Int(sampleRate * 0.04)
+            let a = render(&dry, frames: length)
+            let b = render(&soft, frames: length)
+            let attack = 1..<Int(sampleRate * 0.008)
+            func differenceEnergy(_ samples: [Float]) -> Float {
+                attack.reduce(0) { sum, i in
+                    let delta = samples[i] - samples[i - 1]
+                    return sum + delta * delta
+                }
+            }
+            XCTAssertGreaterThan(differenceEnergy(a), 0)
+            XCTAssertLessThan(differenceEnergy(b), differenceEnergy(a) * 0.8)
+            XCTAssertEqual(Array(a.suffix(length / 2)), Array(b.suffix(length / 2)))
+            dry.noteOn(pitch: 43, velocity: 110)
+            soft.noteOn(pitch: 43, velocity: 110)
+            XCTAssertEqual(render(&dry, frames: length), render(&soft, frames: length))
+        }
+    }
+
     func testANoteSoundsAndItsReleaseEndsInSilence() {
         var synth = PolySynth(sampleRate: rate)
         XCTAssertEqual(peak(render(&synth, seconds: 0.05)), 0)

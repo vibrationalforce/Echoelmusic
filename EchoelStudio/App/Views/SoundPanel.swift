@@ -199,8 +199,8 @@ struct SoundPanel: View {
 
     @ViewBuilder private var synthControls: some View {
         Menu {
-            ForEach(InstrumentPreset.all, id: \.name) { preset in
-                Button(preset.name) { try? store.perform(.loadInstrumentPreset(track.id, name: preset.name)) }
+            SynthPresetSections(selected: track.instrument.preset) { name in
+                try? store.perform(.loadInstrumentPreset(track.id, name: name))
             }
         } label: {
             HStack {
@@ -334,6 +334,29 @@ struct SoundPanel: View {
     private func choiceOptions(_ parameter: InstrumentParameter) -> [SegmentOption<Int>] {
         parameter.choices.indices.map { (index: Int) -> SegmentOption<Int> in
             SegmentOption(index, parameter.choices[index])
+        }
+    }
+}
+
+
+/// The same sound families on the instrument surface and in the track inspector.
+struct SynthPresetSections: View {
+    let selected: String
+    let choose: (String) -> Void
+
+    var body: some View {
+        ForEach(InstrumentPreset.Family.allCases, id: \.self) { family in
+            Section(family.rawValue) {
+                ForEach(InstrumentPreset.all.filter { $0.family == family }, id: \.name) { preset in
+                    Button {
+                        choose(preset.name)
+                    } label: {
+                        if preset.name == selected { Label(preset.name, systemImage: "checkmark") }
+                        else { Text(preset.name) }
+                    }
+                    .accessibilityAddTraits(preset.name == selected ? .isSelected : [])
+                }
+            }
         }
     }
 }

@@ -59,7 +59,7 @@ final class BassLineTests: XCTestCase {
     }
 
     func testABassLinePlaysTheSameLiveAndInTheExport() throws {
-        for preset in ["808 Glide", "Reese Bass"] {
+        for preset in ["808 Glide", "Reese Bass", "Pocket Pulse"] {
             let project = try line(preset)
             let export = OfflineRender.render(project, sampleRate: rate, tailSeconds: 0.5, ringOutSeconds: 0)
             let played = live(project, frames: export.frameCount, block: 333)
@@ -70,7 +70,7 @@ final class BassLineTests: XCTestCase {
     }
 
     func testABassLineDoesNotClick() throws {
-        for preset in ["808 Glide", "Reese Bass"] {
+        for preset in ["808 Glide", "Reese Bass", "Pocket Pulse"] {
             let out = live(try line(preset), frames: 96_000, block: 256)
             XCTAssertGreaterThan(out.map { abs($0) }.max() ?? 0, 0.02, preset)
             let clicks = ClickDetector().clicks(in: out)

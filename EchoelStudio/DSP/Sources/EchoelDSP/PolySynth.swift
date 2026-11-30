@@ -41,6 +41,8 @@ public struct SynthPatch: Equatable, Codable, Sendable {
     /// The DDSP engine's spectral profile (`synth.ddspProfile`, `DDSPSource.amplitude`): 0 is the
     /// shape Character sets, as before profiles.
     public var ddspProfile: Int = 0
+    /// At note-on, reduce the high-frequency attack for 12 ms. Older patches omit it (dry).
+    public var onsetSoftness: Float?
 
     public enum FilterModel: String, CaseIterable, Codable, Sendable {
         case stateVariable, ladder
@@ -110,6 +112,13 @@ public struct SynthVoice: Sendable {
     private let resonancePole: Float
     private let levelPole: Float
     private let characterPole: Float
+    // On a re-strike the filter starts at the last audible sample, including a stolen voice.
+    private var onsetLow: Float = 0
+    private var lastEnvelopeSample: Float = 0
+    private var onsetMix: Float = 0
+    private var onsetStep: Float = 0
+    private let onsetCoefficient: Float
+    private let onsetFadePerSample: Float
     private let sampleRate: Float
 
     /// Glide time constants, in seconds. Short enough to follow a fast ride, long enough that a
@@ -131,6 +140,8 @@ public struct SynthVoice: Sendable {
         character = Self.clampedCharacter(patch.character)
         source = EngineSource(sampleRate: sampleRate)
         self.sampleRate = sampleRate
+        onsetCoefficient = 1 - expf(-2 * .pi * 420 / sampleRate)
+        onsetFadePerSample = 1 / Swift.max(1, 0.012 * sampleRate)
         cutoffPole = Self.pole(Self.cutoffGlide, sampleRate)
         resonancePole = Self.pole(Self.resonanceGlide, sampleRate)
         levelPole = Self.pole(Self.levelGlide, sampleRate)
@@ -161,6 +172,9 @@ public struct SynthVoice: Sendable {
     mutating func start(pitch: UInt8, velocity: UInt8, order: UInt64, sampleRate: Float, patch: SynthPatch,
                         temperament: Temperament = .standard) {
         let wasSilent = !ampEnvelope.isActive
+        onsetMix = Self.clampedLevel(patch.onsetSoftness ?? 0)
+        onsetStep = onsetMix * onsetFadePerSample
+        onsetLow = wasSilent ? 0 : lastEnvelopeSample
         self.pitch = pitch
         isHeld = true
         isPedalled = false
@@ -302,7 +316,13 @@ public struct SynthVoice: Sendable {
             let bend = pitch?[i - first] ?? ratio
             let tone = source.next(patch.engine, character: character, main: &oscillator, dt: increment * bend, table: table)
             let shaped = usesLadder ? ladder.process(tone) : filter.process(tone)
-            let sample = shaped * ampEnvelope.next()
+            var sample = shaped * ampEnvelope.next()
+            if onsetMix > 0 {
+                onsetLow += onsetCoefficient * (sample - onsetLow)
+                sample += onsetMix * (onsetLow - sample)
+                onsetMix = Swift.max(0, onsetMix - onsetStep)
+            }
+            lastEnvelopeSample = sample
             buffer[i] += sample * gain * level
             if !ampEnvelope.isActive { break }
         }

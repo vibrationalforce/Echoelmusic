@@ -110,7 +110,7 @@ struct PluginBrowser: View {
     }
 
     private var searchField: some View {
-        TextField("Search by name or maker", text: $query)
+        TextField(recentsKind == .effects ? "Search by name, maker or category" : "Search by name or maker", text: $query)
             .echoelInput()
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)

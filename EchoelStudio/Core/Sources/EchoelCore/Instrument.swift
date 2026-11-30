@@ -184,6 +184,7 @@ public struct SynthParameter: Sendable, Equatable {
         case textureRule, textureDensity, textureRate, textureSeed
         // Appended 2026-11-06: the DDSP engine's spectral profile.
         case ddspProfile
+        case onsetSoftness
 
         /// The row this case stands for. Builds a value: read it off the render thread.
         public var parameter: SynthParameter {
@@ -224,6 +225,7 @@ public struct SynthParameter: Sendable, Equatable {
             // The DDSP engine's spectrum. Index 0 is the one it always had, set by Character; the
             // others are fixed shapes, Character still setting the tone/breath blend. Stored by
             // index: a new profile goes at the end (the names are the display's, not the file's).
+            case .onsetSoftness: SynthParameter("synth.onsetSoftness", "Onset Softness", .amount, 0...1, 0, .linear)
             case .ddspProfile: SynthParameter("synth.ddspProfile", "Profile", .choice, 0...9, 0, .stepped,
                                               choices: ["Character", "Metallic", "Hollow", "Bell", "Flat",
                                                         "Bowed", "Brass", "Low Bowed", "Reed", "Double Reed"])
@@ -257,6 +259,7 @@ public struct SynthParameter: Sendable, Equatable {
     public static let textureDensity = Name.textureDensity.parameter
     public static let textureRate = Name.textureRate.parameter
     public static let textureSeed = Name.textureSeed.parameter
+    public static let onsetSoftness = Name.onsetSoftness.parameter
     public static let ddspProfile = Name.ddspProfile.parameter
     /// The rows only the texture engine plays: the Sound page shows them while it is chosen.
     public static let textureRows: [SynthParameter] = [textureRule, textureDensity, textureRate, textureSeed]
@@ -365,7 +368,19 @@ public struct InstrumentPreset: Sendable, Equatable {
     public let name: String
     public let values: [String: Double]
 
-    init(_ name: String, _ values: [SynthParameter: Double] = [:]) {
+    public enum Family: String, Sendable, CaseIterable {
+        case general = "General"
+        case bass = "Bass"
+        case keys = "Keys & Leads"
+        case pads = "Pads & Textures"
+        case voice = "Voices"
+    }
+
+    /// Presentation only. Songs store the sound's name and hosts store its index in the flat list.
+    public let family: Family
+
+    init(_ name: String, family: Family = .general, _ values: [SynthParameter: Double] = [:]) {
+        self.family = family
         self.name = name
         self.values = Dictionary(uniqueKeysWithValues: values.map { ($0.key.key.rawValue, $0.value) })
     }
@@ -374,43 +389,48 @@ public struct InstrumentPreset: Sendable, Equatable {
 
     public static let all: [InstrumentPreset] = [
         initial,
-        InstrumentPreset("Pluck", [.waveform: 1, .cutoff: 400, .resonance: 0.35, .filterAmount: 4.5, .filterDecay: 0.2,
+        InstrumentPreset("Pluck", family: .keys, [.waveform: 1, .cutoff: 400, .resonance: 0.35, .filterAmount: 4.5, .filterDecay: 0.2,
                                    .attack: 0.002, .decay: 0.25, .sustain: 0, .release: 0.2, .level: 0.3]),
-        InstrumentPreset("Warm Pad", [.waveform: 1, .cutoff: 600, .resonance: 0.2, .filterAmount: 1.5, .filterDecay: 1.5,
+        InstrumentPreset("Warm Pad", family: .pads, [.waveform: 1, .cutoff: 600, .resonance: 0.2, .filterAmount: 1.5, .filterDecay: 1.5,
                                       .attack: 0.6, .decay: 1, .sustain: 0.8, .release: 1.2, .level: 0.2]),
-        InstrumentPreset("Sub Bass", [.waveform: 0, .cutoff: 300, .resonance: 0.1, .filterAmount: 0.5, .filterDecay: 0.3,
+        InstrumentPreset("Sub Bass", family: .bass, [.waveform: 0, .cutoff: 300, .resonance: 0.1, .filterAmount: 0.5, .filterDecay: 0.3,
                                       .attack: 0.003, .decay: 0.3, .sustain: 0.9, .release: 0.12, .level: 0.35]),
-        InstrumentPreset("Square Lead", [.waveform: 2, .cutoff: 1_800, .resonance: 0.4, .filterAmount: 2, .filterDecay: 0.4,
+        InstrumentPreset("Square Lead", family: .keys, [.waveform: 2, .cutoff: 1_800, .resonance: 0.4, .filterAmount: 2, .filterDecay: 0.4,
                                          .attack: 0.005, .decay: 0.3, .sustain: 0.7, .release: 0.25, .level: 0.22]),
-        InstrumentPreset("Soft Keys", [.waveform: 3, .cutoff: 2_500, .resonance: 0.2, .filterAmount: 1, .filterDecay: 0.6,
+        InstrumentPreset("Soft Keys", family: .keys, [.waveform: 3, .cutoff: 2_500, .resonance: 0.2, .filterAmount: 1, .filterDecay: 0.6,
                                        .attack: 0.004, .decay: 0.8, .sustain: 0.3, .release: 0.5, .level: 0.3]),
         // The choir's (VOX): each names its engine and its vowel (character: 0 oo, 0.25 oh, 0.5 ah),
         // so it sounds as its name says on any page. Slow to swell and to fade, as a choir breathes;
         // the filter stays open above the formants, which shape the sound.
-        InstrumentPreset("Choir Ah", [.engine: 7, .character: 0.5, .cutoff: 6_000, .resonance: 0.1, .filterAmount: 0,
+        InstrumentPreset("Choir Ah", family: .voice, [.engine: 7, .character: 0.5, .cutoff: 6_000, .resonance: 0.1, .filterAmount: 0,
                                       .filterDecay: 0.3, .attack: 0.25, .decay: 0.6, .sustain: 0.9, .release: 0.8,
                                       .level: 0.35]),
-        InstrumentPreset("Choir Oo", [.engine: 7, .character: 0, .cutoff: 4_000, .resonance: 0.1, .filterAmount: 0,
+        InstrumentPreset("Choir Oo", family: .voice, [.engine: 7, .character: 0, .cutoff: 4_000, .resonance: 0.1, .filterAmount: 0,
                                       .filterDecay: 0.3, .attack: 0.35, .decay: 0.6, .sustain: 0.9, .release: 1,
                                       .level: 0.38]),
-        InstrumentPreset("Low Chant", [.engine: 7, .character: 0.25, .cutoff: 2_200, .resonance: 0.1, .filterAmount: 0,
+        InstrumentPreset("Low Chant", family: .voice, [.engine: 7, .character: 0.25, .cutoff: 2_200, .resonance: 0.1, .filterAmount: 0,
                                        .filterDecay: 0.3, .attack: 0.5, .decay: 0.8, .sustain: 0.95, .release: 1.4,
                                        .level: 0.4]),
         // The bass pair of EchoelTools A3. Reese: two saws beating against each other — the
         // supersaw held close — under the ladder, slowly opening. 808 Glide: a sine that falls away,
         // each overlapping note gliding into the next, accented notes punching through.
-        InstrumentPreset("Reese Bass", [.engine: 1, .character: 0.18, .filter: 1, .cutoff: 420, .resonance: 0.25,
+        InstrumentPreset("Reese Bass", family: .bass, [.engine: 1, .character: 0.18, .filter: 1, .cutoff: 420, .resonance: 0.25,
                                         .filterAmount: 1.2, .filterDecay: 0.6, .attack: 0.005, .decay: 0.4, .sustain: 0.9,
                                         .release: 0.2, .level: 0.3]),
-        InstrumentPreset("808 Glide", [.engine: 3, .character: 0.15, .waveform: 0, .cutoff: 1_200, .resonance: 0.1,
+        InstrumentPreset("808 Glide", family: .bass, [.engine: 3, .character: 0.15, .waveform: 0, .cutoff: 1_200, .resonance: 0.1,
                                        .filterAmount: 0.8, .filterDecay: 0.25, .attack: 0.002, .decay: 1.6, .sustain: 0.25,
                                        .release: 0.35, .level: 0.38, .slide: 0.12, .accent: 0.4]),
         // The texture engine's (A10): rule 90 growing from the middle cell, the harmonics opening
         // and closing a few times a second under a slow swell, the filter open above them.
-        InstrumentPreset("Cell Texture", [.engine: 10, .character: 0.55, .textureRule: 0, .textureDensity: 0.8,
+        InstrumentPreset("Cell Texture", family: .pads, [.engine: 10, .character: 0.55, .textureRule: 0, .textureDensity: 0.8,
                                           .textureRate: 6, .textureSeed: 0, .cutoff: 9_000, .resonance: 0.1,
                                           .filterAmount: 0, .filterDecay: 0.3, .attack: 0.3, .decay: 0.6, .sustain: 0.9,
                                           .release: 1.2, .level: 0.35]),
+        // Short enough to leave space for a kick between sixteenth notes at 150 BPM.
+        InstrumentPreset("Pocket Pulse", family: .bass, [.engine: 0, .waveform: 1, .filter: 1, .cutoff: 360, .resonance: 0.2,
+                                          .filterAmount: 3.2, .filterDecay: 0.045, .attack: 0.001, .decay: 0.075,
+                                          .sustain: 0.08, .release: 0.018, .level: 0.34, .accent: 0.3,
+                                          .onsetSoftness: 0.7]),
     ]
 
     public static func named(_ name: String) -> InstrumentPreset? {
@@ -464,6 +484,7 @@ public struct InstrumentPreset: Sendable, Equatable {
     /// have no static names), with the plugin's starting kit level unless the kit names another.
     init(kit name: String, _ values: [String: Double]) {
         self.name = name
+        family = .general
         var stored = values
         if stored[SynthParameter.drumsLevel.key.rawValue] == nil {
             stored[SynthParameter.drumsLevel.key.rawValue] = SynthParameter.drumsLevel.defaultValue

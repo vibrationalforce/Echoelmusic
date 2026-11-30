@@ -16,6 +16,7 @@ public enum PluginCatalogFilter {
         public enum Kind: Hashable, Sendable {
             /// Echoel's own components.
             case own
+            case effects(StandardEffect.Family)
             /// Used last on this device.
             case recent
             /// Every other component of one maker.
@@ -35,6 +36,7 @@ public enum PluginCatalogFilter {
         public var title: String {
             switch kind {
             case .own: "Echoelmusic"
+            case .effects(let family): family.rawValue
             case .recent: "Recent"
             case .maker(let name): name
             }
@@ -58,7 +60,11 @@ public enum PluginCatalogFilter {
 
         var sections: [Section] = []
         let shownOwn = ownList.filter { matches($0, words: words) }
-        if !shownOwn.isEmpty { sections.append(Section(kind: .own, components: shownOwn)) }
+        let groups = Dictionary(grouping: shownOwn) { StandardEffect(component: $0)?.family }
+        if let uncategorized = groups[nil] { sections.append(Section(kind: .own, components: uncategorized)) }
+        for family in StandardEffect.Family.allCases {
+            if let effects = groups[family] { sections.append(Section(kind: .effects(family), components: effects)) }
+        }
 
         var recent: [PluginComponent] = []
         for wanted in recents where recent.count < recentLimit {
@@ -101,9 +107,9 @@ public enum PluginCatalogFilter {
     /// since the app plays them itself. Sorted by name, then maker, then subtype.
     public static func catalogue(managed: [PluginComponent], scanned: [PluginComponent]) -> [PluginComponent] {
         var listed: [PluginComponent] = []
-        var seen = Set<Identity>()
+        var seen = Set<PluginComponent>()
         for component in managed + scanned where component.manufacturer != ownManufacturer {
-            guard seen.insert(Identity(component)).inserted else { continue }
+            guard seen.insert(component).inserted else { continue }
             listed.append(component)
         }
         return listed.sorted { lhs, rhs in
@@ -125,19 +131,6 @@ public enum PluginCatalogFilter {
         return name.isEmpty ? ("", whole) : (maker, name)
     }
 
-    /// What makes a component the same component, whatever names it is listed under.
-    private struct Identity: Hashable {
-        let type: UInt32
-        let subtype: UInt32
-        let manufacturer: UInt32
-
-        init(_ component: PluginComponent) {
-            type = component.type
-            subtype = component.subtype
-            manufacturer = component.manufacturer
-        }
-    }
-
     public static func makerName(_ component: PluginComponent) -> String {
         let maker = component.manufacturerName.trimmingCharacters(in: .whitespacesAndNewlines)
         return maker.isEmpty ? "Other" : maker
@@ -145,7 +138,9 @@ public enum PluginCatalogFilter {
 
     private static func matches(_ component: PluginComponent, words: [String]) -> Bool {
         guard !words.isEmpty else { return true }
-        let text = fold(component.name + " " + component.manufacturerName)
+        var searchable = component.name + " " + makerName(component)
+        if let effect = StandardEffect(component: component) { searchable += " Echoelmusic " + effect.family.rawValue }
+        let text = fold(searchable)
         return words.allSatisfy { text.contains($0) }
     }
 

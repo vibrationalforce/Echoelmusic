@@ -45,6 +45,7 @@ final class KernelParameterContractTests: XCTestCase {
             // Appended 2026-11-06: the DDSP engine's spectral profile.
             entry("synth_ddspProfile", "Profile", .choice, 0...9, 0,
                   ["Character", "Metallic", "Hollow", "Bell", "Flat", "Bowed", "Brass", "Low Bowed", "Reed", "Double Reed"]),
+            entry("synth_onsetSoftness", "Onset Softness", .amount, 0...1, 0),
         ])
     }
 

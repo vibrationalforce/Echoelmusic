@@ -92,123 +92,72 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
         return "\(allCases.count) effects, free in every host: \(names)."
     }
 
-    public var title: String {
+    public enum Family: String, CaseIterable, Sendable {
+        case tone = "EQ & Filters"
+        case dynamics = "Dynamics"
+        case colour = "Drive & Colour"
+        case modulation = "Modulation"
+        case pitch = "Pitch & Grains"
+        case space = "Space & Stereo"
+    }
+
+    // The same three-letter suffix names an effect in songs (e…) and other hosts (x…).
+    // Keep the suffix independent of display names, families and listing order.
+    private var descriptor: (title: String, suffix: String, family: Family) {
         switch self {
-        case .equalizer: "EQ"
-        case .compressor: "Compressor"
-        case .delay: "Delay"
-        case .reverb: "Reverb"
-        case .chorus: "Chorus"
-        case .phaser: "Phaser"
-        case .flanger: "Flanger"
-        case .limiter: "Limiter"
-        case .saturation: "Saturation"
-        case .tremolo: "Tremolo"
-        case .bitcrusher: "Bitcrusher"
-        case .tape: "Tape"
-        case .stereoWidth: "Stereo Width"
-        case .ringModulator: "Ring Modulator"
-        case .frequencyShifter: "Frequency Shifter"
-        case .pitchCorrection: "Pitch Correction"
-        case .harmonizer: "Harmonizer"
-        case .granular: "Granular"
-        case .formantFilter: "Formant Filter"
-        case .transientDesigner: "Transient Designer"
-        case .midSide: "Mid/Side"
-        case .multibandCompressor: "Multiband Compressor"
-        case .dynamicEQ: "Dynamic EQ"
-        case .multibandClipper: "Multiband Clipper"
-        case .deEsser: "De-Esser"
+        case .equalizer: ("EQ", "EQ5", .tone)
+        case .compressor: ("Compressor", "Cmp", .dynamics)
+        case .delay: ("Delay", "Dly", .space)
+        case .reverb: ("Reverb", "Rvb", .space)
+        case .chorus: ("Chorus", "Cho", .modulation)
+        case .phaser: ("Phaser", "Phs", .modulation)
+        case .flanger: ("Flanger", "Flg", .modulation)
+        case .limiter: ("Limiter", "Lim", .dynamics)
+        case .saturation: ("Saturation", "Sat", .colour)
+        case .tremolo: ("Tremolo", "Trm", .modulation)
+        case .bitcrusher: ("Bitcrusher", "Bit", .colour)
+        case .tape: ("Tape", "Tap", .colour)
+        case .stereoWidth: ("Stereo Width", "Wid", .space)
+        case .ringModulator: ("Ring Modulator", "Rng", .modulation)
+        case .frequencyShifter: ("Frequency Shifter", "Fsh", .pitch)
+        case .pitchCorrection: ("Pitch Correction", "Tun", .pitch)
+        case .harmonizer: ("Harmonizer", "Hrm", .pitch)
+        case .granular: ("Granular", "Grn", .pitch)
+        case .formantFilter: ("Formant Filter", "Fmt", .tone)
+        case .transientDesigner: ("Transient Designer", "Trn", .dynamics)
+        case .midSide: ("Mid/Side", "MSd", .space)
+        case .multibandCompressor: ("Multiband Compressor", "Mbc", .dynamics)
+        case .dynamicEQ: ("Dynamic EQ", "DEQ", .tone)
+        case .multibandClipper: ("Multiband Clipper", "MCl", .dynamics)
+        case .deEsser: ("De-Esser", "Des", .dynamics)
         }
     }
+
+    public var title: String { descriptor.title }
+    public var family: Family { descriptor.family }
 
     public var component: PluginComponent {
-        let subtype = switch self {
-        case .equalizer: "eEQ5"
-        case .compressor: "eCmp"
-        case .delay: "eDly"
-        case .reverb: "eRvb"
-        case .chorus: "eCho"
-        case .phaser: "ePhs"
-        case .flanger: "eFlg"
-        case .limiter: "eLim"
-        case .saturation: "eSat"
-        case .tremolo: "eTrm"
-        case .bitcrusher: "eBit"
-        case .tape: "eTap"
-        case .stereoWidth: "eWid"
-        case .ringModulator: "eRng"
-        case .frequencyShifter: "eFsh"
-        case .pitchCorrection: "eTun"
-        case .harmonizer: "eHrm"
-        case .granular: "eGrn"
-        case .formantFilter: "eFmt"
-        case .transientDesigner: "eTrn"
-        case .midSide: "eMSd"
-        case .multibandCompressor: "eMbc"
-        case .dynamicEQ: "eDEQ"
-        case .multibandClipper: "eMCl"
-        case .deEsser: "eDes"
-        }
-        return PluginComponent(type: PluginComponent.code("aufx"), subtype: PluginComponent.code(subtype),
-                               manufacturer: PluginComponent.code("Echo"), name: "Echoel \(title)",
-                               manufacturerName: "Echoel")
+        PluginComponent(type: PluginComponent.code("aufx"), subtype: PluginComponent.code("e" + descriptor.suffix),
+                        manufacturer: PluginComponent.code("Echo"), name: "Echoel \(title)", manufacturerName: "Echoel")
     }
 
-    /// The same effect as the Audio Unit extension registers it for other hosts. A different
-    /// subtype from `component` on purpose: the app registers `component` in its own process,
-    /// and two registrations of one id would leave which one loads to chance.
     public var extensionComponent: PluginComponent {
-        let subtype = switch self {
-        case .equalizer: "xEQ5"
-        case .compressor: "xCmp"
-        case .delay: "xDly"
-        case .reverb: "xRvb"
-        case .chorus: "xCho"
-        case .phaser: "xPhs"
-        case .flanger: "xFlg"
-        case .limiter: "xLim"
-        case .saturation: "xSat"
-        case .tremolo: "xTrm"
-        case .bitcrusher: "xBit"
-        case .tape: "xTap"
-        case .stereoWidth: "xWid"
-        case .ringModulator: "xRng"
-        case .frequencyShifter: "xFsh"
-        case .pitchCorrection: "xTun"
-        case .harmonizer: "xHrm"
-        case .granular: "xGrn"
-        case .formantFilter: "xFmt"
-        case .transientDesigner: "xTrn"
-        case .midSide: "xMSd"
-        case .multibandCompressor: "xMbc"
-        case .dynamicEQ: "xDEQ"
-        case .multibandClipper: "xMCl"
-        case .deEsser: "xDes"
-        }
-        // The host shows "Echoelmusic: EQ" — manufacturer, then this name, as `Plugins/AUv3/Info.plist`
-        // registers it. The app's own copy (`component`) keeps its stored name and maker "Echoel": a
-        // song saves them (Law 3), and identity is the three codes, never the names.
-        return PluginComponent(type: PluginComponent.code("aufx"), subtype: PluginComponent.code(subtype),
-                               manufacturer: PluginComponent.code("Echo"), name: title,
-                               manufacturerName: "Echoelmusic")
+        PluginComponent(type: PluginComponent.code("aufx"), subtype: PluginComponent.code("x" + descriptor.suffix),
+                        manufacturer: PluginComponent.code("Echo"), name: title, manufacturerName: "Echoelmusic")
     }
+
+    private static let localByComponent = Dictionary(uniqueKeysWithValues: allCases.map { ($0.component, $0) })
+    private static let externalByComponent = Dictionary(uniqueKeysWithValues: allCases.map { ($0.extensionComponent, $0) })
 
     /// The standard effect an extension component is, if it is one.
     public init?(extensionComponent component: PluginComponent) {
-        guard let match = Self.allCases.first(where: {
-            $0.extensionComponent.type == component.type && $0.extensionComponent.subtype == component.subtype
-                && $0.extensionComponent.manufacturer == component.manufacturer
-        }) else { return nil }
+        guard let match = Self.externalByComponent[component] else { return nil }
         self = match
     }
 
     /// The standard effect a component is, if it is one.
     public init?(component: PluginComponent) {
-        guard let match = Self.allCases.first(where: {
-            $0.component.type == component.type && $0.component.subtype == component.subtype
-                && $0.component.manufacturer == component.manufacturer
-        }) else { return nil }
+        guard let match = Self.localByComponent[component] else { return nil }
         self = match
     }
 }

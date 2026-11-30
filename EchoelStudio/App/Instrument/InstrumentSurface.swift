@@ -266,14 +266,8 @@ struct InstrumentSurface: View {
         let chosen = Int(track.instrument.value(.engine).rounded())
         let engineName = engines.indices.contains(chosen) ? engines[chosen] : "–"
         return Menu {
-            Section("Preset") {
-                ForEach(InstrumentPreset.all, id: \.name) { preset in
-                    Button {
-                        apply(InstrumentSound.choosing(preset: preset.name, on: track), title: "Choose Sound")
-                    } label: {
-                        checked(preset.name, preset.name == track.instrument.preset)
-                    }
-                }
+            SynthPresetSections(selected: track.instrument.preset) { name in
+                apply(InstrumentSound.choosing(preset: name, on: track), title: "Choose Sound")
             }
             Section("Engine") {
                 ForEach(engines.indices, id: \.self) { index in

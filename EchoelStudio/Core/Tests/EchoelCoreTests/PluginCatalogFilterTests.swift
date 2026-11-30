@@ -60,13 +60,26 @@ final class PluginCatalogFilterTests: XCTestCase {
         XCTAssertTrue(PluginCatalogFilter.split(fullName: "Maker: ") == ("", "Maker:"))
     }
 
+    func testEveryStandardInsertHasOneFamilyAndFindsItByName() {
+        let own = StandardEffect.allCases.map(\.component)
+        let sections = PluginCatalogFilter.sections(installed: [], own: own, recents: [], query: "")
+        XCTAssertEqual(sections.map(\.kind), StandardEffect.Family.allCases.map { .effects($0) })
+        XCTAssertEqual(sections.flatMap(\.components).count, own.count)
+        XCTAssertEqual(Set(sections.flatMap(\.components)), Set(own))
+        let compressor = StandardEffect.compressor.component
+        let found = PluginCatalogFilter.sections(installed: [amp], own: own, recents: [compressor],
+                                                query: "echoelmusic dynamics compressor")
+        XCTAssertEqual(found.map(\.kind), [.effects(.dynamics), .recent])
+        XCTAssertEqual(found.first?.components, [compressor, StandardEffect.multibandCompressor.component])
+    }
+
     func testEchoelComesFirstThenTheMakersAlphabetically() {
         let sections = PluginCatalogFilter.sections(installed: [shimmer, amp, crusher, echo], own: [echoelEQ, echoelDelay],
                                                     recents: [], query: "")
-        XCTAssertEqual(titles(sections), ["Echoelmusic", "Alpha Labs", "Beta", "Zeta Audio"])
-        XCTAssertEqual(names(sections.first), ["Echoel EQ", "Echoel Delay"], "Echoel's own keep their order")
+        XCTAssertEqual(titles(sections), ["EQ & Filters", "Space & Stereo", "Alpha Labs", "Beta", "Zeta Audio"])
+        XCTAssertEqual(names(sections.first), ["Echoel EQ"])
         XCTAssertEqual(names(sections.last), ["Crusher", "Shimmer"])
-        let kinds: [PluginCatalogFilter.Section.Kind] = [.own, .maker("Alpha Labs"), .maker("Beta"), .maker("Zeta Audio")]
+        let kinds: [PluginCatalogFilter.Section.Kind] = [.effects(.tone), .effects(.space), .maker("Alpha Labs"), .maker("Beta"), .maker("Zeta Audio")]
         XCTAssertEqual(sections.map(\.kind), kinds)
     }
 
@@ -82,7 +95,7 @@ final class PluginCatalogFilterTests: XCTestCase {
         XCTAssertEqual(names(byMaker.first), ["Crusher", "Shimmer"])
 
         XCTAssertEqual(names(PluginCatalogFilter.sections(installed: all, recents: [], query: "echoes").first), ["Échoes"])
-        XCTAssertEqual(titles(PluginCatalogFilter.sections(installed: all, own: [echoelEQ], recents: [], query: "eq")), ["Echoelmusic"])
+        XCTAssertEqual(titles(PluginCatalogFilter.sections(installed: all, own: [echoelEQ], recents: [], query: "eq")), ["EQ & Filters"])
         XCTAssertTrue(PluginCatalogFilter.sections(installed: all, own: [echoelEQ], recents: [], query: "zeta amp").isEmpty,
                       "every word must match one unit")
         XCTAssertTrue(PluginCatalogFilter.matches(amp, query: "alpha room"))
@@ -112,7 +125,7 @@ final class PluginCatalogFilterTests: XCTestCase {
         renamed.name = "Shimmer (old name)"
         let sections = PluginCatalogFilter.sections(installed: [shimmer, amp, crusher], own: [echoelEQ],
                                                     recents: [crusher, gone, renamed, echoelEQ], query: "")
-        XCTAssertEqual(titles(sections), ["Echoelmusic", "Recent", "Alpha Labs", "Zeta Audio"])
+        XCTAssertEqual(titles(sections), ["EQ & Filters", "Recent", "Alpha Labs", "Zeta Audio"])
         XCTAssertEqual(names(sections[1]), ["Crusher", "Shimmer", "Echoel EQ"])
         XCTAssertEqual(names(sections[3]), ["Crusher", "Shimmer"])
 
@@ -131,8 +144,8 @@ final class PluginCatalogFilterTests: XCTestCase {
         let nameless = PluginComponent(type: PluginComponent.code("aufx"), subtype: PluginComponent.code("nnmd"),
                                        manufacturer: PluginComponent.code("Anon"), name: "Plain", manufacturerName: " ")
         let sections = PluginCatalogFilter.sections(installed: [echoelDelay, nameless], own: [echoelEQ], recents: [], query: "")
-        XCTAssertEqual(titles(sections), ["Echoelmusic", "Other"])
-        XCTAssertEqual(names(sections.first), ["Echoel EQ", "Echoel Delay"])
+        XCTAssertEqual(titles(sections), ["EQ & Filters", "Space & Stereo", "Other"])
+        XCTAssertEqual(names(sections[1]), ["Echoel Delay"])
         XCTAssertEqual(PluginCatalogFilter.makerName(nameless), "Other")
     }
 }

@@ -2,27 +2,33 @@ import AudioToolbox
 import EchoelCore
 import EchoelHost
 import EchoelKernels
+import Foundation
 
 /// The principal class of the one Echoel extension (`com.echoelmusic.app.auv3`). It carries every
 /// Echoel Audio Unit; the host's component description says which one to make.
 final class AudioUnitViewController: PluginViewController {
     nonisolated override class func makeUnit(_ componentDescription: AudioComponentDescription) throws -> any EchoelPluginUnit {
-        switch componentDescription.componentSubType {
-        case OwnPlugin.synth.component.subtype, OwnPlugin.legacyBodyVibe.component.subtype:
+        let component = PluginComponent(type: componentDescription.componentType,
+                                        subtype: componentDescription.componentSubType,
+                                        manufacturer: componentDescription.componentManufacturer, name: "", manufacturerName: "")
+        switch component {
+        case OwnPlugin.synth.component, OwnPlugin.legacyBodyVibe.component:
             return try InstrumentAudioUnit(kernel: SynthKernel.self, title: OwnPlugin.synth.component.name,
                                            componentDescription: componentDescription)
-        case OwnPlugin.drums.component.subtype:
+        case OwnPlugin.drums.component:
             return try InstrumentAudioUnit(
                 kernel: DrumKernel.self, title: OwnPlugin.drums.component.name,
                 help: DrumNoteMap.line,
                 componentDescription: componentDescription)
-        case OwnPlugin.sampler.component.subtype:
+        case OwnPlugin.sampler.component:
             return try InstrumentAudioUnit(
                 kernel: SamplerKernel.self, title: OwnPlugin.sampler.component.name,
                 help: "Set Root Key to the note the sample was recorded at; every other key transposes it.",
                 componentDescription: componentDescription)
         default:
-            // The four effects; anything else is refused by the unit itself.
+            guard StandardEffect(extensionComponent: component) != nil else {
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_InvalidPropertyValue))
+            }
             return try StandardEffectUnit(componentDescription: componentDescription, options: [])
         }
     }
