@@ -72,6 +72,29 @@ final class AgentToolsTests: XCTestCase {
         }
     }
 
+    func testReplacingOneBarInALongerMelodyKeepsLaterNotesAndUndoesExactly() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            try Self.run([
+                .addTrack(name: "Keys", kind: "instrument", sound: nil),
+                .writeNotes(track: "Keys", notes: "C4 1 1, E4 5 2 77, G4 12 0.5 84",
+                            bar: 2, bars: 3, replace: false)
+            ], on: store)
+            let before = store.project
+            let original = try XCTUnwrap(before.tracks.first?.clips.first)
+            let later = original.notes.filter { $0.start >= 3_840 }
+            XCTAssertEqual(later.count, 2)
+
+            try Self.run([.writeNotes(track: "Keys", notes: "D4 1 1", bar: 2, bars: 1, replace: true)], on: store)
+            let edited = try XCTUnwrap(store.project.clip(original.id))
+            XCTAssertEqual(edited.notes.filter { $0.start < 3_840 }.map(\.pitch), [62])
+            XCTAssertEqual(edited.notes.filter { $0.start >= 3_840 }, later)
+            XCTAssertEqual(edited.length, original.length)
+            store.undo()
+            XCTAssertEqual(store.project, before)
+        }
+    }
+
     func testMistakesComeBackAsSentencesAndChangeNothing() throws {
         var project = Project()
         try Command.addTrack(id: TrackID(), name: "Bass", kind: .instrument, index: nil).apply(to: &project)

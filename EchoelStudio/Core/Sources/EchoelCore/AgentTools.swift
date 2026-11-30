@@ -187,7 +187,10 @@ public enum AgentTools {
             var commands = place.commands
             let clip = place.clip
             let notes = try parseNotes(text, beat: beat, regionLength: place.length)
-            if replace, !clip.notes.isEmpty { commands.append(.removeNotes(clip.id, clip.notes.map(\.id))) }
+            if replace {
+                let previous = clip.notes.filter { $0.start < place.length }.map(\.id)
+                if !previous.isEmpty { commands.append(.removeNotes(clip.id, previous)) }
+            }
             commands.append(.addNotes(clip.id, notes))
             return commands
 

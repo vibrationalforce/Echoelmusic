@@ -401,7 +401,7 @@ struct WriteNotesTool: Tool {
         var bar: Int?
         @Guide(description: "The clip's length in bars, 1 to 64. Leave out for 1.")
         var bars: Int?
-        @Guide(description: "True to clear the clip first.")
+        @Guide(description: "True to replace notes starting within the requested bars. Later notes are preserved.")
         var replace: Bool?
     }
 
