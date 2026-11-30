@@ -142,10 +142,23 @@ struct FieldWindowDock: View {
 struct FieldSurface: View {
     let expand: () -> Void
 
+    @State private var showHaptics = false
+
     var body: some View {
+        if showHaptics {
+            FieldHapticExperience(close: { showHaptics = false })
+        } else {
+            field
+        }
+    }
+
+    private var field: some View {
         ZStack(alignment: .topTrailing) {
             FieldView()
             HStack(spacing: Theme.Space.s) {
+                Button { showHaptics = true } label: { Image(systemName: "waveform.path") }
+                    .buttonStyle(ToolButtonStyle())
+                    .accessibilityLabel("Beat Haptics")
                 FieldPatternMenu()
                 Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                     .buttonStyle(ToolButtonStyle())

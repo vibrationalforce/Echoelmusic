@@ -1,0 +1,107 @@
+import XCTest
+@testable import EchoelCore
+
+@MainActor
+private final class HapticSink: FieldHapticOutput {
+    var available = true
+    var failStart = false
+    var failPlay = false
+    var interruption: (@MainActor @Sendable () -> Void)?
+    var pulses: [FieldHapticPulse] = []
+    var started = 0
+    var stops = 0
+    enum Failure: Error { case output }
+    func start(interrupted: @escaping @MainActor @Sendable () -> Void) throws {
+        started += 1
+        interruption = interrupted
+        if failStart { throw Failure.output }
+    }
+    func play(_ pulse: FieldHapticPulse) throws {
+        if failPlay { throw Failure.output }
+        pulses.append(pulse)
+    }
+    func stop() { stops += 1 }
+}
+
+final class FieldHapticsTests: XCTestCase {
+    @MainActor func testOptInAndMuteRouteOnlyToDeviceAndFollowSevenEight() async {
+        let sink = HapticSink(), session = FieldHaptics(output: sink)
+        let meter = MeterMap(signature: TimeSignature(7, 8))
+        let eighth = MusicalTime.ticksPerQuarter / 2
+        session.observe(tick: 0, meter: meter, uptime: 0)
+        XCTAssertTrue(sink.pulses.isEmpty)
+        XCTAssertEqual(sink.started, 0)
+        session.setLimit(20)
+        session.arm()
+        for beat in 0...7 {
+            session.observe(tick: Tick(beat) * eighth, meter: meter, uptime: Double(beat))
+            session.observe(tick: Tick(beat) * eighth + 1, meter: meter, uptime: Double(beat) + 0.01)
+        }
+        XCTAssertEqual(sink.pulses.count, 8)
+        XCTAssertTrue(sink.pulses.allSatisfy { $0.zone == .localDevice && $0.intensity <= 0.65 })
+        XCTAssertEqual(sink.pulses.first?.intensity, 0.65)
+        XCTAssertEqual(sink.pulses[1].texture, .rounded)
+        XCTAssertEqual(sink.pulses[1].intensity, 0.65 * 0.55)
+        XCTAssertEqual(session.last?.position.spoken, "Bar 2, beat 1")
+        XCTAssertEqual(session.last?.texture, .crisp)
+        session.mute()
+        session.observe(tick: 0, meter: meter, uptime: 8)
+        XCTAssertEqual(sink.pulses.count, 8)
+        XCTAssertEqual(sink.stops, 1)
+        XCTAssertNil(session.last)
+    }
+
+    @MainActor func testLimitsBadClockSkippedBeatsAndRestart() async {
+        let sink = HapticSink(), session = FieldHaptics(output: sink)
+        let meter = MeterMap(signature: .common), quarter = MusicalTime.ticksPerQuarter
+        session.arm()
+        session.observe(tick: -1, meter: meter, uptime: 0)
+        session.observe(tick: 0, meter: meter, uptime: .nan)
+        session.observe(tick: quarter / 2, meter: meter, uptime: 0.5)
+        XCTAssertTrue(sink.pulses.isEmpty)
+        session.observe(tick: 2 * quarter, meter: meter, uptime: 1)
+        session.observe(tick: 3 * quarter, meter: meter, uptime: 1.01)
+        session.transportStopped()
+        XCTAssertNil(session.last)
+        session.observe(tick: 0, meter: meter, uptime: 1.05)
+        XCTAssertEqual(sink.pulses.count, 1)
+        session.observe(tick: quarter, meter: meter, uptime: 2)
+        XCTAssertEqual(sink.pulses.count, 2)
+        for bad in [Double.nan, .infinity, -.infinity, -1, 0] {
+            session.setLimit(bad)
+            session.arm()
+            XCTAssertEqual(session.state, .off)
+            XCTAssertEqual(session.limit, 0)
+        }
+    }
+
+    @MainActor func testUnavailableFailureInterruptionAndExplicitRetry() async {
+        let sink = HapticSink(), session = FieldHaptics(output: sink)
+        let meter = MeterMap(signature: .common)
+        sink.available = false
+        session.arm()
+        XCTAssertEqual(session.state, .unavailable)
+        XCTAssertEqual(sink.started, 0)
+        sink.available = true
+        sink.failStart = true
+        session.arm()
+        XCTAssertEqual(session.state, .interrupted)
+        sink.failStart = false
+        session.arm()
+        let stale = sink.interruption
+        sink.interruption?()
+        XCTAssertEqual(session.state, .interrupted)
+        session.arm()
+        stale?()
+        XCTAssertEqual(session.state, .armed)
+        sink.failPlay = true
+        session.observe(tick: 0, meter: meter, uptime: 1)
+        XCTAssertEqual(session.state, .interrupted)
+        XCTAssertNil(session.last)
+        XCTAssertTrue(sink.pulses.isEmpty)
+        session.arm()
+        sink.available = false
+        session.observe(tick: 0, meter: meter, uptime: 2)
+        XCTAssertEqual(session.state, .unavailable)
+    }
+}
