@@ -34,8 +34,7 @@ private final class LocalFieldHapticOutput: FieldHapticOutput {
     func stop() {
         try? player?.stop(atTime: CHHapticTimeImmediate)
         player = nil
-        engine?.stoppedHandler = nil
-        engine?.resetHandler = nil
+        // The session invalidates callbacks before stopping this engine.
         engine?.stop(completionHandler: nil)
         engine = nil
     }
