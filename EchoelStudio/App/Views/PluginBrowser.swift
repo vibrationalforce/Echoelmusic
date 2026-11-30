@@ -127,7 +127,7 @@ struct PluginBrowser: View {
     private var emptyResult: String {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !term.isEmpty { return "Nothing matches “\(term)”." }
-        return source == .external ? "No external Audio Units are available for this slot." : emptyText
+        return source == .external ? "No third-party Audio Units are available for this slot." : emptyText
     }
 
     private var searchField: some View {

@@ -9,13 +9,16 @@ public enum PluginCatalogFilter {
     public enum Source: String, CaseIterable, Sendable {
         case all = "All"
         case echoel = "Echoelmusic"
-        case external = "External"
+        case external = "Third-party"
     }
 
     /// How many components the recent section keeps.
     public static let recentLimit = 8
     /// The manufacturer code of Echoel's own components ('Echo').
     public static let ownManufacturer = PluginComponent.code("Echo")
+
+    /// The system Audio Unit manufacturer ('appl'). These units stay available under All.
+    private static let appleManufacturer = PluginComponent.code("appl")
 
     /// One section of the browser.
     public struct Section: Equatable, Sendable, Identifiable {
@@ -61,7 +64,10 @@ public enum PluginCatalogFilter {
         where source != .external && !ownList.contains(component) {
             ownList.append(component)
         }
-        let others = source == .echoel ? [] : installed.filter { $0.manufacturer != ownManufacturer && !own.contains($0) }
+        let others = source == .echoel ? [] : installed.filter {
+            $0.manufacturer != ownManufacturer && !own.contains($0)
+                && (source != .external || $0.manufacturer != appleManufacturer)
+        }
         let catalogue = ownList + others
 
         var sections: [Section] = []
