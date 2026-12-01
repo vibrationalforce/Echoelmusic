@@ -100,6 +100,36 @@ final class HostedUnitTests: XCTestCase {
         return engine
     }
 
+    /// Full Apple path: arrangement -> EngineCore -> HostedUnit -> Apple's sampler -> stereo
+    /// output. The 511-frame host buffer straddles the downbeat on each of four passes.
+    func testAppleSamplerSoundsTheOpeningChordAcrossSongLoops() throws {
+        var (project, track) = try pluginSong()
+        let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)
+        let chord = [60, 64, 67].map { Note(pitch: $0, velocity: 100, start: 0, length: 240) }
+        try Command.addNotes(clip, chord).apply(to: &project)
+        let sampler = AVAudioUnitSampler()
+        let unit = sampler.auAudioUnit
+        try UnitPreparation.prepare(unit, isEffect: false, sampleRate: rate, maximumFrames: 511,
+                                    state: nil, clock: HostClock())
+        defer { unit.deallocateRenderResources() }
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "Sine", withExtension: "sf2"))
+        try sampler.loadSoundBankInstrument(at: url, program: 0, bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                                            bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+        let hosted = HostedUnit(render: unit.renderBlock, scheduleMIDI: try XCTUnwrap(unit.scheduleMIDIEventBlock),
+                                sampleRate: rate, maximumFrames: 511, owner: unit)
+        let engine = playing(project, track: track, unit: hosted)
+        engine.setLoop(0..<MusicalTime.ticksPerBar(.common))
+        let audio = render(engine, frames: 4 * 96_000, block: 511)
+        for pass in 0..<4 {
+            let start = pass * 96_000
+            let peak = audio[(start + 200)..<(start + 4_000)].map { abs($0) }.max() ?? 0
+            XCTAssertGreaterThan(peak, 0.001, "chord on pass \(pass + 1)")
+            let tail = audio[(start + 90_000)..<(start + 94_000)].map { abs($0) }.max() ?? 0
+            XCTAssertLessThan(tail, peak / 10, "the previous phrase released before the next downbeat")
+        }
+        XCTAssertEqual(hosted.renderFailures, 0)
+    }
+
     func testTheUnitHearsEachNoteOnItsExactFrameWhateverTheBlockSize() throws {
         let (project, track) = try pluginSong()
         for block in [64, 700, 4_096] {

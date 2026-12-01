@@ -65,10 +65,9 @@ private final class AffineEffect: HostedProcessor, @unchecked Sendable {
 final class HostedProtocolTests: XCTestCase {
     private let rate = 48_000.0
 
-    /// The song loop's wrap tells a plugin all notes off on the wrap's sample, also when no key is
-    /// held: the clip's one note ended at 36,000, and the wrap at 96,000 still sends it. The
-    /// 512-frame block that holds the loop's end is cut there, 256 frames in.
-    func testAPluginHearsAllNotesOffAtTheLoopsWrapWithNoKeyHeld() throws {
+    /// The clip ended long before the wrap. A hosted synth has no keys to retire and needs no
+    /// channel-wide panic when the next pass begins, even inside a split hardware buffer.
+    func testPluginReceivesNoWrapPanicAfterThePreviousNoteAlreadyEnded() throws {
         let (project, track) = try pluginSong()
         let unit = ConstantInstrument(level: 0, sampleRate: rate)
         let core = engine(project, track: track, unit: unit)
@@ -79,7 +78,49 @@ final class HostedProtocolTests: XCTestCase {
         XCTAssertEqual(notes.map(\.status), [0x90, 0x80], "one note, ended long before the loop's end")
         XCTAssertEqual(notes.map(\.frame), [24_000, 36_000])
         let allOff: [Int64] = unit.heard.filter { $0.status == 0xB0 && $0.data == 123 }.map { $0.frame }
-        XCTAssertTrue(allOff.contains(96_000), "the wrap sends all notes off with nothing held: \(allOff)")
+        XCTAssertFalse(allOff.contains(96_000), "the wrap has no keys to release: \(allOff)")
+    }
+
+    /// Sunrizer device report: the notes remain in the editor, but the first chord falls silent
+    /// after pass one. At each downbeat the host must retire the previous keys before the new
+    /// chord, without sending a channel-wide kill alongside those attacks.
+    func testPluginReceivesEveryOpeningChordWithoutAChannelPanicOnTheDownbeat() throws {
+        let bar = MusicalTime.ticksPerBar(.common)
+        let opening = [60, 64, 67].map { Note(pitch: $0, start: 0, length: 240) }
+        let last = [60, 71].map { Note(pitch: $0, start: bar - 240, length: 480) }
+        let (project, track) = try pluginSong(notes: opening + last)
+        let unit = ConstantInstrument(level: 0, sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.setLoop(0..<bar)
+        _ = render(core, frames: 128)
+        core.play()
+        _ = render(core, frames: 3 * 96_000 + 512, block: 511)
+        for pass in 1...3 {
+            let frame = Int64(128 + pass * 96_000)
+            let due = unit.heard.filter { $0.frame == frame }
+            XCTAssertEqual(due.filter { $0.status == 0x90 }.map(\.data), [60, 64, 67])
+            XCTAssertEqual(due.filter { $0.status == 0x80 }.map(\.data), [60, 71])
+            XCTAssertFalse(due.contains { $0.status == 0xB0 && $0.data == 123 })
+            let lastRelease = try XCTUnwrap(due.lastIndex { $0.status == 0x80 })
+            let firstAttack = try XCTUnwrap(due.firstIndex { $0.status == 0x90 })
+            XCTAssertLessThan(lastRelease, firstAttack)
+        }
+        core.stop()
+        _ = render(core, frames: 256)
+        XCTAssertTrue(unit.heard.contains { $0.frame >= 128 + 3 * 96_000 + 512 && $0.status == 0xB0 && $0.data == 123 })
+    }
+
+    func testHostedLoopStillClearsAnUntrackedPedalState() throws {
+        let bar = MusicalTime.ticksPerBar(.common)
+        let (project, track) = try pluginSong()
+        let unit = ConstantInstrument(level: 0, sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.setLoop(0..<bar)
+        core.play()
+        _ = render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xB0, 64, 127)
+        _ = render(core, frames: 96_000)
+        XCTAssertTrue(unit.heard.contains { $0.frame == 96_000 && $0.status == 0xB0 && $0.data == 123 })
     }
 
     /// With a key held live, the wrap tells a plugin the note-off of its clip's crossing note on

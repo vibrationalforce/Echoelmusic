@@ -953,7 +953,7 @@ public final class EngineCore: @unchecked Sendable {
             position.store(seek, ordering: .relaxed)
             // While the song plays on, a key held live sounds through the move; at rest (a locate,
             // the second Stop, Stop to a cue) everything ends as before.
-            if wasPlaying && transportAsked { releaseNotesAfterMove() } else { releaseAllNotes() }
+            if wasPlaying && transportAsked { releaseNotesAfterMove(wrapping: wrapping) } else { releaseAllNotes() }
             resync()
             remapped = false
         }
@@ -2047,20 +2047,27 @@ public final class EngineCore: @unchecked Sendable {
     /// sample, as a note's own end does; the key sounds on. Every other slot is swept as by
     /// `releaseAllNotes()`, and so is a slot where that would not be enough: the sequencer moved
     /// a controller there, the live pedal holds a sequenced note, or the track arpeggiates.
-    private func releaseNotesAfterMove() {
+    private func releaseNotesAfterMove(wrapping: Bool) {
         guard let snapshot = current?.snapshot else {
             releaseAllNotes()
             return
         }
-        // Paying only empties what is owed, so a kept slot stays kept through the three passes,
-        // and a swept slot reads as not kept.
-        for lane in snapshot.lanes where keepsLiveNotes(lane.slot) {
-            let owed = soundingNotes.owed(lane.slot)
-            payOwed(owed.low, from: 0, on: lane)
-            payOwed(owed.high, from: 64, on: lane)
+        for lane in snapshot.lanes {
+            // A channel-wide reset beside the next chord's attacks can silence that whole
+            // chord in a plug-in. With tracked keys, release the previous notes at this exact
+            // frame, before the next attacks. Keep the panic for Stop, lost events and
+            // controller states where those releases cannot account for every sounding voice.
+            let releaseHostedKeys = wrapping && lane.unit != nil && !arps.isOn(lane.slot)
+                && soundingNotes.canReleaseKeysAtWrap(lane.slot)
+            if releaseHostedKeys || keepsLiveNotes(lane.slot) {
+                let owed = soundingNotes.owed(lane.slot)
+                payOwed(owed.low, from: 0, on: lane)
+                payOwed(owed.high, from: 64, on: lane)
+            } else {
+                lane.unit?.allNotesOff(offset: 0)
+            }
         }
         for slot in 0..<slotCapacity where !keepsLiveNotes(slot) { releaseBuiltIns(slot) }
-        for lane in snapshot.lanes where !keepsLiveNotes(lane.slot) { lane.unit?.allNotesOff(offset: 0) }
     }
 
     private func keepsLiveNotes(_ slot: Int) -> Bool {

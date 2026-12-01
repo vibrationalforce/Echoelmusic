@@ -112,6 +112,14 @@ final class SoundingNotes {
         return (slots[slot].owedLow, slots[slot].owedHigh)
     }
 
+    /// On an ordinary loop, a hosted instrument with only tracked note traffic needs
+    /// individual key releases. Pedal/controller state still requires the safety sweep.
+    func canReleaseKeysAtWrap(_ slot: Int) -> Bool {
+        guard slot >= 0, slot < count else { return false }
+        let state = slots[slot]
+        return !state.sequencerMoved && !state.livePedal && !state.parkedUnderPedal
+    }
+
     /// Whether a move may end only the sequencer's notes here: a key is held live, the sequencer
     /// moved no controller since the last sweep, and the live pedal does not hold a sequenced note
     /// (one still sounding, or one that ended under it).
