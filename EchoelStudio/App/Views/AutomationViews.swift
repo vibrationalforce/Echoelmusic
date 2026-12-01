@@ -66,6 +66,7 @@ struct AutomateMenu: View {
 
 /// The name cell of an automation lane, with its delete action.
 struct AutomationName: View {
+    @Environment(\.arrangeVerticalZoom) private var rowScale
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     let lane: AutomationLane
@@ -80,7 +81,7 @@ struct AutomationName: View {
             .padding(.leading, Theme.Space.l)
             .padding(.trailing, Theme.Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: Theme.Size.trackRowHeight)
+            .frame(height: Theme.Size.trackRowHeight * rowScale)
             .background(Theme.Color.background)
             .contextMenu {
                 Button("Remove Automation", systemImage: "trash", role: .destructive) {
@@ -119,6 +120,7 @@ struct AutomationName: View {
 /// or down to bend the segment, double-tap it to straighten it. A lane of choices (the waveform) holds each
 /// point until the next, is drawn as steps and has no handles. One drag is one undo step.
 struct AutomationRow: View {
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     let lane: AutomationLane
@@ -126,9 +128,7 @@ struct AutomationRow: View {
     let pointsPerBar: CGFloat
 
     /// What the current drag holds: a point, or the bend of the segment after a point.
-    @State private var dragging: Grab?
-    @State private var bendStart: Double = 0
-
+    @GestureState private var touch: DragGesture.Value?
     enum Grab: Equatable { case point(Int), bend(Int), nothing }
 
     /// How near a touch must land to take a point: 22 pt, 44 across (audit 2026-11-19, UX #10).
@@ -149,8 +149,8 @@ struct AutomationRow: View {
                 .gesture(drag(height: height, descriptor))
                 // Two taps remove a point or straighten a bend, one tap adds a point — a slip of
                 // one finger never deletes, as in the note editor (audit A3 #3).
-                .onTapGesture(count: 2) { location in doubleTap(at: location, height: height, descriptor) }
-                .onTapGesture { location in tap(at: location, height: height, descriptor) }
+                .onTapGesture(count: 2) { location in if !contacts.blocksEdits { doubleTap(at: location, height: height, descriptor) } }
+                .onTapGesture { location in if !contacts.blocksEdits { tap(at: location, height: height, descriptor) } }
         }
         .accessibilityElement()
         .accessibilityLabel("\(AutomationName.title(of: lane.target, project: store.project, plugins: engine.plugins)) automation")
@@ -214,19 +214,21 @@ struct AutomationRow: View {
 
     private func draw(_ context: GraphicsContext, _ size: CGSize, _ descriptor: ParameterDescriptor?) {
         guard let descriptor, !lane.points.isEmpty else { return }
-        let points = lane.points.map { CGPoint(x: x(of: $0.tick), y: y(of: $0.value, descriptor, size.height)) }
+        let preview = contacts.blocksEdits ? nil : touch.map { proposed($0, height: size.height, descriptor) }
+        let shown = preview?.points ?? lane.points
+        let points = shown.map { CGPoint(x: x(of: $0.tick), y: y(of: $0.value, descriptor, size.height)) }
         let holds = descriptor.taper == .stepped
         var line = Path()
         line.move(to: CGPoint(x: 0, y: points[0].y))
         line.addLine(to: points[0])
-        for index in lane.points.indices.dropLast() {
+        for index in shown.indices.dropLast() {
             if holds {
                 // A choice holds until the next point and jumps there, as the engine plays it.
                 line.addLine(to: CGPoint(x: points[index + 1].x, y: points[index].y))
                 line.addLine(to: points[index + 1])
                 continue
             }
-            let a = lane.points[index], b = lane.points[index + 1]
+            let a = shown[index], b = shown[index + 1]
             // Enough steps that a bend reads as a curve at any zoom.
             let steps = Swift.max(2, Swift.min(48, Int((points[index + 1].x - points[index].x) / 3)))
             for step in 1...steps {
@@ -238,8 +240,8 @@ struct AutomationRow: View {
         }
         line.addLine(to: CGPoint(x: size.width, y: points[points.count - 1].y))
         context.stroke(line, with: .color(Theme.Color.accent), lineWidth: 1.5)
-        for index in lane.points.indices.dropLast() where !holds {
-            let handle = bendHandle(index, descriptor, size.height)
+        for index in shown.indices.dropLast() where !holds {
+            let handle = bendHandle(index, descriptor, size.height, in: shown)
             let mark = CGRect(x: handle.x - 3, y: handle.y - 3, width: 6, height: 6)
             context.stroke(Path(roundedRect: mark, cornerRadius: 1), with: .color(Theme.Color.accent), lineWidth: 1)
         }
@@ -249,8 +251,8 @@ struct AutomationRow: View {
         }
         // The value of the point under the finger, beside it while it moves (audit A3 #5: a drag
         // showed nothing, so a point could not be put on −3.0 dB).
-        if case .point(let index) = dragging, lane.points.indices.contains(index) {
-            let label = context.resolve(Text(ParameterFormat.text(lane.points[index].value, descriptor: descriptor))
+        if case .point(let index) = preview?.grab, shown.indices.contains(index) {
+            let label = context.resolve(Text(ParameterFormat.text(shown[index].value, descriptor: descriptor))
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.accent))
             let at = points[index]
@@ -263,8 +265,8 @@ struct AutomationRow: View {
     private func x(of tick: Tick) -> CGFloat { CGFloat(Double(tick) / ticksPerPoint) }
 
     /// The middle of the segment after point `index`, on its curve.
-    private func bendHandle(_ index: Int, _ descriptor: ParameterDescriptor, _ height: CGFloat) -> CGPoint {
-        let a = lane.points[index], b = lane.points[index + 1]
+    private func bendHandle(_ index: Int, _ descriptor: ParameterDescriptor, _ height: CGFloat, in points: [AutomationPoint]) -> CGPoint {
+        let a = points[index], b = points[index + 1]
         let value = a.value + (b.value - a.value) * AutomationPoint.shape(0.5, curve: a.curve)
         return CGPoint(x: (x(of: a.tick) + x(of: b.tick)) / 2, y: y(of: value, descriptor, height))
     }
@@ -273,7 +275,7 @@ struct AutomationRow: View {
     private func nearestBend(to location: CGPoint, height: CGFloat, _ descriptor: ParameterDescriptor) -> Int? {
         guard descriptor.taper != .stepped else { return nil }
         for index in lane.points.indices.dropLast() {
-            let handle = bendHandle(index, descriptor, height)
+            let handle = bendHandle(index, descriptor, height, in: lane.points)
             let dx = handle.x - location.x, dy = handle.y - location.y
             if (dx * dx + dy * dy).squareRoot() <= Self.hit { return index }
         }
@@ -334,50 +336,35 @@ struct AutomationRow: View {
 
     private func drag(height: CGFloat, _ descriptor: ParameterDescriptor?) -> some Gesture {
         DragGesture(minimumDistance: 4)
-            .onChanged { drag in
-                guard let descriptor else { return }
-                if dragging == nil {
-                    if let index = nearest(to: drag.startLocation, height: height, descriptor) {
-                        dragging = .point(index)
-                    } else if let index = nearestBend(to: drag.startLocation, height: height, descriptor) {
-                        dragging = .bend(index)
-                        bendStart = lane.points[index].curve
-                    } else {
-                        dragging = .nothing
-                    }
-                }
-                if case .bend(let index) = dragging {
-                    bend(index, by: drag.translation.height, height: height)
-                    return
-                }
-                guard case .point(let index) = dragging, index < lane.points.count else { return }
-                var points = lane.points
-                let low = index > 0 ? points[index - 1].tick + 1 : 0
-                let high = index + 1 < points.count ? points[index + 1].tick - 1 : MusicalTime.maximumTick
-                guard low <= high else { return }
-                let snapped = tick(atX: drag.location.x)
-                points[index] = AutomationPoint(tick: Swift.min(Swift.max(snapped, low), high),
-                                                value: value(atY: drag.location.y, descriptor, height),
-                                                curve: points[index].curve)
-                try? store.perform(.setAutomation(lane.target, points: points), coalescingKey: "automation.edit.\(lane.target)")
-            }
-            .onEnded { _ in
-                dragging = nil
-                store.endGesture()
+            .updating($touch) { value, state, _ in state = value }
+            .onEnded { value in
+                guard !contacts.blocksEdits, let descriptor else { return }
+                let result = proposed(value, height: height, descriptor)
+                if result.points != lane.points { try? store.perform(.setAutomation(lane.target, points: result.points)) }
             }
     }
 
-    /// The handle follows the finger: pulling the middle of a segment down bends it below the
-    /// straight line, pulling it up bends it above, whichever way the segment runs.
-    private func bend(_ index: Int, by dy: CGFloat, height: CGFloat) {
-        guard index + 1 < lane.points.count else { return }
+    private func proposed(_ drag: DragGesture.Value, height: CGFloat, _ descriptor: ParameterDescriptor)
+        -> (grab: Grab, points: [AutomationPoint]) {
         var points = lane.points
-        let rising = points[index + 1].value >= points[index].value
-        let amount = Double(dy / Swift.max(height, 1)) * 2 * (rising ? 1 : -1)
-        let curve = Swift.min(Swift.max(bendStart + amount, AutomationPoint.curveRange.lowerBound),
-                              AutomationPoint.curveRange.upperBound)
-        guard curve != points[index].curve else { return }
-        points[index].curve = curve
-        try? store.perform(.setAutomation(lane.target, points: points), coalescingKey: "automation.bend.\(lane.target)")
+        if let index = nearest(to: drag.startLocation, height: height, descriptor) {
+            let low = index > 0 ? points[index - 1].tick + 1 : 0
+            let high = index + 1 < points.count ? points[index + 1].tick - 1 : MusicalTime.maximumTick
+            if low <= high {
+                let snapped = tick(atX: drag.location.x)
+                points[index] = AutomationPoint(tick: min(max(snapped, low), high),
+                                                value: value(atY: drag.location.y, descriptor, height),
+                                                curve: points[index].curve)
+            }
+            return (.point(index), points)
+        }
+        if let index = nearestBend(to: drag.startLocation, height: height, descriptor) {
+            let rising = points[index + 1].value >= points[index].value
+            let amount = Double(drag.translation.height / max(height, 1)) * 2 * (rising ? 1 : -1)
+            points[index].curve = min(max(points[index].curve + amount, AutomationPoint.curveRange.lowerBound),
+                                      AutomationPoint.curveRange.upperBound)
+            return (.bend(index), points)
+        }
+        return (.nothing, points)
     }
 }

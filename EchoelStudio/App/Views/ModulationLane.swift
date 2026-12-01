@@ -9,6 +9,7 @@ import SwiftUI
 /// a percent (drag, type, or VoiceOver swipe), on or off, the source centred or from zero, and
 /// remove. Every change is one undo step through the one door; a drag of the depth is one step.
 struct ModulationName: View {
+    @Environment(\.arrangeVerticalZoom) private var rowScale
     @Environment(ProjectStore.self) private var store
     let route: ModulationRoute
 
@@ -21,7 +22,7 @@ struct ModulationName: View {
             .padding(.leading, Theme.Space.l)
             .padding(.trailing, Theme.Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: Theme.Size.trackRowHeight)
+            .frame(height: Theme.Size.trackRowHeight * rowScale)
             .background(Theme.Color.background)
             .accessibilityLabel("Modulation, " + Self.title(of: route, in: store.project))
     }
@@ -35,6 +36,7 @@ struct ModulationName: View {
 }
 
 struct ModulationLane: View {
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     let route: ModulationRoute
@@ -42,7 +44,7 @@ struct ModulationLane: View {
     var body: some View {
         HStack(spacing: Theme.Space.s) {
             SettingField(title: "Depth", value: Int((route.depth * 1_000).rounded()), range: -1_000...1_000,
-                         unit: "%", decimals: 1, adjustStep: 10, standard: 250, spokenUnit: "percent", commit: { tenths in
+                         unit: "%", decimals: 1, adjustStep: 10, standard: 250, spokenUnit: "percent", canvasContacts: contacts, commit: { tenths in
                 var changed = route
                 changed.depth = Double(tenths) / 1_000
                 try? store.perform(.setModRoute(changed), coalescingKey: "modulation.depth.\(route.id)")

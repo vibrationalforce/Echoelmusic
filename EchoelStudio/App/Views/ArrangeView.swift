@@ -17,7 +17,7 @@ import SwiftUI
 /// the bar, and Place at Next Hit moves one to the next hit.
 /// Its body reads no playhead, so nothing here rebuilds while the song plays: the playhead line
 /// over the lanes is a leaf of its own (`PlayheadLine`), the one view on this page that polls it.
-/// Two fingers spread or narrow the song's time (`ArrangeZoom`); the ruler offers VoiceOver zoom actions. The ruler, the lanes and the
+/// Two fingers zoom time and track heights independently; the ruler offers the same axes to VoiceOver. The ruler, the lanes and the
 /// playhead line sit in ONE horizontal scroll view and draw with ONE ticks-per-point, so they
 /// never drift apart at any zoom; a drag spans as many ticks as the points it covers at that zoom.
 /// The zoom is kept on this device, never in the song, and is not an edit. Arrange opens where it
@@ -40,40 +40,21 @@ struct ArrangeView: View {
     let importAudio: (TrackID, Tick) -> Void
 
     @ScaledMetric(relativeTo: .body) private var nameWidth: CGFloat = 96
-    /// The horizontal zoom at rest, kept on this device (`ArrangeZoom.level` reads a broken one
-    /// as the standard zoom).
-    @AppStorage(ArrangeZoom.storageKey) private var zoom = ArrangeZoom.base
+    private var canvas = EditorCanvasZoom(.arrange)
     /// Whether the modulation rows show under their tracks, kept on this device. Hidden, the
-    /// routes still play; the button in the zoom bar shows them again (Michael on 10084: the rows
+    /// routes still play; the button in the arrangement toolbar shows them again (Michael on 10084: the rows
     /// stay in view and take the room).
     @AppStorage("arrange.showsModulation") private var showsModulation = true
     /// Whether the lanes page along with the playhead while the song plays, kept on this device
     /// (Michael on 10085: the song ran on past the screen's edge).
     @AppStorage("arrange.followsPlayhead") private var followsPlayhead = true
-    /// Where the lanes are scrolled to; written only when they page by themselves — the playhead's
-    /// page and the place Arrange opens at (`PlayheadFollower`).
-    @State private var lanePosition = ScrollPosition(edge: .leading)
     /// What the lanes show now, read by the follower; not observed, so a scroll redraws nothing.
     @State private var viewport = ArrangeViewport()
     /// The height Arrange has on screen, so the track rows can share what the lanes leave free.
     @State private var visibleHeight: CGFloat = 0
-    /// The live factor of a pinch in progress; it resets itself on release or when a scroll takes
-    /// the touch, and the zoom changes once, when the fingers lift.
-    @State private var contacts = ArrangeContacts()
-    private struct Pinch: Equatable {
-        let zoom: Double
-        let left: Double
-        let finger: Double
-        let width: Double
-        let content: Double
-        var factor: Double
-    }
-    @GestureState private var pinch: Pinch?
+    private var contacts: ArrangeContacts { canvas.contacts }
     /// Empty bars drawn past the song's end, so there is always room to place the next clip.
     private static let spareBars = 8
-
-    /// The zoom shown now: the one at rest times the pinch under the fingers.
-    private var shownZoom: Double { pinch.map { ArrangeZoom.zoomed($0.zoom, by: $0.factor) } ?? zoom }
 
     var body: some View {
         let project = store.project
@@ -82,7 +63,7 @@ struct ArrangeView: View {
         // after 4/4 is narrower), so x stays proportional to musical time. One scale for the
         // ruler, every lane and the playhead line.
         let meter = project.meterMap
-        let shown = shownZoom
+        let shown = canvas.scale.x
         let pointsPerBar = CGFloat(ArrangeZoom.pointsPerBar(shown))
         let ticksPerPoint = ArrangeZoom.ticksPerPoint(shown, meter: meter)
         let laneWidth = CGFloat(Double(meter.tick(ofBar: Int64(bars))) / ticksPerPoint)
@@ -103,7 +84,9 @@ struct ArrangeView: View {
         }
         .background(Theme.Color.background)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
-        .background { ArrangeContactObserver(contacts: contacts) }
+        .canvasRows(canvas)
+        .background { canvas.observer(gutter: nameWidth, header: Self.headerHeight) }
+        .environment(\.arrangeVerticalZoom, canvas.scale.y)
         .environment(contacts)
         .environment(\.arrangeRowHeight, rowHeight(project))
         .safeAreaInset(edge: .bottom, spacing: 0) { arrangeBar }
@@ -129,7 +112,7 @@ struct ArrangeView: View {
     /// Apart from `body` so each expression stays small enough to type-check.
 
     private func nameColumn(_ project: Project, hits: [Tick]) -> some View {
-        VStack(spacing: Theme.Space.hairline) {
+        VStack(spacing: Theme.Space.hairline * canvas.scale.y) {
             Text(Self.barsLabel(Arranging.songBars(of: project)))
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textSecondary)
@@ -166,9 +149,10 @@ struct ArrangeView: View {
                             laneWidth: CGFloat, files: [MediaID: Hits.FileHits], hits: [Tick]) -> some View {
         let meter = project.meterMap
         return ScrollView(.horizontal) {
-            VStack(alignment: .leading, spacing: Theme.Space.hairline) {
+            VStack(alignment: .leading, spacing: Theme.Space.hairline * canvas.scale.y) {
                 LoopStrip(meter: meter, ticksPerPoint: ticksPerPoint, width: laneWidth)
                 RulerLocator(bars: bars, meter: meter, ticksPerPoint: ticksPerPoint, width: laneWidth)
+                    .canvasZoomActions(canvas)
                     .overlay(alignment: .bottomLeading) {
                         MarkerStrip(markers: project.markers, meter: meter, ticksPerPoint: ticksPerPoint)
                     }
@@ -179,59 +163,35 @@ struct ArrangeView: View {
                         .frame(width: laneWidth, height: rowHeight(project))
                     ForEach(TakeLanes.rows(of: track)) { row in
                         TakeLane(track: track, project: project, row: row, pointsPerBar: pointsPerBar)
-                            .frame(width: laneWidth, height: TakeLanes.rowHeight)
+                            .frame(width: laneWidth, height: TakeLanes.rowHeight * canvas.scale.y)
                     }
                     ForEach(Self.lanes(of: .track(track.id), in: project), id: \.target) { lane in
                         AutomationRow(lane: lane, signature: project.timeSignature, pointsPerBar: pointsPerBar)
-                            .frame(width: laneWidth, height: Theme.Size.trackRowHeight)
+                            .frame(width: laneWidth, height: Theme.Size.trackRowHeight * canvas.scale.y)
                     }
                     ForEach(shownRoutes(of: .track(track.id), in: project)) { route in
                         ModulationLane(route: route)
-                            .frame(width: laneWidth, height: Theme.Size.trackRowHeight)
+                            .frame(width: laneWidth, height: Theme.Size.trackRowHeight * canvas.scale.y)
                     }
                 }
                 ForEach(Self.lanes(of: .master, in: project), id: \.target) { lane in
                     AutomationRow(lane: lane, signature: project.timeSignature, pointsPerBar: pointsPerBar)
-                        .frame(width: laneWidth, height: Theme.Size.trackRowHeight)
+                        .frame(width: laneWidth, height: Theme.Size.trackRowHeight * canvas.scale.y)
                 }
                 ForEach(shownRoutes(of: .master, in: project)) { route in
                     ModulationLane(route: route)
-                        .frame(width: laneWidth, height: Theme.Size.trackRowHeight)
+                        .frame(width: laneWidth, height: Theme.Size.trackRowHeight * canvas.scale.y)
                 }
             }
             .overlay(alignment: .topLeading) {
                 PlayheadLine(ticksPerPoint: ticksPerPoint)
             }
         }
-        .scrollPosition($lanePosition)
-        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, shown in
-            viewport.visible = shown
-        }
+        .canvasColumns(canvas) { viewport.visible = $0 }
         .background {
-            PlayheadFollower(ticksPerPoint: ticksPerPoint, follows: followsPlayhead && pinch == nil, contentWidth: Double(laneWidth),
-                             viewport: viewport, position: $lanePosition)
+            PlayheadFollower(ticksPerPoint: ticksPerPoint, follows: followsPlayhead && !canvas.isPinching, contentWidth: Double(laneWidth),
+                             viewport: viewport, position: canvas.horizontalPosition)
         }
-        .simultaneousGesture(pinchGesture(contentWidth: laneWidth))
-        .onChange(of: pinch) { previous, current in
-            guard let start = current ?? previous,
-                  let left = ArrangeZoom.anchoredLeft(left: start.left, finger: start.finger, width: start.width,
-                                                     content: start.content, from: start.zoom, to: shownZoom) else { return }
-            lanePosition.scrollTo(x: CGFloat(left))
-        }
-    }
-
-    /// Two fingers zoom the song's time; the zoom is written once, when they lift.
-    private func pinchGesture(contentWidth: CGFloat) -> some Gesture {
-        MagnifyGesture()
-            .updating($pinch) { value, state, _ in
-                if state == nil {
-                    let rect = viewport.visible
-                    state = Pinch(zoom: zoom, left: rect.minX, finger: value.startAnchor.x * rect.width,
-                                  width: rect.width, content: contentWidth, factor: 1)
-                }
-                state?.factor = Double(value.magnification)
-            }
-            .onEnded { value in zoom = ArrangeZoom.zoomed(zoom, by: Double(value.magnification)) }
     }
 
     /// Arrange actions below the lanes. Zoom uses a pinch or the ruler’s VoiceOver actions.
@@ -349,7 +309,7 @@ extension ArrangeView {
     /// shared by the tracks — never less than a row always was, never more than twice it. The
     /// 10083 recording showed six rows over an empty half screen with names too small to read.
     private func rowHeight(_ project: Project) -> CGFloat {
-        Self.rowHeight(project, visible: visibleHeight, showsModulation: showsModulation)
+        Self.rowHeight(project, visible: visibleHeight, showsModulation: showsModulation) * canvas.scale.y
     }
 
     /// The routes shown as rows: all of the owner's, or none while the rows are hidden.
@@ -556,7 +516,6 @@ private struct LoopStrip: View {
 }
 
 private struct RulerLocator: View {
-    @AppStorage(ArrangeZoom.storageKey) private var zoom = ArrangeZoom.base
     @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -594,8 +553,6 @@ private struct RulerLocator: View {
                 .onEnded { value in if !contacts.blocksEdits { locate(atX: value.location.x) } }
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityAction(named: "Zoom In") { zoom = ArrangeZoom.zoomedIn(zoom) }
-        .accessibilityAction(named: "Zoom Out") { zoom = ArrangeZoom.zoomedOut(zoom) }
         .accessibilityLabel("Play from")
         .accessibilityValue(spokenBar)
         .accessibilityHint(locked ? "Locked while a take records or an export is written."
@@ -749,7 +706,7 @@ private struct PlayheadFollower: View {
     }
 }
 
-/// "Add Marker" on the ruler's hold menu and, `compact`, as a flag in the zoom bar: a marker on the
+/// "Add Marker" on the ruler's hold menu and, `compact`, as a flag in the arrangement toolbar: a marker on the
 /// magnet's line nearest the playhead, named "Marker N", one undo step. The playhead is read when
 /// the button is pressed, never in a body.
 private struct MarkerAddButton: View {
@@ -801,6 +758,7 @@ private struct MarkerStrip: View {
 }
 
 private struct MarkerFlag: View {
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(RecordController.self) private var recording
@@ -827,7 +785,7 @@ private struct MarkerFlag: View {
         .frame(height: Theme.Size.rulerHeight)
         .contentShape(Rectangle())
         // A tap plays from the marker, as on a desktop DAW's marker list; the menu edits it.
-        .onTapGesture { playFromHere() }
+        .onTapGesture { if !contacts.blocksEdits { playFromHere() } }
         .contextMenu { menu }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Marker \(marker.name), bar \(bar)")
@@ -1936,4 +1894,8 @@ enum ArrangeSpeech {
 extension EnvironmentValues {
     /// The height of a track's row in Arrange, which grows into free room (`ArrangeView.rowHeight`).
     @Entry var arrangeRowHeight: CGFloat = 56
+}
+
+extension EnvironmentValues {
+    @Entry var arrangeVerticalZoom: CGFloat = 1
 }

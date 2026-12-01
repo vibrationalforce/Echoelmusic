@@ -9,6 +9,7 @@ struct SessionView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
+    private var canvas = EditorCanvasZoom(.session)
     /// Opens a clip in the editor.
     let open: (TrackID, ClipID) -> Void
     /// Picks a file for an audio track's empty slot.
@@ -23,7 +24,7 @@ struct SessionView: View {
         let tracks = store.project.tracks.filter { $0.kind == .instrument || $0.kind == .audio }
         VStack(spacing: 0) {
             ScrollView([.horizontal, .vertical]) {
-                VStack(alignment: .leading, spacing: Theme.Space.hairline) {
+                VStack(alignment: .leading, spacing: Theme.Space.hairline * canvas.scale.y) {
                     // Nothing to launch yet says where to start, as Arrange does (audit 2026-11-19, UX #15).
                     if tracks.isEmpty {
                         Text("Add an instrument or audio track on the Tracks page to launch clips here.")
@@ -42,6 +43,10 @@ struct SessionView: View {
             // Anchored top left, where a grid starts, rather than floating small in the middle
             // of the screen while it is smaller than the view (device video 10021).
             .defaultScrollAnchor(.topLeading)
+            .canvasGrid(canvas)
+            .background { canvas.observer(gutter: Theme.Space.s, header: Theme.Space.s + Theme.Size.touch) }
+            .environment(\.sessionZoom, canvas.scale)
+            .environment(canvas.contacts)
             Divider().overlay(Theme.Color.border)
             SessionFooter()
         }
@@ -49,8 +54,8 @@ struct SessionView: View {
     }
 
     private func header(_ tracks: [Track]) -> some View {
-        HStack(spacing: Theme.Space.hairline) {
-            Color.clear.frame(width: Self.sceneWidth, height: 1)
+        HStack(spacing: Theme.Space.hairline * canvas.scale.x) {
+            Color.clear.frame(width: Self.sceneWidth * canvas.scale.x, height: 1)
             ForEach(tracks) { track in
                 SessionTrackHeader(track: track)
             }
@@ -58,7 +63,7 @@ struct SessionView: View {
     }
 
     private func row(_ scene: EchoelCore.Scene, _ tracks: [Track]) -> some View {
-        HStack(spacing: Theme.Space.hairline) {
+        HStack(spacing: Theme.Space.hairline * canvas.scale.x) {
             SceneButton(scene: scene)
             ForEach(tracks) { track in
                 SessionCell(track: track, scene: scene, open: open, importClip: importClip)
@@ -68,16 +73,25 @@ struct SessionView: View {
 
     private var addScene: some View {
         Button("Add Scene", systemImage: "plus") {
-            let name = store.project.nextSceneName()
-            documents.attempt(.addScene(id: SceneID(), name: name, index: nil))
+            guard !canvas.contacts.blocksEdits else { return }
+            createScene()
         }
         .buttonStyle(ToolButtonStyle())
         .padding(.top, Theme.Space.s)
+        .canvasZoomActions(canvas)
+        .accessibilityAction { createScene() }
+    }
+
+    private func createScene() {
+        let name = store.project.nextSceneName()
+        documents.attempt(.addScene(id: SceneID(), name: name, index: nil))
     }
 }
 
 /// A track's name and the button that stops its clip.
 struct SessionTrackHeader: View {
+    @Environment(\.sessionZoom) private var zoom
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(AudioEngine.self) private var engine
     let track: Track
 
@@ -94,14 +108,15 @@ struct SessionTrackHeader: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button { engine.stopClip(on: track.id) } label: { Image(systemName: "stop.fill") }
+            Button { if !contacts.blocksEdits { engine.stopClip(on: track.id) } } label: { Image(systemName: "stop.fill") }
                 // A clip sounds on this track: the glyph turns green, as Play's does.
                 .buttonStyle(ToolButtonStyle(isRunning: isPlaying))
                 .disabled(!isPlaying)
                 .accessibilityLabel("Stop Clip on \(track.name)")
+                .accessibilityAction { if isPlaying { engine.stopClip(on: track.id) } }
         }
         .padding(.horizontal, Theme.Space.xs)
-        .frame(width: SessionView.columnWidth)
+        .frame(width: SessionView.columnWidth * zoom.x)
         .frame(minHeight: Theme.Size.touch)
         .background(Theme.Color.surface)
     }
@@ -109,6 +124,8 @@ struct SessionTrackHeader: View {
 
 /// Launches every clip of its row.
 struct SceneButton: View {
+    @Environment(\.sessionZoom) private var zoom
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
@@ -116,7 +133,7 @@ struct SceneButton: View {
     let scene: EchoelCore.Scene
 
     var body: some View {
-        Button { engine.launch(scene.id, in: store.project) } label: {
+        Button { if !contacts.blocksEdits { engine.launch(scene.id, in: store.project) } } label: {
             HStack(spacing: Theme.Space.xs) {
                 Image(systemName: "play.fill").font(Theme.Font.caption)
                 // Shrunk before it is cut at the largest text sizes, where the cell keeps its 56 pt
@@ -126,7 +143,7 @@ struct SceneButton: View {
             }
             .foregroundStyle(Theme.Color.text)
             .padding(.horizontal, Theme.Space.s)
-            .frame(width: SessionView.sceneWidth, height: Theme.Size.trackRowHeight)
+            .frame(width: SessionView.sceneWidth * zoom.x, height: Theme.Size.trackRowHeight * zoom.y)
             .background(Theme.Color.surfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
         }
@@ -138,12 +155,15 @@ struct SceneButton: View {
             }
         }
         .accessibilityLabel("Launch \(scene.name)")
+        .accessibilityAction { engine.launch(scene.id, in: store.project) }
         .accessibilityAction(named: "Rename Scene") { router.sheet = .rename(.scene(scene.id)) }
     }
 }
 
 /// One slot: a clip to launch, or an empty slot that makes one.
 struct SessionCell: View {
+    @Environment(\.sessionZoom) private var zoom
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
@@ -165,7 +185,7 @@ struct SessionCell: View {
         let isPlaying = engine.session.playing[track.id] == clip.id
         let isQueued = engine.session.queued[track.id] == clip.id
         let color = Theme.Color.track(track.colorIndex)
-        return Button { engine.launch(clip.id, on: track.id) } label: {
+        return Button { if !contacts.blocksEdits { engine.launch(clip.id, on: track.id) } } label: {
             HStack(spacing: Theme.Space.xs) {
                 Image(systemName: clip.audio != nil ? "waveform" : isPlaying ? "play.fill" : "play")
                     .font(Theme.Font.caption)
@@ -182,7 +202,7 @@ struct SessionCell: View {
                 }
             }
             .padding(.horizontal, Theme.Space.s)
-            .frame(width: SessionView.columnWidth, height: Theme.Size.trackRowHeight)
+            .frame(width: SessionView.columnWidth * zoom.x, height: Theme.Size.trackRowHeight * zoom.y)
             .background(color.opacity(isPlaying ? 0.45 : 0.22))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.small)
@@ -209,6 +229,7 @@ struct SessionCell: View {
         .accessibilityLabel("\(clip.name) on \(track.name)")
         .accessibilityValue(isPlaying ? "Playing" : isQueued ? "Starts on the next bar" : "Stopped")
         .accessibilityHint("Launches the clip.")
+        .accessibilityAction { engine.launch(clip.id, on: track.id) }
         .accessibilityActions {
             if clip.audio == nil { Button("Edit Notes") { open(track.id, clip.id) } }
             Button("Rename Clip") { router.sheet = .rename(.clip(clip.id)) }
@@ -235,17 +256,25 @@ struct SessionCell: View {
     }
 
     private var empty: some View {
-        Button(action: track.kind == .audio ? { importClip(track.id, scene.id) } : makeClip) {
+        Button {
+            guard !contacts.blocksEdits else { return }
+            activateEmptySlot()
+        } label: {
             Image(systemName: "plus")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textTertiary)
-                .frame(width: SessionView.columnWidth, height: Theme.Size.trackRowHeight)
+                .frame(width: SessionView.columnWidth * zoom.x, height: Theme.Size.trackRowHeight * zoom.y)
                 .background(Theme.Color.surface)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
         }
         .buttonStyle(.plain)
+        .accessibilityAction { activateEmptySlot() }
         .accessibilityLabel("Empty Slot, \(track.name), \(scene.name)")
         .accessibilityHint(track.kind == .audio ? "Picks an audio file to loop here." : "Makes a new clip here and opens it.")
+    }
+
+    private func activateEmptySlot() {
+        if track.kind == .audio { importClip(track.id, scene.id) } else { makeClip() }
     }
 
     /// A one-bar clip in this slot, as one undo step, then the editor.
@@ -369,4 +398,8 @@ struct SessionFooter: View {
         .accessibilityLabel("Launch Quantization")
         .accessibilityValue(Self.choices.first { $0.ticks == engine.session.quantum }?.name ?? "1 Bar")
     }
+}
+
+private extension EnvironmentValues {
+    @Entry var sessionZoom = CanvasZoom.Scale(x: 1, y: 1)
 }

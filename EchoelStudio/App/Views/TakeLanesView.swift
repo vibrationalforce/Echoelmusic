@@ -27,6 +27,7 @@ enum TakeLanes {
 
 /// A take lane's name in the name column.
 struct TakeLaneName: View {
+    @Environment(\.arrangeVerticalZoom) private var rowScale
     let row: TakeLanes.Row
 
     var body: some View {
@@ -37,7 +38,7 @@ struct TakeLaneName: View {
             .minimumScaleFactor(0.7)
             .padding(.leading, Theme.Space.l)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: TakeLanes.rowHeight)
+            .frame(height: TakeLanes.rowHeight * rowScale)
             .background(Theme.Color.background)
             .accessibilityHidden(true)
     }
@@ -45,6 +46,7 @@ struct TakeLaneName: View {
 
 /// One take's lane on the timeline.
 struct TakeLane: View {
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @AppStorage(SnapGrid.storageKey) private var snap: SnapGrid = .standard
@@ -80,6 +82,7 @@ struct TakeLane: View {
         .background(Theme.Color.background)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onEnded { value in
+            guard !contacts.blocksEdits else { return }
             let from = tick(at: value.startLocation.x)
             if abs(value.translation.width) < 6 {
                 choose(span.flatMap { TakeComp.stretch(tappedAt: from, in: $0, meter: meter) })

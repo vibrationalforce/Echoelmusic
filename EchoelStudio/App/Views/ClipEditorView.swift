@@ -18,21 +18,9 @@ struct ClipEditorView: View {
     @AppStorage("clipEditor.hearNotes") private var hearNotes = true
     @State private var alternateEditor = false
     @State private var page: Page = .notes
-    /// The piano roll's zoom, kept on this device, never in the song. A new install starts at rows
-    /// of a full touch target, 45 pt (audit 2026-11-19, UX #4: at the base a row was 18 pt); a
-    /// smaller zoom stays one tap away.
-    @AppStorage(PianoRoll.zoomKey) private var zoom = PianoRoll.standardZoom
-
     enum Page: Hashable { case notes, sound }
 
     private static let newClipBars: Tick = 4
-
-    /// The stored zoom as one of the levels, so a value no level has (written by another version,
-    /// or not a number) still lands on one.
-    private var zoomIndex: Int {
-        let levels = PianoRoll.zoomLevels
-        return levels.indices.min { abs(levels[$0] - zoom) < abs(levels[$1] - zoom) } ?? 0
-    }
 
     /// The magnet's step in this clip's own meter; 0 with it off.
     private func grid(for clip: Clip) -> Tick {
@@ -96,10 +84,7 @@ struct ClipEditorView: View {
                                  drumKit: track.instrument.device == .drums, audition: audition)
                 } else if let track, let clip = editedClip(track) {
                     PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
-                              snap: snap, zoom: PianoRoll.zoomLevels[zoomIndex], audition: audition)
-                        // The same strip as at Arrange's side: touch or drag to set the zoom; the
-                        // two buttons in the bottom bar stay.
-                        .overlay(alignment: .trailing) { zoomStrip }
+                              snap: snap, audition: audition)
                 } else if let track {
                     emptyState(track)
                 } else {
@@ -175,7 +160,6 @@ struct ClipEditorView: View {
                         .accessibilityLabel("Hear edited notes")
                         .accessibilityValue(hearNotes ? "On" : "Off")
                     }
-                    if showsRoll { zoomButtons }
                 }
             }
             .toolbar(showsLengthMenu(track) ? .visible : .hidden, for: .bottomBar)
@@ -261,38 +245,6 @@ struct ClipEditorView: View {
         }
     }
 
-    private var zoomStrip: some View {
-        let levels = PianoRoll.zoomLevels
-        return SideZoomStrip(levels: levels, index: zoomIndex, standard: PianoRoll.standardZoom,
-                             spoken: "\(Int((levels[zoomIndex] * 100).rounded())) percent",
-                             hint: "Swipe up for bigger notes, down for smaller ones.",
-                             set: { zoom = $0 })
-            .padding(.vertical, Theme.Space.l)
-            .padding(.trailing, Theme.Space.xs)
-    }
-
-    /// Zoom Out and Zoom In for the piano roll; the top bar has no room left on a phone.
-    @ViewBuilder private var zoomButtons: some View {
-        let levels = PianoRoll.zoomLevels
-        let spoken = "\(Int((levels[zoomIndex] * 100).rounded())) percent"
-        Button {
-            zoom = levels[Swift.max(zoomIndex - 1, 0)]
-        } label: {
-            Image(systemName: "minus.magnifyingglass")
-        }
-        .disabled(zoomIndex == 0)
-        .accessibilityLabel("Zoom Out")
-        .accessibilityValue(spoken)
-        Button {
-            zoom = levels[Swift.min(zoomIndex + 1, levels.count - 1)]
-        } label: {
-            Image(systemName: "plus.magnifyingglass")
-        }
-        .disabled(zoomIndex == levels.count - 1)
-        .accessibilityLabel("Zoom In")
-        .accessibilityValue(spoken)
-    }
-
     private func emptyState(_ track: Track) -> some View {
         VStack(spacing: Theme.Space.m) {
             Text("No clip on this track yet.")
@@ -359,17 +311,8 @@ struct PianoRoll: View {
     let grid: Tick
     /// The magnet itself, for Quantize.
     var snap: SnapGrid = .standard
-    /// One of `zoomLevels`: rows grow by it, columns half as fast, so bigger notes do not cost the
-    /// whole bar (accessibility audit 2026-11-01, M5).
-    var zoom: Double = 1
+    private var canvas = EditorCanvasZoom(.notes)
     let audition: (Int, Int) -> Void
-
-    /// Where the zoom is kept: on this device, never in the song.
-    nonisolated static let zoomKey = "pianoRoll.zoom"
-    /// From the drawn base (18 pt rows) to rows of a full touch target (45 pt).
-    nonisolated static let zoomLevels: [Double] = [1, 1.5, 2, 2.5]
-    /// The zoom a new install starts at: rows of a full touch target.
-    nonisolated static let standardZoom: Double = 2.5
 
     @ScaledMetric(relativeTo: .caption) private var baseRowHeight: CGFloat = 18
     @ScaledMetric(relativeTo: .caption) private var keyWidth: CGFloat = 52
@@ -380,6 +323,7 @@ struct PianoRoll: View {
     /// double tap or Delete Note removes. A tap replaces the choice; with Select More on, a tap
     /// adds a note to it or takes it out — a switch to see, never a hidden hold.
     @State private var selected: Set<NoteID> = []
+    @State private var preview: [NoteID: Note] = [:]
     @State private var addsToSelection = false
     @State private var showsNoteDetails = false
     /// What the last Revoice said, with the notes it left: shown above the tools while the clip
@@ -392,8 +336,8 @@ struct PianoRoll: View {
     /// The steps Quantize and VoiceOver count in: the magnet's, or a sixteenth with it off.
     private var step: Tick { grid > 0 ? grid : NoteEditing.freeNoteLength }
 
-    private var rowHeight: CGFloat { baseRowHeight * CGFloat(zoom) }
-    private var pointsPerSixteenth: CGFloat { Self.basePointsPerSixteenth * CGFloat(1 + zoom) / 2 }
+    private var rowHeight: CGFloat { baseRowHeight * CGFloat(canvas.scale.y) }
+    private var pointsPerSixteenth: CGFloat { Self.basePointsPerSixteenth * CGFloat(canvas.scale.x) }
     private var pointsPerTick: CGFloat { pointsPerSixteenth / 240 }
     private var gridWidth: CGFloat { CGFloat(clip.length) * pointsPerTick }
     private var gridHeight: CGFloat { CGFloat(Note.pitchRange.count) * rowHeight }
@@ -406,11 +350,13 @@ struct PianoRoll: View {
                     ScrollView(.horizontal) {
                         noteGrid
                     }
+                    .canvasColumns(canvas)
                 }
             }
+            .canvasRows(canvas)
+            .background { canvas.observer(gutter: keyWidth) }
+            .environment(canvas.contacts)
             .onAppear { proxy.scrollTo(72, anchor: .top) }   // C5 near the top: the middle octaves in view
-            // A zoom keeps the notes in view instead of leaving the same points on screen.
-            .onChange(of: zoom) { proxy.scrollTo(anchorPitch, anchor: .center) }
         }
         .overlay(alignment: .bottomTrailing) {
             VStack(alignment: .trailing, spacing: Theme.Space.xs) {
@@ -435,13 +381,6 @@ struct PianoRoll: View {
         }
         // Velocity typed in opens Echoel's number pad at the editor's bottom edge.
         .numberPadHost()
-    }
-
-    /// The row a zoom keeps in view: the chosen note's, else the clip's middle pitch, else C5.
-    private var anchorPitch: Int {
-        if let note = clip.notes.first(where: { selected.contains($0.id) }) { return note.pitch }
-        let pitches = clip.notes.map(\.pitch).sorted()
-        return pitches.isEmpty ? 72 : pitches[pitches.count / 2]
     }
 
     /// A keyboard on its side: white keys in the light text colour, black keys as shorter black
@@ -485,7 +424,7 @@ struct PianoRoll: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { audition(pitch, StepEditing.normalVelocity) }
+        .onTapGesture { if !canvas.contacts.blocksEdits { audition(pitch, StepEditing.normalVelocity) } }
         .id(pitch)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(NoteEditing.name(of: pitch))
@@ -502,7 +441,7 @@ struct PianoRoll: View {
             gridCanvas
             ForEach(clip.notes) { note in
                 NoteBlock(note: note, clip: clip, color: color, grid: grid, meter: meter,
-                          pointsPerTick: pointsPerTick, rowHeight: rowHeight,
+                          pointsPerTick: pointsPerTick, rowHeight: rowHeight, preview: $preview,
                           isSelected: selected.contains(note.id), select: { audition(note.pitch, note.velocity); choose(note.id) },
                           group: together.count > 1 && selected.contains(note.id) ? together : [])
                     // VoiceOver reads the notes in time, a chord from its lowest note, after the grid.
@@ -522,6 +461,7 @@ struct PianoRoll: View {
             .frame(width: gridWidth, height: gridHeight)
             .contentShape(Rectangle())
             .onTapGesture { location in
+                guard !canvas.contacts.blocksEdits else { return }
                 selected = []
                 addsToSelection = false
                 tap(at: location)
@@ -532,6 +472,7 @@ struct PianoRoll: View {
             .accessibilityAction { addNote() }
             .accessibilityAction(named: "Add Note") { addNote() }
             .accessibilitySortPriority(1)
+            .canvasZoomActions(canvas)
     }
 
     private var noteCount: String {
@@ -1039,6 +980,7 @@ struct PianoRoll: View {
 /// Its VoiceOver actions edit it in steps of a named size and say the result; VoiceOver's own
 /// double tap chooses it, as a tap does, and never removes it.
 struct NoteBlock: View {
+    @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
     let note: Note
     let clip: Clip
@@ -1048,14 +990,13 @@ struct NoteBlock: View {
     let meter: MeterMap
     let pointsPerTick: CGFloat
     let rowHeight: CGFloat
+    @Binding var preview: [NoteID: Note]
     var isSelected = false
     var select: () -> Void = {}
     /// The chosen notes this one moves with, itself among them; empty when it moves alone.
     var group: [Note] = []
 
-    @State private var origin: Note?
-    /// The group as the drag found it, so every change is measured from where it began.
-    @State private var originGroup: [Note] = []
+    @GestureState private var dragging = false
 
     /// The right edge a drag lengthens or shortens by; never more than half the note
     /// (`NoteEditing.dragTakesTheEnd`), so a short note still moves from its body.
@@ -1068,10 +1009,13 @@ struct NoteBlock: View {
 
     var body: some View {
         spoken(block)
+            .onChange(of: dragging) { _, active in if !active { preview.removeAll() } }
+            .onChange(of: contacts.blocksEdits) { _, blocked in if blocked && !preview.isEmpty { preview.removeAll() } }
     }
 
     private var block: some View {
-        let width = Swift.max(CGFloat(note.length) * pointsPerTick, Self.minimumWidth)
+        let drawn = preview[note.id] ?? note
+        let width = Swift.max(CGFloat(drawn.length) * pointsPerTick, Self.minimumWidth)
         let tint = ToneLight.noteFill(forToneHz: ToneLight.hertz(ofPitch: note.pitch,
                                                                  concertPitch: store.project.context.concertPitch),
                                       velocity: note.velocity)
@@ -1084,7 +1028,7 @@ struct NoteBlock: View {
             .overlay(alignment: .leading) {
                 if width >= Self.labelWidth && rowHeight >= Self.labelRowHeight {
                     // Black or white, whichever reads on this fill (at least 4.5:1, ToneLightTests).
-                    Text(name)
+                    Text(NoteEditing.name(of: drawn.pitch))
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.linear(ToneLight.label(on: tint)))
                         .lineLimit(1)
@@ -1104,11 +1048,11 @@ struct NoteBlock: View {
             }
             .frame(width: width, height: rowHeight - 1)
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { perform(.removeNotes(clip.id, [note.id])) }
-            .onTapGesture { select() }
+            .onTapGesture(count: 2) { if !contacts.blocksEdits { perform(.removeNotes(clip.id, [note.id])) } }
+            .onTapGesture { if !contacts.blocksEdits { select() } }
             .highPriorityGesture(drag)
-            .offset(x: CGFloat(note.start) * pointsPerTick,
-                    y: CGFloat(Note.pitchRange.upperBound - note.pitch) * rowHeight)
+            .offset(x: CGFloat(drawn.start) * pointsPerTick,
+                    y: CGFloat(Note.pitchRange.upperBound - drawn.pitch) * rowHeight)
     }
 
     /// The note for VoiceOver: its name, its place in bars and beats (never ticks, M4), and its
@@ -1142,47 +1086,35 @@ struct NoteBlock: View {
     /// One bar of the meter where the note starts.
     private var bar: Tick { meter.ticksPerBar(at: note.start) }
 
-    private var key: String { "note.drag.\(note.id.description)" }
-
-    /// One gesture for both edits, decided by where it starts on the note as the drag found it:
-    /// the right edge resizes, the body moves. Measured in the grid's coordinate space, which
-    /// does not move with the note, so the translation stays stable while the block follows the
-    /// finger.
+    /// Keep a move or resize in the editor until the finger lifts. A second contact drops
+    /// the preview without issuing a command or creating an undo entry.
     private var drag: some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.gridSpace))
+            .updating($dragging) { _, active, _ in active = true }
             .onChanged { value in
-                let start = origin ?? note
-                origin = start
-                let resizing = NoteEditing.dragTakesTheEnd(
-                    of: start, startX: Double(value.startLocation.x), pointsPerTick: Double(pointsPerTick),
-                    edgeWidth: Double(Self.edgeWidth), minimumWidth: Double(Self.minimumWidth))
-                let edited: Note
-                if resizing {
-                    let end = start.start + start.length + Tick(value.translation.width / pointsPerTick)
-                    edited = NoteEditing.resized(start, toEnd: end, grid: grid, in: clip)
-                } else if !group.isEmpty {
-                    if originGroup.isEmpty { originGroup = group }
-                    let shifted = NoteEditing.movedTogether(originGroup, leader: start,
-                                                            byTicks: Tick(value.translation.width / pointsPerTick),
-                                                            semitones: -Int((value.translation.height / rowHeight).rounded()),
-                                                            grid: grid, in: clip)
-                    let current = clip.notes.filter { candidate in shifted.contains { $0.id == candidate.id } }
-                    if shifted != current { perform(.updateNotes(clip.id, shifted), coalescing: true) }
-                    return
-                } else {
-                    edited = NoteEditing.moved(start, byTicks: Tick(value.translation.width / pointsPerTick),
-                                               semitones: -Int((value.translation.height / rowHeight).rounded()),
-                                               grid: grid, in: clip)
-                }
-                if edited != note { perform(.updateNotes(clip.id, [edited]), coalescing: true) }
+                guard !contacts.blocksEdits else { return }
+                preview = Dictionary(uniqueKeysWithValues: moved(value).map { ($0.id, $0) })
             }
-            .onEnded { _ in finishDrag() }
+            .onEnded { value in
+                preview.removeAll()
+                guard !contacts.blocksEdits else { return }
+                let changes = moved(value)
+                if changes.contains(where: { changed in clip.notes.first { $0.id == changed.id } != changed }) {
+                    perform(.updateNotes(clip.id, changes))
+                }
+            }
     }
 
-    private func finishDrag() {
-        origin = nil
-        originGroup = []
-        store.endGesture()
+    private func moved(_ value: DragGesture.Value) -> [Note] {
+        let ticks = Tick(value.translation.width / pointsPerTick)
+        if NoteEditing.dragTakesTheEnd(of: note, startX: Double(value.startLocation.x),
+                                       pointsPerTick: Double(pointsPerTick), edgeWidth: Double(Self.edgeWidth),
+                                       minimumWidth: Double(Self.minimumWidth)) {
+            return [NoteEditing.resized(note, toEnd: note.start + note.length + ticks, grid: grid, in: clip)]
+        }
+        let semitones = -Int((value.translation.height / rowHeight).rounded())
+        if group.isEmpty { return [NoteEditing.moved(note, byTicks: ticks, semitones: semitones, grid: grid, in: clip)] }
+        return NoteEditing.movedTogether(group, leader: note, byTicks: ticks, semitones: semitones, grid: grid, in: clip)
     }
 
     /// VoiceOver's double tap: chosen, as by a tap, so Delete Note appears.
@@ -1231,9 +1163,9 @@ struct NoteBlock: View {
 
     /// Whether the store took the edit.
     @discardableResult
-    private func perform(_ command: Command, coalescing: Bool = false) -> Bool {
+    private func perform(_ command: Command) -> Bool {
         do {
-            try store.perform(command, coalescingKey: coalescing ? key : nil)
+            try store.perform(command)
             return true
         } catch {
             return false

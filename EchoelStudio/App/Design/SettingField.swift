@@ -31,6 +31,9 @@ struct SettingField: View {
     /// False where every change reopens something (a live connection's port): the value is then
     /// typed or stepped, never dragged through thousands of intermediate values.
     var drags = true
+    /// Inside an editable canvas, keep a drag local until it finishes with one finger.
+    var canvasContacts: ArrangeContacts?
+    @GestureState private var trackingDrag = false
     let commit: (Int) -> Void
     /// Called when a change is complete — a drag lifts, a value is typed, a VoiceOver step or a
     /// reset lands — so a caller that coalesces a drag's commits into one undo step can close it.
@@ -43,7 +46,7 @@ struct SettingField: View {
 
     var body: some View {
         let span = Double(range.upperBound - range.lowerBound)
-        let position = span > 0 ? Double(value - range.lowerBound) / span : 0
+        let position = span > 0 ? Double(displayedValue - range.lowerBound) / span : 0
         let engaged = drag != nil || pad?.request?.owner == owner
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text(title)
@@ -73,7 +76,9 @@ struct SettingField: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 2)
+                .updating($trackingDrag) { _, active, _ in active = true }
                 .onChanged { gesture in
+                    guard canvasContacts?.blocksEdits != true else { return }
                     let reached = drag ?? (value: Double(value), translation: 0)
                     let moved = gesture.translation.height - reached.translation
                     let scale = DragPrecision.scale(speed: Double(gesture.velocity.height))
@@ -81,16 +86,21 @@ struct SettingField: View {
                                                    Double(range.lowerBound)), Double(range.upperBound))
                     drag = (value: next, translation: gesture.translation.height)
                     let landed = snapped(Int(next.rounded()))
-                    if landed != value { commit(landed) }
+                    if canvasContacts == nil, landed != value { commit(landed) }
                 }
                 .onEnded { _ in
+                    if let canvasContacts, !canvasContacts.blocksEdits, let drag {
+                        let landed = snapped(Int(drag.value.rounded()))
+                        if landed != value { commit(landed) }
+                    }
                     drag = nil
                     ended?()
                 },
             including: drags ? .all : .subviews
         )
-        .onTapGesture(count: 2) { if let standard { finish(snapped(standard)) } }
-        .onTapGesture(perform: typeValue)
+        .onChange(of: trackingDrag) { _, active in if !active { drag = nil } }
+        .onTapGesture(count: 2) { if canvasContacts?.blocksEdits != true, let standard { finish(snapped(standard)) } }
+        .onTapGesture { if canvasContacts?.blocksEdits != true { typeValue() } }
         .sensoryFeedback(.selection, trigger: value) { old, new in
             drag != nil && DragPrecision.reachesDetent(from: Double(old), to: Double(new),
                                                        standard: standard.map { Double(snapped($0)) },
@@ -121,9 +131,14 @@ struct SettingField: View {
         ended?()
     }
 
+    private var displayedValue: Int {
+        guard let canvasContacts, !canvasContacts.blocksEdits, let drag else { return value }
+        return snapped(Int(drag.value.rounded()))
+    }
+
     private var number: String {
-        guard decimals > 0 else { return String(value) }
-        return String(format: "%.\(decimals)f", Double(value) / divisor)
+        guard decimals > 0 else { return String(displayedValue) }
+        return String(format: "%.\(decimals)f", Double(displayedValue) / divisor)
     }
 
     private var divisor: Double { Foundation.pow(10, Double(Swift.min(decimals, 6))) }

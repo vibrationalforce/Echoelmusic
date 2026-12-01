@@ -14,6 +14,7 @@ struct StepGridView: View {
     let step: Tick
     let drumKit: Bool
     let audition: (Int, Int) -> Void
+    private var canvas = EditorCanvasZoom(.steps)
     @State private var editing = false
     @State private var selected: StepEditing.Cell?
 
@@ -37,6 +38,8 @@ struct StepGridView: View {
     }
 
     private var cellSize: CGFloat { Swift.min(cell, Self.largestCell) }
+    private var columnWidth: CGFloat { cellSize * canvas.scale.x }
+    private var laneHeight: CGFloat { cellSize * canvas.scale.y }
     private var nameColumn: CGFloat { Swift.min(nameWidth, Self.widestName) }
 
     var body: some View {
@@ -56,13 +59,21 @@ struct StepGridView: View {
                         }
                     }
                     .overlay(alignment: .topLeading) {
-                        StepPlayhead(clip: clip.id, step: step, columnWidth: cellSize + Theme.Space.xxs,
-                                     height: CGFloat(lanes.count) * (cellSize + Theme.Space.xxs))
+                        StepPlayhead(clip: clip.id, step: step, columnWidth: columnWidth + Theme.Space.xxs,
+                                     height: CGFloat(lanes.count) * (laneHeight + Theme.Space.xxs))
                             .offset(y: rulerHeight + Theme.Space.xxs)
                     }
                 }
+                .canvasColumns(canvas)
             }
             .padding(Theme.Space.m)
+        }
+        .canvasRows(canvas)
+        .background {
+            canvas.observer(gutter: Theme.Space.m + nameColumn + Theme.Space.xs,
+                            header: Theme.Space.m + rulerHeight + Theme.Space.xxs,
+                            spacing: CGSize(width: Theme.Space.xxs, height: Theme.Space.xxs),
+                            unit: CGSize(width: cellSize, height: cellSize))
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
@@ -89,14 +100,15 @@ struct StepGridView: View {
             Text("Bar.beat")
                 .font(Theme.Font.caption)
                 .frame(width: nameColumn, height: rulerHeight, alignment: .leading)
-                .accessibilityHidden(true)
+                .accessibilityLabel("Step ruler")
+                .canvasZoomActions(canvas)
             ForEach(lanes) { lane in
                 Text(lane.name)
                     .font(Theme.Font.label)
                     .foregroundStyle(Theme.Color.text)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
-                    .frame(width: nameColumn, height: cellSize, alignment: .leading)
+                    .frame(width: nameColumn, height: laneHeight, alignment: .leading)
                     .contextMenu { laneMenu(lane) }
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityAction(named: "Clear \(lane.name)") { clear(lane) }
@@ -151,7 +163,7 @@ struct StepGridView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .frame(width: cellSize, height: rulerHeight)
+                .frame(width: columnWidth, height: rulerHeight)
                 .accessibilityHidden(true)
             ForEach(lanes) { lane in
                 rotorMark(stepCell(lane, index, meter: meter, onBeat: beat != nil), lane: lane, index: index)
@@ -164,14 +176,14 @@ struct StepGridView: View {
         let mark = state(lane, index)
         let place = NoteEditing.spokenStep(index, step: step, meter: meter, clipLength: clip.length)
         let accentAction = mark == .accent ? "Remove Accent" : "Accent"
-        return StepCell(state: mark, color: color, downbeat: onBeat, size: cellSize)
+        return StepCell(state: mark, color: color, downbeat: onBeat, size: CGSize(width: columnWidth, height: laneHeight))
             .overlay {
                 if editing && selected == cell {
                     RoundedRectangle(cornerRadius: Theme.Radius.small).strokeBorder(Theme.Color.text, lineWidth: 3)
                 }
             }
-            .onTapGesture { activate(lane, index) }
-            .onLongPressGesture { if !editing { accent(lane, index) } }
+            .onTapGesture { if !canvas.contacts.blocksEdits { activate(lane, index) } }
+            .onLongPressGesture { if !editing && !canvas.contacts.blocksEdits { accent(lane, index) } }
             .accessibilityElement()
             .accessibilityLabel("\(lane.name), \(place)")
             .accessibilityValue(mark.spoken)
@@ -307,7 +319,7 @@ private struct StepCell: View {
     let color: Color
     /// The first step of each beat is drawn a little brighter, for orientation.
     let downbeat: Bool
-    let size: CGFloat
+    let size: CGSize
 
     var body: some View {
         RoundedRectangle(cornerRadius: Theme.Radius.small)
@@ -316,7 +328,7 @@ private struct StepCell: View {
                 RoundedRectangle(cornerRadius: Theme.Radius.small)
                     .strokeBorder(border, lineWidth: state == .accent ? 3 : 1)
             )
-            .frame(width: size, height: size)
+            .frame(width: size.width, height: size.height)
             .contentShape(Rectangle())
     }
 
