@@ -1,10 +1,8 @@
 import EchoelCore
-import PhysicalControl
 import XCTest
 
-@MainActor
 final class FilterModeTests: XCTestCase {
-    private func fixture() throws -> (ProjectStore, TrackID, CreativeFilterMode) {
+    @MainActor private func fixture() throws -> (ProjectStore, TrackID, CreativeFilterMode) {
         let track = TrackID()
         var song = Project()
         try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &song)
@@ -13,7 +11,7 @@ final class FilterModeTests: XCTestCase {
         return (store, track, CreativeFilterMode(store: store, track: track))
     }
 
-    func testChoiceAndDiscardNeverWriteAndAcceptUndoesInOneStep() async throws {
+    @MainActor func testChoiceAndDiscardNeverWriteAndAcceptUndoesInOneStep() async throws {
         let (store, _, mode) = try fixture()
         let original = store.project
         try mode.propose(.darker)
@@ -34,7 +32,7 @@ final class FilterModeTests: XCTestCase {
         XCTAssertEqual(store.project, original)
     }
 
-    func testReopenedDocumentWithTheSameIDsCannotReceiveAnOldProposal() async throws {
+    @MainActor func testReopenedDocumentWithTheSameIDsCannotReceiveAnOldProposal() async throws {
         let (store, _, mode) = try fixture()
         try mode.propose(.brighter)
         store.open(store.project)
@@ -43,7 +41,7 @@ final class FilterModeTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
-    func testRenamingAndReorderingDoNotRedirectTheCommandToAnotherSynth() async throws {
+    @MainActor func testRenamingAndReorderingDoNotRedirectTheCommandToAnotherSynth() async throws {
         let (store, target, mode) = try fixture()
         let other = TrackID()
         try mode.propose(.brighter)
@@ -58,7 +56,7 @@ final class FilterModeTests: XCTestCase {
         XCTAssertEqual(store.project, before)
     }
 
-    func testParameterEditedElsewhereInvalidatesOnlyTheOldProposal() async throws {
+    @MainActor func testParameterEditedElsewhereInvalidatesOnlyTheOldProposal() async throws {
         let (store, track, mode) = try fixture()
         try mode.propose(.darker)
         try store.perform(.setInstrumentParameter(track, key: SynthParameter.cutoff.key.rawValue, value: 700))
@@ -70,7 +68,7 @@ final class FilterModeTests: XCTestCase {
         XCTAssertEqual(mode.proposal?.toHz, 350)
     }
 
-    func testClampsToCatalogAndRejectsMovesAtEitherBoundary() async throws {
+    @MainActor func testClampsToCatalogAndRejectsMovesAtEitherBoundary() async throws {
         let (store, track, mode) = try fixture()
         let parameter = SynthParameter.cutoff
         for (start, end, direction): (Double, Double, CreativeFilterMode.Direction) in [
@@ -88,7 +86,7 @@ final class FilterModeTests: XCTestCase {
         }
     }
 
-    func testUnsupportedAndRemovedTracksRejectAnEdit() async throws {
+    @MainActor func testUnsupportedAndRemovedTracksRejectAnEdit() async throws {
         let (store, track, mode) = try fixture()
         try mode.propose(.brighter)
         try store.perform(.setInstrumentDevice(track, .drums))

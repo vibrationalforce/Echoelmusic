@@ -1,6 +1,5 @@
 import EchoelCore
 import EchoelEngine
-import PhysicalControl
 import XCTest
 
 /// A synthetic sensor fixture, real project commands and the Studio renderer.
@@ -34,19 +33,21 @@ final class TiltSoundTests: XCTestCase {
     func testLocalOnlyMotionIsAvailableToRenderAndHiddenFromExternalAndHostedOutputs() throws {
         let input = ModulationInputs()
         let index = try XCTUnwrap(ModulationInputs.index(.motionTiltX))
+        let binding = HandFilterBinding(track: TrackID())
         var control = TiltFilterControl()
         let run = control.begin(range: .standard)
         control.take(roll: 0.1, stamp: 1, now: 1, run: run)
         control.take(roll: 0.7, stamp: 1.1, now: 1.1, run: run)
         let value = try XCTUnwrap(control.value)
-        control.publish(to: input)
-        XCTAssertEqual(input.value(at: index), value)
+        binding.update(control.value)
+        XCTAssertEqual(binding.value, value)
+        XCTAssertNil(input.value(at: index))
         input.allowHostedBody(true)
         XCTAssertNil(input.hostedValue(at: index))
         XCTAssertNil(input.shareableValue(.motionTiltX))
         control.stop()
-        control.publish(to: input)
-        XCTAssertNil(input.value(at: index))
+        binding.update(control.value)
+        XCTAssertNil(binding.value)
     }
 
     func testMusicianCanUndoTheMappingWithoutChangingTheNotes() async throws {
@@ -82,18 +83,19 @@ final class TiltSoundTests: XCTestCase {
     }
 
     private func render(_ project: Project, tilt: Double?, previous: Double? = nil) -> [Float] {
-        let inputs = ModulationInputs()
-        inputs.set(.motionTiltX, previous, mayLeaveDevice: false)
-        inputs.set(.motionTiltX, tilt, mayLeaveDevice: false)
-        return block(makeEngine(project, inputs: inputs), frames: 8_192)
+        guard let track = project.tracks.first else { return [] }
+        let binding = HandFilterBinding(track: track.id)
+        binding.update(previous)
+        binding.update(tilt)
+        return block(makeEngine(project, binding: binding), frames: 8_192)
     }
 
-    private func makeEngine(_ project: Project, inputs: ModulationInputs) -> EngineCore {
+    private func makeEngine(_ project: Project, binding: HandFilterBinding) -> EngineCore {
         let engine = EngineCore(sampleRate: rate, slotCapacity: 1)
         var slots = SlotAssigner(capacity: engine.slotCapacity)
         slots.update(for: project)
         engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project,
-                                      slots: slots.slots, sampleRate: rate, generation: 1, modulation: inputs))
+                                      slots: slots.slots, sampleRate: rate, generation: 1, handFilter: binding))
         engine.play()
         return engine
     }
@@ -114,11 +116,12 @@ final class TiltSoundTests: XCTestCase {
     func testLosingMotionDuringAHeldNoteReturnsToTheBaseTimbre() throws {
         let song = try Self.fixture()
         func held(engaged: Bool, release: Bool) -> [Float] {
-            let inputs = ModulationInputs()
-            inputs.set(.motionTiltX, engaged ? 0.9 : nil, mayLeaveDevice: false)
-            let engine = makeEngine(song, inputs: inputs)
+            guard let track = song.tracks.first else { return [] }
+            let binding = HandFilterBinding(track: track.id)
+            binding.update(engaged ? 0.9 : nil)
+            let engine = makeEngine(song, binding: binding)
             _ = block(engine, frames: 4096)
-            if release { inputs.set(.motionTiltX, nil, mayLeaveDevice: false) }
+            if release { binding.update(nil) }
             _ = block(engine, frames: 8192)
             return block(engine, frames: 1024)
         }

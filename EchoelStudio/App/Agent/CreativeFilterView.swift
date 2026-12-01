@@ -1,25 +1,20 @@
-#if canImport(SwiftUI)
+import EchoelCore
 import SwiftUI
 
 /// The host supplies the selected track's mode. This view does not start playback,
 /// request sensor permission, load a model or change the song on appearance.
 @MainActor
-public struct CreativeFilterView: View {
-    private let mode: CreativeFilterMode
+struct CreativeFilterView: View {
+    @State private var mode: CreativeFilterMode
     @State private var feedback: String?
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
-    public init(mode: CreativeFilterMode) {
-        self.mode = mode
+    init(store: ProjectStore, track: TrackID) {
+        _mode = State(initialValue: CreativeFilterMode(store: store, track: track))
     }
 
-    public var body: some View {
-        Form {
-            Section {
-                Text("EchoelAI-Modell noch nicht verfügbar")
-                Text("Der Kreativmodus funktioniert lokal mit festen Filterregeln.")
-                    .foregroundStyle(.secondary)
-            }
+    var body: some View {
+        Group {
             if let name = mode.trackName, let current = mode.cutoff {
                 Section("Filter von \(name)") {
                     Text("Aktuell \(hz(current))")
@@ -47,7 +42,6 @@ public struct CreativeFilterView: View {
             }
             if let feedback { Text(feedback) }
         }
-        .navigationTitle("Kreativmodus")
         .onDisappear {
             mode.discard()
             feedback = nil
@@ -77,4 +71,3 @@ public struct CreativeFilterView: View {
         if voiceOver { AccessibilityNotification.Announcement(message).post() }
     }
 }
-#endif

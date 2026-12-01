@@ -1,5 +1,4 @@
 import EchoelCore
-import EchoelEngine
 import Foundation
 
 /// A session-scoped, calibrated control signal for a local bipolar filter route.
@@ -15,7 +14,7 @@ public struct TiltFilterControl: Sendable {
         fileprivate let id: UUID
     }
 
-    public enum Range: Sendable {
+    public enum Range: CaseIterable, Hashable, Sendable {
         case smallMovement, standard, wideMovement
 
         fileprivate var radians: Double {
@@ -93,12 +92,6 @@ public struct TiltFilterControl: Sendable {
                                          accelerationX: 0, accelerationY: 0, accelerationZ: 0)
         value = decoder.take(sample).tiltX
         state = .active
-    }
-
-    /// Called by the control owner (never the audio render callback), including after stop or expiry.
-    /// This experiment can drive local synthesis; the same cell stays opaque to an external route.
-    public func publish(to inputs: ModulationInputs) {
-        inputs.set(.motionTiltX, value, mayLeaveDevice: false)
     }
 
     private mutating func clearReading() {

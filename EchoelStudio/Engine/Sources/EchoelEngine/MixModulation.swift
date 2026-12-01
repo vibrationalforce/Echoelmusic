@@ -21,6 +21,7 @@ public struct MixModulation: Sendable {
         let polarity: ModulationRoute.Polarity
     }
 
+    private let handFilter: HandFilterBinding?
     private let hosted: Bool
     let descriptor: ParameterDescriptor
     let routes: [Route]
@@ -32,7 +33,8 @@ public struct MixModulation: Sendable {
     /// Nil when no enabled route moves `target`, so the render thread keeps its fixed path.
     /// Without `inputs` (an offline render) only routes on the song clock compile: an export never
     /// reads a live sensor.
-    public init?(_ target: ParameterAddress, in project: Project, inputs: ModulationInputs?, hosted: Bool = false) {
+    public init?(_ target: ParameterAddress, in project: Project, inputs: ModulationInputs?, hosted: Bool = false,
+                 handFilter: HandFilterBinding? = nil) {
         guard let descriptor = project.descriptor(for: target) else { return nil }
         let ordered = project.modRoutes
             .filter { $0.enabled && $0.target == target }
@@ -46,7 +48,13 @@ public struct MixModulation: Sendable {
             return Route(source: source, clock: false, weave: false, depth: route.depth, curve: route.curve,
                          polarity: route.polarity)
         }
-        guard !compiled.isEmpty else { return nil }
+        if let handFilter, !hosted, target == ParameterAddress(.track(handFilter.track), SynthParameter.cutoff.key),
+           project.track(handFilter.track)?.instrument.device == .synth {
+            self.handFilter = handFilter
+        } else {
+            self.handFilter = nil
+        }
+        guard !compiled.isEmpty || self.handFilter != nil else { return nil }
         self.hosted = hosted
         self.descriptor = descriptor
         routes = compiled
@@ -63,6 +71,10 @@ public struct MixModulation: Sendable {
     public func value(_ base: Double, at position: Double? = nil) -> Double {
         var sum = 0.0
         var moved = false
+        if let value = handFilter?.value {
+            sum = (2 * value - 1) * 0.12
+            moved = sum != 0
+        }
         for route in routes {
             let measured: Double?
             if route.clock {

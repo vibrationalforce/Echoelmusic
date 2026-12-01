@@ -26,7 +26,7 @@ enum StudioSheet: Identifiable, Hashable {
     /// Echoel's own Audio Units, to buy for other apps.
     case store
     /// The assistant: change the song by asking.
-    case agent
+    case creative
     /// What Echoel is, what this build holds, and what happens to the musician's data.
     case about
     /// Short chapters on what the app does today, each with the way to its controls (Recovery 8).

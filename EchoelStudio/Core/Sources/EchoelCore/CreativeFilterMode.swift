@@ -1,4 +1,3 @@
-import EchoelCore
 import Observation
 
 /// An optional manual mode for a Studio synth track. Construct this on the editor's
@@ -63,5 +62,31 @@ public final class CreativeFilterMode {
         // The UI's target is a known ID. A track name or ordinal could address a different track.
         let command = Command.setInstrumentParameter(trackID, key: SynthParameter.cutoff.key.rawValue, value: proposal.toHz)
         try store.perform(command)
+    }
+}
+
+extension CreativeFilterMode {
+    /// Explicit, additive example. It changes no existing track, routing, tempo or playback state.
+    /// The four notes, clip, arrangement placement and session slot share a single undo step.
+    public static func addExample(to store: ProjectStore) throws -> TrackID {
+        let track = TrackID(), clip = ClipID()
+        let beat = MusicalTime.ticksPerQuarter
+        let pitches = [48, 55, 60, 55]
+        let notes = pitches.enumerated().map { index, pitch in
+            Note(pitch: pitch, velocity: 72, start: Tick(index) * beat, length: beat * 3 / 4)
+        }
+        var commands: [Command] = [
+            .addTrack(id: track, name: "Handfilter", kind: .instrument, index: nil),
+            .setVolume(.track(track), db: -10),
+            .setInstrumentParameter(track, key: SynthParameter.cutoff.key.rawValue, value: 500),
+            .createClip(track: track, id: clip, name: "Filterphrase", length: 4 * beat),
+            .addNotes(clip, notes),
+            .placeClip(track: track, id: PlacementID(), clip: clip, start: 0)
+        ]
+        let scene = store.project.scenes.first?.id ?? SceneID()
+        if store.project.scenes.isEmpty { commands.append(.addScene(id: scene, name: "Handfilter", index: nil)) }
+        commands.append(.setSlot(track: track, scene: scene, clip: clip))
+        try store.perform(commands, title: "Handfilter-Beispiel")
+        return track
     }
 }

@@ -2,7 +2,6 @@ import Dispatch
 import EchoelCore
 import EchoelEngine
 import Foundation
-import PhysicalControl
 
 /// A paced, headless host comparison; no audio device or physical sensor is opened.
 @main
@@ -40,7 +39,7 @@ struct MeasureTilt {
     }
 
     /// The producer owns its calibrator and writes only the engine's lock-free input cell.
-    static func producer(_ inputs: ModulationInputs) async -> Int {
+    static func producer(_ binding: HandFilterBinding) async -> Int {
         let clock = ContinuousClock()
         var control = TiltFilterControl()
         let run = control.begin(range: .standard)
@@ -50,23 +49,24 @@ struct MeasureTilt {
             let time = ProcessInfo.processInfo.systemUptime
             let roll = 0.6 * sin(Double(samples) * 2 * .pi / 120)
             control.take(roll: roll, stamp: time, now: time, run: run)
-            control.publish(to: inputs)
+            binding.update(control.value)
             samples += 1
             let next = start.advanced(by: .nanoseconds(Int64(samples) * 1_000_000_000 / 30))
             do { try await clock.sleep(until: next) } catch { break }
         }
         control.stop()
-        control.publish(to: inputs)
+        binding.update(control.value)
         return samples
     }
 
     static func measure(_ song: Project, moving: Bool) async throws {
-        let inputs = ModulationInputs()
+        guard let track = song.tracks.first else { return }
+        let binding = HandFilterBinding(track: track.id)
         let engine = EngineCore(sampleRate: rate, slotCapacity: 1)
         var slots = SlotAssigner(capacity: engine.slotCapacity)
         slots.update(for: song)
         engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: slots.slots,
-                                      sampleRate: rate, generation: 1, modulation: inputs))
+                                      sampleRate: rate, generation: 1, handFilter: moving ? binding : nil))
         engine.setLoop(0..<1_920)
         engine.play()
         var left = [Float](repeating: 0, count: frames)
@@ -75,7 +75,7 @@ struct MeasureTilt {
         durations.reserveCapacity(blocks)
         var over = 0, late = 0, nonfinite = 0
         var peak: Float = 0
-        let task = moving ? Task.detached { await producer(inputs) } : nil
+        let task = moving ? Task.detached { await producer(binding) } : nil
         defer { task?.cancel() }
         let clock = ContinuousClock()
         let start = clock.now
