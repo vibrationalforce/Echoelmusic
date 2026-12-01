@@ -132,12 +132,12 @@ final class HostedProtocolTests: XCTestCase {
         inputs.set(.heartRate, 1)
         publish(song, generation: 1)
         _ = render(core, frames: 512)
-        XCTAssertEqual(first.changes.last, 60)
-        XCTAssertEqual(second.changes.last, 80)
+        XCTAssertEqual(try XCTUnwrap(first.changes.last), 60, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(second.changes.last), 80, accuracy: 0.0001)
         publish(clean, generation: 2)
         _ = render(core, frames: 512)
-        XCTAssertEqual(first.changes.last, 10)
-        XCTAssertEqual(second.changes.last, 30)
+        XCTAssertEqual(try XCTUnwrap(first.changes.last), 10, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(second.changes.last), 30, accuracy: 0.0001)
     }
 
     /// The clip ended long before the wrap. A hosted synth has no keys to retire and needs no

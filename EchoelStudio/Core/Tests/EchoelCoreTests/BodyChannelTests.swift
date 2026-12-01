@@ -32,6 +32,19 @@ final class BodyChannelTests: XCTestCase {
     }
 
     /// No opt-in means no value and no active producer.
+    func testMonitorAgeKeepsOnlyTheLastAcceptedTimeAndResetsBetweenSources() throws {
+        var channel = BodyChannel(maximumAgeMilliseconds: 3_000)
+        _ = try channel.step(.start(.camera, .granted), at: 0)
+        XCTAssertNil(channel.secondsSinceReading(at: 120))
+        _ = try channel.step(.sample(.init(source: .camera, epoch: channel.epoch, sequence: 1,
+                                             capturedMilliseconds: 100, value: 0.4, quality: 1)), at: 450)
+        _ = try channel.step(.tick, at: 33_368)
+        XCTAssertNil(channel.value)
+        XCTAssertEqual(channel.secondsSinceReading(at: 33_368), 33)
+        _ = try channel.step(.start(.ble, .granted), at: 33_370)
+        XCTAssertNil(channel.secondsSinceReading(at: 33_370))
+    }
+
     func testS01DefaultOff() throws {
         try replay([
             (.tick, 0),

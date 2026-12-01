@@ -61,6 +61,8 @@ final class HealthHeartRate {
     @ObservationIgnored private var query: HKAnchoredObjectQuery?
     #endif
 
+    var readingAge: Int64? { pulse.secondsSinceReading(at: nowMilliseconds) }
+
     var isOn: Bool { status != .off }
 
     /// iOS ends the app at the first Health request when the build carries no reason text, so

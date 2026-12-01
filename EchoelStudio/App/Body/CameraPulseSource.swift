@@ -121,6 +121,16 @@ final class CameraPulseSource {
     /// words and durations only, never a pulse: the log is a file the musician shares.
     @ObservationIgnored private var lifecycle = BodySourceLog(.camera)
 
+    /// Sampled only while the musician opens the monitor. The DSP's trace is local and
+    /// ephemeral; loss removes both the trace and the quality display.
+    var monitorWaveform: [Float] { status == .measuring && pulse.value != nil ? analyzer.waveform : [] }
+    var monitorQuality: Double? {
+        guard status == .measuring, pulse.value != nil else { return nil }
+        return PulseTrust.quality(confidence: analyzer.confidence, autoStrength: analyzer.autoStrength)
+    }
+
+    var readingAge: Int64? { pulse.secondsSinceReading(at: nowMilliseconds) }
+
     var isOn: Bool { status != .off }
 
     // MARK: - On and off

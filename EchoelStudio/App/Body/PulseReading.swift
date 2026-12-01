@@ -1,16 +1,10 @@
 import SwiftUI
+import EchoelCore
 
-/// The body's pulse in the transport, as its own leaf: it changes about once a second, and only
-/// this view reads it (Law 6). Shows nothing while no source is on, the measured rate while one
-/// is live, and in words what is missing otherwise — never a number that was not measured. The
-/// strap and the camera (wave W1) read alike; the chooser keeps one of them on at a time.
+/// The transport's signal monitor. The button occupies the same width when a source
+/// starts or loses a reading, so the deck and editing controls stay under the finger.
 struct PulseReading: View {
-    /// Whether a source without a number shows its words ("Searching", "Hold still"). The phone's
-    /// rows show "–" instead: the words need more room than a phone's top row has. VoiceOver says
-    /// the words either way.
     var showsWords = true
-    /// The reading keeps one width whatever it shows, so a word or a number arriving never moves
-    /// the bar to another shape: the heart and three digits, or the heart and the longest word.
     @ScaledMetric(relativeTo: .headline) private var numberWidth: CGFloat = Theme.Size.pulseReading
     @ScaledMetric(relativeTo: .subheadline) private var wordsWidth: CGFloat = Theme.Size.pulseWords
 
@@ -18,38 +12,28 @@ struct PulseReading: View {
     @Environment(CameraPulseSource.self) private var camera
     @Environment(HealthHeartRate.self) private var health
 
-    var body: some View {
-        if strap.isOn {
-            reading(beatsPerMinute: strap.beatsPerMinute, words: Self.words(for: strap.status), label: "Heart rate strap")
-        } else if camera.isOn {
-            reading(beatsPerMinute: camera.beatsPerMinute, words: Self.words(for: camera.status, cue: camera.cue),
-                    label: "Camera pulse")
-        } else if health.isOn {
-            reading(beatsPerMinute: health.beatsPerMinute, words: Self.words(for: health.status), label: "Apple Health pulse")
-        }
-    }
+    var expanded: Bool
+    var open: () -> Void
+    @Environment(PhoneMotionSource.self) private var motion
 
-    private func reading(beatsPerMinute: Int?, words: String, label: String) -> some View {
-        let text = beatsPerMinute.map { "\($0)" } ?? (showsWords ? words : "–")
-        let spoken = beatsPerMinute.map { "\($0) beats per minute" } ?? words
-        let isWord = beatsPerMinute == nil && showsWords
-        return HStack(spacing: Theme.Space.xs) {
-            Image(systemName: "heart.fill")
-                .font(Theme.Font.label)
-                .foregroundStyle(beatsPerMinute == nil ? Theme.Color.textSecondary : Theme.Color.accent)
-            Text(text)
-                .font(isWord ? Theme.Font.label : Theme.Font.value)
-                .foregroundStyle(beatsPerMinute == nil ? Theme.Color.textSecondary : Theme.Color.text)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(isWord ? 0.85 : 0.9)
-                .truncationMode(.tail)
+    var body: some View {
+        let signal = BodyMonitorState(strap: strap, camera: camera, health: health, motion: motion)
+        Button(action: open) {
+            HStack(spacing: Theme.Space.xs) {
+                Image(systemName: signal.symbol)
+                    .foregroundStyle(signal.live ? Theme.Color.accent : Theme.Color.textSecondary)
+                Text(showsWords ? signal.label : signal.shortLabel)
+                    .font(Theme.Font.label).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(Theme.Color.text)
+            .frame(width: showsWords ? wordsWidth : numberWidth, alignment: .center)
+            .frame(minHeight: Theme.Size.touch)
+            .contentShape(Rectangle())
         }
-        .frame(width: showsWords ? wordsWidth : numberWidth, alignment: .trailing)
-        .padding(.leading, Theme.Space.s)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(label)
-        .accessibilityValue(spoken)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Biofeedback signal monitor")
+        .accessibilityValue(signal.label + (expanded ? ", expanded" : ", collapsed"))
+        .accessibilityHint(expanded ? "Hide signal details." : "Show source, last reading and available modulation signals.")
     }
 
     static func words(for status: HeartRateStrap.Status) -> String {
