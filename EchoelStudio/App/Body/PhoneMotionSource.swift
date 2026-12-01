@@ -6,7 +6,7 @@ import Observation
 
 /// The musician enables one local device-motion owner. General Phone Motion feeds the song's
 /// four routes at 60 Hz. The 30 Hz hand filter drives only one internal synth. The serial
-/// sensor queue receives raw readings, while the main actor checks freshness ten times a second.
+/// sensor queue receives raw readings. A background watchdog checks freshness ten times a second.
 /// The diagnostics contain lifecycle events and durations only.
 @MainActor
 @Observable
@@ -75,17 +75,16 @@ final class PhoneMotionSource {
             self.pause("Bewegung pausiert. Der Sensor liefert keine Daten. Starte erneut oder bediene den Filter von Hand.")
         }
         motion.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: queue, withHandler: callback)
-        ticker = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+        ticker = feed.startWatchdog { [weak self] in
+            Task { @MainActor [weak self] in
                 guard let self, self.processor === feed else { return }
+                // If the editor was busy, present the latest state instead of queued transitions.
                 let fresh = feed.isMeasuring(at: ProcessInfo.processInfo.systemUptime)
                 let next: Status = fresh ? .measuring : .waiting
-                if self.status != next {
-                    self.status = next
-                    self.measuring = fresh && self.filterTrack == nil ? Set(PhoneMotion.sources) : []
-                    self.noteLifecycle(self.lifecycle.measures(fresh, at: self.nowMilliseconds))
-                }
+                guard self.status != next else { return }
+                self.status = next
+                self.measuring = fresh && self.filterTrack == nil ? Set(PhoneMotion.sources) : []
+                self.noteLifecycle(self.lifecycle.measures(fresh, at: self.nowMilliseconds))
             }
         }
     }

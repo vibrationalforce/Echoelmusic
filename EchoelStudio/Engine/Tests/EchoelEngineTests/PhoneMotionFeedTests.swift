@@ -1,5 +1,6 @@
 import EchoelCore
 import EchoelEngine
+import Foundation
 import XCTest
 
 final class PhoneMotionFeedTests: XCTestCase {
@@ -43,6 +44,22 @@ final class PhoneMotionFeedTests: XCTestCase {
         XCTAssertNil(MixModulation(own, in: project, inputs: inputs, hosted: true, handFilter: binding))
         try Command.setInstrumentDevice(selected, .drums).apply(to: &project)
         XCTAssertNil(MixModulation(own, in: project, inputs: inputs, handFilter: binding))
+    }
+
+    func testWatchdogReleasesAnExpiredControlWithoutUIOrFurtherSensorCallbacks() async throws {
+        let inputs = ModulationInputs(), binding = HandFilterBinding(track: TrackID())
+        let feed = PhoneMotionFeed(output: inputs, handFilter: binding)
+        let now = ProcessInfo.processInfo.systemUptime
+        feed.take(reading(now), at: now)
+        XCTAssertNotNil(binding.value)
+        let watchdog = feed.startWatchdog {}
+        defer { watchdog.cancel(); feed.stop() }
+        // No calls into isMeasuring, no UI task and no device callbacks after that first sample.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while binding.value != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertNil(binding.value)
     }
 
     func testStoppedGeneralOwnerCannotClearOrRepublishOverANewOwner() throws {

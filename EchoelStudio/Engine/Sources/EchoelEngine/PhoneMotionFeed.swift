@@ -1,4 +1,5 @@
 import EchoelCore
+import Foundation
 import Synchronization
 
 /// One explicitly started sensor run. Its gate only coordinates the sensor callback, watchdog and
@@ -60,6 +61,22 @@ public final class PhoneMotionFeed: Sendable {
             state.motion.reset()
             for source in PhoneMotion.sources { output.set(source, nil) }
             return false
+        }
+    }
+
+    /// Freshness is a sensor responsibility. A busy editor may delay a status label, never
+    /// the release of an expired control. The owner cancels the task when the run ends.
+    public func startWatchdog(onChange: @escaping @Sendable () -> Void) -> Task<Void, Never> {
+        Task.detached(priority: .utility) { [self] in
+            var wasMeasuring = false
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                let measured = isMeasuring(at: ProcessInfo.processInfo.systemUptime)
+                if measured != wasMeasuring {
+                    wasMeasuring = measured
+                    onChange()
+                }
+            }
         }
     }
 

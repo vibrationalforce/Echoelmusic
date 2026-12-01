@@ -17,14 +17,10 @@ struct SongToolsView: View {
                 Picker("Werkzeug", selection: $tool) {
                     ForEach(CreativeSongTool.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                ForEach(tool.fields, id: \.self) { field in
-                    if field != .sound || tool != .addTrack || value(.kind) == "instrument" {
-                        input(field)
-                    }
-                }
+                ForEach(visibleFields, id: \.self) { field in input(field) }
                 Button("Vorschau anzeigen") {
                     do {
-                        let values = Dictionary(uniqueKeysWithValues: tool.fields.map { ($0, value($0)) })
+                        let values = Dictionary(uniqueKeysWithValues: visibleFields.map { ($0, value($0)) })
                         preview = try tool.preview(values, in: store)
                         feedback = nil
                         if voiceOver, let preview { AccessibilityNotification.Announcement(preview.detail).post() }
@@ -104,6 +100,13 @@ struct SongToolsView: View {
                 TextField(field.rawValue, text: binding(field)).accessibilityLabel(field.rawValue)
             }
         }
+    }
+
+    private var visibleFields: [Field] {
+        if tool == .addTrack && value(.kind) != "instrument" {
+            return tool.fields.filter { $0 != .sound }
+        }
+        return tool.fields
     }
 
     private var allowsMaster: Bool { [.mix, .parameter, .automate].contains(tool) }
