@@ -70,9 +70,9 @@ struct BodySourceMenu: View {
             Button {
                 if phoneMotion.isOn { phoneMotion.stop() } else { phoneMotion.start() }
             } label: {
-                choice("Phone Motion", chosen: phoneMotion.isOn,
+                choice(phoneMotion.filterTrack == nil ? "Phone Motion" : "Handfilter ausschalten", chosen: phoneMotion.isOn,
                        caption: phoneMotion.status == .unavailable ? "This device has no motion sensors."
-                           : "Tilt, turning and movement of this device, beside the pulse source.")
+                           : (phoneMotion.filterTrack == nil ? "Tilt, turning and movement of this device, beside the pulse source." : "Beendet die Bewegung der gewählten Synthspur."))
             }
         }
     }

@@ -31,10 +31,10 @@ struct BodyMonitorState {
             age = rate == nil ? health.readingAge : nil
             cue = PulseReading.words(for: health.status)
         } else {
-            source = motion.isOn ? "Motion" : "Biofeedback"
-            live = !motion.measuring.isEmpty
+            source = motion.filterTrack != nil ? "Handfilter" : (motion.isOn ? "Motion" : "Biofeedback")
+            live = motion.status == .measuring
             switch motion.status {
-            case .off: words = "Off"
+            case .off: words = motion.pauseReason == nil ? "Off" : "Pausiert"
             case .unavailable: words = "Unavailable"
             case .waiting: words = "Waiting"
             case .measuring: words = "Live"
@@ -105,11 +105,15 @@ struct BodySignalMonitor: View {
                             }
                         }
                         let names = ModulateMenu.sources.filter { channels.contains($0.0) }.map { $0.1 }
-                        Text(names.isEmpty ? "No live modulation signals" : "Live: " + names.joined(separator: ", "))
+                        if motion.filterTrack != nil {
+                            Text(motion.status == .measuring ? "Handfilter: aktiv" : "Handfilter: wartet auf Bewegungssensor")
+                        }
+                        if !names.isEmpty { Text("Live: " + names.joined(separator: ", ")) }
+                        else if motion.filterTrack == nil { Text("No live modulation signals") }
                     }
                 }
             } else {
-                Text("Body sources are off.")
+                Text(motion.pauseReason ?? "Body sources are off.")
             }
         }
         .font(Theme.Font.body)

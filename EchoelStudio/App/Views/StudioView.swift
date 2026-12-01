@@ -257,7 +257,7 @@ struct StudioView: View {
         case .effects(let track): EffectsView(owner: .track(track))
         case .masterEffects: EffectsView(owner: .master)
         case .store: StoreView()
-        case .agent: AgentView()
+        case .creative: CreativeStudioView()
         case .about: AboutView()
         case .learn: LearnView()
         case .report: ReportView()
@@ -1376,7 +1376,6 @@ struct SongMenu: View {
     @Environment(DocumentController.self) private var documents
     @Environment(RecordController.self) private var recording
     @Environment(StudioRouter.self) private var router
-    @Environment(AgentSession.self) private var agent
     @Environment(ParameterWriter.self) private var writer
     @Environment(JamSession.self) private var jam: JamSession?
     /// What Export WAV brings the mix to (CUT): kept on this device, never in the song; Off at first.
@@ -1524,9 +1523,7 @@ struct SongMenu: View {
                 Button("Jam…", systemImage: "person.2.wave.2") { router.sheet = .jam }
             }
             Section("App") {
-                if agent.isOffered {
-                    Button("Assistant…", systemImage: "text.bubble") { router.sheet = .agent }
-                }
+                Button("Kreativmodus…", systemImage: "slider.horizontal.3") { router.sheet = .creative }
                 Button("Echoelmusic Plugins…", systemImage: "puzzlepiece.extension") { router.sheet = .store }
                 // Short chapters on what this build does and where its controls are (Recovery 8).
                 Button(StudioPlace.learn.title, systemImage: "book") { router.sheet = .learn }

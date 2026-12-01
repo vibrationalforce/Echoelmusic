@@ -1,3 +1,4 @@
+import AVFAudio
 import EchoelCore
 import EchoelEngine
 import EchoelHost
@@ -16,7 +17,6 @@ struct EchoelStudioApp: App {
     @State private var midi: MIDIInput
     @State private var writer: ParameterWriter
     @State private var launchpad: LaunchpadController
-    @State private var agent: AgentSession
     /// The A/B comparisons of the open song's devices, for the session only (PRO-W1).
     @State private var comparisons = DeviceABStore()
     /// The chest strap and the rear camera, off until the musician chooses one in the Song menu
@@ -62,6 +62,7 @@ struct EchoelStudioApp: App {
         _health = State(initialValue: health)
         let phoneMotion = PhoneMotionSource()
         phoneMotion.output = engine.modulation
+        phoneMotion.bindHandFilter = { [weak engine] binding in engine?.setHandFilter(binding) }
         _phoneMotion = State(initialValue: phoneMotion)
         let connections = ConnectionsController()
         connections.attach(engine: engine, store: store, strap: strap)
@@ -79,7 +80,6 @@ struct EchoelStudioApp: App {
         let midi = MIDIInput(router: engine.live, store: store, engine: engine, writer: writer)
         _midi = State(initialValue: midi)
         _launchpad = State(initialValue: LaunchpadController(store: store, engine: engine, midi: midi))
-        _agent = State(initialValue: AgentSession(store: store))
         // Not a property default: that would run before `beginApp()` (review 008).
         _plugins = State(initialValue: StoreController())
         // A new sample rate reloads every plugin: their settings since the last save go into the
@@ -116,7 +116,6 @@ struct EchoelStudioApp: App {
                 .environment(plugins)
                 .environment(midi)
                 .environment(writer)
-                .environment(agent)
                 .environment(comparisons)
                 .environment(strap)
                 .environment(camera)
@@ -140,6 +139,9 @@ struct EchoelStudioApp: App {
                     engine.timecodeChase.begin()
                 }
                 .onChange(of: store.project) { _, project in
+                    if let target = phoneMotion.filterTrack, project.track(target)?.instrument.device != .synth {
+                        phoneMotion.pause("Handfilter pausiert. Die Synthspur hat sich geändert.")
+                    }
                     documents.projectChanged()
                     midi.projectChanged(project)
                     Task {
@@ -149,6 +151,18 @@ struct EchoelStudioApp: App {
                 }
                 // A song tapped in Files or received by AirDrop (E4); a take running in the open
                 // song lands in it first.
+                .onChange(of: store.documentGeneration) {
+                    if phoneMotion.filterTrack != nil { phoneMotion.pause("Handfilter pausiert. Ein anderer Song ist geöffnet.") }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
+                    phoneMotion.checkTemperature()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+                    if let kind = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                       kind == AVAudioSession.InterruptionType.began.rawValue {
+                        phoneMotion.pause("Bewegung pausiert. Die Audiositzung wurde unterbrochen.")
+                    }
+                }
                 .onOpenURL { url in
                     Task {
                         await recording.finishTakes()
@@ -163,6 +177,7 @@ struct EchoelStudioApp: App {
                 engine.enterForeground()
                 documents.sceneEntered()
             case .background:
+                phoneMotion.pause("Bewegung pausiert. Die App war im Hintergrund.")
                 DiagnosticLog.app.note("app: background")
                 engine.enterBackground()
                 documents.sceneLeft()

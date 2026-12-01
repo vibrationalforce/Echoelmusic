@@ -161,6 +161,14 @@ final class AudioEngine {
     /// The live body and controller values a song's modulation routes read (W2); the strap writes
     /// its pulse here. Only the live engine reads them — an export passes none.
     let modulation = ModulationInputs()
+    @ObservationIgnored private var handFilter: HandFilterBinding?
+
+    func setHandFilter(_ binding: HandFilterBinding?) {
+        guard handFilter !== binding else { return }
+        handFilter?.close()
+        handFilter = binding
+        if let project { publish(project) }
+    }
     @ObservationIgnored private var reportTask: Task<Void, Never>?
     /// The instrument track a controller plays. Nil: the first instrument track.
     private(set) var liveTrack: TrackID?
@@ -1800,7 +1808,7 @@ final class AudioEngine {
                                       monitoring: monitoring(in: project), monitoringRight: monitoringRight(in: project),
                                       masterEffects: plugins.masterChain,
                                       modulation: modulation, warped: stretches(for: project),
-                                      wavetables: wavetables(for: project))
+                                      wavetables: wavetables(for: project), handFilter: handFilter)
         meterIndices = core.meterIndices(for: snapshot)
         core.publish(snapshot)
         let soundEnd = Swift.max(plan.songEnd, snapshot.time.tick(atSample: snapshot.audioEnd))
