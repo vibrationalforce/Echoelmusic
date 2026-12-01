@@ -98,15 +98,23 @@ public struct EngineSnapshot: Sendable {
 
     /// A hosted unit's parameter and its lane, compiled for the render thread: the lane holds
     /// 0…1 of the parameter's travel, `range` is the unit's own.
+    struct UnitTarget: Hashable, Sendable {
+        let unit: ObjectIdentifier
+        let address: UInt64
+    }
+
     public struct UnitAutomation: Sendable {
+        var target: UnitTarget { UnitTarget(unit: ObjectIdentifier(unit), address: address) }
         public let unit: any ParameterScheduling
         public let address: UInt64
         public let range: ClosedRange<Float>
+        public let routes: MixModulation?
         public let lane: AutomationLane
 
         /// The unit's value for the lane at a fractional tick, or nil for a lane without points.
-        public func value(at position: Double) -> Float? {
-            guard let travel = lane.value(atPosition: position) else { return nil }
+        public func value(at position: Double, playing: Bool = true, withRoutes: Bool = true) -> Float? {
+            guard let base = lane.value(atPosition: position) else { return nil }
+            let travel = withRoutes ? (routes?.value(base, at: playing ? position : nil) ?? base) : base
             let n = Float(travel.isFinite ? Swift.min(Swift.max(travel, 0), 1) : 0)
             return range.lowerBound + n * (range.upperBound - range.lowerBound)
         }
@@ -271,6 +279,8 @@ public struct EngineSnapshot: Sendable {
     /// The song's lanes on parameters of loaded, playing units. A lane on a unit that is not
     /// loaded, bypassed, or does not have that parameter (another version) does nothing.
     public let unitAutomation: [UnitAutomation]
+    let modulatedUnitTargets: Set<UnitTarget>
+    public var modulatesUnits: Bool { !modulatedUnitTargets.isEmpty }
     /// The master's loaded, active insert effects in order, run on the master pair after
     /// everything is mixed into it.
     public let masterEffects: [any HostedProcessor]
@@ -455,7 +465,7 @@ public struct EngineSnapshot: Sendable {
                 guard let unit = masterChain.first(where: { $0.insert == insert && !$0.isBypassed }),
                       let range = unit.parameterRanges[parameter.address], range.upperBound > range.lowerBound,
                       range.lowerBound.isFinite, range.upperBound.isFinite else { return nil }
-                return UnitAutomation(unit: unit, address: parameter.address, range: range, lane: lane)
+                return UnitAutomation(unit: unit, address: parameter.address, range: range, routes: MixModulation(lane.target, in: project, inputs: modulation, hosted: true), lane: lane)
             }
             guard case .track(let id) = lane.target.owner, let parameter = lane.target.key.pluginParameter,
                   let track = project.track(id) else { return nil }
@@ -469,8 +479,9 @@ public struct EngineSnapshot: Sendable {
             }
             guard let unit, let range = unit.parameterRanges[parameter.address], range.upperBound > range.lowerBound,
                   range.lowerBound.isFinite, range.upperBound.isFinite else { return nil }
-            return UnitAutomation(unit: unit, address: parameter.address, range: range, lane: lane)
+            return UnitAutomation(unit: unit, address: parameter.address, range: range, routes: MixModulation(lane.target, in: project, inputs: modulation, hosted: true), lane: lane)
         }
+        modulatedUnitTargets = Set(unitAutomation.compactMap { $0.routes == nil ? nil : $0.target })
         compensation = Self.compensate(lanes: compiled, audioLanes: audioLanes, returns: returns, master: masterChain,
                                        feeds: topology)
     }

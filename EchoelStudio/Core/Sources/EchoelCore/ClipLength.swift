@@ -46,7 +46,7 @@ public enum ClipLength {
     /// controller changes repeat after one another until the new end, so a one-bar beat becomes
     /// sixteen bars of that beat; a note that rang past the old end — where playback cut it — is
     /// cut there in every copy and in the original, so the repeat sounds as the clip did. Longer
-    /// and not repeating, the new bars are empty. Shorter drops what starts past the new end
+    /// and not repeating, extending reveals previously trimmed events. Shortening hides later events
     /// (`Command.setClipLength`). Empty when the clip has that length.
     public static func commands(for clip: ClipID, bars: Int, repeating: Bool,
                                 in project: Project) -> Result<[Command], Refusal> {
@@ -62,7 +62,7 @@ public enum ClipLength {
             // otherwise sound over the clip that follows it.
             for placement in track.placements where placement.clip == clip {
                 guard placement.start <= MusicalTime.maximumTick - length else { return .failure(.tooLong) }
-                let end = placement.start + length
+                let end = placement.start + (placement.loopSpan ?? length)
                 let blocked = track.placements.contains { $0.id != placement.id && $0.start > placement.start && $0.start < end }
                 if blocked { return .failure(.runsIntoNextClip) }
             }
@@ -71,14 +71,21 @@ public enum ClipLength {
         guard repeating, length > held.length else { return .success(steps) }
         // As heard: a note sounded only to the old end (`PlaybackPlan` cuts it there).
         func heard(_ note: Note) -> Tick { Swift.min(note.length, held.length - note.start) }
-        let cut = held.notes.filter { heard($0) < $0.length }.map { note -> Note in
+        // Restore the original material before filling any genuinely new periods.
+        var restored = held
+        do { try restored.resize(to: length, shiftingStartBy: 0) }
+        catch { return .failure(.tooLong) }
+        let hiddenStarts = (held.trimmedEvents?.notes.map(\.start) ?? []) + (held.trimmedEvents?.controls.map(\.start) ?? [])
+        let lastHidden = hiddenStarts.max() ?? -1
+        let firstCopy = max(held.length, (lastHidden / held.length + 1) * held.length)
+        let cut = held.notes.filter { firstCopy == held.length && heard($0) < $0.length }.map { note -> Note in
             var shortened = note
             shortened.length = heard(note)
             return shortened
         }
         var notes: [Note] = []
         var controls: [ControlChange] = []
-        var offset = held.length
+        var offset = firstCopy
         while offset < length {
             notes += held.notes.compactMap { note in
                 let start = note.start + offset
@@ -92,7 +99,7 @@ public enum ClipLength {
         }
         if !cut.isEmpty { steps.append(.updateNotes(clip, cut)) }
         if !notes.isEmpty { steps.append(.addNotes(clip, notes)) }
-        if !controls.isEmpty { steps.append(.setControls(clip, held.controls + controls)) }
+        if !controls.isEmpty { steps.append(.setControls(clip, restored.controls + controls)) }
         return .success(steps)
     }
 }

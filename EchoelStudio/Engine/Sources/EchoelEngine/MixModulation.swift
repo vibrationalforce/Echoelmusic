@@ -21,6 +21,7 @@ public struct MixModulation: Sendable {
         let polarity: ModulationRoute.Polarity
     }
 
+    private let hosted: Bool
     let descriptor: ParameterDescriptor
     let routes: [Route]
     let inputs: ModulationInputs?
@@ -31,7 +32,7 @@ public struct MixModulation: Sendable {
     /// Nil when no enabled route moves `target`, so the render thread keeps its fixed path.
     /// Without `inputs` (an offline render) only routes on the song clock compile: an export never
     /// reads a live sensor.
-    public init?(_ target: ParameterAddress, in project: Project, inputs: ModulationInputs?) {
+    public init?(_ target: ParameterAddress, in project: Project, inputs: ModulationInputs?, hosted: Bool = false) {
         guard let descriptor = project.descriptor(for: target) else { return nil }
         let ordered = project.modRoutes
             .filter { $0.enabled && $0.target == target }
@@ -46,6 +47,7 @@ public struct MixModulation: Sendable {
                          polarity: route.polarity)
         }
         guard !compiled.isEmpty else { return nil }
+        self.hosted = hosted
         self.descriptor = descriptor
         routes = compiled
         self.inputs = inputs
@@ -69,7 +71,7 @@ public struct MixModulation: Sendable {
                                 : Modulation.songLFO(at: $0, meter: meter)
                 }
             } else {
-                measured = inputs?.value(at: route.source)
+                measured = hosted ? inputs?.hostedValue(at: route.source) : inputs?.value(at: route.source)
             }
             guard let reading = measured else { continue }
             sum += Modulation.contribution(of: reading, depth: route.depth, curve: route.curve, polarity: route.polarity)

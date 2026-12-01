@@ -63,6 +63,14 @@ public enum Arranging {
         return start..<end
     }
 
+    /// One-based, inclusive bar numbers, following meter changes even in empty timeline space.
+    public static func loopBars(first: Int64, last: Int64, meter: MeterMap) -> Range<Tick>? {
+        guard first > 0, last >= first, last <= meter.bar(at: MusicalTime.maximumTick - 1) + 1 else { return nil }
+        let start = meter.tick(ofBar: first - 1)
+        let end = min(meter.tick(ofBar: last), MusicalTime.maximumTick)
+        return start < end ? start..<end : nil
+    }
+
     /// Where inside clip `clip` the song stands at `songTick`, in ticks from the clip's start: under
     /// the placement of it that covers that tick (the latest-starting one where several overlap),
     /// nil where no placement of it plays there, or for a tick that is no number. What the note
@@ -73,10 +81,10 @@ public enum Arranging {
         let length = Double(track.clips[location.clip].length)
         guard length > 0 else { return nil }
         let covering = track.placements.filter { (placement: Placement) -> Bool in
-            placement.clip == clip && Double(placement.start) <= songTick && songTick < Double(placement.start) + length
+            placement.clip == clip && Double(placement.start) <= songTick && songTick < Double(placement.start) + Double(placement.loopSpan ?? Tick(length))
         }
         guard let placement = covering.max(by: { $0.start < $1.start }) else { return nil }
-        return songTick - Double(placement.start)
+        return (songTick - Double(placement.start)).truncatingRemainder(dividingBy: length)
     }
 
     /// The bar line of the song's meter at or before `tick`; never before bar 1.
@@ -86,7 +94,7 @@ public enum Arranging {
 
     /// Where a placement stops sounding: one clip length after its start.
     public static func end(of placement: Placement, in track: Track) -> Tick? {
-        track.clips.first { $0.id == placement.clip }.map { placement.start + $0.length }
+        track.clips.first { $0.id == placement.clip }.map { placement.start + (placement.loopSpan ?? $0.length) }
     }
 
     /// The placement covering `tick`, the latest-starting one if several overlap — the one
@@ -201,9 +209,9 @@ public enum Arranging {
 
     /// The commands for a clip placement's edge dragged by `delta` ticks onto the nearest line of
     /// the magnet (`SnapGrid`; with it off, to the tick), as an audio region's edge is (2026-11-19).
-    /// The end: the clip ends there; longer adds empty time, shorter drops what starts past the
+    /// The end: the clip ends there; longer adds empty time, shorter hides what starts past the
     /// new end. The start: the placement starts there and every note and controller change keeps
-    /// its place in the song; shorter drops the notes that now start before the clip and carries
+    /// its place in the song; shorter hides the notes that now start before the clip and carries
     /// the controller value in effect there to the new start, longer adds empty time before it. An edge stops at the clip next to it on the track and at bar 1. A clip that plays
     /// in more than one place (a linked copy, or also in a session slot) first becomes a clip of
     /// its own (`newClip`), so the other places keep theirs. Nil when nothing changes.
@@ -214,13 +222,26 @@ public enum Arranging {
         guard clip.audio == nil, clip.length > 0 else { return nil }
         let meter = project.meterMap
         let start = placement.start
-        let end = start + clip.length
+        let end = start + (placement.loopSpan ?? clip.length)
         let others = track.placements.filter { $0.id != placement.id }
         // Only a neighbour outward of the edge stops it; one that overlaps this clip (placements
         // may overlap) would otherwise turn the drag around.
         let nextStart = others.filter { $0.start >= end }.map(\.start).min()
         let previousEnd = others.filter { $0.start < start }.compactMap { Self.end(of: $0, in: track) }
             .filter { $0 <= start }.max() ?? 0
+        if placement.loopSpan != nil {
+            switch edge {
+            case .end:
+                let endTick = min(snap.nearest(end + delta, meter: meter), nextStart ?? MusicalTime.maximumTick,
+                                  start + clip.length * Placement.maximumPasses)
+                guard endTick > start, endTick != end else { return nil }
+                return [.setPlacementLoop(track: track.id, placement.id, span: endTick - start)]
+            case .start:
+                // The source phase is anchored at the placement start. Move the entire loop or
+                // edit the source after switching Loop Clip off.
+                return nil
+            }
+        }
         var commands: [Command] = []
         var target = clip.id
         if track.uses(of: clip.id) >= 2 {
@@ -240,40 +261,8 @@ public enum Arranging {
             guard begin < end, begin != start else { return nil }
             let shift = begin - start
             let length = clip.length - shift
-            let dropped = clip.notes.filter { $0.start - shift < 0 }.map(\.id)
-            let kept = clip.notes.filter { $0.start - shift >= 0 }.map { note -> Note in
-                var moved = note
-                moved.start = note.start - shift
-                return moved
-            }
-            var controls = clip.controls.filter { $0.start - shift >= 0 }.map { change -> ControlChange in
-                var moved = change
-                moved.start = change.start - shift
-                return moved
-            }
-            // A pedal held down or a bend in effect where the clip now starts stays in effect:
-            // the last dropped change of each kind moves to the new start, unless one is there.
-            var lastDropped: [ControlChange.Kind: ControlChange] = [:]
-            for change in clip.controls where change.start - shift < 0 {
-                if let held = lastDropped[change.kind], held.start > change.start { continue }
-                lastDropped[change.kind] = change
-            }
-            for change in lastDropped.values.sorted(by: { $0.start < $1.start })
-            where !controls.contains(where: { $0.kind == change.kind && $0.start == 0 }) {
-                var carried = change
-                carried.start = 0
-                controls.append(carried)
-            }
-            controls.sort { $0.start < $1.start }
-            var edits: [Command] = []
-            if !dropped.isEmpty { edits.append(.removeNotes(target, dropped)) }
-            if !kept.isEmpty { edits.append(.updateNotes(target, kept)) }
-            if !clip.controls.isEmpty { edits.append(.setControls(target, controls)) }
-            // Longer: room first, then the notes move later into it. Shorter: the notes move
-            // earlier first, then the clip ends where they still fit.
-            let resize = Command.setClipLength(target, length: length)
-            let body = shift < 0 ? [resize] + edits : edits + [resize]
-            return commands + body + [.movePlacement(track: track.id, placement.id, start: begin)]
+            return commands + [.setClipLength(target, length: length, shiftingStartBy: shift),
+                               .movePlacement(track: track.id, placement.id, start: begin)]
         }
     }
 
@@ -385,8 +374,8 @@ public enum Arranging {
     }
 
     private static func duplicated(_ placement: Placement, in track: Track, as id: PlacementID) -> Command? {
-        guard let stop = Self.end(of: placement, in: track), stop <= MusicalTime.maximumTick else { return nil }
-        return .placeClip(track: track.id, id: id, clip: placement.clip, start: stop)
+        guard let stop = Self.end(of: placement, in: track), stop <= MusicalTime.maximumTick - (placement.loopSpan ?? 0) else { return nil }
+        return .placeClip(track: track.id, id: id, clip: placement.clip, start: stop, loopSpan: placement.loopSpan)
     }
 
     /// An independent copy of the placement straight after it, as in any DAW's Duplicate: the

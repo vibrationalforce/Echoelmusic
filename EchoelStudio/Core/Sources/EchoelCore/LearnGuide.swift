@@ -308,7 +308,7 @@ public enum LearnGuide {
             summary: "Repeat a short clip into a longer part, or set its length.",
             paragraphs: [
                 "Open a clip in the editor: tap an instrument track in “Tracks”, or touch and hold a clip in “Arrange” for “Edit Notes”. The “Length” menu at the bottom of the editor shows how many bars the clip lasts.",
-                "“Repeat the Clip to” repeats what the clip holds until it is 2, 4, 8 or 16 bars long, so a one-bar beat becomes sixteen bars of that beat; a note that rang past the old end is cut there in every copy, so the repeat sounds as the clip did. “Set the Length to” sets the length outright: longer adds empty bars, shorter drops what starts past the new end. Each is one undo step.",
+                "“Repeat the Clip to” repeats what the clip holds until it is 2, 4, 8 or 16 bars long, so a one-bar beat becomes sixteen bars of that beat; a note that rang past the old end is cut there in every copy, so the repeat sounds as the clip did. “Set the Length to” sets the length outright: shorter hides later notes and controllers, and extending the clip brings them back, even after reopening the song. In Arrange, use the loop menu to repeat a placement by dragging its end or tapping Repeat Clip Once More. Each is one undo step.",
                 "A length that would run into the next clip on the track is dimmed, and the menu says why. Before repeating notes played in by hand, “Quantize” beside “Chords” on the “Notes” page puts them on the grid.",
             ],
             paths: [[.tracks, .length, .repeatTheClipTo], [.arrange, .editNotes, .length]],

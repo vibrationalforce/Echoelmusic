@@ -19,7 +19,7 @@ final class ClipAliasTests: XCTestCase {
         let t = try XCTUnwrap(project.track(track))
         let copy = try XCTUnwrap(Arranging.duplicated(try XCTUnwrap(t.placements.first), in: t))
         try copy.apply(to: &project)
-        guard case let .placeClip(_, second, _, _) = copy else {
+        guard case let .placeClip(_, second, _, _, _) = copy else {
             XCTFail("\(copy)")
             return (project, track, clip, first, first)
         }

@@ -123,7 +123,8 @@ public enum Command: Codable, Equatable, Sendable {
     case createAudioClip(track: TrackID, id: ClipID, name: String, length: Tick, audio: ClipAudio)
     case deleteClip(ClipID)
     case renameClip(ClipID, name: String)
-    case setClipLength(ClipID, length: Tick)
+    case setClipLength(ClipID, length: Tick, shiftingStartBy: Tick? = nil)
+    case setArrangementLoop(Range<Tick>?)
 
     // Notes
     case addNotes(ClipID, [Note])
@@ -133,7 +134,8 @@ public enum Command: Codable, Equatable, Sendable {
     case setControls(ClipID, [ControlChange])
 
     // Arrangement
-    case placeClip(track: TrackID, id: PlacementID, clip: ClipID, start: Tick)
+    case placeClip(track: TrackID, id: PlacementID, clip: ClipID, start: Tick, loopSpan: Tick? = nil)
+    case setPlacementLoop(track: TrackID, PlacementID, span: Tick?)
     case movePlacement(track: TrackID, PlacementID, start: Tick)
     case removePlacement(track: TrackID, PlacementID)
     /// Cuts a placed clip in two at `at` (song ticks, strictly inside it). The placement plays a
@@ -1071,20 +1073,31 @@ extension Command {
             let (t, c) = try project.requireClip(id)
             project.tracks[t].clips[c].name = try Names.validated(name, parameter: "name")
 
-        case let .setClipLength(id, length):
+        case let .setArrangementLoop(range):
+            if let range {
+                guard range.lowerBound >= 0, range.upperBound <= MusicalTime.maximumTick, !range.isEmpty else {
+                    throw CommandError.invalidValue(parameter: "loop", reason: "choose a range inside the song")
+                }
+            }
+            project.arrangementLoop = range
+
+        case let .setClipLength(id, length, displacement):
+            let shift = displacement ?? 0
             let (t, c) = try project.requireClip(id)
             try Self.validateLength(length)
-            // What starts past the new end is dropped with it, so the clip stays a valid one —
-            // a note left behind would make the song refuse to open (undo brings it back).
-            project.tracks[t].clips[c].length = length
-            project.tracks[t].clips[c].notes.removeAll { $0.start >= length }
-            project.tracks[t].clips[c].controls.removeAll { $0.start >= length }
+            guard (-MusicalTime.maximumTick...MusicalTime.maximumTick).contains(shift) else {
+                throw CommandError.invalidValue(parameter: "start", reason: "outside the song")
+            }
+            for placement in project.tracks[t].placements where placement.clip == id && placement.loopSpan != nil {
+                try placement.validateLoop(period: length)
+            }
+            try project.tracks[t].clips[c].resize(to: length, shiftingStartBy: shift)
 
         case let .addNotes(id, notes):
             let (t, c) = try project.requireClip(id)
             var clip = project.tracks[t].clips[c]
             guard clip.audio == nil else { throw CommandError.invalidValue(parameter: "clip", reason: "an audio clip has no notes") }
-            var seen = Set(clip.notes.map(\.id))
+            var seen = Set(clip.notes.map(\.id) + (clip.trimmedEvents?.notes.map(\.id) ?? []))
             for note in notes {
                 try Self.validate(note, in: clip)
                 guard seen.insert(note.id).inserted else { throw CommandError.duplicateID(note.id.description) }
@@ -1121,7 +1134,7 @@ extension Command {
             guard clip.audio == nil || controls.isEmpty else {
                 throw CommandError.invalidValue(parameter: "clip", reason: "an audio clip has no controllers")
             }
-            var seen = Set<ControlID>()
+            var seen = Set(clip.trimmedEvents?.controls.map(\.id) ?? [])
             for control in controls {
                 try Self.validate(control, in: clip)
                 guard seen.insert(control.id).inserted else { throw CommandError.duplicateID(control.id.description) }
@@ -1131,7 +1144,7 @@ extension Command {
                 .sorted { $0.element.start != $1.element.start ? $0.element.start < $1.element.start : $0.offset < $1.offset }
                 .map(\.element)
 
-        case let .placeClip(trackID, id, clipID, start):
+        case let .placeClip(trackID, id, clipID, start, span):
             let t = try project.requireTrack(trackID)
             guard let c = project.tracks[t].clipIndex(clipID) else { throw CommandError.unknownClip(clipID) }
             guard project.tracks[t].clips[c].audio == nil else {
@@ -1139,14 +1152,29 @@ extension Command {
             }
             guard project.tracks[t].placementIndex(id) == nil else { throw CommandError.duplicateID(id.description) }
             try Self.validateStart(start)
-            project.tracks[t].placements.append(Placement(id: id, clip: clipID, start: start))
+            let placement = Placement(id: id, clip: clipID, start: start, loopSpan: span)
+            try placement.validateLoop(period: project.tracks[t].clips[c].length)
+            project.tracks[t].placements.append(placement)
             project.tracks[t].placements.sort { $0.start < $1.start }
+
+        case let .setPlacementLoop(trackID, id, span):
+            let t = try project.requireTrack(trackID)
+            guard let p = project.tracks[t].placementIndex(id) else { throw CommandError.unknownPlacement(id) }
+            var placement = project.tracks[t].placements[p]
+            let (_, c) = try project.requireClip(placement.clip)
+            placement.loopSpan = span
+            try placement.validateLoop(period: project.tracks[t].clips[c].length)
+            project.tracks[t].placements[p] = placement
 
         case let .movePlacement(trackID, id, start):
             let t = try project.requireTrack(trackID)
             guard let p = project.tracks[t].placementIndex(id) else { throw CommandError.unknownPlacement(id) }
             try Self.validateStart(start)
-            project.tracks[t].placements[p].start = start
+            var moved = project.tracks[t].placements[p]
+            moved.start = start
+            let (_, c) = try project.requireClip(moved.clip)
+            try moved.validateLoop(period: project.tracks[t].clips[c].length)
+            project.tracks[t].placements[p] = moved
             project.tracks[t].placements.sort { $0.start < $1.start }
 
         case let .removePlacement(trackID, id):
@@ -1159,7 +1187,7 @@ extension Command {
             guard let p = project.tracks[t].placementIndex(id) else { throw CommandError.unknownPlacement(id) }
             let placement = project.tracks[t].placements[p]
             guard let c = project.tracks[t].clipIndex(placement.clip) else { throw CommandError.unknownClip(placement.clip) }
-            let clip = project.tracks[t].clips[c]
+            let clip = placement.materialized(project.tracks[t].clips[c])
             guard cut > placement.start, cut < placement.start + clip.length else {
                 throw CommandError.invalidValue(parameter: "at", reason: "must lie inside the placed clip, after its first tick")
             }
@@ -1171,6 +1199,7 @@ extension Command {
             let (head, tail) = Self.split(clip, at: cut - placement.start, head: headID, tail: tailID)
             var track = project.tracks[t]
             track.placements[p].clip = headID
+            track.placements[p].loopSpan = nil
             track.placements.append(Placement(id: placementID, clip: tailID, start: cut))
             track.placements.sort { $0.start < $1.start }
             track.clips.insert(contentsOf: [head, tail], at: c + 1)
@@ -1194,7 +1223,7 @@ extension Command {
                 guard let clip = track.clips.first(where: { $0.id == placement.clip }) else {
                     throw CommandError.unknownClip(placement.clip)
                 }
-                parts.append((placement, clip))
+                parts.append((placement, placement.materialized(clip)))
             }
             guard let first = parts.min(by: { $0.placement.start < $1.placement.start }) else {
                 throw CommandError.invalidValue(parameter: "placements", reason: "needs at least two placements")
@@ -1204,7 +1233,10 @@ extension Command {
             let sources = parts.map { $0.clip.id }
             let at = track.clips.firstIndex { sources.contains($0.id) } ?? track.clips.count
             track.placements.removeAll { chosen.contains($0.id) && $0.id != first.placement.id }
-            if let p = track.placementIndex(first.placement.id) { track.placements[p].clip = clipID }
+            if let p = track.placementIndex(first.placement.id) {
+                track.placements[p].clip = clipID
+                track.placements[p].loopSpan = nil
+            }
             track.clips.insert(merged, at: at)
             for source in Set(sources) { track.removeClipIfUnused(source) }
             project.tracks[t] = track
@@ -1671,7 +1703,9 @@ extension Track {
 
     mutating func removeClipIfUnused(_ id: ClipID) {
         guard !placements.contains(where: { $0.clip == id }), !slots.contains(where: { $0.clip == id }) else { return }
-        clips.removeAll { $0.id == id }
+        // A split or consolidation covers the audible window only. Keep an unplaced source
+        // with trimmed material so the musician can place it again and reveal those events.
+        clips.removeAll { $0.id == id && $0.trimmedEvents == nil }
     }
 }
 

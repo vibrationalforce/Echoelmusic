@@ -138,8 +138,15 @@ final class AudioEngine {
     let timecodeChase = MTCChaseInput()
     /// Sends the live track's notes as an MPE zone to the outputs picked in the song menu (W5b).
     let mpe = MIDIMPEOutput()
-    /// Body sharing as the Connections page has it (off at every launch): MPE Out's pressure and
-    /// slide and the live stream's picture carry the body only while it is on.
+    /// Permission for hosted Audio Units in this app session.
+    private(set) var hostedBodyEnabled = false
+
+    func allowHostedBody(_ enabled: Bool) {
+        modulation.allowHostedBody(enabled)
+        hostedBodyEnabled = enabled
+    }
+
+    /// Separate permission for MPE Out and the live stream.
     private(set) var bodyConsent = BioEgressPolicy.Consent.off
 
     func setBodyConsent(_ consent: BioEgressPolicy.Consent) {
@@ -268,16 +275,8 @@ final class AudioEngine {
         applyLoop()
     }
 
-    /// The bars the musician drew on the loop strip; nil loops the whole song. Kept for this song
-    /// while the app runs, never in the song file (Law 3); a song opened clears it.
+    /// The custom range follows the current song, including undo and reopening.
     private(set) var loopRegion: Range<Tick>?
-
-    /// Loops `region` instead of the whole song, and turns the loop on; nil goes back to the whole
-    /// song.
-    func setLoopRegion(_ region: Range<Tick>?) {
-        loopRegion = region.flatMap { $0.isEmpty ? nil : $0 }
-        if loopRegion != nil, !loopsSong { setLoopsSong(true) } else { applyLoop() }
-    }
 
     /// What plays round while the loop is on: the drawn region, else bar 1 to the song's end.
     private var playedLoop: Range<Tick>? { loopRegion ?? songLoop }
@@ -1245,6 +1244,7 @@ final class AudioEngine {
     /// cheap (the note events are shared, not copied).
     func update(_ project: Project) {
         self.project = project
+        loopRegion = project.arrangementLoop
         publish(project)
     }
 
@@ -1775,6 +1775,7 @@ final class AudioEngine {
     private func send(_ song: Project) {
         guard let core else { return }
         heard = song
+        loopRegion = song.arrangementLoop
         let project = playing(song)
         slots.update(for: project)
         session.retain(Set(slots.slots.keys))

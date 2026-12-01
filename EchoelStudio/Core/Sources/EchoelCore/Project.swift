@@ -8,11 +8,13 @@ public struct Project: Codable, Equatable, Sendable {
     /// 3 (2026-10-28): `modRoutes`, required; an older file opens with none (wave W2).
     /// 4 (2026-10-29): video tracks and video media files; an older file has neither (wave W7).
     /// 5 (2026-11-27): `bodyTakes`, optional; an older file opens with none (body recording BR-2).
-    public static let currentFormatVersion = 5
+    /// 6: reversible MIDI trims, arrangement repetitions and the song’s custom loop.
+    public static let currentFormatVersion = 6
 
     /// Always `currentFormatVersion` in memory: an older file is read into today's shape, so the
     /// next save writes today's number over today's shape and never an old number over it.
     public private(set) var formatVersion: Int
+    public var arrangementLoop: Range<Tick>?
     public var name: String
     /// The tempo from tick 0 until the first change.
     public var tempo: Double
@@ -128,7 +130,7 @@ public struct Project: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case formatVersion, name, tempo, tempoChanges, timeSignature, tracks, scenes, master, media, midiMappings, automation
+        case arrangementLoop, formatVersion, name, tempo, tempoChanges, timeSignature, tracks, scenes, master, media, midiMappings, automation
         case context
         case storedMasterInserts = "masterInserts"
         case storedRoutes = "modRoutes"
@@ -147,6 +149,7 @@ public struct Project: Codable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .formatVersion, in: c,
                                                    debugDescription: "format \(stored) is not 1…\(Self.currentFormatVersion)")
         }
+        arrangementLoop = try c.decodeIfPresent(Range<Tick>.self, forKey: .arrangementLoop)
         formatVersion = Self.currentFormatVersion
         name = try c.decode(String.self, forKey: .name)
         tempo = try c.decode(Double.self, forKey: .tempo)
@@ -448,6 +451,7 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
     /// Loop length. Notes are positioned relative to the clip start.
     public var length: Tick
     public var notes: [Note]
+    var trimmedEvents: TrimmedEvents?
     /// Set for an audio clip, a session loop on an audio track: the stretch of a file it plays,
     /// from the start of each pass. An audio clip has no notes.
     public var audio: ClipAudio?
@@ -464,13 +468,14 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
         self.controls = controls
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, length, notes, audio, controls }
+    private enum CodingKeys: String, CodingKey { case id, name, length, notes, audio, controls, trimmedEvents }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(ClipID.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         length = try c.decode(Tick.self, forKey: .length)
+        trimmedEvents = try c.decodeIfPresent(TrimmedEvents.self, forKey: .trimmedEvents)
         notes = try c.decode([Note].self, forKey: .notes)
         audio = try c.decodeIfPresent(ClipAudio.self, forKey: .audio)
         controls = try c.decodeIfPresent([ControlChange].self, forKey: .controls) ?? []
@@ -517,7 +522,11 @@ public struct Placement: Codable, Equatable, Sendable, Identifiable {
     public var clip: ClipID
     public var start: Tick
 
-    public init(id: PlacementID = PlacementID(), clip: ClipID, start: Tick) {
+    /// Independent duration on the timeline. Nil plays exactly one source clip.
+    public var loopSpan: Tick?
+
+    public init(id: PlacementID = PlacementID(), clip: ClipID, start: Tick, loopSpan: Tick? = nil) {
+        self.loopSpan = loopSpan
         self.id = id
         self.clip = clip
         self.start = start

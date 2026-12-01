@@ -1,4 +1,4 @@
-# The Echoel song format (format 5)
+# The Echoel song format (format 6)
 
 A song is a folder ending in `.echoel` — a package of the type `com.echoelmusic.song`, which the
 Files app shows as one file and opens in Echoel:
@@ -21,9 +21,9 @@ that would be larger fails, and the song on disk stays as it was.
 
 ## Versioning
 
-- `formatVersion` (integer) is required. This document describes **5**. A reader of format 5
-  opens every format-4, format-3, format-2 and format-1 file too; the differences are at the end
-  ("Format 4", "Format 3", "Format 2", "Format 1").
+- `formatVersion` (integer) is required. This document describes **6**. A reader of format 6
+  opens every format-5, format-4, format-3, format-2 and format-1 file too; the differences are at the end
+  ("Format 5", "Format 4", "Format 3", "Format 2", "Format 1").
 - A file with a **newer** number is refused rather than opened with parts missing; a number below
   1 is refused as damaged.
 - An older file is read into today's shape, so saving it writes today's number.
@@ -48,6 +48,21 @@ that would be larger fails, and the song on disk stays as it was.
 - On open, the song is checked against the same rules the editor enforces (ranges, unique ids,
   references that resolve, what each kind of track holds, names). A file that breaks one is
   refused, not repaired silently.
+
+## Format 6 arrangement fields
+
+The optional project field `arrangementLoop` is a half-open range encoded as two integer ticks
+`[start, end]`. The end must exceed the start and fit the timeline. Without it the transport
+can loop the entire song. The extra empty timeline on screen is a view preference.
+
+A MIDI placement may have `loopSpan`, its audible duration in ticks. Each pass plays the same
+source clip, including controller events. The final pass can end mid-cycle. Without the field
+it plays once. The limit is 256 passes per placement. Session slots keep the source period.
+
+A MIDI clip may have `trimmedEvents` with `notes`, `controls` and `carried` arrays. Hidden
+events retain their IDs and signed starts relative to the visible window. Carried controllers
+hold the value at a trimmed left edge. Only events inside the window play. Extending an edge
+brings the original material back after saving and reopening.
 
 ## Units
 
@@ -469,6 +484,11 @@ an older build does not know. Since 2026-11-05 a reader follows one rule for it 
 
 Elsewhere the earlier rules hold: a key the reader does not know is ignored (so it is not
 written back), and the names listed under "Versioning" are kept and play their fallback.
+
+## Format 5
+
+Format 5 has no saved arrangement loop, repeated placement span or trimmed MIDI archive.
+Saving with this reader upgrades the song to version 6. Older builds refuse version 6.
 
 ## Format 4
 

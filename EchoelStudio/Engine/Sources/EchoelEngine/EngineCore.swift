@@ -340,7 +340,6 @@ public final class EngineCore: @unchecked Sendable {
     private var automationNext: Int64 = 0
     /// The tick unit automation was last sent for; false until the first send after a seek or
     /// a new snapshot.
-    private var unitAutomationTick: Double = 0
     private var unitAutomationPrimed = false
     /// Frames between two settings of an automated synth parameter: 0.67 ms at 48 kHz. The
     /// synth glides between them, so the sweep is continuous.
@@ -1044,6 +1043,9 @@ public final class EngineCore: @unchecked Sendable {
             mixFrom = held
             mixTo = held
             if let snapshot = current?.snapshot { follow(snapshot, playing: false, changed: transportMoved) }
+            if let snapshot = current?.snapshot, snapshot.modulatesUnits {
+                applyUnitAutomation(snapshot, at: held, offset: 0, playing: false)
+            }
             renderStopped(frames: frames)
             if countIn != nil {
                 advanceCountIn(frames: frames)
@@ -1520,6 +1522,16 @@ public final class EngineCore: @unchecked Sendable {
         var recountBeats = true
         if let previous { recountBeats = followTempo(from: previous.takeUnretainedValue(), to: snapshot) }
         if let previous { followRegionGains(from: previous.takeUnretainedValue().snapshot, to: snapshot) }
+        // Removing the final route (including undo of its base lane) restores the old AU.
+        // Match the actual instance and address, so replacing a plug-in cannot target its successor.
+        if let old = previous?.takeUnretainedValue().snapshot, old.modulatesUnits {
+            let position = stoppedAt ?? old.time.position(atSample: playhead)
+            for lane in old.unitAutomation where lane.routes != nil && !snapshot.modulatedUnitTargets.contains(lane.target) {
+                if let base = lane.value(at: position, withRoutes: false) {
+                    lane.unit.schedule(address: lane.address, value: base, offset: 0, ramp: Int(Self.automationStep))
+                }
+            }
+        }
         unitAutomationPrimed = false
         stale.update(repeating: previous == nil, count: slotCapacity)
 
@@ -2461,15 +2473,16 @@ public final class EngineCore: @unchecked Sendable {
     /// Moves each automated unit parameter towards its lane's value at `tick`, gliding over one
     /// automation step. A value the lane held since the last step is not sent again, except
     /// after a seek or a new snapshot, when every lane is sent once.
-    private func applyUnitAutomation(_ snapshot: EngineSnapshot, at tick: Double, offset: Int) {
-        guard !snapshot.unitAutomation.isEmpty else { return }
+    private func applyUnitAutomation(_ snapshot: EngineSnapshot, at tick: Double, offset: Int, playing: Bool = true) {
+        guard let box = current, !snapshot.unitAutomation.isEmpty else { return }
         let ramp = Int(Self.automationStep)
-        for automation in snapshot.unitAutomation {
-            guard let value = automation.value(at: tick) else { continue }
-            if unitAutomationPrimed, automation.value(at: unitAutomationTick) == value { continue }
+        for (index, automation) in snapshot.unitAutomation.enumerated() {
+            if !playing, automation.routes == nil { continue }
+            guard let value = automation.value(at: tick, playing: playing) else { continue }
+            if unitAutomationPrimed, box.lastUnitValues[index] == value { continue }
             automation.unit.schedule(address: automation.address, value: value, offset: offset, ramp: ramp)
+            box.lastUnitValues[index] = value
         }
-        unitAutomationTick = tick
         unitAutomationPrimed = true
     }
 
@@ -3002,7 +3015,9 @@ private struct Ramp {
 }
 
 /// A snapshot with an identity, so it can cross threads behind one pointer.
-final class SnapshotBox: Sendable {
+final class SnapshotBox: @unchecked Sendable {
+    // Allocated before publication and touched solely by this engine's render thread thereafter.
+    var lastUnitValues: [Float]
     let snapshot: EngineSnapshot
     /// The delay lines of its compensation plan; freed with the box, on the main thread.
     let lines: CompensationLines
@@ -3010,5 +3025,6 @@ final class SnapshotBox: Sendable {
     init(_ snapshot: EngineSnapshot, lines: CompensationLines) {
         self.snapshot = snapshot
         self.lines = lines
+        lastUnitValues = Array(repeating: .nan, count: snapshot.unitAutomation.count)
     }
 }

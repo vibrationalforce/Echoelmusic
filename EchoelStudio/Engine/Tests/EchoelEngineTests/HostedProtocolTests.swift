@@ -7,7 +7,8 @@ import XCTest
 /// of every message the engine sent it. No Audio Unit, so this runs where AudioToolbox does not.
 private final class ConstantInstrument: HostedInstrument, @unchecked Sendable {
     let sampleRate: Double
-    let parameterRanges: [UInt64: ClosedRange<Float>] = [:]
+    let parameterRanges: [UInt64: ClosedRange<Float>] = [7: 20...200]
+    private(set) var changes: [Float] = []
     private let level: Float
     private var clock: Int64 = 0
     private var pending: [(offset: Int, status: UInt8, data: UInt8)] = []
@@ -18,7 +19,7 @@ private final class ConstantInstrument: HostedInstrument, @unchecked Sendable {
         self.sampleRate = sampleRate
     }
 
-    func schedule(address: UInt64, value: Float, offset: Int, ramp: Int) {}
+    func schedule(address: UInt64, value: Float, offset: Int, ramp: Int) { changes.append(value) }
     func noteOn(pitch: UInt8, velocity: UInt8, offset: Int) { pending.append((offset, 0x90, pitch)) }
     func noteOff(pitch: UInt8, offset: Int) { pending.append((offset, 0x80, pitch)) }
     func control(status: UInt8, _ data1: UInt8, _ data2: UInt8, offset: Int) { pending.append((offset, status, data1)) }
@@ -40,17 +41,19 @@ private final class ConstantInstrument: HostedInstrument, @unchecked Sendable {
 private final class AffineEffect: HostedProcessor, @unchecked Sendable {
     let sampleRate: Double
     let isBypassed = false
-    let insert: InsertID? = nil
-    let parameterRanges: [UInt64: ClosedRange<Float>] = [:]
+    let insert: InsertID?
+    let parameterRanges: [UInt64: ClosedRange<Float>] = [7: 0...100]
+    private(set) var changes: [Float] = []
     private let factor: Float, offset: Float
 
-    init(factor: Float, offset: Float, sampleRate: Double) {
+    init(factor: Float, offset: Float, sampleRate: Double, insert: InsertID? = nil) {
+        self.insert = insert
         self.factor = factor
         self.offset = offset
         self.sampleRate = sampleRate
     }
 
-    func schedule(address: UInt64, value: Float, offset: Int, ramp: Int) {}
+    func schedule(address: UInt64, value: Float, offset: Int, ramp: Int) { changes.append(value) }
 
     func process(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>) {
         for i in 0..<frames {
@@ -64,6 +67,78 @@ private final class AffineEffect: HostedProcessor, @unchecked Sendable {
 /// Audio Unit wrapper classes — so anything that conforms plays the same way (S-26, D1).
 final class HostedProtocolTests: XCTestCase {
     private let rate = 48_000.0
+
+    func testHostedBodyReturnsToAutomationAfterEachDropoutAndNeverReceivesHealthReadings() throws {
+        var (song, track) = try pluginSong()
+        let target = ParameterAddress.plugin(track, PluginParameter(.instrument, address: 7))
+        try Command.setAutomation(target, points: [AutomationPoint(tick: 0, value: 0.25)]).apply(to: &song)
+        try Command.setModRoute(ModulationRoute(source: .heartRate, target: target, depth: 1)).apply(to: &song)
+        song = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let inputs = ModulationInputs(), unit = ConstantInstrument(level: 0, sampleRate: rate)
+        let core = engine(song, track: track, unit: unit, modulation: inputs)
+        inputs.set(.heartRate, 0.5)
+        _ = render(core, frames: 256)
+        XCTAssertEqual(unit.changes.last, 65)
+        inputs.allowHostedBody(true)
+        for _ in 0..<9 {
+            inputs.set(.heartRate, 0.5)
+            _ = render(core, frames: 256)
+            XCTAssertEqual(unit.changes.last, 155)
+            inputs.set(.heartRate, nil)
+            _ = render(core, frames: 256)
+            XCTAssertEqual(unit.changes.last, 65)
+        }
+        let count = unit.changes.count
+        inputs.set(.heartRate, 0.9, mayLeaveDevice: false)
+        _ = render(core, frames: 512)
+        XCTAssertEqual(unit.changes.count, count)
+        core.play()
+        inputs.set(.heartRate, 1)
+        _ = render(core, frames: 512)
+        XCTAssertEqual(unit.changes.last, 200)
+        inputs.allowHostedBody(false)
+        _ = render(core, frames: 512)
+        XCTAssertEqual(unit.changes.last, 65)
+        let offline = ConstantInstrument(level: 0, sampleRate: rate)
+        let exported = engine(song, track: track, unit: offline)
+        exported.play()
+        _ = render(exported, frames: 512)
+        XCTAssertEqual(offline.changes, [65])
+    }
+
+    func testTwoInsertsWithTheSameAddressKeepTheirOwnBaseAndReturnAfterUndo() throws {
+        var (song, track) = try pluginSong()
+        let trackSlot = InsertID(), masterSlot = InsertID()
+        let component = PluginComponent(type: PluginComponent.code("aufx"), subtype: PluginComponent.code("Gain"),
+                                        manufacturer: PluginComponent.code("Test"), name: "Gain", manufacturerName: "Test")
+        try Command.addInsert(track: track, id: trackSlot, plugin: component, index: nil).apply(to: &song)
+        try Command.addMasterInsert(id: masterSlot, plugin: component, index: nil).apply(to: &song)
+        let clean = song
+        let trackTarget = ParameterAddress.plugin(track, PluginParameter(.insert(trackSlot), address: 7))
+        let masterTarget = ParameterAddress(.master, .plugin(PluginParameter(.insert(masterSlot), address: 7)))
+        for (target, base) in [(trackTarget, 0.1), (masterTarget, 0.3)] {
+            try Command.setAutomation(target, points: [AutomationPoint(tick: 0, value: base)]).apply(to: &song)
+            try Command.setModRoute(ModulationRoute(source: .heartRate, target: target, depth: 0.5)).apply(to: &song)
+        }
+        let inputs = ModulationInputs(), core = EngineCore(sampleRate: rate)
+        let first = AffineEffect(factor: 1, offset: 0, sampleRate: rate, insert: trackSlot)
+        let second = AffineEffect(factor: 1, offset: 0, sampleRate: rate, insert: masterSlot)
+        func publish(_ project: Project, generation: UInt64) {
+            core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: [track: 0],
+                                        sampleRate: rate, generation: generation, effects: [track: [first]],
+                                        masterEffects: [second], modulation: inputs))
+        }
+        inputs.allowHostedBody(true)
+        inputs.set(.heartRate, 1)
+        publish(song, generation: 1)
+        _ = render(core, frames: 512)
+        XCTAssertEqual(first.changes.last, 60)
+        XCTAssertEqual(second.changes.last, 80)
+        publish(clean, generation: 2)
+        _ = render(core, frames: 512)
+        XCTAssertEqual(first.changes.last, 10)
+        XCTAssertEqual(second.changes.last, 30)
+    }
 
     /// The clip ended long before the wrap. A hosted synth has no keys to retire and needs no
     /// channel-wide panic when the next pass begins, even inside a split hardware buffer.
@@ -164,13 +239,13 @@ final class HostedProtocolTests: XCTestCase {
     }
 
     private func engine(_ project: Project, track: TrackID, unit: any HostedInstrument,
-                        inserts: [any HostedProcessor] = []) -> EngineCore {
+                        inserts: [any HostedProcessor] = [], modulation: ModulationInputs? = nil) -> EngineCore {
         let engine = EngineCore(sampleRate: rate)
         engine.setClickEnabled(false)
         var slots = SlotAssigner(capacity: engine.slotCapacity)
         slots.update(for: project)
         engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
-                                      sampleRate: rate, generation: 1, units: [track: unit], effects: [track: inserts]))
+                                      sampleRate: rate, generation: 1, units: [track: unit], effects: [track: inserts], modulation: modulation))
         return engine
     }
 

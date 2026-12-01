@@ -47,9 +47,9 @@ extension Command {
         case setVolume, setPan, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
         case mapMIDI, unmapMIDI, setAutomation
         case setModRoute, removeModRoute
-        case createClip, createAudioClip, deleteClip, renameClip, setClipLength
+        case createClip, createAudioClip, deleteClip, renameClip, setClipLength, setArrangementLoop
         case addNotes, updateNotes, removeNotes, setControls
-        case placeClip, movePlacement, removePlacement
+        case placeClip, movePlacement, removePlacement, setPlacementLoop
         case placeAudio, moveRegion, trimRegion, removeRegion
         case placeVideo, splitRegion
         case splitPlacement, consolidatePlacements, consolidateRegions
@@ -129,11 +129,13 @@ extension Command {
         case .createAudioClip: .createAudioClip
         case .deleteClip: .deleteClip
         case .renameClip: .renameClip
+        case .setArrangementLoop: .setArrangementLoop
         case .setClipLength: .setClipLength
         case .addNotes: .addNotes
         case .updateNotes: .updateNotes
         case .removeNotes: .removeNotes
         case .setControls: .setControls
+        case .setPlacementLoop: .setPlacementLoop
         case .placeClip: .placeClip
         case .movePlacement: .movePlacement
         case .removePlacement: .removePlacement
@@ -480,6 +482,11 @@ public enum CommandCatalog {
             return CommandSpec(name: "clip.rename", title: "Rename Clip",
                                summary: "Gives a clip a new name.",
                                parameters: [P("clip", .clipID, "The clip."), P("name", .string, "The new name.")])
+        case .setArrangementLoop:
+            return CommandSpec(name: "arrangement.loop", title: "Set Arrangement Loop",
+                               summary: "Loops the selected range, or the whole song when cleared.",
+                               parameters: [P("start", .ticks, "Inclusive start.", optional: true),
+                                            P("end", .ticks, "Exclusive end.", optional: true)])
         case .setClipLength:
             return CommandSpec(name: "clip.length", title: "Change Clip Length",
                                summary: "Sets a clip's loop length in ticks.",
@@ -501,6 +508,11 @@ public enum CommandCatalog {
                                summary: "Replaces a MIDI clip's pitch bends and controllers.",
                                parameters: [P("clip", .clipID, "The clip."),
                                             P("controls", .controlList, "Bends (0…16383) and controllers (0…119, value 0…127) with their start in ticks.")])
+        case .setPlacementLoop:
+            return CommandSpec(name: "arrangement.clipLoop", title: "Loop Clip",
+                               summary: "Repeats a source clip to the placement’s end.",
+                               parameters: [P("track", .trackID, "Owner."), P("id", .placementID, "Placed clip."),
+                                            P("span", .ticks, "Timeline length, or one source pass if omitted.", optional: true)])
         case .placeClip:
             return CommandSpec(name: "arrangement.place", title: "Place Clip",
                                summary: "Puts a clip of a track on the arrangement timeline.",

@@ -53,12 +53,18 @@ struct ArrangeView: View {
     /// The height Arrange has on screen, so the track rows can share what the lanes leave free.
     @State private var visibleHeight: CGFloat = 0
     private var contacts: ArrangeContacts { canvas.contacts }
-    /// Empty bars drawn past the song's end, so there is always room to place the next clip.
-    private static let spareBars = 8
+    @SceneStorage("arrange.emptyBars") private var emptyBars = 32
+    @State private var entersLoop = false
+    @State private var firstBar = ""
+    @State private var lastBar = ""
 
     var body: some View {
         let project = store.project
-        let bars = Arranging.songBars(of: project) + Self.spareBars
+        let meterEnd = project.meterMap.bar(at: MusicalTime.maximumTick - 1) + 1
+        let regionEnd = project.arrangementLoop?.upperBound ?? 0
+        let markerEnd = project.markers.map(\.tick).max() ?? 0
+        let occupied = max(Arranging.songBars(of: project), Int(project.meterMap.bar(at: max(regionEnd - 1, markerEnd))) + 1)
+        let bars = min(Int(meterEnd), occupied + max(8, emptyBars))
         // The first bar is `pointsPerBar` wide; every later one as wide as its ticks (a 7/8 bar
         // after 4/4 is narrower), so x stays proportional to musical time. One scale for the
         // ruler, every lane and the playhead line.
@@ -94,6 +100,15 @@ struct ArrangeView: View {
         .task(id: videoMedia(of: project)) {
             videoHits?.find(in: store.project) { documents.mediaURL($0) }
         }
+        .alert("Arrangement Loop", isPresented: $entersLoop) {
+            TextField("First bar", text: $firstBar).keyboardType(.numberPad)
+            TextField("Last bar (inclusive)", text: $lastBar).keyboardType(.numberPad)
+            Button("Cancel", role: .cancel) {}
+            Button("Set Loop") {
+                if let range = enteredLoop { setLoop(range) }
+            }
+            .disabled(enteredLoop == nil || loopLocked)
+        } message: { Text("Enter the first and last bars to repeat, including empty bars.") }
         .onAppear { noteFollow(followsPlayhead) }
     }
 
@@ -198,6 +213,7 @@ struct ArrangeView: View {
     private var arrangeBar: some View {
         HStack(spacing: Theme.Space.s) {
             MarkerAddButton(compact: true)
+            arrangementMenu
             modulationToggle
             followToggle
             Spacer()
@@ -207,6 +223,60 @@ struct ArrangeView: View {
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Color.border).frame(height: 1)
         }
+    }
+
+    private var loopLocked: Bool { liveRecording.isRecording || documents.isExporting }
+
+    private var enteredLoop: Range<Tick>? {
+        guard let first = Int64(firstBar), let last = Int64(lastBar) else { return nil }
+        return Arranging.loopBars(first: first, last: last, meter: store.project.meterMap)
+    }
+
+    private func setLoop(_ region: Range<Tick>?) {
+        guard !loopLocked, documents.attempt(.setArrangementLoop(region)) else { return }
+        if region != nil { liveEngine.setLoopsSong(true) }
+    }
+
+    private var arrangementMenu: some View {
+        Menu {
+            Button("Set Loop by Bar Numbers…", systemImage: "repeat") {
+                let meter = store.project.meterMap
+                let region = store.project.arrangementLoop
+                let start = region?.lowerBound ?? liveEngine.playheadTick(in: store.project)
+                firstBar = String(meter.bar(at: start) + 1)
+                lastBar = String(meter.bar(at: region.map { $0.upperBound - 1 } ?? start) + 1)
+                entersLoop = true
+            }.disabled(loopLocked)
+            Button("Loop the Whole Song") { setLoop(nil) }.disabled(loopLocked || store.project.arrangementLoop == nil)
+            Button("Go to First Empty Bar", systemImage: "arrow.right.to.line") {
+                let project = store.project
+                let tick = project.meterMap.nextBarLine(atOrAfter: Arranging.placedEnd(of: project))
+                let scale = ArrangeZoom.ticksPerPoint(canvas.scale.x, meter: project.meterMap)
+                canvas.horizontalPosition.wrappedValue.scrollTo(x: CGFloat(Double(tick) / scale))
+            }
+            Menu("Empty Timeline After Song") {
+                ForEach([8, 32, 64, 128, 256, 512], id: \.self) { bars in
+                    Button { emptyBars = bars } label: {
+                        if emptyBars == bars { Label(Self.barsLabel(bars), systemImage: "checkmark") }
+                        else { Text(Self.barsLabel(bars)) }
+                    }
+                }
+            }
+            ForEach(store.project.tracks.filter { !$0.placements.isEmpty }) { track in
+                Menu(track.name) {
+                    ForEach(track.placements) { placement in
+                        if let clip = track.clips.first(where: { $0.id == placement.clip }) {
+                            Menu(clip.name + " · bar " + String(store.project.meterMap.bar(at: placement.start) + 1)) {
+                                ClipLoopActions(track: track, placement: placement, clip: clip)
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "repeat").frame(width: Theme.Size.touch, height: Theme.Size.touch)
+        }
+        .accessibilityLabel("Arrangement and Clip Loops")
     }
 
     /// Turns the lanes' paging with the playhead on or off — while the song plays, and when Arrange
@@ -436,7 +506,7 @@ private struct LoopStrip: View {
     let ticksPerPoint: Double
     let width: CGFloat
 
-    static let height: CGFloat = 22
+    static let height: CGFloat = Theme.Size.touch
     /// Points a touch may move and still be a tap.
     private static let tapSlop: CGFloat = 6
 
@@ -471,23 +541,24 @@ private struct LoopStrip: View {
                         return
                     }
                     guard let drawn = self.region(from: value.startLocation.x, to: value.location.x) else { return }
-                    engine.setLoopRegion(drawn)
+                    guard documents.attempt(.setArrangementLoop(drawn)) else { return }
+                    engine.setLoopsSong(true)
                     Theme.Accessibility.announce(Announcement("Loop \(spoken(drawn))", priority: .normal))
                 }
         )
         .contextMenu {
             if engine.loopRegion != nil {
-                Button("Loop the Whole Song", systemImage: "arrow.left.and.right") { engine.setLoopRegion(nil) }
+                Button("Loop the Whole Song", systemImage: "arrow.left.and.right") { if !locked { documents.attempt(.setArrangementLoop(nil)) } }
             }
-            Button(engine.loopsSong ? "Loop Off" : "Loop On", systemImage: "repeat") { engine.setLoopsSong(!engine.loopsSong) }
+            Button(engine.loopsSong ? "Loop Off" : "Loop On", systemImage: "repeat") { if !locked { engine.setLoopsSong(!engine.loopsSong) } }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loop Region")
         .accessibilityValue((region.map(spoken) ?? "Whole song") + (engine.loopsSong ? ", on" : ", off"))
         .accessibilityHint(locked ? "Locked while a take records or an export is written."
-                                  : "Drag across it to choose the bars the song loops over.")
-        .accessibilityAction(named: "Loop the Whole Song") { engine.setLoopRegion(nil) }
-        .accessibilityAction(named: engine.loopsSong ? "Loop Off" : "Loop On") { engine.setLoopsSong(!engine.loopsSong) }
+                                  : "Drag across bars or enter their numbers in Arrangement and Clip Loops.")
+        .accessibilityAction(named: "Loop the Whole Song") { if !locked { documents.attempt(.setArrangementLoop(nil)) } }
+        .accessibilityAction(named: engine.loopsSong ? "Loop Off" : "Loop On") { if !locked { engine.setLoopsSong(!engine.loopsSong) } }
     }
 
     /// The drawn bars as a band: the accent while the loop is on, an outline while it is off.
@@ -1002,8 +1073,9 @@ private struct PlacementBlock: View {
 
     private var ticksPerPoint: Double { TimelineGeometry.ticksPerPoint(meter: meter, pointsPerBar: Double(pointsPerBar)) }
     private var startBar: Int { Int(clamping: meter.bar(at: placement.start)) + 1 }
+    private var shownLength: Tick { placement.loopSpan ?? clip.length }
     private var lengthBars: Int {
-        Int(clamping: meter.bar(at: meter.nextBarLine(atOrAfter: placement.start + clip.length)) - meter.bar(at: placement.start))
+        Int(clamping: meter.bar(at: meter.nextBarLine(atOrAfter: placement.start + shownLength)) - meter.bar(at: placement.start))
     }
     private var nextHit: Tick? { Hits.next(after: placement.start, in: hits) }
     /// How many places play this clip (placements and session slots); two or more is a linked copy.
@@ -1019,11 +1091,11 @@ private struct PlacementBlock: View {
     /// The block itself: shape, name, size, position, the edge grips and the move drag.
     private var block: some View {
         let color = Theme.Color.track(track.colorIndex)
-        let width = Swift.max(8, CGFloat(Double(clip.length) / ticksPerPoint) - trimLeft + trimRight)
+        let width = Swift.max(8, CGFloat(Double(shownLength) / ticksPerPoint) - trimLeft + trimRight)
         let dragging = dragX != 0 || trimLeft != 0 || trimRight != 0
         // Two 44-pt grips need a block of two touch targets, or no room is left to move it; a
         // narrower block trims in the editor's length menu, or after zooming in.
-        let grips = CGFloat(Double(clip.length) / ticksPerPoint) >= Self.gripsNeed
+        let grips = CGFloat(Double(shownLength) / ticksPerPoint) >= Self.gripsNeed
         return RoundedRectangle(cornerRadius: Theme.Radius.small)
             .fill(color.opacity(0.35))
             .overlay(
@@ -1031,7 +1103,7 @@ private struct PlacementBlock: View {
             )
             .overlay(alignment: .bottom) {
                 if !clip.notes.isEmpty {
-                    ClipNoteMarks(notes: clip.notes, length: clip.length, tint: color)
+                    ClipNoteMarks(notes: clip.notes, length: clip.length, span: shownLength, tint: color)
                         .equatable()
                         .frame(height: max(4, (rowHeight - Theme.Space.s) * 0.48))
                         .padding(.bottom, Theme.Space.xs)
@@ -1047,8 +1119,14 @@ private struct PlacementBlock: View {
                     .minimumScaleFactor(0.7)
                     .padding(Theme.Space.xs)
             }
+            .overlay {
+                if placement.loopSpan != nil {
+                    ClipLoopMarks(period: CGFloat(Double(clip.length) / ticksPerPoint))
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .bottomTrailing) { linkBadge }
-            .overlay(alignment: .leading) { if grips { edgeHandle(.start, color: color) } }
+            .overlay(alignment: .leading) { if grips && placement.loopSpan == nil { edgeHandle(.start, color: color) } }
             .overlay(alignment: .trailing) { if grips { edgeHandle(.end, color: color) } }
             .frame(width: width, height: rowHeight - Theme.Space.s)
             .offset(x: CGFloat(Double(placement.start) / ticksPerPoint) + dragX + trimLeft, y: Theme.Space.xs)
@@ -1086,7 +1164,7 @@ private struct PlacementBlock: View {
         DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
             .onChanged { value in
                 guard !contacts.blocksEdits else { return }
-                let from: Tick = edge == .start ? placement.start : placement.start + clip.length
+                let from: Tick = edge == .start ? placement.start : placement.start + shownLength
                 let shown = snap.previewOffset(from: from, translation: value.translation.width,
                                                ticksPerPoint: ticksPerPoint, meter: meter)
                 if edge == .start { trimLeft = shown } else { trimRight = shown }
@@ -1103,23 +1181,23 @@ private struct PlacementBlock: View {
     private func trim(_ edge: Arranging.Edge, byTicks delta: Tick, snap: SnapGrid) {
         guard let commands = Arranging.trimmed(placement, edge: edge, byTicks: delta, in: track,
                                                project: store.project, snap: snap) else { return }
-        documents.attempt(commands, title: "Trim Clip")
+        documents.attempt(commands, title: placement.loopSpan == nil ? "Trim Clip" : "Loop Clip")
     }
 
     /// VoiceOver's trims by one bar, on the bar whatever the magnet says — and what came of it is
     /// said, or why nothing did (audit A3 #6: these actions were silent).
     private func trim(_ edge: Arranging.Edge, bars: Int64) {
-        let from: Tick = edge == .start ? placement.start : placement.start + clip.length
+        let from: Tick = edge == .start ? placement.start : placement.start + shownLength
         guard let commands = Arranging.trimmed(placement, edge: edge,
                                                byTicks: Arranging.ticks(movingBars: bars, from: from, meter: meter),
                                                in: track, project: store.project, snap: .bar) else {
             return ArrangeSpeech.say("Not trimmed: the clip stops at bar 1 and at the next clip.")
         }
-        guard documents.attempt(commands, title: "Trim Clip") else { return }
+        guard documents.attempt(commands, title: placement.loopSpan == nil ? "Trim Clip" : "Loop Clip") else { return }
         let placed = store.project.track(track.id)?.placements.first { $0.id == placement.id } ?? placement
         let length = store.project.track(track.id)?.clips.first { $0.id == placed.clip }?.length ?? clip.length
         ArrangeSpeech.say(edge == .start ? "Starts at " + ArrangeSpeech.position(placed.start, meter: meter)
-                                         : "Ends at " + ArrangeSpeech.position(placed.start + length, meter: meter))
+                                         : "Ends at " + ArrangeSpeech.position(placed.start + (placed.loopSpan ?? length), meter: meter))
     }
 
     /// A linked copy shows a chain and how many places play its clip (×3). VoiceOver reads it in the
@@ -1164,6 +1242,7 @@ private struct PlacementBlock: View {
         if nextHit != nil {
             Button("Place at Next Hit", systemImage: "arrow.right.to.line") { placeAtNextHit() }
         }
+        ClipLoopActions(track: track, placement: placement, clip: clip)
         SnapPicker(snap: $snap)
         if !hits.isEmpty {
             Toggle("Snap to Hits", systemImage: "scope", isOn: $snapsToHits)
@@ -1206,6 +1285,9 @@ private struct PlacementBlock: View {
 
     private func trimActions(_ view: some View) -> some View {
         view
+            .accessibilityAction(named: "Repeat Clip Once More") {
+                ClipLoopActions.extend(track, placement, clip: clip, project: store.project, documents: documents)
+            }
             .accessibilityAction(named: "Consolidate") { consolidate() }
             .accessibilityAction(named: "Lengthen End One Bar") { trim(.end, bars: 1) }
             .accessibilityAction(named: "Shorten End One Bar") { trim(.end, bars: -1) }
@@ -1270,6 +1352,59 @@ private struct PlacementBlock: View {
 
     private func remove() {
         documents.attempt(.removePlacement(track: track.id, placement.id))
+    }
+}
+
+private struct ClipLoopMarks: View {
+    let period: CGFloat
+    var body: some View {
+        Canvas { context, size in
+            guard period > 0 else { return }
+            for x in stride(from: period, to: size.width, by: period) {
+                context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(Theme.Color.textSecondary))
+            }
+        }
+    }
+}
+
+private struct ClipLoopActions: View {
+    @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(DocumentController.self) private var documents
+    @Environment(ProjectStore.self) private var store
+    let track: Track
+    let placement: Placement
+    let clip: Clip
+
+    var body: some View {
+        Button("Set Song Loop to This Clip") {
+            let end = placement.start + (placement.loopSpan ?? clip.length)
+            if documents.attempt(.setArrangementLoop(placement.start..<end)) { engine.setLoopsSong(true) }
+        }
+        .disabled(recording.isRecording || documents.isExporting)
+        Button(placement.loopSpan == nil ? "Loop Clip When Dragging End" : "Play Source Once") {
+            documents.attempt(.setPlacementLoop(track: track.id, placement.id, span: placement.loopSpan == nil ? clip.length : nil))
+        }
+        Button("Repeat Clip Once More") { Self.extend(track, placement, clip: clip, project: store.project, documents: documents) }
+        Button("Shorten End One Bar") { resize(by: -1) }
+        Button("Lengthen End One Bar") { resize(by: 1) }
+    }
+
+    private func resize(by bars: Int64) {
+        let meter = store.project.meterMap
+        let end = placement.start + (placement.loopSpan ?? clip.length)
+        if let changes = Arranging.trimmed(placement, edge: .end, byTicks: Arranging.ticks(movingBars: bars, from: end, meter: meter),
+                                           in: track, project: store.project, snap: .bar) {
+            documents.attempt(changes, title: "Resize Clip")
+        }
+    }
+
+    static func extend(_ track: Track, _ placement: Placement, clip: Clip, project: Project, documents: DocumentController) {
+        var repeating = placement
+        repeating.loopSpan = placement.loopSpan ?? clip.length
+        if let changes = Arranging.trimmed(repeating, edge: .end, byTicks: clip.length, in: track, project: project, snap: .off) {
+            documents.attempt(changes, title: "Loop Clip")
+        }
     }
 }
 
@@ -1788,17 +1923,25 @@ private struct RegionBlock: View {
 private struct ClipNoteMarks: View, Equatable {
     let notes: [Note]
     let length: Tick
+    let span: Tick
     let tint: Color
 
     var body: some View {
         let picture = ClipNoteOverview(notes: notes, length: length)
         Canvas { context, size in
+            guard length > 0, span > 0 else { return }
+            let period = size.width * CGFloat(length) / CGFloat(span)
             var path = Path()
-            for mark in picture.marks {
-                let x = mark.x * size.width
-                path.addRect(CGRect(x: x, y: mark.y * size.height,
-                                    width: min(size.width - x, max(1, mark.width * size.width)),
-                                    height: max(1, mark.height * size.height)))
+            let passes = min(Placement.maximumPasses, 1 + (span - 1) / length)
+            for pass in 0..<passes {
+                let origin = CGFloat(pass) * period
+                for mark in picture.marks {
+                    let x = origin + mark.x * period
+                    guard x < size.width else { continue }
+                    path.addRect(CGRect(x: x, y: mark.y * size.height,
+                                        width: min(size.width - x, max(1, mark.width * period)),
+                                        height: max(1, mark.height * size.height)))
+                }
             }
             context.fill(path, with: .color(tint))
         }
