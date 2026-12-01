@@ -14,7 +14,7 @@ struct StepGridView: View {
     let step: Tick
     let drumKit: Bool
     let audition: (Int, Int) -> Void
-    private var canvas = EditorCanvasZoom(.steps)
+    var canvas = EditorCanvasZoom(.steps)
     @State private var editing = false
     @State private var selected: StepEditing.Cell?
 

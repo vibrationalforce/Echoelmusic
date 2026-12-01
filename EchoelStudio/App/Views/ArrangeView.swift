@@ -40,7 +40,7 @@ struct ArrangeView: View {
     let importAudio: (TrackID, Tick) -> Void
 
     @ScaledMetric(relativeTo: .body) private var nameWidth: CGFloat = 96
-    private var canvas = EditorCanvasZoom(.arrange)
+    var canvas = EditorCanvasZoom(.arrange)
     /// Whether the modulation rows show under their tracks, kept on this device. Hidden, the
     /// routes still play; the button in the arrangement toolbar shows them again (Michael on 10084: the rows
     /// stay in view and take the room).

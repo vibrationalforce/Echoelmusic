@@ -311,7 +311,7 @@ struct PianoRoll: View {
     let grid: Tick
     /// The magnet itself, for Quantize.
     var snap: SnapGrid = .standard
-    private var canvas = EditorCanvasZoom(.notes)
+    var canvas = EditorCanvasZoom(.notes)
     let audition: (Int, Int) -> Void
 
     @ScaledMetric(relativeTo: .caption) private var baseRowHeight: CGFloat = 18

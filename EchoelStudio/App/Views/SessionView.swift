@@ -9,7 +9,7 @@ struct SessionView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
-    private var canvas = EditorCanvasZoom(.session)
+    var canvas = EditorCanvasZoom(.session)
     /// Opens a clip in the editor.
     let open: (TrackID, ClipID) -> Void
     /// Picks a file for an audio track's empty slot.
