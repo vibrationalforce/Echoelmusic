@@ -325,6 +325,9 @@ struct PianoRoll: View {
     @State private var selected: Set<NoteID> = []
     @State private var preview: [NoteID: Note] = [:]
     @State private var addsToSelection = false
+    @State private var lassoOn = false
+    @State private var lasso = NoteLasso()
+    @GestureState private var drawing = false
     @State private var showsNoteDetails = false
     /// What the last Revoice said, with the notes it left: shown above the tools while the clip
     /// still holds exactly those notes, so it never describes an edit since.
@@ -354,6 +357,7 @@ struct PianoRoll: View {
                 }
             }
             .canvasRows(canvas)
+            .scrollDisabled(lassoOn)
             .background { canvas.observer(gutter: keyWidth) }
             .environment(canvas.contacts)
             .onAppear { proxy.scrollTo(72, anchor: .top) }   // C5 near the top: the middle octaves in view
@@ -361,6 +365,18 @@ struct PianoRoll: View {
         .overlay(alignment: .bottomTrailing) {
             VStack(alignment: .trailing, spacing: Theme.Space.xs) {
                 if let text = shownRevoiceNote { revoiceStatus(text) }
+                if let first = clip.notes.first(where: { selected.contains($0.id) }) {
+                    HStack(spacing: Theme.Space.s) {
+                        if chosen.count > 1 {
+                            Text("\(chosen.count) notes")
+                                .font(Theme.Font.caption)
+                            if clip.notes.contains(where: { selected.contains($0.id) && $0.velocity != first.velocity }) {
+                                Text("Mixed velocities").font(Theme.Font.caption)
+                            }
+                        }
+                        velocityField(first)
+                    }
+                }
                 HStack(spacing: Theme.Space.s) {
                     chordMenu
                     timingMenu
@@ -450,8 +466,46 @@ struct PianoRoll: View {
         }
         .overlay(alignment: .topLeading) { ClipPlayheadLine(clip: clip.id, pointsPerTick: pointsPerTick) }
         .frame(width: gridWidth, height: gridHeight, alignment: .topLeading)
+        .overlay {
+            if lassoOn { lassoSurface }
+        }
         .coordinateSpace(.named(NoteBlock.gridSpace))
         .accessibilityElement(children: .contain)
+    }
+
+    private var lassoSurface: some View {
+        Canvas { context, _ in
+            guard let first = lasso.points.first else { return }
+            var path = Path()
+            path.move(to: first)
+            for point in lasso.points.dropFirst() { path.addLine(to: point) }
+            path.closeSubpath()
+            context.fill(path, with: .color(color.opacity(0.18)), style: FillStyle(eoFill: true))
+            context.stroke(path, with: .color(Theme.Color.text), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+        }
+        .contentShape(Rectangle())
+        .highPriorityGesture(DragGesture(minimumDistance: 2)
+            .updating($drawing) { _, active, _ in active = true }
+            .onChanged { value in
+                guard !canvas.contacts.blocksEdits else { lasso = NoteLasso(); return }
+                if lasso.points.isEmpty { lasso.append(value.startLocation) }
+                lasso.append(value.location)
+            }
+            .onEnded { value in
+                defer { lasso = NoteLasso() }
+                guard !canvas.contacts.blocksEdits else { return }
+                lasso.append(value.location)
+                guard let group = lasso.selection(in: clip.notes, frame: { note in
+                    CGRect(x: CGFloat(note.start) * pointsPerTick,
+                           y: CGFloat(Note.pitchRange.upperBound - note.pitch) * rowHeight,
+                           width: max(NoteBlock.minimumWidth, CGFloat(note.length) * pointsPerTick), height: rowHeight - 1)
+                }) else { return }
+                selected = addsToSelection ? selected.union(group) : group
+                announce("\(selected.count) notes chosen.")
+            })
+        .onChange(of: drawing) { _, active in if !active { lasso = NoteLasso() } }
+        .onDisappear { lasso = NoteLasso() }
+        .accessibilityHidden(true)
     }
 
     /// The grid a finger taps to add a note. VoiceOver's double tap there is Add Note — never a
@@ -479,12 +533,17 @@ struct PianoRoll: View {
         clip.notes.count == 1 ? "1 note" : "\(clip.notes.count) notes"
     }
 
-    /// While notes are chosen, in reach of the thumb: one note's velocity, Select More, and the
-    /// one button that deletes the chosen notes — one undo step however many.
+    /// Lasso is reachable before any note is selected. Select More also works one note at a time.
     @ViewBuilder private var selectionBar: some View {
         let notes = clip.notes.filter { selected.contains($0.id) }
+        if !clip.notes.isEmpty {
+            Button("Lasso", systemImage: "lasso") { lassoOn.toggle() }
+                .buttonStyle(ToolButtonStyle(isActive: lassoOn))
+                .labelStyle(.iconOnly)
+                .accessibilityValue(lassoOn ? "On" : "Off")
+                .accessibilityHint("Draw around notes with one finger. Turn off to draw or move notes.")
+        }
         if let first = notes.first {
-            if notes.count == 1 { velocityField(first) }
             Button("Select More", systemImage: "plus.circle") { addsToSelection.toggle() }
                 .buttonStyle(ToolButtonStyle(isActive: addsToSelection))
                 .labelStyle(.iconOnly)
@@ -525,14 +584,14 @@ struct PianoRoll: View {
         Menu {
             if notes.count == 1, let note = notes.first {
                 Button("Edit Pitch and Timing") { showsNoteDetails = true }
-                Menu("Repeat within Note") {
-                    ForEach(2...8, id: \.self) { count in
-                        Button("\(count) hits") {
-                            guard let commands = StepEditing.repeated(note, count: count, in: clip) else { return }
-                            do { try store.perform(commands, title: "Repeat Note"); audition(note.pitch, note.velocity) }
-                            catch { announce("The note could not be repeated.", urgent: true) }
-                        }.disabled(Tick(count) > note.length)
-                    }
+            }
+            Menu(notes.count == 1 ? "Repeat within Note" : "Repeat Each Note") {
+                ForEach(2...8, id: \.self) { count in
+                    Button("\(count) hits") {
+                        guard let commands = NoteSelection.repeated(notes, count: count, in: clip) else { return }
+                        do { try store.perform(commands, title: "Repeat Notes") }
+                        catch { announce("The notes could not be repeated.", urgent: true) }
+                    }.disabled(notes.contains { Tick(count) > $0.length })
                 }
             }
             Section("Transpose") {
@@ -629,17 +688,17 @@ struct PianoRoll: View {
                      }, ended: { store.endGesture() })
     }
 
-    /// The chosen note's velocity in Echoel's value field: drag up or down, tap to type it, swipe
-    /// with VoiceOver. A drag is one undo step (its commits share a key, closed when it lifts).
-    private func velocityField(_ note: Note) -> some View {
-        SettingField(title: "Velocity", value: note.velocity, range: Note.velocityRange, standard: 100,
-                     commit: { velocity in
-                         var louder = note
-                         louder.velocity = velocity
-                         try? store.perform(.updateNotes(clip.id, [louder]), coalescingKey: "note.velocity.\(note.id)")
-                     },
-                     ended: { store.endGesture() })
+    private func velocityField(_ first: Note) -> some View {
+        let ids = chosen
+        return SettingField(title: "Velocity", value: first.velocity, range: Note.velocityRange, standard: 100, canvasContacts: canvas.contacts,
+                            commit: { velocity in
+                                guard let current = store.project.clip(clip.id),
+                                      let edit = NoteSelection.velocity(velocity, ids: ids, in: current) else { return }
+                                do { try store.perform(edit, coalescingKey: "notes.velocity.\(clip.id)") }
+                                catch { announce("Velocity could not be changed.", urgent: true) }
+                            }, ended: { store.endGesture() })
             .frame(width: 112)
+            .accessibilityHint("Sets the velocity of all \(ids.count) chosen notes.")
     }
 
     /// The magnet Quantize uses: the chosen one, a sixteenth with it off.
@@ -1001,7 +1060,7 @@ struct NoteBlock: View {
     /// The right edge a drag lengthens or shortens by; never more than half the note
     /// (`NoteEditing.dragTakesTheEnd`), so a short note still moves from its body.
     private static let edgeWidth: CGFloat = 22
-    private static let minimumWidth: CGFloat = 6
+    fileprivate static let minimumWidth: CGFloat = 6
     /// The least room a block needs to show its name.
     private static let labelWidth: CGFloat = 30
     private static let labelRowHeight: CGFloat = 16

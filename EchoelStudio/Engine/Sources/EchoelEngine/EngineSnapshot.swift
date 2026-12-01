@@ -12,6 +12,7 @@ public struct EngineSnapshot: Sendable {
         public let track: TrackID
         public let slot: Int
         public let events: [PlaybackPlan.NoteEvent]
+        let heldNotes: PlaybackPlan.HeldNotes
         public let gainLeft: Float
         public let gainRight: Float
         /// Per built-in device (`InstrumentDevice.builtIn` order), the values its kernel plays, by
@@ -427,7 +428,7 @@ public struct EngineSnapshot: Sendable {
                 device.parameters.map { (parameter: InstrumentParameter) -> Float in Float(track.instrument.value(parameter)) }
             }
             let device = track.instrument.device
-            var lane = Lane(track: events.track, slot: slot, events: events.events, gainLeft: left, gainRight: right,
+            var lane = Lane(track: events.track, slot: slot, events: events.events, heldNotes: events.heldNotes, gainLeft: left, gainRight: right,
                         values: values, device: device,
                         builtInIndex: InstrumentDevice.builtIn.firstIndex(of: device) ?? -1,
                         sample: track.instrument.device == .sampler ? track.instrument.sample.flatMap { samples[$0] } : nil,

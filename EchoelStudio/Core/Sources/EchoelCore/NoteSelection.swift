@@ -6,6 +6,28 @@ import Foundation
 /// edit cannot be made whole — a note would leave the keyboard or the clip — so the editor says
 /// so instead of doing half of it.
 public enum NoteSelection {
+    /// One absolute velocity for the selection. Only changed notes go through the undoable command.
+    public static func velocity(_ value: Int, ids: Set<NoteID>, in clip: Clip) -> Command? {
+        guard Note.velocityRange.contains(value) else { return nil }
+        var changes: [Note] = []
+        for var note in clip.notes where ids.contains(note.id) && note.velocity != value {
+            note.velocity = value
+            changes.append(note)
+        }
+        return changes.isEmpty ? nil : .updateNotes(clip.id, changes)
+    }
+
+    /// Divide each selected note inside its own duration, as one undoable edit.
+    public static func repeated(_ notes: [Note], count: Int, in clip: Clip) -> [Command]? {
+        guard !notes.isEmpty, (2...8).contains(count) else { return nil }
+        var commands: [Command] = []
+        for note in notes {
+            guard let edit = StepEditing.repeated(note, count: count, in: clip) else { return nil }
+            commands.append(contentsOf: edit)
+        }
+        return commands
+    }
+
     /// The notes `semitones` higher (lower when negative), each keeping its time and velocity; nil
     /// when any would leave the keyboard, or when there is nothing to move.
     public static func transposed(_ notes: [Note], by semitones: Int) -> [Note]? {

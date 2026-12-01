@@ -17,7 +17,17 @@ public struct PlaybackPlan: Equatable, Sendable {
         /// Sorted by tick; at equal ticks every note-off comes first, then bends and controllers,
         /// then note-ons — a note that ends where the next one of the same pitch starts
         /// re-triggers cleanly, and a pedal or bend at a note's tick is in place when it sounds.
-        public var events: [NoteEvent]
+        public var events: [NoteEvent] {
+            didSet { heldNotes = HeldNotes(events) }
+        }
+        public private(set) var heldNotes: HeldNotes
+
+        init(track: TrackID, events: [NoteEvent], clips: [ClipEvents]) {
+            self.track = track
+            self.events = events
+            self.clips = clips
+            heldNotes = HeldNotes(events)
+        }
         /// Every clip of the track on its own, in clip time, for launching from the session.
         public var clips: [ClipEvents] = []
     }
@@ -26,7 +36,58 @@ public struct PlaybackPlan: Equatable, Sendable {
     public struct ClipEvents: Equatable, Sendable {
         public var clip: ClipID
         public var length: Tick
-        public var events: [NoteEvent]
+        public var events: [NoteEvent] {
+            didSet { heldNotes = HeldNotes(events) }
+        }
+        public private(set) var heldNotes: HeldNotes
+
+        init(clip: ClipID, length: Tick, events: [NoteEvent]) {
+            self.clip = clip
+            self.length = length
+            self.events = events
+            heldNotes = HeldNotes(events)
+        }
+    }
+
+    /// Indexed when the song or clip is compiled. Each pitch has nonoverlapping note intervals
+    /// in playback order, so a wrap needs at most one binary search per used MIDI pitch.
+    public struct HeldNotes: Equatable, Sendable {
+        private struct Span: Equatable, Sendable { let on: Int, off: Int }
+        private let pitches: [[Span]]
+
+        fileprivate init(_ events: [NoteEvent]) {
+            guard !events.isEmpty else { pitches = []; return }
+            var open = Array(repeating: -1, count: 128)
+            var spans = Array(repeating: [Span](), count: 128)
+            for (index, event) in events.enumerated() {
+                let key = Int(event.pitch)
+                guard key < 128 else { continue }
+                switch event.kind {
+                case .noteOn: open[key] = index
+                case .noteOff where open[key] >= 0:
+                    spans[key].append(Span(on: open[key], off: index))
+                    open[key] = -1
+                default: break
+                }
+            }
+            pitches = spans.filter { !$0.isEmpty }
+        }
+
+        /// Only notes already attacked before the next event, whose release is strictly after
+        /// the wrap sample. Events on the boundary are left to the regular event scheduler.
+        public func visit(before cursor: Int, releasingAfter: (Int) -> Bool, attack: (Int) -> Void) {
+            guard cursor > 0 else { return }
+            for spans in pitches {
+                var low = 0, high = spans.count
+                while low < high {
+                    let mid = low + (high - low) / 2
+                    if spans[mid].on < cursor { low = mid + 1 } else { high = mid }
+                }
+                guard low > 0 else { continue }
+                let span = spans[low - 1]
+                if span.off >= cursor && releasingAfter(span.off) { attack(span.on) }
+            }
+        }
     }
 
     public struct NoteEvent: Equatable, Sendable {

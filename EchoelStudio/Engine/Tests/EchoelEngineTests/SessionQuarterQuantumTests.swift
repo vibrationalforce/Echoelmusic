@@ -105,6 +105,66 @@ final class SessionQuarterQuantumTests: XCTestCase {
         XCTAssertEqual(heard, [60, 65, 71, 60, 65, 71, 60, 65, 71])
     }
 
+    /// The loop starts one tick after the recorded attack. The song reaches that attack on
+    /// its first pass, then jumps past it on every wrap. Notes ending on the line stay off.
+    func testOpeningChordCrossingLoopStartSoundsEveryPass() throws {
+        for launched in [false, true] {
+            let s = try song()
+            var project = s.project
+            let notes = [60, 64, 67].map { Note(pitch: $0, velocity: 83, start: quarter - 1, length: 240) }
+            try Command.addNotes(s.clip, notes + [Note(pitch: 49, start: quarter - 12, length: 12),
+                                                  Note(pitch: 72, start: quarter, length: 240)]).apply(to: &project)
+            if !launched {
+                let track = try XCTUnwrap(project.tracks.first?.id)
+                try Command.placeClip(track: track, id: PlacementID(), clip: s.clip, start: 0).apply(to: &project)
+            }
+            let core = engine(for: project)
+            _ = render(core, frames: 256)
+            core.setNoteOut(slot: 0)
+            if launched {
+                core.launch(slot: 0, .launch(s.clip))
+                _ = render(core, frames: 256)
+            }
+            core.setLoop(quarter..<(3 * quarter))
+            core.play()
+            _ = render(core, frames: 72_000)
+            while core.noteOut.pop() != nil {}
+            for _ in 0..<3 {
+                let sound = render(core, frames: 48_000)
+                var attacks: [UInt8] = [], releases: [UInt8] = []
+                while let event = core.noteOut.pop() {
+                    if event.status == 0x90 && event.data2 > 0 {
+                        attacks.append(event.data1)
+                        if event.data1 != 72 { XCTAssertEqual(event.data2, 83) }
+                    } else if event.status == 0x80 && event.data1 != 49 { releases.append(event.data1) }
+                }
+                XCTAssertEqual(attacks.sorted(), [60, 64, 67, 72], "Session launched: \(launched)")
+                XCTAssertEqual(releases.sorted(), [60, 64, 67, 72])
+                XCTAssertTrue(sound[100..<4000].contains { abs($0) > 0.001 })
+            }
+        }
+    }
+
+    func testOpeningTriadRendersAudioAfterEveryWrap() throws {
+        let s = try song()
+        var project = s.project
+        let track = try XCTUnwrap(project.tracks.first?.id)
+        let chord = [60, 64, 67].map { Note(pitch: $0, start: quarter - 1, length: 240) }
+        try Command.addNotes(s.clip, chord).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: s.clip, start: 0).apply(to: &project)
+        let core = engine(for: project)
+        core.setLoop(quarter..<(3 * quarter))
+        core.play()
+        _ = render(core, frames: 72_000)
+        for _ in 0..<3 {
+            let pass = render(core, frames: 48_000)
+            let attack = pass[512..<4096].map { abs($0) }.max() ?? 0
+            let tail = pass.suffix(2048).map { abs($0) }.max() ?? 0
+            XCTAssertGreaterThan(attack, 0.01)
+            XCTAssertLessThan(tail, 0.001)
+        }
+    }
+
     func testAClipLaunchedOnTheQuarterQuantumStartsOnTheNextQuarterNotTheNextBar() throws {
         let s = try song()
         let core = engine(for: s.project)

@@ -940,7 +940,8 @@ public final class EngineCore: @unchecked Sendable {
         let jump = jumpRequest.exchange(0, ordering: .relaxed)
         if seek < 0, jump != 0 { seek = Swift.max(0, playhead + jump) }
         // The loop's wrap, decided where the last chunk ended; a seek asked meanwhile wins.
-        if seek < 0, loopSeek >= 0 {
+        let wrapping = seek < 0 && loopSeek >= 0
+        if wrapping {
             seek = loopSeek
             wraps.add(1, ordering: .relaxed)
             // A full ring drops the wrap: the passes after it stay in the one before (Loop record).
@@ -1077,6 +1078,8 @@ public final class EngineCore: @unchecked Sendable {
         var rendered = 0
         anchorArps(snapshot, playing: true)
         follow(snapshot, playing: true, changed: transportMoved)
+
+        if wrapping { resumeChord(at: playhead, in: snapshot) }
 
         while true {
             // The earliest due event: a launch, a session note, an arrangement note, or the next
@@ -1240,6 +1243,28 @@ public final class EngineCore: @unchecked Sendable {
     private func kernel(_ slot: Int, _ index: Int) -> (any EngineInstrumentKernel)? {
         guard slot >= 0, slot < slotCapacity, index >= 0, index < builtInCount else { return nil }
         return kernels[slot * builtInCount + index]
+    }
+
+    /// Restore the keys crossing a loop entry after the transport has released the old pass.
+    /// Session overrides and launches on the boundary take precedence just as in the scheduler.
+    private func resumeChord(at sample: Int64, in snapshot: EngineSnapshot) {
+        for lane in snapshot.lanes {
+            let session = sessions[lane.slot]
+            if case .none = session.pending {} else if snapshot.time.sample(at: session.pendingTick) <= sample { continue }
+            let events: [PlaybackPlan.NoteEvent], index: PlaybackPlan.HeldNotes
+            let cursor: Int, base: Tick
+            if session.index >= 0 && session.index < lane.clips.count {
+                let clip = lane.clips[session.index]
+                (events, index, cursor, base) = (clip.events, clip.heldNotes, session.cursor, session.base)
+            } else {
+                guard !session.overrides else { continue }
+                (events, index, cursor, base) = (lane.events, lane.heldNotes, cursors[lane.slot], 0)
+            }
+            index.visit(before: cursor, releasingAfter: { off in
+                let event = events[off]
+                return snapshot.time.sample(at: base + event.tick, nudge: event.nudge) > sample
+            }, attack: { on in play(events[on], on: lane, offset: 0) })
+        }
     }
 
     private func play(_ event: PlaybackPlan.NoteEvent, on lane: EngineSnapshot.Lane, offset: Int) {
