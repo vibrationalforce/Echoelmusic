@@ -39,7 +39,9 @@ struct CreativeStudioView: View {
                 }
                 Section("Instrument") {
                     if let id = target {
-                        Picker("Synthspur", selection: Binding(get: { id }, set: selectTrack)) {
+                        Picker("Synthspur", selection: Binding(get: { id }, set: { selected in
+                            selectTrack(selected)
+                        })) {
                             ForEach(synths) { track in Text(track.name).tag(track.id) }
                         }
                         Button("Ton anhören") { engine.audition(track: id, pitch: 48, velocity: 72) }
