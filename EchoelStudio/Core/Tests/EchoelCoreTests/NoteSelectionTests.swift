@@ -13,12 +13,12 @@ final class NoteSelectionTests: XCTestCase {
         let chord = [Note(pitch: 60, start: 5, length: 1), Note(pitch: 61, start: 0, length: 13)]
         let outside = Note(pitch: 66, start: 8, length: 1)
         let notes = chord + [outside]
-        let vertices = [CGPoint(x: 4, y: 1), CGPoint(x: 10, y: 1), CGPoint(x: 7, y: 11)]
+        let vertices = [NoteLasso.Point(x: 4, y: 1), NoteLasso.Point(x: 10, y: 1), NoteLasso.Point(x: 7, y: 11)]
         for path in [vertices, Array(vertices.reversed())] {
             var lasso = NoteLasso()
             for point in path { lasso.append(point) }
             let ids = lasso.selection(in: notes) { note in
-                CGRect(x: CGFloat(note.start), y: CGFloat(note.pitch - 56), width: CGFloat(note.length), height: 1)
+                NoteLasso.Bounds(x: Double(note.start), y: Double(note.pitch - 56), width: Double(note.length), height: 1)
             }
             XCTAssertEqual(ids, Set(chord.map(\.id)))
         }
@@ -26,10 +26,10 @@ final class NoteSelectionTests: XCTestCase {
 
     func testLassoIgnoresTapsInvalidCoordinatesAndStraightDrags() {
         var lasso = NoteLasso()
-        lasso.append(CGPoint(x: CGFloat.nan, y: 0))
-        for x in 0..<1200 { lasso.append(CGPoint(x: x, y: x)) }
+        lasso.append(NoteLasso.Point(x: .nan, y: 0))
+        for x in 0..<1200 { lasso.append(NoteLasso.Point(x: Double(x), y: Double(x))) }
         XCTAssertLessThanOrEqual(lasso.points.count, 512)
-        XCTAssertNil(lasso.selection(in: []) { _ in .zero })
+        XCTAssertNil(lasso.selection(in: []) { _ in .init(x: 0, y: 0, width: 0, height: 0) })
     }
 
     @MainActor func testGroupVelocityAndRepeatUseOneUndoEach() throws {

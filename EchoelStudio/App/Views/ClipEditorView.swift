@@ -477,8 +477,8 @@ struct PianoRoll: View {
         Canvas { context, _ in
             guard let first = lasso.points.first else { return }
             var path = Path()
-            path.move(to: first)
-            for point in lasso.points.dropFirst() { path.addLine(to: point) }
+            path.move(to: CGPoint(x: first.x, y: first.y))
+            for point in lasso.points.dropFirst() { path.addLine(to: CGPoint(x: point.x, y: point.y)) }
             path.closeSubpath()
             context.fill(path, with: .color(color.opacity(0.18)), style: FillStyle(eoFill: true))
             context.stroke(path, with: .color(Theme.Color.text), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
@@ -488,15 +488,15 @@ struct PianoRoll: View {
             .updating($drawing) { _, active, _ in active = true }
             .onChanged { value in
                 guard !canvas.contacts.blocksEdits else { lasso = NoteLasso(); return }
-                if lasso.points.isEmpty { lasso.append(value.startLocation) }
-                lasso.append(value.location)
+                if lasso.points.isEmpty { lasso.append(.init(x: value.startLocation.x, y: value.startLocation.y)) }
+                lasso.append(.init(x: value.location.x, y: value.location.y))
             }
             .onEnded { value in
                 defer { lasso = NoteLasso() }
                 guard !canvas.contacts.blocksEdits else { return }
-                lasso.append(value.location)
+                lasso.append(.init(x: value.location.x, y: value.location.y))
                 guard let group = lasso.selection(in: clip.notes, frame: { note in
-                    CGRect(x: CGFloat(note.start) * pointsPerTick,
+                    NoteLasso.Bounds(x: CGFloat(note.start) * pointsPerTick,
                            y: CGFloat(Note.pitchRange.upperBound - note.pitch) * rowHeight,
                            width: max(NoteBlock.minimumWidth, CGFloat(note.length) * pointsPerTick), height: rowHeight - 1)
                 }) else { return }
