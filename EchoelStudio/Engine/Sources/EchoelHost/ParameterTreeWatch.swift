@@ -24,15 +24,21 @@ public final class ParameterTreeWatch: @unchecked Sendable {
 }
 
 extension HostedParameters {
+    /// Only parameters accepting live changes may be scheduled by the render thread.
+    public static func realtimeRange(_ parameter: AUParameter) -> ClosedRange<Float>? {
+        let low = parameter.minValue, high = parameter.maxValue
+        guard parameter.flags.contains(.flag_IsWritable), !parameter.flags.contains(.flag_NonRealTime),
+              low.isFinite, high.isFinite, high > low, (high - low).isFinite else { return nil }
+        return low...high
+    }
+
     /// The parameters automation may move, by address: writable, with a real range. Read when a
     /// unit is loaded — after its saved settings, since some units build their tree from them —
     /// and again whenever its tree changes (`ParameterTreeWatch`).
     public static func automatableRanges(_ tree: AUParameterTree?) -> [UInt64: ClosedRange<Float>] {
         var ranges: [UInt64: ClosedRange<Float>] = [:]
-        for parameter in tree?.allParameters ?? [] where parameter.flags.contains(.flag_IsWritable) {
-            let low = parameter.minValue, high = parameter.maxValue
-            guard low.isFinite, high.isFinite, high > low else { continue }
-            ranges[parameter.address] = low...high
+        for parameter in tree?.allParameters ?? [] {
+            ranges[parameter.address] = realtimeRange(parameter)
         }
         return ranges
     }

@@ -188,8 +188,6 @@ struct StudioView: View {
         // Another song: Play starts and Stop returns at its bar 1, not at the last song's cue.
         .onChange(of: store.documentGeneration) {
             engine.forgetCue()
-            // A drawn loop belongs to the song it was drawn on.
-            engine.setLoopRegion(nil)
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
         .onChange(of: scenePhase) { _, phase in connections.scene(sceneID, is: ScenePresence.Phase(phase)) }
@@ -376,6 +374,7 @@ struct StudioView: View {
 /// playhead, so an open menu elsewhere is never rebuilt by the clock: the song position beside
 /// Play is its own leaf (`PositionReadout`).
 struct TransportBar: View {
+    @SceneStorage("transport.bodyMonitor") private var showsBodyMonitor = false
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @Environment(DocumentController.self) private var documents
@@ -403,6 +402,16 @@ struct TransportBar: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            controls
+            if showsBodyMonitor {
+                BodySignalMonitor().padding(.horizontal, Theme.Space.m)
+            }
+        }
+        .background(Theme.Color.surface)
+    }
+
+    private var controls: some View {
         VStack(spacing: 0) {
             // Every control in sight, nothing clipped, no sideways scroll (device video 10021) —
             // and on a phone in portrait at most two rows (founder round 2). The bar is two units
@@ -447,6 +456,7 @@ struct TransportBar: View {
         }
         .dynamicTypeSize(...Theme.Accessibility.denseStripLimit)
         .background(Theme.Color.surface)
+
     }
 
     /// iPad and wide landscape: the song, the deck, the display with its steps, the switches, the
@@ -460,7 +470,7 @@ struct TransportBar: View {
                 .padding(.leading, Theme.Space.s)
             switchesGroup
                 .padding(.leading, Theme.Space.m)
-            PulseReading(showsWords: true)
+            PulseReading(showsWords: true, expanded: showsBodyMonitor) { showsBodyMonitor.toggle() }
             editGroup(more: false)
         }
         .padding(.vertical, Theme.Space.xs)
@@ -474,7 +484,7 @@ struct TransportBar: View {
                 .padding(.leading, Theme.Space.m)
             display(.regular, steps: false, fills: false)
                 .padding(.leading, Theme.Space.s)
-            PulseReading(showsWords: false)
+            PulseReading(showsWords: false, expanded: showsBodyMonitor) { showsBodyMonitor.toggle() }
             editGroup(more: true)
         }
         .padding(.vertical, Theme.Space.xs)
@@ -540,7 +550,7 @@ struct TransportBar: View {
     private func songRow(more: Bool) -> some View {
         HStack(spacing: 0) {
             songMenu
-            PulseReading(showsWords: !more)
+            PulseReading(showsWords: !more, expanded: showsBodyMonitor) { showsBodyMonitor.toggle() }
             editGroup(more: more)
         }
     }

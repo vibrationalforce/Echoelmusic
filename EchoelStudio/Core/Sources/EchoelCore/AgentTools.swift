@@ -532,7 +532,7 @@ public enum AgentTools {
         }
         for placement in track.placements.sorted(by: { $0.start < $1.start }) {
             guard let clip = track.clips.first(where: { $0.id == placement.clip }) else { continue }
-            let length = Swift.max(clip.length, 1)
+            let length = Swift.max(placement.loopSpan ?? clip.length, 1)
             if let open = run, open.clip == clip.id, open.end == placement.start {
                 run = (clip: open.clip, length: open.length, start: open.start, end: placement.start + length,
                        count: open.count + 1)

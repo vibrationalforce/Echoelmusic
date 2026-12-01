@@ -191,7 +191,7 @@ public struct PlaybackPlan: Equatable, Sendable {
     }
 
     /// Every note of every placement in song time. A note is cut at its clip's end, as in
-    /// any DAW: a placement plays one clip length and no further.
+    /// the editor: each pass ends at the cycle boundary or the placement end.
     ///
     /// A placement that is a take of a folder plays only where the comp chooses it (Recovery 4): a
     /// note that starts inside a stretch of its take sounds, ended at the stretch's end; the rest
@@ -202,17 +202,19 @@ public struct PlaybackPlan: Equatable, Sendable {
         for placement in track.placements {
             guard let clip = track.clips.first(where: { $0.id == placement.clip }) else { continue }
             let chosen = windows[placement.id.rawValue]
-            for note in clip.notes where note.start < clip.length {
-                let end = Swift.min(note.start + note.length, clip.length)
-                var interval = Interval(start: placement.start + note.start, end: placement.start + end,
-                                        pitch: note.pitch, velocity: note.velocity,
-                                        limit: placement.start + clip.length)
-                if let chosen {
-                    guard let window = chosen.first(where: { $0.contains(interval.start) }) else { continue }
-                    interval.end = Swift.min(interval.end, window.upperBound)
-                    interval.limit = Swift.min(interval.limit, window.upperBound)
+            placement.forEachPass(of: clip) { start, duration in
+                for note in clip.notes where note.start < duration {
+                    let end = Swift.min(note.start + note.length, duration)
+                    var interval = Interval(start: start + note.start, end: start + end,
+                                            pitch: note.pitch, velocity: note.velocity,
+                                            limit: start + duration)
+                    if let chosen {
+                        guard let window = chosen.first(where: { $0.contains(interval.start) }) else { continue }
+                        interval.end = Swift.min(interval.end, window.upperBound)
+                        interval.limit = Swift.min(interval.limit, window.upperBound)
+                    }
+                    intervals.append(interval)
                 }
-                intervals.append(interval)
             }
         }
         return resolvingOverlaps(intervals)
@@ -248,22 +250,24 @@ public struct PlaybackPlan: Equatable, Sendable {
         for placement in track.placements {
             guard let clip = track.clips.first(where: { $0.id == placement.clip }), !clip.controls.isEmpty else { continue }
             let chosen = windows[placement.id.rawValue]
-            for control in clip.controls where control.start < clip.length {
-                // A take's bends and pedals move only where the comp chooses it.
-                if let chosen, !chosen.contains(where: { $0.contains(placement.start + control.start) }) { continue }
-                changes.append(Control(tick: placement.start + control.start, kind: event(control.kind, control.value)))
-            }
-            for rest in rests(of: clip) {
-                returns.append(Control(tick: placement.start + clip.length, kind: rest))
+            placement.forEachPass(of: clip) { start, duration in
+                for control in clip.controls where control.start < duration {
+                    // A take's bends and pedals move only where the comp chooses it.
+                    if let chosen, !chosen.contains(where: { $0.contains(start + control.start) }) { continue }
+                    changes.append(Control(tick: start + control.start, kind: event(control.kind, control.value)))
+                }
+                for rest in rests(of: clip, before: duration) {
+                    returns.append(Control(tick: start + duration, kind: rest))
+                }
             }
         }
         return returns + changes
     }
 
     /// The returns to rest a clip needs, once per kind it moves, in a fixed order.
-    static func rests(of clip: Clip) -> [NoteEvent.Kind] {
+    static func rests(of clip: Clip, before end: Tick? = nil) -> [NoteEvent.Kind] {
         var kinds: [ControlChange.Kind] = []
-        for control in clip.controls where control.start < clip.length && !kinds.contains(control.kind) {
+        for control in clip.controls where control.start < (end ?? clip.length) && !kinds.contains(control.kind) {
             kinds.append(control.kind)
         }
         return kinds.compactMap { kind in

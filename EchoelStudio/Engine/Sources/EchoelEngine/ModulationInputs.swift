@@ -18,6 +18,19 @@ public final class ModulationInputs: @unchecked Sendable {
 
     private let cells: [Cell]
 
+    // Owned by the current app session. Loading a song never enables third-party destinations.
+    private let hostedBodyEnabled = Atomic<Bool>(false)
+
+    public func allowHostedBody(_ enabled: Bool) {
+        hostedBodyEnabled.store(enabled, ordering: .releasing)
+    }
+
+    public func hostedValue(at index: Int) -> Double? {
+        guard hostedBodyEnabled.load(ordering: .acquiring), cells.indices.contains(index) else { return nil }
+        let value = Double(bitPattern: cells[index].bits.load(ordering: .relaxed))
+        return value.isFinite && value.sign != .minus ? value : nil
+    }
+
     public init() {
         cells = ModulationSource.allCases.map { _ in Cell() }
     }

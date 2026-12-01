@@ -8,20 +8,14 @@ struct AutomateMenu: View {
     @Environment(AudioEngine.self) private var engine
     let owner: ParameterAddress.Owner
 
-    /// One loaded unit of the track and its parameters that have no lane yet.
-    private struct UnitParameters: Identifiable {
-        let unit: PluginParameter.Unit
-        let title: String
-        let parameters: [PluginParameterInfo]
-        var id: PluginParameter.Unit { unit }
-    }
-
     var body: some View {
         let project = store.project
         let open = project.parameters.filter {
             $0.address.owner == owner && $0.address.owner != .project && project.automation(for: $0.address) == nil
         }
-        let units = pluginUnits(project)
+        let units = engine.plugins.parameterGroups(for: owner, in: project).filter { group in
+            group.parameters.contains { project.automation(for: group.target($0, owner: owner)) == nil }
+        }
         Menu("Automate", systemImage: "point.topleft.down.curvedto.point.bottomright.up") {
             ForEach(open, id: \.address) { descriptor in
                 Button(descriptor.title) {
@@ -32,7 +26,10 @@ struct AutomateMenu: View {
             ForEach(units) { unit in
                 Menu(unit.title) {
                     ForEach(unit.parameters) { parameter in
-                        Button(parameter.name) { automate(unit.unit, parameter) }
+                        let target = unit.target(parameter, owner: owner)
+                        if project.automation(for: target) == nil {
+                            Button(parameter.name) { automate(target, parameter) }
+                        }
                     }
                 }
             }
@@ -41,27 +38,11 @@ struct AutomateMenu: View {
     }
 
     /// A new lane starts where the unit's control is now.
-    private func automate(_ unit: PluginParameter.Unit, _ parameter: PluginParameterInfo) {
-        guard case .track(let track) = owner else { return }
-        let address = ParameterAddress.plugin(track, PluginParameter(unit, address: parameter.address))
+    private func automate(_ address: ParameterAddress, _ parameter: PluginParameterInfo) {
         try? store.perform(.setAutomation(address, points: [AutomationPoint(tick: 0, value: parameter.position)]))
     }
 
-    private func pluginUnits(_ project: Project) -> [UnitParameters] {
-        guard case .track(let id) = owner, let track = project.track(id) else { return [] }
-        _ = engine.plugins.revision
-        var units: [(PluginParameter.Unit, PluginHost.Slot, String)] = []
-        if track.kind == .instrument, track.instrument.device == .plugin, let plugin = track.instrument.plugin {
-            units.append((.instrument, .instrument(id), plugin.displayName))
-        }
-        for insert in track.inserts { units.append((.insert(insert.id), .insert(insert.id), insert.plugin.displayName)) }
-        return units.compactMap { unit, slot, title in
-            let open = engine.plugins.automatableParameters(slot).filter {
-                project.automation(for: .plugin(id, PluginParameter(unit, address: $0.address))) == nil
-            }
-            return open.isEmpty ? nil : UnitParameters(unit: unit, title: title, parameters: open)
-        }
-    }
+
 }
 
 /// The name cell of an automation lane, with its delete action.

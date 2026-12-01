@@ -609,7 +609,7 @@ final class PluginHost {
         default: return nil
         }
         guard let entry = loaded[slot], let parameter = entry.unit.parameterTree?.parameter(withAddress: plugin.address),
-              parameter.maxValue > parameter.minValue else { return nil }
+              parameter.maxValue > parameter.minValue, parameter.value.isFinite else { return nil }
         return (parameter, entry.observer)
     }
 
@@ -705,11 +705,44 @@ final class PluginHost {
         loaded[slot]?.unit as? StandardEffectUnit
     }
 
+    struct ParameterGroup: Identifiable {
+        let unit: PluginParameter.Unit
+        let title: String
+        let parameters: [PluginParameterInfo]
+        var id: PluginParameter.Unit { unit }
+
+        func target(_ parameter: PluginParameterInfo, owner: ParameterAddress.Owner) -> ParameterAddress {
+            ParameterAddress(owner, .plugin(PluginParameter(unit, address: parameter.address)))
+        }
+    }
+
+    /// The same loaded trees and stable slot addresses feed automation and modulation.
+    func parameterGroups(for owner: ParameterAddress.Owner, in project: Project) -> [ParameterGroup] {
+        _ = revision
+        var groups: [ParameterGroup] = []
+        func add(_ unit: PluginParameter.Unit, _ slot: Slot, _ title: String) {
+            let parameters = automatableParameters(slot)
+            if !parameters.isEmpty { groups.append(ParameterGroup(unit: unit, title: title, parameters: parameters)) }
+        }
+        let inserts: [Insert]
+        switch owner {
+        case .project: return []
+        case .master: inserts = project.masterInserts
+        case .track(let id):
+            guard let track = project.track(id) else { return [] }
+            if track.instrument.device == .plugin, let plugin = track.instrument.plugin {
+                add(.instrument, .instrument(id), plugin.displayName)
+            }
+            inserts = track.inserts
+        }
+        for insert in inserts { add(.insert(insert.id), .insert(insert.id), insert.plugin.displayName) }
+        return groups
+    }
+
     func automatableParameters(_ slot: Slot) -> [PluginParameterInfo] {
         guard let unit = loaded[slot]?.unit else { return [] }
         return (unit.parameterTree?.allParameters ?? []).compactMap { parameter in
-            guard parameter.flags.contains(.flag_IsWritable), parameter.minValue.isFinite, parameter.maxValue.isFinite,
-                  parameter.maxValue > parameter.minValue else { return nil }
+            guard HostedParameters.realtimeRange(parameter) != nil, parameter.value.isFinite else { return nil }
             return PluginParameterInfo(address: parameter.address, name: parameter.displayName,
                                        low: parameter.minValue, high: parameter.maxValue, unitName: parameter.unitName,
                                        current: parameter.value)

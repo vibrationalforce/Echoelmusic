@@ -9,6 +9,7 @@ import SwiftUI
 /// (`Modulation.songWeave`); a source nothing measures would be a control that does nothing. Every change goes through
 /// `ProjectStore.perform` (`modulation.set` / `modulation.remove`), one undo step each.
 struct ModulateMenu: View {
+    @Environment(AudioEngine.self) private var engine
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(HeartRateStrap.self) private var strap
@@ -29,7 +30,7 @@ struct ModulateMenu: View {
     static let depths: [Double] = [0.1, 0.25, 0.5, 1]
 
     /// The values a route can move: the mixer's volume and pan, the track's sends, and on an instrument track the
-    /// values of the built-in instrument it plays (a plugin's parameters are not routable yet).
+    /// values of the built-in instrument it plays.
     private func targets(in project: Project) -> [ParameterAddress] {
         switch owner {
         case .master: return [.masterVolume, .masterPan]
@@ -48,26 +49,26 @@ struct ModulateMenu: View {
     var body: some View {
         let project = store.project
         let routable = targets(in: project)
-        let routes = project.modRoutes.filter { routable.contains($0.target) }
+        let units = engine.plugins.parameterGroups(for: owner, in: project)
+        let routes = project.modRoutes.filter { $0.target.owner == owner }
         let measuring = strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
         Menu("Modulate", systemImage: "waveform.path.ecg") {
             Text(Self.measuringLine(measuring, sourceOn: strap.isOn || camera.isOn || health.isOn || phoneMotion.isOn))
             ForEach(routable, id: \.self) { target in
                 if let descriptor = project.descriptor(for: target) {
                     Menu(descriptor.title) {
-                        ForEach(Self.sources, id: \.0) { source, title in
-                            let label = "\(title) → \(descriptor.title)\(measuring.contains(source) ? " · measuring" : "")"
-                            // A pair already routed is checked and adds nothing: a second tap used to
-                            // add a second route and quietly double the depth (audit A3 #9). Its row
-                            // in Arrange sets the depth.
-                            if project.modRoutes.contains(where: { $0.source == source && $0.target == target }) {
-                                Button { } label: { Label(label, systemImage: "checkmark") }
-                                    .accessibilityHint("Already routed; its depth is in the row under the track.")
-                            } else {
-                                Button(label) {
-                                    documents.attempt([.setModRoute(ModulationRoute(source: source, target: target, depth: 0.25))],
-                                                      title: "Modulate")
-                                }
+                        sourceButtons(target, title: descriptor.title)
+                    }
+                }
+            }
+            if !units.isEmpty {
+                Toggle("Allow Body Modulation of Plug-ins", isOn: Binding(
+                    get: { engine.hostedBodyEnabled }, set: { engine.allowHostedBody($0) }))
+                ForEach(units) { unit in
+                    Menu(unit.title) {
+                        ForEach(unit.parameters) { parameter in
+                            Menu(parameter.name) {
+                                sourceButtons(unit.target(parameter, owner: owner), title: parameter.name, base: parameter.position)
                             }
                         }
                     }
@@ -78,7 +79,27 @@ struct ModulateMenu: View {
                 Menu(Self.title(of: route, in: project)) { RouteActions(route: route) }
             }
         }
-        .disabled(routable.isEmpty)
+        .disabled(routable.isEmpty && units.isEmpty && routes.isEmpty)
+    }
+
+    @ViewBuilder private func sourceButtons(_ target: ParameterAddress, title: String, base: Double? = nil) -> some View {
+        ForEach(Self.sources, id: \.0) { source, name in
+            let assigned = store.project.modRoutes.contains { $0.source == source && $0.target == target }
+            if assigned {
+                Label(name, systemImage: "checkmark")
+            } else {
+                Button(name) {
+                    var commands: [Command] = []
+                    // The lane carries the AU's real base across save, reload, sensor loss and undo.
+                    if let base, store.project.automation(for: target) == nil {
+                        commands.append(.setAutomation(target, points: [AutomationPoint(tick: 0, value: base)]))
+                    }
+                    commands.append(.setModRoute(ModulationRoute(source: source, target: target, depth: 0.25)))
+                    documents.attempt(commands, title: "Modulate " + title)
+                }
+                .disabled(base != nil && BioEgressPolicy.measuresBody(source) && !engine.hostedBodyEnabled)
+            }
+        }
     }
 
     /// The menu's first line: which sources a route would follow right now. HRV, coherence and

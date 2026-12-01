@@ -187,7 +187,7 @@ struct ClipEditorView: View {
     }
 
     /// The clip's length (`ClipLength`): repeat what it holds up to a longer length, or set a
-    /// length outright (longer adds empty bars, shorter drops what starts past the end). A length
+    /// length outright (shorter hides later events, extending reveals them). A length
     /// that would run into the next clip on the track is dimmed, and the menu says why.
     private func lengthMenu(_ clip: Clip) -> some View {
         let project = store.project

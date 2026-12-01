@@ -77,6 +77,8 @@ final class HeartRateStrap: NSObject {
     /// durations only, never a pulse: the log is a file the musician shares.
     @ObservationIgnored private var lifecycle = BodySourceLog(.strap)
 
+    var readingAge: Int64? { pulse.secondsSinceReading(at: nowMilliseconds) }
+
     var isOn: Bool { status != .off }
 
     /// The musician turned the strap on.

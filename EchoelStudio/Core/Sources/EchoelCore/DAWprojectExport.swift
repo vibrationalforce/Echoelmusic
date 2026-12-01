@@ -173,7 +173,8 @@ public enum DAWprojectExport {
             }
         }
         for placement in track.placements {
-            guard let clip = track.clips.first(where: { $0.id == placement.clip }), clip.length > 0 else { continue }
+            guard let source = track.clips.first(where: { $0.id == placement.clip }), source.length > 0 else { continue }
+            let clip = placement.materialized(source)
             let end = placement.start + clip.length
             if let audio = clip.audio {
                 guard track.kind == .audio, let file = project.mediaFile(audio.media), let path = mediaPaths[file.id],

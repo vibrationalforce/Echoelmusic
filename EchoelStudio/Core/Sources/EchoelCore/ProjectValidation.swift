@@ -84,6 +84,9 @@ extension Project {
                 throw Self.invalid("masterInserts", "an effect's state is larger than \(PluginComponent.maximumStateBytes) bytes")
             }
         }
+        if let range = arrangementLoop, range.isEmpty || range.lowerBound < 0 || range.upperBound > MusicalTime.maximumTick {
+            throw Self.invalid("arrangementLoop", "outside the song")
+        }
         for track in tracks {
             guard trackIDs.insert(track.id).inserted else { throw CommandError.duplicateID(track.id.description) }
             try Self.validateName(track.name, "tracks")
@@ -94,6 +97,7 @@ extension Project {
                 guard clipIDs.insert(clip.id).inserted else { throw CommandError.duplicateID(clip.id.description) }
                 try Self.validateName(clip.name, "clips")
                 try Command.validateLength(clip.length)
+                try clip.validateTrimmedEvents()
                 // Note ids are unique within a clip, as `addNotes` keeps them — not across clips.
                 var noteIDs = Set<NoteID>()
                 for note in clip.notes {
@@ -121,6 +125,7 @@ extension Project {
                 guard let c = track.clipIndex(placement.clip) else { throw CommandError.unknownClip(placement.clip) }
                 guard track.clips[c].audio == nil else { throw Self.invalid("placements", "an audio clip is session-only") }
                 try Command.validateStart(placement.start)
+                try placement.validateLoop(period: track.clips[c].length)
             }
             // A slot holds one of this track's own clips, in a scene that exists, one per scene.
             var filledScenes = Set<SceneID>()

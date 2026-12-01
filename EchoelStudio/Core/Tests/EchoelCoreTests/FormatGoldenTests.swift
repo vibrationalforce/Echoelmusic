@@ -1616,10 +1616,9 @@ final class FormatGoldenTests: XCTestCase {
         XCTAssertEqual(breath.value(atPosition: 9_663), 1)
 
         let saved = try ProjectCodec.encode(project)
-        XCTAssertEqual(try Self.jsonValue(saved), try Self.jsonValue(Self.formatFiveBodyTakes),
-                       "saved, it is the same document: every key and every value")
-        XCTAssertEqual(saved, try Self.canonicalBytes(Self.jsonValue(Self.formatFiveBodyTakes)),
-                       "byte for byte, as the encoder writes the file")
+        guard case var .object(expected) = try Self.jsonValue(Self.formatFiveBodyTakes) else { return XCTFail("object") }
+        expected["formatVersion"] = .integer(Int64(Project.currentFormatVersion))
+        XCTAssertEqual(saved, try Self.canonicalBytes(.object(expected)), "only the format header migrates")
         XCTAssertEqual(try ProjectCodec.encode(ProjectCodec.decode(saved)), saved, "and the second save is the first")
     }
 

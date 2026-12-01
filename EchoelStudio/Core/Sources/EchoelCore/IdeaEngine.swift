@@ -182,7 +182,7 @@ public enum IdeaEngine {
     public static func firstFreeBar(on track: Track, barTicks: Tick) -> Tick {
         let end = track.placements.compactMap { (placement: Placement) -> Tick? in
             guard let clip = track.clips.first(where: { $0.id == placement.clip }) else { return nil }
-            return placement.start + clip.length
+            return placement.start + (placement.loopSpan ?? clip.length)
         }.max() ?? 0
         guard barTicks > 0, end > 0 else { return 0 }
         return (end + barTicks - 1) / barTicks * barTicks

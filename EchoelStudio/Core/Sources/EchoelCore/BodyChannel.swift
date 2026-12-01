@@ -90,6 +90,14 @@ public struct BodyChannel: Equatable, Sendable {
     private var enabled = false
     private var permission: Permission = .unknown
     private var suspended = false
+    private var lastAcceptedCapture: Int64?
+    /// Age of the last accepted reading in this source run, including a subsequent gap.
+    /// No measurement value is retained here. Starting another source resets the indicator.
+    public func secondsSinceReading(at milliseconds: Int64) -> Int64? {
+        guard let lastAcceptedCapture, milliseconds >= lastAcceptedCapture else { return nil }
+        return (milliseconds - lastAcceptedCapture) / 1_000
+    }
+
     private var captured: Int64?
     private var sequence: Int64 = -1
     private var lastCaptured: Int64 = -1
@@ -175,6 +183,7 @@ public struct BodyChannel: Equatable, Sendable {
         }
         value = reading
         captured = capture
+        lastAcceptedCapture = capture
         state = .valid
         return .accepted
     }
@@ -183,6 +192,7 @@ public struct BodyChannel: Equatable, Sendable {
         epoch &+= 1
         sequence = -1
         lastCaptured = -1
+        lastAcceptedCapture = nil
         value = nil
         captured = nil
     }

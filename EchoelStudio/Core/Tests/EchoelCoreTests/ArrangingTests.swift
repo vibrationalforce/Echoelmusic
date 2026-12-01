@@ -12,6 +12,84 @@ final class ArrangingTests: XCTestCase {
         return (project, track, clip)
     }
 
+    func testFiniteClipLoopRepeatsAfterReopeningWithoutChangingItsSourceOrSibling() throws {
+        var (song, track, clip) = try project(clipBars: 1)
+        let note = Note(pitch: 62, start: 0, length: bar)
+        let bend = ControlChange(kind: .pitchBend, start: bar / 4, value: 9_000)
+        try Command.addNotes(clip, [note]).apply(to: &song)
+        try Command.setControls(clip, [bend]).apply(to: &song)
+        let id = PlacementID(), sibling = PlacementID()
+        try Command.placeClip(track: track, id: id, clip: clip, start: 0).apply(to: &song)
+        try Command.placeClip(track: track, id: sibling, clip: clip, start: 8 * bar).apply(to: &song)
+        try Command.setPlacementLoop(track: track, id, span: 5 * bar / 2).apply(to: &song)
+        let range = try XCTUnwrap(Arranging.loopBars(first: 5, last: 8, meter: song.meterMap))
+        try Command.setArrangementLoop(range).apply(to: &song)
+        song = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let lane = try XCTUnwrap(song.track(track))
+        XCTAssertEqual(lane.clips[0].notes, [note])
+        XCTAssertEqual(lane.clips[0].controls, [bend])
+        XCTAssertEqual(lane.clips[0].length, bar)
+        XCTAssertNil(lane.placements[1].loopSpan)
+        XCTAssertEqual(song.arrangementLoop, 4 * bar..<8 * bar)
+        let events = try XCTUnwrap(PlaybackPlan(compiling: song).tracks.first).events
+        XCTAssertEqual(events.filter { if case .noteOn = $0.kind { true } else { false } }.map(\.tick),
+                       [0, bar, 2 * bar, 8 * bar])
+        XCTAssertEqual(events.filter { $0.kind == .noteOff }.map(\.tick), [bar, 2 * bar, 5 * bar / 2, 9 * bar])
+        XCTAssertEqual(events.filter { $0.kind == .pitchBend(9_000) }.map(\.tick), [bar / 4, 5 * bar / 4, 9 * bar / 4, 33 * bar / 4])
+        XCTAssertEqual(DAWprojectExport.projectXML(for: song, mediaPaths: [:]).components(separatedBy: "<Note ").count - 1, 4)
+        let extended = try XCTUnwrap(Arranging.trimmed(lane.placements[0], edge: .end, byTicks: 99 * bar,
+                                                       in: lane, project: song, snap: .off))
+        XCTAssertEqual(extended, [.setPlacementLoop(track: track, id, span: 8 * bar)])
+        XCTAssertThrowsError(try Command.setPlacementLoop(track: track, id, span: bar * 257).apply(to: &song))
+        XCTAssertNil(Arranging.loopBars(first: 8, last: 5, meter: song.meterMap))
+    }
+
+    @MainActor
+    func testLeftTrimUndoAndRestoreAfterReopenReturnTheOriginalControllerAndNotes() throws {
+        var (song, track, clip) = try project(clipBars: 2)
+        let id = PlacementID()
+        try Command.placeClip(track: track, id: id, clip: clip, start: bar).apply(to: &song)
+        try Command.addNotes(clip, [Note(pitch: 42, start: 5, length: bar),
+                                    Note(pitch: 49, start: bar + 12, length: 60)]).apply(to: &song)
+        try Command.setControls(clip, [ControlChange(kind: .pitchBend, start: 12, value: 9_000)]).apply(to: &song)
+        let store = ProjectStore(project: song)
+        func trim(_ delta: Tick) throws {
+            let lane = try XCTUnwrap(store.project.track(track))
+            let edits = try XCTUnwrap(Arranging.trimmed(lane.placements[0], edge: .start, byTicks: delta,
+                                                        in: lane, project: store.project, snap: .off))
+            try store.perform(edits, title: "Trim")
+        }
+        try trim(bar)
+        let shortened = store.project
+        XCTAssertEqual(shortened.track(track)?.clips.first?.controls.first?.start, 0)
+        store.undo()
+        XCTAssertEqual(store.project, song)
+        store.redo()
+        XCTAssertEqual(store.project, shortened)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(shortened))
+        let lane = try XCTUnwrap(reopened.track(track))
+        var restored = reopened
+        for edit in try XCTUnwrap(Arranging.trimmed(lane.placements[0], edge: .start, byTicks: -bar,
+                                                    in: lane, project: reopened, snap: .off)) {
+            try edit.apply(to: &restored)
+        }
+        XCTAssertEqual(restored, song)
+    }
+
+    func testRepeatingAfterTrimRestoresTheHiddenControllerBeforeNewCopies() throws {
+        var (song, track, clip) = try project(clipBars: 2)
+        let early = ControlChange(kind: .pitchBend, start: 0, value: 8_100)
+        let later = ControlChange(kind: .pitchBend, start: bar, value: 9_000)
+        try Command.setControls(clip, [early, later]).apply(to: &song)
+        try Command.setClipLength(clip, length: bar).apply(to: &song)
+        for command in try ClipLength.commands(for: clip, bars: 4, repeating: true, in: song).get() {
+            try command.apply(to: &song)
+        }
+        let result = try XCTUnwrap(song.track(track)?.clips.first)
+        XCTAssertEqual(result.controls.prefix(2).map(\.id), [early.id, later.id])
+        XCTAssertEqual(result.controls.map(\.start), [0, bar, 2 * bar, 3 * bar])
+    }
+
     func testSnappingGoesToBarLines() {
         XCTAssertEqual(Arranging.nearestBar(bar / 2 - 1, signature: .common), 0)
         XCTAssertEqual(Arranging.nearestBar(bar / 2, signature: .common), bar)
@@ -24,7 +102,7 @@ final class ArrangingTests: XCTestCase {
         var (p, track, clip) = try project()
         let t = try XCTUnwrap(p.track(track))
         let command = try XCTUnwrap(Arranging.tap(on: t, at: 3 * bar + 17, signature: .common))
-        guard case let .placeClip(tr, _, c, start) = command else { return XCTFail("\(command)") }
+        guard case let .placeClip(tr, _, c, start, _) = command else { return XCTFail("\(command)") }
         XCTAssertEqual(tr, track)
         XCTAssertEqual(c, clip)
         XCTAssertEqual(start, 3 * bar)
