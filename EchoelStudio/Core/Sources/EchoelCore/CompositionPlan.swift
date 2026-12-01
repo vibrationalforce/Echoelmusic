@@ -1,0 +1,110 @@
+import Foundation
+
+/// Structured musical intent. It can be entered locally and carries no executable commands,
+/// file references, sensor readings or authority to edit a document.
+public struct CompositionPlan: Codable, Equatable, Sendable {
+    public struct Section: Codable, Equatable, Sendable {
+        public var name: String
+        public var bars: Int
+        public init(_ name: String, bars: Int) { self.name = name; self.bars = bars }
+    }
+
+    public struct Part: Codable, Equatable, Sendable {
+        public enum Kind: String, CaseIterable, Codable, Sendable {
+            case synth, drums, audio
+        }
+        public var name: String
+        public var kind: Kind
+        public init(_ name: String, kind: Kind) { self.name = name; self.kind = kind }
+    }
+
+    public var bpm: Double
+    public var root: Int
+    public var scale: Scale
+    /// First bar on the arrangement ruler, counted from one.
+    public var startBar: Int
+    public var sections: [Section]
+    public var parts: [Part]
+
+    public init(bpm: Double, root: Int, scale: Scale, startBar: Int, sections: [Section], parts: [Part]) {
+        self.bpm = bpm
+        self.root = root
+        self.scale = scale
+        self.startBar = startBar
+        self.sections = sections
+        self.parts = parts
+    }
+
+    public static let rootNames = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+
+    /// Existing clips, notes and tracks stay in place. A conflicting marker stops the whole plan.
+    /// Preview simulates all commands. Apply later rechecks the document and groups them for undo.
+    @MainActor public func preview(in store: ProjectStore) throws -> CreativeSongTool.Preview {
+        let song = store.project
+        guard Tempo.range.contains(bpm), bpm.isFinite, Self.rootNames.indices.contains(root) else {
+            throw AgentError.invalid("Prüfe Tempo und Grundton.")
+        }
+        guard (1...9_999).contains(startBar), (1...32).contains(sections.count), parts.count <= 32 else {
+            throw AgentError.invalid("Wähle einen Starttakt von 1 bis 9999, 1 bis 32 Abschnitte und bis zu 32 Spuren.")
+        }
+
+        var commands: [Command] = []
+        if song.tempo != bpm { commands.append(.setTempo(bpm: bpm)) }
+        if song.context.root != root { commands.append(.setKeyRoot(root)) }
+        if song.context.scale != scale || song.context.unrecognizedScale != nil { commands.append(.setScale(scale)) }
+        var rows = ["Tempo \(song.tempo.formatted()) → \(bpm.formatted()) BPM",
+                    "Tonart \(song.context.title) → \(Self.rootNames[root]) \(scale.title)"]
+        let meter = song.meterMap
+        func addMarker(_ name: String, bar: Int) throws {
+            let tick = meter.tick(ofBar: Int64(bar - 1))
+            guard tick <= MusicalTime.maximumTick else { throw AgentError.invalid("Die Form reicht über die Zeitachse hinaus.") }
+            if let existing = song.marker(at: tick) {
+                guard existing.name == name else {
+                    throw AgentError.invalid("Takt \(bar) enthält die Marke „\(existing.name)“. Wähle einen anderen Starttakt oder Namen.")
+                }
+            } else {
+                commands.append(.addMarker(at: tick, name: name))
+            }
+        }
+        var bar = startBar
+        for section in sections {
+            let name = section.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, (1...256).contains(section.bars) else {
+                throw AgentError.invalid("Jeder Abschnitt braucht einen Namen und 1 bis 256 Takte.")
+            }
+            try addMarker(name, bar: bar)
+            let next = bar + section.bars
+            rows.append("Takt \(bar)–\(next - 1) · \(name)")
+            bar = next
+        }
+        try addMarker("Formende", bar: bar)
+        rows.append("Takt \(bar) · Formende")
+        var requestedNames: Set<String> = []
+        for part in parts {
+            let name = part.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { throw AgentError.invalid("Jede neue Spur braucht einen Namen.") }
+            let key = name.lowercased()
+            guard requestedNames.insert(key).inserted else {
+                throw AgentError.invalid("„\(name)“ kommt zweimal im Plan vor. Vergib eindeutige Spurnamen.")
+            }
+            let matches = song.tracks.filter { $0.name.lowercased() == key }
+            if let existing = matches.first {
+                let compatible = switch part.kind {
+                case .audio: existing.kind == .audio
+                case .synth: existing.kind == .instrument && existing.instrument.device == .synth
+                case .drums: existing.kind == .instrument && existing.instrument.device == .drums
+                }
+                guard matches.count == 1 && compatible else {
+                    throw AgentError.invalid("„\(name)“ ist im Song belegt. Wähle einen eindeutigen Namen für diese Spur.")
+                }
+                rows.append("Vorhandene Spur · \(existing.name) · \(part.kind.rawValue)")
+                continue
+            }
+            let id = TrackID()
+            commands.append(.addTrack(id: id, name: name, kind: part.kind == .audio ? .audio : .instrument, index: nil))
+            if part.kind == .drums { commands.append(.setInstrumentDevice(id, .drums)) }
+            rows.append("Neue Spur · \(name) · \(part.kind.rawValue)")
+        }
+        return try CreativeSongTool.Preview(commands, title: "Kompositionsplan", detail: rows.joined(separator: "\n"), store: store)
+    }
+}

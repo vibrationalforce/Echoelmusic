@@ -46,7 +46,7 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
         private let generation: Int
         private let original: Project
 
-        @MainActor fileprivate init(_ plan: [Command], title: String, detail: String, store: ProjectStore) throws {
+        @MainActor init(_ plan: [Command], title: String, detail: String, store: ProjectStore) throws {
             var candidate = store.project
             for command in plan { try command.apply(to: &candidate) }
             self.detail = detail
