@@ -1,12 +1,23 @@
-11.0.0 — Bass articulation and effect browser
+11.0.0 — Touch arrangement, MIDI editing and local sample browsing
 
-Pocket Pulse joins the Bass presets. Onset Softness shapes the first 12 ms of a new strike.
-The instrument surface and track inspector group presets by sound. The insert browser groups
-the 25 standard effects by mix function. Existing Audio Unit identifiers are preserved.
+Changes since build 10092
+
+Pinch the Arrange timeline to zoom horizontally. Track labels line up with their clips.
+Waveforms show the trimmed audio interval and preserve stereo peaks.
+Audition notes from the piano keys or the grid. Edit pitch, velocity, gate and repeats
+in Steps. The toolbar announces the subdivision the cells play and the ruler marks beats
+in the clip's meter. Loop playback covers the downbeat and the last tick. External MIDI
+Stop has reserved queue space. Replacing notes with the Studio assistant respects the
+requested range of bars.
+
+Preview samples in the Browser and filter by locally estimated pitch or tempo.
+Find third-party AUv3 instruments and effects in their own filter. Hosted editors fit
+the available width. On a supported device, enable beat haptics in Field, set the
+intensity limit and mute during playback.
 
 Five device checks
-1. On an instrument track, choose Bass → Pocket Pulse. Does the name appear in the inspector?
-2. Play detached sixteenths and change Onset Softness from zero to full. Does the attack soften?
-3. With 808 Glide, overlap two notes. Does the second note slide continuously?
-4. In Add Effect, search for Dynamics Compressor. Can you insert the chosen compressor?
-5. In AUM, save a session with the Echoelmusic Synth set to Pocket Pulse. After reopening, does it recall the sound?
+1. Pinch across two trimmed clips in Arrange and lift each finger in turn. Do the clips remain in place and the waveforms aligned with their track names?
+2. With Arrange snap Off, open Steps on a MIDI clip. Does VoiceOver announce the sixteenth, does a 7/8 bar count through seven, and does your external MIDI instrument play the first and final notes on each loop and stop with the transport?
+3. Preview two samples in quick succession and leave the browser. Do you hear only the current preview on the selected output and silence after leaving?
+4. Load a third-party AUv3 instrument and effect, play, resize their editors, save and reopen the project. Are their audio, controls and saved settings available?
+5. On a supported iPhone, enable Device haptics during playback, adjust the intensity limit and mute. Do pulses start only after opt-in and stop immediately when muted?
