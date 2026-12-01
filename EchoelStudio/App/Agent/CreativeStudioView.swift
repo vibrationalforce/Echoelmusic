@@ -53,6 +53,7 @@ struct CreativeStudioView: View {
                     CreativeFilterView(store: store, track: id).id(id)
                 }
                 Section {
+                    NavigationLink("Kompositionsplan") { CompositionPlanView(project: store.project) }
                     NavigationLink("Songwerkzeuge") { SongToolsView() }
                     Button("Rückgängig" + (store.undoTitle.map { " · " + $0 } ?? "")) { store.undo() }
                         .disabled(!store.canUndo)
