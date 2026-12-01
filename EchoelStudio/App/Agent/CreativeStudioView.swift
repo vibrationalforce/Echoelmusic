@@ -18,10 +18,15 @@ struct CreativeStudioView: View {
 
     private var target: TrackID? {
         let tracks = synths
-        for id in [selection, motion.filterTrack, engine.liveTrack].compactMap({ $0 }) where tracks.contains(where: { $0.id == id }) {
+        for id in [motion.filterTrack, selection, engine.liveTrack].compactMap({ $0 }) where tracks.contains(where: { $0.id == id }) {
             return id
         }
         return tracks.first?.id
+    }
+
+    private func selectTrack(_ track: TrackID) {
+        if let active = motion.filterTrack, active != track { motion.stop() }
+        selection = track
     }
 
     var body: some View {
@@ -34,17 +39,17 @@ struct CreativeStudioView: View {
                 }
                 Section("Instrument") {
                     if let id = target {
-                        Picker("Synthspur", selection: Binding(get: { id }, set: { selected in
-                            if motion.filterTrack != nil { motion.stop() }
-                            selection = selected
-                        })) {
+                        Picker("Synthspur", selection: Binding(get: { id }, set: selectTrack)) {
                             ForEach(synths) { track in Text(track.name).tag(track.id) }
                         }
                         Button("Ton anhören") { engine.audition(track: id, pitch: 48, velocity: 72) }
                     }
                     Button("Handfilter-Beispielspur hinzufügen") {
-                        do { selection = try CreativeFilterMode.addExample(to: store); problem = nil }
-                        catch { problem = "Die Beispielspur konnte nicht hinzugefügt werden." }
+                        do {
+                            let track = try CreativeFilterMode.addExample(to: store)
+                            selectTrack(track)
+                            problem = nil
+                        } catch { problem = "Die Beispielspur konnte nicht hinzugefügt werden." }
                     }
                     if let problem { Text(problem) }
                 }
