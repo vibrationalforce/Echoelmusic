@@ -393,9 +393,10 @@ public struct LayerSet: Equatable, Sendable {
 
     /// A song of its own for listening to `roles`: the very commands Add to Arrangement would
     /// write, on an empty song at the tempo and meter `project` has at `bar`, from that song's first
-    /// bar, the notes `passes` times in a row. Muting does not apply — the page lists the roles to
-    /// hear. The song itself never changes; the app renders this offline and plays it through the
-    /// preview player.
+    /// bar, the notes `passes` times in a row, and an audio file for as long as those passes last
+    /// (a texture may be a recording of many minutes, and the app holds every frame it renders).
+    /// Muting does not apply — the page lists the roles to hear. The song itself never changes; the
+    /// app renders this offline and plays it through the preview player.
     public func previewProject(_ roles: [LayerRole], from project: Project, atBar bar: Int, readable: Set<MediaID>,
                                passes: Int = 2) throws -> Project {
         guard (1...Self.lastBar).contains(bar) else { throw LayerRefusal.barOutOfRange }
@@ -418,6 +419,18 @@ public struct LayerSet: Equatable, Sendable {
             for pass in 1..<Swift.max(1, passes) {
                 try Command.placeClip(track: track.id, id: PlacementID(), clip: clip.id, start: clip.length * Tick(pass))
                     .apply(to: &song)
+            }
+        }
+        // Each audio region ends where the passes end, counted in its own file's frames; Add to
+        // Arrangement writes the whole file all the same.
+        let heard = LayerCatalog.barTicks * Tick(LayerCatalog.bars) * Tick(Swift.max(1, passes))
+        for track in song.tracks {
+            for region in track.regions {
+                guard let file = song.mediaFile(region.media) else { continue }
+                let time = TimeConversion(tempoMap: song.tempoMap, sampleRate: file.sampleRate)
+                let frames = Int(clamping: time.sample(at: heard))
+                guard frames >= 1, region.length > frames else { continue }
+                try Command.trimRegion(track: track.id, region.id, offset: region.offset, length: frames).apply(to: &song)
             }
         }
         return song

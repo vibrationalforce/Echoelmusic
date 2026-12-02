@@ -314,6 +314,31 @@ final class LayersTests: XCTestCase {
         XCTAssertEqual(alone.tracks.map(\.name), ["Motif"])
     }
 
+    func testAPreviewHoldsALongTextureFileOnlyAsLongAsTheLayersPlay() throws {
+        // Ten minutes of a recording at 44.1 kHz: Listen renders and holds what it plays, so it
+        // takes as much of the file as the layers' two passes last, not the whole file.
+        let long = MediaFile(name: "Field Recording", path: "Media/field.wav", frameCount: 44_100 * 600,
+                             sampleRate: 44_100)
+        var project = Project(media: [long])
+        project.tempo = 96
+        var set = LayerSet(in: project, seed: 1)
+        set.choose(try XCTUnwrap(LayerCatalog.candidates(for: .texture, in: project).last))
+        let preview = try set.previewProject([.texture], from: project, atBar: 1, readable: [long.id])
+        // Two passes of two bars at 96 BPM are 10 s: 441,000 of the file's own frames.
+        XCTAssertEqual(preview.tracks.first?.regions.map(\.length), [441_000])
+        XCTAssertEqual(preview.tracks.first?.regions.map(\.offset), [0])
+        // Add to Arrangement still writes the whole file, a region to edit like any other.
+        var added = project
+        for command in try set.commands(in: project, atBar: 1, readable: [long.id]) { try command.apply(to: &added) }
+        XCTAssertEqual(added.tracks.last?.regions.map(\.length), [44_100 * 600])
+        // A file shorter than the layers is heard whole.
+        let (short, file) = try song()
+        var withShort = LayerSet(in: short, seed: 1)
+        withShort.choose(try XCTUnwrap(LayerCatalog.candidates(for: .texture, in: short).last))
+        let heard = try withShort.previewProject([.texture], from: short, atBar: 1, readable: [file.id])
+        XCTAssertEqual(heard.tracks.first?.regions.map(\.length), [file.frameCount])
+    }
+
     func testTheFirstFreeBarComesAfterTheSong() throws {
         XCTAssertEqual(LayerSet.firstFreeBar(in: Project()), 1)
         XCTAssertEqual(LayerSet.firstFreeBar(in: try song().project), 5)
