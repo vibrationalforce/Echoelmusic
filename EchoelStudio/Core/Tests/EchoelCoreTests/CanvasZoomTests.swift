@@ -27,8 +27,10 @@ final class CanvasZoomTests: XCTestCase {
 
     /// Device check 4 of build 10095 without fingers: horizontal, vertical and diagonal pinches,
     /// each opening and closing far past the limits, in all four editors. The axis the fingers did
-    /// not move keeps its scale and its scroll, a moved axis stops at the editor's limit, and the
-    /// point of the music under the fingers stays under them, below a fixed header.
+    /// not move keeps its scale and its scroll, and a moved axis stops at the editor's limit. Where
+    /// the content is laid out at the scale itself (Arrange, Notes, Session), the point of the music
+    /// under the fingers stays under them, below a fixed header; the step grid's cell gap gives it a
+    /// ratio of its own, which the app computes and no test here reaches.
     func testEveryPinchDirectionKeepsTheMusicUnderTheFingersInAllFourEditors() {
         let start = CanvasZoom.Scale(x: 1.5, y: 1.5)
         let span = CanvasZoom.Scale(x: 120, y: 90)   // finger distance on each axis at touch-down
