@@ -1,10 +1,21 @@
-11.0.0 — The Field and the lights follow what you hear
+11.0.0 — The playhead, the Field and the lights stay with what you hear, also across a jump
 
-What is new since 10095
+What is new since 10096
+- Across a jump (Play, a seek, the loop's wrap) everything that shows the heard position now stays
+  with what sounds: the playhead lines and the position readout, Arrange paging, the clip and step
+  editors, the Session countdown, the bar and marker keys, the Field haptics and picture, and the
+  light-show cues and OSC beat phase of Connections. With Bluetooth headphones they hold the old
+  place for up to about a quarter of a second after a jump, while the headphones still play it,
+  and then move. That pause is the headphones' delay, not lag. In 10096 they read the new place
+  too early during that moment, so the lights could pick the cue before the loop and the Field
+  showed the bar before the start. The clock follower, the jam and the take stamps still take the
+  new place at once. Not covered: two jumps within that quarter second (a loop shorter than the
+  delay, or bar-back pressed twice quickly); for that moment a place can show that did not sound.
+
+What 10096 brought
 - Bluetooth headphones play the sound about a quarter of a second after the app renders it. The
   Field picture and the Connections output (OSC beat phase and level, Art-Net and sACN, light-show
-  cues) now follow the heard position, as the playhead lines, the Field haptics, the jam, the video
-  monitor and the takes already did. A live stream keeps the rendered position, because it carries
+  cues) follow the heard position. A live stream keeps the rendered position, because it carries
   the mix as rendered. Not covered: the spectrum of the listening looks, and playing live over
   Bluetooth.
 - The view bar and the Play button carry identifiers for an automatic walkthrough. Nothing visible
@@ -13,21 +24,30 @@ What is new since 10095
 Nothing here is device-verified yet.
 
 Checked without a device
-- The Echoel Studio run on this commit: Core, DSP and Engine tests on macOS (with the new
-  HeardHistoryTests), the simulator build, the 20-second launch smoke and the Release device build.
+- The Echoel Studio run on this commit: Core, DSP and Engine tests on macOS, the simulator build,
+  the 20-second launch smoke and the Release device build. New since 10095:
+  - what sounds after a start, a seek and a wrap inside one buffer is the line the song left
+    (EngineCoreTests), and the meter history the Field and the lights read (HeardHistoryTests);
+  - the machine half of the five device checks of 10095: Onset Softness on a Pocket Pulse track
+    reaches the mix (BassLineTests); lasso, a velocity drag, Repeat Each Note and two undos
+    (NoteSelectionTests); pinches past the limits in all four editors keep the music under the
+    fingers (CanvasZoomTests); a Session-launched loop strikes its opening chord on every bar and
+    the stop silences the plugin (HostedProtocolTests; the Arrange half already had its test);
+    turning the haptic limit reaches the next pulse and mute stops it (FieldHapticsTests).
+- The rest of those five checks, how it looks, feels under the fingers and sounds, stays with the
+  device.
 - Not running yet: a walkthrough that opens all seven views and plays and stops a song on an iPhone
-  and an iPad simulator, with a picture of each view. It waits for a change to the CI.
-- The checks of 10095 that a machine can decide (bass articulation, lasso and undo, pinch zoom) go
-  to tests; until those tests exist, they stay open.
+  and an iPad simulator, with a picture of each view. It waits for a UI test target in the CI.
 
 Device checks: one recording and three questions, only what no machine can answer
 0. Record the screen with sound for two to five minutes while you try a song. That recording
    replaces the check families of earlier builds.
 1. With Bluetooth headphones, open Field and play: do the pictures move on the beat you hear? Then
-   the same on the iPhone speaker.
+   seek, and let a loop wrap: do the playhead, the Field and a connected light show keep the old
+   place until you hear the new one, and never show a place before it? Then the same on the iPhone
+   speaker, where the pause is too short to see.
 2. With a third-party AUv3 instrument such as Sunrizer, place a chord exactly on beat one and loop
    four passes in Arrange, then in Session. Do you hear every opening chord after each wrap, and
    silence when you stop?
-3. On a supported iPhone, enable Device haptics in Field during playback, adjust the Intensity limit
-   and mute. Do pulses start only after you opt in, come on the beat you hear, and stop immediately
-   when muted?
+3. On a supported iPhone, enable Device haptics in Field during playback. Do pulses start only
+   after you opt in, and come on the beat you hear?
