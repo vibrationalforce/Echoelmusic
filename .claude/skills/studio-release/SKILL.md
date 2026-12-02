@@ -26,8 +26,10 @@ und dieser nie ohne. Vor jedem Release messen: `grep -n 'isOnSale =' EchoelStudi
   hier ist geräteverifiziert, und die Datei sagt das.
 - Mitgeschleppte Zeilen prüfen, bevor sie weiterwandern: die F17-Zeile behauptete fünf Builds lang
   „still not requested", obwohl die Berechtigung seit `a14e1960a` drin war.
-- **Genau fünf Geräte-Prüfungen**, je eine Handlung und ein Ja/Nein; Familien zusammenfassen; eine
-  Geschmacksfrage des Founders darf die fünfte sein.
+- **Eine freie Aufnahme und höchstens drei Geräte-Fragen** (GM87 (2), im Auftrag entschieden am 2026-12-02,
+  `docs/dev/FOUNDER_INBOX.md` §0d in `echoelmusic-intern`; bis dahin galten genau fünf). Gefragt wird nur, was keine
+  Maschine beantworten kann: Ohr, Hand, Bluetooth, fremde AUv3. Jede Frage nennt eine Handlung und hat die Antwort Ja oder
+  Nein. Was ein Test entscheiden kann, geht an Tests und steht unter „Checked without a device“.
 - Die Datei ist eine Testliste, KEINE Quelle für Behauptungen nach außen (`ContentPipeline/CLAIMS.md`).
 
 ## Schneiden
