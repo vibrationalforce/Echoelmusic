@@ -51,6 +51,35 @@ final class FieldHapticsTests: XCTestCase {
         XCTAssertNil(session.last)
     }
 
+    /// Device check 5 of build 10095 (and question 3 of 10096) with the motor simulated: the limit
+    /// turned down and up while the song plays reaches the very next pulse, on the downbeat and
+    /// between, never past the ceiling, and without restarting the output. Mute stops it at once,
+    /// and a later turn of the limit wakes nothing.
+    @MainActor func testTurningTheLimitDuringPlaybackReachesTheNextPulseAndMuteEndsIt() async {
+        let sink = HapticSink(), session = FieldHaptics(output: sink)
+        let meter = MeterMap(signature: .common), quarter = MusicalTime.ticksPerQuarter
+        session.setLimit(0.4)
+        session.arm()
+        let turns: [(limit: Double, beat: Tick)] = [(0.4, 0), (0.1, 1), (0.6, 2), (0.9, 4), (0.25, 5)]
+        for turn in turns {
+            session.setLimit(turn.limit)
+            session.observe(tick: turn.beat * quarter, meter: meter, uptime: Double(turn.beat) / 2)
+        }
+        XCTAssertEqual(sink.pulses.map(\.intensity), [0.4, 0.1 * 0.55, 0.6 * 0.55, 0.65, 0.25 * 0.55])
+        XCTAssertEqual(sink.pulses.map(\.texture), [.crisp, .rounded, .rounded, .crisp, .rounded])
+        XCTAssertEqual(sink.started, 1, "the output started once, at the opt-in")
+        XCTAssertEqual(sink.stops, 0)
+
+        session.mute()
+        XCTAssertEqual(sink.stops, 1, "mute stops the output at once")
+        session.setLimit(0.5)
+        session.observe(tick: 6 * quarter, meter: meter, uptime: 3)
+        session.observe(tick: 8 * quarter, meter: meter, uptime: 4)
+        XCTAssertEqual(sink.pulses.count, 5, "a turn of the limit after mute wakes nothing")
+        XCTAssertEqual(sink.started, 1)
+        XCTAssertEqual(session.state, .off)
+    }
+
     @MainActor func testLimitsBadClockSkippedBeatsAndRestart() async {
         let sink = HapticSink(), session = FieldHaptics(output: sink)
         let meter = MeterMap(signature: .common), quarter = MusicalTime.ticksPerQuarter
