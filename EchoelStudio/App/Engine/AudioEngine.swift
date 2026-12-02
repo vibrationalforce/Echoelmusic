@@ -1756,8 +1756,8 @@ final class AudioEngine {
         reading(atHostTime: now) { anchor, samples in anchor.onLine(samplesAfterBuffer: samples) }
     }
 
-    /// What sounds at host time `now`, for a picture or a light: `heardPosition`, read with
-    /// `TimelineAnchor.sounding`. Nil while stopped.
+    /// What sounds at host time `now`, for a picture or a light: `heardPosition`, except in the
+    /// output latency after a start or a jump (`TimelineAnchor.sounding`). Nil while stopped.
     private func soundingPosition(atHostTime now: UInt64) -> (tick: Double, samplesPerTick: Double)? {
         reading(atHostTime: now) { anchor, samples in anchor.sounding(samplesAfterBuffer: samples) }
     }
@@ -2058,12 +2058,14 @@ final class AudioEngine {
         playing(project).meterMap
     }
 
-    /// Where the song is heard now, in fractional ticks — for a leaf that polls it (the playhead
-    /// line, the position readout), never a view body. While playing it runs on between buffers
-    /// from the render thread's last anchor (`heardPosition`), so a line polled at 30 Hz moves
-    /// smoothly and sits on what the speaker plays, output latency taken off; without an anchor it
-    /// is the render thread's playhead. Stopped, it is where the transport rests. Not clamped:
-    /// `TimelineGeometry` sanitises what it draws (just after Play it can be a little negative).
+    /// Where the song is heard now, in fractional ticks — for a leaf or a loop that polls it (the
+    /// playhead line, the position readout, the Field, the lights), never a view body. While
+    /// playing it runs on between buffers from the render thread's last anchor, so a line polled
+    /// at 30 Hz moves smoothly and sits on what the speaker plays, output latency taken off. In
+    /// that latency after a start or a jump it stays on what the speaker still plays: the start,
+    /// or the line the song left, such as the end of the pass before a loop's wrap
+    /// (`TimelineAnchor.sounding`). Without an anchor it is the render thread's playhead. Stopped,
+    /// it is where the transport rests. Not clamped: `TimelineGeometry` sanitises what it draws.
     func heardTick(in project: Project) -> Double {
         guard isPlaying else { return Double(restingTick) }
         if let heard = soundingPosition(atHostTime: mach_absolute_time()) { return heard.tick }
