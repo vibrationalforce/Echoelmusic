@@ -120,6 +120,41 @@ final class WavetableTests: XCTestCase {
         XCTAssertEqual(bank.value(frame: 4, level: 0, at: 0), 0, accuracy: 0.05)
     }
 
+    /// Between two cycles the synth mixes them point by point, so two neighbours cut at
+    /// different places of the wave cancel part of each other. A second partial that drifts half
+    /// a hertz against the first gives the wave a second rising zero crossing per period for part
+    /// of the file, and a cut at the nearest crossing lands half a period off from its neighbour.
+    func testNeighbouringCyclesOfAChangingSoundLineUpSoTheirMixKeepsItsLevel() throws {
+        let tone = (0..<96_000).map { (index: Int) -> Float in
+            let t = Double(index) / 48_000
+            let note = sin(2 * Double.pi * 110 * t)
+            let layer = 0.9 * sin(2 * Double.pi * 220.5 * t)
+            return Float((note + layer) * 0.5)
+        }
+        let buffer = try XCTUnwrap(SampleBuffer(samples: tone, sampleRate: 48_000))
+        let bank = try XCTUnwrap(WavetableBank(sample: buffer, frames: 64))
+        let n = WavetableBank.cycleLength
+        func level(_ points: [Float]) -> Float {
+            let energy = points.reduce(Float(0)) { (sum: Float, x: Float) -> Float in sum + x * x }
+            return (energy / Float(points.count)).squareRoot()
+        }
+        var worst = Float.infinity
+        var worstFrame = 0
+        for frame in 1..<bank.frameCount {
+            let before = (0..<n).map { (i: Int) -> Float in bank.value(frame: frame - 1, level: 0, at: i) }
+            let after = (0..<n).map { (i: Int) -> Float in bank.value(frame: frame, level: 0, at: i) }
+            let mix = (0..<n).map { (i: Int) -> Float in (before[i] + after[i]) / 2 }
+            let alone = (level(before) + level(after)) / 2
+            XCTAssertGreaterThan(alone, 0.1, "frame \(frame) is silent")
+            let decibels = 20 * log10f(level(mix) / alone)
+            if decibels < worst {
+                worst = decibels
+                worstFrame = frame
+            }
+        }
+        XCTAssertGreaterThan(worst, -1, "frames \(worstFrame - 1) and \(worstFrame) lose \(worst) dB in their mix")
+    }
+
     func testASilentSampleMakesNoTable() throws {
         let buffer = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0, count: 48_000), sampleRate: 48_000))
         XCTAssertNil(WavetableBank(sample: buffer, frames: 16))
