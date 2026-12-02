@@ -640,6 +640,18 @@ public final class EngineCore: @unchecked Sendable {
         /// The position in fractional ticks after that buffer.
         public let tick: Double
         public let samplesPerTick: Double
+
+        /// The position `samples` frames after the end of that buffer (negative: before it) on the
+        /// line the song plays now, straight on from `tick`, and the samples per tick there. What a
+        /// clock is kept in phase with.
+        public func onLine(samplesAfterBuffer samples: Double) -> (tick: Double, samplesPerTick: Double) {
+            (tick + samples / samplesPerTick, samplesPerTick)
+        }
+
+        /// What sounded `samples` frames after the end of that buffer: what a picture or a light shows.
+        public func sounding(samplesAfterBuffer samples: Double) -> (tick: Double, samplesPerTick: Double) {
+            onLine(samplesAfterBuffer: samples)
+        }
     }
 
     /// Main thread: where the song stood after the last buffer, or nil while stopped or when the
