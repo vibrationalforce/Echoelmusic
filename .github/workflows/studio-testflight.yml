@@ -47,6 +47,11 @@ jobs:
   # appears is refused, never assumed green. ⚠️ studio.yml cancels its older run on a newer push
   # to the same branch — so push nothing under EchoelStudio/ until this gate has passed, or the
   # upload is refused as `cancelled` and RELEASE has to change again.
+  # ⚠️ 2026-12-02 (run 97 on 93147d4bc): `actions/runs?head_sha=<sha>` answered total 0 for twenty
+  # minutes although two Echoel Studio runs on that commit existed from the first second (created
+  # 18:59:13 and 18:59:19, both listed by `actions/workflows/studio.yml/runs`), so the gate refused
+  # a commit as `never-ran` whose run was in progress. The server-side head_sha filter is not a
+  # measurement; the gate lists the workflow's newest runs and filters by commit itself.
   gate:
     name: "Echoel Studio green on this commit"
     runs-on: ubuntu-latest
@@ -65,11 +70,12 @@ jobs:
           verdict=""
           while :; do
             now=$(date +%s)
-            runs=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" 2>/dev/null \
+            runs=$(gh api "repos/$REPO/actions/workflows/studio.yml/runs?per_page=100" 2>/dev/null \
                    || echo '{"workflow_runs":[]}')
-            seen=$(printf '%s' "$runs" | jq '[.workflow_runs[] | select(.name == "Echoel Studio")] | length')
-            verdict=$(printf '%s' "$runs" | jq -r '
-              [.workflow_runs[] | select(.name == "Echoel Studio")]
+            seen=$(printf '%s' "$runs" | jq --arg sha "$SHA" \
+              '[.workflow_runs[] | select(.head_sha == $sha and .name == "Echoel Studio")] | length')
+            verdict=$(printf '%s' "$runs" | jq -r --arg sha "$SHA" '
+              [.workflow_runs[] | select(.head_sha == $sha and .name == "Echoel Studio")]
               | sort_by(.run_started_at) | last
               | select(. != null and .status == "completed")
               | .conclusion // empty')
