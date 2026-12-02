@@ -1,10 +1,11 @@
 import UIKit
 import XCTest
 
-/// The walkthrough the CI runs on every Studio commit (F35; Michael 2026-12-02, "agent testing
-/// team"): every view of the bar opens and the app keeps running, the song plays and stops, and a
-/// picture of each view is kept for the session that reviews the run. It runs in the iOS
-/// Simulator only. Sound, latency, Bluetooth, haptics and how a touch feels stay with a device.
+/// The walkthrough for the CI (F35; Michael 2026-12-02, "agent testing team"): every view of the
+/// bar opens and the app keeps running, the song plays and stops, and a picture of each view is
+/// kept for the session that reviews the run. No target builds it yet; it runs once the CI carries
+/// a UI test target (`EchoelStudio/RELEASE` says so). It runs in the iOS Simulator only. Sound,
+/// latency, Bluetooth, haptics and how a touch feels stay with a device.
 final class StudioWalkthroughTests: XCTestCase {
     /// The views of the bar in its order (`SurfaceBar.items`), as their cells are identified.
     private static let surfaces = ["instrument", "tracks", "arrange", "session", "mixer", "field", "cycles"]

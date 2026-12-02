@@ -1899,8 +1899,8 @@ final class AudioEngine {
     /// The master's peak meter as the speaker plays it: the reading taken the output latency ago,
     /// so a picture or a light moves with what is heard — on Bluetooth headphones about a quarter
     /// of a second after the render. Each call notes the live reading; until the history reaches
-    /// back that far (just after a pause in asking) it is the live one. For a leaf or a loop that
-    /// polls it, never a view body.
+    /// back that far (just after a pause in asking) it is the oldest reading noted since. For a
+    /// leaf or a loop that polls it, never a view body.
     func heardMasterLevel() -> MeterBank.Level {
         let live = meterLevel(nil)
         let now = ProcessInfo.processInfo.systemUptime
