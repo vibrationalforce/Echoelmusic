@@ -1,16 +1,33 @@
-11.0.0 — The work of builds 10092 to 10094 on the main line
+11.0.0 — The Field and the lights follow what you hear
 
-No new capability since build 10094. This build carries the same app code as 10094; the only
-change is this file. The work of 10092 (bass articulation, effect browser), 10093 (touch
-arrangement, MIDI editing, local sample browsing) and 10094 (touch zoom, looped AUv3 chords,
-MIDI lasso) reaches the main line through the Echoel Studio gate, so the next build starts from
-it. Nothing here is device-verified yet.
+What is new since 10095
+- Bluetooth headphones play the sound about a quarter of a second after the app renders it. The
+  Field picture and the Connections output (OSC beat phase and level, Art-Net and sACN, light-show
+  cues) now follow the heard position, as the playhead lines, the Field haptics, the jam, the video
+  monitor and the takes already did. A live stream keeps the rendered position, because it carries
+  the mix as rendered. Not covered: the spectrum of the listening looks, and playing live over
+  Bluetooth.
+- The view bar and the Play button carry identifiers for an automatic walkthrough. Nothing visible
+  changes.
 
-Five device checks (families from 10092 to 10094 combined)
-1. On an instrument track choose Bass → Pocket Pulse, play detached sixteenths and turn Onset Softness from zero to full. Does the name appear in the inspector and does the attack soften?
-2. With a third-party AUv3 instrument such as Sunrizer, place a chord exactly on beat one and loop four passes in Arrange, then in Session. Do you hear every opening chord after each wrap, and silence when you stop?
-3. Lasso three notes in the piano roll, set Velocity, choose Repeat Each Note, then undo twice. Do the original velocities and note lengths return, with the other notes untouched?
-4. Pinch horizontally, vertically and diagonally in Arrange, Notes, Steps and Session, lifting the fingers in either order. Do headers and waveforms stay aligned and the music unedited?
-5. On a supported iPhone, enable Device haptics in Field during playback, adjust the intensity limit and mute. Do pulses start only after you opt in and stop immediately when muted?
+Nothing here is device-verified yet.
 
-Open checks of 10092 to 10094 that are not listed here stay open in those builds' notes.
+Checked without a device
+- The Echoel Studio run on this commit: Core, DSP and Engine tests on macOS (with the new
+  HeardHistoryTests), the simulator build, the 20-second launch smoke and the Release device build.
+- Not running yet: a walkthrough that opens all seven views and plays and stops a song on an iPhone
+  and an iPad simulator, with a picture of each view. It waits for a change to the CI.
+- The checks of 10095 that a machine can decide (bass articulation, lasso and undo, pinch zoom) go
+  to tests; until those tests exist, they stay open.
+
+Device checks: one recording and three questions, only what no machine can answer
+0. Record the screen with sound for two to five minutes while you try a song. That recording
+   replaces the check families of earlier builds.
+1. With Bluetooth headphones, open Field and play: do the pictures move on the beat you hear? Then
+   the same on the iPhone speaker.
+2. With a third-party AUv3 instrument such as Sunrizer, place a chord exactly on beat one and loop
+   four passes in Arrange, then in Session. Do you hear every opening chord after each wrap, and
+   silence when you stop?
+3. On a supported iPhone, enable Device haptics in Field during playback, adjust the Intensity limit
+   and mute. Do pulses start only after you opt in, come on the beat you hear, and stop immediately
+   when muted?
