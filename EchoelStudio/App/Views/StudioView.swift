@@ -630,6 +630,7 @@ struct TransportBar: View {
             .buttonStyle(BarCellStyle(signal: playSignal, width: stretches ? .stretch : .key(Theme.Size.playKey)))
             .shortcut(.playStop)
             .accessibilityLabel(engine.isStalled ? "Restart Audio" : engine.isPlaying || countsIn ? "Stop" : "Play")
+            .accessibilityIdentifier("transport.play")
             .accessibilityValue(countsIn ? "Starts on the next bar" : "")
             // When audio could not start, this is the way to try again (ultra-audit R1).
             .disabled(!engine.isRunning && !engine.isStalled)
@@ -1994,6 +1995,8 @@ private struct SurfaceBar: View {
         .buttonStyle(SurfaceCellStyle(isChosen: chosen))
         .animation(Theme.Motion.quick, value: chosen)
         .accessibilityLabel(surface.title)
+        // The walkthrough finds the cell by this, not by its word (UITests, F35).
+        .accessibilityIdentifier("surface.\(surface.rawValue)")
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
