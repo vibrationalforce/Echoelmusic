@@ -117,7 +117,18 @@ public enum LayerCatalog {
 
     /// The same bar twice.
     private static func twice(_ bar: [LayerNote]) -> [LayerNote] {
-        bar + bar.map { LayerNote($0.pitch, $0.velocity, at: $0.start + barTicks, for: $0.length) }
+        let again: [LayerNote] = bar.map { (note: LayerNote) -> LayerNote in
+            LayerNote(note.pitch, note.velocity, at: note.start + barTicks, for: note.length)
+        }
+        return bar + again
+    }
+
+    /// `quarter` quarters and `sixteenth` sixteenths into bar `bar`, counted from 0. The lists below
+    /// write every position through it, so no list asks the type checker to work out what a bare
+    /// `2 * q + 3 * s` is: the iOS build gave up on one such list (2026-12-02), where Linux and the
+    /// macOS tests did not.
+    private static func tick(_ quarter: Tick, _ sixteenth: Tick = 0, bar: Tick = 0) -> Tick {
+        bar * barTicks + quarter * q + sixteenth * s
     }
 
     private static func drums(_ id: String, _ name: String, _ notes: [LayerNote]) -> LayerIdea {
@@ -133,25 +144,38 @@ public enum LayerCatalog {
     public static let ideas: [LayerIdea] = pulses + motifs + textures
 
     private static var pulses: [LayerIdea] {
-        let quarters: [Tick] = [0, q, 2 * q, 3 * q]
-        let fourOnTheFloor = twice(
-            quarters.map { LayerNote(kick, 112, at: $0, for: e) }
-                + [q, 3 * q].map { LayerNote(clap, 96, at: $0, for: e) }
-                + quarters.map { LayerNote(closedHat, 74, at: $0 + e, for: s) })
-        let halfTime = twice(
-            [LayerNote(kick, 112, at: 0, for: e), LayerNote(kick, 92, at: 2 * q + 3 * s, for: s),
-             LayerNote(snare, 104, at: 2 * q, for: e)]
-                + (0..<8).map { LayerNote(closedHat, $0 % 2 == 0 ? 78 : 58, at: Tick($0) * e, for: s) })
-        let brokenBeat = twice(
-            [LayerNote(kick, 112, at: 0, for: e), LayerNote(kick, 96, at: 3 * s, for: s),
-             LayerNote(kick, 100, at: 2 * q + e, for: s),
-             LayerNote(snare, 104, at: q, for: e), LayerNote(snare, 104, at: 3 * q, for: e),
-             LayerNote(openHat, 70, at: 3 * q + e, for: s)]
-                + [0, e, q + e, 2 * q, 2 * q + 3 * s].map { LayerNote(closedHat, 66, at: $0, for: s) })
+        // A kick on every quarter, a clap on two and four, a closed hat on every offbeat.
+        let quarters: [Tick] = [tick(0), tick(1), tick(2), tick(3)]
+        let kicks: [LayerNote] = quarters.map { (at: Tick) -> LayerNote in LayerNote(kick, 112, at: at, for: e) }
+        let claps: [LayerNote] = [LayerNote(clap, 96, at: tick(1), for: e), LayerNote(clap, 96, at: tick(3), for: e)]
+        let offbeats: [LayerNote] = quarters.map { (at: Tick) -> LayerNote in LayerNote(closedHat, 74, at: at + e, for: s) }
+        let fourOnTheFloor = twice(kicks + claps + offbeats)
+
+        let halfTimeHits: [LayerNote] = [
+            LayerNote(kick, 112, at: tick(0), for: e), LayerNote(kick, 92, at: tick(2, 3), for: s),
+            LayerNote(snare, 104, at: tick(2), for: e),
+        ]
+        let halfTimeHats: [LayerNote] = (0..<8).map { (step: Int) -> LayerNote in
+            LayerNote(closedHat, step % 2 == 0 ? 78 : 58, at: Tick(step) * e, for: s)
+        }
+        let halfTime = twice(halfTimeHits + halfTimeHats)
+
+        let brokenHits: [LayerNote] = [
+            LayerNote(kick, 112, at: tick(0), for: e), LayerNote(kick, 96, at: tick(0, 3), for: s),
+            LayerNote(kick, 100, at: tick(2, 2), for: s),
+            LayerNote(snare, 104, at: tick(1), for: e), LayerNote(snare, 104, at: tick(3), for: e),
+            LayerNote(openHat, 70, at: tick(3, 2), for: s),
+        ]
+        let brokenHatTimes: [Tick] = [tick(0), tick(0, 2), tick(1, 2), tick(2), tick(2, 3)]
+        let brokenHats: [LayerNote] = brokenHatTimes.map { (at: Tick) -> LayerNote in LayerNote(closedHat, 66, at: at, for: s) }
+        let brokenBeat = twice(brokenHits + brokenHats)
+
         // Eighths on A1 with the octave answering: a bass that is the beat.
-        let pocket = twice((0..<8).map { (step: Int) -> LayerNote in
-            LayerNote(step % 4 == 3 ? 45 : 33, step % 2 == 0 ? 110 : 84, at: Tick(step) * e, for: s + s / 2)
-        })
+        let dotted: Tick = s + s / 2
+        let pocketBar: [LayerNote] = (0..<8).map { (step: Int) -> LayerNote in
+            LayerNote(step % 4 == 3 ? 45 : 33, step % 2 == 0 ? 110 : 84, at: Tick(step) * e, for: dotted)
+        }
+        let pocket = twice(pocketBar)
         return [
             drums("pulse.four-on-the-floor", "Four on the Floor", fourOnTheFloor),
             drums("pulse.half-time", "Half Time", halfTime),
@@ -162,23 +186,29 @@ public enum LayerCatalog {
 
     // A minor pentatonic around A4: A4 69, C5 72, D5 74, E5 76, G5 79, A5 81.
     private static var motifs: [LayerIdea] {
-        let rising: [LayerNote] = zip([69, 72, 76, 81, 79, 76, 74, 72], 0..<8).map { pitch, step in
-            LayerNote(pitch, step % 2 == 0 ? 100 : 86, at: Tick(step) * e, for: e)
-        } + [LayerNote(69, 100, at: barTicks, for: q), LayerNote(72, 90, at: barTicks + q, for: e),
-             LayerNote(76, 94, at: barTicks + q + e, for: e), LayerNote(79, 100, at: barTicks + 2 * q, for: 2 * q)]
+        let climb: [Int] = [69, 72, 76, 81, 79, 76, 74, 72]
+        let climbing: [LayerNote] = climb.indices.map { (step: Int) -> LayerNote in
+            LayerNote(climb[step], step % 2 == 0 ? 100 : 86, at: Tick(step) * e, for: e)
+        }
+        let landing: [LayerNote] = [
+            LayerNote(69, 100, at: tick(0, bar: 1), for: q), LayerNote(72, 90, at: tick(1, bar: 1), for: e),
+            LayerNote(76, 94, at: tick(1, 2, bar: 1), for: e), LayerNote(79, 100, at: tick(2, bar: 1), for: tick(2)),
+        ]
+        let rising = climbing + landing
         let callAndAnswer: [LayerNote] = [
-            LayerNote(76, 96, at: 0, for: q), LayerNote(74, 88, at: q, for: e), LayerNote(72, 88, at: q + e, for: e),
-            LayerNote(69, 96, at: 2 * q, for: 2 * q),
-            LayerNote(72, 90, at: barTicks, for: e), LayerNote(74, 90, at: barTicks + e, for: e),
-            LayerNote(76, 98, at: barTicks + q, for: q), LayerNote(79, 100, at: barTicks + 2 * q, for: q),
-            LayerNote(76, 92, at: barTicks + 3 * q, for: q),
+            LayerNote(76, 96, at: tick(0), for: q), LayerNote(74, 88, at: tick(1), for: e),
+            LayerNote(72, 88, at: tick(1, 2), for: e), LayerNote(69, 96, at: tick(2), for: tick(2)),
+            LayerNote(72, 90, at: tick(0, bar: 1), for: e), LayerNote(74, 90, at: tick(0, 2, bar: 1), for: e),
+            LayerNote(76, 98, at: tick(1, bar: 1), for: q), LayerNote(79, 100, at: tick(2, bar: 1), for: q),
+            LayerNote(76, 92, at: tick(3, bar: 1), for: q),
         ]
         let hook: [LayerNote] = [
-            LayerNote(69, 104, at: 0, for: e), LayerNote(72, 96, at: 3 * s, for: e), LayerNote(74, 96, at: q + e, for: e),
-            LayerNote(76, 108, at: 2 * q, for: q), LayerNote(79, 96, at: 3 * q, for: e), LayerNote(76, 92, at: 3 * q + e, for: e),
-            LayerNote(81, 108, at: barTicks, for: q + e), LayerNote(79, 96, at: barTicks + q + e, for: e),
-            LayerNote(76, 100, at: barTicks + 2 * q, for: q), LayerNote(74, 90, at: barTicks + 3 * q, for: e),
-            LayerNote(72, 90, at: barTicks + 3 * q + e, for: e),
+            LayerNote(69, 104, at: tick(0), for: e), LayerNote(72, 96, at: tick(0, 3), for: e),
+            LayerNote(74, 96, at: tick(1, 2), for: e), LayerNote(76, 108, at: tick(2), for: q),
+            LayerNote(79, 96, at: tick(3), for: e), LayerNote(76, 92, at: tick(3, 2), for: e),
+            LayerNote(81, 108, at: tick(0, bar: 1), for: tick(1, 2)), LayerNote(79, 96, at: tick(1, 2, bar: 1), for: e),
+            LayerNote(76, 100, at: tick(2, bar: 1), for: q), LayerNote(74, 90, at: tick(3, bar: 1), for: e),
+            LayerNote(72, 90, at: tick(3, 2, bar: 1), for: e),
         ]
         // Sixteenths up the scale and back, then eighths that fall home. A pluck does not hold a
         // long note, so the second bar keeps moving instead of fading out (measured by
@@ -191,7 +221,8 @@ public enum LayerCatalog {
         let eighths: [LayerNote] = down.indices.map { (step: Int) -> LayerNote in
             LayerNote(down[step], step % 2 == 0 ? 96 : 84, at: barTicks + Tick(step) * e, for: e)
         }
-        let run: [LayerNote] = sixteenths + eighths + [LayerNote(69, 96, at: barTicks + 3 * q, for: q)]
+        let home: [LayerNote] = [LayerNote(69, 96, at: tick(3, bar: 1), for: q)]
+        let run: [LayerNote] = sixteenths + eighths + home
         return [
             synth("motif.rising-pluck", .motif, "Rising Pluck", preset: "Pluck", rising),
             synth("motif.call-and-answer", .motif, "Call and Answer", preset: "Soft Keys", callAndAnswer),
@@ -203,7 +234,7 @@ public enum LayerCatalog {
     // Held A minor chords and open fifths under the motifs: A2 45, E3 52, A3 57, C4 60, E4 64, G4 67.
     private static var textures: [LayerIdea] {
         let held = { (pitches: [Int], velocity: Int) -> [LayerNote] in
-            pitches.map { LayerNote($0, velocity, at: 0, for: length) }
+            pitches.map { (pitch: Int) -> LayerNote in LayerNote(pitch, velocity, at: 0, for: length) }
         }
         return [
             synth("texture.warm-bed", .texture, "Warm Bed", preset: "Warm Pad", held([57, 60, 64, 67], 88)),
