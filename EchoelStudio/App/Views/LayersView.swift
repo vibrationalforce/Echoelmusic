@@ -34,6 +34,11 @@ private struct LayersPage: View {
     @Environment(AudioEngine.self) private var engine
     @Environment(DocumentController.self) private var documents
     @Environment(StreamingController.self) private var streaming
+    @Environment(\.scenePhase) private var scenePhase
+    /// The listening level and output the Browser sets — a device setting, not the song's. Layers
+    /// listens through the same player, so it listens the way the musician chose there.
+    @AppStorage("browser.listeningLevelDB") private var listeningLevel = -6
+    @AppStorage("browser.listensOnCue") private var listensOnCue = false
 
     /// The roles and their ideas, set from the song when the page opens.
     @State private var layers: LayerSet?
@@ -92,9 +97,15 @@ private struct LayersPage: View {
                     .accessibilityHint("Adds the layers that are not muted as new tracks from bar \(bar).")
             }
         }
-        .onAppear { if layers == nil { layers = LayerSet(in: project, seed: Self.firstSeed) } }
+        .onAppear {
+            if layers == nil { layers = LayerSet(in: project, seed: Self.firstSeed) }
+            engine.preview.setLevel(decibels: Double(listeningLevel))
+            engine.preview.setCueOutput(listensOnCue)
+        }
         .onDisappear(perform: stop)
         .onChange(of: streaming.isOn) { _, on in if on { stop() } }
+        // As in the Browser: a preview never sounds, or starts, while the app is in the background.
+        .onChange(of: scenePhase) { _, phase in if phase != .active { stop() } }
     }
 
     // MARK: Sections
