@@ -1,17 +1,16 @@
-11.0.0 — Touch zoom, looped AUv3 chords and MIDI lasso
+11.0.0 — The work of builds 10092 to 10094 on the main line
 
-Changes since build 10093
+No new capability since build 10094. This build carries the same app code as 10094; the only
+change is this file. The work of 10092 (bass articulation, effect browser), 10093 (touch
+arrangement, MIDI editing, local sample browsing) and 10094 (touch zoom, looped AUv3 chords,
+MIDI lasso) reaches the main line through the Echoel Studio gate, so the next build starts from
+it. Nothing here is device-verified yet.
 
-In Arrange, Notes, Steps and the Session grid, spread two fingers horizontally to widen time or columns, vertically to enlarge rows, or diagonally to change both. Each editor remembers its own zoom. The row headers follow the track, pitch or step row. VoiceOver offers separate actions for each axis and a reset.
+Five device checks (families from 10092 to 10094 combined)
+1. On an instrument track choose Bass → Pocket Pulse, play detached sixteenths and turn Onset Softness from zero to full. Does the name appear in the inspector and does the attack soften?
+2. With a third-party AUv3 instrument such as Sunrizer, place a chord exactly on beat one and loop four passes in Arrange, then in Session. Do you hear every opening chord after each wrap, and silence when you stop?
+3. Lasso three notes in the piano roll, set Velocity, choose Repeat Each Note, then undo twice. Do the original velocities and note lengths return, with the other notes untouched?
+4. Pinch horizontally, vertically and diagonally in Arrange, Notes, Steps and Session, lifting the fingers in either order. Do headers and waveforms stay aligned and the music unedited?
+5. On a supported iPhone, enable Device haptics in Field during playback, adjust the intensity limit and mute. Do pulses start only after you opt in and stop immediately when muted?
 
-When the song loops back into a held MIDI chord, Studio resumes its sounding notes with their recorded velocities. This applies to arrangement playback and to the active Session clip. Notes starting exactly on the loop boundary play once. A note that ends on the boundary stays released. For regular MIDI note playback, hosted instruments receive individual releases before the next attacks. Stop still clears sounding voices.
-
-Choose Lasso in the piano roll and draw around the notes to edit. Velocity sets a common value for the selection. Edit Notes can transpose or repeat each note inside its original duration. A group edit takes one undo step. Select More remains available for choosing notes individually.
-
-Device checks (physical confirmation pending)
-
-1. With Sunrizer as the AUv3 instrument, place a chord exactly on beat one and play four passes in Arrange. Do you hear every opening chord, including after the first wrap?
-2. Repeat in Session, also trying a loop entry just after the chord attack. Does the chord return on every pass and go quiet when you stop?
-3. Lasso three notes, set Velocity, choose Repeat Each Note, then undo twice. Do the original velocities and note lengths return, with the other notes untouched?
-4. Pinch horizontally, vertically and diagonally in Arrange, Notes, Steps and Session. Do the headers stay aligned and the music unedited in either finger-lift order?
-5. Use VoiceOver to select individual notes and change the grid in each direction. Are the selected notes and the axis being adjusted clear?
+Open checks of 10092 to 10094 that are not listed here stay open in those builds' notes.
