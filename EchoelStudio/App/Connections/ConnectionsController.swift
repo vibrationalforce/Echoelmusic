@@ -489,13 +489,16 @@ final class ConnectionsController {
         }
 
         let project = store.project
-        let playhead = engine.playheadTick(in: project)
-        let master = engine.meterLevel(nil)
+        // The lights and the beat phase follow what the speaker plays, not the render: on Bluetooth
+        // headphones that is about a quarter of a second later (`AudioEngine.heardTick(in:)`).
+        let heard = engine.heardTick(in: project)
+        let playhead = MusicalTime.integer(Swift.max(0, heard).rounded(.down))
+        let master = engine.heardMasterLevel()
         let level = Double(Swift.max(master.left, master.right)).squareRoot()
         let body = bodyReading()
         // The body reaches a frame only shared AND from a source that may leave the device.
         let bodyMayLeave = consent.sharesBody && (body.map { BioEgressPolicy.allowsEgress($0.source) } ?? false)
-        let frame = FieldFrame.at(tick: Double(playhead), meter: engine.playedMeterMap(of: project), context: project.context,
+        let frame = FieldFrame.at(tick: heard, meter: engine.playedMeterMap(of: project), context: project.context,
                                   level: level, pulse: nil, hrv: nil,
                                   coherence: bodyMayLeave ? body?.coherence : nil, isPlaying: engine.isPlaying)
 

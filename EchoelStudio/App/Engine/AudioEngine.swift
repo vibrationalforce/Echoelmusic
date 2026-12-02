@@ -75,6 +75,9 @@ final class AudioEngine {
     @ObservationIgnored private var captureLoop: Range<Tick>?
     /// Which reading of the engine's meters shows each track, as of the last snapshot.
     @ObservationIgnored private var meterIndices: [TrackID: Int] = [:]
+    /// The master meter's recent readings, so a picture or a light can read it as the speaker
+    /// plays it (`heardMasterLevel()`). A few seconds at the rates the Field and the Connections poll.
+    @ObservationIgnored private var heardMaster = HeardHistory<MeterBank.Level>(capacity: 512, forgetAfter: 0.5)
     @ObservationIgnored private var core: EngineCore?
     @ObservationIgnored private var slots = SlotAssigner(capacity: Track.limit(for: .instrument))
     @ObservationIgnored private var generation: UInt64 = 0
@@ -1873,6 +1876,18 @@ final class AudioEngine {
         guard let track else { return core.meters.level(core.masterMeter) }
         guard let index = meterIndices[track] else { return .silent }
         return core.meters.level(index)
+    }
+
+    /// The master's peak meter as the speaker plays it: the reading taken the output latency ago,
+    /// so a picture or a light moves with what is heard — on Bluetooth headphones about a quarter
+    /// of a second after the render. Each call notes the live reading; until the history reaches
+    /// back that far (just after a pause in asking) it is the live one. For a leaf or a loop that
+    /// polls it, never a view body.
+    func heardMasterLevel() -> MeterBank.Level {
+        let live = meterLevel(nil)
+        let now = ProcessInfo.processInfo.systemUptime
+        heardMaster.record(live, at: now)
+        return heardMaster.reading(at: now - Self.outputLatency) ?? live
     }
 
     /// The track that plays live: the chosen one while it exists, else the first instrument track.
