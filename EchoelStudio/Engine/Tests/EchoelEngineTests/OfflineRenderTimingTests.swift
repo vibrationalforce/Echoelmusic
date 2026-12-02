@@ -79,7 +79,9 @@ final class OfflineRenderTimingTests: XCTestCase {
 
         // Include the first downbeat and snapshot adoption. Time only the render call.
         let format = "rate_hz=\(rate) frames=\(frames) channels=\(channels)"
-        var times = [UInt64](repeating: 0, count: 100)
+        // Bound the work on Debug runners: a 4,096-frame block has 64 times as many samples as a 64-frame block.
+        let blockCount = frames <= 256 ? 100 : 32
+        var times = [UInt64](repeating: 0, count: blockCount)
         for block in times.indices {
             samples.update(repeating: .nan, count: count)
             let start = DispatchTime.now().uptimeNanoseconds
@@ -95,12 +97,19 @@ final class OfflineRenderTimingTests: XCTestCase {
             }
         }
 
-        // Nearest ranks among exactly 100 observations. Overruns are one-based block numbers.
+        // Linearly interpolate between adjacent order statistics. Overruns use one-based block numbers.
         let sorted = times.sorted()
+        func percentile(_ fraction: Double) -> UInt64 {
+            let position = Double(sorted.count - 1) * fraction
+            let lower = Int(position)
+            let upper = Int(position.rounded(.up))
+            let offset = Double(sorted[upper] - sorted[lower]) * (position - Double(lower))
+            return sorted[lower] + UInt64(offset.rounded())
+        }
         let budget = UInt64(frames) * 1_000_000_000 / UInt64(rate)
         let overruns = times.indices.filter { times[$0] > budget }.map { $0 + 1 }
         let row = "RT-2 \(format) blocks=\(times.count) budget_ns=\(budget)"
-            + " p50_ns=\(sorted[49]) p95_ns=\(sorted[94]) p99_ns=\(sorted[98]) max_ns=\(sorted[99])"
+            + " p50_ns=\(percentile(0.50)) p95_ns=\(percentile(0.95)) p99_ns=\(percentile(0.99)) max_ns=\(sorted[blockCount - 1])"
             + " over_budget=\(overruns.count) blocks_over_budget=\(overruns)\n"
         FileHandle.standardOutput.write(Data(row.utf8))
     }
