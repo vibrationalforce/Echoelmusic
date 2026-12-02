@@ -1448,6 +1448,71 @@ final class EngineCoreTests: XCTestCase {
         XCTAssertEqual(core.positionSample, before - 256 + 512, "a jump is relative to where the playhead is")
     }
 
+    /// The speaker plays a buffer the output latency after the render: about a quarter of a second
+    /// on Bluetooth headphones. Right after a start, what sounds is the start; right after a seek
+    /// or the loop's wrap, it is the line the song left. A light or a picture that read the new
+    /// line back from the anchor would show the stretch before it for that long: the cue before the
+    /// loop, the bar before the start. A clock is kept in phase with the new line at once.
+    func testWhatSoundsAfterAJumpIsTheLineTheSongLeft() throws {
+        let s = try song([[Note(pitch: 48, start: 0, length: 8 * bar)]])
+        let core = core()
+        publish(s.project, to: core)
+        let time = TimeConversion(tempoMap: s.project.tempoMap, sampleRate: rate)
+        let perTick = time.samplesPerTick(at: 0)
+        let latency = 12_000.0
+        var left = [Float](repeating: 0, count: 512), right = left
+        var host: UInt64 = 1_000
+        func block() {
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    guard let a = l.baseAddress, let b = r.baseAddress else { return }
+                    core.render(frameCount: 512, left: a, right: b, hostTime: host)
+                }
+            }
+            host += 512
+        }
+
+        // A start from bar 3: nothing played before its first frame, so the start sounds.
+        core.seek(toSample: time.sample(at: 2 * bar))
+        core.play()
+        block()
+        var anchor = try XCTUnwrap(core.timelineAnchor())
+        let start = Double(2 * bar)
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -512 - latency).tick, start, accuracy: 1e-6)
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -256).tick, start + 256 / perTick, accuracy: 1e-6)
+        XCTAssertLessThan(anchor.onLine(samplesAfterBuffer: -512 - latency).tick, start)
+
+        // Long after the start nothing jumped: what sounds is the line.
+        for _ in 0..<40 { block() }
+        anchor = try XCTUnwrap(core.timelineAnchor())
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -latency).tick,
+                       anchor.onLine(samplesAfterBuffer: -latency).tick, accuracy: 1e-9)
+
+        // A seek while playing: until the speaker reaches the new place, the old one sounds.
+        let wasAt = anchor.tick
+        let target = Double(6 * bar)
+        core.seek(toSample: time.sample(at: 6 * bar))
+        block()
+        anchor = try XCTUnwrap(core.timelineAnchor())
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -512 - latency).tick, wasAt - latency / perTick, accuracy: 1e-6)
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -100).tick, target + 412 / perTick, accuracy: 1e-6)
+
+        // The loop's wrap inside a buffer: the end of the pass before sounds, not the bar before the loop.
+        core.setLoop(0..<bar)
+        core.seek(toSample: 0)
+        let loopEnd = time.sample(at: bar)
+        let blocks = Int(loopEnd / 512) + 1
+        for _ in 0..<blocks { block() }
+        let afterWrap = Int64(blocks * 512) - loopEnd
+        XCTAssertEqual(core.positionSample, afterWrap, "the wrap fell inside the last buffer")
+        anchor = try XCTUnwrap(core.timelineAnchor())
+        let heard = anchor.sounding(samplesAfterBuffer: -latency).tick
+        XCTAssertEqual(heard, Double(bar) - (latency - Double(afterWrap)) / perTick, accuracy: 1e-6)
+        XCTAssertGreaterThan(heard, 0, "never before the loop")
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -1).tick, (Double(afterWrap) - 1) / perTick, accuracy: 1e-6)
+        XCTAssertLessThan(anchor.onLine(samplesAfterBuffer: -latency).tick, 0, "the line itself reaches back before the loop")
+    }
+
     /// The diagnostic log's sign of life: every render call counts once, stopped or playing,
     /// stereo or multichannel, however many chunks it takes.
     func testEveryRenderCallIsCountedOnceWhateverItsSize() throws {
