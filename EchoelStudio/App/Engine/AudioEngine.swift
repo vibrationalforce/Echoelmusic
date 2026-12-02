@@ -1749,14 +1749,30 @@ final class AudioEngine {
     /// Where the song is heard at host time `now`, in fractional ticks, and how many samples a
     /// tick lasts there. Taken from the position the render thread published with the host time
     /// of its last buffer, so it does not depend on when in that buffer it is asked, and it is
-    /// in the time base that buffer was actually rendered with. Nil while stopped.
+    /// in the time base that buffer was actually rendered with. It is the line the song plays on
+    /// now, also in the output latency after a jump: what a clock is kept in phase with and what a
+    /// take is stamped with. A picture or a light asks `heardTick(in:)`. Nil while stopped.
     func heardPosition(atHostTime now: UInt64) -> (tick: Double, samplesPerTick: Double)? {
+        reading(atHostTime: now) { anchor, samples in anchor.onLine(samplesAfterBuffer: samples) }
+    }
+
+    /// What sounds at host time `now`, for a picture or a light: `heardPosition`, read with
+    /// `TimelineAnchor.sounding`. Nil while stopped.
+    private func soundingPosition(atHostTime now: UInt64) -> (tick: Double, samplesPerTick: Double)? {
+        reading(atHostTime: now) { anchor, samples in anchor.sounding(samplesAfterBuffer: samples) }
+    }
+
+    /// The render thread's last anchor, read at the frame the speaker plays at host time `now`:
+    /// frames after the end of that buffer, output latency taken off.
+    private func reading(atHostTime now: UInt64,
+                         _ read: (EngineCore.TimelineAnchor, Double) -> (tick: Double, samplesPerTick: Double))
+        -> (tick: Double, samplesPerTick: Double)? {
         guard let core, isPlaying, let anchor = core.timelineAnchor() else { return nil }
         let rate = core.sampleRate
         let elapsed = (Double(now) - Double(anchor.hostTime)) * Double(Self.timebase.numer) / Double(Self.timebase.denom) / 1e9
         let samples = elapsed * rate - Double(anchor.frames) - Self.outputLatency * rate
-        let tick = anchor.tick + samples / anchor.samplesPerTick
-        return tick.isFinite ? (tick, anchor.samplesPerTick) : nil
+        let position = read(anchor, samples)
+        return position.tick.isFinite ? position : nil
     }
 
     private static let timebase: (numer: UInt32, denom: UInt32) = {
@@ -2050,7 +2066,7 @@ final class AudioEngine {
     /// `TimelineGeometry` sanitises what it draws (just after Play it can be a little negative).
     func heardTick(in project: Project) -> Double {
         guard isPlaying else { return Double(restingTick) }
-        if let heard = heardPosition(atHostTime: mach_absolute_time()) { return heard.tick }
+        if let heard = soundingPosition(atHostTime: mach_absolute_time()) { return heard.tick }
         return Double(playheadTick(in: project))
     }
 
