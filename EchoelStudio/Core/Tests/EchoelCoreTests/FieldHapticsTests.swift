@@ -51,6 +51,28 @@ final class FieldHapticsTests: XCTestCase {
         XCTAssertNil(session.last)
     }
 
+    @MainActor func testChangingTheLimitDuringPlaybackAffectsTheNextPulseWithoutRearming() async {
+        let sink = HapticSink(), session = FieldHaptics(output: sink)
+        let meter = MeterMap(signature: .common), bar = MusicalTime.ticksPerBar(.common)
+        session.setLimit(0.5)
+        session.observe(tick: 0, meter: meter, uptime: 0)
+        XCTAssertTrue(sink.pulses.isEmpty)
+        session.arm()
+        session.observe(tick: bar, meter: meter, uptime: 2)
+        session.setLimit(0.15)
+        session.observe(tick: 2 * bar, meter: meter, uptime: 4)
+        session.setLimit(0.4)
+        session.observe(tick: 3 * bar, meter: meter, uptime: 6)
+        XCTAssertEqual(sink.pulses.map(\.intensity), [0.5, 0.15, 0.4])
+        XCTAssertEqual(sink.started, 1)
+        session.mute()
+        XCTAssertEqual(sink.stops, 1)
+        session.setLimit(0.55)
+        session.observe(tick: 4 * bar, meter: meter, uptime: 8)
+        XCTAssertEqual(sink.pulses.count, 3)
+        XCTAssertEqual(session.state, .off)
+    }
+
     @MainActor func testLimitsBadClockSkippedBeatsAndRestart() async {
         let sink = HapticSink(), session = FieldHaptics(output: sink)
         let meter = MeterMap(signature: .common), quarter = MusicalTime.ticksPerQuarter
