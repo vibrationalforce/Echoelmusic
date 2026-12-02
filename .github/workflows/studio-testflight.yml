@@ -70,13 +70,25 @@ jobs:
           verdict=""
           while :; do
             now=$(date +%s)
-            runs=$(gh api "repos/$REPO/actions/workflows/studio.yml/runs?per_page=100" 2>/dev/null \
-                   || echo '{"workflow_runs":[]}')
-            seen=$(printf '%s' "$runs" | jq --arg sha "$SHA" \
-              '[.workflow_runs[] | select(.head_sha == $sha and .name == "Echoel Studio")] | length')
-            verdict=$(printf '%s' "$runs" | jq -r --arg sha "$SHA" '
-              [.workflow_runs[] | select(.head_sha == $sha and .name == "Echoel Studio")]
-              | sort_by(.run_started_at) | last
+            # Page through the workflow's runs, newest first. Collect this commit's runs and stop
+            # at the first page without one after a page with one, or when the list runs out. A
+            # dispatch or re-run on an older commit then still finds its run behind a hundred
+            # newer ones; the cap of ten pages (1,000 runs) only bounds the loop. Absence after
+            # all of it is still refusal, never approval.
+            matches='[]'
+            for page in 1 2 3 4 5 6 7 8 9 10; do
+              runs=$(gh api "repos/$REPO/actions/workflows/studio.yml/runs?per_page=100&page=$page" 2>/dev/null \
+                     || echo '{"workflow_runs":[]}')
+              found=$(printf '%s' "$runs" | jq --arg sha "$SHA" \
+                '[.workflow_runs[] | select(.head_sha == $sha and .name == "Echoel Studio")]')
+              if [ "$(printf '%s' "$found" | jq 'length')" = "0" ] \
+                 && [ "$(printf '%s' "$matches" | jq 'length')" != "0" ]; then break; fi
+              matches=$(jq -n --argjson a "$matches" --argjson b "$found" '$a + $b')
+              [ "$(printf '%s' "$runs" | jq '.workflow_runs | length')" -lt 100 ] && break
+            done
+            seen=$(printf '%s' "$matches" | jq 'length')
+            verdict=$(printf '%s' "$matches" | jq -r '
+              sort_by(.run_started_at) | last
               | select(. != null and .status == "completed")
               | .conclusion // empty')
             [ -n "$verdict" ] && break
