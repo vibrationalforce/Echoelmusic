@@ -1194,7 +1194,7 @@ final class AudioEngine {
         let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1, ring: recorder.ring)
         let session = AVAudioSession.sharedInstance()
         // The musician plays to what the headphones play, so a pair that plays later than it reports
-        // (its measured offset, `outputOffsetSeconds`) moves the take later by as much.
+        // (its measured offset, `outputOffsetSeconds`) moves the take earlier by as much.
         let latency = MusicalTime.integer(((session.inputLatency + session.outputLatency + outputOffsetSeconds)
                                            * core.sampleRate).rounded())
         // The map the take's first frame is stamped against: the one the engine plays now — a
