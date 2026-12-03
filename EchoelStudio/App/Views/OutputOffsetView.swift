@@ -6,7 +6,8 @@ import SwiftUI
 /// The headphone offset (the founder's answer for week 50), from the Song menu: the musician taps
 /// along with a click once on the device's speaker and once on the headphones, and the difference
 /// is kept for that pair of headphones (`OutputOffset`, `OutputOffsetClick`). The click plays
-/// through the listening player, so the song is never touched.
+/// through the listening player, so the song is never touched; never while the stream is live,
+/// which would carry it.
 struct OutputOffsetView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -25,7 +26,7 @@ struct OutputOffsetView: View {
     }
 }
 
-/// One tap-along: what plays, when it started and the taps so far. Main actor only.
+/// One tap-along: what plays, on which output, when it started and the taps so far. Main actor only.
 @MainActor
 @Observable
 final class OutputOffsetRun {
@@ -41,13 +42,31 @@ final class OutputOffsetRun {
     @ObservationIgnored private var click: OutputOffsetClick?
     @ObservationIgnored private var startSeconds: Double?
     @ObservationIgnored private var latency: Double = 0
+    /// The output the running tap-along plays on, read when it starts.
+    @ObservationIgnored private var output: (key: String, name: String, isSpeaker: Bool)?
     @ObservationIgnored private var speakerLag: Double?
-    @ObservationIgnored private var speakerOutput: String?
 
     var isListening: Bool { take != nil }
 
-    func start(_ engine: AudioEngine) {
+    func start(_ engine: AudioEngine, streaming: Bool) {
         guard take == nil else { return }
+        guard !streaming else {
+            message = "The stream is live and would carry the click. Stop the stream first."
+            return
+        }
+        guard let output = engine.currentOutput else {
+            message = "No sound output right now."
+            return
+        }
+        switch step {
+        case .speaker where !output.isSpeaker:
+            message = "This is \(output.name). Disconnect the headphones so the sound comes from the device's speaker."
+            return
+        case .headphones where output.isSpeaker:
+            message = "This is the device's speaker. Connect the headphones first."
+            return
+        default: break
+        }
         guard let rate = engine.sampleRate, let click = OutputOffsetClick(sampleRate: rate),
               let take = engine.playOutputCalibration(click) else {
             message = "No sound output is running right now."
@@ -55,6 +74,7 @@ final class OutputOffsetRun {
         }
         self.click = click
         self.take = take
+        self.output = output
         startSeconds = nil
         latency = engine.reportedOutputLatency
         taps = []
@@ -66,10 +86,19 @@ final class OutputOffsetRun {
         taps.append(engine.nowHostSeconds)
     }
 
-    func cancel(_ engine: AudioEngine) {
+    /// Stops a running tap-along without measuring.
+    func cancel(_ engine: AudioEngine, saying text: String? = nil) {
         guard take != nil else { return }
-        engine.preview.stop()
+        engine.endOutputCalibration(stop: true)
         take = nil
+        message = text
+    }
+
+    /// Starts over with the speaker.
+    func measureSpeakerAgain(_ engine: AudioEngine) {
+        cancel(engine)
+        step = .speaker
+        speakerLag = nil
         message = nil
     }
 
@@ -87,27 +116,28 @@ final class OutputOffsetRun {
     private func finish(_ engine: AudioEngine) {
         guard let ended = take else { return }
         take = nil
+        engine.endOutputCalibration(stop: false)
+        guard let output, engine.currentOutput?.key == output.key else {
+            message = "The output changed during the tap-along. Try again."
+            return
+        }
         guard let click, let startSeconds = startSeconds ?? engine.previewStartSeconds(ended),
               let lag = click.lag(taps: taps, startSeconds: startSeconds, outputLatency: latency) else {
             message = "The taps were too few or too uneven to measure. Tap on every click, and try again."
             return
         }
-        let output = engine.currentOutput
         switch step {
         case .speaker:
             speakerLag = lag
-            speakerOutput = output?.key
             step = .headphones
             message = "Speaker measured. Now connect the headphones and tap along again."
         case .headphones:
-            guard let output, output.key != speakerOutput, let speakerLag else {
-                message = "This is still the output you measured first. Connect the headphones, then tap along."
-                return
-            }
+            guard let speakerLag else { return }
             let offset = OutputOffset.offset(speakerLag: speakerLag, headphonesLag: lag)
             if engine.setOutputOffset(offset, for: output.key) {
                 message = "Kept for \(output.name): \(OutputOffsetText.milliseconds(offset))."
                 step = .speaker
+                self.speakerLag = nil
             } else {
                 message = "This device keeps offsets for \(OutputOffsetBook.capacity) outputs; forget one first."
             }
@@ -125,6 +155,7 @@ enum OutputOffsetText {
 
 private struct OutputOffsetPage: View {
     @Environment(AudioEngine.self) private var engine
+    @Environment(StreamingController.self) private var streaming
     @State private var run = OutputOffsetRun()
 
     var body: some View {
@@ -144,10 +175,15 @@ private struct OutputOffsetPage: View {
                     OutputOffsetTapPad(run: run)
                     Button("Cancel", role: .cancel) { run.cancel(engine) }
                 } else {
-                    Button("Start") { run.start(engine) }
-                        .disabled(engine.isPlaying)
+                    Button("Start") { run.start(engine, streaming: streaming.isOn) }
+                        .disabled(engine.isPlaying || streaming.isOn)
                     if engine.isPlaying {
                         Text("Stop the song first.").font(.footnote).foregroundStyle(.secondary)
+                    } else if streaming.isOn {
+                        Text("Stop the stream first: it would carry the click.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if run.step == .headphones {
+                        Button("Measure the Speaker Again") { run.measureSpeakerAgain(engine) }
                     }
                 }
                 if let message = run.message {
@@ -155,7 +191,12 @@ private struct OutputOffsetPage: View {
                 }
             }
         }
+        // While the click plays, a tap must never become a scroll.
+        .scrollDisabled(run.isListening)
         .task(id: run.take) { await run.follow(engine) }
+        .onChange(of: streaming.isOn) { _, on in
+            if on { run.cancel(engine, saying: "The stream went live, so the click stopped.") }
+        }
         .onDisappear { run.cancel(engine) }
     }
 }
@@ -172,18 +213,21 @@ private struct OutputOffsetCurrentSection: View {
     }
 
     @ViewBuilder private var row: some View {
-        Group {
-            if let output = engine.currentOutput {
-                LabeledContent(output.name) {
-                    Text(engine.outputOffsets.offsets[output.key].map(OutputOffsetText.milliseconds) ?? "Not measured")
-                        .monospacedDigit()
-                }
+        if let output = engine.currentOutput {
+            HStack {
+                Text(output.name)
+                Spacer()
+                Text(engine.outputOffsets.offsets[output.key].map(OutputOffsetText.milliseconds) ?? "Not measured")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
                 if engine.outputOffsets.offsets[output.key] != nil {
-                    Button("Forget This Offset", role: .destructive) { engine.forgetOutputOffset(for: output.key) }
+                    // Borderless: only the button itself forgets, never a tap elsewhere on the row.
+                    Button("Forget", role: .destructive) { engine.forgetOutputOffset(for: output.key) }
+                        .buttonStyle(.borderless)
                 }
-            } else {
-                Text("No output").foregroundStyle(.secondary)
             }
+        } else {
+            Text("No output").foregroundStyle(.secondary)
         }
     }
 }
@@ -194,6 +238,8 @@ private struct OutputOffsetTapPad: View {
     @Environment(AudioEngine.self) private var engine
     let run: OutputOffsetRun
     @State private var isDown = false
+    /// Resets by itself when the system cancels the touch, which `onEnded` never reports.
+    @GestureState private var pressing = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: 10)
@@ -204,6 +250,7 @@ private struct OutputOffsetTapPad: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($pressing) { _, state, _ in state = true }
                     .onChanged { _ in
                         guard !isDown else { return }
                         isDown = true
@@ -211,6 +258,7 @@ private struct OutputOffsetTapPad: View {
                     }
                     .onEnded { _ in isDown = false }
             )
+            .onChange(of: pressing) { _, now in if !now { isDown = false } }
             .accessibilityElement()
             .accessibilityLabel("Tap pad")
             .accessibilityValue("\(run.taps.count) taps")

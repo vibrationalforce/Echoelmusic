@@ -1521,10 +1521,11 @@ final class AudioEngine {
     }
 
     /// The output the sound goes to now: its key in the offset book (kind and identifier, as iOS
-    /// names the port) and its name to show. Nil without a route.
-    var currentOutput: (key: String, name: String)? {
+    /// names the port), its name to show, and whether it is the device's own speaker. Nil without
+    /// a route.
+    var currentOutput: (key: String, name: String, isSpeaker: Bool)? {
         guard let port = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return nil }
-        return ("\(port.portType.rawValue):\(port.uid)", port.portName)
+        return ("\(port.portType.rawValue):\(port.uid)", port.portName, port.portType == .builtInSpeaker)
     }
 
     /// Keeps a measured offset for an output; false when the book would not keep it.
@@ -1554,13 +1555,31 @@ final class AudioEngine {
 
     var nowHostSeconds: Double { hostSeconds(mach_absolute_time()) }
 
-    /// Plays the calibration's click track through the listening player, on the main pair, over
-    /// whatever plays. Nil while no graph runs: nothing would be heard.
+    /// The listening level and pair the calibration replaced, put back when it ends.
+    @ObservationIgnored private var listeningBeforeCalibration: (decibels: Double, cue: Bool)?
+
+    /// Plays the calibration's click track through the listening player, on the main pair at
+    /// −6 dB, over whatever plays. Nil while no graph runs: nothing would be heard.
     func playOutputCalibration(_ click: OutputOffsetClick) -> UInt64? {
         guard core != nil, engine.isRunning, let buffer = click.buffer(level: 1) else { return nil }
+        if listeningBeforeCalibration == nil {
+            let gain = Double(preview.gain)
+            listeningBeforeCalibration = (gain > 0 ? 20 * Foundation.log10(gain) : PreviewPlayer.levelRange.lowerBound,
+                                          preview.sendsToCue)
+        }
         preview.setCueOutput(false)
         preview.setLevel(decibels: -6)
         return preview.play(buffer)
+    }
+
+    /// Stops the calibration's click when `stop`, and puts back the listening level and pair it
+    /// replaced.
+    func endOutputCalibration(stop: Bool) {
+        if stop { preview.stop() }
+        guard let before = listeningBeforeCalibration else { return }
+        listeningBeforeCalibration = nil
+        preview.setLevel(decibels: before.decibels)
+        preview.setCueOutput(before.cue)
     }
 
     /// When take `take` played its first frame, in seconds on the clock of `nowHostSeconds`; nil
