@@ -26,8 +26,8 @@ public enum BodyTones {
         + "and 119 beats per minute, so a pulse in that range is its own tempo. Take Pulse holds the pulse as it is at that "
         + "moment; the tuning fork then sets the song's key, its tempo or, last, its concert pitch to it, and Undo takes it "
         + "back. What you choose is the song's own from then on and goes wherever the song goes; the song keeps no reading, "
-        + "and its tempo does not follow the pulse from here; that is Flow's. A pulse from Apple Health is not taken, and "
-        + "while the tempo leaves this device, a pulse is taken only with Share Body Data on. These are calculations from a "
+        + "and its tempo does not follow the pulse from here; that is Flow's. While "
+        + "the tempo leaves this device, a pulse is taken only with Share Body Data on. These are calculations from a "
         + "reading for making music, not a diagnosis; they claim nothing about what a tone does to a listener."
 
     /// Whose method, and where the pulse comes from.
