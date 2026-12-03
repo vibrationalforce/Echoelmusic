@@ -40,4 +40,15 @@ final class ExportLoudnessTests: XCTestCase {
         XCTAssertEqual(ExportLoudness.peak.peakGain(forTruePeak: -.infinity), 0, "silence")
         XCTAssertNil(ExportLoudness.minus14.peakGain(forTruePeak: 0.15))
     }
+
+    /// A set of stems takes one gain, the loudest stem's: one stem past the ceiling lowers every
+    /// stem by as much, and a set at or under it, or silent, keeps its level.
+    func testTheStemsOfASetShareTheLoudestStemsGain() {
+        XCTAssertEqual(ExportLoudness.stemGain(truePeaks: [-12, 2.5, -1.5]), -3.5, accuracy: 1e-12)
+        XCTAssertEqual(ExportLoudness.stemGain(truePeaks: [-12, -1, -30]), 0, "at the ceiling, never raised")
+        XCTAssertEqual(ExportLoudness.stemGain(truePeaks: [-.infinity, -.infinity]), 0, "silence")
+        XCTAssertEqual(ExportLoudness.stemGain(truePeaks: []), 0)
+        XCTAssertEqual(ExportLoudness.stemGain(truePeaks: [.nan, 0.5]), -1.5, accuracy: 1e-12,
+                       "a peak that is not a number decides nothing")
+    }
 }
