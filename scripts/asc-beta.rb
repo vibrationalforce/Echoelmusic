@@ -34,15 +34,26 @@
 # Wiring it into .github/workflows/studio-testflight.yml is founder-gated.
 # =============================================================================
 
+# `platforms` uses 1 for "a device is not offered", so its errors exit 3 instead. Ruby ends
+# an uncaught exception with 1, so for `platforms` a crash is turned into 3 here, before any
+# require can fail; the other subcommands keep Ruby's own behaviour.
+ERROR_EXIT = ARGV[0] == 'platforms' ? 3 : 1
+if ERROR_EXIT == 3
+  at_exit do
+    crash = $!
+    if crash && !crash.is_a?(SystemExit)
+      puts "::error title=ASC::platforms stopped on #{crash.class}"
+      exit ERROR_EXIT
+    end
+  end
+end
+
 require 'jwt'
 require 'openssl'
 require 'net/http'
 require 'uri'
 require 'json'
 require 'time'
-
-# `platforms` uses 1 for "a device is not offered", so its errors exit 3 instead.
-ERROR_EXIT = ARGV[0] == 'platforms' ? 3 : 1
 
 def env!(name)
   value = ENV[name].to_s
@@ -192,13 +203,15 @@ end
 
 PRIVATE = /email|name|tester/i
 
-def listed(path)
+# strict: a 200 whose body is not a list of records is an error, not an empty list.
+def listed(path, strict: false)
   items = []
   url = path
   while url
     code, parsed = call(:get, url)
-    unless code == 200
-      puts "::error title=ASC::#{path.split('?').first} HTTP #{code} #{reason(parsed)}"
+    unless code == 200 && (!strict || parsed['data'].is_a?(Array))
+      why = code == 200 ? 'answer is not a list' : reason(parsed)
+      puts "::error title=ASC::#{path.split('?').first} HTTP #{code} #{why}"
       exit ERROR_EXIT
     end
     items.concat(parsed['data'] || [])
@@ -244,9 +257,11 @@ def platforms(build, version)
   build_attrs = parsed.dig('data', 'attributes') || {}
   code, parsed = call(:get, "/v1/builds/#{build_id}/buildBetaDetail")
   detail_attrs = code == 200 ? (parsed.dig('data', 'attributes') || {}) : nil
-  puts "::warning title=ASC::buildBetaDetail HTTP #{code} #{reason(parsed)}: every device stays open" if detail_attrs.nil?
-  linked = listed("/v1/builds/#{build_id}/betaGroups?limit=50").map { |g| g['id'] }
-  groups = listed("/v1/apps/#{APP_ID}/betaGroups?limit=50")
+  if detail_attrs.nil? && AscPlatforms.build_state(build_attrs)[0] == :yes
+    puts "::warning title=ASC::buildBetaDetail HTTP #{code} #{reason(parsed)}: every device stays open"
+  end
+  linked = listed("/v1/builds/#{build_id}/betaGroups?limit=50", strict: true).map { |g| g['id'] }
+  groups = listed("/v1/apps/#{APP_ID}/betaGroups?limit=50", strict: true)
   rows = AscPlatforms.rows(build_attrs, detail_attrs, groups, linked)
   table = AscPlatforms.table(build, rows)
   puts table

@@ -65,6 +65,24 @@ module AscPlatforms
     'externalBuildState' => %w[IN_BETA_TESTING BETA_APPROVED]
   }.freeze
 
+  # Is the build in this group's kind of testing? true, false or nil (unknown). When Apple
+  # does not say whether the group is internal, only both states ready answers true.
+  def self.ready?(group, detail_attrs)
+    kinds = case (group['attributes'] || {})['isInternalGroup']
+            when true then ['internalBuildState']
+            when false then ['externalBuildState']
+            else READY.keys
+            end
+    answers = kinds.map do |key|
+      state = detail_attrs[key]
+      state.nil? ? nil : READY.fetch(key).include?(state)
+    end
+    return true if answers.all?(true)
+    return false if kinds.length == 1 && answers == [false]
+
+    nil
+  end
+
   # One row per platform: [platform, :yes | :no | :open, groups that offer it, detail].
   # A group counts only once Apple let the build into its kind of testing (internal or
   # external). detail_attrs nil = Apple did not answer the beta detail: every row is open.
@@ -80,10 +98,8 @@ module AscPlatforms
       unknown = []
       groups.each do |group|
         verdict = offered(group, linked_ids, switch)
-        internal = (group['attributes'] || {})['isInternalGroup'] == true
         name = (group['attributes'] || {})['name'].to_s
-        state = detail_attrs[internal ? 'internalBuildState' : 'externalBuildState']
-        ready = state.nil? ? nil : READY.fetch(internal ? 'internalBuildState' : 'externalBuildState').include?(state)
+        ready = ready?(group, detail_attrs)
         if verdict == true && ready == true
           offering << name
         elsif verdict.nil? || (verdict == true && ready.nil?)
@@ -155,6 +171,12 @@ module AscPlatforms
     check.call('internal state not answered: open', rows(valid, {}, [inside], [])[0][1], :open)
     check.call('internal state blocks testing: not offered',
                rows(valid, { 'internalBuildState' => 'MISSING_EXPORT_COMPLIANCE' }, [inside], [])[0][1], :no)
+    unsure = { 'id' => 'g4', 'attributes' => { 'name' => 'Linked' } }
+    check.call('linked group, kind not answered, only external ready: open',
+               rows(valid, { 'externalBuildState' => 'IN_BETA_TESTING' }, [unsure], ['g4'])[0][1], :open)
+    check.call('linked group, kind not answered, both ready: offered',
+               rows(valid, { 'externalBuildState' => 'IN_BETA_TESTING', 'internalBuildState' => 'IN_BETA_TESTING' },
+                    [unsure], ['g4'])[0][1], :yes)
     check.call('expiry not answered: open', rows({ 'processingState' => 'VALID' }, ready, [inside], [])[0][1], :open)
 
     if failures.empty?
