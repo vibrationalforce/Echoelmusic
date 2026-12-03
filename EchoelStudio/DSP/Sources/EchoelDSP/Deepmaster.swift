@@ -427,7 +427,10 @@ public final class Deepmaster: @unchecked Sendable {
     public var settings: Settings {
         didSet {
             let held = settings.clamped
-            if held != settings { settings = held } else { configure() }
+            // Assigning inside its own didSet does not call the observer again: configure here,
+            // for the clamped values too.
+            if held != settings { settings = held }
+            configure()
         }
     }
 

@@ -422,6 +422,31 @@ final class DeepmasterTests: XCTestCase {
         XCTAssertEqual(master.settings.output, -24)
     }
 
+    func testAClampedSettingReachesTheSound() {
+        // Assigning a property inside its own didSet does not call the observer again, so the
+        // clamped settings must still configure the chain: an out-of-range or non-finite field
+        // renders like the clamped value, and the other fields of the same assignment count.
+        var wild = Deepmaster.Settings()
+        wild.input = 30
+        wild.output = -40
+        wild.tilt = .nan
+        var held = Deepmaster.Settings()
+        held.input = 24
+        held.output = -24
+        let master = Deepmaster(sampleRate: 48_000)
+        master.settings = wild
+        XCTAssertEqual(master.settings, held)
+        var seed: UInt32 = 12_345
+        let expected = render(held, count: 6_000)
+        for n in 0..<6_000 {
+            let x = Self.program(n, &seed)
+            let y = master.tick(x.0, x.1)
+            XCTAssertEqual(y.0, expected[n].0, accuracy: 1e-12, "left \(n)")
+            XCTAssertEqual(y.1, expected[n].1, accuracy: 1e-12, "right \(n)")
+            if Swift.abs(y.0 - expected[n].0) > 1e-12 { break }
+        }
+    }
+
     func testResetRendersTheSameAsAFreshChain() {
         var s = Deepmaster.Settings()
         s.glueMix = 100
