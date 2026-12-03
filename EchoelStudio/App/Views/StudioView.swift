@@ -280,6 +280,7 @@ struct StudioView: View {
         case let .transcribe(track, region): TranscribeView(trackID: track, regionID: region)
         case .subtitles: SubtitlesView()
         case .browser: MediaBrowserView()
+        case .outputOffset: OutputOffsetView()
         case let .importAudio(track, start):
             AudioFilePicker(pick: { url in
                 router.sheet = nil
@@ -1490,6 +1491,9 @@ struct SongMenu: View {
                 Toggle(isOn: Binding(get: { engine.headphoneSpatial }, set: { engine.setHeadphoneSpatial($0) })) {
                     Label("Headphone Spatial Monitor", systemImage: "headphones")
                 }
+                // Wireless headphones play later than they report: tap along once on the speaker
+                // and once on them (week 50).
+                Button("Headphone Offset…", systemImage: "ear") { router.sheet = .outputOffset }
                 // Flow from the song itself, next to the other things a tempo can follow — before,
                 // only the Instrument page could turn it on (hidden-features audit 2026-11-20, #3).
                 if let flow {

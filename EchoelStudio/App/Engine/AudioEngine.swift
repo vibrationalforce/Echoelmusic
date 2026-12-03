@@ -1502,6 +1502,74 @@ final class AudioEngine {
     /// Seconds from the device playing a frame to the speaker.
     var outputLatencySeconds: Double { Self.outputLatency }
 
+    // MARK: Output offset (the founder's answer for week 50)
+
+    /// The offsets measured per output on this device (`OutputOffsetBook`), kept in the device's
+    /// settings, never in a song.
+    private(set) var outputOffsets: OutputOffsetBook = AudioEngine.loadOutputOffsets()
+    private static let outputOffsetsKey = "outputOffsets"
+
+    private static func loadOutputOffsets() -> OutputOffsetBook {
+        guard let data = UserDefaults.standard.data(forKey: outputOffsetsKey),
+              let book = try? JSONDecoder().decode(OutputOffsetBook.self, from: data) else { return OutputOffsetBook() }
+        return book
+    }
+
+    private func storeOutputOffsets() {
+        guard let data = try? JSONEncoder().encode(outputOffsets) else { return }
+        UserDefaults.standard.set(data, forKey: Self.outputOffsetsKey)
+    }
+
+    /// The output the sound goes to now: its key in the offset book (kind and identifier, as iOS
+    /// names the port) and its name to show. Nil without a route.
+    var currentOutput: (key: String, name: String)? {
+        guard let port = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return nil }
+        return ("\(port.portType.rawValue):\(port.uid)", port.portName)
+    }
+
+    /// Keeps a measured offset for an output; false when the book would not keep it.
+    @discardableResult
+    func setOutputOffset(_ seconds: Double, for key: String) -> Bool {
+        guard outputOffsets.set(seconds, for: key) else { return false }
+        storeOutputOffsets()
+        return true
+    }
+
+    func forgetOutputOffset(for key: String) {
+        outputOffsets.remove(key)
+        storeOutputOffsets()
+    }
+
+    /// The output latency the device reports, unclamped: what the tap-along corrects for, so the
+    /// taps measure only what it leaves out. Zero when it is no number.
+    var reportedOutputLatency: Double {
+        let latency = AVAudioSession.sharedInstance().outputLatency
+        return latency.isFinite ? Swift.max(latency, 0) : 0
+    }
+
+    /// A host time in seconds, on the clock of `nowHostSeconds`.
+    func hostSeconds(_ hostTime: UInt64) -> Double {
+        Double(hostTime) * Double(Self.timebase.numer) / Double(Self.timebase.denom) / 1e9
+    }
+
+    var nowHostSeconds: Double { hostSeconds(mach_absolute_time()) }
+
+    /// Plays the calibration's click track through the listening player, on the main pair, over
+    /// whatever plays. Nil while no graph runs: nothing would be heard.
+    func playOutputCalibration(_ click: OutputOffsetClick) -> UInt64? {
+        guard core != nil, engine.isRunning, let buffer = click.buffer(level: 1) else { return nil }
+        preview.setCueOutput(false)
+        preview.setLevel(decibels: -6)
+        return preview.play(buffer)
+    }
+
+    /// When take `take` played its first frame, in seconds on the clock of `nowHostSeconds`; nil
+    /// until it started (`PreviewPlayer.start(of:)`).
+    func previewStartSeconds(_ take: UInt64) -> Double? {
+        guard let core, let start = preview.start(of: take), core.sampleRate > 0 else { return nil }
+        return hostSeconds(start.hostTime) + Double(start.frame) / core.sampleRate
+    }
+
     /// Where the song is heard at host time `now`, in fractional ticks, and how many samples a
     /// tick lasts there. Taken from the position the render thread published with the host time
     /// of its last buffer, so it does not depend on when in that buffer it is asked, and it is
