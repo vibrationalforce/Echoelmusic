@@ -51,6 +51,7 @@ final class EffectKernelTests: XCTestCase {
                                 "softness", "ceiling", "mix"],
             .deEsser: ["frequency", "threshold", "range", "listen"],
             .duck: ["rate", "depth", "attack", "release", "curve", "offset"],
+            .envelopeFollower: ["attack", "release", "gain", "floor"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
@@ -102,6 +103,26 @@ final class EffectKernelTests: XCTestCase {
         let late = EffectKernel(effect: .duck, sampleRate: rate)
         late.follow(beat: 0.5, tempo: 120, isPlaying: true)
         XCTAssertGreaterThan(process(late, [Float](repeating: 1, count: 1_200))[1_199], 0.5)
+    }
+
+    /// The Envelope Follower passes the sound as it came and reads its level; Gain raises the
+    /// reading; reset reads silence again; no other effect reads a level.
+    func testTheEnvelopeFollowerReadsTheLevelAndLeavesTheSound() {
+        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).followerLevel != nil },
+                       [.envelopeFollower])
+        let tone: [Float] = (0..<9_600).map { (index: Int) -> Float in 0.25 * Float(sin(2 * Double.pi * 220 * Double(index) / 48_000)) }
+        let kernel = EffectKernel(effect: .envelopeFollower, sampleRate: rate)
+        XCTAssertEqual(kernel.followerLevel, 0)
+        XCTAssertEqual(process(kernel, tone).map(\.bitPattern), tone.map(\.bitPattern))
+        // −12 dBFS on the −48 dB floor: three quarters.
+        let plain = try? XCTUnwrap(kernel.followerLevel)
+        XCTAssertEqual(plain ?? 0, 36.0 / 48, accuracy: 0.03)
+        let raised = EffectKernel(effect: .envelopeFollower, sampleRate: rate)
+        raised.setParameter(2, 12)
+        _ = process(raised, tone)
+        XCTAssertGreaterThan(raised.followerLevel ?? 0, (plain ?? 1) + 0.2)
+        raised.reset()
+        XCTAssertEqual(raised.followerLevel, 0)
     }
 
     /// The clipper's ranges and defaults as they shipped, and its delay reported to the host in

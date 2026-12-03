@@ -24,7 +24,8 @@ struct ModulateMenu: View {
                                                         (.coherence, "Coherence"), (.breath, "Breath"),
                                                         (.motionTiltX, "Tilt Left/Right"), (.motionTiltY, "Tilt Forward/Back"),
                                                         (.motionRotation, "Turning"), (.motionEnergy, "Movement"),
-                                                        (.lfo1, "Bar LFO"), (.weave1, "Bar Weave")]
+                                                        (.lfo1, "Bar LFO"), (.weave1, "Bar Weave"),
+                                                        (.envelope1, "Envelope Follower")]
     /// The depths offered, as a share of the control's travel.
     static let depths: [Double] = [0.1, 0.25, 0.5, 1]
 

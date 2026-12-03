@@ -147,7 +147,9 @@ final class StoredNamesTests: XCTestCase {
                         // The phone's own motion (Recovery 9), added at the end inside format 4.
                         "body.motion.tiltX", "body.motion.tiltY", "body.motion.rotation", "body.motion.energy",
                         // The Weave's bar value, added at the end inside format 4 (2026-11-06).
-                        "weave.1"])
+                        "weave.1",
+                        // The Envelope Follower's level, added at the end inside format 4 (2026-12-03).
+                        "envelope.1"])
         for curve in ["linear", "square"] { XCTAssertNotNil(ModulationRoute.Curve(rawValue: curve), curve) }
         for polarity in ["unipolar", "bipolar"] { XCTAssertNotNil(ModulationRoute.Polarity(rawValue: polarity), polarity) }
         for device in ["synth", "drums", "sampler", "plugin"] {
@@ -183,7 +185,7 @@ final class StoredNamesTests: XCTestCase {
         // position — so a standard effect's id is never changed; a new effect adds its own at the end.
         XCTAssertEqual(StandardEffect.allCases.map(\.component.subtype),
                        ["eEQ5", "eCmp", "eDly", "eRvb", "eCho", "ePhs", "eFlg", "eLim", "eSat", "eTrm", "eBit", "eTap",
-                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eDck"].map(PluginComponent.code),
+                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eDck", "eEnv"].map(PluginComponent.code),
                        "never change a standard effect's id; a new effect goes at the end")
     }
 

@@ -24,6 +24,10 @@ public enum ModulationSource: String, Codable, Sendable, CaseIterable {
     /// Read from the song position and the key, like `lfo.1`, so an export moves exactly as
     /// playback does — whatever the Field look shows. Added inside format 4, 2026-11-06.
     case weave1 = "weave.1"
+    /// The level of the song's Envelope Follower (a standard effect on an insert), 0 … 1: the first
+    /// one, tracks in their order, then the master. Read from the sound itself, so an export moves
+    /// exactly as playback does. Added inside format 4, 2026-12-03.
+    case envelope1 = "envelope.1"
 }
 
 /// One route: a source moves one parameter by `depth` (−1 … 1) through a curve. Wave W2. Stored

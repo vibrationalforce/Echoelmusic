@@ -124,11 +124,12 @@ final class PhoneMotionTests: XCTestCase {
     }
 
     /// The four sources follow the MIDI controller in the list, in this order, where they were added
-    /// at its end (only the Weave's bar value came after them) — the engine finds a live value by its place.
+    /// at its end (only the Weave's bar value and the Envelope Follower's level came after them) — the
+    /// engine finds a live value by its place.
     func testTheFourSourcesFollowTheMIDIControllerInOrder() throws {
         let all = ModulationSource.allCases
         let first = try XCTUnwrap(all.firstIndex(of: .midiCC1)) + 1
         XCTAssertEqual(Array(all[first..<(first + 4)]), PhoneMotion.sources)
-        XCTAssertEqual(Array(all.suffix(from: first + 4)), [.weave1])
+        XCTAssertEqual(Array(all.suffix(from: first + 4)), [.weave1, .envelope1])
     }
 }

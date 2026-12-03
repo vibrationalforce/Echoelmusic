@@ -418,6 +418,13 @@ public final class StandardEffectUnit: AUAudioUnit {
     }
 }
 
+extension StandardEffectUnit: ModulationLevelReading {
+    /// The Envelope Follower's level (`EffectKernel.followerLevel`); nil for every other effect.
+    public var modulationLevel: Double? {
+        render.kernel.followerLevel
+    }
+}
+
 extension StandardEffectUnit: SongKeyFollowing {
     /// The song's key from the app's engine (VOX), from any thread: the kernel takes only a change,
     /// at the start of its next block, like a parameter.

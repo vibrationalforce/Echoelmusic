@@ -1,6 +1,24 @@
 import EchoelCore
+import EchoelKernels
 import XCTest
 @testable import EchoelEngine
+
+/// An insert that reads a level, as Echoel's Envelope Follower does: `level` is what it read last.
+private final class LevelInsert: HostedProcessor, @unchecked Sendable {
+    let sampleRate: Double
+    let isBypassed: Bool
+    let insert: InsertID? = nil
+    let parameterRanges: [UInt64: ClosedRange<Float>] = [:]
+    var level: Double?
+    init(sampleRate: Double, level: Double?, isBypassed: Bool = false) {
+        self.sampleRate = sampleRate
+        self.level = level
+        self.isBypassed = isBypassed
+    }
+    var modulationLevel: Double? { level }
+    func schedule(address: UInt64, value: Float, offset: Int, ramp: Int) {}
+    func process(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>) {}
+}
 
 /// A route moves a track's or the master's fader and pan as a lane does (W2 E2/E3): exactly the
 /// stored value while the source is absent, along the control's travel while it is measured,
@@ -16,11 +34,56 @@ final class MixModulationTests: XCTestCase {
         return (project, keys)
     }
 
-    private func snapshot(_ project: Project, inputs: ModulationInputs?) -> EngineSnapshot {
+    private func snapshot(_ project: Project, inputs: ModulationInputs?, effects: [TrackID: [any HostedProcessor]] = [:],
+                          masterEffects: [any HostedProcessor] = []) -> EngineSnapshot {
         var slots = SlotAssigner(capacity: EngineCore(sampleRate: rate).slotCapacity)
         slots.update(for: project)
         return EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
-                              sampleRate: rate, generation: 1, modulation: inputs)
+                              sampleRate: rate, generation: 1, effects: effects, masterEffects: masterEffects,
+                              modulation: inputs)
+    }
+
+    func testTheEnvelopeFollowerMovesTheFaderLiveAndInAnExport() throws {
+        let (project, keys) = try song { [ModulationRoute(source: .envelope1, target: .volume($0), depth: -1)] }
+        let follower = LevelInsert(sampleRate: rate, level: 0)
+        // An export passes no inputs: the follower reads the sound, so it moves the fader there too.
+        for inputs in [ModulationInputs(), nil] {
+            let lane = try XCTUnwrap(snapshot(project, inputs: inputs, effects: [keys: [follower]]).lanes.first)
+            let mix = try XCTUnwrap(lane.mix, "a route from the follower moves the track's gains")
+            follower.level = 0
+            XCTAssertEqual(mix.gains(at: 0).0, lane.gainLeft, accuracy: 1e-6, "silence leaves the fader")
+            follower.level = 1
+            XCTAssertEqual(mix.gains(at: 0).0, 0, accuracy: 1e-6, "a full level, full depth down, closes it")
+            follower.level = .nan
+            XCTAssertEqual(mix.gains(at: 0).0, lane.gainLeft, accuracy: 1e-6, "a level that is no number adds nothing")
+        }
+    }
+
+    func testWithoutAFollowerTheRouteDoesNotCompile() throws {
+        let (project, keys) = try song { [ModulationRoute(source: .envelope1, target: .volume($0), depth: -1)] }
+        XCTAssertNil(snapshot(project, inputs: ModulationInputs()).lanes.first?.mix)
+        // A bypassed follower is skipped by the engine, so its level would stand still: it reads nothing.
+        let bypassed = LevelInsert(sampleRate: rate, level: 1, isBypassed: true)
+        XCTAssertNil(snapshot(project, inputs: ModulationInputs(), effects: [keys: [bypassed]]).lanes.first?.mix)
+        // Any other insert reads no level.
+        let other = LevelInsert(sampleRate: rate, level: nil)
+        XCTAssertNil(snapshot(project, inputs: ModulationInputs(), effects: [keys: [other]]).lanes.first?.mix)
+    }
+
+    func testTheFirstFollowerInSongOrderIsTheOneRead() throws {
+        var (project, keys) = try song { _ in [ModulationRoute(source: .envelope1, target: .masterVolume, depth: -1)] }
+        let bass = TrackID()
+        try Command.addTrack(id: bass, name: "Bass", kind: .instrument, index: nil).apply(to: &project)
+        let first = LevelInsert(sampleRate: rate, level: 1)
+        let second = LevelInsert(sampleRate: rate, level: 0)
+        let master = LevelInsert(sampleRate: rate, level: 0)
+        let routes = try XCTUnwrap(MixModulation(.masterVolume, in: project, inputs: nil, follower: first))
+        XCTAssertLessThan(routes.value(0), -100, "a full level, full depth down, takes the master to the fader's floor")
+        let picked = snapshot(project, inputs: nil, effects: [bass: [second], keys: [LevelInsert(sampleRate: rate, level: nil), first]],
+                              masterEffects: [master])
+        XCTAssertTrue(picked.lanes.first?.mix?.master?.volumeRoutes?.follower === first, "the Keys track comes first, its second insert reads")
+        let onlyMaster = snapshot(project, inputs: nil, masterEffects: [master])
+        XCTAssertTrue(onlyMaster.lanes.first?.mix?.master?.volumeRoutes?.follower === master, "with no track's follower, the master's")
     }
 
     func testAnAbsentSourceLeavesTheFaderWhereItIs() throws {

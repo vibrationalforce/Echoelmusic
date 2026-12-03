@@ -377,7 +377,8 @@ and forward tilt, 0.5 lying flat; turning, 0.5 at rest; movement without gravity
 A format-4 build from before that date refuses a song with one of these four, as it refused any
 source it did not know until 2026-11-05; and — added inside format 4 (2026-11-06) — `weave.1`,
 which a build from 2026-11-05 (when unknown sources began to be kept) to that date keeps inactive
-and an earlier format-4 build refuses with the song; `target` a parameter address in its text form; `depth` −1 … 1; `curve`
+and an earlier format-4 build refuses with the song; and — added inside format 4 (2026-12-03) —
+`envelope.1`, which a build from 2026-11-05 to that date keeps inactive; `target` a parameter address in its text form; `depth` −1 … 1; `curve`
 `linear` or `square` (signed: `u·|u|`); `polarity` `unipolar` (the source's 0 … 1 as is) or
 `bipolar` (centred, −1 … 1); `enabled` true or false. A route is never guessed: since 2026-11-05
 a route with an unknown source, curve or polarity, or on a parameter this build does not know, is
@@ -393,7 +394,10 @@ meter, the share of the lit cells in that bar's row of the Weave — rule 90 on 
 started from the key's pitch classes as twelve cells at 24 … 35 (C at 24), one generation per bar
 counted from the song's first bar. From the previous bar's share it glides into the bar's own over
 the bar's first eighth (at least a sixteenth note, all of a shorter bar), along a smoothstep, and
-holds it to the bar's end; the first bar starts at its own. A route stores how a source moves a
+holds it to the bar's end; the first bar starts at its own. `envelope.1` is the level of the
+song's Envelope Follower (the standard effect `eEnv` on an insert that is not bypassed: the first
+one, tracks in their order and each track's inserts in theirs, then the master's), 0 … 1, read
+after the follower's last block of audio; with no such insert it adds nothing. A route stores how a source moves a
 parameter, never what the source measured. How a body source moved during a recording is kept only
 as its body take (below, format 5).
 
@@ -407,8 +411,8 @@ the song.
 
 - `source` — a modulation source that measures the body, named as a route names it: `body.heartRate`
   `body.hrv` `body.coherence` `body.breath` `body.motion.tiltX` `body.motion.tiltY`
-  `body.motion.rotation` `body.motion.energy`. A take of `lfo.1`, `macro.1`, `midi.cc.1` or `weave.1`
-  refuses the song.
+  `body.motion.rotation` `body.motion.energy`. A take of `lfo.1`, `macro.1`, `midi.cc.1`, `weave.1` or
+  `envelope.1` refuses the song.
 - `runs` — `[{ticks, values}]`, at least one, in song order: the stretches in which the source was
   measured without a break. A run holds its points as two lists of one length, the n-th value at the
   n-th tick: at least two points in a run and at most 50 000 in the whole take. Every tick lies on

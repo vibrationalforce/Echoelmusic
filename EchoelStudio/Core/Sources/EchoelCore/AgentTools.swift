@@ -457,7 +457,9 @@ public enum AgentTools {
                                                  "softclipper": .multibandClipper, "mbclipper": .multibandClipper,
                                                  "deesser": .deEsser, "sibilance": .deEsser,
                                                  "duck": .duck, "ducker": .duck, "pump": .duck, "volumeshaper": .duck,
-                                                 "kickduck": .duck]
+                                                 "kickduck": .duck,
+                                                 "envelopefollower": .envelopeFollower, "envelope": .envelopeFollower,
+                                                 "follower": .envelopeFollower, "envfollower": .envelopeFollower]
         guard let effect = aliases[key] else {
             throw AgentError.invalid("There is no effect \"\(name)\". Effects: \(StandardEffect.allCases.map(\.title).joined(separator: ", ")).")
         }

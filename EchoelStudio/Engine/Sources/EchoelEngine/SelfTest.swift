@@ -184,6 +184,7 @@ public struct SelfTest: Sendable {
         case .multibandClipper: "multibandClipper"
         case .deEsser: "deEsser"
         case .duck: "duck"
+        case .envelopeFollower: "envelopeFollower"
         }
     }
 

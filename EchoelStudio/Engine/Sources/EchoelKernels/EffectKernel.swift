@@ -54,6 +54,8 @@ public final class EffectKernel: @unchecked Sendable {
     private let revision = Atomic<UInt64>(0)
     private var applied: UInt64 = .max
     private let reductionBits = Atomic<UInt32>(0)
+    /// The envelope follower's level (`Float` bits), written by the render thread after each block.
+    private let levelBits = Atomic<UInt32>(0)
     /// The song's key (`SongKey.packed`), which the harmonizer's key-following styles sing in. Any
     /// thread writes it (`follow(key:)`); the render thread picks it up with the parameters. Until
     /// a host tells it — another app has no song key — it is C, with no scale: major on C.
@@ -107,6 +109,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let multibandClipper: MultibandClipper?
     private let deEsser: DeEsser?
     private let duck: Duck?
+    private let envelopeFollower: EnvelopeFollower?
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -162,6 +165,7 @@ public final class EffectKernel: @unchecked Sendable {
         multibandClipper = effect == .multibandClipper ? MultibandClipper(sampleRate: self.sampleRate) : nil
         deEsser = effect == .deEsser ? DeEsser(sampleRate: self.sampleRate) : nil
         duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
+        envelopeFollower = effect == .envelopeFollower ? EnvelopeFollower(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -249,6 +253,13 @@ public final class EffectKernel: @unchecked Sendable {
 
     /// The key the effect plays in now.
     public var key: SongKey { SongKey(packed: keyBits.load(ordering: .relaxed)) }
+
+    /// The envelope follower's level after the last block, 0 … 1, for the engine to move other
+    /// values with; nil for every other effect. Any thread reads it.
+    public var followerLevel: Double? {
+        guard effect == .envelopeFollower else { return nil }
+        return Double(Float(bitPattern: levelBits.load(ordering: .relaxed)))
+    }
 
     /// Whether the effect keeps time with the host's beat (`follow(beat:tempo:isPlaying:)`): the
     /// Duck. A unit asks its host where the song is only for such an effect.
@@ -364,6 +375,8 @@ public final class EffectKernel: @unchecked Sendable {
         multibandClipper?.reset()
         deEsser?.reset()
         duck?.reset()
+        envelopeFollower?.reset()
+        if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
     /// Render thread: processes `frames` samples in place.
@@ -472,6 +485,10 @@ public final class EffectKernel: @unchecked Sendable {
             deEsser.process(left: left, right: right, frames: frames)
             reductionBits.store(deEsser.reduction.bitPattern, ordering: .relaxed)
         case .duck: duck?.process(left: left, right: right, frames: frames)
+        case .envelopeFollower:
+            guard let envelopeFollower else { return }
+            envelopeFollower.process(left: left, right: right, frames: frames)
+            levelBits.store(Float(envelopeFollower.level).bitPattern, ordering: .relaxed)
         }
     }
 
@@ -626,6 +643,10 @@ public final class EffectKernel: @unchecked Sendable {
             let s = Duck.Settings(rate: Int(value(0).rounded()), depth: value(1), attack: value(2), release: value(3),
                                   curve: value(4), offset: value(5))
             if s != duck.settings { duck.settings = s }
+        case .envelopeFollower:
+            guard let envelopeFollower else { return }
+            let s = EnvelopeFollower.Settings(attack: value(0), release: value(1), gain: value(2), floor: value(3))
+            if s != envelopeFollower.settings { envelopeFollower.settings = s }
         }
     }
 
@@ -838,6 +859,11 @@ public final class EffectKernel: @unchecked Sendable {
             add("release", "Release", 0.05...1, 0.5, .amount)
             add("curve", "Curve", 0...1, 0.5, .amount)
             add("offset", "Offset", 0...1, 0, .amount)
+        case .envelopeFollower:
+            add("attack", "Attack", 0.0001...0.5, 0.005, .seconds)
+            add("release", "Release", 0.005...3, 0.15, .seconds)
+            add("gain", "Gain", -24...24, 0, .decibels)
+            add("floor", "Floor", -90...(-6), -48, .decibels)
         }
         return list
     }
