@@ -53,18 +53,24 @@ module AscPlatforms
   def self.build_state(build_attrs)
     state = build_attrs['processingState']
     return [:no, 'expired'] if build_attrs['expired'] == true
+    return [:open, 'expiry not answered'] if build_attrs['expired'].nil?
     return [:yes, 'VALID'] if state == 'VALID'
     return [:no, state] if %w[INVALID FAILED].include?(state)
 
     [:open, state || 'not visible']
   end
 
+  READY = {
+    'internalBuildState' => %w[IN_BETA_TESTING READY_FOR_BETA_TESTING],
+    'externalBuildState' => %w[IN_BETA_TESTING BETA_APPROVED]
+  }.freeze
+
   # One row per platform: [platform, :yes | :no | :open, groups that offer it, detail].
-  # External groups count only once Apple let the build into external testing.
+  # A group counts only once Apple let the build into its kind of testing (internal or
+  # external). detail_attrs nil = Apple did not answer the beta detail: every row is open.
   def self.rows(build_attrs, detail_attrs, groups, linked_ids)
     built, why = build_state(build_attrs)
-    external_state = (detail_attrs || {})['externalBuildState']
-    external_ok = %w[IN_BETA_TESTING BETA_APPROVED].include?(external_state)
+    built, why = [:open, 'beta detail not answered'] if built == :yes && detail_attrs.nil?
     PLATFORMS.map do |platform, switch|
       if built != :yes
         next [platform, built, [], "build #{why}"]
@@ -76,9 +82,11 @@ module AscPlatforms
         verdict = offered(group, linked_ids, switch)
         internal = (group['attributes'] || {})['isInternalGroup'] == true
         name = (group['attributes'] || {})['name'].to_s
-        if verdict == true && (internal || external_ok)
+        state = detail_attrs[internal ? 'internalBuildState' : 'externalBuildState']
+        ready = state.nil? ? nil : READY.fetch(internal ? 'internalBuildState' : 'externalBuildState').include?(state)
+        if verdict == true && ready == true
           offering << name
-        elsif verdict.nil? || (verdict == true && !internal && external_state.nil?)
+        elsif verdict.nil? || (verdict == true && ready.nil?)
           unknown << name
         end
       end
@@ -92,6 +100,7 @@ module AscPlatforms
   end
 
   # 0 = every platform offered · 1 = one is not · 2 = one is still open (and none is "not").
+  # asc-beta.rb exits 3 on an error, so an error never reads as an answer.
   def self.exit_code(rows)
     verdicts = rows.map { |r| r[1] }
     return 1 if verdicts.include?(:no)
@@ -115,14 +124,15 @@ module AscPlatforms
                                                'hasAccessToAllBuilds' => true,
                                                'iosBuildsAvailableForAppleSiliconMac' => true,
                                                'iosBuildsAvailableForAppleVision' => false } }
-    rows = rows(valid, {}, [inside], [])
+    ready = { 'internalBuildState' => 'IN_BETA_TESTING' }
+    rows = rows(valid, ready, [inside], [])
     check.call('internal, all builds: iPhone', rows[0][1], :yes)
     check.call('internal, all builds: Mac switch on', rows[1][1], :yes)
     check.call('internal, all builds: Vision switch off', rows[2][1], :no)
     check.call('a platform off is exit 1', exit_code(rows), 1)
 
     silent = { 'id' => 'g2', 'attributes' => { 'name' => 'Team', 'isInternalGroup' => true } }
-    rows = rows(valid, {}, [silent], [])
+    rows = rows(valid, ready, [silent], [])
     check.call('no attributes answered: open, never yes', rows.map { |r| r[1] }, %i[open open open])
     check.call('open is exit 2', exit_code(rows), 2)
 
@@ -137,10 +147,15 @@ module AscPlatforms
     rows = rows(valid, { 'externalBuildState' => 'IN_BETA_TESTING' }, [outside], [])
     check.call('external group without the build: not offered', rows[0][1], :no)
 
-    check.call('expired build', rows({ 'processingState' => 'VALID', 'expired' => true }, {}, [inside], [])[0][1], :no)
-    check.call('processing build', rows({ 'processingState' => 'PROCESSING' }, {}, [inside], [])[0][1], :open)
-    check.call('no groups', rows(valid, {}, [], [])[0][1], :no)
-    check.call('table has a row per device', table(1, rows(valid, {}, [inside], [])).length, 4 + PLATFORMS.length)
+    check.call('expired build', rows({ 'processingState' => 'VALID', 'expired' => true }, ready, [inside], [])[0][1], :no)
+    check.call('processing build', rows({ 'processingState' => 'PROCESSING', 'expired' => false }, ready, [inside], [])[0][1], :open)
+    check.call('no groups', rows(valid, ready, [], [])[0][1], :no)
+    check.call('table has a row per device', table(1, rows(valid, ready, [inside], [])).length, 4 + PLATFORMS.length)
+    check.call('beta detail not answered: all open', rows(valid, nil, [inside], []).map { |r| r[1] }, %i[open open open])
+    check.call('internal state not answered: open', rows(valid, {}, [inside], [])[0][1], :open)
+    check.call('internal state blocks testing: not offered',
+               rows(valid, { 'internalBuildState' => 'MISSING_EXPORT_COMPLIANCE' }, [inside], [])[0][1], :no)
+    check.call('expiry not answered: open', rows({ 'processingState' => 'VALID' }, ready, [inside], [])[0][1], :open)
 
     if failures.empty?
       puts "asc_platforms selftest: all checks pass"
