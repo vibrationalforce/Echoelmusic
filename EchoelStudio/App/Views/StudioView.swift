@@ -267,6 +267,7 @@ struct StudioView: View {
         case .styles: StyleView()
         case .keyFinder: KeyFinderView()
         case .idea: IdeaView()
+        case .layers: LayersView()
         case .renameSong: RenameSongView()
         case .rename(let target): RenameView(target: target)
         case .streaming: StreamingView()
@@ -1445,6 +1446,8 @@ struct SongMenu: View {
                 Button("Styles…", systemImage: "music.note.list") { router.sheet = .styles }
                 // A chord sketch in the song's key: a proposal, written only by Add to Track.
                 Button("Idea…", systemImage: "lightbulb") { router.sheet = .idea }
+                // Pulse, Motif and Texture to recombine: proposals, added only by Add, one undo step.
+                Button("Layers…", systemImage: "square.3.layers.3d") { router.sheet = .layers }
             }
             Section("Export") {
                 // Why the entries below are dimmed, as a line of the menu that cannot be tapped
