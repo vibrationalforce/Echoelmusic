@@ -1,6 +1,10 @@
 # =============================================================================
 # Cloudflare Pages Redirects
-# Note: www-to-non-www and HTTP-to-HTTPS are handled by Cloudflare domain settings
+# www-to-non-www and HTTP-to-HTTPS: on echoelmusic.com GitHub Pages answers both with a 301 to
+# https://echoelmusic.com/ (measured 2026-12-03).
+# GitHub Pages serves echoelmusic.com and ignores this file (measured 2026-12-03:
+# https://echoelmusic.com/hilfe → 404). These rules act only on the Cloudflare deployments.
+# Every target below exists in docs/ (checked 2026-12-03).
 # =============================================================================
 
 # Working files are not part of the website (same list as docs/_config.yml `exclude`).
