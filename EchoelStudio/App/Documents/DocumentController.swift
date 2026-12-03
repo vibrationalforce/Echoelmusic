@@ -1489,7 +1489,10 @@ final class DocumentController {
         // At the rate the live units play at: nothing is written, and a plugin that keeps one sample
         // rate for all its instances would otherwise take the measurement's rate for the live unit
         // too (founder 03.12.2026: chords slid down when the analysis ran).
-        let rate = plugins.liveSampleRate ?? 48_000.0
+        // Below 44.1 kHz (a headset in call mode) the top bands would fold onto one frequency, so
+        // the analysis keeps 48 kHz there and the live units load again afterwards (`restoreLive`).
+        let live = plugins.liveSampleRate ?? 48_000.0
+        let rate = live >= 44_100 ? live : 48_000.0
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let song = songsOpened
         await mediaLoaded(for: song)
@@ -1540,9 +1543,10 @@ final class DocumentController {
     /// with them. Nothing happens when the export made no units or ran at the live rate, or when the
     /// settings could not be stored: a unit loaded without them would lose what the musician set.
     private func restoreLive(_ plugins: PluginHost, afterOfflineAt rate: Double) {
+        defer { plugins.offlineUnitsDone() }
         guard plugins.madeOfflineUnits, let live = plugins.liveSampleRate, live != rate else { return }
         guard plugins.store(into: store) else { return }
-        plugins.restoreLiveUnits(afterOfflineAt: rate)
+        plugins.restoreLiveUnits(afterOfflineAt: rate, project: store.project)
     }
 
     /// Puts `suggestion` on the master in place of its effects, as ONE undo step — only on the

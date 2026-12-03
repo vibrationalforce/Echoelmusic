@@ -765,21 +765,29 @@ final class PluginHost {
     /// export's rate for the live unit too, so its notes played higher or lower until it loaded
     /// again (founder 03.12.2026: chords slid down when the Mix Analysis ran). Loaded again, the
     /// live unit prepares last, at the live rate. Our own effects keep their rate per instance and
-    /// stay. The caller stores the live units' settings in the song first: a unit loads with them.
-    func restoreLiveUnits(afterOfflineAt offlineRate: Double) {
+    /// stay. The caller stores the live units' settings in `project` first: each unit loads with
+    /// them, at once, rather than with the settings the engine last published and then again.
+    func restoreLiveUnits(afterOfflineAt offlineRate: Double, project: Project) {
         defer { madeOfflineUnits = false }
         guard madeOfflineUnits, let live = liveSampleRate, live != offlineRate else { return }
         let others = loaded.filter { $0.value.component.manufacturer != Self.ownManufacturer }
         guard !others.isEmpty else { return }
         for (slot, entry) in others {
             if let observer = entry.observer { entry.unit.parameterTree?.removeParameterObserver(observer) }
+            // Said only if it then cannot play at the live rate, as for a change of the device's rate.
+            reloads.stopped(slot, name: entry.component.name, component: entry.component, cause: .rate)
             loaded[slot] = nil
             syncedState[slot] = nil
         }
         log.info("plugin: \(others.count) unit(s) loaded again at \(live) Hz after an export at \(offlineRate) Hz")
         revision += 1
-        // The engine republishes, and `sync` loads each slot as it loads any slot without a unit.
+        sync(project, sampleRate: live)
         onUnitsChanged?()
+    }
+
+    /// The export that made fresh units is over, whether or not live units loaded again.
+    func offlineUnitsDone() {
+        madeOfflineUnits = false
     }
 
     private static func instantiate(_ component: PluginComponent, isEffect: Bool, sampleRate: Double,
