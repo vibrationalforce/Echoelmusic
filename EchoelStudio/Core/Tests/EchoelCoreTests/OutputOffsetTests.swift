@@ -24,6 +24,30 @@ final class OutputOffsetTests: XCTestCase {
         XCTAssertEqual(lag, -0.05, accuracy: 0.011)
     }
 
+    /// The wrap point at 100 BPM: a tap up to `anticipation` before a click is early, one just
+    /// later belongs to the click before it.
+    func testTheWrapPointSplitsEarlyTapsFromLateOnes() throws {
+        let beat = 0.6
+        let early = try XCTUnwrap(OutputOffset.lag(beatPositions: taps(lag: -0.14, secondsPerBeat: beat, wobble: 0),
+                                                   secondsPerBeat: beat))
+        XCTAssertEqual(early, -0.14, accuracy: 1e-9)
+        let late = try XCTUnwrap(OutputOffset.lag(beatPositions: taps(lag: 0.44, secondsPerBeat: beat, wobble: 0),
+                                                  secondsPerBeat: beat))
+        XCTAssertEqual(late, 0.44, accuracy: 1e-9)
+    }
+
+    /// Taps split between both sides of the wrap point are a guess once a quarter of them lie on
+    /// the other side; a stray one or two are outvoted.
+    func testTapsSplitAcrossTheWrapPointSayNothing() throws {
+        let beat = 0.6
+        func split(wrapped: Int) -> [Double] {
+            (0..<12).map { index in Double(index + 4) + (index < wrapped ? -0.1 : 0.05) / beat }
+        }
+        XCTAssertNil(OutputOffset.lag(beatPositions: split(wrapped: 4), secondsPerBeat: beat))
+        let mostly = try XCTUnwrap(OutputOffset.lag(beatPositions: split(wrapped: 2), secondsPerBeat: beat))
+        XCTAssertEqual(mostly, 0.05, accuracy: 1e-9)
+    }
+
     func testALongLatencyIsMeasuredWithASlowClick() throws {
         // AirPlay can be about 1.2 s late; at 40 BPM a beat is 1.5 s.
         let lag = try XCTUnwrap(OutputOffset.lag(beatPositions: taps(lag: 1.2, secondsPerBeat: 1.5), secondsPerBeat: 1.5))

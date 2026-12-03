@@ -42,6 +42,9 @@ final class OutputOffsetClickTests: XCTestCase {
         XCTAssertNil(OutputOffsetClick(bpm: 0, sampleRate: rate))
         XCTAssertNil(OutputOffsetClick(bpm: 80, sampleRate: .infinity))
         XCTAssertNil(OutputOffsetClick(bpm: 80, sampleRate: 0))
+        XCTAssertNil(OutputOffsetClick(bpm: 80, sampleRate: 1e20), "no audio rate, and no overflow")
+        XCTAssertNotNil(OutputOffsetClick(bpm: 60, sampleRate: OutputOffsetClick.maximumSampleRate,
+                                          clicks: OutputOffsetClick.maximumClicks))
         XCTAssertNil(OutputOffsetClick(bpm: 80, sampleRate: rate, clicks: 0))
         XCTAssertNil(OutputOffsetClick(bpm: 80, sampleRate: rate, clicks: OutputOffsetClick.maximumClicks + 1))
     }
@@ -50,6 +53,7 @@ final class OutputOffsetClickTests: XCTestCase {
         let click = try XCTUnwrap(OutputOffsetClick(sampleRate: rate, clicks: 2))
         XCTAssertTrue(click.samples(level: .nan).allSatisfy { $0 == 0 })
         XCTAssertTrue(click.samples(level: -1).allSatisfy { $0 == 0 })
+        XCTAssertEqual(click.samples(level: .infinity), click.samples(level: 1), "above one is one")
         let buffer = try XCTUnwrap(click.buffer(level: 0.5))
         XCTAssertEqual(buffer.frameCount, click.frameCount)
         XCTAssertEqual(buffer.sampleRate, rate)

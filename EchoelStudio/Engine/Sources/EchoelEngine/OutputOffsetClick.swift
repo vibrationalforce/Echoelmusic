@@ -18,17 +18,20 @@ public struct OutputOffsetClick: Equatable, Sendable {
     /// Clicks in one run: room for `OutputOffset.minimumTaps` and for the first few, which most
     /// musicians spend finding the beat.
     public static let standardClicks = 24
-    /// The most clicks one run may hold (a few minutes at the slowest tempo).
-    public static let maximumClicks = 256
+    /// The most clicks one run may hold (about a minute at the slowest tempo).
+    public static let maximumClicks = 64
+    /// The highest engine rate a track is made for; anything above is no audio rate.
+    public static let maximumSampleRate: Double = 768_000
 
     public let sampleRate: Double
     public let framesPerBeat: Int
     public let clicks: Int
 
-    /// Nil for a rate or tempo that is no positive number, or a count outside 1…`maximumClicks`.
+    /// Nil for a tempo that is no positive number, a rate that is none or above
+    /// `maximumSampleRate`, or a count outside 1…`maximumClicks`.
     /// The tempo is held within `tempoRange`.
     public init?(bpm: Double = standardTempo, sampleRate: Double, clicks: Int = standardClicks) {
-        guard bpm.isFinite, bpm > 0, sampleRate.isFinite, sampleRate > 0,
+        guard bpm.isFinite, bpm > 0, sampleRate.isFinite, sampleRate > 0, sampleRate <= Self.maximumSampleRate,
               (1...Self.maximumClicks).contains(clicks) else { return nil }
         let tempo = Swift.min(Swift.max(bpm, Self.tempoRange.lowerBound), Self.tempoRange.upperBound)
         let frames = Int((60 / tempo * sampleRate).rounded())
@@ -52,7 +55,7 @@ public struct OutputOffsetClick: Equatable, Sendable {
     public func samples(level: Float) -> [Float] {
         var out = [Float](repeating: 0, count: frameCount)
         var click = Metronome(sampleRate: Float(sampleRate))
-        click.level = level.isFinite ? Swift.min(Swift.max(level, 0), 1) : 0
+        click.level = level.isNaN ? 0 : Swift.min(Swift.max(level, 0), 1)
         var right = [Float](repeating: 0, count: frameCount)
         out.withUnsafeMutableBufferPointer { left in
             right.withUnsafeMutableBufferPointer { other in
