@@ -18,6 +18,11 @@
 #       The screenshot and crash feedback testers sent from TestFlight in the last N days
 #       (default 7), as Markdown on stdout, crash logs included. Tester names and e-mail
 #       addresses are never printed: feedback is read for the product, not for the person.
+#   ruby scripts/asc-beta.rb platforms <build> <version>
+#       Reads only, changes nothing: on which devices the build is offered to testers — iPhone
+#       and iPad, Mac with Apple silicon, Apple Vision Pro — one row each, in the step summary.
+#       Exit 0 all offered, 1 one is not, 2 one is open (Apple did not answer), 3 an error.
+#       The rules live in scripts/asc_platforms.rb (`--selftest`, no network).
 #
 # Environment: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT (the .p8 text), APP_ID — the same as
 # asc-build-state.rb, whose sign-in this repeats. The key is never printed.
@@ -28,6 +33,20 @@
 # cloud session. Its first real run is the measurement; read the step log before trusting it.
 # Wiring it into .github/workflows/studio-testflight.yml is founder-gated.
 # =============================================================================
+
+# `platforms` uses 1 for "a device is not offered", so its errors exit 3 instead. Ruby ends
+# an uncaught exception with 1, so for `platforms` a crash is turned into 3 here, before any
+# require can fail; the other subcommands keep Ruby's own behaviour.
+ERROR_EXIT = ARGV[0] == 'platforms' ? 3 : 1
+if ERROR_EXIT == 3
+  at_exit do
+    crash = $!
+    if crash && !crash.is_a?(SystemExit)
+      puts "::error title=ASC::platforms stopped on #{crash.class}"
+      exit ERROR_EXIT
+    end
+  end
+end
 
 require 'jwt'
 require 'openssl'
@@ -40,7 +59,7 @@ def env!(name)
   value = ENV[name].to_s
   if value.empty?
     puts "::error title=ASC::#{name} is empty"
-    exit 1
+    exit ERROR_EXIT
   end
   value
 end
@@ -57,7 +76,7 @@ def token
              key, 'ES256', { kid: KEY_ID })
 rescue StandardError => e
   puts "::error title=ASC::the private key does not sign an ES256 token (#{e.class})"
-  exit 1
+  exit ERROR_EXIT
 end
 
 # One request; answers [HTTP status, parsed body or {}]. A transport error is status 0.
@@ -111,7 +130,7 @@ def find_build(build, version)
   data = parsed['data'] || []
   unless code == 200 && !data.empty?
     puts "::error title=ASC::build #{build} (#{version}) not found (HTTP #{code}) #{reason(parsed)}"
-    exit 1
+    exit ERROR_EXIT
   end
   data[0]['id']
 end
@@ -154,7 +173,7 @@ def distribute(build, version, group_name, release_file)
   group = (parsed['data'] || [])[0]
   if group.nil?
     puts "::error title=ASC::no tester group named \"#{group_name}\" (HTTP #{code}) — create it in App Store Connect first"
-    exit 1
+    exit ERROR_EXIT
   end
   external = !group.dig('attributes', 'isInternalGroup')
   code, parsed = call(:post, "/v1/betaGroups/#{group['id']}/relationships/builds",
@@ -184,14 +203,16 @@ end
 
 PRIVATE = /email|name|tester/i
 
-def listed(path)
+# strict: a 200 whose body is not a list of records is an error, not an empty list.
+def listed(path, strict: false)
   items = []
   url = path
   while url
     code, parsed = call(:get, url)
-    unless code == 200
-      puts "::error title=ASC::#{path.split('?').first} HTTP #{code} #{reason(parsed)}"
-      exit 1
+    unless code == 200 && (!strict || parsed['data'].is_a?(Array))
+      why = code == 200 ? 'answer is not a list' : reason(parsed)
+      puts "::error title=ASC::#{path.split('?').first} HTTP #{code} #{why}"
+      exit ERROR_EXIT
     end
     items.concat(parsed['data'] || [])
     url = parsed.dig('links', 'next')
@@ -223,17 +244,51 @@ def feedback(days)
   end
 end
 
+# Reads only. The two group switches are Michael's setting in App Store Connect; this never
+# writes them.
+def platforms(build, version)
+  require_relative 'asc_platforms'
+  build_id = find_build(build, version)
+  code, parsed = call(:get, "/v1/builds/#{build_id}")
+  unless code == 200
+    puts "::error title=ASC::build #{build} HTTP #{code} #{reason(parsed)}"
+    exit ERROR_EXIT
+  end
+  build_attrs = parsed.dig('data', 'attributes') || {}
+  code, parsed = call(:get, "/v1/builds/#{build_id}/buildBetaDetail")
+  detail_attrs = code == 200 ? (parsed.dig('data', 'attributes') || {}) : nil
+  if detail_attrs.nil? && AscPlatforms.build_state(build_attrs)[0] == :yes
+    puts "::warning title=ASC::buildBetaDetail HTTP #{code} #{reason(parsed)}: every device stays open"
+  end
+  linked = listed("/v1/builds/#{build_id}/betaGroups?limit=50", strict: true).map { |g| g['id'] }
+  groups = listed("/v1/apps/#{APP_ID}/betaGroups?limit=50", strict: true)
+  rows = AscPlatforms.rows(build_attrs, detail_attrs, groups, linked)
+  table = AscPlatforms.table(build, rows)
+  puts table
+  summary(table)
+  verdict = AscPlatforms.exit_code(rows)
+  puts "::warning title=TestFlight devices::build #{build}: #{verdict == 1 ? %q(not offered on every device) : %q(not proven on every device, Apple left an answer open)}" unless verdict.zero?
+  exit verdict
+end
+
 case ARGV[0]
 when 'distribute'
   build, version, group_name, release_file = ARGV[1..4]
   if [build, version, group_name, release_file].any? { |a| a.to_s.empty? } || !File.file?(release_file.to_s)
     puts '::error title=ASC::usage: asc-beta.rb distribute <build> <version> <group name> <release file>'
-    exit 1
+    exit ERROR_EXIT
   end
   distribute(build, version, group_name, release_file)
 when 'feedback'
   feedback((ARGV[1] || '7').to_i.clamp(1, 90))
+when 'platforms'
+  build, version = ARGV[1..2]
+  if [build, version].any? { |a| a.to_s.empty? }
+    puts '::error title=ASC::usage: asc-beta.rb platforms <build> <version>'
+    exit ERROR_EXIT
+  end
+  platforms(build, version)
 else
-  puts '::error title=ASC::usage: asc-beta.rb distribute <build> <version> <group> <release file> | feedback [days]'
-  exit 1
+  puts '::error title=ASC::usage: asc-beta.rb distribute <build> <version> <group> <release file> | feedback [days] | platforms <build> <version>'
+  exit ERROR_EXIT
 end
