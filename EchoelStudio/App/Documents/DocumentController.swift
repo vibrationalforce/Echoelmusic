@@ -1209,7 +1209,8 @@ final class DocumentController {
     /// earlier render left in an effect. Each stem renders first into a 32-bit float file of its
     /// own, measured on the way; then all are written through ONE gain, the loudest stem's true
     /// peak brought down to −1 dBTP (`ExportLoudness.stemGain`): no stem is clipped in its file,
-    /// none is raised, and together they are still the mix, lowered as a whole.
+    /// none is raised, and their balance is unchanged: they still add up to the mix before the
+    /// master's inserts, lowered as a whole.
     func exportStems(plugins: PluginHost) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
@@ -1300,11 +1301,11 @@ final class DocumentController {
                 rendered.append((source: source, file: folder.appendingPathComponent(stem.name).appendingPathExtension("wav")))
             }
             if case .success = outcome, exportedSong == songsOpened {
-                exportProgress = "Writing the stems…"
                 let gain = ExportLoudness.stemGain(truePeaks: truePeaks)
                 // One stem per task: a song closed while the set is written stops it after the stem
                 // in hand, not after the last one.
-                for part in rendered {
+                for (index, part) in rendered.enumerated() {
+                    exportProgress = "Writing stem \(index + 1) of \(rendered.count)…"
                     outcome = await Task.detached(priority: .userInitiated) {
                         Result {
                             // Every stem carries the song's markers as cue points, so they line up in any DAW (PRO-W1).
@@ -1316,7 +1317,8 @@ final class DocumentController {
                     }.value
                     guard case .success = outcome, exportedSong == songsOpened else { break }
                 }
-                if case .success = outcome { loweredBy = gain }
+                // Only a whole set took the gain; a song closed on the way leaves it at 0.
+                if case .success = outcome, exportedSong == songsOpened { loweredBy = gain }
             }
             if case .success = outcome, exportedSong == songsOpened, project.arrangementHasEvents {
                 let file = folder.appendingPathComponent(name).appendingPathExtension("mid")
