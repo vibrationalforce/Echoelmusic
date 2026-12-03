@@ -11,7 +11,7 @@ damit er nicht jedes Mal aus dem Gedächtnis gebaut wird. Gesetz dazu: `EchoelSt
 2. **Grün:** der Kopf von `origin/main` hat einen grünen „Echoel Studio"-Lauf, oder der Release-Lauf
    selbst ist der erste gemeinsame Test (dann erst nach seinem Grün etwas versprechen).
 3. **Gerät:** seit 2026-12-04 Sammel-Build (Founder: „es soll viel mehr in einen TestFlight Build“): alles Grüne
-   auf `main` in einen Build, höchstens einer am Tag, fünf Geräte-Familien je Build; kein WIP-Limit.
+   auf `main` in einen Build, gebaut, wenn der geplante Umfang drin ist, fünf Geräte-Familien je Build; kein WIP-Limit.
 
 **Der Kauf der Instrumente:** `PluginUnlock.isOnSale` (`EchoelStudio/Plugins/Shared/PluginUnlock.swift`)
 ist `false`, solange das Produkt nicht im Verkauf ist — dann sperrt nichts und die Plugins-Seite

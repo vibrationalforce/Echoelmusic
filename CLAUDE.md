@@ -78,7 +78,7 @@ NEVER use "BLAB", "Vibrational Force", legacy bio-wellness/soundscape branding, 
   am Gerät geprüft.
 - **Build-Rhythmus** (die Founder-Regeln, seit 2026-11-01 auch für jeden Agenten, `decisions.csv`):
   seit 2026-12-04 der **Sammel-Build** (Founder: „es soll viel mehr in einen TestFlight Build“): alles, was grün auf
-  `main` liegt, geht zusammen in einen Build, höchstens einer am Tag; kein WIP-Limit · genau fünf Geräte-Familien je
+  `main` liegt, geht zusammen in einen Build, gebaut, wenn der geplante Umfang drin ist; kein WIP-Limit · genau fünf Geräte-Familien je
   Build (`docs/dev/FOUNDER_INBOX.md` in `echoelmusic-intern`, Regeln 1, 4, 5; Skill `studio-release`). Außer der Reihe nur ein Absturzfix für den Build, den der Founder gerade
   testet, und ein grüner Knackfix — Knacken ist ein Blocker wie ein Absturz.
 - **Eine Frage an den Founder genau einmal**, in `docs/dev/FOUNDER_INBOX.md` (privat, `echoelmusic-intern`), und erst nach der
