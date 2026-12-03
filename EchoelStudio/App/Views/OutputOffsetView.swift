@@ -44,6 +44,8 @@ final class OutputOffsetRun {
     @ObservationIgnored private var latency: Double = 0
     /// The output the running tap-along plays on, read when it starts.
     @ObservationIgnored private var output: (key: String, name: String, isSpeaker: Bool)?
+    /// `AudioEngine.outputRouteChanges` when the running tap-along started.
+    @ObservationIgnored private var routeChanges: UInt64 = 0
     @ObservationIgnored private var speakerLag: Double?
 
     var isListening: Bool { take != nil }
@@ -75,6 +77,7 @@ final class OutputOffsetRun {
         self.click = click
         self.take = take
         self.output = output
+        routeChanges = engine.outputRouteChanges
         startSeconds = nil
         latency = engine.reportedOutputLatency
         taps = []
@@ -105,6 +108,10 @@ final class OutputOffsetRun {
     /// Follows the take until it ends, then measures. Runs in the page's task.
     func follow(_ engine: AudioEngine) async {
         while let take, engine.preview.isPlaying(take) {
+            guard engine.outputRouteChanges == routeChanges else {
+                cancel(engine, saying: Self.routeChangedText)
+                return
+            }
             if startSeconds == nil { startSeconds = engine.previewStartSeconds(take) }
             try? await Task.sleep(for: .milliseconds(100))
             if Task.isCancelled { return }
@@ -113,12 +120,14 @@ final class OutputOffsetRun {
         finish(engine)
     }
 
+    private static let routeChangedText = "The output changed during the tap-along. Try again."
+
     private func finish(_ engine: AudioEngine) {
         guard let ended = take else { return }
         take = nil
         engine.endOutputCalibration(stop: false)
-        guard let output, engine.currentOutput?.key == output.key else {
-            message = "The output changed during the tap-along. Try again."
+        guard let output, engine.outputRouteChanges == routeChanges, engine.currentOutput?.key == output.key else {
+            message = Self.routeChangedText
             return
         }
         guard let click, let startSeconds = startSeconds ?? engine.previewStartSeconds(ended),
@@ -156,6 +165,7 @@ enum OutputOffsetText {
 private struct OutputOffsetPage: View {
     @Environment(AudioEngine.self) private var engine
     @Environment(StreamingController.self) private var streaming
+    @Environment(\.scenePhase) private var scenePhase
     @State private var run = OutputOffsetRun()
 
     var body: some View {
@@ -196,6 +206,11 @@ private struct OutputOffsetPage: View {
         .task(id: run.take) { await run.follow(engine) }
         .onChange(of: streaming.isOn) { _, on in
             if on { run.cancel(engine, saying: "The stream went live, so the click stopped.") }
+        }
+        // In the background the graph may stop and the click resume later, so the run's start
+        // would no longer hold.
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { run.cancel(engine, saying: "The app left the foreground, so the click stopped. Start again.") }
         }
         .onDisappear { run.cancel(engine) }
     }
