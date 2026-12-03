@@ -167,8 +167,8 @@ repo file, so nothing in the tree can pin it.
 `_redirects` are decoration.** `curl -sI https://echoelmusic.com/` → `server: GitHub.com`, `via: 1.1
 varnish`, and not one of the `_headers` lines; `curl -s -o /dev/null -w '%{http_code}'
 https://echoelmusic.com/hilfe` → `404`. `http://` and `www.` both answer `301` to `https://echoelmusic.com/`,
-and that redirect comes from GitHub Pages. Both files act only on the Cloudflare deployments (`*.pages.dev`,
-`*.workers.dev`). On the domain the CSP (without `frame-ancestors`, which a `<meta>` tag cannot carry) and the
+and that redirect comes from GitHub Pages. Both files act only on the Cloudflare Pages copy (`*.pages.dev`,
+builds paused; the `*.workers.dev` Worker is deleted, see above). On the domain the CSP (without `frame-ancestors`, which a `<meta>` tag cannot carry) and the
 referrer policy therefore stand as `<meta>` tags right after `<meta charset>` in every public page; a new page
 copies both lines. `X-Frame-Options`, `Permissions-Policy`, HSTS, `nosniff`, `Cross-Origin-Opener-Policy` and
 `Cross-Origin-Resource-Policy` have no `<meta>` form and stay unset on the domain. `docs/.nojekyll` has been gone
