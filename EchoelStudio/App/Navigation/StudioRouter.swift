@@ -41,9 +41,6 @@ enum StudioSheet: Identifiable, Hashable {
     case keyFinder
     /// A chord sketch for the song's key, proposed and added only on the musician's word (TH-7).
     case idea
-    /// Pulse, Motif and Texture to hear, pin and recombine, added as new tracks only on the
-    /// musician's word, one undo step (Echoel Layers).
-    case layers
     /// A new name for the open song, which its package takes too.
     case renameSong
     /// A new name for a track, a clip or a scene.
