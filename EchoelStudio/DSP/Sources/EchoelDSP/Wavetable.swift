@@ -205,6 +205,9 @@ extension WavetableBank {
         var spectra: [(sine: [Float], cosine: [Float])] = []
         var heard = false
         var lastPeriod: Double?
+        // Built once for the whole bank, not once per cycle: a transform builds its tables when it is made.
+        let analysis = FFT(size: Self.cycleLength)
+        let alignment = FFT(size: WavetableAnalysis.alignmentSteps)
         for j in 0..<count {
             let centre = Int((Double(j) + 0.5) / Double(count) * Double(length))
             let period = WavetableAnalysis.period(of: mono, around: centre, sampleRate: rate) ?? lastPeriod
@@ -215,8 +218,9 @@ extension WavetableBank {
                 continue
             }
             if cycle.contains(where: { Swift.abs($0) > 1e-5 }) { heard = true }
-            let spectrum = WavetableAnalysis.spectrum(of: cycle)
-            spectra.append(spectra.last.map { WavetableAnalysis.aligned(spectrum, to: $0) } ?? spectrum)
+            let spectrum = WavetableAnalysis.spectrum(of: cycle, using: analysis)
+            let turned = spectra.last.map { WavetableAnalysis.aligned(spectrum, to: $0, using: alignment) }
+            spectra.append(turned ?? spectrum)
         }
         guard heard else { return nil }
         self.init(spectra: spectra)
@@ -332,11 +336,14 @@ enum WavetableAnalysis {
         return ((a * f + b) * f + c) * f + p1
     }
 
-    /// The sine and cosine amplitudes of harmonics 1 … `cycleLength` / 4 of one cycle.
-    static func spectrum(of cycle: [Float]) -> (sine: [Float], cosine: [Float]) {
+    /// The sine and cosine amplitudes of harmonics 1 … `cycleLength` / 4 of one cycle. `shared` is
+    /// a transform built once by the caller; one of another size is not used.
+    static func spectrum(of cycle: [Float], using shared: FFT? = nil) -> (sine: [Float], cosine: [Float]) {
         let n = cycle.count
         var re = cycle, im = [Float](repeating: 0, count: n)
-        FFT(size: n).transform(real: &re, imaginary: &im)
+        let fitting = shared.flatMap { (candidate: FFT) -> FFT? in candidate.size == n ? candidate : nil }
+        let transform = fitting ?? FFT(size: n)
+        transform.transform(real: &re, imaginary: &im)
         let count = WavetableBank.cycleLength / 4
         var sine = [Float](repeating: 0, count: count), cosine = [Float](repeating: 0, count: count)
         for h in 1...count where h < n / 2 {
@@ -346,7 +353,9 @@ enum WavetableAnalysis {
         return (sine, cosine)
     }
 
-    /// The turns `aligned` chooses between: 16 per period of the highest harmonic a table keeps.
+    /// The size of the transform `aligned` is handed: 16 turns per period of the highest harmonic a
+    /// table keeps. `FFT` rounds a size up to a power of two, and `aligned` counts the turns it
+    /// actually has, `transform.size`.
     static let alignmentSteps = 8_192
 
     /// `spectrum` turned in time so it lines up with `previous`. The synth mixes two neighbouring
@@ -355,12 +364,13 @@ enum WavetableAnalysis {
     /// The turn δ is the circular shift with the largest correlation of the two cycles,
     /// Σ (p·s + q·c)·cos hδ + (q·s − p·c)·sin hδ over the harmonics h, where p and q are the
     /// previous cycle's sine and cosine amplitudes: the real part of one forward transform gives
-    /// it at `alignmentSteps` turns, and a parabola through the best one and its neighbours
+    /// it at `transform.size` turns, and a parabola through the best one and its neighbours
     /// refines it. A silent cycle, or one that shares nothing with `previous`, stays as it is.
     static func aligned(_ spectrum: (sine: [Float], cosine: [Float]),
-                        to previous: (sine: [Float], cosine: [Float])) -> (sine: [Float], cosine: [Float]) {
+                        to previous: (sine: [Float], cosine: [Float]),
+                        using transform: FFT) -> (sine: [Float], cosine: [Float]) {
         let count = Swift.min(spectrum.sine.count, spectrum.cosine.count, previous.sine.count, previous.cosine.count)
-        let steps = alignmentSteps
+        let steps = transform.size
         guard count > 0, count < steps else { return spectrum }
         var re = [Float](repeating: 0, count: steps), im = [Float](repeating: 0, count: steps)
         for h in 1...count {
@@ -371,7 +381,7 @@ enum WavetableAnalysis {
             im[h] = q * s - p * c
         }
         // Forward: re[m] = Σ re[h]·cos(2πhm/steps) + im[h]·sin(2πhm/steps), the correlation at δ = 2πm/steps.
-        FFT(size: steps).transform(real: &re, imaginary: &im)
+        transform.transform(real: &re, imaginary: &im)
         var best = 0
         for m in 1..<steps where re[m] > re[best] { best = m }
         guard re[best] > 0 else { return spectrum }
