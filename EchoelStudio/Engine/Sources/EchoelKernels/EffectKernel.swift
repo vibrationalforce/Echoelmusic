@@ -321,10 +321,12 @@ public final class EffectKernel: @unchecked Sendable {
         case .multibandClipper:
             tail = latencySeconds
         case .squish:
-            // The room rings for its decay; the echo, on the grid, until its feedback has fallen by 60 dB.
+            // The room rings for its decay; the echo, on the grid, until its feedback has fallen by 60 dB;
+            // the Foundation resonator for Ring, the time it takes to fall by 60 dB, wash or not.
             let grid = [0, 0.25, 0.5, 0.75, 1][Swift.min(Swift.max(Int(held(19).rounded()), 0), 4)]
             let echo = 60 / Swift.max(tempo, 20) * grid * (1 + Self.repeatsUntilSilent(feedback: held(20)))
-            tail = held(14) > 0 ? Swift.max(held(15), echo) : 0
+            let room = held(14) > 0 ? Swift.max(held(15), echo) : 0
+            tail = Swift.max(room, held(12) > 0 ? held(11) : 0)
         default:
             tail = 0
         }

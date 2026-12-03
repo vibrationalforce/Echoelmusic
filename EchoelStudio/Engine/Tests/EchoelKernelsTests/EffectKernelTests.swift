@@ -401,6 +401,16 @@ final class EffectKernelTests: XCTestCase {
         XCTAssertEqual(delay.tailSeconds, EffectKernel.longestTailSeconds)
     }
 
+    /// Squish rings after the input stops only through what makes a tail: the Foundation resonator
+    /// for its Ring time, the wash for its decay. Neutral, it reports none.
+    func testSquishReportsTheRingOfItsFoundationAsATail() {
+        let squish = EffectKernel(effect: .squish, sampleRate: rate)
+        XCTAssertEqual(squish.tailSeconds, 0, accuracy: 1e-9, "neither Foundation nor Wash: no tail")
+        squish.setParameter(12, 0.5) // Foundation
+        squish.setParameter(11, 0.6) // Ring
+        XCTAssertEqual(squish.tailSeconds, 0.6, accuracy: 1e-6, "the resonator rings for Ring, without wash")
+    }
+
     /// An EQ, a compressor or a limiter stops with its input; no effect reports a tail that is
     /// negative, past the cap or not a number, at either end of any parameter.
     func testEveryTailIsFiniteAndOnlyTheRingingEffectsHaveOne() {

@@ -115,6 +115,21 @@ final class SquishTests: XCTestCase {
         }
     }
 
+    func testOnTheDryPathANumberThatIsNotANumberStillComesOutAsSilence() {
+        var settings = preset(11)
+        settings.mix = 0
+        let squish = Squish(sampleRate: rate, settings: settings)
+        let bad = squish.tick(.infinity, .nan)
+        XCTAssertEqual(bad.left, 0)
+        XCTAssertEqual(bad.right, 0)
+        settings.mix = 1
+        squish.settings = settings
+        for _ in 0..<1_000 {
+            let y = squish.tick(0.3, -0.3)
+            XCTAssertTrue(y.left.isFinite && y.right.isFinite, "no NaN was left in the state")
+        }
+    }
+
     func testSettingsOutsideTheirRangeAreHeldInside() {
         var s = Squish.Settings()
         s.ratio = .nan

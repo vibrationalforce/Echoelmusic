@@ -198,7 +198,10 @@ public final class Squish: @unchecked Sendable {
     }
 
     deinit {
-        for line in tank + echo { line.data.deallocate() }
+        // Two loops rather than `tank + echo`: concatenating would allocate, and a deinit may run
+        // wherever the last reference drops.
+        for line in tank { line.data.deallocate() }
+        for line in echo { line.data.deallocate() }
     }
 
     /// Empties every line and follower; the settings stay.
@@ -223,6 +226,9 @@ public final class Squish: @unchecked Sendable {
     /// One stereo sample, in double precision (the desktop plug-in's `tick`, with the side chain
     /// fed from the input itself).
     func tick(_ inLeft: Double, _ inRight: Double) -> (left: Double, right: Double) {
+        // Non-finite input enters as silence and touches no state, also where the neutral path
+        // below would hand the input straight back.
+        guard inLeft.isFinite, inRight.isFinite else { return (0, 0) }
         let s = settings
         let x = SIMD2(inLeft, inRight)
         var level = 0.0, keyLevel = 0.0
