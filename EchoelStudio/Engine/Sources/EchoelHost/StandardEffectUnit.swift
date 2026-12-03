@@ -42,6 +42,10 @@ public final class StandardEffectUnit: AUAudioUnit {
         /// `allocateRenderResources`, never in the render.
         var bypassLine = LatencyLine(frames: 0)
         var demoFrame: Int64 = 0
+        /// The host's blocks for where the song is, taken when resources are allocated (a host sets
+        /// them before that) and only for an effect that keeps time (`EffectKernel.keepsTime`).
+        var musicalContext: AUHostMusicalContextBlock?
+        var transportState: AUHostTransportStateBlock?
         /// In another app's host (the extension's ids) the output ends in `OutputSafety`. In Echoel
         /// the unit is an insert inside a float mix whose end has its own guard, so it does not
         /// bend a hot track there.
@@ -313,6 +317,8 @@ public final class StandardEffectUnit: AUAudioUnit {
         render.bypassLine = LatencyLine(frames: Int((render.kernel.latencySeconds * format.sampleRate).rounded()))
         render.maximumFrames = Int(maximumFramesToRender)
         render.demoFrame = 0
+        render.musicalContext = render.kernel.keepsTime ? musicalContextBlock : nil
+        render.transportState = render.kernel.keepsTime ? transportStateBlock : nil
         render.resetRequested.store(false, ordering: .releasing)
     }
 
@@ -345,6 +351,20 @@ public final class StandardEffectUnit: AUAudioUnit {
                 line.clear()
             }
             let bypassed = state.bypassed.load(ordering: .relaxed)
+            // An effect that keeps time hears where the host's song is at this block's first frame.
+            // Without a host block, or when it answers false, it runs on at its own count.
+            if let context = state.musicalContext {
+                var tempo = 0.0
+                var beat = 0.0
+                if context(&tempo, nil, nil, &beat, nil, nil) {
+                    var moving = true
+                    if let transport = state.transportState {
+                        var transportFlags = AUHostTransportStateFlags()
+                        if transport(&transportFlags, nil, nil, nil) { moving = transportFlags.contains(.moving) }
+                    }
+                    kernel.follow(beat: beat, tempo: tempo, isPlaying: moving)
+                }
+            }
             // Playing, the dry line still hears the input, so a bypass picks it up in time.
             if !bypassed { line.feed(left: left, right: right, frames: frames) }
             // The host's numbers are read without arithmetic that can stop the process

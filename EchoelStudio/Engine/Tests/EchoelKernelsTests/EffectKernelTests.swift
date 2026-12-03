@@ -50,6 +50,7 @@ final class EffectKernelTests: XCTestCase {
             .multibandClipper: ["inputGain", "lowCrossover", "highCrossover", "lowDrive", "midDrive", "highDrive",
                                 "softness", "ceiling", "mix"],
             .deEsser: ["frequency", "threshold", "range", "listen"],
+            .duck: ["rate", "depth", "attack", "release", "curve", "offset"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
@@ -65,7 +66,7 @@ final class EffectKernelTests: XCTestCase {
         let turned: [(StandardEffect, Int, Float)] = [(.formantFilter, 0, 3), (.transientDesigner, 2, -12),
                                                       (.midSide, 1, -12), (.multibandCompressor, 10, 12),
                                                       (.dynamicEQ, 7, -18), (.multibandClipper, 0, 24),
-                                                      (.deEsser, 3, 1)]
+                                                      (.deEsser, 3, 1), (.duck, 1, 0)]
         for (effect, address, value) in turned {
             let plain = process(EffectKernel(effect: effect, sampleRate: rate), tone)
             let kernel = EffectKernel(effect: effect, sampleRate: rate)
@@ -78,6 +79,29 @@ final class EffectKernelTests: XCTestCase {
         multiband.setParameter(2, -50)
         _ = process(multiband, tone)
         XCTAssertLessThan(multiband.gainReduction, -10, "the meter reads the multiband's deepest band")
+    }
+
+    /// The Duck keeps time with the host: its Rate is a named choice, and at 120 BPM a quarter is
+    /// 24 000 frames, so the level is lowest just after each quarter's start; a beat handed by the
+    /// host moves the shape, and no other effect keeps time.
+    func testTheDuckFallsOnTheHostsBeat() {
+        let parameters = EffectKernel.parameters(for: .duck)
+        XCTAssertEqual(parameters[0].unit, .choice)
+        XCTAssertEqual(parameters[0].choices, Duck.rateNames)
+        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).keepsTime }, [.duck])
+        let kernel = EffectKernel(effect: .duck, sampleRate: rate)
+        kernel.follow(beat: 0, tempo: 120, isPlaying: true)
+        let out = process(kernel, [Float](repeating: 1, count: 48_000))
+        for start in [0, 24_000] {
+            let window = Array(out[start..<(start + 24_000)])
+            let low = window.indices.min { window[$0] < window[$1] } ?? 0
+            XCTAssertEqual(window[low], 0.2, accuracy: 0.02)
+            XCTAssertLessThan(low, 480, "low at \(low)")
+        }
+        // Half a quarter in, the shape is rising: the first sample is far above the low.
+        let late = EffectKernel(effect: .duck, sampleRate: rate)
+        late.follow(beat: 0.5, tempo: 120, isPlaying: true)
+        XCTAssertGreaterThan(process(late, [Float](repeating: 1, count: 1_200))[1_199], 0.5)
     }
 
     /// The clipper's ranges and defaults as they shipped, and its delay reported to the host in

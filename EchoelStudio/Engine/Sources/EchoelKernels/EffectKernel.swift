@@ -106,6 +106,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let dynamicEQ: DynamicEQ?
     private let multibandClipper: MultibandClipper?
     private let deEsser: DeEsser?
+    private let duck: Duck?
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -160,6 +161,7 @@ public final class EffectKernel: @unchecked Sendable {
         dynamicEQ = effect == .dynamicEQ ? DynamicEQ(sampleRate: self.sampleRate) : nil
         multibandClipper = effect == .multibandClipper ? MultibandClipper(sampleRate: self.sampleRate) : nil
         deEsser = effect == .deEsser ? DeEsser(sampleRate: self.sampleRate) : nil
+        duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -247,6 +249,17 @@ public final class EffectKernel: @unchecked Sendable {
 
     /// The key the effect plays in now.
     public var key: SongKey { SongKey(packed: keyBits.load(ordering: .relaxed)) }
+
+    /// Whether the effect keeps time with the host's beat (`follow(beat:tempo:isPlaying:)`): the
+    /// Duck. A unit asks its host where the song is only for such an effect.
+    public var keepsTime: Bool { effect == .duck }
+
+    /// Render thread, before a block: where the host's song is — the beat (in quarter notes) at the
+    /// block's first frame, the tempo, and whether the transport moves. Every effect but the Duck
+    /// ignores it.
+    public func follow(beat: Double, tempo: Double, isPlaying: Bool) {
+        duck?.follow(beat: beat, tempo: tempo, isPlaying: isPlaying)
+    }
 
     /// How far the output sits behind the input, in seconds: the pitch correction's delay, the
     /// multiband clipper's oversampling and look-ahead (`MultibandClipper.latencySamples`) and the
@@ -350,6 +363,7 @@ public final class EffectKernel: @unchecked Sendable {
         dynamicEQ?.reset()
         multibandClipper?.reset()
         deEsser?.reset()
+        duck?.reset()
     }
 
     /// Render thread: processes `frames` samples in place.
@@ -457,6 +471,7 @@ public final class EffectKernel: @unchecked Sendable {
             guard let deEsser else { return }
             deEsser.process(left: left, right: right, frames: frames)
             reductionBits.store(deEsser.reduction.bitPattern, ordering: .relaxed)
+        case .duck: duck?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -606,6 +621,11 @@ public final class EffectKernel: @unchecked Sendable {
             guard let deEsser else { return }
             let s = DeEsser.Settings(frequency: value(0), threshold: value(1), range: value(2), listen: value(3) >= 0.5)
             if s != deEsser.settings { deEsser.settings = s }
+        case .duck:
+            guard let duck else { return }
+            let s = Duck.Settings(rate: Int(value(0).rounded()), depth: value(1), attack: value(2), release: value(3),
+                                  curve: value(4), offset: value(5))
+            if s != duck.settings { duck.settings = s }
         }
     }
 
@@ -811,6 +831,13 @@ public final class EffectKernel: @unchecked Sendable {
             add("threshold", "Threshold", -60...0, -30, .decibels)
             add("range", "Range", 0...24, 6, .decibels)
             add("listen", "Listen", 0...1, 0, .boolean)
+        case .duck:
+            choose("rate", "Rate", Duck.rateNames, 2)
+            add("depth", "Depth", 0...1, 0.8, .amount)
+            add("attack", "Attack", 0...0.05, 0.002, .seconds)
+            add("release", "Release", 0.05...1, 0.5, .amount)
+            add("curve", "Curve", 0...1, 0.5, .amount)
+            add("offset", "Offset", 0...1, 0, .amount)
         }
         return list
     }
