@@ -31,7 +31,8 @@ final class AudioEngine {
     /// The session records and the sink node hears the interface.
     private(set) var isInputOpen = false
     private(set) var lastError: String?
-    /// Why the song paused by itself (lost headphones, a new sample rate), until the next Play.
+    /// Why the song paused by itself (lost headphones, a new sample rate), or that the sound goes
+    /// out over Bluetooth or AirPlay (`hintWirelessOutput`), until the next Play.
     /// Apart from `lastError`, which every successful start clears.
     private(set) var notice: String?
     /// Output channels of the interface the graph plays on; 2 on the built-in speaker.
@@ -380,13 +381,22 @@ final class AudioEngine {
         return !route.outputs.isEmpty && route.outputs.allSatisfy { close.contains($0.portType) }
     }
 
+    /// A word for the status line. One that replaces the wireless hint before anyone pressed Play
+    /// leaves the hint unsaid, so the next route change or start says it again.
+    private func say(_ message: String) {
+        if let hintText, notice == hintText { hintedLink = nil }
+        notice = message
+    }
+
     /// The status line says once that the sound goes out over Bluetooth or AirPlay and so plays
-    /// late (FOUNDER_INBOX, week 50). Never over a word already standing there — a pause says why
-    /// it paused — and only when the link is new, not on every route change iOS reports while it
-    /// stays. Back on a cable, the hint goes, if it is still the one shown. Main actor only.
+    /// late (the founder's answer for week 50). Never over a word or an error already standing
+    /// there — a pause says why it paused — and only when the link is new, not on every route
+    /// change iOS reports while it stays. Back on a cable, the hint goes, if it is still the one
+    /// shown. Main actor only.
     private func hintWirelessOutput() {
         let session = AVAudioSession.sharedInstance()
-        let outputs: [OutputRouteHint.Link] = session.currentRoute.outputs.map { port in
+        let outputs: [OutputRouteHint.Link] = session.currentRoute.outputs.map {
+            (port: AVAudioSessionPortDescription) -> OutputRouteHint.Link in
             switch port.portType {
             case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: .bluetooth
             case .airPlay: .airPlay
@@ -401,7 +411,7 @@ final class AudioEngine {
         }
         // A link not yet named while another word stands stays unnamed: the next route change or
         // start names it.
-        guard OutputRouteHint.isNews(outputs, after: hintedLink), notice == nil || notice == hintText,
+        guard OutputRouteHint.isNews(outputs, after: hintedLink), lastError == nil, notice == nil || notice == hintText,
               let text = OutputRouteHint.text(for: outputs, reportedLatency: session.outputLatency)
         else { return }
         step("route: wireless output", [("out_ms", session.outputLatency * 1_000)])
@@ -614,7 +624,7 @@ final class AudioEngine {
         pausesFromOutside &+= 1
         endTakeFromOutside()
         pause()
-        if let message { notice = message }
+        if let message { say(message) }
         onPausedFromOutside?()
         // Playing kept the engine up in the background; paused, it must not stay up silent. After
         // the caller is done: inside configure (a rate change) the graph is still being rebuilt.
@@ -1701,7 +1711,7 @@ final class AudioEngine {
             let sample = await Task.detached { ClickSoundFile.decode(picked) }.value
             guard let self, request == self.clickSoundRequest else { return }
             guard let sample else {
-                self.notice = "That file cannot be the click: it is no audio file, or it runs past \(Int(ClickSoundFile.maximumSeconds)) seconds."
+                self.say("That file cannot be the click: it is no audio file, or it runs past \(Int(ClickSoundFile.maximumSeconds)) seconds.")
                 return
             }
             // The file ops stay on the main actor, in the order the musician chose, so a later
@@ -1709,7 +1719,7 @@ final class AudioEngine {
             do {
                 _ = try ClickSoundFile.keep(picked)
             } catch {
-                self.notice = "The click sound could not be kept on this device; it plays until the app closes."
+                self.say("The click sound could not be kept on this device; it plays until the app closes.")
             }
             self.useClickSound(sample, named: ClickSoundFile.name(of: picked))
         }

@@ -17,6 +17,11 @@ final class OutputRouteHintTests: XCTestCase {
         XCTAssertTrue(text.contains("wired headphones"), text)
     }
 
+    func testTheSmallestShownLatencyIsNamed() throws {
+        let text = try XCTUnwrap(OutputRouteHint.text(for: [.bluetooth], reportedLatency: OutputRouteHint.shownLatency))
+        XCTAssertTrue(text.contains("50 ms"), text)
+    }
+
     func testAirPlayIsNamedAndBluetoothWinsWhenBothReport() throws {
         let airPlay = try XCTUnwrap(OutputRouteHint.text(for: [.airPlay], reportedLatency: 2))
         XCTAssertTrue(airPlay.contains("AirPlay"), airPlay)
@@ -26,7 +31,7 @@ final class OutputRouteHintTests: XCTestCase {
     }
 
     func testALatencyThatIsNoPlausibleNumberIsLeftOut() throws {
-        for latency in [Double.nan, .infinity, -.infinity, 0, -0.1, 10.5] {
+        for latency in [Double.nan, .infinity, -.infinity, 0, -0.1, 0.006, 0.049, 10.5] {
             let text = try XCTUnwrap(OutputRouteHint.text(for: [.bluetooth], reportedLatency: latency))
             XCTAssertFalse(text.contains("ms"), "\(latency): \(text)")
             XCTAssertTrue(text.contains("plays late"), text)
