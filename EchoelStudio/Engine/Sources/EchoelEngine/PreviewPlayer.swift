@@ -136,7 +136,8 @@ public final class PreviewPlayer: @unchecked Sendable {
     public var isPlaying: Bool { isPlaying(count) }
 
     /// When take `number` played its first frame: the host time of the render call that started
-    /// it and the frame within that call. Nil until the render thread has started it, when a newer
+    /// it and the frame within that call. A take stopped before it was heard records the block
+    /// its fade-out played in. Nil until the render thread has started it, when a newer
     /// take started since, when the render call carried no host time, or when the render thread is
     /// writing the start at this moment (ask again). The first frame is heard at that host time
     /// plus `frame` frames at the output rate, plus the output's latency.
@@ -181,12 +182,6 @@ public final class PreviewPlayer: @unchecked Sendable {
             elapsed = 0
             end = Double(take.buffer.frameCount)
             stopping = false
-            let version = startVersion.load(ordering: .relaxed)
-            startVersion.store(version &+ 1, ordering: .sequentiallyConsistent)
-            startNumber.store(take.number, ordering: .sequentiallyConsistent)
-            startHost.store(hostTime, ordering: .sequentiallyConsistent)
-            startFrame.store(Int64(offset), ordering: .sequentiallyConsistent)
-            startVersion.store(version &+ 2, ordering: .sequentiallyConsistent)
             acknowledged.store(take.number, ordering: .releasing)
             if let replaced { released.store(replaced, ordering: .releasing) }
         }
@@ -200,6 +195,9 @@ public final class PreviewPlayer: @unchecked Sendable {
                 stopping = true
                 end = Swift.min(end, Double(elapsed) * step + fade)
             }
+            // The first block that plays the take records where: a block of no frames or at no usable
+            // rate never reaches here, so it records no start that was not heard.
+            if elapsed == 0 { recordStart(take.number, hostTime: hostTime, offset: offset) }
             let envelope = RegionEnvelope(gain: gain)
             buffer.add(intoLeft: left, right: right, count: frames, elapsed: elapsed, step: step,
                        offset: 0, length: end, fade: fade, envelope: envelope)
@@ -213,5 +211,15 @@ public final class PreviewPlayer: @unchecked Sendable {
         guard ended > 0 else { return }
         current = nil
         released.store(ended, ordering: .releasing)
+    }
+
+    /// Render thread: the take's start, behind `startVersion` (odd while writing).
+    private func recordStart(_ number: UInt64, hostTime: UInt64, offset: Int) {
+        let version = startVersion.load(ordering: .relaxed)
+        startVersion.store(version &+ 1, ordering: .sequentiallyConsistent)
+        startNumber.store(number, ordering: .sequentiallyConsistent)
+        startHost.store(hostTime, ordering: .sequentiallyConsistent)
+        startFrame.store(Int64(offset), ordering: .sequentiallyConsistent)
+        startVersion.store(version &+ 2, ordering: .sequentiallyConsistent)
     }
 }
