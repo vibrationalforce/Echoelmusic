@@ -26,8 +26,12 @@ import Foundation
 ///
 /// Inputs that are not numbers enter as silence; a state that goes non-finite empties the unit
 /// and it starts over from silence, as the desktop plug-in does. Owned by the render thread: set
-/// `settings`, `tempo` and `transportRunning`, call `noteOn` and `process` from that thread. The
-/// buffers are allocated in `init`; nothing allocates after that.
+/// `settings`, `tempo` and `transportRunning`, call `noteOn`, `followTransport` (after those) and
+/// `process` from that thread. The buffers are allocated in `init`; nothing allocates after that,
+/// provided `settings` is assigned as a whole value: changing one field in place
+/// (`unit.settings.cutoff = …`) goes through the property's modify accessor, which allocates for
+/// a struct this large (measured with Swift 6.2 at -O). Notes and settings take effect at the
+/// start of the next `process` call; a caller that needs them on a sample splits the block there.
 public final class Whirltool: @unchecked Sendable {
     public struct Settings: Equatable, Sendable {
         /// Filter cutoff, Hz, 30 … 16000.
@@ -318,6 +322,9 @@ public final class Whirltool: @unchecked Sendable {
         tonality.reset()
     }
 
+    /// Test hook: puts a NaN into the filter state, as a numerical fault would.
+    func poison() { s1[0] = .nan }
+
     /// A MIDI note-on: MIDI tracking follows it, and in MIDI retrigger the curve starts over.
     public func noteOn(_ pitch: Int) {
         note = Double(Swift.min(Swift.max(pitch, 0), 127))
@@ -331,8 +338,11 @@ public final class Whirltool: @unchecked Sendable {
     public func followTransport(playing: Bool, beat: Double?, frames: Int) {
         let bpm = Self.usable(tempo)
         let beatsPerSample = bpm / (60 * sampleRate)
-        let valid = beat.map(\.isFinite) ?? false
-        let position = valid ? (beat ?? 0) : 0
+        var position = 0.0, valid = false
+        if let beat, beat.isFinite {
+            position = beat
+            valid = true
+        }
         let cycle = settings.motionMode == 0 ? settings.cycle : -1
         let following = playing && valid && cycle >= 0
         let jump = following && (!wasFollowing || cycle != lastCycle
@@ -529,7 +539,10 @@ public final class Whirltool: @unchecked Sendable {
         case 3: return p < 0.5 ? 1 : -1
         case 4: return Foundation.floor(p * 4) * 2 / 3 - 1
         default:
-            let here = Swift.min(Swift.max(point, 0), 31)
+            // At a phase of exactly 1 (a host position a hair below a cycle start wraps to it) the
+            // desktop engine reads one past the last point, into the next parameter; the curve
+            // wraps, so here that is point 0 again.
+            let here = Swift.min(Swift.max(point, 0), 32) % 32
             return 2 * Self.lerp(current[ID.draw + here], current[ID.draw + (here + 1) % 32], u) - 1
         }
     }
@@ -773,21 +786,30 @@ extension Whirltool {
         func setSpace(_ type: Int) {
             guard type != spaceType, (0...2).contains(type) else { return }
             spaceType = type
-            let paths: [[Double]] = [
-                [0.0311, 0.0413, 0.0539, 0.0697], [0.0587, 0.0781, 0.0929, 0.1073], [0.0269, 0.0451, 0.1327, 0.1777],
-            ]
-            let sizes: [[Double]] = [[10.4, 5.2, 5.8], [18, 14, 8], [44, 5, 4]]
+            // Fixed-size values, no array literals: this runs on the render thread when the
+            // architecture changes, and a literal allocates unless the optimizer removes it.
+            let paths: SIMD4<Double>, dimensions: SIMD3<Double>
+            switch type {
+            case 1:
+                paths = [0.0587, 0.0781, 0.0929, 0.1073]
+                dimensions = [18, 14, 8]
+            case 2:
+                paths = [0.0269, 0.0451, 0.1327, 0.1777]
+                dimensions = [44, 5, 4]
+            default:
+                paths = [0.0311, 0.0413, 0.0539, 0.0697]
+                dimensions = [10.4, 5.2, 5.8]
+            }
             for i in 0..<4 {
-                let length = Int(fs * paths[type][i])
+                let length = Int(fs * paths[i])
                 pathLength[i] = Swift.min(Swift.max(length, 2), roomLine(i).size)
                 cursor[i] %= pathLength[i]
             }
-            let dimensions = sizes[type]
-            let source: [Double] = [2.2, 1.8, 1.4]
+            let source = SIMD3<Double>(2.2, 1.8, 1.4)
             reflect = type == 1 ? 0.91 : type == 2 ? 0.76 : 0.83
             for c in 0..<2 {
                 for wall in 0..<6 {
-                    let receiver: [Double] = [6.8, 2.5 + (c != 0 ? 0.15 : -0.15), 1.6]
+                    let receiver = SIMD3<Double>(6.8, 2.5 + (c != 0 ? 0.15 : -0.15), 1.6)
                     var square = 0.0
                     for axis in 0..<3 {
                         let mirror = axis != wall / 2
