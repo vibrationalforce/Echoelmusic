@@ -1095,6 +1095,7 @@ final class DocumentController {
     /// because a movie export renders the mix on its way and that file is not its result.
     private func renderMix(plugins: PluginHost, loudness: ExportLoudness, headphoneSpatial: Bool) async -> MixRender {
         let rate = 48_000.0
+        defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
         let songName = openSongName
         // The song's audio files decode after it opens. A render before they arrive left its
@@ -1220,6 +1221,7 @@ final class DocumentController {
             followRenamedSong()
         }
         let rate = 48_000.0
+        defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
         let songName = openSongName
         await mediaLoaded(for: exportedSong)
@@ -1374,6 +1376,7 @@ final class DocumentController {
             followRenamedSong()
         }
         let rate = 48_000.0
+        defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
         let songName = openSongName
         await mediaLoaded(for: exportedSong)
@@ -1483,7 +1486,11 @@ final class DocumentController {
             isExporting = false
             exportProgress = nil
         }
-        let rate = 48_000.0
+        // At the rate the live units play at: nothing is written, and a plugin that keeps one sample
+        // rate for all its instances would otherwise take the measurement's rate for the live unit
+        // too (founder 03.12.2026: chords slid down when the analysis ran).
+        let rate = plugins.liveSampleRate ?? 48_000.0
+        defer { restoreLive(plugins, afterOfflineAt: rate) }
         let song = songsOpened
         await mediaLoaded(for: song)
         guard song == songsOpened else { return nil }
@@ -1526,6 +1533,16 @@ final class DocumentController {
         guard song == songsOpened else { return nil }
         return MixReport(mix: measured.analysis, stemNames: stems.map { project.track($0.track)?.name ?? $0.name },
                          hints: MaskingHint.find(stems: levels), missing: missing, song: song)
+    }
+
+    /// After an export's fresh units: the live plugins of other makers back at the live rate
+    /// (`PluginHost.restoreLiveUnits`), their settings stored in the song first, since they load
+    /// with them. Nothing happens when the export made no units or ran at the live rate, or when the
+    /// settings could not be stored: a unit loaded without them would lose what the musician set.
+    private func restoreLive(_ plugins: PluginHost, afterOfflineAt rate: Double) {
+        guard plugins.madeOfflineUnits, let live = plugins.liveSampleRate, live != rate else { return }
+        guard plugins.store(into: store) else { return }
+        plugins.restoreLiveUnits(afterOfflineAt: rate)
     }
 
     /// Puts `suggestion` on the master in place of its effects, as ONE undo step — only on the
@@ -2493,6 +2510,7 @@ final class DocumentController {
         }
         guard let cut = RegionBake.project(project, track: trackID, region: regionID) else { return }
         let rate = file.sampleRate
+        defer { restoreLive(plugins, afterOfflineAt: rate) }
         let offline = await plugins.offlineUnits(for: cut, sampleRate: rate)
         guard offline.missing.isEmpty else {
             lastError = "Nothing was baked: \(offline.missing.joined(separator: ", ")) could not load."
