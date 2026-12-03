@@ -110,8 +110,9 @@ returns a **full page of 40** docs commits on `main` — and `pages.yml` fired f
 **It does not currently matter, and that is the trap.** The built-in builder runs on every push
 to `main` regardless of who pushed, so the site is current. `pages.yml` is a redundant second
 path that only becomes load-bearing the day someone flips the Pages source from *branch* to
-*GitHub Actions* — at which point the site freezes at the 2026-05-28 artifact. `.nojekyll` is
-committed, which is consistent with the branch builder being the live one.
+*GitHub Actions* — at which point the site freezes at the 2026-05-28 artifact. `.nojekyll` was
+committed then, which was consistent with the branch builder being the live one (it was deleted on 2026-10-31,
+`8bf358bf6`; see the 2026-12-03 answer below).
 
 ⛔ **`auto-merge-docs.yml:171` prints** *"Website deployment will follow automatically via
 pages.yml workflow."* The deployment does follow; **not via `pages.yml`.** The sentence is
@@ -138,6 +139,17 @@ construction, and answering "who deploys this" with it is the defect class
 `.claude/rules/context.md` §2 names: a measurement that can only return LESS than the truth.
 **Three deploy paths now exist, not two** (the two in the table above plus this one).
 
+⭐ **2026-12-03: the third path is paused, and its Worker is gone.** In the Cloudflare dashboard the
+inactive custom domain `echoelmusic.com` was removed from the Pages project, the Worker `echoelmusic`
+was deleted (its `workers.dev` address answers "Page not found"), and the Pages project's automatic
+production and preview deployments were switched off ("Deployments paused"). The project itself
+stays for now: the dashboard refuses to delete a project with that many deployments (14,106). So
+`echoelmusic.pages.dev` still serves the last copy it built, and `_headers` and `_redirects` keep
+acting there and nowhere else. `wrangler.toml` and `docs/.assetsignore` served only the Worker and
+are removed. Not changed (founder-gated): the "Purge Cloudflare Cache" step in `pages.yml`, which
+skips without its two secrets. Re-measure on any new commit with the check-run command above: the
+check runs *Cloudflare Pages* and *Workers Builds: echoelmusic* should no longer appear.
+
 ⚠️ **WHAT IS STILL OPEN, and it is a different question from the one that was answered wrongly:**
 which host serves the APEX `echoelmusic.com`. Cloudflare deploying the repo does not prove the
 domain points at it. So `_headers` and `_redirects` are **plausibly live, not provably** — do not
@@ -150,6 +162,18 @@ they are decoration.
 ⚠️ **This correction deliberately gets NO guard.** A negative text scan for the struck sentence
 would go red on this very retraction (#491), and the live fact lives in the GitHub API, not in a
 repo file, so nothing in the tree can pin it.
+
+⭐ **ANSWERED 2026-12-03 (hardening, phase 4): the apex is GitHub Pages, and there `_headers` and
+`_redirects` are decoration.** `curl -sI https://echoelmusic.com/` → `server: GitHub.com`, `via: 1.1
+varnish`, and not one of the `_headers` lines; `curl -s -o /dev/null -w '%{http_code}'
+https://echoelmusic.com/hilfe` → `404`. `http://` and `www.` both answer `301` to `https://echoelmusic.com/`,
+and that redirect comes from GitHub Pages. Both files act only on the Cloudflare Pages copy (`*.pages.dev`,
+builds paused; the `*.workers.dev` Worker is deleted, see above). On the domain the CSP (without `frame-ancestors`, which a `<meta>` tag cannot carry) and the
+referrer policy therefore stand as `<meta>` tags right after `<meta charset>` in every public page; a new page
+copies both lines. `X-Frame-Options`, `Permissions-Policy`, HSTS, `nosniff`, `Cross-Origin-Opener-Policy` and
+`Cross-Origin-Resource-Policy` have no `<meta>` form and stay unset on the domain. `docs/.nojekyll` has been gone
+since 2026-10-31 (`8bf358bf6`), so the branch builder runs Jekyll, and `docs/_config.yml` carries the `exclude`
+list. The newest `pages-build-deployment` run was 2026-12-02, the newest `pages.yml` run 2026-11-05.
 
 ⚠️ **`git log -- docs/` lies here.** This is a shallow clone grafted onto `545b19e`
 (`.git/shallow` exists; `git rev-list --count origin/main` → **3**). Local history reaches back

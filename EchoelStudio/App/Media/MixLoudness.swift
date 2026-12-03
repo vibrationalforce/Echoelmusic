@@ -109,6 +109,27 @@ enum MixLoudness {
         return Report(after: after, loudness: loudness, before: measured, settings: settings)
     }
 
+    /// The file at `source` as a 24-bit WAV at `url`, every sample through `gain` dB, down only — the
+    /// one gain a set of stems shares (`ExportLoudness.stemGain`); 0 copies it as it is. A file left
+    /// half-written is removed.
+    static func write(_ source: URL, gain: Double, to url: URL, cues: [WAVCue] = []) throws {
+        let file = try AVAudioFile(forReading: source)
+        let writer = try WAVWriter(url: url, sampleRate: file.processingFormat.sampleRate)
+        do {
+            // `min(0, gain)`, in this order: a gain that is not a number copies the file as it is.
+            let settings = LoudnessNormalizer.Settings(gain: Swift.min(0, gain), limiterCeiling: nil)
+            _ = try LoudnessNormalizer.apply(settings, sampleRate: file.processingFormat.sampleRate, replay: { block in
+                try forEachBlock(of: file, from: 0, to: file.length, block)
+            }) { left, right, count in
+                try writer.append(left: left, right: right, count: count)
+            }
+            try writer.finish(cues: cues)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+
     /// The whole mix at `source`, which measured `measured`, brought to `loudness` as a 24-bit WAV at
     /// `url`. A file left half-written is removed.
     static func write(_ source: URL, measured: LoudnessNormalizer.Measurement, loudness: ExportLoudness,

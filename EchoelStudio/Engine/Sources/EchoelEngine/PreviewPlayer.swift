@@ -44,6 +44,14 @@ public final class PreviewPlayer: @unchecked Sendable {
     private let gainBits = Atomic<UInt32>(PreviewPlayer.level.bitPattern)
     /// Whether listening goes to the cue pair instead of the main one.
     private let cue = Atomic<Bool>(false)
+    /// When the newest take the render thread took played its first frame: the host time of the
+    /// render call and the frame within it. Written once per take start by the render thread,
+    /// guarded by `startVersion` (odd while it writes), so a reader never pairs one take's number
+    /// with another's time.
+    private let startVersion = Atomic<UInt64>(0)
+    private let startNumber = Atomic<UInt64>(0)
+    private let startHost = Atomic<UInt64>(0)
+    private let startFrame = Atomic<Int64>(0)
 
     // MARK: Main thread
 
@@ -127,6 +135,23 @@ public final class PreviewPlayer: @unchecked Sendable {
     /// Whether any take sounds.
     public var isPlaying: Bool { isPlaying(count) }
 
+    /// When take `number` played its first frame: the host time of the render call that started
+    /// it and the frame within that call. A take stopped before it was heard records the block
+    /// its fade-out played in. Nil until the render thread has started it, when a newer
+    /// take started since, when the render call carried no host time, or when the render thread is
+    /// writing the start at this moment (ask again). The first frame is heard at that host time
+    /// plus `frame` frames at the output rate, plus the output's latency.
+    public func start(of number: UInt64) -> (hostTime: UInt64, frame: Int64)? {
+        let before = startVersion.load(ordering: .sequentiallyConsistent)
+        guard before % 2 == 0 else { return nil }
+        let taken = startNumber.load(ordering: .sequentiallyConsistent)
+        let host = startHost.load(ordering: .sequentiallyConsistent)
+        let frame = startFrame.load(ordering: .sequentiallyConsistent)
+        guard startVersion.load(ordering: .sequentiallyConsistent) == before,
+              number > 0, taken == number, host != 0 else { return nil }
+        return (host, frame)
+    }
+
     /// The takes the main thread still keeps alive — for the tests: it drops every take the render
     /// thread can no longer reach.
     public var heldTakes: Int {
@@ -146,8 +171,10 @@ public final class PreviewPlayer: @unchecked Sendable {
 
     /// Adds the take that sounds into `left` and `right` (`frames` each), at an output rate of
     /// `outputRate`. Render-thread safe: no allocation, no lock, no release of the last reference.
+    /// `hostTime` is the host time of the render call and `offset` the frame within it that
+    /// `left` and `right` start at; a take that starts here records both (`start(of:)`).
     public func render(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int,
-                       outputRate: Double) {
+                       outputRate: Double, hostTime: UInt64 = 0, offset: Int = 0) {
         if let pointer = pending.exchange(nil, ordering: .acquiringAndReleasing) {
             let take = Unmanaged<Take>.fromOpaque(pointer).takeUnretainedValue()
             let replaced = current?.number
@@ -168,6 +195,9 @@ public final class PreviewPlayer: @unchecked Sendable {
                 stopping = true
                 end = Swift.min(end, Double(elapsed) * step + fade)
             }
+            // The first block that plays the take records where: a block of no frames or at no usable
+            // rate never reaches here, so it records no start that was not heard.
+            if elapsed == 0 { recordStart(take.number, hostTime: hostTime, offset: offset) }
             let envelope = RegionEnvelope(gain: gain)
             buffer.add(intoLeft: left, right: right, count: frames, elapsed: elapsed, step: step,
                        offset: 0, length: end, fade: fade, envelope: envelope)
@@ -181,5 +211,15 @@ public final class PreviewPlayer: @unchecked Sendable {
         guard ended > 0 else { return }
         current = nil
         released.store(ended, ordering: .releasing)
+    }
+
+    /// Render thread: the take's start, behind `startVersion` (odd while writing).
+    private func recordStart(_ number: UInt64, hostTime: UInt64, offset: Int) {
+        let version = startVersion.load(ordering: .relaxed)
+        startVersion.store(version &+ 1, ordering: .sequentiallyConsistent)
+        startNumber.store(number, ordering: .sequentiallyConsistent)
+        startHost.store(hostTime, ordering: .sequentiallyConsistent)
+        startFrame.store(Int64(offset), ordering: .sequentiallyConsistent)
+        startVersion.store(version &+ 2, ordering: .sequentiallyConsistent)
     }
 }

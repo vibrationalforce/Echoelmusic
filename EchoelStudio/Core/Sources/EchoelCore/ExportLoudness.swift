@@ -50,6 +50,15 @@ public enum ExportLoudness: String, CaseIterable, Sendable {
         return Self.truePeakCeiling - truePeak
     }
 
+    /// The one gain in dB that every stem of a set takes, whatever the choice: the loudest stem's
+    /// true peak brought to the ceiling, down only, never raised, never limited. With one gain the
+    /// stems still add up to the mix, lowered as a whole, and a stem past full scale is not
+    /// clipped in its file. 0 when every stem is at or under the ceiling, or the set is silent.
+    public static func stemGain(truePeaks: [Double]) -> Double {
+        let loudest = truePeaks.filter(\.isFinite).max() ?? -Double.infinity
+        return ExportLoudness.peak.peakGain(forTruePeak: loudest) ?? 0
+    }
+
     public var title: String {
         switch self {
         case .off: "Off"

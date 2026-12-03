@@ -1206,7 +1206,11 @@ final class DocumentController {
     /// with the song's MIDI file beside them when the arrangement plays a note. Returns the folder
     /// for the share sheet. The stems leave out the master's inserts: they add up to the mix
     /// before those. Each render loads its plugins afresh, so no stem starts with a tail an
-    /// earlier render left in an effect.
+    /// earlier render left in an effect. Each stem renders first into a 32-bit float file of its
+    /// own, measured on the way; then all are written through ONE gain, the loudest stem's true
+    /// peak brought down to −1 dBTP (`ExportLoudness.stemGain`): no stem is clipped in its file,
+    /// none is raised, and their balance is unchanged: they still add up to the mix before the
+    /// master's inserts, lowered as a whole.
     func exportStems(plugins: PluginHost) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
@@ -1236,21 +1240,27 @@ final class DocumentController {
         let name = ProjectLibrary.safeFileName(for: songName)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
             .appendingPathComponent(name + " Stems", isDirectory: true)
+        // The float files the stems render to first, until the set's one gain is known.
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+            .appendingPathComponent("Stems " + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
         exportProgress = "Measuring the song…"
         let measuring = await plugins.offlineUnits(for: project, sampleRate: rate)
         guard exportedSong == songsOpened else { return exportStopped(songName) }
         // The mix's length as the stems sum to it: without the master's inserts.
         let measured: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
             Result {
-                // Refused before the measuring render, not after it and the first stem: no WAV file
-                // holds a song past `WAVFile.maximumFrames` (review 2026-10-28, 2.3).
-                let limit = WAVFile.maximumFrames(.twentyFour)
+                // Refused before the measuring render, not after it and the first stem: no float file
+                // a stem renders to first holds a song past `WAVFile.maximumFrames(.float32)`, about
+                // three hours (review 2026-10-28, 2.3).
+                let limit = WAVFile.maximumFrames(.float32)
                 guard OfflineRender.fixedFrameCount(project, sampleRate: rate, samples: buffers) <= Int64(limit) else {
                     throw WAVWriter.WriteError.tooLong
                 }
                 let files = FileManager.default
                 if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
                 try files.createDirectory(at: folder, withIntermediateDirectories: true)
+                try files.createDirectory(at: scratch, withIntermediateDirectories: true)
                 let length = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
                                                   effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }) { _, _, _ in }
                     .frameCount
@@ -1268,20 +1278,47 @@ final class DocumentController {
             lastError = Self.nothingToExport(audio: unread)
             return nil
         }
+        // The one gain the set took, dB; 0 where no stem passed the ceiling.
+        var loweredBy = 0.0
         if case .success(let length) = measured {
+            var rendered: [(source: URL, file: URL)] = []
+            var truePeaks: [Double] = []
             for (index, stem) in stems.enumerated() {
                 exportProgress = "Exporting stem \(index + 1) of \(stems.count)…"
                 let offline = await plugins.offlineUnits(for: project, sampleRate: rate)
                 guard exportedSong == songsOpened else { break }
                 for plugin in offline.missing where !missing.contains(plugin) { missing.append(plugin) }
-                let url = folder.appendingPathComponent(stem.name).appendingPathExtension("wav")
-                outcome = await Task.detached(priority: .userInitiated) {
+                let source = scratch.appendingPathComponent("\(index)").appendingPathExtension("wav")
+                let result: Result<Double, Error> = await Task.detached(priority: .userInitiated) {
                     Result {
-                        try Self.writeStem(project, isolating: stem.track, frameCount: length, sampleRate: rate,
-                                           samples: buffers, offline: offline, to: url)
+                        try Self.renderStem(project, isolating: stem.track, frameCount: length, sampleRate: rate,
+                                            samples: buffers, offline: offline, to: source)
                     }
                 }.value
-                if case .failure = outcome { break }
+                outcome = result.map { _ in () }
+                guard case .success(let measuredPeak) = result else { break }
+                truePeaks.append(measuredPeak)
+                rendered.append((source: source, file: folder.appendingPathComponent(stem.name).appendingPathExtension("wav")))
+            }
+            if case .success = outcome, exportedSong == songsOpened {
+                let gain = ExportLoudness.stemGain(truePeaks: truePeaks)
+                // One stem per task: a song closed while the set is written stops it after the stem
+                // in hand, not after the last one.
+                for (index, part) in rendered.enumerated() {
+                    exportProgress = "Writing stem \(index + 1) of \(rendered.count)…"
+                    outcome = await Task.detached(priority: .userInitiated) {
+                        Result {
+                            // Every stem carries the song's markers as cue points, so they line up in any DAW (PRO-W1).
+                            let cues = WAVFile.cues(for: project, sampleRate: rate)
+                            try MixLoudness.write(part.source, gain: gain, to: part.file, cues: cues)
+                            // Done with: the device never holds the whole set twice over.
+                            try? FileManager.default.removeItem(at: part.source)
+                        }
+                    }.value
+                    guard case .success = outcome, exportedSong == songsOpened else { break }
+                }
+                // Only a whole set took the gain; a song closed on the way leaves it at 0.
+                if case .success = outcome, exportedSong == songsOpened { loweredBy = gain }
             }
             if case .success = outcome, exportedSong == songsOpened, project.arrangementHasEvents {
                 let file = folder.appendingPathComponent(name).appendingPathExtension("mid")
@@ -1298,8 +1335,8 @@ final class DocumentController {
                 lastError = error is PluginRenderFailed
                     ? "A plugin stopped rendering during the export, so the stems would have had gaps. Nothing was saved."
                     : error as? WAVWriter.WriteError == .tooLong
-                    ? "The song is longer than a WAV file can hold (about four hours at 24-bit, 48 kHz). Shorten the arrangement and export again."
-                    : "Could not export the stems. Try again; if it fails again, share the diagnostics from About Echoelmusic."
+                    ? "The song is too long to export as stems (about three hours at 48 kHz). Shorten the arrangement and export again."
+                    : "Could not export the stems. Check the free space and try again; if it fails again, share the diagnostics from About Echoelmusic."
             }
             return nil
         }
@@ -1310,6 +1347,13 @@ final class DocumentController {
         var notes = [Self.exportedWithout(plugins: missing, audio: unread)].compactMap { $0 }
         if project.masterInserts.contains(where: { !$0.isBypassed }) {
             notes.append("The stems leave out the master effects: together they are the mix before those.")
+        }
+        if loweredBy < 0 {
+            // Under 0.05 dB one decimal would read "0.0 dB", a lowering that reads as none.
+            let amount = -loweredBy < 0.05 ? "less than " + NumberText.string(0.1, decimals: 1, unit: "dB")
+                : NumberText.string(-loweredBy, decimals: 1, unit: "dB")
+            notes.append("All stems were lowered together by " + amount
+                         + " so none peaks above −1 dBTP; their balance is unchanged.")
         }
         lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
         return folder
@@ -1501,20 +1545,23 @@ final class DocumentController {
         }
     }
 
-    /// One stem into `url`, block by block, at `frameCount` frames. Off the main thread; a file
-    /// that fails half-written is left for the caller, which removes the whole folder.
-    private nonisolated static func writeStem(_ project: Project, isolating track: TrackID, frameCount: Int,
-                                              sampleRate: Double, samples: [MediaID: SampleBuffer],
-                                              offline: OfflineUnits, to url: URL) throws {
-        let writer = try WAVWriter(url: url, sampleRate: sampleRate)
+    /// One stem into `url` as 32-bit float, block by block, at `frameCount` frames, measured on the
+    /// way; returns its true peak in dBTP (`LoudnessMeter.silent` for silence). Off the main thread;
+    /// a file that fails half-written is left for the caller, which removes its folder.
+    private nonisolated static func renderStem(_ project: Project, isolating track: TrackID, frameCount: Int,
+                                               sampleRate: Double, samples: [MediaID: SampleBuffer],
+                                               offline: OfflineUnits, to url: URL) throws -> Double {
+        let writer = try WAVWriter(url: url, sampleRate: sampleRate, bitDepth: .float32)
+        var meter = LoudnessMeter(sampleRate: sampleRate)
         _ = try OfflineRender.render(project, sampleRate: sampleRate, samples: samples, units: offline.units,
                                      effects: offline.chains.mapValues { $0 as [any HostedProcessor] },
                                      isolating: track, frameCount: frameCount) { left, right, count in
             try writer.append(left: left, right: right, count: count)
+            meter.process(left: left, right: right, count: count)
         }
         guard offline.renderFailures == 0 else { throw PluginRenderFailed() }
-        // Every stem carries the song's markers as cue points, so they line up in any DAW (PRO-W1).
-        try writer.finish(cues: WAVFile.cues(for: project, sampleRate: sampleRate))
+        try writer.finish()
+        return meter.truePeak
     }
 
     /// What a song's open decoded: the buffers, the files past the budget or the free memory, and

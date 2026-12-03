@@ -120,6 +120,87 @@ final class WavetableTests: XCTestCase {
         XCTAssertEqual(bank.value(frame: 4, level: 0, at: 0), 0, accuracy: 0.05)
     }
 
+    /// Between two cycles the synth mixes them point by point, so two neighbours cut at
+    /// different places of the wave cancel part of each other. A second partial that drifts half
+    /// a hertz against the first gives the wave a second rising zero crossing per period for part
+    /// of the file, and a cut at the nearest crossing lands half a period off from its neighbour.
+    func testNeighbouringCyclesOfAChangingSoundLineUpSoTheirMixKeepsItsLevel() throws {
+        let tone = (0..<96_000).map { (index: Int) -> Float in
+            let t = Double(index) / 48_000
+            let note = sin(2 * Double.pi * 110 * t)
+            let layer = 0.9 * sin(2 * Double.pi * 220.5 * t)
+            return Float((note + layer) * 0.5)
+        }
+        let buffer = try XCTUnwrap(SampleBuffer(samples: tone, sampleRate: 48_000))
+        let bank = try XCTUnwrap(WavetableBank(sample: buffer, frames: 64))
+        let n = WavetableBank.cycleLength
+        func level(_ points: [Float]) -> Float {
+            let energy = points.reduce(Float(0)) { (sum: Float, x: Float) -> Float in sum + x * x }
+            return (energy / Float(points.count)).squareRoot()
+        }
+        var worst = Float.infinity
+        var worstFrame = 0
+        for frame in 1..<bank.frameCount {
+            let before = (0..<n).map { (i: Int) -> Float in bank.value(frame: frame - 1, level: 0, at: i) }
+            let after = (0..<n).map { (i: Int) -> Float in bank.value(frame: frame, level: 0, at: i) }
+            let mix = (0..<n).map { (i: Int) -> Float in (before[i] + after[i]) / 2 }
+            let alone = (level(before) + level(after)) / 2
+            XCTAssertGreaterThan(alone, 0.1, "frame \(frame) is silent")
+            let decibels = 20 * log10f(level(mix) / alone)
+            if decibels < worst {
+                worst = decibels
+                worstFrame = frame
+            }
+        }
+        XCTAssertGreaterThan(worst, -1, "frames \(worstFrame - 1) and \(worstFrame) lose \(worst) dB in their mix")
+    }
+
+    /// `aligned` counts the turns of the transform it is handed: `FFT` rounds a size up to a power
+    /// of two, so a request of 6 000 gets 8 192 turns, and a table read with 6 000 of them would
+    /// pick its turn from a transform that never ran.
+    func testAlignmentTurnsACycleBackWithATransformOfAnySize() {
+        let count = WavetableBank.cycleLength / 4
+        var original = (sine: [Float](repeating: 0, count: count), cosine: [Float](repeating: 0, count: count))
+        for h in 1...12 {
+            original.sine[h - 1] = 1 / Float(h)
+            original.cosine[h - 1] = h % 3 == 0 ? 0.3 / Float(h) : 0
+        }
+        let delta = 2 * Double.pi * 0.2371
+        var turned = original
+        for h in 1...count {
+            let angle = -Double(h) * delta
+            let along = Float(cos(angle)), across = Float(sin(angle))
+            turned.sine[h - 1] = original.sine[h - 1] * along - original.cosine[h - 1] * across
+            turned.cosine[h - 1] = original.sine[h - 1] * across + original.cosine[h - 1] * along
+        }
+        for size in [4_096, 6_000, 8_192] {
+            let back = WavetableAnalysis.aligned(turned, to: original, using: FFT(size: size))
+            for h in 1...12 {
+                XCTAssertEqual(back.sine[h - 1], original.sine[h - 1], accuracy: 0.01, "size \(size), harmonic \(h)")
+                XCTAssertEqual(back.cosine[h - 1], original.cosine[h - 1], accuracy: 0.01, "size \(size), harmonic \(h)")
+            }
+        }
+    }
+
+    /// A turned cycle need not start at zero (`aligned`). One that starts at its peak still begins
+    /// quietly: the amp envelope rises from zero over at least 1 ms (`Envelope.Settings`), as it
+    /// does for a square. Without that rise the first sample would jump by more than half the peak.
+    /// The bound holds at 220 Hz: far above it, a full-scale cycle alone steps by more than 0.1.
+    func testANoteOnACycleThatStartsAtItsPeakBeginsQuietly() {
+        let count = WavetableBank.cycleLength / 4
+        var peakFirst = (sine: [Float](repeating: 0, count: count), cosine: [Float](repeating: 0, count: count))
+        peakFirst.cosine[0] = 1
+        let bank = WavetableBank(spectra: [peakFirst])
+        XCTAssertEqual(bank.value(frame: 0, level: 0, at: 0), 1, accuracy: 1e-4, "the cycle starts at its peak")
+        let out = render(position: 0, pitch: 57, frames: 4_800, bank: bank)
+        XCTAssertTrue(out.allSatisfy(\.isFinite))
+        var steepest: Float = abs(out[0])
+        for i in 1..<96 { steepest = Swift.max(steepest, abs(out[i] - out[i - 1])) }
+        XCTAssertLessThan(steepest, 0.1, "the first 2 ms step by at most \(steepest)")
+        let held: [Float] = Array(out[2_400...])
+        XCTAssertGreaterThan(held.map { abs($0) }.max() ?? 0, 0.9, "and the note then sounds at its peak")
+    }
+
     func testASilentSampleMakesNoTable() throws {
         let buffer = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0, count: 48_000), sampleRate: 48_000))
         XCTAssertNil(WavetableBank(sample: buffer, frames: 16))
