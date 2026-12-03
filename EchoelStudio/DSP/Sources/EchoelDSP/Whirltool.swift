@@ -786,19 +786,19 @@ extension Whirltool {
         func setSpace(_ type: Int) {
             guard type != spaceType, (0...2).contains(type) else { return }
             spaceType = type
-            // Fixed-size values, no array literals: this runs on the render thread when the
+            // SIMD initialisers, never array literals: this runs on the render thread when the
             // architecture changes, and a literal allocates unless the optimizer removes it.
             let paths: SIMD4<Double>, dimensions: SIMD3<Double>
             switch type {
             case 1:
-                paths = [0.0587, 0.0781, 0.0929, 0.1073]
-                dimensions = [18, 14, 8]
+                paths = SIMD4(0.0587, 0.0781, 0.0929, 0.1073)
+                dimensions = SIMD3(18, 14, 8)
             case 2:
-                paths = [0.0269, 0.0451, 0.1327, 0.1777]
-                dimensions = [44, 5, 4]
+                paths = SIMD4(0.0269, 0.0451, 0.1327, 0.1777)
+                dimensions = SIMD3(44, 5, 4)
             default:
-                paths = [0.0311, 0.0413, 0.0539, 0.0697]
-                dimensions = [10.4, 5.2, 5.8]
+                paths = SIMD4(0.0311, 0.0413, 0.0539, 0.0697)
+                dimensions = SIMD3(10.4, 5.2, 5.8)
             }
             for i in 0..<4 {
                 let length = Int(fs * paths[i])
