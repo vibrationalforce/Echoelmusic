@@ -161,7 +161,7 @@ private struct OutputOffsetPage: View {
     var body: some View {
         Form {
             Section {
-                Text("Wireless headphones often play later than the device reports. Tap along with the click once on the device's speaker and once on the headphones; the difference is kept for those headphones on this device.")
+                Text("Wireless headphones often play later than the device reports. Tap along with the click once on the device's speaker and once on the headphones; the difference is kept for those headphones on this device, and takes recorded while they play are moved back by it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
