@@ -892,10 +892,12 @@ private struct ArrangeLane: View {
     }
 
     @ViewBuilder private var placementBlocks: some View {
+        let loopEnds = Arranging.loopEnds(in: track)
         ForEach(track.placements) { placement in
             if let clip = track.clips.first(where: { $0.id == placement.clip }) {
                 PlacementBlock(track: track, placement: placement, clip: clip, meter: meter,
-                               pointsPerBar: pointsPerBar, open: open, hits: hits)
+                               pointsPerBar: pointsPerBar, open: open, hits: hits,
+                               endsLoop: loopEnds.contains(placement.id))
             }
         }
     }
@@ -992,11 +994,15 @@ private struct PlacementBlock: View {
     let open: (TrackID, ClipID) -> Void
     /// Every hit the song's video shows (CUT).
     let hits: [Tick]
+    /// Whether this placement is the last of its loop, where the loop grip sits (`Arranging.loopEnds`).
+    let endsLoop: Bool
 
     @State private var dragX: CGFloat = 0
     /// An edge drag in progress, as the edge shows on the magnet's line (2026-11-19).
     @State private var trimLeft: CGFloat = 0
     @State private var trimRight: CGFloat = 0
+    /// Where the loop will end while its grip moves (`Arranging.loopEnd`).
+    @State private var loopTo: Tick?
     @AppStorage(ArrangeView.snapsToHitsKey) private var snapsToHits = true
     @AppStorage(SnapGrid.storageKey) private var snap: SnapGrid = .standard
 
@@ -1010,9 +1016,9 @@ private struct PlacementBlock: View {
     private var uses: Int { track.uses(of: clip.id) }
 
     var body: some View {
-        accessible(block.contextMenu { menu })
+        loopActions(accessible(block.contextMenu { menu }))
             .onChange(of: contacts.blocksEdits) { _, blocked in
-                if blocked { dragX = 0; trimLeft = 0; trimRight = 0 }
+                if blocked { dragX = 0; trimLeft = 0; trimRight = 0; loopTo = nil }
             }
     }
 
@@ -1024,7 +1030,7 @@ private struct PlacementBlock: View {
         // Two 44-pt grips need a block of two touch targets, or no room is left to move it; a
         // narrower block trims in the editor's length menu, or after zooming in.
         let grips = CGFloat(Double(clip.length) / ticksPerPoint) >= Self.gripsNeed
-        return RoundedRectangle(cornerRadius: Theme.Radius.small)
+        let face = RoundedRectangle(cornerRadius: Theme.Radius.small)
             .fill(color.opacity(0.35))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Radius.small).stroke(color, lineWidth: 1)
@@ -1046,11 +1052,13 @@ private struct PlacementBlock: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .padding(Theme.Space.xs)
+                    .padding(.trailing, grips && endsLoop ? 2 * Self.loopGripInset : 0)
             }
             .overlay(alignment: .bottomTrailing) { linkBadge }
             .overlay(alignment: .leading) { if grips { edgeHandle(.start, color: color) } }
             .overlay(alignment: .trailing) { if grips { edgeHandle(.end, color: color) } }
             .frame(width: width, height: rowHeight - Theme.Space.s)
+        return loopParts(face, color: color, width: width, grips: grips)
             .offset(x: CGFloat(Double(placement.start) / ticksPerPoint) + dragX + trimLeft, y: Theme.Space.xs)
             .opacity(dragging ? 0.8 : 1)
             .onTapGesture { if !contacts.blocksEdits { open(track.id, clip.id) } }
@@ -1122,6 +1130,114 @@ private struct PlacementBlock: View {
                                          : "Ends at " + ArrangeSpeech.position(placed.start + length, meter: meter))
     }
 
+    /// The loop grip on the top right corner of a loop's last placement, and while it moves, the
+    /// passes the loop will hold or the part it will drop (Michael, 2026-12-02: clips drawn
+    /// longer as loops).
+    private func loopParts(_ view: some View, color: Color, width: CGFloat, grips: Bool) -> some View {
+        view
+            .overlay(alignment: .topLeading) { loopPreview(color: color, width: width) }
+            .overlay(alignment: .topTrailing) { if grips && endsLoop { loopGrip } }
+    }
+
+    /// Drag it later to repeat the clip up to the finger, earlier to repeat it less
+    /// (`Arranging.looped`). It looks small (the repeat symbol) and takes a 44-pt touch target
+    /// centred just inside the corner, so the lower part of the right edge stays the trim handle,
+    /// as an audio region's fade grip leaves it. It wins over the move drag; the loop is laid out
+    /// once, when the finger lifts: one undo step.
+    private var loopGrip: some View {
+        Image(systemName: "repeat")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Color.text)
+            .frame(width: Self.loopGripTarget, height: Self.loopGripTarget)
+            .contentShape(Rectangle())
+            .offset(x: Self.loopGripTarget / 2 - Self.loopGripInset, y: Self.loopGripInset - Self.loopGripTarget / 2)
+            .highPriorityGesture(loopGesture)
+            .accessibilityHidden(true)
+    }
+
+    private static let loopGripTarget: CGFloat = 44
+    /// How far the loop grip's centre sits inside the block's right edge and top.
+    private static let loopGripInset: CGFloat = 9
+
+    /// The loop's end follows the finger where `Arranging.loopEnd` puts it: on the magnet's line,
+    /// not before the end of the loop's first clip, not past the next clip.
+    private var loopGesture: some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
+            .onChanged { value in
+                guard !contacts.blocksEdits else { return }
+                loopTo = Arranging.loopEnd(of: placement, at: loopTick(value.translation.width), in: track,
+                                           meter: meter, snap: snap)
+            }
+            .onEnded { value in
+                loopTo = nil
+                guard !contacts.blocksEdits else { return }
+                drawLoop(to: loopTick(value.translation.width), snap: snap)
+            }
+    }
+
+    /// The tick under the finger: the loop's end, which is this placement's, moved by the drag.
+    private func loopTick(_ translation: CGFloat) -> Tick {
+        placement.start + clip.length + ArrangeZoom.ticks(dragged: Double(translation), ticksPerPoint: ticksPerPoint)
+    }
+
+    private func drawLoop(to tick: Tick, snap: SnapGrid) {
+        guard let commands = Arranging.looped(placement, at: tick, in: track, project: store.project,
+                                              snap: snap) else { return }
+        documents.attempt(commands, title: "Loop Clip")
+    }
+
+    @ViewBuilder private func loopPreview(color: Color, width: CGFloat) -> some View {
+        if let target = loopTo {
+            let end = placement.start + clip.length
+            LoopPreview(offset: CGFloat(Double(target - end) / ticksPerPoint), passes: passLines(to: target), color: color)
+                .frame(height: rowHeight - Theme.Space.s)
+                .offset(x: width)
+        }
+    }
+
+    /// Where the passes laid out past this placement's end will begin, in points from that end.
+    private func passLines(to target: Tick) -> [CGFloat] {
+        let end = placement.start + clip.length
+        guard target > end, let loop = Arranging.loop(containing: placement, in: track) else { return [] }
+        var lines: [CGFloat] = []
+        var tick = loop.head.start + ((end - loop.head.start) / loop.length + 1) * loop.length
+        while tick < target, lines.count < Arranging.loopCopyLimit {
+            lines.append(CGFloat(Double(tick - end) / ticksPerPoint))
+            tick += loop.length
+        }
+        return lines
+    }
+
+    /// VoiceOver's loop: its end one bar later or earlier, on the bar whatever the magnet says,
+    /// and what came of it is said.
+    private func loopBy(bars: Int64) {
+        guard let found = Arranging.loop(containing: placement, in: track) else { return }
+        let tick = found.end + Arranging.ticks(movingBars: bars, from: found.end, meter: meter)
+        guard let end = Arranging.loopEnd(of: placement, at: tick, in: track, meter: meter, snap: .bar),
+              let commands = Arranging.looped(placement, at: tick, in: track, project: store.project, snap: .bar) else {
+            return ArrangeSpeech.say("Not looped: a loop stops at the next clip and never ends before its first clip.")
+        }
+        guard documents.attempt(commands, title: "Loop Clip") else { return }
+        ArrangeSpeech.say("Loop ends at " + ArrangeSpeech.position(end, meter: meter))
+    }
+
+    /// The loop ends at the playhead, on the magnet's line (read when chosen, never in `body`);
+    /// nothing happens while the playhead is before the end of the loop's first clip.
+    private func loopToPlayhead() {
+        let tick = engine.playheadTick(in: store.project)
+        guard let found = Arranging.loop(containing: placement, in: track), tick >= found.head.start + found.length else {
+            return ArrangeSpeech.say("Not looped: the playhead is before the end of the loop's first clip.")
+        }
+        drawLoop(to: tick, snap: snap)
+    }
+
+    private func loopActions(_ view: some View) -> some View {
+        view
+            .accessibilityAction(named: "Loop One Bar Longer") { loopBy(bars: 1) }
+            .accessibilityAction(named: "Loop One Bar Shorter") { loopBy(bars: -1) }
+            .accessibilityAction(named: "Loop to Playhead") { loopToPlayhead() }
+    }
+
     /// A linked copy shows a chain and how many places play its clip (×3). VoiceOver reads it in the
     /// block's label.
     @ViewBuilder private var linkBadge: some View {
@@ -1170,6 +1286,7 @@ private struct PlacementBlock: View {
         }
         Button("Duplicate", systemImage: "plus.square.on.square") { duplicate() }
         Button("Duplicate as Linked", systemImage: "link") { duplicateLinked() }
+        Button("Loop to Playhead", systemImage: "repeat") { loopToPlayhead() }
         if uses >= 2 {
             Button("Make Unique", systemImage: "link.badge.plus") { makeUnique() }
         }
@@ -1270,6 +1387,39 @@ private struct PlacementBlock: View {
 
     private func remove() {
         documents.attempt(.removePlacement(track: track.id, placement.id))
+    }
+}
+
+/// While a loop grip moves (Michael, 2026-12-02): the passes the loop will hold past the
+/// placement's end, outlined and divided where each begins, or the part it will drop, shaded; and
+/// a line where it will end. Drawn from the placement's end; it takes no touch.
+private struct LoopPreview: View {
+    /// Points from the placement's end to the loop's new end; later is positive.
+    let offset: CGFloat
+    /// Where passes begin, in points from the placement's end.
+    let passes: [CGFloat]
+    let color: Color
+
+    var body: some View {
+        let span = Swift.abs(offset)
+        Canvas { [offset, passes, color] context, size in
+            let area = CGRect(x: 0, y: 0, width: span, height: size.height)
+            if offset > 0 {
+                context.fill(Path(area), with: .color(color.opacity(0.15)))
+                context.stroke(Path(area), with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                for x in passes {
+                    context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(color))
+                }
+            } else {
+                context.fill(Path(area), with: .color(Theme.Color.surface.opacity(0.7)))
+            }
+            let line: CGFloat = offset > 0 ? span - 2 : 0
+            context.fill(Path(CGRect(x: line, y: 0, width: 2, height: size.height)), with: .color(Theme.Color.text))
+        }
+        .frame(width: span)
+        .offset(x: offset > 0 ? 0 : offset)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
