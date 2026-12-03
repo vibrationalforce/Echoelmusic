@@ -430,6 +430,63 @@ final class ArrangingTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(looped.track(track)).placements.map(\.start).sorted(), [0, bar, 2 * bar, 3 * bar])
     }
 
+    /// Placements may overlap: a clip lying over the loop does not stop it; only a clip that
+    /// starts at or after the loop's end is the next clip.
+    func testAClipLyingOverTheLoopDoesNotStopIt() throws {
+        var (p, track, clip, placement) = try placedClip()
+        let other = ClipID()
+        try Command.createClip(track: track, id: other, name: "B", length: bar).apply(to: &p)
+        try Command.placeClip(track: track, id: PlacementID(), clip: other, start: 4 * bar).apply(to: &p)
+        let t = try XCTUnwrap(p.track(track))
+        XCTAssertEqual(Arranging.loopEnd(of: placement, at: 14 * bar, in: t, meter: p.meterMap, snap: .bar), 14 * bar)
+        let looped = try applied(Arranging.looped(placement, at: 14 * bar, in: t, project: p, snap: .bar), to: p)
+        let mine = try XCTUnwrap(looped.track(track)).placements.filter { $0.clip == clip }
+        XCTAssertEqual(mine.map(\.start).sorted(), [2 * bar, 6 * bar, 10 * bar])
+    }
+
+    /// A loop laid out longer by hand than the limit allows keeps its length: drawn later it does
+    /// not change, drawn earlier it drops passes.
+    func testALoopLaidOutLongerByHandStaysAsLongAsItIs() throws {
+        var (p, track, clip) = try project(clipBars: 1)
+        let placement = Placement(clip: clip, start: 0)
+        try Command.placeClip(track: track, id: placement.id, clip: clip, start: 0).apply(to: &p)
+        for pass in 1...4 {
+            try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: Tick(pass) * bar).apply(to: &p)
+        }
+        let t = try XCTUnwrap(p.track(track))
+        XCTAssertEqual(Arranging.loop(containing: placement, in: t)?.end, 5 * bar)
+        XCTAssertEqual(Arranging.loopEnd(of: placement, at: 20 * bar, in: t, meter: p.meterMap, snap: .bar,
+                                         maximumCopies: 2), 5 * bar, "not cut back to the limit")
+        XCTAssertNil(Arranging.looped(placement, at: 20 * bar, in: t, project: p, snap: .bar, maximumCopies: 2))
+        let shorter = try applied(Arranging.looped(placement, at: 3 * bar, in: t, project: p, snap: .bar,
+                                                   maximumCopies: 2), to: p)
+        XCTAssertEqual(try XCTUnwrap(shorter.track(track)).placements.map(\.start).sorted(), [0, bar, 2 * bar])
+    }
+
+    /// A cut pass that a scene's slot also plays is a clip of its own: the loop ends before it,
+    /// and laying the loop out again never deletes it.
+    func testACutPassASceneAlsoPlaysStaysOutOfTheLoop() throws {
+        let (p, track, _, placement) = try placedClip()
+        var first = try applied(Arranging.looped(placement, at: 12 * bar, in: try XCTUnwrap(p.track(track)), project: p,
+                                                 snap: .bar), to: p)
+        let laid = try XCTUnwrap(first.track(track)).placements.sorted { $0.start < $1.start }
+        let cut = laid[2].clip
+        let scene = SceneID()
+        try Command.addScene(id: scene, name: "A", index: nil).apply(to: &first)
+        try Command.setSlot(track: track, scene: scene, clip: cut).apply(to: &first)
+        let t = try XCTUnwrap(first.track(track))
+        let loop = try XCTUnwrap(Arranging.loop(containing: laid[1], in: t))
+        XCTAssertNil(loop.tail)
+        XCTAssertEqual(loop.end, 10 * bar)
+        XCTAssertEqual(Arranging.loopEnds(in: t), [laid[1].id, laid[2].id])
+
+        let again = try XCTUnwrap(try applied(Arranging.looped(laid[1], at: 8 * bar, in: t, project: first, snap: .bar),
+                                              to: first).track(track))
+        XCTAssertTrue(again.clips.contains { $0.id == cut }, "the scene's clip stays")
+        XCTAssertEqual(again.slots.map(\.clip), [cut])
+        XCTAssertEqual(Arranging.loop(containing: placement, in: again)?.end, 8 * bar)
+    }
+
     /// A drag on the loop strip draws whole bars, in either direction; a touch inside a bar draws
     /// that bar, a drag that ends on a bar line ends there, and nothing lies before bar 1.
     func testADragOnTheLoopStripDrawsWholeBars() throws {
