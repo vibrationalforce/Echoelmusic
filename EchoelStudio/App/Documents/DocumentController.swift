@@ -2762,7 +2762,9 @@ final class DocumentController {
         // A take the free memory cannot load now is still the musician's recording: it joins the
         // song at its recorded length, silent until the next open loads it. Dropped here, its file
         // stayed in the package with nothing pointing to it (seventh night review, 2026-10-23).
-        let result: Result<TakeAudio, Error> = await Task.detached(priority: .userInitiated) { () -> Result<TakeAudio, Error> in
+        // `[source]` copies the URL into the task. Capturing the `var` itself is a data-race
+        // error under Xcode 27 (region isolation, F40 probe on 2026-12-03).
+        let result: Result<TakeAudio, Error> = await Task.detached(priority: .userInitiated) { [source] () -> Result<TakeAudio, Error> in
             Result { () throws -> TakeAudio in
                 do {
                     return TakeAudio.decoded(try AudioFileImport.decode(source))
