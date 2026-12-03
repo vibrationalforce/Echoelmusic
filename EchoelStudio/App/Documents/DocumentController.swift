@@ -1347,8 +1347,11 @@ final class DocumentController {
             notes.append("The stems leave out the master effects: together they are the mix before those.")
         }
         if loweredBy < 0 {
-            notes.append("All stems were lowered together by " + NumberText.string(-loweredBy, decimals: 1, unit: "dB")
-                         + " so none peaks above −1 dBTP; together they are still the mix.")
+            // Under 0.05 dB one decimal would read "0.0 dB", a lowering that reads as none.
+            let amount = -loweredBy < 0.05 ? "less than " + NumberText.string(0.1, decimals: 1, unit: "dB")
+                : NumberText.string(-loweredBy, decimals: 1, unit: "dB")
+            notes.append("All stems were lowered together by " + amount
+                         + " so none peaks above −1 dBTP; their balance is unchanged.")
         }
         lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
         return folder
