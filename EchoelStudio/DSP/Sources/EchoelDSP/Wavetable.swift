@@ -192,7 +192,9 @@ extension WavetableBank {
     /// (`WavetableAnalysis.period`); the cycle runs from a rising zero crossing to the rising
     /// crossing one period on, is resampled to 2048 points, loses its offset, is turned to line up
     /// with the cycle before it (`WavetableAnalysis.aligned`), and is band-limited per octave like
-    /// every table. The same file and frame count always give the same bank — no
+    /// every table. A turned cycle need not start at zero; a note on it still begins quietly,
+    /// because the amp envelope rises from zero over at least 1 ms (`Envelope.Settings`), as it
+    /// does for a square. The same file and frame count always give the same bank — no
     /// randomness, no clock. Nil for a file with no sound in it. Allocates and takes time: never
     /// on the render thread.
     public convenience init?(sample: SampleBuffer, frames: Int) {
