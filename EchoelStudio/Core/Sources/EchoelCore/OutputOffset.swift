@@ -1,8 +1,8 @@
 import Foundation
 
-/// How much later a pair of headphones plays than the device says (FOUNDER_INBOX, week 50: "a
-/// calibration per pair of headphones — tap along once to the speaker, once to the headphones; the
-/// difference is the offset"). Bluetooth headphones often report less output latency than they
+/// How much later a pair of headphones plays than the device says (the founder's answer for week
+/// 50: a calibration per pair of headphones — tapping along once to the speaker and once to the
+/// headphones, the difference being the offset). Bluetooth headphones often report less output latency than they
 /// have, so a take played to them lands late by the part the device did not report.
 ///
 /// The musician taps along with a click, once on the device's own speaker and once on the
@@ -14,14 +14,21 @@ import Foundation
 public enum OutputOffset {
     /// Taps a lag needs before it counts.
     public static let minimumTaps = 8
-    /// The widest spread (interquartile range, in seconds) of steady taps; wider is a guess.
-    public static let maximumSpread = 0.04
     /// How early a tap may come before the click it belongs to, in seconds. Any later tap belongs
-    /// to the click before it, so a lag of up to one beat minus this can be measured: the click
-    /// must be slow enough for the latency in question (at 40 BPM, about 1.35 s).
+    /// to the click before it. The taps are already corrected by the reported latency, so only the
+    /// unreported part plus the musician's habit has to fit into one beat minus this: a click
+    /// between 60 and 100 BPM leaves room for an unreported half second and more.
     public static let anticipation = 0.15
-    /// The offsets kept: none below zero (the speaker is the reference), none above two seconds.
-    public static let range: ClosedRange<Double> = 0...2
+    /// The offsets kept, in seconds. Below zero: headphones that report more latency than they
+    /// have. Above: what Bluetooth and AirPlay leave unreported.
+    public static let range: ClosedRange<Double> = -0.25...2
+
+    /// The widest spread (interquartile range, in seconds) of steady taps; wider is a guess. Tapping
+    /// scatters more the longer the beat, so the limit grows with it: 40 ms, or 6 % of the beat if
+    /// that is more (ANNAHME: the share is a starting value for a device to decide).
+    public static func maximumSpread(secondsPerBeat: Double) -> Double {
+        Swift.max(0.04, 0.06 * secondsPerBeat)
+    }
 
     /// The median lag of the taps behind the click, in seconds, or nil when there are too few taps,
     /// the beat length is no positive number, or the taps scatter too much to say.
@@ -36,7 +43,7 @@ public enum OutputOffset {
         }.sorted()
         guard lags.count >= minimumTaps else { return nil }
         let spread = quantile(lags, 0.75) - quantile(lags, 0.25)
-        guard spread <= maximumSpread else { return nil }
+        guard spread <= maximumSpread(secondsPerBeat: secondsPerBeat) else { return nil }
         return quantile(lags, 0.5)
     }
 
@@ -84,12 +91,22 @@ public struct OutputOffsetBook: Codable, Equatable, Sendable {
     public mutating func remove(_ output: String) { offsets[output] = nil }
 
     /// A stored book with a key or value no `set` would keep loses those entries (a file edited by
-    /// hand, or from a later version with other rules) rather than failing to load.
+    /// hand, or from a later version with other rules) rather than failing to load: a value that
+    /// is no number, and a missing `offsets`, count as nothing measured.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let stored = try container.decode([String: Double].self, forKey: .offsets)
+        let stored = (try? container.decodeIfPresent([String: StoredNumber].self, forKey: .offsets)) ?? [:]
         for key in stored.keys.sorted() {
-            if let value = stored[key] { set(value, for: key) }
+            if let value = stored[key]?.value { set(value, for: key) }
+        }
+    }
+
+    /// One stored value: a number, or nothing when it is anything else.
+    private struct StoredNumber: Decodable {
+        let value: Double?
+
+        init(from decoder: any Decoder) throws {
+            value = try? decoder.singleValueContainer().decode(Double.self)
         }
     }
 }

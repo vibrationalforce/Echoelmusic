@@ -36,6 +36,15 @@ final class OutputOffsetTests: XCTestCase {
         XCTAssertNil(OutputOffset.lag(beatPositions: taps(lag: 0.2, secondsPerBeat: 1.5, wobble: 0.1), secondsPerBeat: 1.5))
     }
 
+    func testTheAllowedSpreadGrowsWithTheBeat() {
+        // ±25 ms scatter: an interquartile range of 50 ms.
+        XCTAssertNil(OutputOffset.lag(beatPositions: taps(lag: 0.2, secondsPerBeat: 0.5, wobble: 0.025), secondsPerBeat: 0.5),
+                     "at 120 BPM the limit is 40 ms")
+        XCTAssertNotNil(OutputOffset.lag(beatPositions: taps(lag: 0.2, secondsPerBeat: 1, wobble: 0.025), secondsPerBeat: 1),
+                        "at 60 BPM it is 60 ms")
+        XCTAssertEqual(OutputOffset.maximumSpread(secondsPerBeat: 0.25), 0.04)
+    }
+
     func testNumbersThatAreNoneAreLeftOutOrRefused() {
         var positions = taps(lag: 0.2, secondsPerBeat: 1.5)
         positions.append(.nan)
@@ -48,7 +57,9 @@ final class OutputOffsetTests: XCTestCase {
 
     func testTheOffsetIsTheHeadphonesLagMinusTheSpeakers() {
         XCTAssertEqual(OutputOffset.offset(speakerLag: -0.03, headphonesLag: 0.17), 0.2, accuracy: 1e-9)
-        XCTAssertEqual(OutputOffset.offset(speakerLag: 0.05, headphonesLag: 0.02), 0, "never below the speaker")
+        XCTAssertEqual(OutputOffset.offset(speakerLag: 0.05, headphonesLag: 0.02), -0.03, accuracy: 1e-9,
+                       "headphones that report more than they have")
+        XCTAssertEqual(OutputOffset.offset(speakerLag: 0.5, headphonesLag: 0), -0.25, "at most a quarter second below")
         XCTAssertEqual(OutputOffset.offset(speakerLag: 0, headphonesLag: 5), 2, "at most two seconds")
         XCTAssertEqual(OutputOffset.offset(speakerLag: .nan, headphonesLag: 0.2), 0)
     }
@@ -80,8 +91,9 @@ final class OutputOffsetTests: XCTestCase {
         book.set(0.2, for: "Bluetooth A")
         let data = try JSONEncoder().encode(book)
         XCTAssertEqual(try JSONDecoder().decode(OutputOffsetBook.self, from: data), book)
-        let edited = Data(#"{"offsets":{"":0.1,"B":9,"C":-1,"D":0.25}}"#.utf8)
+        let edited = Data(#"{"offsets":{"":0.1,"B":9,"C":-1,"D":0.25,"E":null,"F":"x"}}"#.utf8)
         let loaded = try JSONDecoder().decode(OutputOffsetBook.self, from: edited)
-        XCTAssertEqual(loaded.offsets, ["B": 2, "C": 0, "D": 0.25])
+        XCTAssertEqual(loaded.offsets, ["B": 2, "C": -0.25, "D": 0.25])
+        XCTAssertEqual(try JSONDecoder().decode(OutputOffsetBook.self, from: Data("{}".utf8)), OutputOffsetBook())
     }
 }
