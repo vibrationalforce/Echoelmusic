@@ -80,4 +80,16 @@ final class OutputOffsetClickTests: XCTestCase {
         let lag = try XCTUnwrap(OutputOffset.lag(beatPositions: positions, secondsPerBeat: click.secondsPerBeat))
         XCTAssertEqual(lag, 0.03, accuracy: 1e-6)
     }
+
+    /// Taps in the silent beat and after the last click belong to no click and are left out; the
+    /// rest measure the lag.
+    func testTapsOutsideTheClicksAreLeftOut() throws {
+        let click = try XCTUnwrap(OutputOffsetClick(bpm: 60, sampleRate: rate, clicks: 12))
+        let start = 2.0, latency = 0.01
+        var taps = (0..<12).map { start + 1 + Double($0) + latency + 0.08 }
+        taps += [start + 0.2, start + 0.5, start + 14.5]
+        let lag = try XCTUnwrap(click.lag(taps: taps, startSeconds: start, outputLatency: latency))
+        XCTAssertEqual(lag, 0.08, accuracy: 1e-9)
+        XCTAssertNil(click.lag(taps: [start + 0.2, start + 0.4], startSeconds: start, outputLatency: latency))
+    }
 }
