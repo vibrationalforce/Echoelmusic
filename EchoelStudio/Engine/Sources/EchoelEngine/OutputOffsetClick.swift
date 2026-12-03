@@ -1,3 +1,4 @@
+import EchoelCore
 import EchoelDSP
 import Foundation
 
@@ -83,5 +84,15 @@ public struct OutputOffsetClick: Equatable, Sendable {
     public func beatPosition(tapSeconds: Double, startSeconds: Double, outputLatency: Double) -> Double {
         let heardFirst = startSeconds + Double(firstClickFrame) / sampleRate + outputLatency
         return (tapSeconds - heardFirst) / secondsPerBeat
+    }
+
+    /// The lag of one tap-along (`OutputOffset.lag`): `taps` in seconds on the clock of
+    /// `startSeconds`. A tap in the silent beat, more than `OutputOffset.anticipation` before the
+    /// first click, or after the last click's beat is left out: it belongs to no click.
+    public func lag(taps: [Double], startSeconds: Double, outputLatency: Double) -> Double? {
+        let early = -OutputOffset.anticipation / secondsPerBeat
+        let positions = taps.map { beatPosition(tapSeconds: $0, startSeconds: startSeconds, outputLatency: outputLatency) }
+            .filter { $0.isFinite && $0 >= early && $0 < Double(clicks) }
+        return OutputOffset.lag(beatPositions: positions, secondsPerBeat: secondsPerBeat)
     }
 }

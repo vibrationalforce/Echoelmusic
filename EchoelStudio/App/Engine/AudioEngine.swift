@@ -130,6 +130,13 @@ final class AudioEngine {
     @ObservationIgnored private var hintedLink: OutputRouteHint.Link?
     @ObservationIgnored private var hintText: String?
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
+    /// Counts every break in the sound the listening player cannot see: a route change that can
+    /// move it to another output (a device came or went, an override, a new configuration; a
+    /// category change alone does not count), an interruption, a rebuilt graph. The preview keeps
+    /// its place through each and plays on later. The headphone offset page compares the count
+    /// before and after a tap-along, so a run that crossed a break is dropped even when the same
+    /// output is back at its end.
+    @ObservationIgnored private(set) var outputBreaks: UInt64 = 0
     /// The loaded Audio Unit instruments. Owned here because a unit is only valid at the rate
     /// of the graph this class builds.
     let plugins: PluginHost
@@ -495,6 +502,7 @@ final class AudioEngine {
                 guard let self else { return }
                 switch type {
                 case .began:
+                    self.outputBreaks &+= 1
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
                     self.pauseFromOutside(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
                 case .ended:
@@ -510,9 +518,11 @@ final class AudioEngine {
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-            let lost = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:)) == .oldDeviceUnavailable
+            let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            let lost = reason == .oldDeviceUnavailable
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if reason != .categoryChange { self.outputBreaks &+= 1 }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
                 if lost, self.isPlaying {
                     self.step("route: output device gone while playing, pausing")
@@ -568,6 +578,7 @@ final class AudioEngine {
     /// onto it, early by the gap. The next `configure` builds the graph on the new engine, now or
     /// on the foreground return.
     private func replaceEngine() {
+        outputBreaks &+= 1
         endTakeBeforeRebuild()
         step("engine: replace after media services reset")
         // In the background the new graph is not started (`resume` waits for the foreground):
@@ -944,6 +955,7 @@ final class AudioEngine {
     /// Builds the graph from scratch for playback, or playback plus input. A take recording until
     /// here ends first, with what it captured (`endTakeBeforeRebuild`).
     private func configure(input: Bool) {
+        outputBreaks &+= 1
         retryTask?.cancel()
         retryTask = nil
         endTakeBeforeRebuild()
@@ -1501,6 +1513,93 @@ final class AudioEngine {
 
     /// Seconds from the device playing a frame to the speaker.
     var outputLatencySeconds: Double { Self.outputLatency }
+
+    // MARK: Output offset (the founder's answer for week 50)
+
+    /// The offsets measured per output on this device (`OutputOffsetBook`), kept in the device's
+    /// settings, never in a song.
+    private(set) var outputOffsets: OutputOffsetBook = AudioEngine.loadOutputOffsets()
+    private static let outputOffsetsKey = "outputOffsets"
+
+    private static func loadOutputOffsets() -> OutputOffsetBook {
+        guard let data = UserDefaults.standard.data(forKey: outputOffsetsKey),
+              let book = try? JSONDecoder().decode(OutputOffsetBook.self, from: data) else { return OutputOffsetBook() }
+        return book
+    }
+
+    private func storeOutputOffsets() {
+        guard let data = try? JSONEncoder().encode(outputOffsets) else { return }
+        UserDefaults.standard.set(data, forKey: Self.outputOffsetsKey)
+    }
+
+    /// The output the sound goes to now: its key in the offset book (kind and identifier, as iOS
+    /// names the port), its name to show, and whether it is the device's own speaker. Nil without
+    /// a route.
+    var currentOutput: (key: String, name: String, isSpeaker: Bool)? {
+        guard let port = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return nil }
+        return ("\(port.portType.rawValue):\(port.uid)", port.portName, port.portType == .builtInSpeaker)
+    }
+
+    /// Keeps a measured offset for an output; false when the book would not keep it.
+    @discardableResult
+    func setOutputOffset(_ seconds: Double, for key: String) -> Bool {
+        guard outputOffsets.set(seconds, for: key) else { return false }
+        storeOutputOffsets()
+        return true
+    }
+
+    func forgetOutputOffset(for key: String) {
+        outputOffsets.remove(key)
+        storeOutputOffsets()
+    }
+
+    /// The output latency the device reports, unclamped: what the tap-along corrects for, so the
+    /// taps measure only what it leaves out. Zero when it is no number.
+    var reportedOutputLatency: Double {
+        let latency = AVAudioSession.sharedInstance().outputLatency
+        return latency.isFinite ? Swift.max(latency, 0) : 0
+    }
+
+    /// A host time in seconds, on the clock of `nowHostSeconds`.
+    func hostSeconds(_ hostTime: UInt64) -> Double {
+        Double(hostTime) * Double(Self.timebase.numer) / Double(Self.timebase.denom) / 1e9
+    }
+
+    var nowHostSeconds: Double { hostSeconds(mach_absolute_time()) }
+
+    /// The listening level and pair the calibration replaced, put back when it ends.
+    @ObservationIgnored private var listeningBeforeCalibration: (decibels: Double, cue: Bool)?
+
+    /// Plays the calibration's click track through the listening player, on the main pair at
+    /// −6 dB, over whatever plays. Nil while no graph runs: nothing would be heard.
+    func playOutputCalibration(_ click: OutputOffsetClick) -> UInt64? {
+        guard core != nil, engine.isRunning, let buffer = click.buffer(level: 1) else { return nil }
+        if listeningBeforeCalibration == nil {
+            let gain = Double(preview.gain)
+            listeningBeforeCalibration = (gain > 0 ? 20 * Foundation.log10(gain) : PreviewPlayer.levelRange.lowerBound,
+                                          preview.sendsToCue)
+        }
+        preview.setCueOutput(false)
+        preview.setLevel(decibels: -6)
+        return preview.play(buffer)
+    }
+
+    /// Stops the calibration's click when `stop`, and puts back the listening level and pair it
+    /// replaced.
+    func endOutputCalibration(stop: Bool) {
+        if stop { preview.stop() }
+        guard let before = listeningBeforeCalibration else { return }
+        listeningBeforeCalibration = nil
+        preview.setLevel(decibels: before.decibels)
+        preview.setCueOutput(before.cue)
+    }
+
+    /// When take `take` played its first frame, in seconds on the clock of `nowHostSeconds`; nil
+    /// until it started (`PreviewPlayer.start(of:)`).
+    func previewStartSeconds(_ take: UInt64) -> Double? {
+        guard let core, let start = preview.start(of: take), core.sampleRate > 0 else { return nil }
+        return hostSeconds(start.hostTime) + Double(start.frame) / core.sampleRate
+    }
 
     /// Where the song is heard at host time `now`, in fractional ticks, and how many samples a
     /// tick lasts there. Taken from the position the render thread published with the host time
