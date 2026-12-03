@@ -90,6 +90,82 @@ final class FollowerTimingTests: XCTestCase {
         return (left, follower.pieces)
     }
 
+    /// The routed song in an engine that plays, its follower, and a way to publish the song again
+    /// (as an edit does) and to render one device buffer.
+    private func rig() throws -> (engine: EngineCore, follower: RisingFollower, republish: (UInt64) -> Void) {
+        let (project, track) = try song(routed: true)
+        let engine = EngineCore(sampleRate: rate)
+        engine.setClickEnabled(false)
+        var slots = SlotAssigner(capacity: engine.slotCapacity)
+        slots.update(for: project)
+        let follower = RisingFollower(sampleRate: rate)
+        let unit = SteadyInstrument(sampleRate: rate)
+        let assigned = slots.slots
+        let rate = self.rate
+        let republish: (UInt64) -> Void = { generation in
+            engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: assigned,
+                                          sampleRate: rate, generation: generation, units: [track: unit],
+                                          effects: [track: [follower]]))
+        }
+        republish(1)
+        engine.play()
+        return (engine, follower, republish)
+    }
+
+    private func buffer(_ engine: EngineCore, frames: Int) {
+        var left = [Float](repeating: 0, count: frames)
+        var right = [Float](repeating: 0, count: frames)
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                guard let lp = l.baseAddress, let rp = r.baseAddress else { return }
+                engine.render(frameCount: frames, left: lp, right: rp)
+            }
+        }
+    }
+
+    /// A fixed gain (a mute, a fader, a solo) fades over the chunk that takes the changed song. One
+    /// frame before a point of the grid that chunk was one frame long: a step instead of a fade.
+    func testTheChunkThatTakesAChangedSongIsNoShorterThanASegment() throws {
+        let (engine, follower, republish) = try rig()
+        buffer(engine, frames: 63)
+        let before = follower.pieces.count
+        republish(2)
+        buffer(engine, frames: 512)
+        let taking = follower.pieces[before]
+        XCTAssertGreaterThanOrEqual(taking, EngineCore.followerSegment, "the fade keeps at least a segment")
+        XCTAssertEqual((63 + taking) % EngineCore.followerSegment, 0, "and the chunk still ends on the song's grid")
+        XCTAssertLessThanOrEqual(follower.pieces.dropFirst(before + 1).max() ?? 0, EngineCore.followerSegment,
+                                 "after it the follower is read on the grid again")
+    }
+
+    /// A song that stands does not move along its grid. Paused one frame before a point, every
+    /// chunk was one frame long: the whole graph ran 512 times for one device buffer.
+    func testASongThatStandsIsRenderedInWholeSegments() throws {
+        let (engine, follower, _) = try rig()
+        buffer(engine, frames: 63)
+        engine.pause()
+        buffer(engine, frames: 512)
+        let before = follower.pieces.count
+        buffer(engine, frames: 512)
+        let standing = Array(follower.pieces.dropFirst(before))
+        XCTAssertEqual(standing, [Int](repeating: EngineCore.followerSegment, count: 512 / EngineCore.followerSegment),
+                       "whole segments while nothing moves")
+    }
+
+    /// Play from where the song stood cuts on the grid with its first chunk, as an export from
+    /// there does, instead of one more whole segment from between two points.
+    func testPlayFromWhereTheSongStoodIsOnTheGridAtOnce() throws {
+        let (engine, follower, _) = try rig()
+        buffer(engine, frames: 63)
+        engine.pause()
+        buffer(engine, frames: 512)
+        buffer(engine, frames: 512)
+        engine.play()
+        let before = follower.pieces.count
+        buffer(engine, frames: 512)
+        XCTAssertEqual((63 + follower.pieces[before]) % EngineCore.followerSegment, 0, "the first chunk ends on a point")
+    }
+
     func testAnExportReadsTheFollowerAtTheSamePointsAsPlayback() throws {
         let (export, exportPieces) = try play(frames: 24_000, block: 4_096)
         let (live, _) = try play(frames: 24_000, block: 64)

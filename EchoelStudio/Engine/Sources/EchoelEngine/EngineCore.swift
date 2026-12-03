@@ -277,6 +277,8 @@ public final class EngineCore: @unchecked Sendable {
     /// does not fade in from the stereo mix, so a live start and an export are the same.
     private var hasRendered = false
     private var playhead: Int64 = 0
+    /// Where `chunkLength` last found the playhead: the same place again means the song stands.
+    private var chunkPlayhead = Int64.min
     /// Render thread: frames rendered while playing (`playedFrames`).
     private var playedCount: Int64 = 0
     /// Render thread: where the next chunk starts when the last one ended on the loop's end; −1
@@ -2248,13 +2250,28 @@ public final class EngineCore: @unchecked Sendable {
     /// still waiting to be taken brings such a route (`pendingReadsFollower`), so the chunk that
     /// takes it is cut too. Any other change of the song keeps its whole chunk, and with it the
     /// length of a mute's fade.
+    ///
+    /// Two cases keep a cut chunk from being a few frames long:
+    /// - The song stands (the playhead is where the last chunk found it, and no Play is asked or a
+    ///   count-in runs: stopped, paused, counting in). There is no grid to move along, so a chunk
+    ///   is a whole segment; cut to the next point it would be the same few frames again and
+    ///   again, the whole graph once for each. A Play that is asked cuts on the grid at once, so
+    ///   playback from where the song stood reads at the same points as an export from there.
+    /// - A snapshot waits. The chunk that takes it carries the fade of every fixed gain (a mute,
+    ///   a fader, a solo), so it runs on to the point after the next one: a segment at least. The
+    ///   point it runs over is read one segment late, once for each change of the song.
     private func chunkLength(_ remaining: Int) -> Int {
         let most = Swift.min(remaining, Self.maximumFrames)
+        let stands = playhead == chunkPlayhead && (countIn != nil || !isPlayingFlag.load(ordering: .relaxed))
+        chunkPlayhead = playhead
         let reads = current?.snapshot.readsFollower == true || pendingReadsFollower.load(ordering: .acquiring)
         guard reads else { return most }
-        let step = Int64(Self.followerSegment)
-        let into = ((playhead % step) + step) % step
-        return Swift.min(most, Int(step - into))
+        let step = Self.followerSegment
+        if stands { return Swift.min(most, step) }
+        let into = Int(((playhead % Int64(step)) + Int64(step)) % Int64(step))
+        var length = step - into
+        if length < step, pending.load(ordering: .relaxed) != nil { length += step }
+        return Swift.min(most, length)
     }
 
     /// The song's gain grid at `offset` frames into the chunk: the curve itself at a point of the
