@@ -58,6 +58,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// thread writes it (`follow(key:)`); the render thread picks it up with the parameters. Until
     /// a host tells it — another app has no song key — it is C, with no scale: major on C.
     private let keyBits = Atomic<UInt64>(SongKey().packed)
+    /// The song's tempo in BPM as a `Float` bit pattern, which Squish's echo grid counts in. Any
+    /// thread writes it (`follow(tempo:)`); the render thread reads it at each block. 120 until told.
+    private let tempoBits = Atomic<UInt32>(Float(120).bitPattern)
     /// Render thread: the values the sound plays now, gliding toward the ones set.
     private let playing: UnsafeMutablePointer<Float>
     /// Per parameter: whether it glides (a number) or changes at once (a choice, a switch), and how
@@ -106,6 +109,8 @@ public final class EffectKernel: @unchecked Sendable {
     private let dynamicEQ: DynamicEQ?
     private let multibandClipper: MultibandClipper?
     private let deEsser: DeEsser?
+    private let squish: Squish?
+    private let deepmaster: Deepmaster?
     private let duck: Duck?
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
@@ -161,6 +166,8 @@ public final class EffectKernel: @unchecked Sendable {
         dynamicEQ = effect == .dynamicEQ ? DynamicEQ(sampleRate: self.sampleRate) : nil
         multibandClipper = effect == .multibandClipper ? MultibandClipper(sampleRate: self.sampleRate) : nil
         deEsser = effect == .deEsser ? DeEsser(sampleRate: self.sampleRate) : nil
+        squish = effect == .squish ? Squish(sampleRate: self.sampleRate) : nil
+        deepmaster = effect == .deepmaster ? Deepmaster(sampleRate: self.sampleRate) : nil
         duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
@@ -247,6 +254,20 @@ public final class EffectKernel: @unchecked Sendable {
         revision.wrappingAdd(1, ordering: .releasing)
     }
 
+    /// Any thread, the render thread included: the song's tempo in BPM. A value that is not a
+    /// positive number is ignored.
+    public func follow(tempo: Double) {
+        guard tempo.isFinite, tempo > 0 else { return }
+        tempoBits.store(Float(tempo).bitPattern, ordering: .relaxed)
+    }
+
+    /// The tempo the effect counts in now, in BPM.
+    public var tempo: Double { Double(Float(bitPattern: tempoBits.load(ordering: .relaxed))) }
+
+    /// Whether the effect counts in the song's tempo (Squish's echo), so a host asks for the
+    /// tempo only where it changes the sound.
+    public var followsTempo: Bool { squish != nil }
+
     /// The key the effect plays in now.
     public var key: SongKey { SongKey(packed: keyBits.load(ordering: .relaxed)) }
 
@@ -264,12 +285,14 @@ public final class EffectKernel: @unchecked Sendable {
     /// How far the output sits behind the input, in seconds: the pitch correction's delay, the
     /// multiband clipper's oversampling and look-ahead (`MultibandClipper.latencySamples`) and the
     /// tape's line, read 6 ms behind with no dry path (`Tape.baseSeconds`; its wow sways around
-    /// that point); 0 for every other effect (the harmonizer's voices lag, its dry sound does not).
+    /// that point), Deepmaster's limiter window and oversampling filters (`Deepmaster.latency`);
+    /// 0 for every other effect (the harmonizer's voices lag, its dry sound does not).
     public var latencySeconds: Double {
         switch effect {
         case .pitchCorrection: PitchCorrector.latencySeconds
         case .multibandClipper: Double(MultibandClipper.latencySamples) / sampleRate
         case .tape: Tape.baseSeconds
+        case .deepmaster: Double(deepmaster?.latency ?? 0) / sampleRate
         default: 0
         }
     }
@@ -284,7 +307,7 @@ public final class EffectKernel: @unchecked Sendable {
     /// and one line; the delay repeats until its feedback has fallen by 60 dB; the chorus, flanger
     /// (with its feedback), phaser and tape for their longest line; the granulator as far back as a
     /// grain reads, plus a grain; the pitch correction and the harmonizer their heads' reach; the
-    /// multiband clipper its look-ahead. Every other effect stops with its input: 0. Never more
+    /// multiband clipper and Deepmaster their look-ahead. Every other effect stops with its input: 0. Never more
     /// than `longestTailSeconds`, never negative, never NaN.
     public var tailSeconds: Double {
         func held(_ address: Int) -> Double { Double(parameter(address)) }
@@ -312,8 +335,15 @@ public final class EffectKernel: @unchecked Sendable {
             tail = PitchCorrector.tailSeconds
         case .harmonizer:
             tail = Harmonizer.tailSeconds
-        case .multibandClipper:
+        case .multibandClipper, .deepmaster:
             tail = latencySeconds
+        case .squish:
+            // The room rings for its decay; the echo, on the grid, until its feedback has fallen by 60 dB;
+            // the Foundation resonator for Ring, the time it takes to fall by 60 dB, wash or not.
+            let grid = [0, 0.25, 0.5, 0.75, 1][Swift.min(Swift.max(Int(held(19).rounded()), 0), 4)]
+            let echo = 60 / Swift.max(tempo, 20) * grid * (1 + Self.repeatsUntilSilent(feedback: held(20)))
+            let room = held(14) > 0 ? Swift.max(held(15), echo) : 0
+            tail = Swift.max(room, held(12) > 0 ? held(11) : 0)
         default:
             tail = 0
         }
@@ -363,6 +393,8 @@ public final class EffectKernel: @unchecked Sendable {
         dynamicEQ?.reset()
         multibandClipper?.reset()
         deEsser?.reset()
+        squish?.reset()
+        deepmaster?.reset()
         duck?.reset()
     }
 
@@ -471,6 +503,15 @@ public final class EffectKernel: @unchecked Sendable {
             guard let deEsser else { return }
             deEsser.process(left: left, right: right, frames: frames)
             reductionBits.store(deEsser.reduction.bitPattern, ordering: .relaxed)
+        case .squish:
+            guard let squish else { return }
+            squish.tempo = Double(Float(bitPattern: tempoBits.load(ordering: .relaxed)))
+            squish.process(left: left, right: right, frames: frames)
+            reductionBits.store(Float(squish.reduction).bitPattern, ordering: .relaxed)
+        case .deepmaster:
+            guard let deepmaster else { return }
+            deepmaster.process(left: left, right: right, frames: frames)
+            reductionBits.store(Float(deepmaster.reduction).bitPattern, ordering: .relaxed)
         case .duck: duck?.process(left: left, right: right, frames: frames)
         }
     }
@@ -621,6 +662,148 @@ public final class EffectKernel: @unchecked Sendable {
             guard let deEsser else { return }
             let s = DeEsser.Settings(frequency: value(0), threshold: value(1), range: value(2), listen: value(3) >= 0.5)
             if s != deEsser.settings { deEsser.settings = s }
+        case .squish:
+            guard let squish else { return }
+            var s = Squish.Settings()
+            s.threshold = value(0)
+            s.ratio = value(1)
+            s.attack = value(2)
+            s.release = value(3)
+            s.detectorHighpass = value(4)
+            s.compMix = value(5)
+            s.strike = value(6)
+            s.body = value(7)
+            s.focus = value(8)
+            s.gate = value(9)
+            s.fundamental = value(10)
+            s.ring = value(11)
+            s.foundation = value(12)
+            s.drive = value(13)
+            s.wash = value(14)
+            s.decay = value(15)
+            s.damping = value(16)
+            s.hitDuck = value(17)
+            s.washLowCut = value(18)
+            s.echoGrid = Int(value(19).rounded())
+            s.echoFeedback = value(20)
+            s.mix = value(21)
+            s.output = value(22)
+            if s.clamped != squish.settings { squish.settings = s }
+        case .deepmaster:
+            guard let deepmaster else { return }
+            // Built as a whole value and assigned once: a field changed in place on the engine's
+            // settings would copy the struct on the render thread.
+            var s = Deepmaster.Settings()
+            s.input = value(0)
+            s.console = Int(value(1).rounded())
+            s.consoleDrive = value(2)
+            s.even = value(3) * 100
+            s.odd = value(4) * 100
+            s.crosstalk = value(5)
+            s.tapeMix = value(6) * 100
+            s.tapeDrive = value(7)
+            s.tapeSpeed = Int(value(8).rounded())
+            s.tapeBias = value(9)
+            s.tapeBump = value(10)
+            s.tapeEmphasis = value(11)
+            s.tapeMemory = value(12) * 100
+            s.tapeAutoGain = value(13) >= 0.5
+            s.lowBoostFrequency = value(14)
+            s.lowBoost = value(15)
+            s.lowAttenuation = value(16)
+            s.highBoostFrequency = value(17)
+            s.highBoost = value(18)
+            s.highBandwidth = value(19)
+            s.highAttenuationFrequency = value(20)
+            s.highAttenuation = value(21)
+            s.eqDomain = Int(value(22).rounded())
+            s.highPass = value(23)
+            s.highPassSlope = Int(value(24).rounded())
+            s.monoBelow = value(25)
+            s.punchFrequency = value(26)
+            s.punch = value(27)
+            s.punchQ = value(28)
+            s.mudFrequency = value(29)
+            s.mud = value(30)
+            s.mudQ = value(31)
+            s.presenceFrequency = value(32)
+            s.presence = value(33)
+            s.presenceQ = value(34)
+            s.airFrequency = value(35)
+            s.air = value(36)
+            s.airQ = value(37)
+            s.tilt = value(38)
+            s.tiltPivot = value(39)
+            s.glueThreshold = value(40)
+            s.glueDetectorHighPass = value(41)
+            s.glueAttack = value(42) * 1000
+            s.glueRelease = value(43) * 1000
+            s.glueAutoRelease = value(44) >= 0.5
+            s.glueRatio = value(45)
+            s.glueKnee = value(46)
+            s.glueMix = value(47) * 100
+            s.glueFeedback = value(48) >= 0.5
+            s.glueMakeup = value(49)
+            s.muMix = value(50) * 100
+            s.muDrive = value(51)
+            s.muThreshold = value(52)
+            s.muTime = Int(value(53).rounded())
+            s.muMidSide = value(54) >= 0.5
+            s.muLink = value(55) * 100
+            s.muMakeup = value(56)
+            s.lowSplit = value(57)
+            s.highSplit = value(58)
+            s.subSplit = value(59) * 100
+            s.bodySplit = value(60)
+            s.airSplit = value(61)
+            s.bandAutoGain = value(62) >= 0.5
+            s.sub.shape = Int(value(63).rounded())
+            s.sub.drive = value(64)
+            s.sub.knee = value(65)
+            s.sub.mix = value(66) * 100
+            s.sub.threshold = value(67)
+            s.sub.solo = value(68) >= 0.5
+            s.bass.shape = Int(value(69).rounded())
+            s.bass.drive = value(70)
+            s.bass.knee = value(71)
+            s.bass.mix = value(72) * 100
+            s.bass.threshold = value(73)
+            s.bass.solo = value(74) >= 0.5
+            s.lowMids.shape = Int(value(75).rounded())
+            s.lowMids.drive = value(76)
+            s.lowMids.knee = value(77)
+            s.lowMids.mix = value(78) * 100
+            s.lowMids.threshold = value(79)
+            s.lowMids.solo = value(80) >= 0.5
+            s.body.shape = Int(value(81).rounded())
+            s.body.drive = value(82)
+            s.body.knee = value(83)
+            s.body.mix = value(84) * 100
+            s.body.threshold = value(85)
+            s.body.solo = value(86) >= 0.5
+            s.presenceBand.shape = Int(value(87).rounded())
+            s.presenceBand.drive = value(88)
+            s.presenceBand.knee = value(89)
+            s.presenceBand.mix = value(90) * 100
+            s.presenceBand.threshold = value(91)
+            s.presenceBand.solo = value(92) >= 0.5
+            s.airBand.shape = Int(value(93).rounded())
+            s.airBand.drive = value(94)
+            s.airBand.knee = value(95)
+            s.airBand.mix = value(96) * 100
+            s.airBand.threshold = value(97)
+            s.airBand.solo = value(98) >= 0.5
+            s.limiterStyle = Int(value(99).rounded())
+            s.lookahead = value(100) * 1000
+            s.limiterRelease = value(101) * 1000
+            s.ceiling = value(102)
+            s.output = value(103)
+            s.push = value(104)
+            s.vinyl = value(105) >= 0.5
+            s.discSideHighPass = value(106)
+            s.discTrim = value(107)
+            s.discHighLimit = value(108)
+            if s.clamped != deepmaster.settings { deepmaster.settings = s }
         case .duck:
             guard let duck else { return }
             let s = Duck.Settings(rate: Int(value(0).rounded()), depth: value(1), attack: value(2), release: value(3),
@@ -831,6 +1014,144 @@ public final class EffectKernel: @unchecked Sendable {
             add("threshold", "Threshold", -60...0, -30, .decibels)
             add("range", "Range", 0...24, 6, .decibels)
             add("listen", "Listen", 0...1, 0, .boolean)
+        case .squish:
+            // The desktop plug-in's controls in its order, in seconds and 0 … 1 where it shows ms and %.
+            add("threshold", "Threshold", -48...0, -18, .decibels)
+            add("ratio", "Ratio", 1...16, 2, .ratio)
+            add("attack", "Attack", 0.0001...0.08, 0.014, .seconds)
+            add("release", "Release", 0.012...0.9, 0.11, .seconds)
+            add("detectorHighpass", "Detector HP", 20...300, 75, .hertz)
+            add("compMix", "Comp Mix", 0...1, 0, .amount)
+            add("strike", "Strike", -18...18, 0, .decibels)
+            add("body", "Body", -24...12, 0, .decibels)
+            add("focus", "Focus", 30...4_000, 180, .hertz)
+            add("gate", "Gate", -90 ... -15, -90, .decibels)
+            add("fundamental", "Fundamental", 32...118, 52, .hertz)
+            add("ring", "Ring", 0.035...0.65, 0.155, .seconds)
+            add("foundation", "Foundation", 0...1, 0, .amount)
+            add("drive", "Drive", 0...30, 0, .decibels)
+            add("wash", "Wash", 0...1, 0, .amount)
+            add("decay", "Decay", 0.12...8, 1.3, .seconds)
+            add("damping", "Damping", 500...14_000, 4_900, .hertz)
+            add("hitDuck", "Hit Duck", 0...1, 0.7, .amount)
+            add("washLowCut", "Wash Low Cut", 50...800, 180, .hertz)
+            choose("echoGrid", "Echo Grid", Squish.Settings.echoGridNames, 0)
+            add("echoFeedback", "Echo Feedback", 0...0.85, 0.32, .amount)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
+        case .deepmaster:
+            // The desktop plug-in's controls in its order, in seconds and 0 … 1 where it shows ms and %.
+            // Without its monitor gain match, which follows the input's loudness for listening and
+            // would make a bounce sound different from the same mix played.
+            add("input", "Input", -24...24, 0, .decibels)
+            choose("console", "Console", Deepmaster.Settings.consoleNames, 0)
+            add("consoleDrive", "Console Drive", 0...24, 0, .decibels)
+            add("even", "Even", 0...1, 0, .amount)
+            add("odd", "Odd", 0...1, 0, .amount)
+            add("crosstalk", "Crosstalk", -100 ... -30, -100, .decibels)
+            add("tapeMix", "Tape Mix", 0...1, 0, .amount)
+            add("tapeDrive", "Tape Drive", 0...24, 3, .decibels)
+            choose("tapeSpeed", "Tape Speed", Deepmaster.Settings.tapeSpeedNames, 1)
+            add("tapeBias", "Tape Bias", -3...6, 0, .decibels)
+            add("tapeBump", "Head Bump", 0...3, 0.7, .decibels)
+            add("tapeEmphasis", "Emphasis", 0...9, 3, .decibels)
+            add("tapeMemory", "Tape Memory", 0...1, 0.25, .amount)
+            add("tapeAutoGain", "Tape Auto Gain", 0...1, 1, .boolean)
+            add("lowBoostFrequency", "Low Freq", 20...120, 60, .hertz)
+            add("lowBoost", "Low Boost", 0...8, 0, .decibels)
+            add("lowAttenuation", "Low Atten", 0...8, 0, .decibels)
+            add("highBoostFrequency", "High Boost Freq", 3_000...16_000, 10_000, .hertz)
+            add("highBoost", "High Boost", 0...8, 0, .decibels)
+            add("highBandwidth", "High Boost Q", 0.35...2, 0.7, .ratio)
+            add("highAttenuationFrequency", "High Atten Freq", 5_000...20_000, 12_000, .hertz)
+            add("highAttenuation", "High Atten", 0...8, 0, .decibels)
+            choose("eqDomain", "EQ On", Deepmaster.Settings.eqDomainNames, 0)
+            add("highPass", "Sub High-Pass", 10...80, 20, .hertz)
+            choose("highPassSlope", "High-Pass Slope", Deepmaster.Settings.slopeNames, 0)
+            add("monoBelow", "Mono Below", 0...250, 0, .hertz)
+            add("punchFrequency", "Punch Freq", 30...180, 75, .hertz)
+            add("punch", "Punch", -9...9, 0, .decibels)
+            add("punchQ", "Punch Q", 0.35...3, 0.707, .ratio)
+            add("mudFrequency", "Mud Freq", 100...500, 180, .hertz)
+            add("mud", "Mud", -9...9, 0, .decibels)
+            add("mudQ", "Mud Q", 0.35...3, 0.707, .ratio)
+            add("presenceFrequency", "Presence Freq", 1_500...6_000, 3_200, .hertz)
+            add("presence", "Presence", -9...9, 0, .decibels)
+            add("presenceQ", "Presence Q", 0.35...3, 0.707, .ratio)
+            add("airFrequency", "Air Freq", 6_000...20_000, 12_000, .hertz)
+            add("air", "Air", -9...9, 0, .decibels)
+            add("airQ", "Air Q", 0.35...3, 0.707, .ratio)
+            add("tilt", "Tilt", -6...6, 0, .decibels)
+            add("tiltPivot", "Tilt Pivot", 300...3_000, 1_000, .hertz)
+            add("glueThreshold", "Glue Threshold", -48...0, 0, .decibels)
+            add("glueDetectorHighPass", "Glue Detector HP", 20...350, 90, .hertz)
+            add("glueAttack", "Glue Attack", 0.0001...0.1, 0.02, .seconds)
+            add("glueRelease", "Glue Release", 0.02...1.2, 0.18, .seconds)
+            add("glueAutoRelease", "Glue Auto Release", 0...1, 0, .boolean)
+            add("glueRatio", "Glue Ratio", 1...10, 2, .ratio)
+            add("glueKnee", "Glue Knee", 0...18, 6, .decibels)
+            add("glueMix", "Glue Mix", 0...1, 0, .amount)
+            add("glueFeedback", "Glue Feedback", 0...1, 0, .boolean)
+            add("glueMakeup", "Glue Makeup", 0...12, 0, .decibels)
+            add("muMix", "Vari-Mu Mix", 0...1, 0, .amount)
+            add("muDrive", "Vari-Mu Drive", 0...18, 0, .decibels)
+            add("muThreshold", "Vari-Mu Threshold", -32...0, -12, .decibels)
+            choose("muTime", "Vari-Mu Time", Deepmaster.Settings.muTimeNames, 0)
+            add("muMidSide", "Vari-Mu Mid/Side", 0...1, 0, .boolean)
+            add("muLink", "Vari-Mu Link", 0...1, 1, .amount)
+            add("muMakeup", "Vari-Mu Makeup", -12...12, 0, .decibels)
+            add("lowSplit", "Low Split", 40...350, 120, .hertz)
+            add("highSplit", "High Split", 800...8_000, 2_500, .hertz)
+            add("subSplit", "Sub Split", 0.25...0.8, 0.5, .amount)
+            add("bodySplit", "Body Split", 360...790, 550, .hertz)
+            add("airSplit", "Air Split", 8_100...16_000, 8_500, .hertz)
+            add("bandAutoGain", "Band Auto Gain", 0...1, 0, .boolean)
+            choose("subShape", "Sub Shape", Deepmaster.Band.shapeNames, 0)
+            add("subDrive", "Sub Drive", 0...24, 0, .decibels)
+            add("subKnee", "Sub Knee", 0...12, 3, .decibels)
+            add("subMix", "Sub Mix", 0...1, 0, .amount)
+            add("subThreshold", "Sub Threshold", -30...0, -3, .decibels)
+            add("subSolo", "Sub Solo", 0...1, 0, .boolean)
+            choose("bassShape", "Bass Shape", Deepmaster.Band.shapeNames, 3)
+            add("bassDrive", "Bass Drive", 0...24, 0, .decibels)
+            add("bassKnee", "Bass Knee", 0...12, 3, .decibels)
+            add("bassMix", "Bass Mix", 0...1, 0, .amount)
+            add("bassThreshold", "Bass Threshold", -30...0, -3, .decibels)
+            add("bassSolo", "Bass Solo", 0...1, 0, .boolean)
+            choose("lowMidsShape", "Low Mids Shape", Deepmaster.Band.shapeNames, 0)
+            add("lowMidsDrive", "Low Mids Drive", 0...24, 0, .decibels)
+            add("lowMidsKnee", "Low Mids Knee", 0...12, 3, .decibels)
+            add("lowMidsMix", "Low Mids Mix", 0...1, 0, .amount)
+            add("lowMidsThreshold", "Low Mids Threshold", -30...0, -3, .decibels)
+            add("lowMidsSolo", "Low Mids Solo", 0...1, 0, .boolean)
+            choose("bodyShape", "Body Shape", Deepmaster.Band.shapeNames, 3)
+            add("bodyDrive", "Body Drive", 0...24, 0, .decibels)
+            add("bodyKnee", "Body Knee", 0...12, 3, .decibels)
+            add("bodyMix", "Body Mix", 0...1, 0, .amount)
+            add("bodyThreshold", "Body Threshold", -30...0, -3, .decibels)
+            add("bodySolo", "Body Solo", 0...1, 0, .boolean)
+            choose("presenceBandShape", "Presence Band Shape", Deepmaster.Band.shapeNames, 3)
+            add("presenceBandDrive", "Presence Band Drive", 0...24, 0, .decibels)
+            add("presenceBandKnee", "Presence Band Knee", 0...12, 3, .decibels)
+            add("presenceBandMix", "Presence Band Mix", 0...1, 0, .amount)
+            add("presenceBandThreshold", "Presence Band Threshold", -30...0, -3, .decibels)
+            add("presenceBandSolo", "Presence Band Solo", 0...1, 0, .boolean)
+            choose("airBandShape", "Air Band Shape", Deepmaster.Band.shapeNames, 0)
+            add("airBandDrive", "Air Band Drive", 0...24, 0, .decibels)
+            add("airBandKnee", "Air Band Knee", 0...12, 3, .decibels)
+            add("airBandMix", "Air Band Mix", 0...1, 0, .amount)
+            add("airBandThreshold", "Air Band Threshold", -30...0, -3, .decibels)
+            add("airBandSolo", "Air Band Solo", 0...1, 0, .boolean)
+            choose("limiterStyle", "Limiter Style", Deepmaster.Settings.styleNames, 0)
+            add("lookahead", "Lookahead", 0.0005...0.012, 0.005, .seconds)
+            add("limiterRelease", "Limiter Release", 0.015...0.8, 0.12, .seconds)
+            add("ceiling", "Ceiling", -3 ... -0.1, -0.5, .decibels)
+            add("output", "Output", -24...0, 0, .decibels)
+            add("push", "Push", 0...18, 0, .decibels)
+            add("vinyl", "Vinyl Premaster", 0...1, 0, .boolean)
+            add("discSideHighPass", "Disc Side HP", 30...200, 90, .hertz)
+            add("discTrim", "Disc Trim", -18...0, -6, .decibels)
+            add("discHighLimit", "Disc High Limit", 0...8, 3, .decibels)
         case .duck:
             choose("rate", "Rate", Duck.rateNames, 2)
             add("depth", "Depth", 0...1, 0.8, .amount)

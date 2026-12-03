@@ -456,6 +456,8 @@ public enum AgentTools {
                                                  "multibandclipper": .multibandClipper, "clipper": .multibandClipper,
                                                  "softclipper": .multibandClipper, "mbclipper": .multibandClipper,
                                                  "deesser": .deEsser, "sibilance": .deEsser,
+                                                 "squish": .squish, "drumprocessor": .squish, "drumbus": .squish,
+                                                 "deepmaster": .deepmaster, "mastering": .deepmaster, "masteringchain": .deepmaster,
                                                  "duck": .duck, "ducker": .duck, "pump": .duck, "volumeshaper": .duck,
                                                  "kickduck": .duck]
         guard let effect = aliases[key] else {

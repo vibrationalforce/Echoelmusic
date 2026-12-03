@@ -50,11 +50,55 @@ final class EffectKernelTests: XCTestCase {
             .multibandClipper: ["inputGain", "lowCrossover", "highCrossover", "lowDrive", "midDrive", "highDrive",
                                 "softness", "ceiling", "mix"],
             .deEsser: ["frequency", "threshold", "range", "listen"],
+            .squish: ["threshold", "ratio", "attack", "release", "detectorHighpass", "compMix", "strike", "body", "focus",
+                      "gate", "fundamental", "ring", "foundation", "drive", "wash", "decay", "damping", "hitDuck",
+                      "washLowCut", "echoGrid", "echoFeedback", "mix", "output"],
+            .deepmaster: ["input", "console", "consoleDrive", "even", "odd", "crosstalk", "tapeMix", "tapeDrive", "tapeSpeed",
+                          "tapeBias", "tapeBump", "tapeEmphasis", "tapeMemory", "tapeAutoGain", "lowBoostFrequency", "lowBoost",
+                          "lowAttenuation", "highBoostFrequency", "highBoost", "highBandwidth", "highAttenuationFrequency",
+                          "highAttenuation", "eqDomain", "highPass", "highPassSlope", "monoBelow", "punchFrequency", "punch",
+                          "punchQ", "mudFrequency", "mud", "mudQ", "presenceFrequency", "presence", "presenceQ", "airFrequency",
+                          "air", "airQ", "tilt", "tiltPivot", "glueThreshold", "glueDetectorHighPass", "glueAttack",
+                          "glueRelease", "glueAutoRelease", "glueRatio", "glueKnee", "glueMix", "glueFeedback", "glueMakeup",
+                          "muMix", "muDrive", "muThreshold", "muTime", "muMidSide", "muLink", "muMakeup", "lowSplit", "highSplit",
+                          "subSplit", "bodySplit", "airSplit", "bandAutoGain", "subShape", "subDrive", "subKnee", "subMix",
+                          "subThreshold", "subSolo", "bassShape", "bassDrive", "bassKnee", "bassMix", "bassThreshold", "bassSolo",
+                          "lowMidsShape", "lowMidsDrive", "lowMidsKnee", "lowMidsMix", "lowMidsThreshold", "lowMidsSolo",
+                          "bodyShape", "bodyDrive", "bodyKnee", "bodyMix", "bodyThreshold", "bodySolo", "presenceBandShape",
+                          "presenceBandDrive", "presenceBandKnee", "presenceBandMix", "presenceBandThreshold", "presenceBandSolo",
+                          "airBandShape", "airBandDrive", "airBandKnee", "airBandMix", "airBandThreshold", "airBandSolo",
+                          "limiterStyle", "lookahead", "limiterRelease", "ceiling", "output", "push", "vinyl", "discSideHighPass",
+                          "discTrim", "discHighLimit"],
             .duck: ["rate", "depth", "attack", "release", "curve", "offset"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
         }
+    }
+
+    /// Squish counts its echo in the song's tempo: the host hands the tempo over (`follow(tempo:)`),
+    /// a tempo that is not a number or not positive is ignored, and no other effect asks for one.
+    func testSquishCountsItsEchoInTheTempoTheHostHandsOver() {
+        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).followsTempo }, [.squish])
+        let click: [Float] = (0..<48_000).map { (index: Int) -> Float in index < 48 ? 0.8 : 0 }
+        func played(tempo: Double) -> [Float] {
+            let kernel = EffectKernel(effect: .squish, sampleRate: rate)
+            kernel.setParameter(14, 0.8)  // Wash: the echo returns through it
+            kernel.setParameter(17, 0)    // Hit Duck off, so the click does not duck its own echo
+            kernel.setParameter(19, 4)    // Echo Grid: 1/4
+            kernel.follow(tempo: tempo)
+            return process(kernel, click)
+        }
+        let atTheDefault = played(tempo: 120)
+        let slower = played(tempo: 90)
+        let difference = zip(atTheDefault, slower).map { abs($0 - $1) }.max() ?? 0
+        XCTAssertGreaterThan(difference, 0.01, "the echo moves with the tempo")
+        let kernel = EffectKernel(effect: .squish, sampleRate: rate)
+        kernel.follow(tempo: 90)
+        kernel.follow(tempo: .nan)
+        kernel.follow(tempo: 0)
+        kernel.follow(tempo: -120)
+        XCTAssertEqual(kernel.tempo, 90, accuracy: 1e-6, "a tempo that is no tempo leaves the last one")
     }
 
     /// Each new effect's parameters reach its sound: turned from its default, the output changes.
@@ -66,7 +110,8 @@ final class EffectKernelTests: XCTestCase {
         let turned: [(StandardEffect, Int, Float)] = [(.formantFilter, 0, 3), (.transientDesigner, 2, -12),
                                                       (.midSide, 1, -12), (.multibandCompressor, 10, 12),
                                                       (.dynamicEQ, 7, -18), (.multibandClipper, 0, 24),
-                                                      (.deEsser, 3, 1), (.duck, 1, 0)]
+                                                      (.deEsser, 3, 1), (.squish, 13, 18),
+                                                      (.deepmaster, 0, 18), (.duck, 1, 0)]
         for (effect, address, value) in turned {
             let plain = process(EffectKernel(effect: effect, sampleRate: rate), tone)
             let kernel = EffectKernel(effect: effect, sampleRate: rate)
@@ -395,6 +440,94 @@ final class EffectKernelTests: XCTestCase {
         delay.setParameter(0, 2)
         delay.setParameter(1, 0.95)
         XCTAssertEqual(delay.tailSeconds, EffectKernel.longestTailSeconds)
+    }
+
+    /// Deepmaster's controls reach its chain in the chain's own units: seconds become ms, 0 … 1
+    /// becomes %, a choice its index, a switch on or off. Set before the first block, the values
+    /// play at once, so the kernel renders what the chain renders with the same settings.
+    func testDeepmasterHandsItsControlsToTheChainInTheChainsUnits() {
+        let turned: [(String, Float)] = [("input", 6), ("console", 2), ("consoleDrive", 9), ("tapeMix", 0.4),
+                                         ("glueThreshold", -20), ("glueAttack", 0.005), ("glueMix", 0.5),
+                                         ("bassShape", 4), ("bassDrive", 12), ("bassMix", 0.8), ("bassSolo", 1),
+                                         ("limiterRelease", 0.3), ("push", 6), ("vinyl", 1)]
+        let kernel = EffectKernel(effect: .deepmaster, sampleRate: rate)
+        for (identifier, value) in turned {
+            guard let address = kernel.parameters.firstIndex(where: { $0.identifier == identifier }) else {
+                return XCTFail("no parameter \(identifier)")
+            }
+            kernel.setParameter(address, value)
+        }
+        // The kernel holds every value as a Float, so a default such as Q 0.707 reaches the chain as
+        // the Float nearest to it; the expected chain gets the same.
+        func held(_ value: Double) -> Double { Double(Float(value)) }
+        var settings = Deepmaster.Settings()
+        settings.tapeBump = held(0.7)
+        settings.highBandwidth = held(0.7)
+        settings.punchQ = held(0.707)
+        settings.mudQ = held(0.707)
+        settings.presenceQ = held(0.707)
+        settings.airQ = held(0.707)
+        settings.glueRelease = held(0.18) * 1000
+        settings.lookahead = held(0.005) * 1000
+        settings.input = 6
+        settings.console = 2
+        settings.consoleDrive = 9
+        settings.tapeMix = held(0.4) * 100
+        settings.glueThreshold = -20
+        settings.glueAttack = held(0.005) * 1000
+        settings.glueMix = 50
+        settings.bass.shape = 4
+        settings.bass.drive = 12
+        settings.bass.mix = held(0.8) * 100
+        settings.bass.solo = true
+        settings.limiterRelease = held(0.3) * 1000
+        settings.push = 6
+        settings.vinyl = true
+        let chain = Deepmaster(sampleRate: rate, settings: settings)
+        let tone: [Float] = (0..<9_600).map { (index: Int) -> Float in
+            let t = Double(index) / 48_000
+            return Float(0.5 * sin(2 * Double.pi * 90 * t) + 0.2 * sin(2 * Double.pi * 3_100 * t))
+        }
+        var left = tone, right = tone
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                guard let lb = l.baseAddress, let rb = r.baseAddress else { return }
+                chain.process(left: lb, right: rb, frames: l.count)
+            }
+        }
+        let played = process(kernel, tone)
+        XCTAssertEqual(played, left)
+        XCTAssertGreaterThan(left.reduce(0) { $0 + $1 * $1 }, 1, "the chain plays")
+    }
+
+    /// Deepmaster reports its chain's delay, so a host lines the track up and the bypass waits as
+    /// long; the tail is that delay, and an impulse comes out exactly that late.
+    func testDeepmasterReportsTheDelayOfItsChain() {
+        for sampleRate in [44_100.0, 48_000, 96_000] {
+            let kernel = EffectKernel(effect: .deepmaster, sampleRate: sampleRate)
+            let frames = Deepmaster(sampleRate: sampleRate).latency
+            XCTAssertEqual(kernel.latencySeconds * sampleRate, Double(frames), accuracy: 1e-6)
+            XCTAssertEqual(kernel.tailSeconds, kernel.latencySeconds, accuracy: 1e-9)
+        }
+        let kernel = EffectKernel(effect: .deepmaster, sampleRate: rate)
+        var impulse = [Float](repeating: 0, count: 4_096)
+        impulse[0] = 0.5
+        let out = process(kernel, impulse)
+        // The impulse's peak lands within a few samples of the delay: the oversampling filters and
+        // the high-pass smear it, so its loudest sample is not exactly the delay.
+        let loudest = out.indices.max { abs(out[$0]) < abs(out[$1]) } ?? -1
+        XCTAssertEqual(Double(loudest), kernel.latencySeconds * rate, accuracy: 4)
+        XCTAssertTrue(out[..<(loudest - 48)].allSatisfy { abs($0) < 1e-3 }, "nothing comes out early")
+    }
+
+    /// Squish rings after the input stops only through what makes a tail: the Foundation resonator
+    /// for its Ring time, the wash for its decay. Neutral, it reports none.
+    func testSquishReportsTheRingOfItsFoundationAsATail() {
+        let squish = EffectKernel(effect: .squish, sampleRate: rate)
+        XCTAssertEqual(squish.tailSeconds, 0, accuracy: 1e-9, "neither Foundation nor Wash: no tail")
+        squish.setParameter(12, 0.5) // Foundation
+        squish.setParameter(11, 0.6) // Ring
+        XCTAssertEqual(squish.tailSeconds, 0.6, accuracy: 1e-6, "the resonator rings for Ring, without wash")
     }
 
     /// An EQ, a compressor or a limiter stops with its input; no effect reports a tail that is

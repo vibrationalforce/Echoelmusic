@@ -183,6 +183,8 @@ public struct SelfTest: Sendable {
         case .dynamicEQ: "dynamicEQ"
         case .multibandClipper: "multibandClipper"
         case .deEsser: "deEsser"
+        case .squish: "squish"
+        case .deepmaster: "deepmaster"
         case .duck: "duck"
         }
     }
