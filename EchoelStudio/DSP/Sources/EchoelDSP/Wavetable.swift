@@ -190,8 +190,9 @@ extension WavetableBank {
     /// A wavetable cut from a sample (the user's own sound): `frames` single cycles spread evenly
     /// across the file. At each place the cycle's length comes from a pitch estimate there
     /// (`WavetableAnalysis.period`); the cycle runs from a rising zero crossing to the rising
-    /// crossing one period on, is resampled to 2048 points, loses its offset, and is band-limited
-    /// per octave like every table. The same file and frame count always give the same bank — no
+    /// crossing one period on, is resampled to 2048 points, loses its offset, is turned to line up
+    /// with the cycle before it (`WavetableAnalysis.aligned`), and is band-limited per octave like
+    /// every table. The same file and frame count always give the same bank — no
     /// randomness, no clock. Nil for a file with no sound in it. Allocates and takes time: never
     /// on the render thread.
     public convenience init?(sample: SampleBuffer, frames: Int) {
@@ -214,7 +215,8 @@ extension WavetableBank {
                 continue
             }
             if cycle.contains(where: { Swift.abs($0) > 1e-5 }) { heard = true }
-            spectra.append(WavetableAnalysis.spectrum(of: cycle))
+            let spectrum = WavetableAnalysis.spectrum(of: cycle)
+            spectra.append(spectra.last.map { WavetableAnalysis.aligned(spectrum, to: $0) } ?? spectrum)
         }
         guard heard else { return nil }
         self.init(spectra: spectra)
@@ -340,6 +342,51 @@ enum WavetableAnalysis {
         for h in 1...count where h < n / 2 {
             cosine[h - 1] = 2 * re[h] / Float(n)
             sine[h - 1] = -2 * im[h] / Float(n)
+        }
+        return (sine, cosine)
+    }
+
+    /// The turns `aligned` chooses between: 16 per period of the highest harmonic a table keeps.
+    static let alignmentSteps = 8_192
+
+    /// `spectrum` turned in time so it lines up with `previous`. The synth mixes two neighbouring
+    /// cycles point by point, and two cycles cut at different places of the wave — a shape with
+    /// two rising zero crossings per period, a partial that drifts — cancel part of each other.
+    /// The turn δ is the circular shift with the largest correlation of the two cycles,
+    /// Σ (p·s + q·c)·cos hδ + (q·s − p·c)·sin hδ over the harmonics h, where p and q are the
+    /// previous cycle's sine and cosine amplitudes: the real part of one forward transform gives
+    /// it at `alignmentSteps` turns, and a parabola through the best one and its neighbours
+    /// refines it. A silent cycle, or one that shares nothing with `previous`, stays as it is.
+    static func aligned(_ spectrum: (sine: [Float], cosine: [Float]),
+                        to previous: (sine: [Float], cosine: [Float])) -> (sine: [Float], cosine: [Float]) {
+        let count = Swift.min(spectrum.sine.count, spectrum.cosine.count, previous.sine.count, previous.cosine.count)
+        let steps = alignmentSteps
+        guard count > 0, count < steps else { return spectrum }
+        var re = [Float](repeating: 0, count: steps), im = [Float](repeating: 0, count: steps)
+        for h in 1...count {
+            let s = spectrum.sine[h - 1], c = spectrum.cosine[h - 1]
+            let p = previous.sine[h - 1], q = previous.cosine[h - 1]
+            guard s.isFinite, c.isFinite, p.isFinite, q.isFinite else { continue }
+            re[h] = p * s + q * c
+            im[h] = q * s - p * c
+        }
+        // Forward: re[m] = Σ re[h]·cos(2πhm/steps) + im[h]·sin(2πhm/steps), the correlation at δ = 2πm/steps.
+        FFT(size: steps).transform(real: &re, imaginary: &im)
+        var best = 0
+        for m in 1..<steps where re[m] > re[best] { best = m }
+        guard re[best] > 0 else { return spectrum }
+        let left = re[(best + steps - 1) % steps], peak = re[best], right = re[(best + 1) % steps]
+        let bend = left - 2 * peak + right
+        let shift = bend < 0 ? Swift.min(Swift.max(0.5 * (left - right) / bend, -1), 1) : 0
+        let delta = 2 * Double.pi * (Double(best) + Double(shift)) / Double(steps)
+        var sine = spectrum.sine, cosine = spectrum.cosine
+        for h in 1...count {
+            let s = spectrum.sine[h - 1], c = spectrum.cosine[h - 1]
+            let angle = Double(h) * delta
+            let along = Float(cos(angle)), across = Float(sin(angle))
+            // x(θ + δ): sin(hθ + hδ) and cos(hθ + hδ) written out in sin hθ and cos hθ.
+            sine[h - 1] = s * along - c * across
+            cosine[h - 1] = s * across + c * along
         }
         return (sine, cosine)
     }
