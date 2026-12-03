@@ -130,11 +130,13 @@ final class AudioEngine {
     @ObservationIgnored private var hintedLink: OutputRouteHint.Link?
     @ObservationIgnored private var hintText: String?
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
-    /// Counts the route changes that can move the sound to another output (a device came or went,
-    /// an override, a new configuration); a category change alone does not count. The headphone
-    /// offset page compares it before and after a tap-along, so a run that crossed a change is
-    /// dropped even when the same output is back at its end.
-    @ObservationIgnored private(set) var outputRouteChanges: UInt64 = 0
+    /// Counts every break in the sound the listening player cannot see: a route change that can
+    /// move it to another output (a device came or went, an override, a new configuration; a
+    /// category change alone does not count), an interruption, a rebuilt graph. The preview keeps
+    /// its place through each and plays on later. The headphone offset page compares the count
+    /// before and after a tap-along, so a run that crossed a break is dropped even when the same
+    /// output is back at its end.
+    @ObservationIgnored private(set) var outputBreaks: UInt64 = 0
     /// The loaded Audio Unit instruments. Owned here because a unit is only valid at the rate
     /// of the graph this class builds.
     let plugins: PluginHost
@@ -500,6 +502,7 @@ final class AudioEngine {
                 guard let self else { return }
                 switch type {
                 case .began:
+                    self.outputBreaks &+= 1
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
                     self.pauseFromOutside(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
                 case .ended:
@@ -519,7 +522,7 @@ final class AudioEngine {
             let lost = reason == .oldDeviceUnavailable
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if reason != .categoryChange { self.outputRouteChanges &+= 1 }
+                if reason != .categoryChange { self.outputBreaks &+= 1 }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
                 if lost, self.isPlaying {
                     self.step("route: output device gone while playing, pausing")
@@ -575,6 +578,7 @@ final class AudioEngine {
     /// onto it, early by the gap. The next `configure` builds the graph on the new engine, now or
     /// on the foreground return.
     private func replaceEngine() {
+        outputBreaks &+= 1
         endTakeBeforeRebuild()
         step("engine: replace after media services reset")
         // In the background the new graph is not started (`resume` waits for the foreground):
@@ -951,6 +955,7 @@ final class AudioEngine {
     /// Builds the graph from scratch for playback, or playback plus input. A take recording until
     /// here ends first, with what it captured (`endTakeBeforeRebuild`).
     private func configure(input: Bool) {
+        outputBreaks &+= 1
         retryTask?.cancel()
         retryTask = nil
         endTakeBeforeRebuild()
