@@ -124,6 +124,10 @@ final class AudioEngine {
     /// The song was playing when the media services went away. The reset that follows finds it
     /// paused already, and still says how it goes on (review 2026-10-22).
     @ObservationIgnored private var playingWhenServicesLost = false
+    /// The wireless link the status line last named (`hintWirelessOutput`), nil while the sound
+    /// goes out on time; and the text it showed, so going back to a cable clears only that text.
+    @ObservationIgnored private var hintedLink: OutputRouteHint.Link?
+    @ObservationIgnored private var hintText: String?
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
     /// The loaded Audio Unit instruments. Owned here because a unit is only valid at the rate
     /// of the graph this class builds.
@@ -376,6 +380,36 @@ final class AudioEngine {
         return !route.outputs.isEmpty && route.outputs.allSatisfy { close.contains($0.portType) }
     }
 
+    /// The status line says once that the sound goes out over Bluetooth or AirPlay and so plays
+    /// late (FOUNDER_INBOX, week 50). Never over a word already standing there — a pause says why
+    /// it paused — and only when the link is new, not on every route change iOS reports while it
+    /// stays. Back on a cable, the hint goes, if it is still the one shown. Main actor only.
+    private func hintWirelessOutput() {
+        let session = AVAudioSession.sharedInstance()
+        let outputs: [OutputRouteHint.Link] = session.currentRoute.outputs.map { port in
+            switch port.portType {
+            case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: .bluetooth
+            case .airPlay: .airPlay
+            default: .wired
+            }
+        }
+        guard let link = OutputRouteHint.wireless(outputs) else {
+            if let hintText, notice == hintText { notice = nil }
+            hintText = nil
+            hintedLink = nil
+            return
+        }
+        // A link not yet named while another word stands stays unnamed: the next route change or
+        // start names it.
+        guard OutputRouteHint.isNews(outputs, after: hintedLink), notice == nil || notice == hintText,
+              let text = OutputRouteHint.text(for: outputs, reportedLatency: session.outputLatency)
+        else { return }
+        step("route: wireless output", [("out_ms", session.outputLatency * 1_000)])
+        notice = text
+        hintText = text
+        hintedLink = link
+    }
+
     /// Which input each audio track plays through its strip right now — only where it cannot howl
     /// (`monitoringCannotHowl`), in either mode: headphones pulled with a track set to Always sent
     /// the microphone straight to the speaker, and the song howled (fourth night review,
@@ -474,6 +508,7 @@ final class AudioEngine {
                     self.step("route: output device gone while playing, pausing")
                     self.pauseFromOutside("Paused: the headphones or the audio interface were disconnected.")
                 }
+                self.hintWirelessOutput()
                 if let project = self.project { self.publish(project) }
             }
         }
@@ -1097,6 +1132,7 @@ final class AudioEngine {
             // would send the song again until an unrelated change, so a monitored track would
             // stay without its input.
             if isInputOpen != snapshotSawInput, let project { publish(project) }
+            hintWirelessOutput()
         } catch {
             failed("engine: configure failed", error)
             lastError = error.localizedDescription
