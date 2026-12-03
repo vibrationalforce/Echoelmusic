@@ -368,6 +368,194 @@ public enum Arranging {
         return commands.isEmpty ? nil : commands
     }
 
+    // MARK: - Clip loops (Michael, 2026-12-02: clips drawn longer as loops)
+
+    /// A clip drawn longer as a loop, read back from the arrangement: the song format has no loop
+    /// of its own. The head is the first placement; the copies are placements of the same clip,
+    /// each starting where the one before ends, so an edit to the notes is heard in every pass. A
+    /// loop that ends inside a pass ends in a tail: a clip of its own, played nowhere else, with
+    /// the loop clip's name and exactly its notes and controller changes up to the tail's length,
+    /// which is what cutting a linked copy leaves (`trimmed`). A tail whose notes were edited is a
+    /// clip like any other, and the loop ends before it.
+    public struct ClipLoop: Equatable, Sendable {
+        public let clip: ClipID
+        /// One pass: the clip's length.
+        public let length: Tick
+        public let head: Placement
+        /// The whole passes after the head, in order.
+        public let copies: [Placement]
+        public let tail: Placement?
+        /// Where the loop stops sounding.
+        public let end: Tick
+
+        /// The placement the loop's grip sits on: its tail, else its last pass.
+        public var last: Placement { tail ?? copies.last ?? head }
+    }
+
+    /// How many passes after its head a loop holds at most, so one drag never lays out thousands
+    /// of placements; a loop laid out longer by hand stays as long as it is.
+    public static let loopCopyLimit = 256
+
+    /// The loop `placement` belongs to, as its head, a copy or its tail; a clip on its own is a
+    /// loop of one pass. Nil when its clip is not on the track or has no length.
+    public static func loop(containing placement: Placement, in track: Track) -> ClipLoop? {
+        LoopIndex(track).loop(containing: placement)
+    }
+
+    /// The placements the loop grip sits on: the last placement of every loop on the track.
+    public static func loopEnds(in track: Track) -> Set<PlacementID> {
+        let index = LoopIndex(track)
+        var ends = Set<PlacementID>()
+        var seen = Set<PlacementID>()
+        for placement in track.placements where !seen.contains(placement.id) {
+            guard let loop = index.loop(containing: placement) else { continue }
+            seen.formUnion([loop.head.id] + loop.copies.map(\.id) + (loop.tail.map { [$0.id] } ?? []))
+            ends.insert(loop.last.id)
+        }
+        return ends
+    }
+
+    /// Where the loop `placement` belongs to ends when its end is drawn to `tick`: on the magnet's
+    /// line (`SnapGrid`; with it off, at the tick), never before its head ends, and not past the
+    /// next clip on the track, the last tick or `maximumCopies` passes after the head. What the
+    /// grip shows while the finger moves. Nil when the placement's clip cannot loop.
+    public static func loopEnd(of placement: Placement, at tick: Tick, in track: Track, meter: MeterMap,
+                               snap: SnapGrid, maximumCopies: Int = loopCopyLimit) -> Tick? {
+        guard let found = Self.loop(containing: placement, in: track) else { return nil }
+        return Self.loopEnd(of: found, at: tick, in: track, meter: meter, snap: snap, maximumCopies: maximumCopies)
+    }
+
+    private static func loopEnd(of loop: ClipLoop, at tick: Tick, in track: Track, meter: MeterMap, snap: SnapGrid,
+                                maximumCopies: Int) -> Tick {
+        let headEnd = loop.head.start + loop.length
+        let members = Set([loop.head.id] + loop.copies.map(\.id) + (loop.tail.map { [$0.id] } ?? []))
+        // Only a clip that starts at or after the loop's end stops it; one lying over the loop
+        // (placements may overlap) would otherwise pull the end back.
+        let next = track.placements.filter { !members.contains($0.id) && $0.start >= loop.end }.map(\.start).min()
+        let (extra, overflow) = loop.length.multipliedReportingOverflow(by: Tick(clamping: Swift.max(0, maximumCopies)))
+        let fits = !overflow && extra <= MusicalTime.maximumTick - headEnd
+        let limit = fits ? headEnd + extra : MusicalTime.maximumTick
+        let upper = Swift.min(next ?? MusicalTime.maximumTick, MusicalTime.maximumTick, Swift.max(loop.end, limit))
+        return Swift.min(Swift.max(snap.nearest(tick, meter: meter), headEnd), Swift.max(upper, headEnd))
+    }
+
+    /// The commands that make the loop `placement` belongs to end at `tick` (`loopEnd`): whole
+    /// passes as linked copies of its clip, and a pass the end cuts as a clip of its own
+    /// (`newClip`). The loop is laid out anew from its head each time, so it is drawn longer and
+    /// shorter from its last placement, where the grip sits; the old tail goes with its clip. The
+    /// head is never shortened. One undo step. Nil when nothing changes.
+    public static func looped(_ placement: Placement, at tick: Tick, in track: Track, project: Project,
+                              snap: SnapGrid, maximumCopies: Int = loopCopyLimit,
+                              newClip: ClipID = ClipID()) -> [Command]? {
+        guard let current = Self.loop(containing: placement, in: track) else { return nil }
+        let target = Self.loopEnd(of: current, at: tick, in: track, meter: project.meterMap, snap: snap,
+                                  maximumCopies: maximumCopies)
+        guard target != current.end else { return nil }
+        let span = target - current.head.start
+        let whole = Int(span / current.length) - 1
+        let rest = span % current.length
+        func start(ofPass pass: Int) -> Tick { current.head.start + Tick(pass) * current.length }
+        var commands: [Command] = []
+        if let tail = current.tail { commands.append(.deleteClip(tail.clip)) }
+        if whole < current.copies.count {
+            commands += current.copies[whole...].map { Command.removePlacement(track: track.id, $0.id) }
+        }
+        if whole > current.copies.count {
+            for pass in (current.copies.count + 1)...whole {
+                commands.append(.placeClip(track: track.id, id: PlacementID(), clip: current.clip, start: start(ofPass: pass)))
+            }
+        }
+        if rest > 0 {
+            let piece = PlacementID()
+            commands += [.placeClip(track: track.id, id: piece, clip: current.clip, start: start(ofPass: whole + 1)),
+                         .makePlacementUnique(track: track.id, piece, clip: newClip),
+                         .setClipLength(newClip, length: rest)]
+        }
+        var scratch = project
+        guard !commands.isEmpty, applied(commands, to: &scratch) else { return nil }
+        return commands
+    }
+
+    /// What the loop functions look up on one track, gathered once.
+    private struct LoopIndex {
+        let clips: [ClipID: Clip]
+        /// How many places play each clip: placements and session slots (`Track.uses(of:)`).
+        let uses: [ClipID: Int]
+        let starting: [Tick: [Placement]]
+        let ending: [Tick: [Placement]]
+
+        init(_ track: Track) {
+            var clips: [ClipID: Clip] = [:]
+            for clip in track.clips where clips[clip.id] == nil { clips[clip.id] = clip }
+            var uses: [ClipID: Int] = [:]
+            var starting: [Tick: [Placement]] = [:]
+            var ending: [Tick: [Placement]] = [:]
+            for placement in track.placements {
+                uses[placement.clip, default: 0] += 1
+                starting[placement.start, default: []].append(placement)
+                if let clip = clips[placement.clip] { ending[placement.start + clip.length, default: []].append(placement) }
+            }
+            for slot in track.slots { uses[slot.clip, default: 0] += 1 }
+            self.clips = clips
+            self.uses = uses
+            self.starting = starting
+            self.ending = ending
+        }
+
+        /// A clip of notes with a length: what a loop repeats.
+        func loopable(_ id: ClipID) -> Clip? {
+            guard let clip = clips[id], clip.audio == nil, clip.length > 0 else { return nil }
+            return clip
+        }
+
+        /// Whether `piece` is the cut last pass of a loop whose last whole pass is `pass`.
+        func isTail(_ piece: Placement, after pass: Placement) -> Bool {
+            guard piece.clip != pass.clip, uses[piece.clip] == 1,
+                  let whole = loopable(pass.clip), let cut = loopable(piece.clip),
+                  piece.start == pass.start + whole.length, cut.length < whole.length, cut.name == whole.name else {
+                return false
+            }
+            return cut.notes == whole.notes.filter { $0.start < cut.length }
+                && cut.controls == whole.controls.filter { $0.start < cut.length }
+        }
+
+        func loop(containing placement: Placement) -> ClipLoop? {
+            // A tail belongs to the loop of the pass it follows, when that pass is the loop's last.
+            if let pass = ending[placement.start]?.first(where: { isTail(placement, after: $0) }),
+               let found = run(through: pass, tail: placement) {
+                return found
+            }
+            return run(through: placement, tail: nil)
+        }
+
+        /// The passes linked to `placement` on either side, and the tail after them: `known` when
+        /// it starts where the passes end (nil when it does not), else whichever tail follows.
+        private func run(through placement: Placement, tail known: Placement?) -> ClipLoop? {
+            guard let clip = loopable(placement.clip) else { return nil }
+            let length = clip.length
+            func linked(at tick: Tick) -> Placement? {
+                starting[tick]?.first { $0.clip == clip.id }
+            }
+            var head = placement
+            while let before = linked(at: head.start - length) { head = before }
+            var copies: [Placement] = []
+            var last = head
+            while let next = linked(at: last.start + length) {
+                copies.append(next)
+                last = next
+            }
+            let tail: Placement?
+            if let known {
+                guard known.start == last.start + length else { return nil }
+                tail = known
+            } else {
+                tail = starting[last.start + length]?.first { isTail($0, after: last) }
+            }
+            let end = tail.flatMap { piece in clips[piece.clip].map { piece.start + $0.length } } ?? last.start + length
+            return ClipLoop(clip: clip.id, length: length, head: head, copies: copies, tail: tail, end: end)
+        }
+    }
+
     /// Applies `commands` to a scratch copy of the song; false when one is refused.
     private static func applied(_ commands: [Command], to project: inout Project) -> Bool {
         do {
