@@ -2236,12 +2236,17 @@ public final class EngineCore: @unchecked Sendable {
     public static let followerSegment = gainSegment
 
     /// How long the next chunk is: what is left, at most `maximumFrames`, and while a route reads
-    /// the Envelope Follower only up to the next point of the song's grid. A snapshot still
-    /// waiting to be taken may bring such a route, so its first chunk is cut on the grid too.
+    /// the Envelope Follower only up to the next point of the song's grid — also when the snapshot
+    /// still waiting to be taken brings such a route, so the chunk that takes it is cut too. The
+    /// main thread keeps a published box alive until the render thread acknowledges it, so reading
+    /// the waiting one here, unretained, is safe.
     private func chunkLength(_ remaining: Int) -> Int {
         let most = Swift.min(remaining, Self.maximumFrames)
-        let waiting = pending.load(ordering: .relaxed) != nil
-        guard waiting || current?.snapshot.readsFollower == true else { return most }
+        var reads = current?.snapshot.readsFollower == true
+        if !reads, let waiting = pending.load(ordering: .acquiring) {
+            reads = Unmanaged<SnapshotBox>.fromOpaque(waiting).takeUnretainedValue().snapshot.readsFollower
+        }
+        guard reads else { return most }
         let step = Int64(Self.followerSegment)
         let into = ((playhead % step) + step) % step
         return Swift.min(most, Int(step - into))
