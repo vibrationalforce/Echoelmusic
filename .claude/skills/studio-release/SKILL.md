@@ -10,8 +10,8 @@ damit er nicht jedes Mal aus dem Gedächtnis gebaut wird. Gesetz dazu: `EchoelSt
    Reihe; Entscheide in `echoelmusic-intern/decisions.csv`).
 2. **Grün:** der Kopf von `origin/main` hat einen grünen „Echoel Studio"-Lauf, oder der Release-Lauf
    selbst ist der erste gemeinsame Test (dann erst nach seinem Grün etwas versprechen).
-3. **Gerät:** höchstens drei gebaute Scheiben warten auf ein Geräte-Urteil (WIP 3). Liegen mehr
-   ungeprüfte Builds vor, zuerst die Geräte-Session, nicht der nächste Build.
+3. **Gerät:** seit 2026-12-04 Sammel-Build (Founder: „es soll viel mehr in einen TestFlight Build“): alles Grüne
+   auf `main` in einen Build, höchstens einer am Tag, fünf Geräte-Familien je Build; kein WIP-Limit.
 
 **Der Kauf der Instrumente:** `PluginUnlock.isOnSale` (`EchoelStudio/Plugins/Shared/PluginUnlock.swift`)
 ist `false`, solange das Produkt nicht im Verkauf ist — dann sperrt nichts und die Plugins-Seite

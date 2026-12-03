@@ -77,9 +77,9 @@ NEVER use "BLAB", "Vibrational Force", legacy bio-wellness/soundscape branding, 
   steht daneben. **Ehrlich verifizieren** (`.claude/rules/engineering.md`): grün kompiliert ist nicht
   am Gerät geprüft.
 - **Build-Rhythmus** (die Founder-Regeln, seit 2026-11-01 auch für jeden Agenten, `decisions.csv`):
-  seit 2026-11-04 (Founder: „immer wieder TestFlight deploy“) ein Build, sobald ein grüner, stimmiger Stapel landet — davor höchstens EIN TestFlight-Build pro Woche · höchstens drei gebaute Scheiben warten auf ein
-  Geräte-Urteil (WIP 3) · genau fünf Geräte-Fragen je Build (`docs/dev/FOUNDER_INBOX.md` in `echoelmusic-intern`, Regeln 1–4;
-  Skill `studio-release`). Außer der Reihe nur ein Absturzfix für den Build, den der Founder gerade
+  seit 2026-12-04 der **Sammel-Build** (Founder: „es soll viel mehr in einen TestFlight Build“): alles, was grün auf
+  `main` liegt, geht zusammen in einen Build, höchstens einer am Tag; kein WIP-Limit · genau fünf Geräte-Familien je
+  Build (`docs/dev/FOUNDER_INBOX.md` in `echoelmusic-intern`, Regeln 1, 4, 5; Skill `studio-release`). Außer der Reihe nur ein Absturzfix für den Build, den der Founder gerade
   testet, und ein grüner Knackfix — Knacken ist ein Blocker wie ein Absturz.
 - **Eine Frage an den Founder genau einmal**, in `docs/dev/FOUNDER_INBOX.md` (privat, `echoelmusic-intern`), und erst nach der
   Messung, die sie erübrigen könnte (`.claude/rules/context.md` §6).
