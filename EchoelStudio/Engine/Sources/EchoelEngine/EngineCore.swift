@@ -46,6 +46,12 @@ public final class EngineCore: @unchecked Sendable {
     /// thread never reads a start from one range and an end from another.
     private let loopRange = Atomic<UInt64>(0)
     private let pending = Atomic<UnsafeMutableRawPointer?>(nil)
+    /// Whether the snapshot that waits in `pending` has a route that reads the Envelope Follower.
+    /// Written by `publish` only: set before a box that reads it is stored and cleared after one
+    /// that does not, so the render thread never finds such a box waiting with this still false.
+    /// The render thread reads this word and never the waiting box itself: a box it has not taken
+    /// is the main thread's to withdraw and free at the next publish.
+    private let pendingReadsFollower = Atomic<Bool>(false)
     /// Whether the render thread writes each loop wrap into `loopWraps` (Loop record): on only while
     /// a take records, so the ring never fills while nothing reads it.
     private let wrapFlag = Atomic<Bool>(false)
@@ -565,7 +571,9 @@ public final class EngineCore: @unchecked Sendable {
         let last = published.last
         let box = SnapshotBox(limited, lines: CompensationLines(limited, reusing: last?.lines, after: last?.snapshot))
         published.append(box)
+        if limited.readsFollower { pendingReadsFollower.store(true, ordering: .releasing) }
         pending.store(Unmanaged.passUnretained(box).toOpaque(), ordering: .releasing)
+        if !limited.readsFollower { pendingReadsFollower.store(false, ordering: .releasing) }
         // A box older than the one the render thread acknowledged can no longer be reached:
         // the render thread only ever takes the newest pending one.
         let ack = acknowledged.load(ordering: .acquiring)
@@ -2237,15 +2245,12 @@ public final class EngineCore: @unchecked Sendable {
 
     /// How long the next chunk is: what is left, at most `maximumFrames`, and while a route reads
     /// the Envelope Follower only up to the next point of the song's grid — also when the snapshot
-    /// still waiting to be taken brings such a route, so the chunk that takes it is cut too. The
-    /// main thread keeps a published box alive until the render thread acknowledges it, so reading
-    /// the waiting one here, unretained, is safe.
+    /// still waiting to be taken brings such a route (`pendingReadsFollower`), so the chunk that
+    /// takes it is cut too. Any other change of the song keeps its whole chunk, and with it the
+    /// length of a mute's fade.
     private func chunkLength(_ remaining: Int) -> Int {
         let most = Swift.min(remaining, Self.maximumFrames)
-        var reads = current?.snapshot.readsFollower == true
-        if !reads, let waiting = pending.load(ordering: .acquiring) {
-            reads = Unmanaged<SnapshotBox>.fromOpaque(waiting).takeUnretainedValue().snapshot.readsFollower
-        }
+        let reads = current?.snapshot.readsFollower == true || pendingReadsFollower.load(ordering: .acquiring)
         guard reads else { return most }
         let step = Int64(Self.followerSegment)
         let into = ((playhead % step) + step) % step

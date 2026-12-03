@@ -114,5 +114,6 @@ final class FollowerTimingTests: XCTestCase {
     func testWithoutARouteTheEngineKeepsItsLongChunks() throws {
         let (_, pieces) = try play(routed: false, frames: 24_000, block: 4_096)
         XCTAssertEqual(pieces.max(), 4_096, "only a song that reads the follower pays for the short pieces")
+        XCTAssertEqual(pieces.first, 4_096, "its first chunk too: a new song alone cuts nothing")
     }
 }
