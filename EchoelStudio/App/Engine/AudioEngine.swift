@@ -1205,7 +1205,10 @@ final class AudioEngine {
         let pair = stereo && channel >= 0 && channel + 1 < inputChannels
         let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1, ring: recorder.ring)
         let session = AVAudioSession.sharedInstance()
-        let latency = MusicalTime.integer(((session.inputLatency + session.outputLatency) * core.sampleRate).rounded())
+        // The musician plays to what the headphones play, so a pair that plays later than it reports
+        // (its measured offset, `outputOffsetSeconds`) moves the take earlier by as much.
+        let latency = MusicalTime.integer(((session.inputLatency + session.outputLatency + outputOffsetSeconds)
+                                           * core.sampleRate).rounded())
         // The map the take's first frame is stamped against: the one the engine plays now — a
         // followed clock's, not the song's. The take is placed with it, never with the map at the
         // stop, which a drifting clock has moved on by then (`RecordedTake.tempoMap`).
@@ -1540,6 +1543,14 @@ final class AudioEngine {
         return ("\(port.portType.rawValue):\(port.uid)", port.portName, port.portType == .builtInSpeaker)
     }
 
+    /// The offset measured for the output in use (Headphone Offset page), zero for one never
+    /// measured. Takes add it to the latency they are moved back by.
+    var outputOffsetSeconds: Double {
+        guard let key = currentOutput?.key else { return 0 }
+        let offset = outputOffsets.offset(for: key)
+        return offset.isFinite ? offset : 0
+    }
+
     /// Keeps a measured offset for an output; false when the book would not keep it.
     @discardableResult
     func setOutputOffset(_ seconds: Double, for key: String) -> Bool {
@@ -1861,10 +1872,14 @@ final class AudioEngine {
     /// The output rate the engine runs at, once it does.
     var sampleRate: Double? { core?.sampleRate }
 
-    /// Output latency in samples: how long after the engine renders a sample it is heard.
+    /// Output latency in samples: how long after the engine renders a sample it is heard — what the
+    /// device reports plus the offset measured for the output in use (`outputOffsetSeconds`). Never
+    /// below zero.
     var outputLatencySamples: Int64 {
         guard let core else { return 0 }
-        return Int64((AVAudioSession.sharedInstance().outputLatency * core.sampleRate).rounded())
+        let seconds = AVAudioSession.sharedInstance().outputLatency + outputOffsetSeconds
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        return Int64((seconds * core.sampleRate).rounded())
     }
 
     /// The playhead in samples. For a small leaf view that polls it, never a view body.
