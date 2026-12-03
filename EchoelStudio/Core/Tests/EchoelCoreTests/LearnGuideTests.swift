@@ -278,12 +278,10 @@ final class LearnGuideTests: XCTestCase {
 
     func testTheBodyChapterStatesItsLimits() throws {
         let body = try XCTUnwrap(LearnGuide.chapters.first { $0.id == "body" }).paragraphs.joined(separator: " ")
-        XCTAssertTrue(body.contains("Apple Health arrives late"), "the Apple Health delay, with no figure Apple does not give")
-        let freshMinutes = HealthPulse.freshSeconds / 60
-        XCTAssertEqual(freshMinutes, freshMinutes.rounded(), "the Health window is whole minutes, as the text says it")
-        XCTAssertGreaterThan(freshMinutes, 1, "the text says \"minutes\"")
-        XCTAssertTrue(body.contains("older than \(Int(freshMinutes)) minutes moves nothing"),
-                      "the age past which the Health source moves nothing")
+        // Apple Health is not in 1.0 (GM76 B): the guide names only the sources the menu offers.
+        // When the flag ECHOEL_APPLE_HEALTH returns, its limits ("arrives late", the
+        // `HealthPulse.freshSeconds` window) come back into this chapter and this test.
+        XCTAssertFalse(body.contains("Apple Health"), "the guide names a source 1.0 does not offer")
         XCTAssertTrue(body.contains("never sets the beat"))
         XCTAssertTrue(body.contains("self-observation"))
         XCTAssertTrue(body.contains("not a diagnosis"))

@@ -47,7 +47,7 @@ struct ConnectionsView: View {
 
     private var bodyExplanation: String {
         var lines = [
-            "Off at every start. On, the strap's pulse, HRV and coherence go to the OSC receiver as /echoelmusic/bio/… and a measured coherence lifts the light. Nothing read from Apple Health ever leaves this device.",
+            "Off at every start. On, the strap's pulse, HRV and coherence go to the OSC receiver as /echoelmusic/bio/… and a measured coherence lifts the light.",
         ]
         lines.append(strap.isOn ? "The heart rate strap is on." : "The heart rate strap is off (Song menu, Body Source), so there is nothing to share yet.")
         return lines.joined(separator: " ")
