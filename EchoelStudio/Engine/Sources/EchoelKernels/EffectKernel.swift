@@ -58,6 +58,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// thread writes it (`follow(key:)`); the render thread picks it up with the parameters. Until
     /// a host tells it — another app has no song key — it is C, with no scale: major on C.
     private let keyBits = Atomic<UInt64>(SongKey().packed)
+    /// The song's tempo in BPM as a `Float` bit pattern, which Squish's echo grid counts in. Any
+    /// thread writes it (`follow(tempo:)`); the render thread reads it at each block. 120 until told.
+    private let tempoBits = Atomic<UInt32>(Float(120).bitPattern)
     /// Render thread: the values the sound plays now, gliding toward the ones set.
     private let playing: UnsafeMutablePointer<Float>
     /// Per parameter: whether it glides (a number) or changes at once (a choice, a switch), and how
@@ -106,6 +109,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let dynamicEQ: DynamicEQ?
     private let multibandClipper: MultibandClipper?
     private let deEsser: DeEsser?
+    private let squish: Squish?
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -160,6 +164,7 @@ public final class EffectKernel: @unchecked Sendable {
         dynamicEQ = effect == .dynamicEQ ? DynamicEQ(sampleRate: self.sampleRate) : nil
         multibandClipper = effect == .multibandClipper ? MultibandClipper(sampleRate: self.sampleRate) : nil
         deEsser = effect == .deEsser ? DeEsser(sampleRate: self.sampleRate) : nil
+        squish = effect == .squish ? Squish(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -245,6 +250,20 @@ public final class EffectKernel: @unchecked Sendable {
         revision.wrappingAdd(1, ordering: .releasing)
     }
 
+    /// Any thread, the render thread included: the song's tempo in BPM. A value that is not a
+    /// positive number is ignored.
+    public func follow(tempo: Double) {
+        guard tempo.isFinite, tempo > 0 else { return }
+        tempoBits.store(Float(tempo).bitPattern, ordering: .relaxed)
+    }
+
+    /// The tempo the effect counts in now, in BPM.
+    public var tempo: Double { Double(Float(bitPattern: tempoBits.load(ordering: .relaxed))) }
+
+    /// Whether the effect counts in the song's tempo (Squish's echo), so a host asks for the
+    /// tempo only where it changes the sound.
+    public var followsTempo: Bool { squish != nil }
+
     /// The key the effect plays in now.
     public var key: SongKey { SongKey(packed: keyBits.load(ordering: .relaxed)) }
 
@@ -301,6 +320,13 @@ public final class EffectKernel: @unchecked Sendable {
             tail = Harmonizer.tailSeconds
         case .multibandClipper:
             tail = latencySeconds
+        case .squish:
+            // The room rings for its decay; the echo, on the grid, until its feedback has fallen by 60 dB;
+            // the Foundation resonator for Ring, the time it takes to fall by 60 dB, wash or not.
+            let grid = [0, 0.25, 0.5, 0.75, 1][Swift.min(Swift.max(Int(held(19).rounded()), 0), 4)]
+            let echo = 60 / Swift.max(tempo, 20) * grid * (1 + Self.repeatsUntilSilent(feedback: held(20)))
+            let room = held(14) > 0 ? Swift.max(held(15), echo) : 0
+            tail = Swift.max(room, held(12) > 0 ? held(11) : 0)
         default:
             tail = 0
         }
@@ -350,6 +376,7 @@ public final class EffectKernel: @unchecked Sendable {
         dynamicEQ?.reset()
         multibandClipper?.reset()
         deEsser?.reset()
+        squish?.reset()
     }
 
     /// Render thread: processes `frames` samples in place.
@@ -457,6 +484,11 @@ public final class EffectKernel: @unchecked Sendable {
             guard let deEsser else { return }
             deEsser.process(left: left, right: right, frames: frames)
             reductionBits.store(deEsser.reduction.bitPattern, ordering: .relaxed)
+        case .squish:
+            guard let squish else { return }
+            squish.tempo = Double(Float(bitPattern: tempoBits.load(ordering: .relaxed)))
+            squish.process(left: left, right: right, frames: frames)
+            reductionBits.store(Float(squish.reduction).bitPattern, ordering: .relaxed)
         }
     }
 
@@ -606,6 +638,33 @@ public final class EffectKernel: @unchecked Sendable {
             guard let deEsser else { return }
             let s = DeEsser.Settings(frequency: value(0), threshold: value(1), range: value(2), listen: value(3) >= 0.5)
             if s != deEsser.settings { deEsser.settings = s }
+        case .squish:
+            guard let squish else { return }
+            var s = Squish.Settings()
+            s.threshold = value(0)
+            s.ratio = value(1)
+            s.attack = value(2)
+            s.release = value(3)
+            s.detectorHighpass = value(4)
+            s.compMix = value(5)
+            s.strike = value(6)
+            s.body = value(7)
+            s.focus = value(8)
+            s.gate = value(9)
+            s.fundamental = value(10)
+            s.ring = value(11)
+            s.foundation = value(12)
+            s.drive = value(13)
+            s.wash = value(14)
+            s.decay = value(15)
+            s.damping = value(16)
+            s.hitDuck = value(17)
+            s.washLowCut = value(18)
+            s.echoGrid = Int(value(19).rounded())
+            s.echoFeedback = value(20)
+            s.mix = value(21)
+            s.output = value(22)
+            if s.clamped != squish.settings { squish.settings = s }
         }
     }
 
@@ -811,6 +870,31 @@ public final class EffectKernel: @unchecked Sendable {
             add("threshold", "Threshold", -60...0, -30, .decibels)
             add("range", "Range", 0...24, 6, .decibels)
             add("listen", "Listen", 0...1, 0, .boolean)
+        case .squish:
+            // The desktop plug-in's controls in its order, in seconds and 0 … 1 where it shows ms and %.
+            add("threshold", "Threshold", -48...0, -18, .decibels)
+            add("ratio", "Ratio", 1...16, 2, .ratio)
+            add("attack", "Attack", 0.0001...0.08, 0.014, .seconds)
+            add("release", "Release", 0.012...0.9, 0.11, .seconds)
+            add("detectorHighpass", "Detector HP", 20...300, 75, .hertz)
+            add("compMix", "Comp Mix", 0...1, 0, .amount)
+            add("strike", "Strike", -18...18, 0, .decibels)
+            add("body", "Body", -24...12, 0, .decibels)
+            add("focus", "Focus", 30...4_000, 180, .hertz)
+            add("gate", "Gate", -90 ... -15, -90, .decibels)
+            add("fundamental", "Fundamental", 32...118, 52, .hertz)
+            add("ring", "Ring", 0.035...0.65, 0.155, .seconds)
+            add("foundation", "Foundation", 0...1, 0, .amount)
+            add("drive", "Drive", 0...30, 0, .decibels)
+            add("wash", "Wash", 0...1, 0, .amount)
+            add("decay", "Decay", 0.12...8, 1.3, .seconds)
+            add("damping", "Damping", 500...14_000, 4_900, .hertz)
+            add("hitDuck", "Hit Duck", 0...1, 0.7, .amount)
+            add("washLowCut", "Wash Low Cut", 50...800, 180, .hertz)
+            choose("echoGrid", "Echo Grid", Squish.Settings.echoGridNames, 0)
+            add("echoFeedback", "Echo Feedback", 0...0.85, 0.32, .amount)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
         }
         return list
     }

@@ -42,6 +42,11 @@ public final class StandardEffectUnit: AUAudioUnit {
         /// `allocateRenderResources`, never in the render.
         var bypassLine = LatencyLine(frames: 0)
         var demoFrame: Int64 = 0
+        /// The host's tempo, read at the start of each render call by an effect that counts in it
+        /// (`EffectKernel.followsTempo`). Taken from `musicalContextBlock` when the resources are
+        /// allocated, never read from the unit on the render thread. Echoelmusic's own engine
+        /// sets it through `UnitPreparation`; AUM, Logic and GarageBand set their own.
+        var musicalContext: AUHostMusicalContextBlock?
         /// In another app's host (the extension's ids) the output ends in `OutputSafety`. In Echoel
         /// the unit is an insert inside a float mix whose end has its own guard, so it does not
         /// bend a hot track there.
@@ -310,6 +315,8 @@ public final class StandardEffectUnit: AUAudioUnit {
         let old = render.kernel
         render.kernel = EffectKernel(effect: effect, sampleRate: format.sampleRate, values: old.allValues)
         render.kernel.follow(key: old.key)
+        render.kernel.follow(tempo: old.tempo)
+        render.musicalContext = musicalContextBlock
         render.bypassLine = LatencyLine(frames: Int((render.kernel.latencySeconds * format.sampleRate).rounded()))
         render.maximumFrames = Int(maximumFramesToRender)
         render.demoFrame = 0
@@ -340,6 +347,11 @@ public final class StandardEffectUnit: AUAudioUnit {
                   let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
             let kernel = state.kernel
             let line = state.bypassLine
+            if kernel.followsTempo, let context = state.musicalContext {
+                var tempo = 0.0
+                // A host that knows no tempo answers false; the kernel keeps the last one it had.
+                if context(&tempo, nil, nil, nil, nil, nil) { kernel.follow(tempo: tempo) }
+            }
             if state.resetRequested.exchange(false, ordering: .acquiringAndReleasing) {
                 kernel.reset()
                 line.clear()
