@@ -1,6 +1,24 @@
 11.0.0 — The playhead, the Field and the lights stay with what you hear, also across a jump
 
-What is new since 10096
+This build carries everything on the main line plus Echoel Layers. 10097 never reached TestFlight:
+its upload stopped in the CI before the archive; that fault is fixed, and its work is in here.
+
+New in this build
+- Layers… (Song menu): start from three roles, Pulse, Motif and Texture. Hear each, pin the one
+  you like, recombine the others, then add the ones not muted as new tracks in one undo step.
+- Headphone Offset… (Song menu, Play and Sync): tap along with a click once on the iPhone speaker
+  and once on your wireless headphones. The difference is kept for those headphones, and audio and
+  MIDI takes recorded while they play are moved earlier by it. If the sound stops or changes
+  output during the tap-along, or the app leaves the foreground, the run stops and says so.
+- When the sound goes out over Bluetooth or AirPlay, the app says so once, because that link adds
+  delay.
+- In Arrange a clip can be dragged longer as a loop.
+- Stems export: when the stems together would pass -1 dBTP, all of them are lowered by the same
+  amount, their balance unchanged, and the export says by how much.
+- Sample tables (wavetables): each cycle now lines up in phase with the one before it, so the
+  seams between cycles meet.
+
+Also since 10096
 - Across a jump (Play, a seek, the loop's wrap) everything that shows the heard position now stays
   with what sounds: the playhead lines and the position readout, Arrange paging, the clip and step
   editors, the Session countdown, the bar and marker keys, the Field haptics and picture, and the
@@ -39,7 +57,7 @@ Checked without a device
 - Not running yet: a walkthrough that opens all seven views and plays and stops a song on an iPhone
   and an iPad simulator, with a picture of each view. It waits for a UI test target in the CI.
 
-Device checks: one recording and three questions, only what no machine can answer
+Device checks: one recording and five questions, only what no machine can answer
 0. Record the screen with sound for two to five minutes while you try a song. That recording
    replaces the check families of earlier builds.
 1. With Bluetooth headphones, open Field and play: do the pictures move on the beat you hear? Then
@@ -51,3 +69,7 @@ Device checks: one recording and three questions, only what no machine can answe
    silence when you stop?
 3. On a supported iPhone, enable Device haptics in Field during playback. Do pulses start only
    after you opt in, and come on the beat you hear?
+4. Open Layers…, hear each role, pin one, recombine twice, then add them. Does the song get
+   new tracks from the chosen bar, and does one undo remove them all?
+5. With AirPods, run Headphone Offset… once on the speaker and once on the AirPods, then record a
+   short take while the click plays. Does the take line up with the click?
