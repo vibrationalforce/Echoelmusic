@@ -184,14 +184,16 @@ final class WavetableTests: XCTestCase {
 
     /// A turned cycle need not start at zero (`aligned`). One that starts at its peak still begins
     /// quietly: the amp envelope rises from zero over at least 1 ms (`Envelope.Settings`), as it
-    /// does for a square. Without that rise the first sample would step from silence to the peak.
+    /// does for a square. Without that rise the first sample would jump by more than half the peak.
+    /// The bound holds at 220 Hz: far above it, a full-scale cycle alone steps by more than 0.1.
     func testANoteOnACycleThatStartsAtItsPeakBeginsQuietly() {
         let count = WavetableBank.cycleLength / 4
         var peakFirst = (sine: [Float](repeating: 0, count: count), cosine: [Float](repeating: 0, count: count))
         peakFirst.cosine[0] = 1
         let bank = WavetableBank(spectra: [peakFirst])
         XCTAssertEqual(bank.value(frame: 0, level: 0, at: 0), 1, accuracy: 1e-4, "the cycle starts at its peak")
-        let out = render(position: 0, frames: 4_800, bank: bank)
+        let out = render(position: 0, pitch: 57, frames: 4_800, bank: bank)
+        XCTAssertTrue(out.allSatisfy(\.isFinite))
         var steepest: Float = abs(out[0])
         for i in 1..<96 { steepest = Swift.max(steepest, abs(out[i] - out[i - 1])) }
         XCTAssertLessThan(steepest, 0.1, "the first 2 ms step by at most \(steepest)")
