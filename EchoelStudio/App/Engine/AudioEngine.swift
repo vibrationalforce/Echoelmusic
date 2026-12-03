@@ -381,8 +381,8 @@ final class AudioEngine {
         return !route.outputs.isEmpty && route.outputs.allSatisfy { close.contains($0.portType) }
     }
 
-    /// A word for the status line. One that replaces the wireless hint before anyone pressed Play
-    /// leaves the hint unsaid, so the next route change or start says it again.
+    /// A word for the status line. One that replaces the wireless hint leaves the hint unsaid, so
+    /// it comes back once that word goes (a Play that plays, a finished export, a route change).
     private func say(_ message: String) {
         if let hintText, notice == hintText { hintedLink = nil }
         notice = message
@@ -409,8 +409,8 @@ final class AudioEngine {
             hintedLink = nil
             return
         }
-        // A link not yet named while another word stands stays unnamed: the next route change or
-        // start names it.
+        // A link not yet named while another word stands stays unnamed until that word goes: a Play
+        // that plays, `clearNotices` and the next route change or start ask again.
         guard OutputRouteHint.isNews(outputs, after: hintedLink), lastError == nil, notice == nil || notice == hintText,
               let text = OutputRouteHint.text(for: outputs, reportedLatency: session.outputLatency)
         else { return }
@@ -1385,6 +1385,7 @@ final class AudioEngine {
     func clearNotices() {
         notice = nil
         plugins.clearNotice()
+        hintWirelessOutput()
     }
 
     func play() {
@@ -1430,6 +1431,9 @@ final class AudioEngine {
         // still says why (round 4). What the heal itself raised is newer than the Play, and stays.
         if notice == standing.0 { notice = nil }
         if plugins.notice == standing.1 { plugins.clearNotice() }
+        // A wireless link a standing word kept unnamed is named now, before the take: Play does not
+        // reconfigure a running engine, so no route change would say it.
+        hintWirelessOutput()
         onPlay?()
         playingWhenServicesLost = false
         if let countIn {
