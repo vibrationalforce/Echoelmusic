@@ -130,6 +130,11 @@ final class AudioEngine {
     @ObservationIgnored private var hintedLink: OutputRouteHint.Link?
     @ObservationIgnored private var hintText: String?
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
+    /// Counts the route changes that can move the sound to another output (a device came or went,
+    /// an override, a new configuration); a category change alone does not count. The headphone
+    /// offset page compares it before and after a tap-along, so a run that crossed a change is
+    /// dropped even when the same output is back at its end.
+    @ObservationIgnored private(set) var outputRouteChanges: UInt64 = 0
     /// The loaded Audio Unit instruments. Owned here because a unit is only valid at the rate
     /// of the graph this class builds.
     let plugins: PluginHost
@@ -510,9 +515,11 @@ final class AudioEngine {
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-            let lost = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:)) == .oldDeviceUnavailable
+            let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            let lost = reason == .oldDeviceUnavailable
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if reason != .categoryChange { self.outputRouteChanges &+= 1 }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
                 if lost, self.isPlaying {
                     self.step("route: output device gone while playing, pausing")
