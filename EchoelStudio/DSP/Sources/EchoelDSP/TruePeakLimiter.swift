@@ -26,9 +26,10 @@ public final class TruePeakLimiter: @unchecked Sendable {
         public var drive: Double
         /// The true-peak ceiling in dBTP, −12 … 0.
         public var ceiling: Double
-        /// How early the gain starts to fall before a peak, in ms, 1 … 10.
+        /// How early the gain starts to fall before a peak, in ms, 0.5 … 12 (Deepmaster's range).
         public var lookahead: Double
-        /// How long the gain takes to recover, in ms, 10 … 1000.
+        /// How long the gain takes to recover, in ms, 5 … 1000 (Deepmaster's 15 … 800, scaled by its
+        /// character down to 0.42, fits inside).
         public var release: Double
 
         public init(drive: Double = 0, ceiling: Double = -1, lookahead: Double = 5, release: Double = 120) {
@@ -46,8 +47,8 @@ public final class TruePeakLimiter: @unchecked Sendable {
             }
             return Settings(drive: clamp(drive, 0...24, base.drive),
                             ceiling: clamp(ceiling, -12...0, base.ceiling),
-                            lookahead: clamp(lookahead, 1...10, base.lookahead),
-                            release: clamp(release, 10...1000, base.release))
+                            lookahead: clamp(lookahead, 0.5...12, base.lookahead),
+                            release: clamp(release, 5...1000, base.release))
         }
     }
 

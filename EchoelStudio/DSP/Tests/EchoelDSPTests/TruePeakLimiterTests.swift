@@ -132,7 +132,10 @@ final class TruePeakLimiterTests: XCTestCase {
 
     func testSettingsAreClampedAndNonFiniteValuesTakeTheDefault() {
         let wild = TruePeakLimiter.Settings(drive: 99, ceiling: .nan, lookahead: -3, release: .infinity).clamped
-        XCTAssertEqual(wild, TruePeakLimiter.Settings(drive: 24, ceiling: -1, lookahead: 1, release: 120))
+        XCTAssertEqual(wild, TruePeakLimiter.Settings(drive: 24, ceiling: -1, lookahead: 0.5, release: 120))
+        let long = TruePeakLimiter.Settings(drive: 0, ceiling: -1, lookahead: 12, release: 1).clamped
+        XCTAssertEqual(long.lookahead, 12, "Deepmaster's longest lookahead fits the delay")
+        XCTAssertEqual(long.release, 5)
     }
 
     func testChangingTheLookaheadMidStreamKeepsTheCeiling() {
@@ -141,7 +144,8 @@ final class TruePeakLimiterTests: XCTestCase {
         var out: [Double] = []
         for n in 0..<6000 {
             if n == 1500 { limiter.settings.lookahead = 1 }
-            if n == 3000 { limiter.settings.lookahead = 10 }
+            if n == 3000 { limiter.settings.lookahead = 12 }
+            if n == 4500 { limiter.settings.lookahead = 0.5 }
             let x = plus6 * Foundation.sin(2 * Double.pi * 997 * Double(n) / 48_000)
             out.append(limiter.tick(x, x).0)
         }
