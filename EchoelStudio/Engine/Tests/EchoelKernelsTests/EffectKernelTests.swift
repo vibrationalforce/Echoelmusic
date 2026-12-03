@@ -150,6 +150,16 @@ final class EffectKernelTests: XCTestCase {
         XCTAssertGreaterThan(process(late, [Float](repeating: 1, count: 1_200))[1_199], 0.5)
     }
 
+    /// A host that tells the Duck nothing still hears it: never followed, it runs at its own count,
+    /// a quarter note at 120 BPM. The same frames are read at the unit, where the host's blocks are
+    /// missing (`testWithoutTheHostsBlocksDuckRunsAtItsOwnCount`).
+    func testTheDuckThatIsNeverFollowedRunsAtItsOwnCount() {
+        let out = process(EffectKernel(effect: .duck, sampleRate: rate), [Float](repeating: 1, count: 48_000))
+        XCTAssertEqual(out[150], 0.2, accuracy: 0.05, "down by the depth after the attack")
+        XCTAssertEqual(out[23_900], 1, accuracy: 0.01, "back at full level before the next quarter")
+        XCTAssertEqual(out[24_150], 0.2, accuracy: 0.05, "and down again one quarter later")
+    }
+
     /// The Envelope Follower passes the sound as it came and reads its level; Gain raises the
     /// reading; reset reads silence again; no other effect reads a level.
     func testTheEnvelopeFollowerReadsTheLevelAndLeavesTheSound() {

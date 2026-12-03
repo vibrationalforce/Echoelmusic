@@ -8,8 +8,9 @@ import Foundation
 /// The cycle follows the host's beat while the song plays (`follow`); stopped, it runs on at the
 /// last tempo, so the shape stays audible while sounds are set. A jump of the beat (a loop, a
 /// locate) moves the shape at once, and the gain glides over half a millisecond, so neither a jump
-/// nor an attack of 0 clicks. The fall starts from full level and the rise ends there before the
-/// next cycle starts, so the shape is continuous at every cycle start. A bad sample comes out as
+/// nor an attack of 0 clicks. The fall starts from full level and takes half the cycle at most,
+/// and the rise ends at full level before the next cycle starts, so the shape is continuous at
+/// every cycle start, at any tempo. A bad sample comes out as
 /// silence; the cycle keeps its place. Owned by the render thread: set `settings`, call `follow`
 /// and `process` from that thread. Nothing allocates.
 public final class Duck: @unchecked Sendable {
@@ -22,9 +23,11 @@ public final class Duck: @unchecked Sendable {
     }
     /// The gain's glide toward the shape.
     static let gainGlideSeconds = 0.0005
-    /// The tempo until a host tells one, and the range a host's tempo is held to.
+    /// The tempo until a host tells one.
     public static let defaultTempo = 120.0
-    public static let tempoRange: ClosedRange<Double> = 20...999
+    /// The range a host's tempo is held to. Computed, not stored: the render reads it, and a
+    /// stored static is made on first use, behind a lock.
+    public static var tempoRange: ClosedRange<Double> { 20...999 }
 
     public struct Settings: Equatable, Codable, Sendable {
         /// The cycle: an index of `Duck.rateNames`, 0 … 4 (default 2: a quarter note).
@@ -73,6 +76,8 @@ public final class Duck: @unchecked Sendable {
     public private(set) var tempo: Double = Duck.defaultTempo
     /// The gain the last sample played at.
     public private(set) var gain: Float = 1
+    /// The beat the host told last (`follow`); not a number until it tells one.
+    private var heardBeat = Double.nan
     private let glide: Float
 
     public init(sampleRate: Double, settings: Settings = Settings()) {
@@ -85,15 +90,21 @@ public final class Duck: @unchecked Sendable {
     public func reset() {
         beat = 0
         gain = 1
+        heardBeat = .nan
     }
 
     /// The host's place in the song before a block: while it plays, the cycle takes its beat; a
-    /// tempo that is a number is taken either way. A beat that is not a number is ignored.
+    /// tempo that is a number is taken either way. A beat that is not a number is ignored, and so
+    /// is a beat that stands: a host without a transport state says "playing" while it is stopped,
+    /// and the same beat taken before every block would hold the shape in place.
     public func follow(beat hostBeat: Double, tempo hostTempo: Double, isPlaying: Bool) {
         if hostTempo.isFinite, hostTempo > 0 {
-            tempo = Swift.min(Swift.max(hostTempo, Self.tempoRange.lowerBound), Self.tempoRange.upperBound)
+            let range = Self.tempoRange
+            tempo = Swift.min(Swift.max(hostTempo, range.lowerBound), range.upperBound)
         }
-        if isPlaying, hostBeat.isFinite, abs(hostBeat) < 1e12 { beat = hostBeat }
+        let stands = hostBeat == heardBeat
+        heardBeat = hostBeat
+        if isPlaying, !stands, hostBeat.isFinite, abs(hostBeat) < 1e12 { beat = hostBeat }
     }
 
     /// The level the shape asks for at `beat`, 0 … 1, before the glide.
@@ -104,7 +115,8 @@ public final class Duck: @unchecked Sendable {
         if phase < 0 { phase += 1 }
         let cycleSeconds = cycle * 60 / tempo
         let t = phase * cycleSeconds
-        let attack = Swift.min(s.attack, cycleSeconds)
+        // The fall takes half the cycle at most, so the rise always has room.
+        let attack = Swift.min(s.attack, cycleSeconds / 2)
         // The rise ends by the cycle's end, so the next fall starts from full level.
         let rise = Swift.min(s.release * cycleSeconds, cycleSeconds - attack)
         let depth = s.depth
