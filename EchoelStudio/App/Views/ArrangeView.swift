@@ -1221,14 +1221,21 @@ private struct PlacementBlock: View {
         ArrangeSpeech.say("Loop ends at " + ArrangeSpeech.position(end, meter: meter))
     }
 
-    /// The loop ends at the playhead, on the magnet's line (read when chosen, never in `body`);
-    /// nothing happens while the playhead is before the end of the loop's first clip.
+    /// The loop ends at the playhead, on the magnet's line (read when chosen, never in `body`), and
+    /// where it now ends is said, or why nothing changed: the playhead is before the end of the
+    /// loop's first clip, or the loop already ends where it may (at the playhead's line, at the
+    /// next clip or at its most passes).
     private func loopToPlayhead() {
         let tick = engine.playheadTick(in: store.project)
         guard let found = Arranging.loop(containing: placement, in: track), tick >= found.head.start + found.length else {
             return ArrangeSpeech.say("Not looped: the playhead is before the end of the loop's first clip.")
         }
-        drawLoop(to: tick, snap: snap)
+        guard let end = Arranging.loopEnd(of: placement, at: tick, in: track, meter: meter, snap: snap),
+              let commands = Arranging.looped(placement, at: tick, in: track, project: store.project, snap: snap) else {
+            return ArrangeSpeech.say("Not looped: the loop already ends at " + ArrangeSpeech.position(found.end, meter: meter))
+        }
+        guard documents.attempt(commands, title: "Loop Clip") else { return }
+        ArrangeSpeech.say("Loop ends at " + ArrangeSpeech.position(end, meter: meter))
     }
 
     private func loopActions(_ view: some View) -> some View {
