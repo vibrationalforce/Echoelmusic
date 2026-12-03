@@ -376,6 +376,19 @@ jobs:
           ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: ruby scripts/asc-build-state.rb wait "$BUILD" "$VERSION"
 
+      # Reads only: on which devices the processed build is offered to testers (iPhone and iPad,
+      # Mac with Apple silicon, Apple Vision Pro), one row each in the step summary. A report,
+      # never a gate: "not offered" (1), "open" (2) or an error (3) never fails the upload.
+      # Rules and selftest: scripts/asc_platforms.rb. Founder 2026-12-03: "Plattform-Schritt ja".
+      - name: "Report the devices the build is offered on"
+        if: success()
+        continue-on-error: true
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: ruby scripts/asc-beta.rb platforms "$BUILD" "$VERSION"
+
       # dSYMs for symbolicating a tester's .ips — 90 days, the life of a TestFlight build.
       - name: "Keep the dSYMs"
         if: success()
