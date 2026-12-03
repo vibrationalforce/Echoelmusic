@@ -18,6 +18,11 @@
 #       The screenshot and crash feedback testers sent from TestFlight in the last N days
 #       (default 7), as Markdown on stdout, crash logs included. Tester names and e-mail
 #       addresses are never printed: feedback is read for the product, not for the person.
+#   ruby scripts/asc-beta.rb platforms <build> <version>
+#       Reads only, changes nothing: on which devices the build is offered to testers — iPhone
+#       and iPad, Mac with Apple silicon, Apple Vision Pro — one row each, in the step summary.
+#       Exit 0 all offered, 1 one is not, 2 one is open (Apple did not answer the attribute).
+#       The rules live in scripts/asc_platforms.rb (`--selftest`, no network).
 #
 # Environment: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT (the .p8 text), APP_ID — the same as
 # asc-build-state.rb, whose sign-in this repeats. The key is never printed.
@@ -223,6 +228,30 @@ def feedback(days)
   end
 end
 
+# Reads only. The two group switches are Michael's setting in App Store Connect; this never
+# writes them.
+def platforms(build, version)
+  require_relative 'asc_platforms'
+  build_id = find_build(build, version)
+  code, parsed = call(:get, "/v1/builds/#{build_id}")
+  unless code == 200
+    puts "::error title=ASC::build #{build} HTTP #{code} #{reason(parsed)}"
+    exit 1
+  end
+  build_attrs = parsed.dig('data', 'attributes') || {}
+  code, parsed = call(:get, "/v1/builds/#{build_id}/buildBetaDetail")
+  detail_attrs = code == 200 ? (parsed.dig('data', 'attributes') || {}) : {}
+  linked = listed("/v1/builds/#{build_id}/betaGroups?limit=50").map { |g| g['id'] }
+  groups = listed("/v1/apps/#{APP_ID}/betaGroups?limit=50")
+  rows = AscPlatforms.rows(build_attrs, detail_attrs, groups, linked)
+  table = AscPlatforms.table(build, rows)
+  puts table
+  summary(table)
+  verdict = AscPlatforms.exit_code(rows)
+  puts "::warning title=TestFlight devices::build #{build}: #{verdict == 1 ? %q(not offered on every device) : %q(not proven on every device, Apple left an answer open)}" unless verdict.zero?
+  exit verdict
+end
+
 case ARGV[0]
 when 'distribute'
   build, version, group_name, release_file = ARGV[1..4]
@@ -233,7 +262,14 @@ when 'distribute'
   distribute(build, version, group_name, release_file)
 when 'feedback'
   feedback((ARGV[1] || '7').to_i.clamp(1, 90))
+when 'platforms'
+  build, version = ARGV[1..2]
+  if [build, version].any? { |a| a.to_s.empty? }
+    puts '::error title=ASC::usage: asc-beta.rb platforms <build> <version>'
+    exit 1
+  end
+  platforms(build, version)
 else
-  puts '::error title=ASC::usage: asc-beta.rb distribute <build> <version> <group> <release file> | feedback [days]'
+  puts '::error title=ASC::usage: asc-beta.rb distribute <build> <version> <group> <release file> | feedback [days] | platforms <build> <version>'
   exit 1
 end
