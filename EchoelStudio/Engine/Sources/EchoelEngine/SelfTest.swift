@@ -185,6 +185,7 @@ public struct SelfTest: Sendable {
         case .deEsser: "deEsser"
         case .duck: "duck"
         case .envelopeFollower: "envelopeFollower"
+        case .harmonics: "harmonics"
         }
     }
 
