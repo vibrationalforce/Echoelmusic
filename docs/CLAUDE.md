@@ -110,8 +110,9 @@ returns a **full page of 40** docs commits on `main` — and `pages.yml` fired f
 **It does not currently matter, and that is the trap.** The built-in builder runs on every push
 to `main` regardless of who pushed, so the site is current. `pages.yml` is a redundant second
 path that only becomes load-bearing the day someone flips the Pages source from *branch* to
-*GitHub Actions* — at which point the site freezes at the 2026-05-28 artifact. `.nojekyll` is
-committed, which is consistent with the branch builder being the live one.
+*GitHub Actions* — at which point the site freezes at the 2026-05-28 artifact. `.nojekyll` was
+committed then, which was consistent with the branch builder being the live one (it was deleted on 2026-10-31,
+`8bf358bf6`; see the 2026-12-03 answer below).
 
 ⛔ **`auto-merge-docs.yml:171` prints** *"Website deployment will follow automatically via
 pages.yml workflow."* The deployment does follow; **not via `pages.yml`.** The sentence is
@@ -147,20 +148,21 @@ proxy 403s `echoelmusic.com`, re-measured today. One command from anywhere else 
 `curl -sI https://echoelmusic.com/hilfe` — a `301` means something honours them, a `404` means
 they are decoration.
 
-⭐ **ANSWERED 2026-12-03 (hardening phase 4, leitstand#10): the apex is GitHub Pages, and there
-`_headers` and `_redirects` are decoration.** `curl -sI https://echoelmusic.com/` → `server:
-GitHub.com`, `via: 1.1 varnish`, and not one of the `_headers` lines; `curl -s -o /dev/null -w
-'%{http_code}' https://echoelmusic.com/hilfe` → `404`. Both files act only on the Cloudflare
-deployments (`*.pages.dev`, `*.workers.dev`). On the domain the CSP (without `frame-ancestors`,
-which a `<meta>` tag cannot carry) and the referrer policy therefore stand as `<meta>` tags right
-after `<meta charset>` in every public page; a new page copies both lines. `X-Frame-Options`,
-`Permissions-Policy`, HSTS and `nosniff` have no `<meta>` form and stay unset on the domain.
-Same day: `docs/.nojekyll` is gone and `docs/_config.yml` carries the `exclude` list; the newest
-`pages-build-deployment` run was 2026-12-02 and the newest `pages.yml` run 2026-11-05.
-
 ⚠️ **This correction deliberately gets NO guard.** A negative text scan for the struck sentence
 would go red on this very retraction (#491), and the live fact lives in the GitHub API, not in a
 repo file, so nothing in the tree can pin it.
+
+⭐ **ANSWERED 2026-12-03 (hardening, phase 4): the apex is GitHub Pages, and there `_headers` and
+`_redirects` are decoration.** `curl -sI https://echoelmusic.com/` → `server: GitHub.com`, `via: 1.1
+varnish`, and not one of the `_headers` lines; `curl -s -o /dev/null -w '%{http_code}'
+https://echoelmusic.com/hilfe` → `404`. `http://` and `www.` both answer `301` to `https://echoelmusic.com/`,
+and that redirect comes from GitHub Pages. Both files act only on the Cloudflare deployments (`*.pages.dev`,
+`*.workers.dev`). On the domain the CSP (without `frame-ancestors`, which a `<meta>` tag cannot carry) and the
+referrer policy therefore stand as `<meta>` tags right after `<meta charset>` in every public page; a new page
+copies both lines. `X-Frame-Options`, `Permissions-Policy`, HSTS, `nosniff`, `Cross-Origin-Opener-Policy` and
+`Cross-Origin-Resource-Policy` have no `<meta>` form and stay unset on the domain. `docs/.nojekyll` has been gone
+since 2026-10-31 (`8bf358bf6`), so the branch builder runs Jekyll, and `docs/_config.yml` carries the `exclude`
+list. The newest `pages-build-deployment` run was 2026-12-02, the newest `pages.yml` run 2026-11-05.
 
 ⚠️ **`git log -- docs/` lies here.** This is a shallow clone grafted onto `545b19e`
 (`.git/shallow` exists; `git rev-list --count origin/main` → **3**). Local history reaches back
