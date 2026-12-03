@@ -89,19 +89,26 @@ struct SoundPanel: View {
         ), options: devices)
     }
 
-    /// Every installed Audio Unit instrument, searchable, by maker and the ones used last
-    /// (`PluginBrowser`, opened in place); choosing one plays this track through it.
+    /// Echoelmusic's own instruments, then every installed Audio Unit instrument, searchable, by
+    /// maker and the ones used last (`PluginBrowser`, opened in place); choosing one plays this
+    /// track through it.
     private var pluginMenu: some View {
         PluginBrowser(title: "Audio Unit Instrument", systemImage: "puzzlepiece.extension",
-                      hint: "Plays this track through an installed Audio Unit instrument.",
-                      installed: engine.plugins.instruments, recentsKind: .instruments,
+                      hint: "Plays this track through the chosen instrument.",
+                      installed: engine.plugins.instruments,
+                      own: InstrumentDevice.builtIn.compactMap(\.ownComponent), recentsKind: .instruments,
                       emptyText: "No Audio Unit instruments installed") { component in
             choose(component)
         }
     }
 
-    /// The chosen plugin and the switch to it, as one undo step.
+    /// The chosen plugin and the switch to it, as one undo step. One of Echoelmusic's own units
+    /// switches the track to that built-in instrument; the app never hosts its own components.
     private func choose(_ component: PluginComponent) {
+        if let device = InstrumentDevice(ownComponent: component) {
+            try? store.perform(.setInstrumentDevice(track.id, device))
+            return
+        }
         try? store.perform([.setInstrumentPlugin(track.id, component), .setInstrumentDevice(track.id, .plugin)],
                            title: "Choose Plugin")
     }
