@@ -31,7 +31,8 @@ final class AudioEngine {
     /// The session records and the sink node hears the interface.
     private(set) var isInputOpen = false
     private(set) var lastError: String?
-    /// Why the song paused by itself (lost headphones, a new sample rate), until the next Play.
+    /// Why the song paused by itself (lost headphones, a new sample rate), or that the sound goes
+    /// out over Bluetooth or AirPlay (`hintWirelessOutput`), until the next Play.
     /// Apart from `lastError`, which every successful start clears.
     private(set) var notice: String?
     /// Output channels of the interface the graph plays on; 2 on the built-in speaker.
@@ -124,6 +125,10 @@ final class AudioEngine {
     /// The song was playing when the media services went away. The reset that follows finds it
     /// paused already, and still says how it goes on (review 2026-10-22).
     @ObservationIgnored private var playingWhenServicesLost = false
+    /// The wireless link the status line last named (`hintWirelessOutput`), nil while the sound
+    /// goes out on time; and the text it showed, so going back to a cable clears only that text.
+    @ObservationIgnored private var hintedLink: OutputRouteHint.Link?
+    @ObservationIgnored private var hintText: String?
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
     /// The loaded Audio Unit instruments. Owned here because a unit is only valid at the rate
     /// of the graph this class builds.
@@ -376,6 +381,45 @@ final class AudioEngine {
         return !route.outputs.isEmpty && route.outputs.allSatisfy { close.contains($0.portType) }
     }
 
+    /// A word for the status line. One that replaces the wireless hint leaves the hint unsaid, so
+    /// it comes back once that word goes (a Play that plays, a finished export, a route change).
+    private func say(_ message: String) {
+        if let hintText, notice == hintText { hintedLink = nil }
+        notice = message
+    }
+
+    /// The status line says once that the sound goes out over Bluetooth or AirPlay and so plays
+    /// late (the founder's answer for week 50). Never over a word or an error already standing
+    /// there — a pause says why it paused — and only when the link is new, not on every route
+    /// change iOS reports while it stays. Back on a cable, the hint goes, if it is still the one
+    /// shown. Main actor only.
+    private func hintWirelessOutput() {
+        let session = AVAudioSession.sharedInstance()
+        let outputs: [OutputRouteHint.Link] = session.currentRoute.outputs.map {
+            (port: AVAudioSessionPortDescription) -> OutputRouteHint.Link in
+            switch port.portType {
+            case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: .bluetooth
+            case .airPlay: .airPlay
+            default: .wired
+            }
+        }
+        guard let link = OutputRouteHint.wireless(outputs) else {
+            if let hintText, notice == hintText { notice = nil }
+            hintText = nil
+            hintedLink = nil
+            return
+        }
+        // A link not yet named while another word stands stays unnamed until that word goes: a Play
+        // that plays, `clearNotices` and the next route change or start ask again.
+        guard OutputRouteHint.isNews(outputs, after: hintedLink), lastError == nil, notice == nil || notice == hintText,
+              let text = OutputRouteHint.text(for: outputs, reportedLatency: session.outputLatency)
+        else { return }
+        step("route: wireless output", [("out_ms", session.outputLatency * 1_000)])
+        notice = text
+        hintText = text
+        hintedLink = link
+    }
+
     /// Which input each audio track plays through its strip right now — only where it cannot howl
     /// (`monitoringCannotHowl`), in either mode: headphones pulled with a track set to Always sent
     /// the microphone straight to the speaker, and the song howled (fourth night review,
@@ -474,6 +518,7 @@ final class AudioEngine {
                     self.step("route: output device gone while playing, pausing")
                     self.pauseFromOutside("Paused: the headphones or the audio interface were disconnected.")
                 }
+                self.hintWirelessOutput()
                 if let project = self.project { self.publish(project) }
             }
         }
@@ -579,7 +624,7 @@ final class AudioEngine {
         pausesFromOutside &+= 1
         endTakeFromOutside()
         pause()
-        if let message { notice = message }
+        if let message { say(message) }
         onPausedFromOutside?()
         // Playing kept the engine up in the background; paused, it must not stay up silent. After
         // the caller is done: inside configure (a rate change) the graph is still being rebuilt.
@@ -1097,6 +1142,7 @@ final class AudioEngine {
             // would send the song again until an unrelated change, so a monitored track would
             // stay without its input.
             if isInputOpen != snapshotSawInput, let project { publish(project) }
+            hintWirelessOutput()
         } catch {
             failed("engine: configure failed", error)
             lastError = error.localizedDescription
@@ -1339,6 +1385,7 @@ final class AudioEngine {
     func clearNotices() {
         notice = nil
         plugins.clearNotice()
+        hintWirelessOutput()
     }
 
     func play() {
@@ -1384,6 +1431,9 @@ final class AudioEngine {
         // still says why (round 4). What the heal itself raised is newer than the Play, and stays.
         if notice == standing.0 { notice = nil }
         if plugins.notice == standing.1 { plugins.clearNotice() }
+        // A wireless link a standing word kept unnamed is named now, before the take: Play does not
+        // reconfigure a running engine, so no route change would say it.
+        hintWirelessOutput()
         onPlay?()
         playingWhenServicesLost = false
         if let countIn {
@@ -1665,7 +1715,7 @@ final class AudioEngine {
             let sample = await Task.detached { ClickSoundFile.decode(picked) }.value
             guard let self, request == self.clickSoundRequest else { return }
             guard let sample else {
-                self.notice = "That file cannot be the click: it is no audio file, or it runs past \(Int(ClickSoundFile.maximumSeconds)) seconds."
+                self.say("That file cannot be the click: it is no audio file, or it runs past \(Int(ClickSoundFile.maximumSeconds)) seconds.")
                 return
             }
             // The file ops stay on the main actor, in the order the musician chose, so a later
@@ -1673,7 +1723,7 @@ final class AudioEngine {
             do {
                 _ = try ClickSoundFile.keep(picked)
             } catch {
-                self.notice = "The click sound could not be kept on this device; it plays until the app closes."
+                self.say("The click sound could not be kept on this device; it plays until the app closes.")
             }
             self.useClickSound(sample, named: ClickSoundFile.name(of: picked))
         }
