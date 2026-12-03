@@ -155,6 +155,33 @@ final class WavetableTests: XCTestCase {
         XCTAssertGreaterThan(worst, -1, "frames \(worstFrame - 1) and \(worstFrame) lose \(worst) dB in their mix")
     }
 
+    /// `aligned` counts the turns of the transform it is handed: `FFT` rounds a size up to a power
+    /// of two, so a request of 6 000 gets 8 192 turns, and a table read with 6 000 of them would
+    /// pick its turn from a transform that never ran.
+    func testAlignmentTurnsACycleBackWithATransformOfAnySize() {
+        let count = WavetableBank.cycleLength / 4
+        var original = (sine: [Float](repeating: 0, count: count), cosine: [Float](repeating: 0, count: count))
+        for h in 1...12 {
+            original.sine[h - 1] = 1 / Float(h)
+            original.cosine[h - 1] = h % 3 == 0 ? 0.3 / Float(h) : 0
+        }
+        let delta = 2 * Double.pi * 0.2371
+        var turned = original
+        for h in 1...count {
+            let angle = -Double(h) * delta
+            let along = Float(cos(angle)), across = Float(sin(angle))
+            turned.sine[h - 1] = original.sine[h - 1] * along - original.cosine[h - 1] * across
+            turned.cosine[h - 1] = original.sine[h - 1] * across + original.cosine[h - 1] * along
+        }
+        for size in [4_096, 6_000, 8_192] {
+            let back = WavetableAnalysis.aligned(turned, to: original, using: FFT(size: size))
+            for h in 1...12 {
+                XCTAssertEqual(back.sine[h - 1], original.sine[h - 1], accuracy: 0.01, "size \(size), harmonic \(h)")
+                XCTAssertEqual(back.cosine[h - 1], original.cosine[h - 1], accuracy: 0.01, "size \(size), harmonic \(h)")
+            }
+        }
+    }
+
     func testASilentSampleMakesNoTable() throws {
         let buffer = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0, count: 48_000), sampleRate: 48_000))
         XCTAssertNil(WavetableBank(sample: buffer, frames: 16))
