@@ -62,7 +62,7 @@ jobs:
   # `ref:`, studio.yml takes no inputs), and it cancels the push run in the same concurrency group.
   # The list of events is positive: any other trigger added to studio.yml counts only once it is
   # named here.
-  # The deadline outlasts the slowest green run, not a job limit (2026-12-03): the jobs stop at 45
+  # The deadline outlasts the slowest green run, not a job limit (2026-12-03): the jobs stop at 60
   # (core) and 40 (app) minutes, but each first waits for a macOS runner. Of the last 100 green push
   # runs of studio.yml, 6 took longer than 45 minutes and 2 longer than 60, the longest 62.4
   # (`actions/workflows/studio.yml/runs?per_page=100&event=push&status=success`, updated_at minus

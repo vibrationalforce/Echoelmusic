@@ -26,7 +26,9 @@ jobs:
   core:
     name: Core + DSP + Engine
     runs-on: macos-26
-    timeout-minutes: 45
+    # 45 → 60 (founder 2026-12-03, "Timeout ja"): of the last 60 push runs, 4 of 54 Core jobs
+    # stopped at the 45-minute limit (45.3); green Core jobs took up to 41.5, median 37.2.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
