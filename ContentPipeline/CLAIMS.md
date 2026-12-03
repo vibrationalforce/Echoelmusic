@@ -195,6 +195,9 @@ erweitern nicht.
   ⭐ **„stems“ ist seit 2026-10-29 SAGBAR** (Nachtrag 5 oben): `DocumentController.exportStems` mit der Tür „Export Stems“
   rendert eine WAV je gehörter Spur; die Summe ist der Mix VOR den Master-Effekten (`Engine/Tests/.../StemRenderTests.swift`
   pinnt die Summe, die Notiz in `exportStems` nennt die ausgelassenen Master-Effekte). Sagbar ist „stems (one WAV per track, before the master effects)“ — „mastering“ und „normalised“ bleiben verboten.
+  Seit 2026-12-03 senkt der Export alle Stems eines Satzes um EINE Verstärkung ab, wenn der lauteste über −1 dBTP läge
+  (`ExportLoudness.stemGain`, gepinnt in `StemRenderTests` und `ExportLoudnessTests`); die Summe ist dann der Mix, als
+  Ganzes abgesenkt, und die Statuszeile nennt die dB. Das ist kein „normalised“: nie angehoben, kein Lautheitsziel.
 - „works in AUM, Logic, GarageBand“, „plugin you can buy“: Studios Audio Units liefen in keinem Host auf einem Gerät (§1, Nachtrag 3); nichts ist im Verkauf (§7, Nachtrag 1).
   ⭐ **Geräte-Prüfung 2026-11-10, Build 10069, AUM auf einem iPhone:** das Instrument „Echoelmusic: Synth“ lädt,
   klingt 40 Sekunden ohne Unterbrechung und zeigt seine Regler im Fenster des Hosts (Engine, Waveform, Filter, Cutoff,
