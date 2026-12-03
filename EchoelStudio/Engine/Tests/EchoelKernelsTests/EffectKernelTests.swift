@@ -50,10 +50,38 @@ final class EffectKernelTests: XCTestCase {
             .multibandClipper: ["inputGain", "lowCrossover", "highCrossover", "lowDrive", "midDrive", "highDrive",
                                 "softness", "ceiling", "mix"],
             .deEsser: ["frequency", "threshold", "range", "listen"],
+            .squish: ["threshold", "ratio", "attack", "release", "detectorHighpass", "compMix", "strike", "body", "focus",
+                      "gate", "fundamental", "ring", "foundation", "drive", "wash", "decay", "damping", "hitDuck",
+                      "washLowCut", "echoGrid", "echoFeedback", "mix", "output"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
         }
+    }
+
+    /// Squish counts its echo in the song's tempo: the host hands the tempo over (`follow(tempo:)`),
+    /// a tempo that is not a number or not positive is ignored, and no other effect asks for one.
+    func testSquishCountsItsEchoInTheTempoTheHostHandsOver() {
+        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).followsTempo }, [.squish])
+        let click: [Float] = (0..<48_000).map { (index: Int) -> Float in index < 48 ? 0.8 : 0 }
+        func played(tempo: Double) -> [Float] {
+            let kernel = EffectKernel(effect: .squish, sampleRate: rate)
+            kernel.setParameter(14, 0.8)  // Wash: the echo returns through it
+            kernel.setParameter(17, 0)    // Hit Duck off, so the click does not duck its own echo
+            kernel.setParameter(19, 4)    // Echo Grid: 1/4
+            kernel.follow(tempo: tempo)
+            return process(kernel, click)
+        }
+        let atTheDefault = played(tempo: 120)
+        let slower = played(tempo: 90)
+        let difference = zip(atTheDefault, slower).map { abs($0 - $1) }.max() ?? 0
+        XCTAssertGreaterThan(difference, 0.01, "the echo moves with the tempo")
+        let kernel = EffectKernel(effect: .squish, sampleRate: rate)
+        kernel.follow(tempo: 90)
+        kernel.follow(tempo: .nan)
+        kernel.follow(tempo: 0)
+        kernel.follow(tempo: -120)
+        XCTAssertEqual(kernel.tempo, 90, accuracy: 1e-6, "a tempo that is no tempo leaves the last one")
     }
 
     /// Each new effect's parameters reach its sound: turned from its default, the output changes.
@@ -65,7 +93,7 @@ final class EffectKernelTests: XCTestCase {
         let turned: [(StandardEffect, Int, Float)] = [(.formantFilter, 0, 3), (.transientDesigner, 2, -12),
                                                       (.midSide, 1, -12), (.multibandCompressor, 10, 12),
                                                       (.dynamicEQ, 7, -18), (.multibandClipper, 0, 24),
-                                                      (.deEsser, 3, 1)]
+                                                      (.deEsser, 3, 1), (.squish, 13, 18)]
         for (effect, address, value) in turned {
             let plain = process(EffectKernel(effect: effect, sampleRate: rate), tone)
             let kernel = EffectKernel(effect: effect, sampleRate: rate)

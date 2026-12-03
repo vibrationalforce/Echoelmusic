@@ -260,6 +260,10 @@ public final class EffectKernel: @unchecked Sendable {
     /// The tempo the effect counts in now, in BPM.
     public var tempo: Double { Double(Float(bitPattern: tempoBits.load(ordering: .relaxed))) }
 
+    /// Whether the effect counts in the song's tempo (Squish's echo), so a host asks for the
+    /// tempo only where it changes the sound.
+    public var followsTempo: Bool { squish != nil }
+
     /// The key the effect plays in now.
     public var key: SongKey { SongKey(packed: keyBits.load(ordering: .relaxed)) }
 
