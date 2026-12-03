@@ -238,6 +238,18 @@ final class StandardEffectUnitTests: XCTestCase {
 
     /// A host's bypass passes the input through untouched, and the effect plays again when the
     /// host switches it back on (review 2026-10-23: GarageBand's switch did nothing before).
+    /// A host that hands the unit no musical context and no transport state (the blocks are
+    /// missing) still hears Duck: it runs at its own count, a quarter note at 120 BPM.
+    func testWithoutTheHostsBlocksDuckRunsAtItsOwnCount() throws {
+        let duck = try unit(.duck)
+        XCTAssertNil(duck.musicalContextBlock)
+        XCTAssertNil(duck.transportStateBlock)
+        let out = render(duck, [Float](repeating: 1, count: 48_000))
+        XCTAssertEqual(out[150], 0.2, accuracy: 0.05, "down by the depth after the attack")
+        XCTAssertEqual(out[23_900], 1, accuracy: 0.01, "back at full level before the next quarter")
+        XCTAssertEqual(out[24_150], 0.2, accuracy: 0.05, "and down again one quarter later")
+    }
+
     func testTheHostsBypassPassesTheInputThrough() throws {
         let delay = try unit(.delay)
         let tree = try XCTUnwrap(delay.parameterTree)

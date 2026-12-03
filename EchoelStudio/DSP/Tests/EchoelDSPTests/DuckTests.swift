@@ -68,6 +68,48 @@ final class DuckTests: XCTestCase {
         XCTAssertGreaterThan(values[4_799], values[2_400])
     }
 
+    /// A host without a transport state says "playing" while its beat stands. That beat is taken
+    /// once; taken again before every block it would hold the shape in place.
+    func testABeatThatStandsIsTakenOnceAndTheCycleRunsOn() {
+        let quarter = 24_000
+        let duck = Duck(sampleRate: rate, settings: Duck.Settings(rate: 2, depth: 1, release: 0.5))
+        var values: [Float] = []
+        for _ in 0..<(quarter * 2 / 256) {
+            duck.follow(beat: 8, tempo: 120, isPlaying: true)
+            values += gains(duck, frames: 256)
+        }
+        XCTAssertGreaterThan(values[quarter - 512], 0.95, "the level came back up: the cycle ran on")
+        let found = lows(Array(values[0..<(quarter * 2 / 256 * 256)]), period: quarter / 2)
+        XCTAssertLessThan(values[found[2]], 0.1, "and fell again one quarter later, at \(found[2])")
+        XCTAssertTrue((quarter...(quarter + 480)).contains(found[2]), "low at \(found[2])")
+    }
+
+    /// A beat that moves again after it stood is followed again.
+    func testABeatThatMovesAgainIsFollowedAgain() {
+        let duck = Duck(sampleRate: rate, settings: Duck.Settings(rate: 2, depth: 1, release: 1, curve: 0))
+        duck.follow(beat: 8, tempo: 120, isPlaying: true)
+        _ = gains(duck, frames: 256)
+        duck.follow(beat: 8, tempo: 120, isPlaying: true)
+        _ = gains(duck, frames: 256)
+        duck.follow(beat: 8.5, tempo: 120, isPlaying: true)
+        XCTAssertEqual(duck.beat, 8.5)
+        duck.reset()
+        duck.follow(beat: 8.5, tempo: 120, isPlaying: true)
+        XCTAssertEqual(duck.beat, 8.5, "after a reset the same beat is news again")
+    }
+
+    /// At a fast tempo a long attack is held to half the cycle, so the rise always has room to end
+    /// at full level before the next fall: the shape has no step at the start of a cycle.
+    func testALongAttackLeavesRoomForTheRiseAtAFastTempo() {
+        for release in [0.05, 0.5, 1.0] {
+            let duck = Duck(sampleRate: rate, settings: Duck.Settings(rate: 4, depth: 1, attack: 0.05, release: release))
+            duck.follow(beat: 0, tempo: 999, isPlaying: true)
+            let cycle = Duck.cycleBeats(rate: 4)
+            XCTAssertEqual(duck.shape(atBeat: cycle * 0.999_999), 1, accuracy: 1e-3, "release \(release): full level at the cycle's end")
+            XCTAssertEqual(duck.shape(atBeat: cycle * 0.5), 0, accuracy: 1e-3, "release \(release): the fall ends at half the cycle")
+        }
+    }
+
     func testTheOffsetMovesTheFallWithinTheCycle() {
         let quarter = 24_000
         let duck = Duck(sampleRate: rate, settings: Duck.Settings(rate: 2, depth: 1, release: 0.2, offset: 0.5))

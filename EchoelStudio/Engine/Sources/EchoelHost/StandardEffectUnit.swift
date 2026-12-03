@@ -366,6 +366,8 @@ public final class StandardEffectUnit: AUAudioUnit {
                 var tempo = 0.0
                 var beat = 0.0
                 if context(&tempo, nil, nil, &beat, nil, nil) {
+                    // Without a transport state the beat itself tells: the effect follows one that
+                    // moves and runs on at its own count while one stands (`Duck.follow`).
                     var moving = true
                     if let transport = state.transportState {
                         var transportFlags = AUHostTransportStateFlags()
