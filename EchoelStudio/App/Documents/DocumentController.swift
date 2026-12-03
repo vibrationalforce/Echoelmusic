@@ -1302,18 +1302,20 @@ final class DocumentController {
             if case .success = outcome, exportedSong == songsOpened {
                 exportProgress = "Writing the stems…"
                 let gain = ExportLoudness.stemGain(truePeaks: truePeaks)
-                let parts = rendered
-                outcome = await Task.detached(priority: .userInitiated) {
-                    Result {
-                        let cues = WAVFile.cues(for: project, sampleRate: rate)
-                        for part in parts {
+                // One stem per task: a song closed while the set is written stops it after the stem
+                // in hand, not after the last one.
+                for part in rendered {
+                    outcome = await Task.detached(priority: .userInitiated) {
+                        Result {
                             // Every stem carries the song's markers as cue points, so they line up in any DAW (PRO-W1).
+                            let cues = WAVFile.cues(for: project, sampleRate: rate)
                             try MixLoudness.write(part.source, gain: gain, to: part.file, cues: cues)
                             // Done with: the device never holds the whole set twice over.
                             try? FileManager.default.removeItem(at: part.source)
                         }
-                    }
-                }.value
+                    }.value
+                    guard case .success = outcome, exportedSong == songsOpened else { break }
+                }
                 if case .success = outcome { loweredBy = gain }
             }
             if case .success = outcome, exportedSong == songsOpened, project.arrangementHasEvents {
