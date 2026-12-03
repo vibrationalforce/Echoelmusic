@@ -83,7 +83,7 @@
         </div>
 
         <div class="subpage-summary">
-            <strong>Summary:</strong> No accounts. No tracking. No ads. Your data stays on your device unless you send it yourself.
+            <strong>Summary:</strong> No accounts. No tracking. No ads. Your data stays on your device unless you send it yourself. A visit to this website goes to its host, GitHub (<a href="#website">This Website</a>).
         </div>
 
         <section>
@@ -99,7 +99,7 @@
             </ul>
         </section>
 
-        <section>
+        <section id="website">
             <h2>This Website</h2>
             <p>echoelmusic.com is hosted on GitHub Pages, a service of GitHub, Inc. in the United States. Every request your browser makes to this site goes to GitHub's servers. That happens when you open a page, and while most pages stay open, they ask again about once a minute whether the site has a new version and every 30 seconds whether there is an updated service worker (the home page: every 5 minutes). On your first visit the service worker also loads about 20 of the site's pages and files in advance, so that they work offline. According to GitHub, the IP address of every visitor to a GitHub Pages site is logged and stored for security purposes, whether or not the visitor has a GitHub account. We receive none of these logs. GitHub's <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a> applies to this processing.</p>
             <ul>
@@ -130,7 +130,7 @@
                 <li><strong>Motion (Phone Motion as a body source):</strong> if you turn on Phone Motion, Echoelmusic reads the phone's tilt, turning and movement to move the values you route them to. The readings are used as they arrive and are never stored in your song or sent anywhere; turn the source off and they stop.</li>
                 <li><strong>Apple Health (heart rate, read only):</strong> if you choose Apple Health as a body source, iOS asks whether Echoelmusic may read your heart rate from Apple Health, for example what an Apple Watch measured. It asks for heart rate and nothing else, reads only readings from the last two minutes onward, never your history, and never writes to Apple Health. A reading arrives seconds late, so it moves the values you route it to slowly and never sets the tempo. It is not stored, not written into a song, never used for advertising, and not sent over Connections or MPE Out. Choose another source or Off and the reading is gone.</li>
                 <li><strong>Body values that can leave (each off until you choose it):</strong> (1) Connections with Share Body Data on: the strap's pulse, HRV and coherence go to the OSC receiver you entered, and a measured coherence changes the brightness of the light output. (2) MPE Out, once you pick a MIDI output and with Share Body Data on: pressure and slide follow two body sources from the strap or the camera, breath and coherence unless you change them. (3) Go Live with Share Body Data on: the Field's picture moves with the body source that is on, its centre at the rate of your pulse; no number is sent, the picture is. With Share Body Data off the streamed picture shows no body. (4) Tempo lock Flow: the song's tempo follows your pulse in small steps. MIDI clock, a Jam you host and the OSC connection carry the tempo off this device; while one of them is on, Flow follows your pulse only with Share Body Data on and holds the tempo where it is otherwise. Each step is noted in the diagnostics log on this device with the two tempos, not with your pulse; the log leaves only if you share it. A heart rate read from Apple Health is kept out of all four.</li>
-                <li><strong>Diagnostics log:</strong> a log stays on this device: what the audio and the app did, and how earlier runs ended as iOS reports it. It holds numbers only, never a name you typed, and with the tempo lock on Flow the pulse that moved the tempo. It is left out of device backups and leaves only when you share it.</li>
+                <li><strong>Diagnostics log:</strong> a log stays on this device: what the audio and the app did, and how earlier runs ended as iOS reports it. It holds numbers only and never a name you typed. A body source notes only when it starts, stops, loses or regains its measurement and for how long, never a value it measured. With the tempo lock on Flow the log notes the song's tempo when Flow starts and, at each step, only whether the tempo went up or down; neither your pulse nor the tempo it leads to is written. It is left out of device backups and leaves only when you share it.</li>
                 <li><strong>Your songs:</strong> songs, with their audio and video takes, are files in the app's Documents folder. The Files app shows them, and an iCloud or computer backup of your device includes them, as for any app.</li>
             </ul>
             <p>The sections below describe the earlier Echoelmusic app (version 10.79), which is frozen.</p>
@@ -229,7 +229,7 @@
 
         <section>
             <h2>Data Retention</h2>
-            <p>Since we do not collect data, there is no data retention. Your creative projects, settings, and preferences are stored locally on your device. If you delete the app, all local data is removed from your device.</p>
+            <p>Since we do not collect data, there is no data retention on our side. What the host of this website logs is described under <a href="#website">This Website</a>. Your creative projects, settings, and preferences are stored locally on your device. If you delete the app, all local data is removed from your device.</p>
             <p><strong>To completely remove all data:</strong></p>
             <ul>
                 <li>Delete the Echoelmusic app from your device</li>
@@ -258,12 +258,12 @@
 
         <section>
             <h2>California Privacy (CCPA / CPRA)</h2>
-            <p>We do not collect, sell, or share personal information, and have not done so in the preceding 12 months. There is nothing to opt out of, because we receive no personal information: what leaves your device goes only where you send it yourself. California residents' rights to know, delete, correct, and to non-discrimination are all satisfied by our collecting nothing.</p>
+            <p>We do not collect, sell, or share personal information, and have not done so in the preceding 12 months. There is nothing to opt out of, because we receive no personal information: what leaves your device goes only where you send it yourself. A visit to this website goes to its host, GitHub (<a href="#website">This Website</a>). California residents' rights to know, delete, correct, and to non-discrimination are all satisfied by our collecting nothing.</p>
         </section>
 
         <section>
             <h2>International Users</h2>
-            <p>Echoelmusic is available worldwide. Because all processing happens locally on your device and no data is transmitted to us, and to a third party only when you send it yourself (a live stream, a connection you switch on, an export you share), there are no international data transfers of ours to safeguard. This policy is written in American English.</p>
+            <p>Echoelmusic is available worldwide. In the app, all processing happens locally on your device and no data is transmitted to us, and to a third party only when you send it yourself (a live stream, a connection you switch on, an export you share), so the app makes no international data transfers of ours to safeguard. This website is hosted by GitHub, Inc. in the United States; see <a href="#website">This Website</a>. This policy is written in American English.</p>
         </section>
 
         <section>
