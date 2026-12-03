@@ -147,6 +147,17 @@ proxy 403s `echoelmusic.com`, re-measured today. One command from anywhere else 
 `curl -sI https://echoelmusic.com/hilfe` — a `301` means something honours them, a `404` means
 they are decoration.
 
+⭐ **ANSWERED 2026-12-03 (hardening phase 4, leitstand#10): the apex is GitHub Pages, and there
+`_headers` and `_redirects` are decoration.** `curl -sI https://echoelmusic.com/` → `server:
+GitHub.com`, `via: 1.1 varnish`, and not one of the `_headers` lines; `curl -s -o /dev/null -w
+'%{http_code}' https://echoelmusic.com/hilfe` → `404`. Both files act only on the Cloudflare
+deployments (`*.pages.dev`, `*.workers.dev`). On the domain the CSP (without `frame-ancestors`,
+which a `<meta>` tag cannot carry) and the referrer policy therefore stand as `<meta>` tags right
+after `<meta charset>` in every public page; a new page copies both lines. `X-Frame-Options`,
+`Permissions-Policy`, HSTS and `nosniff` have no `<meta>` form and stay unset on the domain.
+Same day: `docs/.nojekyll` is gone and `docs/_config.yml` carries the `exclude` list; the newest
+`pages-build-deployment` run was 2026-12-02 and the newest `pages.yml` run 2026-11-05.
+
 ⚠️ **This correction deliberately gets NO guard.** A negative text scan for the struck sentence
 would go red on this very retraction (#491), and the live fact lives in the GitHub API, not in a
 repo file, so nothing in the tree can pin it.

@@ -1,6 +1,10 @@
 # =============================================================================
 # Cloudflare Pages Headers — Security & Performance
 # =============================================================================
+# GitHub Pages ignores this file (measured 2026-12-03): echoelmusic.com answers with
+# `server: GitHub.com` and none of the headers below. They apply only to the Cloudflare
+# deployments (*.pages.dev, *.workers.dev). On the domain the CSP (minus frame-ancestors) and
+# the referrer policy are <meta> tags in every public page; keep both copies identical.
 
 # All pages - security headers
 /*
