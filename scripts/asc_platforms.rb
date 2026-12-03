@@ -87,6 +87,7 @@ module AscPlatforms
   # A group counts only once Apple let the build into its kind of testing (internal or
   # external). detail_attrs nil = Apple did not answer the beta detail: every row is open.
   def self.rows(build_attrs, detail_attrs, groups, linked_ids)
+    linked_ids = linked_ids.compact # a record without an id links nothing
     built, why = build_state(build_attrs)
     built, why = [:open, 'beta detail not answered'] if built == :yes && detail_attrs.nil?
     PLATFORMS.map do |platform, switch|
@@ -177,6 +178,9 @@ module AscPlatforms
     check.call('linked group, kind not answered, both ready: offered',
                rows(valid, { 'externalBuildState' => 'IN_BETA_TESTING', 'internalBuildState' => 'IN_BETA_TESTING' },
                     [unsure], ['g4'])[0][1], :yes)
+    nameless = { 'attributes' => { 'name' => 'NoId', 'isInternalGroup' => false } }
+    check.call('group without id, link without id: not offered',
+               rows(valid, { 'externalBuildState' => 'IN_BETA_TESTING' }, [nameless], [nil])[0][1], :no)
     check.call('expiry not answered: open', rows({ 'processingState' => 'VALID' }, ready, [inside], [])[0][1], :open)
 
     if failures.empty?
