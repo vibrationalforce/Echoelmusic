@@ -16,8 +16,8 @@ public enum OutputOffset {
     public static let minimumTaps = 8
     /// How early a tap may come before the click it belongs to, in seconds. Any later tap belongs
     /// to the click before it. The taps are already corrected by the reported latency, so only the
-    /// unreported part plus the musician's habit has to fit into one beat minus this: a click
-    /// between 60 and 100 BPM leaves room for an unreported half second and more.
+    /// unreported part plus the musician's habit has to fit into one beat minus this: at 100 BPM
+    /// about 0.45 s, at 60 BPM about 0.85 s (`OutputOffsetClick.tempoRange`).
     public static let anticipation = 0.15
     /// The offsets kept, in seconds. Below zero: headphones that report more latency than they
     /// have. Above: what Bluetooth and AirPlay leave unreported.

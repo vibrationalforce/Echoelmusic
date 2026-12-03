@@ -217,6 +217,28 @@ final class PreviewPlayerTests: XCTestCase {
         XCTAssertEqual(player.start(of: second)?.frame, 64)
     }
 
+    /// A block that plays nothing of the take — no frames, or no usable rate — records no start;
+    /// the first block that plays it does.
+    func testTheStartIsTheFirstBlockThatPlaysTheTake() throws {
+        let player = PreviewPlayer()
+        let take = player.play(try constant(48_000))
+        var left = [Float](repeating: 0, count: 256)
+        var right = [Float](repeating: 0, count: 256)
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                if let lb = l.baseAddress, let rb = r.baseAddress {
+                    player.render(left: lb, right: rb, frames: 0, outputRate: rate, hostTime: 1_000, offset: 0)
+                    player.render(left: lb, right: rb, frames: 256, outputRate: .nan, hostTime: 1_500, offset: 0)
+                }
+            }
+        }
+        XCTAssertNil(player.start(of: take), "nothing of it was heard yet")
+        renderOnce(player, hostTime: 2_000, offset: 32)
+        let start = try XCTUnwrap(player.start(of: take))
+        XCTAssertEqual(start.hostTime, 2_000)
+        XCTAssertEqual(start.frame, 32)
+    }
+
     func testARenderWithoutAHostTimeGivesNoStart() throws {
         let player = PreviewPlayer()
         let take = player.play(try constant(48_000))
