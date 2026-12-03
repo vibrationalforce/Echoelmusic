@@ -139,6 +139,17 @@ construction, and answering "who deploys this" with it is the defect class
 `.claude/rules/context.md` §2 names: a measurement that can only return LESS than the truth.
 **Three deploy paths now exist, not two** (the two in the table above plus this one).
 
+⭐ **2026-12-03: the third path is paused, and its Worker is gone.** In the Cloudflare dashboard the
+inactive custom domain `echoelmusic.com` was removed from the Pages project, the Worker `echoelmusic`
+was deleted (its `workers.dev` address answers "Page not found"), and the Pages project's automatic
+production and preview deployments were switched off ("Deployments paused"). The project itself
+stays for now: the dashboard refuses to delete a project with that many deployments (14,106). So
+`echoelmusic.pages.dev` still serves the last copy it built, and `_headers` and `_redirects` keep
+acting there and nowhere else. `wrangler.toml` and `docs/.assetsignore` served only the Worker and
+are removed. Not changed (founder-gated): the "Purge Cloudflare Cache" step in `pages.yml`, which
+skips without its two secrets. Re-measure on any new commit with the check-run command above: the
+check runs *Cloudflare Pages* and *Workers Builds: echoelmusic* should no longer appear.
+
 ⚠️ **WHAT IS STILL OPEN, and it is a different question from the one that was answered wrongly:**
 which host serves the APEX `echoelmusic.com`. Cloudflare deploying the repo does not prove the
 domain points at it. So `_headers` and `_redirects` are **plausibly live, not provably** — do not
