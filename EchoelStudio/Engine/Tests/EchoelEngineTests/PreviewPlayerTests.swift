@@ -174,4 +174,73 @@ final class PreviewPlayerTests: XCTestCase {
         XCTAssertEqual(during.left, before.left)
         XCTAssertEqual(during.right, before.right)
     }
+
+    /// One render call of 256 frames with a host time and the frame it starts at.
+    private func renderOnce(_ player: PreviewPlayer, hostTime: UInt64, offset: Int = 0) {
+        var left = [Float](repeating: 0, count: 256)
+        var right = [Float](repeating: 0, count: 256)
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                if let lb = l.baseAddress, let rb = r.baseAddress {
+                    player.render(left: lb, right: rb, frames: 256, outputRate: rate, hostTime: hostTime, offset: offset)
+                }
+            }
+        }
+    }
+
+    /// The calibration page learns when a click is heard from when its take started (week 50):
+    /// the host time of the render call that took it and the frame within that call.
+    func testATakeRecordsTheHostTimeAndFrameItStartedAt() throws {
+        let player = PreviewPlayer()
+        let take = player.play(try constant(48_000))
+        XCTAssertNil(player.start(of: take), "not started before the render thread took it")
+        renderOnce(player, hostTime: 1_000, offset: 128)
+        let start = try XCTUnwrap(player.start(of: take))
+        XCTAssertEqual(start.hostTime, 1_000)
+        XCTAssertEqual(start.frame, 128)
+        renderOnce(player, hostTime: 2_000)
+        XCTAssertEqual(player.start(of: take)?.hostTime, 1_000, "later blocks of the same take change nothing")
+        XCTAssertNil(player.start(of: 0))
+        XCTAssertNil(player.start(of: take + 1), "a take never played has no start")
+    }
+
+    func testANewerTakeReplacesTheStart() throws {
+        let player = PreviewPlayer()
+        let first = player.play(try constant(48_000))
+        renderOnce(player, hostTime: 1_000)
+        let second = player.play(try constant(48_000))
+        XCTAssertEqual(player.start(of: first)?.hostTime, 1_000, "until the newer take is taken")
+        XCTAssertNil(player.start(of: second))
+        renderOnce(player, hostTime: 5_000, offset: 64)
+        XCTAssertNil(player.start(of: first))
+        XCTAssertEqual(player.start(of: second)?.hostTime, 5_000)
+        XCTAssertEqual(player.start(of: second)?.frame, 64)
+    }
+
+    func testARenderWithoutAHostTimeGivesNoStart() throws {
+        let player = PreviewPlayer()
+        let take = player.play(try constant(48_000))
+        renderOnce(player, hostTime: 0)
+        XCTAssertNil(player.start(of: take), "a time of zero is no time")
+        XCTAssertTrue(player.isPlaying(take), "it plays all the same")
+    }
+
+    /// Through the engine, stopped: the start is the host time of the engine's render call, at
+    /// the frame of the chunk that took it.
+    func testTheEngineHandsItsHostTimeToTheTake() throws {
+        let player = PreviewPlayer()
+        let core = EngineCore(sampleRate: rate, preview: player)
+        let project = Project(tempo: 120)
+        core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: [:],
+                                    sampleRate: rate, generation: 1))
+        var left = [Float](repeating: 0, count: 512)
+        var right = [Float](repeating: 0, count: 512)
+        core.render(frameCount: 512, left: &left, right: &right, hostTime: 3_000)
+        let take = player.play(try constant(48_000))
+        core.render(frameCount: 512, left: &left, right: &right, hostTime: 7_777)
+        let start = try XCTUnwrap(player.start(of: take))
+        XCTAssertEqual(start.hostTime, 7_777)
+        XCTAssertEqual(start.frame, 0)
+        XCTAssertGreaterThan(left.map { Swift.abs($0) }.max() ?? 0, 0, "and the take is heard while the song stands")
+    }
 }

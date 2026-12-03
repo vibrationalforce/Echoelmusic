@@ -878,7 +878,8 @@ public final class EngineCore: @unchecked Sendable {
     private func addPreview(frames: Int) {
         guard let preview else { return }
         let first = preview.firstChannel(channelCount: outputCount)
-        preview.render(left: outputs[first], right: outputs[first + 1], frames: frames, outputRate: sampleRate)
+        preview.render(left: outputs[first], right: outputs[first + 1], frames: frames, outputRate: sampleRate,
+                       hostTime: callHostTime, offset: chunkStart)
     }
 
     /// The master's inserts on the master pair, every chunk, so a limiter or a reverb tail runs
