@@ -182,6 +182,23 @@ final class WavetableTests: XCTestCase {
         }
     }
 
+    /// A turned cycle need not start at zero (`aligned`). One that starts at its peak still begins
+    /// quietly: the amp envelope rises from zero over at least 1 ms (`Envelope.Settings`), as it
+    /// does for a square. Without that rise the first sample would step from silence to the peak.
+    func testANoteOnACycleThatStartsAtItsPeakBeginsQuietly() {
+        let count = WavetableBank.cycleLength / 4
+        var peakFirst = (sine: [Float](repeating: 0, count: count), cosine: [Float](repeating: 0, count: count))
+        peakFirst.cosine[0] = 1
+        let bank = WavetableBank(spectra: [peakFirst])
+        XCTAssertEqual(bank.value(frame: 0, level: 0, at: 0), 1, accuracy: 1e-4, "the cycle starts at its peak")
+        let out = render(position: 0, frames: 4_800, bank: bank)
+        var steepest: Float = abs(out[0])
+        for i in 1..<96 { steepest = Swift.max(steepest, abs(out[i] - out[i - 1])) }
+        XCTAssertLessThan(steepest, 0.1, "the first 2 ms step by at most \(steepest)")
+        let held: [Float] = Array(out[2_400...])
+        XCTAssertGreaterThan(held.map { abs($0) }.max() ?? 0, 0.9, "and the note then sounds at its peak")
+    }
+
     func testASilentSampleMakesNoTable() throws {
         let buffer = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0, count: 48_000), sampleRate: 48_000))
         XCTAssertNil(WavetableBank(sample: buffer, frames: 16))
