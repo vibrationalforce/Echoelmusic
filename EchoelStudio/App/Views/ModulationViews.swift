@@ -6,7 +6,8 @@ import SwiftUI
 /// camera (W1; the breath, read from the timing of the heartbeat, since W12b), and the phone's own tilt, turning and
 /// movement (Recovery 9), the Bar LFO, a sine over each bar read from the song position
 /// (`Modulation.songLFO`), and the Bar Weave, a value for each bar from the Weave of the song's key
-/// (`Modulation.songWeave`); a source nothing measures would be a control that does nothing. Every change goes through
+/// (`Modulation.songWeave`), and the Envelope Follower, the level of the song's first follower
+/// insert (`envelope.1`); a source nothing measures would be a control that does nothing. Every change goes through
 /// `ProjectStore.perform` (`modulation.set` / `modulation.remove`), one undo step each.
 struct ModulateMenu: View {
     @Environment(ProjectStore.self) private var store

@@ -804,7 +804,7 @@ public final class EngineCore: @unchecked Sendable {
         var done = 0
         while done < frameCount {
             chunkStart = done
-            let frames = Swift.min(frameCount - done, Self.maximumFrames)
+            let frames = chunkLength(frameCount - done)
             outputs[0] = left + done
             outputs[1] = right + done
             outputCount = 2
@@ -833,7 +833,7 @@ public final class EngineCore: @unchecked Sendable {
         for c in used..<channelCount { channels[c].update(repeating: 0, count: frameCount) }
         var done = 0
         while done < frameCount {
-            let frames = Swift.min(frameCount - done, Self.maximumFrames)
+            let frames = chunkLength(frameCount - done)
             chunkStart = done
             for c in 0..<used { outputs[c] = channels[c] + done }
             if used == 1 { outputs[1] = monoRight }
@@ -2226,6 +2226,26 @@ public final class EngineCore: @unchecked Sendable {
 
     /// Frames between two evaluations of a moving gain: a bent lane is followed within 1.3 ms.
     static let gainSegment = 64
+
+    /// The most frames between two readings of the Envelope Follower while a route reads it. Its
+    /// level changes only when its insert has processed a piece, and a route reads it once per
+    /// piece, so the engine then renders in pieces that end on the song's gain grid
+    /// (`gainSegment`, counted from the playhead): an export, rendered in long chunks, reads it at
+    /// the same points of the song as playback does, at most 1.3 ms behind the sound. A device
+    /// buffer that ends between two points adds a reading there; nothing reads less often.
+    public static let followerSegment = gainSegment
+
+    /// How long the next chunk is: what is left, at most `maximumFrames`, and while a route reads
+    /// the Envelope Follower only up to the next point of the song's grid. A snapshot still
+    /// waiting to be taken may bring such a route, so its first chunk is cut on the grid too.
+    private func chunkLength(_ remaining: Int) -> Int {
+        let most = Swift.min(remaining, Self.maximumFrames)
+        let waiting = pending.load(ordering: .relaxed) != nil
+        guard waiting || current?.snapshot.readsFollower == true else { return most }
+        let step = Int64(Self.followerSegment)
+        let into = ((playhead % step) + step) % step
+        return Swift.min(most, Int(step - into))
+    }
 
     /// The song's gain grid at `offset` frames into the chunk: the curve itself at a point of the
     /// grid (`mixSample`), and between two points the straight line between their values — so

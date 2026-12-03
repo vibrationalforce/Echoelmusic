@@ -25,8 +25,9 @@ public enum ModulationSource: String, Codable, Sendable, CaseIterable {
     /// playback does — whatever the Field look shows. Added inside format 4, 2026-11-06.
     case weave1 = "weave.1"
     /// The level of the song's Envelope Follower (a standard effect on an insert), 0 … 1: the first
-    /// one, tracks in their order, then the master. Read from the sound itself, so an export moves
-    /// exactly as playback does. Added inside format 4, 2026-12-03.
+    /// one, tracks in their order, then the master. Read from the sound itself at least every 64
+    /// frames on the song's grid, at the same points in an export as in playback. Added inside
+    /// format 4, 2026-12-03.
     case envelope1 = "envelope.1"
 }
 

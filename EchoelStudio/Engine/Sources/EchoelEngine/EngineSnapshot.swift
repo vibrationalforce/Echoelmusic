@@ -268,6 +268,10 @@ public struct EngineSnapshot: Sendable {
     /// One of those routes reads the song position (`lfo.1`), so the value moves while the song
     /// plays and is set again on the automation grid, live and in an export alike.
     public let clocksPatches: Bool
+    /// Whether an enabled route reads the song's Envelope Follower (`envelope.1`) and the song has
+    /// one: then the engine renders in pieces of at most `EngineCore.followerSegment` frames, so
+    /// the level is read at the same points live and in an export.
+    public let readsFollower: Bool
     /// The song's lanes on parameters of loaded, playing units. A lane on a unit that is not
     /// loaded, bypassed, or does not have that parameter (another version) does nothing.
     public let unitAutomation: [UnitAutomation]
@@ -330,6 +334,7 @@ public struct EngineSnapshot: Sendable {
         let follower = project.tracks.lazy.flatMap { inserts($0.id) }
             .first { !$0.isBypassed && $0.modulationLevel != nil }
             ?? masterChain.first { !$0.isBypassed && $0.modulationLevel != nil }
+        readsFollower = follower != nil && project.modRoutes.contains { $0.enabled && $0.source == .envelope1 }
         var masterMix = MasterMix(strip: master, volume: automation[.masterVolume], pan: automation[.masterPan])
         masterMix.volumeRoutes = MixModulation(.masterVolume, in: project, inputs: modulation, follower: follower)
         masterMix.panRoutes = MixModulation(.masterPan, in: project, inputs: modulation, follower: follower)
