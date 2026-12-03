@@ -383,6 +383,7 @@ jobs:
       - name: "Report the devices the build is offered on"
         if: success()
         continue-on-error: true
+        timeout-minutes: 5
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

@@ -31,7 +31,8 @@
 # buildBetaDetails, betaGroups, betaAppReviewSubmissions, betaFeedbackScreenshotSubmissions,
 # betaFeedbackCrashSubmissions). It has NOT run against App Store Connect yet: no key exists in a
 # cloud session. Its first real run is the measurement; read the step log before trusting it.
-# Wiring it into .github/workflows/studio-testflight.yml is founder-gated.
+# `platforms` runs after every upload since 2026-12-03 (studio-testflight.yml, founder: "Plattform-Schritt
+# ja"), as a report that never fails the upload; the other subcommands are still wired nowhere.
 # =============================================================================
 
 # `platforms` uses 1 for "a device is not offered", so its errors exit 3 instead. Ruby ends
