@@ -124,6 +124,65 @@ final class ClipWarpPlaybackTests: XCTestCase {
         XCTAssertEqual(out.reduce(0) { Swift.max($0, abs($1)) }, 0, "never heard at the file's speed")
     }
 
+    /// A launched clip whose stretch is not in stays launched: silent, then sounding on its beat
+    /// once a snapshot brings the stretch. A new tempo needs a new stretch, and the clip waits for
+    /// it the same way instead of stopping, so a tempo that moves under a playing clip does not
+    /// end it.
+    func testAClipWaitsSilentlyForItsStretchAndSoundsWhenItArrives() throws {
+        let s = try stage(tempo: 60)
+        let beat = 48_000
+        let engine = EngineCore(sampleRate: rate)
+        engine.setClickEnabled(false)
+        engine.setLaunchQuantum(0)
+        var slots = SlotAssigner(capacity: engine.slotCapacity)
+        slots.update(for: s.project)
+        let slot = try XCTUnwrap(slots.slots[s.track])
+        var generation: UInt64 = 0
+        func publish(_ project: Project, _ warped: [RegionWarp.Key: SampleBuffer]) {
+            generation += 1
+            engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
+                                          sampleRate: rate, generation: generation, samples: s.samples, warped: warped))
+        }
+        func render(_ frames: Int) -> [Float] {
+            var left = [Float](repeating: 0, count: frames), right = [Float](repeating: 0, count: frames)
+            var start = 0
+            while start < frames {
+                let n = Swift.min(256, frames - start)
+                left.withUnsafeMutableBufferPointer { l in
+                    right.withUnsafeMutableBufferPointer { r in
+                        guard let lp = l.baseAddress, let rp = r.baseAddress else { return }
+                        engine.render(frameCount: n, left: lp + start, right: rp + start)
+                    }
+                }
+                start += n
+            }
+            return left
+        }
+        let loud = 0.5 * Double(centre) / 2.squareRoot()
+
+        // Launched before its stretch is in: silent for the first pass.
+        publish(s.project, [:])
+        engine.launch(slot: slot, .launch(s.clip))
+        engine.play()
+        let waiting = render(2 * beat)
+        XCTAssertEqual(waiting.reduce(0) { Swift.max($0, abs($1)) }, 0, "silent while the stretch is made")
+        // The stretch arrives: the next pass plays the tone for its beat.
+        publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
+        let arrived = render(2 * beat)
+        XCTAssertEqual(rms(arrived, (beat / 10)..<(9 * beat / 10)), loud, accuracy: 0.2 * loud, "it sounds without a new launch")
+
+        // A new tempo: silent again until its stretch is in, and then it sounds, still launched.
+        var faster = s.project
+        faster.tempo = 80
+        publish(faster, [:])
+        let retuning = render(beat)
+        XCTAssertEqual(retuning[256...].reduce(0) { Swift.max($0, abs($1)) }, 0, "no stretch for 80 BPM yet: silent")
+        publish(faster, RegionWarp.prepare(faster, samples: s.samples, clips: true))
+        let pass = beat * 3 / 4
+        let again = render(4 * pass)
+        XCTAssertGreaterThan(rms(again, 0..<(4 * pass)), 0.2 * loud, "the clip plays on at the new tempo")
+    }
+
     /// The clip's stretch is made for the song's opening tempo, whatever changes later, so its key
     /// is the key of the same clip in a song that never changes tempo; an export, which plays no
     /// session clip, does not make it.
