@@ -90,12 +90,29 @@ final class DuckTests: XCTestCase {
         duck.follow(beat: 8, tempo: 120, isPlaying: true)
         _ = gains(duck, frames: 256)
         duck.follow(beat: 8, tempo: 120, isPlaying: true)
+        XCTAssertGreaterThan(duck.beat, 8, "the beat that stands is not taken a second time")
         _ = gains(duck, frames: 256)
         duck.follow(beat: 8.5, tempo: 120, isPlaying: true)
         XCTAssertEqual(duck.beat, 8.5)
         duck.reset()
         duck.follow(beat: 8.5, tempo: 120, isPlaying: true)
         XCTAssertEqual(duck.beat, 8.5, "after a reset the same beat is news again")
+    }
+
+    /// A host that is stopped tells the same beat before every block. That is not the standing
+    /// beat of a host that says "playing": Play from there is on the host's beat with its first
+    /// block, not with its second.
+    func testPlayFromWhereTheHostStoppedTakesTheBeatAtOnce() {
+        let duck = Duck(sampleRate: rate, settings: Duck.Settings(rate: 2, depth: 1, release: 1, curve: 0))
+        duck.follow(beat: 8, tempo: 120, isPlaying: true)
+        _ = gains(duck, frames: 256)
+        for _ in 0..<8 {
+            duck.follow(beat: 8.25, tempo: 120, isPlaying: false)
+            _ = gains(duck, frames: 256)
+        }
+        XCTAssertNotEqual(duck.beat, 8.25, "stopped, the cycle ran on by itself")
+        duck.follow(beat: 8.25, tempo: 120, isPlaying: true)
+        XCTAssertEqual(duck.beat, 8.25, "the first block of Play takes the beat")
     }
 
     /// At a fast tempo a long attack is held to half the cycle, so the rise always has room to end
