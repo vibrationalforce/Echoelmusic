@@ -90,7 +90,7 @@ struct LoopPointsView: View {
             }
             .accessibilityHint("How long the loop is before the next pass starts.")
             if let beats = points.beats(rate: rate, bpm: store.project.tempo) {
-                Text("The part lasts \(NumberText.string(beats, decimals: 2, unit: "beats")) at \(NumberText.string(store.project.tempo, decimalsUpTo: 2, unit: "BPM")). It plays at the file's own speed: a longer loop leaves silence after it, a shorter one cuts it.")
+                Text("The part lasts \(NumberText.string(beats, decimals: 2, unit: "beats")) at the song's opening tempo, \(NumberText.string(store.project.tempo, decimalsUpTo: 2, unit: "BPM")). It plays at the file's own speed: a longer loop leaves silence after it, a shorter one cuts it.")
                     .font(Theme.Font.label)
                     .foregroundStyle(Theme.Color.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
