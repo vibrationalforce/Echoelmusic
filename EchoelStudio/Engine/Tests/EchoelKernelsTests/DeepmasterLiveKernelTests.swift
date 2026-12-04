@@ -54,7 +54,7 @@ final class DeepmasterLiveKernelTests: XCTestCase {
         for (a, b) in zip(l, expected) { worst = Swift.max(worst, abs(a - b)) }
         XCTAssertLessThan(worst, 1e-4)
         let peak = l.map { abs($0) }.max() ?? 0
-        XCTAssertLessThanOrEqual(peak, Float(Deepmaster.gain(-1)) * 1.0001, "no sample above the ceiling")
+        XCTAssertLessThanOrEqual(peak, Float(pow(10.0, -1.0 / 20)) * 1.0001, "no sample above the ceiling")
         XCTAssertLessThanOrEqual(kernel.gainReduction, 0, "the meter reads a reduction, never a gain")
     }
 }
