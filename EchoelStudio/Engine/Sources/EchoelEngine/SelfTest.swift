@@ -191,6 +191,7 @@ public struct SelfTest: Sendable {
         case .whirltool: "whirltool"
         case .tubeStage: "tubeStage"
         case .granularFreeze: "granularFreeze"
+        case .multibandLimiter: "multibandLimiter"
         }
     }
 
