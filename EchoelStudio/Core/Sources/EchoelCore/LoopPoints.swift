@@ -12,27 +12,34 @@ public struct LoopPoints: Equatable, Sendable {
     public private(set) var frames: Int
     /// The loop's length.
     public private(set) var length: Tick
+    /// The part's length as it was last chosen, which `frames` shows as far as the file reaches
+    /// after the start: a start dragged toward the file's end and back gives the part its length
+    /// again instead of keeping what the end left of it.
+    private var asked: Int
 
     /// The points `clip` has; nil for a note clip.
     public init?(_ clip: Clip) {
         guard let audio = clip.audio else { return nil }
         offset = audio.offset
         frames = audio.length
+        asked = audio.length
         length = clip.length
     }
 
-    /// Starts each pass at `frame` of a file `fileFrames` long. The part keeps its length where
-    /// the file has that much left after the new start, and ends with the file where it has not.
+    /// Starts each pass at `frame` of a file `fileFrames` long. The part keeps its chosen length
+    /// where the file has that much left after the new start, and ends with the file where it
+    /// has not.
     public mutating func setStart(_ frame: Int, fileFrames: Int) {
         guard fileFrames >= 1 else { return }
         offset = Swift.min(Swift.max(frame, 0), fileFrames - 1)
-        frames = Swift.min(Swift.max(frames, 1), fileFrames - offset)
+        frames = Swift.min(Swift.max(asked, 1), fileFrames - offset)
     }
 
     /// Plays `count` frames in each pass: at least one, at most what the file has after the start.
     public mutating func setFrames(_ count: Int, fileFrames: Int) {
         guard fileFrames >= 1, offset < fileFrames else { return }
         frames = Swift.min(Swift.max(count, 1), fileFrames - offset)
+        asked = frames
     }
 
     /// Makes the loop `ticks` long: at least one tick, at most what a song holds.

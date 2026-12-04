@@ -85,6 +85,10 @@ final class LoopPointsTests: XCTestCase {
         XCTAssertEqual(points.frames, 1)
         points.setStart(-7, fileFrames: 96_000)
         XCTAssertEqual(points.offset, 0)
+        XCTAssertEqual(points.frames, 24_000, "back from the end, the part has its chosen length again")
+        points.setStart(48_000, fileFrames: 96_000)
+        XCTAssertEqual(points.frames, 24_000)
+        points.setStart(0, fileFrames: 96_000)
 
         points.setFrames(0, fileFrames: 96_000)
         XCTAssertEqual(points.frames, 1, "a pass plays at least one frame")
