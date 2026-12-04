@@ -1,4 +1,5 @@
 import EchoelCore
+import Observation
 import SwiftUI
 
 
@@ -397,6 +398,13 @@ struct PianoRoll: View {
                 }.padding(Theme.Space.s).background(Theme.Color.surface)
             }
         }
+        // Delete, the arrows, Copy and Paste on a hardware keyboard; inside the pad's host, so the
+        // keys stand still while it types.
+        .background {
+            NoteKeys(hasChosen: !chosen.isEmpty, canPaste: NoteClipboard.shared.source != nil,
+                     delete: { deleteChosen() }, move: { moveChosen(steps: $0) },
+                     resize: { resizeChosen(steps: $0) }, copy: { copyChosen() }, paste: { paste() })
+        }
         // Velocity typed in opens Echoel's number pad at the editor's bottom edge.
         .numberPadHost()
     }
@@ -554,16 +562,7 @@ struct PianoRoll: View {
                 .accessibilityHint("While on, a tap on a note adds it to the chosen notes or takes it out.")
             Button(notes.count == 1 ? "Delete Note" : "Delete \(notes.count) Notes", systemImage: "trash",
                    role: .destructive) {
-                do {
-                    try store.perform(.removeNotes(clip.id, notes.map(\.id)))
-                    announce(notes.count == 1 ? "\(NoteEditing.name(of: first.pitch)) deleted."
-                             : "\(notes.count) notes deleted.")
-                } catch {
-                    announce(notes.count == 1 ? "The note could not be deleted." : "The notes could not be deleted.",
-                             urgent: true)
-                }
-                selected = []
-                addsToSelection = false
+                deleteChosen()
             }
             .buttonStyle(ToolButtonStyle())
             selectionEdits(notes)
@@ -631,6 +630,89 @@ struct PianoRoll: View {
             announce(semitones > 0 ? "Moved up." : "Moved down.")
         } catch {
             announce("The notes could not be moved.", urgent: true)
+        }
+    }
+
+    /// The chosen notes, in the clip's order.
+    private var chosenNotes: [Note] { clip.notes.filter { selected.contains($0.id) } }
+
+    /// Removes the chosen notes, one undo step, and chooses none (Delete Note, or the Delete key).
+    private func deleteChosen() {
+        let notes = chosenNotes
+        guard let first = notes.first else { return }
+        do {
+            try store.perform(.removeNotes(clip.id, notes.map(\.id)))
+            announce(notes.count == 1 ? "\(NoteEditing.name(of: first.pitch)) deleted."
+                     : "\(notes.count) notes deleted.")
+        } catch {
+            announce(notes.count == 1 ? "The note could not be deleted." : "The notes could not be deleted.",
+                     urgent: true)
+        }
+        selected = []
+        addsToSelection = false
+    }
+
+    /// The chosen notes `steps` of the magnet's step later (earlier when negative), one undo step
+    /// per key press (← and →).
+    private func moveChosen(steps: Int) {
+        let notes = chosenNotes
+        guard !notes.isEmpty else { return }
+        guard let moved = NoteSelection.moved(notes, by: Tick(steps) * step, in: clip) else {
+            announce(steps < 0 ? "Not moved: a note would start before the clip." : "Not moved: a note would end past the clip.",
+                     urgent: true)
+            return
+        }
+        do {
+            try store.perform([.updateNotes(clip.id, moved)], title: "Move Notes")
+            announce(steps < 0 ? "Moved earlier." : "Moved later.")
+        } catch {
+            announce("The notes could not be moved.", urgent: true)
+        }
+    }
+
+    /// The chosen notes `steps` of the magnet's step longer (shorter when negative), one undo step
+    /// per key press (⇧← and ⇧→).
+    private func resizeChosen(steps: Int) {
+        let notes = chosenNotes
+        guard !notes.isEmpty else { return }
+        guard let resized = NoteSelection.lengthened(notes, by: Tick(steps) * step, in: clip) else {
+            announce(steps < 0 ? "Not shortened: a note would have no length left." : "Not lengthened: a note would end past the clip.",
+                     urgent: true)
+            return
+        }
+        do {
+            try store.perform([.updateNotes(clip.id, resized)], title: steps < 0 ? "Shorten Notes" : "Lengthen Notes")
+            announce(steps < 0 ? "Shorter." : "Longer.")
+        } catch {
+            announce("The notes could not be changed.", urgent: true)
+        }
+    }
+
+    /// ⌘C: the chosen notes to the app's own clipboard (`NoteClipboard`).
+    private func copyChosen() {
+        let notes = chosenNotes
+        guard !notes.isEmpty else { return }
+        NoteClipboard.shared.hold(notes, from: clip.id)
+        announce(notes.count == 1 ? "Note copied." : "\(notes.count) notes copied.")
+    }
+
+    /// ⌘V: the copied notes into this clip, right after themselves in the clip they came from and
+    /// at the same places in another (`NoteSelection.pasted`), one undo step. The pasted notes are
+    /// chosen and become what the next paste copies, so pasting again goes on after them.
+    private func paste() {
+        let board = NoteClipboard.shared
+        guard let source = board.source else { return }
+        guard let copies = NoteSelection.pasted(board.notes, from: source, in: clip) else {
+            announce("Not pasted: the notes do not fit in this clip. Make the clip longer first.", urgent: true)
+            return
+        }
+        do {
+            try store.perform([.addNotes(clip.id, copies)], title: "Paste Notes")
+            selected = Set(copies.map(\.id))
+            board.hold(copies, from: clip.id)
+            announce(copies.count == 1 ? "Note pasted." : "\(copies.count) notes pasted.")
+        } catch {
+            announce("The notes could not be pasted.", urgent: true)
         }
     }
 
@@ -1237,5 +1319,65 @@ struct NoteBlock: View {
     /// the app's one way (`Theme.Accessibility`); a failure urgently.
     private func announce(_ text: String, urgent: Bool = false) {
         Theme.Accessibility.announce(Announcement(text, priority: urgent ? .urgent : .normal))
+    }
+}
+
+/// The note editor's hardware keys, on buttons nobody sees (as the transport's locate keys):
+/// Delete removes the chosen notes, ← and → move them a step of the magnet, ⇧← and ⇧→ change
+/// their length by a step, ⌘C copies them and ⌘V pastes. Off while the number pad types, so a key
+/// meant for a number never edits the notes behind it. A text field that has the keyboard keeps
+/// its keys: a shortcut never takes a key from the system's own text editing.
+private struct NoteKeys: View {
+    @Environment(NumberPadController.self) private var pad: NumberPadController?
+    let hasChosen: Bool
+    let canPaste: Bool
+    let delete: () -> Void
+    let move: (Int) -> Void
+    let resize: (Int) -> Void
+    let copy: () -> Void
+    let paste: () -> Void
+
+    var body: some View {
+        let typing = pad?.request != nil
+        HStack(spacing: 0) {
+            Group {
+                Button(action: delete) { EmptyView() }
+                    .keyboardShortcut(.delete, modifiers: [])
+                Button { move(-1) } label: { EmptyView() }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Button { move(1) } label: { EmptyView() }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+                Button { resize(-1) } label: { EmptyView() }
+                    .keyboardShortcut(.leftArrow, modifiers: .shift)
+                Button { resize(1) } label: { EmptyView() }
+                    .keyboardShortcut(.rightArrow, modifiers: .shift)
+                Button(action: copy) { EmptyView() }
+                    .keyboardShortcut("c", modifiers: .command)
+            }
+            .disabled(typing || !hasChosen)
+            Button(action: paste) { EmptyView() }
+                .keyboardShortcut("v", modifiers: .command)
+                .disabled(typing || !canPaste)
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The notes ⌘C copied in the note editor, and the clip they came from, for ⌘V there or in
+/// another clip. The app's own, not the system pasteboard, so no note leaves the app; gone when
+/// the app quits.
+@MainActor
+@Observable
+final class NoteClipboard {
+    static let shared = NoteClipboard()
+
+    private(set) var notes: [Note] = []
+    private(set) var source: ClipID?
+
+    func hold(_ notes: [Note], from clip: ClipID) {
+        self.notes = notes
+        source = clip
     }
 }
