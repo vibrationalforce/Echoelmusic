@@ -14,6 +14,8 @@ import SwiftUI
 /// instrument tracks or more it is the menu that points them at another one, from every view the
 /// keys show under — not while a take records, and an armed instrument track's arm goes along
 /// (`LiveTrackChoice`), so a choice there never parts what the keys play from what a take writes.
+/// Under VoiceOver every surface is a direct touch area that stays silent on touch: a finger plays
+/// at once, and speech never talks over the note it plays.
 struct PlayKeysView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -265,7 +267,7 @@ private struct Keyboard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Keyboard")
-        .accessibilityAddTraits(.allowsDirectInteraction)
+        .accessibilityDirectTouch(options: .silentOnTouch)
     }
 
     private static func whiteNotes(from lowest: Int, count: Int) -> [Int] {
@@ -313,7 +315,7 @@ private struct HexKeyboard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Hex Keyboard")
-        .accessibilityAddTraits(.allowsDirectInteraction)
+        .accessibilityDirectTouch(options: .silentOnTouch)
     }
 
     /// The note's name on its cell; the C's also carry their octave, as on the piano keys.
@@ -365,7 +367,7 @@ private struct DrumPads: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Drum Pads")
-        .accessibilityAddTraits(.allowsDirectInteraction)
+        .accessibilityDirectTouch(options: .silentOnTouch)
     }
 }
 
@@ -406,7 +408,7 @@ private struct SlicePads: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Slice Pads")
-        .accessibilityAddTraits(.allowsDirectInteraction)
+        .accessibilityDirectTouch(options: .silentOnTouch)
     }
 }
 
@@ -451,7 +453,7 @@ private struct ChordPads: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Chords")
-                .accessibilityAddTraits(.allowsDirectInteraction)
+                .accessibilityDirectTouch(options: .silentOnTouch)
             }
         }
         .onChange(of: row) { _, _ in
