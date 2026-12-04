@@ -1,12 +1,12 @@
 import Foundation
 
-/// A synthesized drum kit: nine one-shot voices on the General MIDI drum map, so a pattern
+/// A synthesized drum kit: eleven one-shot voices on the General MIDI drum map, so a pattern
 /// sounds without a single sample file. Render-thread safe — every voice is preallocated, every
 /// decay is a precomputed per-sample multiplier, the noise is a 32-bit xorshift.
 public struct DrumKit: Sendable {
     public enum Piece: Int, CaseIterable, Sendable {
         // A new piece goes at the end: a host and the kernel find a piece by its raw value.
-        case kick, snare, clap, lowTom, highTom, closedHat, openHat, crash, rim
+        case kick, snare, clap, lowTom, highTom, closedHat, openHat, crash, rim, cowbell, clave
 
         /// The General MIDI drum notes each piece answers to in a kit whose note 37 plays the
         /// clap, as every kit does until the rim is chosen (`DrumKit.piece(forPitch:)`); anything
@@ -21,6 +21,8 @@ public struct DrumKit: Sendable {
             case 42, 44: .closedHat
             case 46: .openHat
             case 49, 51, 52, 55, 57, 59: .crash
+            case 56: .cowbell
+            case 75: .clave
             default: nil
             }
         }
@@ -245,8 +247,11 @@ struct DrumVoice: Sendable {
     private var wireLow: Float = 0
     private var wirePole: Float = 1
     private var phase: Float = 0
-    /// How many samples the rim's click lasts at this rate.
+    /// How many samples the click of a struck piece (`Struck`) lasts at this rate, and how loud
+    /// its modes and its click are.
     private var clickFrames = 1
+    private var modeLevel: Float = 0
+    private var clickLevel: Float = 0
     private var elapsed: Int = 0
     private var noise: UInt32 = 0x9E37_79B9
     private var filter: SVFilter
@@ -271,6 +276,8 @@ struct DrumVoice: Sendable {
         case .closedHat, .openHat: (.highpass, 7_000)
         case .crash: (.highpass, 5_000)
         case .rim: (.bandpass, Self.rimClickHz)
+        case .cowbell: (.bandpass, Self.cowbellClickHz)
+        case .clave: (.bandpass, Self.claveClickHz)
         case .kick, .lowTom, .highTom: (.lowpass, 8_000)
         }
         filter = SVFilter(mode: setup.mode, cutoff: setup.cutoff, resonance: 0.2, sampleRate: sampleRate)
@@ -288,6 +295,8 @@ struct DrumVoice: Sendable {
         case .openHat: 0.30
         case .crash: 0.80
         case .rim: Self.rimSeconds
+        case .cowbell: Self.cowbellSeconds
+        case .clave: Self.claveSeconds
         }
     }
 
@@ -298,6 +307,8 @@ struct DrumVoice: Sendable {
         case .lowTom: 95
         case .highTom: 150
         case .rim: Self.rimHz
+        case .cowbell: Self.cowbellHz
+        case .clave: Self.claveHz
         default: 0
         }
     }
@@ -342,6 +353,64 @@ struct DrumVoice: Sendable {
     /// itself tries 8 hits a roll).
     static var rimModeLevel: Float { 0.42 }
     static var rimClickLevel: Float { 0.36 }
+
+    /// The cowbell. Struck metal rings in modes far from a harmonic series; here those of a free
+    /// circular plate (Chladni's figures (2,0), (0,1), (3,0) and (1,1)), about 1, 1.73, 2.33 and
+    /// 3.91 times the lowest, at 560 Hz, the two lowest loudest. Each is a two-pole resonator
+    /// struck once from 0, the higher ones dying sooner, over a 1 ms click of band noise at
+    /// 4 kHz where the stick meets the metal. The hit's envelope falls by a factor of e in 120 ms.
+    static var cowbellHz: Float { 560 }
+    static var cowbellSeconds: Float { 0.12 }
+    static var cowbellRatios: SIMD8<Float> { SIMD8(1, 1.73, 2.33, 3.91, 0, 0, 0, 0) }
+    static var cowbellLevels: SIMD8<Float> { SIMD8(1, 0.8, 0.35, 0.2, 0, 0, 0, 0) }
+    static var cowbellClickHz: Float { 4_000 }
+    static var cowbellClickSeconds: Float { 0.001 }
+    static var cowbellModeLevel: Float { 0.3 }
+    static var cowbellClickLevel: Float { 0.3 }
+
+    /// The clave. A hardwood bar struck by another rings in the bending modes of a bar free at
+    /// both ends, as the rim's stick does (1, 2.756 and 5.404 times the lowest), at 2.5 kHz and
+    /// almost only in its lowest, with a 0.5 ms click of band noise at 5 kHz. The hit's envelope
+    /// falls by a factor of e in 60 ms.
+    static var claveHz: Float { 2_500 }
+    static var claveSeconds: Float { 0.06 }
+    static var claveRatios: SIMD8<Float> { rimRatios }
+    static var claveLevels: SIMD8<Float> { SIMD8(1, 0.2, 0.08, 0, 0, 0, 0, 0) }
+    static var claveClickHz: Float { 5_000 }
+    static var claveClickSeconds: Float { 0.0005 }
+    static var claveModeLevel: Float { 0.5 }
+    static var claveClickLevel: Float { 0.2 }
+
+    /// A piece played by struck modes, the rim, the cowbell and the clave: its modes (the lanes
+    /// past `count` stay silent), how long the lowest rings against the hit's envelope (`ring`)
+    /// and how much sooner each higher one dies (`spread`), the modes' level, and the click's
+    /// length and level. Nil for every other piece.
+    struct Struck {
+        let ratios: SIMD8<Float>
+        let levels: SIMD8<Float>
+        let count: Int
+        let ring: Float
+        let spread: Float
+        let level: Float
+        let clickSeconds: Float
+        let clickLevel: Float
+    }
+
+    static func struck(_ piece: DrumKit.Piece) -> Struck? {
+        switch piece {
+        case .rim:
+            Struck(ratios: rimRatios, levels: rimLevels, count: 3, ring: 1.2, spread: 1.5, level: rimModeLevel,
+                   clickSeconds: rimClickSeconds, clickLevel: rimClickLevel)
+        case .cowbell:
+            Struck(ratios: cowbellRatios, levels: cowbellLevels, count: 4, ring: 2, spread: 1.2, level: cowbellModeLevel,
+                   clickSeconds: cowbellClickSeconds, clickLevel: cowbellClickLevel)
+        case .clave:
+            Struck(ratios: claveRatios, levels: claveLevels, count: 3, ring: 1, spread: 2, level: claveModeLevel,
+                   clickSeconds: claveClickSeconds, clickLevel: claveClickLevel)
+        default:
+            nil
+        }
+    }
 
     /// The punch kick. Its pitch falls in two stages, each an exponential on top of the kit's
     /// kick frequency and each scaled by the glide: the dive of the body, 90 Hz falling by a
@@ -440,28 +509,30 @@ struct DrumVoice: Sendable {
             squarePhase = Self.metalStart
             squareStep = Self.metalHz * (ratio / sampleRate)
         }
-        if piece == .rim {
-            // The stick's three modes, struck once from 0 like the modal toms', so they start
-            // without a step and the first sample holds only the click's noise; the lanes above
-            // them stay silent.
+        if let struck = Self.struck(piece) {
+            // The piece's modes, struck once from 0 like the modal toms', so they start without a
+            // step and the first sample holds only the click's noise; the lanes above them stay
+            // silent.
             let base = baseHz * ratio
             for k in 0..<8 {
-                guard k < 3 else {
+                guard k < struck.count else {
                     modeA1[k] = 0
                     modeA2[k] = 0
                     modeY1[k] = 0
                     modeY2[k] = 0
                     continue
                 }
-                let hz = Swift.min(base * Self.rimRatios[k], 0.45 * sampleRate)
+                let hz = Swift.min(base * struck.ratios[k], 0.45 * sampleRate)
                 let w = 2 * Float.pi * hz / sampleRate
-                let r = Self.coefficient(seconds: seconds * 1.2 / (1 + 1.5 * Float(k)), sampleRate: sampleRate)
+                let r = Self.coefficient(seconds: seconds * struck.ring / (1 + struck.spread * Float(k)), sampleRate: sampleRate)
                 modeA1[k] = 2 * r * cosf(w)
                 modeA2[k] = -r * r
-                modeY1[k] = Self.rimLevels[k] * sinf(w)
+                modeY1[k] = struck.levels[k] * sinf(w)
                 modeY2[k] = 0
             }
-            clickFrames = Swift.max(1, Int(Self.rimClickSeconds * sampleRate))
+            modeLevel = struck.level
+            clickLevel = struck.clickLevel
+            clickFrames = Swift.max(1, Int(struck.clickSeconds * sampleRate))
         }
         if playsModal {
             // Each mode a two-pole resonator, struck once: it rings sin(ωn)·rⁿ from 0, so the hit
@@ -488,6 +559,8 @@ struct DrumVoice: Sendable {
         case .closedHat, .openHat: 7_000
         case .crash: 5_000
         case .rim: Self.rimClickHz
+        case .cowbell: Self.cowbellClickHz
+        case .clave: Self.claveClickHz
         case .kick, .lowTom, .highTom: nil
         }
     }
@@ -564,16 +637,16 @@ struct DrumVoice: Sendable {
                 // Three quick bursts, then the tail: the hand-clap shape.
                 let burst = elapsed < 3 * clapGap ? Float(1) - Float(elapsed % Swift.max(1, clapGap)) / Float(Swift.max(1, clapGap)) : 0
                 sample = filter.process(nextNoise()) * Swift.max(burst, elapsed >= 3 * clapGap ? 1 : 0)
-            case .rim:
+            case .rim, .cowbell, .clave:
                 // y[n] plays, then the resonators step on: the first sample is y[0] = 0. The
                 // click falls from full to nothing over its length.
-                sample = Self.rimModeLevel * modeY2.sum()
+                sample = modeLevel * modeY2.sum()
                 let y = modeA1 * modeY1 + modeA2 * modeY2
                 modeY2 = modeY1
                 modeY1 = y
                 if elapsed < clickFrames {
                     let fall = 1 - Float(elapsed) / Float(clickFrames)
-                    sample += Self.rimClickLevel * fall * filter.process(nextNoise())
+                    sample += clickLevel * fall * filter.process(nextNoise())
                 }
             case .closedHat where playsMetal, .openHat where playsMetal:
                 squarePhase += squareStep
