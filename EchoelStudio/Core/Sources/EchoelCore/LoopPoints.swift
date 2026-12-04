@@ -1,10 +1,11 @@
 import Foundation
 
 /// An audio clip's loop points, chosen in Session: where in its file a pass starts, how much of
-/// the file a pass plays and how long the loop is. The clip plays at the file's own speed, so a
-/// part shorter than the loop leaves silence until the next pass and a longer one is cut at the
-/// loop. Pure: the sheet edits a copy and performs `commands(for:)` as one undo step when it is
-/// confirmed, so a clip that is playing takes all three at once.
+/// the file a pass plays and how long the loop is, and whether the clip follows the song's tempo
+/// from the tempo its file was played at. The clip plays at the file's own speed unless it
+/// follows, so a part shorter than the loop leaves silence until the next pass and a longer one
+/// is cut at the loop. Pure: the sheet edits a copy and performs `commands(for:)` as one undo
+/// step when it is confirmed, so a clip that is playing takes them all at once.
 public struct LoopPoints: Equatable, Sendable {
     /// First frame of the file a pass plays.
     public private(set) var offset: Int
@@ -12,6 +13,10 @@ public struct LoopPoints: Equatable, Sendable {
     public private(set) var frames: Int
     /// The loop's length.
     public private(set) var length: Tick
+    /// The tempo the file was played at, within `AudioRegion.nativeBPMRange`; nil when none is known.
+    public private(set) var nativeBPM: Double?
+    /// Whether the clip follows the song's tempo, stretched from `nativeBPM`; never without one.
+    public private(set) var followsTempo: Bool
     /// The part's length as it was last chosen, which `frames` shows as far as the file reaches
     /// after the start: a start dragged toward the file's end and back gives the part its length
     /// again instead of keeping what the end left of it.
@@ -24,6 +29,10 @@ public struct LoopPoints: Equatable, Sendable {
         frames = audio.length
         asked = audio.length
         length = clip.length
+        // What plays: a stored tempo no clip may follow is shown as none, and the clip as not
+        // following, as the engine plays it.
+        nativeBPM = audio.nativeBPM.flatMap { AudioRegion.nativeBPMRange.contains($0) ? $0 : nil }
+        followsTempo = audio.warpBPM != nil
     }
 
     /// Starts each pass at `frame` of a file `fileFrames` long. The part keeps its chosen length
@@ -47,6 +56,22 @@ public struct LoopPoints: Equatable, Sendable {
         length = Swift.min(Swift.max(ticks, 1), MusicalTime.maximumTick)
     }
 
+    /// Sets the tempo the file was played at, held to `AudioRegion.nativeBPMRange`; a value that
+    /// is no number changes nothing.
+    public mutating func setNativeBPM(_ bpm: Double) {
+        guard bpm.isFinite else { return }
+        let range = AudioRegion.nativeBPMRange
+        nativeBPM = Swift.min(Swift.max(bpm, range.lowerBound), range.upperBound)
+    }
+
+    /// Follows the song's tempo or plays the file at its own speed. Turned on with no tempo
+    /// known, the file is taken to have been played at `songBPM`, so nothing moves until one of
+    /// the two tempos does.
+    public mutating func setFollowsTempo(_ on: Bool, songBPM: Double) {
+        if on, nativeBPM == nil { setNativeBPM(songBPM.isFinite ? songBPM : Tempo.defaultBPM) }
+        followsTempo = on && nativeBPM != nil
+    }
+
     /// The commands that give `clip` these points; empty when it has them or is a note clip.
     public func commands(for clip: Clip) -> [Command] {
         guard let audio = clip.audio else { return [] }
@@ -55,7 +80,17 @@ public struct LoopPoints: Equatable, Sendable {
             steps.append(.setClipAudio(clip.id, offset: offset, length: frames))
         }
         if clip.length != length { steps.append(.setClipLength(clip.id, length: length)) }
+        if let nativeBPM, nativeBPM != audio.nativeBPM || followsTempo != (audio.warpBPM != nil) {
+            steps.append(.setClipWarp(clip.id, nativeBPM: nativeBPM, followsTempo: followsTempo))
+        }
         return steps
+    }
+
+    /// The tempo the part's beats are counted at: the file's own where the clip follows the
+    /// song's tempo — it then lasts that many beats at any tempo — and `songBPM` where it does not.
+    public func countingBPM(songBPM: Double) -> Double {
+        guard followsTempo, let nativeBPM else { return songBPM }
+        return nativeBPM
     }
 
     /// How many quarter notes the part lasts in a file recorded at `rate`, played at `bpm`; nil
