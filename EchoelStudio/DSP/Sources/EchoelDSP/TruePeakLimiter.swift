@@ -134,6 +134,26 @@ public final class TruePeakLimiter: @unchecked Sendable {
         queue.deallocate()
     }
 
+    /// Empties the delay, the detectors and the gain computer; the settings stay.
+    public func reset() {
+        let taps = Self.taps
+        histories.update(repeating: 0, count: 4 * 2 * taps)
+        historyPositions = (0, 0, 0, 0)
+        wetLeft.update(repeating: 0, count: lineLength)
+        wetRight.update(repeating: 0, count: lineLength)
+        write = 0
+        need.update(repeating: 1, count: needCount)
+        windowMin.update(repeating: 1, count: windowCount)
+        queue.update(repeating: 0, count: queueCount)
+        queueHead = 0
+        queueSize = 0
+        clock = 4 * needCount
+        windowSum = 0
+        rebuild = true
+        gain = 1
+        ceiling = ceilingTarget
+    }
+
     /// The gain reduction in dB (0 or less), for a meter.
     public var reduction: Double { 20 * Foundation.log10(Swift.max(gain, 1e-9)) }
 
@@ -149,6 +169,14 @@ public final class TruePeakLimiter: @unchecked Sendable {
 
     /// One stereo sample, in double precision: the step the C++ original takes per sample.
     public func tick(_ inLeft: Double, _ inRight: Double) -> (Double, Double) {
+        let out = step(inLeft, inRight)
+        return (out.left * out.gain, out.right * out.gain)
+    }
+
+    /// One stereo sample: the delayed signal before the gain, and the gain the limiter applies to
+    /// it. A chain that scales its output further (Deepmaster's output trim and match) multiplies
+    /// in the original's order with this.
+    func step(_ inLeft: Double, _ inRight: Double) -> (left: Double, right: Double, gain: Double) {
         ceiling += ceilingGlide * (ceilingTarget - ceiling)
         let x0 = inLeft * drive, x1 = inRight * drive
         wetLeft[write] = x0
@@ -157,7 +185,7 @@ public final class TruePeakLimiter: @unchecked Sendable {
         detect(x0, x1)
         limiterGain()
         let back = (write + lineLength - latency) % lineLength
-        let out = (wetLeft[back] * gain, wetRight[back] * gain)
+        let out = (left: wetLeft[back], right: wetRight[back], gain: gain)
         write = (write + 1) % lineLength
         return out
     }
@@ -303,7 +331,7 @@ public final class TruePeakLimiter: @unchecked Sendable {
     static func gain(_ dB: Double) -> Double { Foundation.exp(dB * 0.11512925464970229) }
 
     /// Polyphase Blackman-windowed sinc, each phase normalised to unity gain.
-    private static func kernel(taps: Int, factor: Int) -> UnsafeMutablePointer<Double> {
+    static func kernel(taps: Int, factor: Int) -> UnsafeMutablePointer<Double> {
         let h = UnsafeMutablePointer<Double>.allocate(capacity: factor * taps)
         h.initialize(repeating: 0, count: factor * taps)
         let length = factor * (taps - 1)
