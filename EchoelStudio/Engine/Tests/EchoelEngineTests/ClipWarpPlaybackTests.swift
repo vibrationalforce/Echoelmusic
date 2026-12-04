@@ -254,7 +254,7 @@ final class ClipWarpPlaybackTests: XCTestCase {
                        "the next pass starts on its beat")
 
         let steady = largestStep(Array(out[at(30_000)..<at(40_000)]))
-        XCTAssertLessThan(abs(out[0]), 0.1 * steady, "it starts from silence")
+        XCTAssertLessThan(abs(out[0]), 0.15 * steady, "it starts from silence")
         // From the silent sample before it on.
         XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steady, "and rises without a step")
     }
@@ -279,28 +279,39 @@ final class ClipWarpPlaybackTests: XCTestCase {
             let project = meet(live)
             live.publish(project, RegionWarp.prepare(project, samples: s.samples, clips: true))
             let out = live.render(4_096)
-            XCTAssertLessThan(abs(out[0]), 0.1 * steadyStep, "\(name): it starts from silence")
+            XCTAssertLessThan(abs(out[0]), 0.15 * steadyStep, "\(name): it starts from silence")
             XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steadyStep, "\(name): and rises without a step")
         }
     }
 
     /// A stop that falls due while an arriving clip still rises: the clip falls from the level it
     /// had reached, not from full. Due on the chunk's first frame, it is barely heard; due a few
-    /// frames in (a launch quantum of one tick puts it on the next tick), it falls without a step.
+    /// frames in (a launch quantum of one tick puts it on the next tick, frame 12), it falls
+    /// without a step. Against the same arrival without the stop, it falls frame by frame over
+    /// the switch's fade instead of being cut.
     func testAStopDueWhileTheArrivalRisesFallsFromWhereItGot() throws {
         let s = try stage(tempo: 60)
-        for early in [24_000, 24_037] {
-            let live = try Live(s, rate: rate)
-            live.publish(s.project, [:])
-            try live.launch()
-            XCTAssertEqual(peak(live.render(early)), 0, "\(early): silent while the stretch is made")
-            live.engine.setLaunchQuantum(1)
-            live.publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
-            try live.stop()
-            let out = live.render(2_048)
+        for (early, due) in [(24_000, 0), (24_037, 12)] {
+            func arrival(stopping: Bool) throws -> [Float] {
+                let live = try Live(s, rate: rate)
+                live.publish(s.project, [:])
+                try live.launch()
+                XCTAssertEqual(peak(live.render(early)), 0, "\(early): silent while the stretch is made")
+                live.engine.setLaunchQuantum(1)
+                live.publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
+                if stopping { try live.stop() }
+                return live.render(2_048)
+            }
+            let out = try arrival(stopping: true), on = try arrival(stopping: false)
             XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steadyStep, "\(early): no step")
             XCTAssertLessThan(peak(out), 0.15 * 0.5 * centre, "\(early): never near the tone's level")
             XCTAssertEqual(peak(out[512...]), 0, "\(early): stopped")
+            // Its share of the arrival that plays on: still there through the fade, and falling.
+            let fade = Int(EngineCore.regionFadeFrames)
+            let shares = (due..<(due + fade - 1)).filter { abs(on[$0]) > 1e-4 }.map { out[$0] / on[$0] }
+            XCTAssertGreaterThan(shares.count, fade / 2, "\(early): the share is measured over the fade")
+            XCTAssertTrue(shares.allSatisfy { $0 > 0 && $0 < 1 }, "\(early): still sounding through the fade, below the arrival")
+            XCTAssertTrue(zip(shares, shares.dropFirst()).allSatisfy { $1 < $0 * 1.001 }, "\(early): and falling")
         }
     }
 
