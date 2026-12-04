@@ -23,6 +23,7 @@ struct StandardEffectPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HostedPresetRow(slot: .insert(insert))
             if effect == .compressor || effect == .limiter || effect == .multibandCompressor {
                 ReductionMeter(slot: .insert(insert))
             }
