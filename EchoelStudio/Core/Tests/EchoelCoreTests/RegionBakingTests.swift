@@ -162,7 +162,8 @@ final class RegionBakingTests: XCTestCase {
             [.init(start: 30_000, length: 1_000, cents: 100), .init(start: 12_000, length: 1_000, cents: 100)],
             [.init(start: 12_000, length: 2_000, cents: 100), .init(start: 13_999, length: 1_000, cents: 100)],
             [.init(start: 90_000, length: 6_001, cents: 100)],
-            Array(repeating: .init(start: 12_000, length: 1, cents: 100), count: RegionBaking.NoteMove.maximum + 1),
+            // One note more than the most a bake keeps, each rising and apart: only the count fails.
+            (0...RegionBaking.NoteMove.maximum).map { .init(start: 12_000 + $0, length: 1, cents: 100) },
         ]
         for moved in refused {
             for strength in [0.0, 1] {
@@ -180,6 +181,8 @@ final class RegionBakingTests: XCTestCase {
         XCTAssertEqual(q.track(audio)?.regions.first?.bake?.pitchCorrection?.notes, edge,
                        "notes touching end to start, the last to the file's end")
         XCTAssertTrue(moving([], strength: 0.8).isValid, "an empty list is no notes")
+        let most = (0..<RegionBaking.NoteMove.maximum).map { RegionBaking.NoteMove(start: 12_000 + $0, length: 1, cents: 100) }
+        XCTAssertTrue(moving(most).isValid, "the most a bake keeps")
 
         // A song file that holds a broken note refuses to open, as any value out of range, and so
         // does one whose last note ends past its original.
