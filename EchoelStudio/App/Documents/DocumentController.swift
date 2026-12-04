@@ -2496,6 +2496,10 @@ final class DocumentController {
             lastError = "\(track.name) has no effect to bake."
             return
         }
+        guard !RegionBake.hearsAnotherTrack(store.project, track: trackID) else {
+            lastError = "Nothing was baked: an effect on \(track.name) has a key input from another track, and a bake cannot hear it."
+            return
+        }
         isExporting = true
         exportProgress = "Baking effects…"
         defer {

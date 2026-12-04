@@ -192,8 +192,15 @@ the three codes the system finds it by, each the four ASCII characters as one bi
 `aumu` an instrument, `aufx` or `aumf` an effect. A song keeps a plugin that is missing here; that
 track stays silent and names it.
 
-**Insert:** `{id, plugin, state, isBypassed}` — an effect (a plugin component of an effect type)
+**Insert:** `{id, plugin, state, isBypassed, keyInput}` — an effect (a plugin component of an effect type)
 on a track or the master, in signal order; `state` optional, as `pluginState`. At most 8 in one place.
+`keyInput` is optional, added inside format 5 on 2026-12-04: `{track}`, the id of a track of this
+song whose sound the effect's detector hears in place of its own. The sound is taken before that
+track's own inserts and fader, so a muted track still keys. Only Echoel's Compressor hears a key;
+any other effect plays as without one, and so does the Compressor while the engine cannot take a
+key from that track (today it takes one from instrument tracks, for effects on instrument and
+audio tracks). Without the field the effect hears itself. A build from before reads the song
+without the field and writes it back without it: the setting is lost there, nothing else.
 For Echoel's own standard effects the state is a property list that may carry, since 2026-11-04,
 `echoel.values`: an array of `[identifier, number]` pairs in parameter order (the identifiers of
 `EffectKernel.parameters`, never renamed). The master suggestion writes only these; a state with

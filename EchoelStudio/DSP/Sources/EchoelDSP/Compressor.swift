@@ -4,6 +4,10 @@ import Foundation
 /// stereo image never leans. Soft knee, attack and release in the dB domain, makeup gain and a
 /// dry/wet mix for parallel compression.
 ///
+/// With a key (`process(left:right:keyLeft:keyRight:frames:)`) another sound decides the gain:
+/// the detector hears the key and the sound only gets the gain, which is how a bass makes room
+/// for a kick.
+///
 /// Owned by the render thread. Nothing allocates.
 public struct Compressor: Sendable {
     public struct Settings: Equatable, Codable, Sendable {
@@ -108,12 +112,27 @@ public struct Compressor: Sendable {
 
     /// Processes `frames` samples in place.
     public mutating func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
+        process(left: left, right: right, keyLeft: nil, keyRight: nil, frames: frames)
+    }
+
+    /// Processes `frames` samples in place with a key: the detector hears `keyLeft` and `keyRight`
+    /// (`frames` samples each at least) in place of the sound, and the sound only gets the gain.
+    /// Without both sides of a key the sound keys itself, as in `process(left:right:frames:)`. A
+    /// key sample that is not a number counts as silence.
+    public mutating func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>,
+                                 keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?, frames: Int) {
         var env = reduction.isFinite ? reduction : 0
         var makeupGain = makeupNow, wetAmount = wetNow
         if frames > 0 { hasRun = true }
         for i in 0..<frames {
             let l = left[i].isFinite ? left[i] : 0, r = right[i].isFinite ? right[i] : 0
-            let peak = Swift.max(Swift.abs(l), Swift.abs(r))
+            let peak: Float
+            if let keyLeft, let keyRight {
+                let a = keyLeft[i].isFinite ? keyLeft[i] : 0, b = keyRight[i].isFinite ? keyRight[i] : 0
+                peak = Swift.max(Swift.abs(a), Swift.abs(b))
+            } else {
+                peak = Swift.max(Swift.abs(l), Swift.abs(r))
+            }
             let level = 20 * log10f(Swift.max(peak, 1e-9))
             let wanted = target(at: level)
             // More reduction follows at the attack, less at the release.

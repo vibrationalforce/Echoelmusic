@@ -41,7 +41,7 @@ extension Command {
         case setInstrumentParameter, loadInstrumentPreset, setInstrumentDevice, setInstrumentSample
         case setSamplerSlices
         case setInstrumentPlugin, setPluginState
-        case addInsert, removeInsert, moveInsert, setInsertBypass, setInsertState
+        case addInsert, removeInsert, moveInsert, setInsertBypass, setInsertState, setInsertKeyInput
         case addMasterInsert, removeMasterInsert, moveMasterInsert, setMasterInsertBypass, setMasterInsertState
         case addMedia, removeMedia
         case setVolume, setPan, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
@@ -102,6 +102,7 @@ extension Command {
         case .moveInsert: .moveInsert
         case .setInsertBypass: .setInsertBypass
         case .setInsertState: .setInsertState
+        case .setInsertKeyInput: .setInsertKeyInput
         case .addMasterInsert: .addMasterInsert
         case .removeMasterInsert: .removeMasterInsert
         case .moveMasterInsert: .moveMasterInsert
@@ -339,6 +340,11 @@ public enum CommandCatalog {
                                summary: "Stores the settings an effect reported, so the song reopens with them. Written by the app, not typed.",
                                parameters: [P("track", .trackID, "The track."), P("insert", .insertID, "The insert."),
                                             P("state", .string, "The effect's saved state, at most 8 MB; null to forget it.")])
+        case .setInsertKeyInput:
+            return CommandSpec(name: "insert.keyInput", title: "Key Input",
+                               summary: "Lets another track's sound decide an effect's gain: the Compressor on a bass, keyed by the kick, makes room for it. The key is taken before that track's own effects and fader.",
+                               parameters: [P("track", .trackID, "The track."), P("insert", .insertID, "The insert."),
+                                            P("key", .trackID, "The track whose sound is the key; null for none.", optional: true)])
         case .addMasterInsert:
             return CommandSpec(name: "master.insert.add", title: "Add Master Effect",
                                summary: "Adds an effect to the master's insert chain, after the master fader — where a final limiter goes.",

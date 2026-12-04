@@ -71,6 +71,8 @@ public enum Command: Codable, Equatable, Sendable {
     case moveInsert(track: TrackID, InsertID, toIndex: Int)
     case setInsertBypass(track: TrackID, InsertID, Bool)
     case setInsertState(track: TrackID, InsertID, Data?)
+    /// The track whose sound keys this insert's detector (`Insert.keyInput`); nil: none.
+    case setInsertKeyInput(track: TrackID, InsertID, key: TrackID?)
     /// The master's insert chain, after the master fader. Same rules as a track's.
     case addMasterInsert(id: InsertID, plugin: PluginComponent, index: Int?)
     case removeMasterInsert(InsertID)
@@ -588,6 +590,15 @@ extension Command {
             // A route on a parameter that is gone would refuse the song when it next opens.
             project.modRoutes.removeAll { $0.target.involves(id) }
             project.storedRoutes.kept.removeAll { $0.target?.involves(id) == true }
+            // An effect keyed by the track that is gone hears itself again.
+            for i in project.tracks.indices {
+                for j in project.tracks[i].inserts.indices where project.tracks[i].inserts[j].keyInput?.track == id {
+                    project.tracks[i].inserts[j].keyInput = nil
+                }
+            }
+            for j in project.masterInserts.indices where project.masterInserts[j].keyInput?.track == id {
+                project.masterInserts[j].keyInput = nil
+            }
 
         case let .renameTrack(id, name):
             let t = try project.requireTrack(id)
@@ -798,6 +809,11 @@ extension Command {
                 throw CommandError.invalidValue(parameter: "state", reason: "larger than \(PluginComponent.maximumStateBytes) bytes")
             }
             project.tracks[t].inserts[i].state = state
+
+        case let .setInsertKeyInput(trackID, id, key):
+            let (t, i) = try project.requireInsert(id, on: trackID)
+            if let key { _ = try project.requireTrack(key) }
+            project.tracks[t].inserts[i].keyInput = key.map { Insert.KeyInput(track: $0) }
 
         case let .addMasterInsert(id, plugin, index):
             guard !project.hasInsert(id) else { throw CommandError.duplicateID(id.description) }

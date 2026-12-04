@@ -193,6 +193,11 @@ public final class EngineCore: @unchecked Sendable {
     /// take in turn.
     private let busLeft: UnsafeMutablePointer<Float>
     private let busRight: UnsafeMutablePointer<Float>
+    /// Per slot, what its bus held before the track's own inserts ran, for the inserts that hear
+    /// that track (`EngineSnapshot.KeyTap`). Written at the start of `mixLanes` for the slots the
+    /// snapshot names, read by the chains of this chunk.
+    private let keyLeft: UnsafeMutablePointer<Float>
+    private let keyRight: UnsafeMutablePointer<Float>
     private let audioLeft: UnsafeMutablePointer<Float>
     private let audioRight: UnsafeMutablePointer<Float>
     private let returnLeft: UnsafeMutablePointer<Float>
@@ -446,6 +451,10 @@ public final class EngineCore: @unchecked Sendable {
         busLeft.initialize(repeating: 0, count: self.slotCapacity * Self.maximumFrames)
         busRight = .allocate(capacity: self.slotCapacity * Self.maximumFrames)
         busRight.initialize(repeating: 0, count: self.slotCapacity * Self.maximumFrames)
+        keyLeft = .allocate(capacity: self.slotCapacity * Self.maximumFrames)
+        keyLeft.initialize(repeating: 0, count: self.slotCapacity * Self.maximumFrames)
+        keyRight = .allocate(capacity: self.slotCapacity * Self.maximumFrames)
+        keyRight.initialize(repeating: 0, count: self.slotCapacity * Self.maximumFrames)
         audioLeft = .allocate(capacity: Self.maximumFrames)
         audioLeft.initialize(repeating: 0, count: Self.maximumFrames)
         audioRight = .allocate(capacity: Self.maximumFrames)
@@ -525,6 +534,8 @@ public final class EngineCore: @unchecked Sendable {
         sendMemory.deallocate()
         busLeft.deallocate()
         busRight.deallocate()
+        keyLeft.deallocate()
+        keyRight.deallocate()
         audioLeft.deallocate()
         heard.deallocate()
         audioRight.deallocate()
@@ -2183,8 +2194,24 @@ public final class EngineCore: @unchecked Sendable {
         base + slot * Self.maximumFrames
     }
 
+    /// Hands each keyed insert of a chain the sound it hears, for the chain's run that follows.
+    private func hand(_ keyed: [EngineSnapshot.KeyTap]) {
+        for tap in keyed where tap.slot >= 0 && tap.slot < slotCapacity {
+            tap.effect.hear(keyLeft: bus(tap.slot, keyLeft), keyRight: bus(tap.slot, keyRight))
+        }
+    }
+
+    /// After the chain's run: no insert keeps a pointer into this engine's memory.
+    private func takeBack(_ keyed: [EngineSnapshot.KeyTap]) {
+        for tap in keyed { tap.effect.hear(keyLeft: nil, keyRight: nil) }
+    }
+
     /// Every lane's bus through its inserts, then into the mix at its gains, then cleared. Runs
     /// for silent lanes too, so an effect's tail rings out after the last note.
+    ///
+    /// Before the first chain, the bus of every track that keys an insert is copied aside: an
+    /// insert hears that track as it played, before its inserts and its fader, whichever of the
+    /// two tracks comes first.
     ///
     /// Delay compensation (WS-PDC): the bus waits its `pre` line after the inserts, before the send
     /// taps and the fader, and its `direct` line after the send taps, before the fader — the sends
@@ -2194,10 +2221,17 @@ public final class EngineCore: @unchecked Sendable {
         guard let box = current else { return }
         let snapshot = box.snapshot
         let lines = box.lines
+        // What every keying track plays, before any chain changes or clears a bus.
+        for slot in snapshot.keySlots where slot >= 0 && slot < slotCapacity {
+            bus(slot, keyLeft).update(from: bus(slot, busLeft), count: frames)
+            bus(slot, keyRight).update(from: bus(slot, busRight), count: frames)
+        }
         for (index, lane) in snapshot.lanes.enumerated() {
             let (left, right) = pair(lane.output)
             let l = bus(lane.slot, busLeft), r = bus(lane.slot, busRight)
+            hand(lane.keyed)
             runChain(lane.inserts, CompensationLines.at(lines.instrumentChains, index), frames: frames, left: l, right: r)
+            takeBack(lane.keyed)
             waitIn(CompensationLines.at(lines.instrumentPre, index), CompensationLines.at(lines.instrumentPreSwitches, index),
                    frames: frames, left: l, right: r)
             let held = (mixFrom, mixTo)
@@ -2789,7 +2823,9 @@ public final class EngineCore: @unchecked Sendable {
                     audioRight[i] += inputRight[i]
                 }
             }
+            hand(lane.keyed)
             runChain(lane.inserts, program, frames: frames, left: audioLeft, right: audioRight)
+            takeBack(lane.keyed)
             waitIn(pre, preSwitch, frames: frames, left: audioLeft, right: audioRight)
             // A monitored input is new sound too: after the block that stops, it is heard at the
             // playhead's gains, not at the ones the song's tails ring out at.
