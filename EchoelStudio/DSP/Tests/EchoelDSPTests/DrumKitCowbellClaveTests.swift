@@ -64,7 +64,7 @@ final class DrumKitCowbellClaveTests: XCTestCase {
         XCTAssertEqual(DrumKit.Piece.forPitch(57), .crash)
         XCTAssertNil(DrumKit.Piece.forPitch(74))
         XCTAssertNil(DrumKit.Piece.forPitch(76))
-        XCTAssertEqual(DrumKit.Piece.allCases.suffix(2), [.cowbell, .clave], "new pieces go at the end")
+        XCTAssertEqual([DrumKit.Piece.cowbell, .clave].map(\.rawValue), [9, 10], "they went in at the end, after the rim")
     }
 
     /// Each stays under full scale and ends on its own, and reset silences it. Its modes start

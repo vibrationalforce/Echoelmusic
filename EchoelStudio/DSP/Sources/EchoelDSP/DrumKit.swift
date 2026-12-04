@@ -6,7 +6,7 @@ import Foundation
 public struct DrumKit: Sendable {
     public enum Piece: Int, CaseIterable, Sendable {
         // A new piece goes at the end: a host and the kernel find a piece by its raw value.
-        case kick, snare, clap, lowTom, highTom, closedHat, openHat, crash, rim, cowbell, clave
+        case kick, snare, clap, lowTom, highTom, closedHat, openHat, crash, rim, cowbell, clave, midTom, ride
 
         /// The General MIDI drum notes each piece answers to in a kit whose note 37 plays the
         /// clap, as every kit does until the rim is chosen (`DrumKit.piece(forPitch:)`); anything
@@ -71,6 +71,12 @@ public struct DrumKit: Sendable {
     /// What note 37, the General MIDI side stick, plays: the clap (as it always did), or the rim
     /// — a stick on the hoop, a short knock of the stick's own modes over a click.
     public enum SideStick: Int, Sendable { case clap, rim }
+    /// What notes 47 and 48, the General MIDI low-mid and high-mid toms, play: the high tom (as
+    /// they always did), or the mid tom, pitched between the low and the high one.
+    public enum MidTomNotes: Int, Sendable { case highTom, midTom }
+    /// What notes 51 and 59, the General MIDI ride cymbals, and 53, the ride bell, play: the
+    /// crash on 51 and 59 and nothing on 53 (as always), or the ride on all three.
+    public enum RideNotes: Int, Sendable { case crash, ride }
 
     private var voices: [DrumVoice]
     /// The hands' clap is a voice of its own beside the pieces' voices; a noise clap that still rings
@@ -78,6 +84,8 @@ public struct DrumKit: Sendable {
     private var hands: HitVoice
     private var clapHands = false
     private var sideStickRim = false
+    private var midToms = false
+    private var rides = false
     private let sampleRate: Float
 
     public init(sampleRate: Float = 48_000) {
@@ -89,10 +97,13 @@ public struct DrumKit: Sendable {
 
     public var activeVoiceCount: Int { voices.reduce(hands.isActive ? 1 : 0) { $0 + ($1.isActive ? 1 : 0) } }
 
-    /// The piece `pitch` strikes in this kit: the General MIDI map, with note 37 the rim once
-    /// it is chosen.
+    /// The piece `pitch` strikes in this kit: the General MIDI map, with note 37 the rim, notes
+    /// 47 and 48 the mid tom and notes 51, 53 and 59 the ride once each is chosen.
     public func piece(forPitch pitch: UInt8) -> Piece? {
-        pitch == 37 && sideStickRim ? .rim : Piece.forPitch(pitch)
+        if pitch == 37, sideStickRim { return .rim }
+        if pitch == 47 || pitch == 48, midToms { return .midTom }
+        if pitch == 51 || pitch == 53 || pitch == 59, rides { return .ride }
+        return Piece.forPitch(pitch)
     }
 
     public mutating func noteOn(pitch: UInt8, velocity: UInt8) {
@@ -156,6 +167,17 @@ public struct DrumKit: Sendable {
         sideStickRim = choice == .rim
     }
 
+    /// What notes 47 and 48 play from their next hit on; a ringing tom finishes. Render-safe.
+    public mutating func setMidTomNotes(_ choice: MidTomNotes) {
+        midToms = choice == .midTom
+    }
+
+    /// What notes 51, 53 and 59 play from their next hit on; a ringing cymbal finishes.
+    /// Render-safe.
+    public mutating func setRideNotes(_ choice: RideNotes) {
+        rides = choice == .ride
+    }
+
     /// The snare's model from its next hit on. Render-safe.
     public mutating func setSnareModel(_ model: SnareModel) {
         voices[Piece.snare.rawValue].shell = model == .shell
@@ -167,10 +189,11 @@ public struct DrumKit: Sendable {
         voices[Piece.openHat.rawValue].metal = model == .metal
     }
 
-    /// Both toms' model from their next hit on. Render-safe.
+    /// The toms' model from their next hit on, the mid tom's with the others'. Render-safe.
     public mutating func setTomModel(_ model: TomModel) {
         voices[Piece.lowTom.rawValue].modal = model == .modal
         voices[Piece.highTom.rawValue].modal = model == .modal
+        voices[Piece.midTom.rawValue].modal = model == .modal
     }
 
     /// Drums are one-shots: a note-off changes nothing.
@@ -278,7 +301,8 @@ struct DrumVoice: Sendable {
         case .rim: (.bandpass, Self.rimClickHz)
         case .cowbell: (.bandpass, Self.cowbellClickHz)
         case .clave: (.bandpass, Self.claveClickHz)
-        case .kick, .lowTom, .highTom: (.lowpass, 8_000)
+        case .ride: (.bandpass, Self.rideWashHz)
+        case .kick, .lowTom, .highTom, .midTom: (.lowpass, 8_000)
         }
         filter = SVFilter(mode: setup.mode, cutoff: setup.cutoff, resonance: 0.2, sampleRate: sampleRate)
     }
@@ -297,6 +321,8 @@ struct DrumVoice: Sendable {
         case .rim: Self.rimSeconds
         case .cowbell: Self.cowbellSeconds
         case .clave: Self.claveSeconds
+        case .midTom: 0.25
+        case .ride: Self.rideSeconds
         }
     }
 
@@ -309,6 +335,8 @@ struct DrumVoice: Sendable {
         case .rim: Self.rimHz
         case .cowbell: Self.cowbellHz
         case .clave: Self.claveHz
+        case .midTom: 120
+        case .ride: Self.rideHz
         default: 0
         }
     }
@@ -316,7 +344,7 @@ struct DrumVoice: Sendable {
     private var sweepHz: Float {
         switch piece {
         case .kick: 120
-        case .lowTom, .highTom: 60
+        case .lowTom, .highTom, .midTom: 60
         default: 0
         }
     }
@@ -381,10 +409,28 @@ struct DrumVoice: Sendable {
     static var claveModeLevel: Float { 0.5 }
     static var claveClickLevel: Float { 0.2 }
 
-    /// A piece played by struck modes, the rim, the cowbell and the clave: its modes (the lanes
-    /// past `count` stay silent), how long the lowest rings against the hit's envelope (`ring`)
-    /// and how much sooner each higher one dies (`spread`), the modes' level, and the click's
-    /// length and level. Nil for every other piece.
+    /// The ride. A cymbal's wash is a dense crowd of inharmonic partials; here it is the hats'
+    /// six square waves at their inharmonic ratios through a bandpass at 5 kHz, as analog drum
+    /// machines make their cymbals. The squares' edges meet in the filter as spikes about three
+    /// times the wash's own level, so a tanh rounds them before the level is set. Over it the
+    /// ping where the stick meets the plate: four modes of a free circular plate (the cowbell's
+    /// ratios) from 1.18 kHz, struck once and gone in about a third of the wash's time. The hit's
+    /// envelope falls by a factor of e in 1.2 s. At these levels a single hit peaks at 0.61 and a
+    /// roll of hits 50 ms apart at the longest decay at 0.89, at every whole tune at 44.1, 48 and
+    /// 96 kHz (200 hits, measured); the next hit lands on the last one's tail, so a roll is the
+    /// louder of the two.
+    static var rideHz: Float { 1_180 }
+    static var rideSeconds: Float { 1.2 }
+    static var rideWashHz: Float { 5_000 }
+    static var rideRatios: SIMD8<Float> { cowbellRatios }
+    static var rideLevels: SIMD8<Float> { SIMD8(1, 0.6, 0.45, 0.3, 0, 0, 0, 0) }
+    static var rideWashLevel: Float { 0.55 }
+    static var ridePingLevel: Float { 0.12 }
+
+    /// A piece played by struck modes, the rim, the cowbell and the clave, and the ride's ping:
+    /// its modes (the lanes past `count` stay silent), how long the lowest rings against the
+    /// hit's envelope (`ring`) and how much sooner each higher one dies (`spread`), the modes'
+    /// level, and the click's length and level. Nil for every other piece.
     struct Struck {
         let ratios: SIMD8<Float>
         let levels: SIMD8<Float>
@@ -407,6 +453,10 @@ struct DrumVoice: Sendable {
         case .clave:
             Struck(ratios: claveRatios, levels: claveLevels, count: 3, ring: 1, spread: 2, level: claveModeLevel,
                    clickSeconds: claveClickSeconds, clickLevel: claveClickLevel)
+        case .ride:
+            // No click: the wash starts at once.
+            Struck(ratios: rideRatios, levels: rideLevels, count: 4, ring: 0.3, spread: 1, level: ridePingLevel,
+                   clickSeconds: 0, clickLevel: 0)
         default:
             nil
         }
@@ -466,7 +516,7 @@ struct DrumVoice: Sendable {
         playsPunch = punch && piece == .kick
         playsShell = shell && piece == .snare
         playsMetal = metal && (piece == .closedHat || piece == .openHat)
-        playsModal = modal && (piece == .lowTom || piece == .highTom)
+        playsModal = modal && (piece == .lowTom || piece == .highTom || piece == .midTom)
         amp = 1
         let seconds = sound.decay == 1 ? decaySeconds : decaySeconds * sound.decay
         ampDecay = Self.coefficient(seconds: seconds, sampleRate: sampleRate)
@@ -503,7 +553,7 @@ struct DrumVoice: Sendable {
         } else if let cutoff = noiseCutoff {
             filter.setCutoff(cutoff)
         }
-        if playsMetal {
+        if playsMetal || piece == .ride {
             // Spread starts, the same on every hit: six squares that all start high would sum to
             // one spike on the first sample.
             squarePhase = Self.metalStart
@@ -561,7 +611,8 @@ struct DrumVoice: Sendable {
         case .rim: Self.rimClickHz
         case .cowbell: Self.cowbellClickHz
         case .clave: Self.claveClickHz
-        case .kick, .lowTom, .highTom: nil
+        case .ride: Self.rideWashHz
+        case .kick, .lowTom, .highTom, .midTom: nil
         }
     }
 
@@ -585,7 +636,7 @@ struct DrumVoice: Sendable {
         for i in buffer.indices {
             var sample: Float
             switch piece {
-            case .lowTom where playsModal, .highTom where playsModal:
+            case .lowTom where playsModal, .highTom where playsModal, .midTom where playsModal:
                 // y[n] plays, then the resonators step on: the first sample is y[0] = 0.
                 sample = 0.7 * modeY2.sum()
                 let y = modeA1 * modeY1 + modeA2 * modeY2
@@ -619,7 +670,7 @@ struct DrumVoice: Sendable {
                 lowLeft *= lowFall
                 upperLeft *= upperFall
                 snapLeft *= snapFall
-            case .kick, .lowTom, .highTom:
+            case .kick, .lowTom, .highTom, .midTom:
                 let hz = ratio == 1 ? baseHz + sweep : (baseHz + sweep) * ratio
                 phase += hz / sampleRate
                 if phase >= 1 { phase -= 1 }
@@ -648,6 +699,17 @@ struct DrumVoice: Sendable {
                     let fall = 1 - Float(elapsed) / Float(clickFrames)
                     sample += clickLevel * fall * filter.process(nextNoise())
                 }
+            case .ride:
+                // The wash, then the ping's resonators step on as the struck pieces' do.
+                squarePhase += squareStep
+                squarePhase -= squarePhase.rounded(.down)
+                let squares = SIMD8<Float>(repeating: 1).replacing(with: -1, where: squarePhase .>= 0.5)
+                var sum: Float = 0
+                for k in 0..<6 { sum += squares[k] }
+                sample = Self.rideWashLevel * tanhf(filter.process(sum)) + modeLevel * modeY2.sum()
+                let y = modeA1 * modeY1 + modeA2 * modeY2
+                modeY2 = modeY1
+                modeY1 = y
             case .closedHat where playsMetal, .openHat where playsMetal:
                 squarePhase += squareStep
                 squarePhase -= squarePhase.rounded(.down)
