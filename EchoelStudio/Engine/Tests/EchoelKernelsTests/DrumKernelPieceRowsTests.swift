@@ -24,11 +24,13 @@ final class DrumKernelPieceRowsTests: XCTestCase {
         kernel.setParameter(address(SynthParameter.drumsSideStick.key.rawValue), 1)
         kit.setSideStick(.rim)
         for (index, entry) in Self.pieces.enumerated() {
-            // Distinct values for every piece, each inside its row's range (tune −24…24,
-            // decay 0.1…4, level 0…1), so a swapped row changes the sound.
-            let tune = Float(index * 3 - 9)
-            let decay = Float(0.4) + Float(index) * Float(0.3)
-            let level = Float(0.3) + Float(index) * Float(0.1)
+            // Distinct values for every piece, each strictly inside its row's range (tune −24…24,
+            // decay 0.1…4, level 0…1) and none at a row's default, so a swapped or missing row
+            // changes the sound: a value the kernel clamps, or one it would use without the row,
+            // could not tell.
+            let tune = Float(index * 3 - 10)
+            let decay = Float(0.35) + Float(index) * Float(0.3)
+            let level = Float(0.1) + Float(index) * Float(0.08)
             for (suffix, value) in [("tune", tune), ("decay", decay), ("level", level)] {
                 let at = address("drums.\(entry.key).\(suffix)")
                 XCTAssertGreaterThanOrEqual(at, 0, "drums.\(entry.key).\(suffix) is a row")
@@ -55,16 +57,18 @@ final class DrumKernelPieceRowsTests: XCTestCase {
         let rows = InstrumentDevice.drums.parameters
         let sideStick = rows.firstIndex { $0.key == SynthParameter.drumsSideStick.key } ?? -1
         XCTAssertGreaterThan(sideStick, 0)
-        func hit(_ note: UInt8, sideStick value: Float?) -> [Float] {
+        /// A note on a new kernel whose row was set to each of `values` in turn.
+        func hit(_ note: UInt8, sideStick values: [Float] = []) -> [Float] {
             let kernel = DrumKernel(sampleRate: 48_000, maximumFrames: 4_096, level: 1)
-            if let value { kernel.setParameter(sideStick, value) }
+            for value in values { kernel.setParameter(sideStick, value) }
             kernel.receive(status: 0x90, note, 120)
             return render(kernel, frames: 2_400)
         }
-        XCTAssertEqual(hit(37, sideStick: nil), hit(39, sideStick: nil), "the clap, sample for sample")
-        XCTAssertNotEqual(hit(37, sideStick: 1), hit(39, sideStick: nil), "the rim")
-        XCTAssertEqual(hit(39, sideStick: 1), hit(39, sideStick: nil), "39 stays the clap")
-        XCTAssertEqual(hit(37, sideStick: 0), hit(39, sideStick: nil), "and back")
+        let clap = hit(39)
+        XCTAssertEqual(hit(37), clap, "the clap, sample for sample")
+        XCTAssertNotEqual(hit(37, sideStick: [1]), clap, "the rim")
+        XCTAssertEqual(hit(39, sideStick: [1]), clap, "39 stays the clap")
+        XCTAssertEqual(hit(37, sideStick: [1, 0]), clap, "and back: Rim, then Clap again on the same kernel")
     }
 
     private func render(_ kernel: DrumKernel, frames: Int) -> [Float] {
