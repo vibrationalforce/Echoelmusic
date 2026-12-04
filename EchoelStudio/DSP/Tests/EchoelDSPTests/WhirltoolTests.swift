@@ -996,6 +996,44 @@ final class WhirltoolTests: XCTestCase {
         }
     }
 
+    /// After a sound, in silence, the echo, the flanger and the chamber decay; they come to rest at
+    /// exactly zero instead of running on in ever smaller numbers, which cost several times the
+    /// arithmetic and never get there. At 1 kHz, so four minutes of silence are 240 000 samples.
+    func testInSilenceEveryLoopComesToRestAtZero() {
+        var settings = Whirltool.Settings()
+        settings.echo = 0.6
+        settings.feedback = 0.85
+        settings.motionEffect = 2
+        settings.texture = 1
+        settings.stoneRoom = 1
+        settings.architecture = 1
+        let unit = Whirltool(sampleRate: 1_000, settings: settings)
+        var loudest = 0.0
+        for n in 0..<1_000 {
+            let x = 0.5 * Foundation.sin(2 * Double.pi * 100 * Double(n) / 1_000)
+            let y = unit.tick(x, x, key: Swift.abs(x), tempo: 120, running: true)
+            loudest = Swift.max(loudest, Swift.abs(y.left))
+        }
+        XCTAssertGreaterThan(loudest, 0.1, "the sound plays")
+        XCTAssertFalse(unit.isAtRest, "and rings on")
+        for _ in 0..<240_000 { _ = unit.tick(0, 0, key: 0, tempo: 120, running: true) }
+        XCTAssertTrue(unit.isAtRest, "four minutes on, every loop is at exactly zero")
+        let y = unit.tick(0.5, 0.5, key: 0.5, tempo: 120, running: true)
+        XCTAssertNotEqual(y.left, 0, "and the next sound plays")
+    }
+
+    /// A note outside the keyboard, or one that is not a number, is held to it.
+    func testTheNoteIsHeldToTheKeyboard() {
+        let unit = Whirltool(sampleRate: 48_000)
+        unit.note = .nan
+        XCTAssertEqual(unit.note, 60)
+        unit.note = 400
+        XCTAssertEqual(unit.note, 127)
+        unit.note = -3
+        XCTAssertEqual(unit.note, 0)
+        XCTAssertEqual(Whirltool(sampleRate: 1e12).sampleRate, 48_000, "a rate past any converter's is not taken")
+    }
+
     func testResetRendersTheSameAsAFreshUnit() {
         for preset in [6, 11, 15, 17] {
             let unit = Whirltool(sampleRate: 48_000, settings: Whirltool.factoryPreset(preset))

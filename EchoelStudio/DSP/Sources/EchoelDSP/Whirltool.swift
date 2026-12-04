@@ -15,7 +15,7 @@ import Foundation
 ///   heard in the input.
 /// - **Echo.** A dotted-eighth echo on the song's beat, sent by Echo with Feedback.
 /// - **Half-speed slices** replay the last beat at half speed.
-/// - **Texture.** A medium (tape, VHS, vinyl) with wow, flutter and noise, chorus or flanger, a
+/// - **Texture.** A medium (tape, video tape, vinyl) with wow, flutter and noise, chorus or flanger, a
 ///   frozen loop of the last quarter second, and a stone chamber (vault, cistern, rail tunnel)
 ///   returned by Stone chamber.
 /// - Mix blends the dry input; Bypass fades to the dry input over 5 ms.
@@ -76,7 +76,7 @@ public final class Whirltool: @unchecked Sendable {
         public var halfSpeed = false
         /// The 32 points the Draw curve plays, each 0 … 1.
         public var draw = SIMD32<Double>(repeating: 0.5)
-        /// The medium (`mediumNames`): direct, tape, VHS or vinyl.
+        /// The medium (`mediumNames`): direct, tape, video tape or vinyl.
         public var medium: Int = 0
         /// Modulation effect (`motionEffectNames`): off, chorus or flanger.
         public var motionEffect: Int = 0
@@ -146,7 +146,7 @@ public final class Whirltool: @unchecked Sendable {
             "4 bars (16 beats)",
         ]
         public static let motionModeNames = ["Transport sync", "Free running", "MIDI retrigger"]
-        public static let mediumNames = ["Direct", "Tape", "VHS", "Vinyl playback"]
+        public static let mediumNames = ["Direct", "Tape", "Video tape", "Vinyl playback"]
         public static let motionEffectNames = ["Off", "Chorus", "Flanger"]
         public static let voicingNames = ["Manual", "Major third", "Minor third", "Fifth and octave", "Auto diatonic"]
         public static let architectureNames = ["Stone vault", "Cistern", "Rail tunnel"]
@@ -204,13 +204,21 @@ public final class Whirltool: @unchecked Sendable {
     private enum ID {
         static let cut = 0, res = 1, filter = 2, curve = 3, rate = 4, depth = 5, env = 6, attack = 7
         static let release = 8, midi = 9, pitch1 = 10, pitch2 = 11, harmony = 12, drive = 13, delay = 14
-        static let feedback = 15, mix = 16, mode = 17, bypass = 18, halfTime = 19, draw = 20
+        static let feedback = 15, mix = 16, mode = 17, bypass = 18, halfSpeedSlices = 19, draw = 20
         static let media = 52, motionFX = 53, textureMix = 54, stoneRoom = 55, freeze = 56, voicing = 57
         static let spaceModel = 58, wow = 59, flutter = 60, noise = 61, count = 62
     }
 
-    /// One cycle of the curve, in beats, per `cycle` index.
-    private static let beats: SIMD8<Double> = [0.25, 1.0 / 3, 0.5, 1, 1.5, 4, 8, 16]
+    /// One cycle of the curve, in beats, per `cycle` index. Computed from an initialiser: the
+    /// render thread reads it, a stored static is made on first use behind a lock, and an array
+    /// literal allocates.
+    private static var beats: SIMD8<Double> { SIMD8(0.25, 1.0 / 3, 0.5, 1, 1.5, 4, 8, 16) }
+
+    /// A state that feeds back, at rest: below 1e-30 it is zero. A loop that only decays would
+    /// otherwise run on in subnormal numbers, which cost several times the arithmetic and never
+    /// reach zero; the desktop plug-in sets the processor's flush-to-zero mode instead.
+    @inline(__always)
+    static func rest(_ x: Double) -> Double { Swift.abs(x) < 1e-30 ? 0 : x }
 
     /// A buffer of doubles allocated once and zeroed in place.
     private struct Buffer {
@@ -224,6 +232,8 @@ public final class Whirltool: @unchecked Sendable {
         }
 
         func clear() { data.update(repeating: 0, count: size) }
+        /// Whether every sample is exactly zero.
+        var isEmpty: Bool { (0..<size).allSatisfy { data[$0] == 0 } }
         func free() { data.deallocate() }
 
         subscript(index: Int) -> Double {
@@ -254,8 +264,13 @@ public final class Whirltool: @unchecked Sendable {
     public var tempo: Double = 120
     /// Whether the song plays; in Transport sync the curve stands while it does not.
     public var transportRunning = true
-    /// The last MIDI note, which MIDI tracking follows (60 leaves the cutoff where it is).
-    public var note: Double = 60
+    /// The last MIDI note, 0 … 127, which MIDI tracking follows (60 leaves the cutoff where it
+    /// is); a value that is not a number is 60.
+    public var note: Double = 60 {
+        didSet {
+            if !(note >= 0 && note <= 127) { note = note.isFinite ? Self.clamp(note, 0, 127) : 60 }
+        }
+    }
     /// How often a non-finite state emptied the unit since `init`, for a diagnostic.
     public private(set) var recoveries = 0
 
@@ -275,7 +290,8 @@ public final class Whirltool: @unchecked Sendable {
     private var wasFollowing = false, lastCycle = -1, expectedBeat = 0.0
 
     public init(sampleRate: Double, settings: Settings = Settings()) {
-        let rate = sampleRate >= 1_000 && sampleRate.isFinite ? sampleRate : 48_000
+        // The lines hold about 100 bytes for each hertz: a rate past any converter's is not taken.
+        let rate = sampleRate >= 1_000 && sampleRate <= 1_536_000 ? sampleRate : 48_000
         self.sampleRate = rate
         self.settings = settings.clamped
         target = .allocate(capacity: ID.count)
@@ -324,6 +340,12 @@ public final class Whirltool: @unchecked Sendable {
 
     /// Test hook: puts a NaN into the filter state, as a numerical fault would.
     func poison() { s1[0] = .nan }
+
+    /// Test hook: whether every state that feeds back has come to rest at exactly zero. It reads
+    /// the lines whole: never on the render thread.
+    var isAtRest: Bool {
+        envelope == 0 && s1 == .zero && s2 == .zero && echoLine.0.isEmpty && echoLine.1.isEmpty && texture.isAtRest
+    }
 
     /// A MIDI note-on: MIDI tracking follows it, and in MIDI retrigger the curve starts over.
     public func noteOn(_ pitch: Int) {
@@ -396,7 +418,7 @@ public final class Whirltool: @unchecked Sendable {
                          space: v[ID.stoneRoom], hold: v[ID.freeze] > 0.5, wow: v[ID.wow] * 0.01,
                          fast: v[ID.flutter] * 0.01, noiseLevel: v[ID.noise] * 0.01)
         let k = -Foundation.expm1(-1_000 / (fs * (key > envelope ? v[ID.attack] : v[ID.release])))
-        envelope += k * (key - envelope)
+        envelope = Self.rest(envelope + k * (key - envelope))
         let curve = curveValue(phase)
         if running || Int(v[ID.mode]) != 0 {
             phase = Self.wrap(phase + tempo / (60 * fs * Self.beats[Int(v[ID.rate])]))
@@ -417,7 +439,7 @@ public final class Whirltool: @unchecked Sendable {
             let echoBuffer = c == 0 ? echoLine.0 : echoLine.1
             sliceLine[slicePos] = x[c]
             var source = x[c]
-            if v[ID.halfTime] > 0.5 {
+            if v[ID.halfSpeedSlices] > 0.5 {
                 let period = 60 * fs / tempo
                 let elapsed = slicePhase * period
                 let now = sliceLine.read(slicePos, 2 + 0.5 * elapsed)
@@ -428,8 +450,8 @@ public final class Whirltool: @unchecked Sendable {
             let z = Foundation.tanh(source * drive) / drive
             let bp = (s1[c] + g * (z - s2[c])) / (1 + g * (g + d))
             let lp = s2[c] + g * bp
-            s1[c] = 2 * bp - s1[c]
-            s2[c] = 2 * lp - s2[c]
+            s1[c] = Self.rest(2 * bp - s1[c])
+            s2[c] = Self.rest(2 * lp - s2[c])
             let hp = z - d * bp - lp
             let f: Double
             switch filterType {
@@ -450,7 +472,7 @@ public final class Whirltool: @unchecked Sendable {
             let wet = Self.lerp(f, 0.5 * voices, v[ID.harmony])
             let longest = Double(echoBuffer.size - 2), lag = 45 * fs / tempo
             let repeated = echoBuffer.read(ep, lag < longest ? lag : longest)
-            echoBuffer[ep] = wet + repeated * v[ID.feedback]
+            echoBuffer[ep] = Self.rest(wet + repeated * v[ID.feedback])
             // The wet path runs on every sample, so filter, pitch and echo stay continuous; at
             // Mix 0 and once the bypass fade has settled the output is the dry input itself.
             out[c] = Self.crossfade(Self.crossfade(dry[c], wet + repeated * v[ID.delay], v[ID.mix]), dry[c], fade)
@@ -489,7 +511,7 @@ public final class Whirltool: @unchecked Sendable {
         target[ID.mix] = s.mix
         target[ID.mode] = Double(s.motionMode)
         target[ID.bypass] = s.bypass ? 1 : 0
-        target[ID.halfTime] = s.halfSpeed ? 1 : 0
+        target[ID.halfSpeedSlices] = s.halfSpeed ? 1 : 0
         for i in 0..<32 { target[ID.draw + i] = s.draw[i] }
         target[ID.media] = Double(s.medium)
         target[ID.motionFX] = Double(s.motionEffect)
@@ -774,6 +796,12 @@ extension Whirltool {
             setSpace(0)
         }
 
+        /// Test hook: whether every state that feeds back is exactly zero (`Whirltool.isAtRest`).
+        var isAtRest: Bool {
+            tone == .zero && damp == .zero && line.0.isEmpty && line.1.isEmpty
+                && room.0.isEmpty && room.1.isEmpty && room.2.isEmpty && room.3.isEmpty
+        }
+
         private func roomLine(_ i: Int) -> Buffer {
             switch i {
             case 0: room.0
@@ -875,14 +903,14 @@ extension Whirltool {
                 let wave = Foundation.sin(Self.tau * (phase + Double(c) * 0.22))
                 let sweep = motion == 2 ? 0.0017 + 0.0014 * wave : 0.016 + 0.005 * wave
                 let delayed = motion != 0 ? delay(buffer, sweep * fs) : 0
-                buffer[pos] = x[c] + (motion == 2 ? 0.47 * amount * delayed : 0)
+                buffer[pos] = Whirltool.rest(x[c] + (motion == 2 ? 0.47 * amount * delayed : 0))
                 var y = motion != 0 ? Whirltool.lerp(x[c], 0.55 * x[c] + 0.55 * delayed, amount) : x[c]
                 if media != 0 {
                     let wobble = 0.003 + 0.0017 * wow * Foundation.sin(Self.tau * drift)
                         + 0.00022 * fast * Foundation.sin(Self.tau * flutter)
                     let z = delay(buffer, wobble * fs)
                     let hz: Double = media == 2 ? 3_600 : media == 3 ? 7_800 : 11_000
-                    tone[c] += -Foundation.expm1(-Self.tau * hz / fs) * (z - tone[c])
+                    tone[c] = Whirltool.rest(tone[c] - Foundation.expm1(-Self.tau * hz / fs) * (z - tone[c]))
                     let push = media == 1 ? 1.8 : 1.3
                     let color = Foundation.tanh(tone[c] * push) / push
                     let lift = Foundation.sin(Self.tau * drift)
@@ -894,11 +922,11 @@ extension Whirltool {
             pos = (pos + 1) % line.0.size
             var sum = 0.0
             for i in 0..<4 {
-                damp[i] += damping * (roomLine(i)[cursor[i]] - damp[i])
+                damp[i] = Whirltool.rest(damp[i] + damping * (roomLine(i)[cursor[i]] - damp[i]))
                 sum += damp[i]
             }
             for i in 0..<4 {
-                roomLine(i)[cursor[i]] = 0.35 * x[i % 2] + reflect * (damp[i] - 0.5 * sum)
+                roomLine(i)[cursor[i]] = Whirltool.rest(0.35 * x[i % 2] + reflect * (damp[i] - 0.5 * sum))
                 cursor[i] = (cursor[i] + 1) % pathLength[i]
             }
             walls[wp] = 0.5 * (x[0] + x[1])
