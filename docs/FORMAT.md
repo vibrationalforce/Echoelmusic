@@ -233,7 +233,7 @@ build played it, and an earlier build that meets them ignores them:
   0 dB. Echoel writes it only when it is not 0.
 - `nativeBPM` (20 … 999) and `followsTempo` (true or false, absent false) — warp: with both set,
   the region follows the song's tempo, its pitch unchanged, stretched from `nativeBPM`. Echoel sets
-  warp on audio regions only. `nativeBPM` is kept while warp is off, so switching it back on finds it.
+  warp on audio regions and, inside a clip's `audio`, on audio clips. `nativeBPM` is kept while warp is off, so switching it back on finds it.
 - `warpMode` — how a warped region stretches (added 2026-11-06): `beats` (each attack is kept on
   its beat and played once), `tones` (absent; the stretch every earlier build played) or `rePitch`
   (tempo and pitch move together, like tape). A name a reader does not know is kept, saved back
@@ -291,7 +291,9 @@ that overlap or name another folder's take refuse the song.
 
 **Clip:** `id`, `name`, `length` (ticks; the loop length), `notes` — required; optional `audio`
 (`{media, offset, length}` in frames: an audio loop, on an audio track, with no notes or controls,
-in session slots only) and `controls`.
+in session slots only; since 2026-12-04 also an audio region's warp keys `nativeBPM` and
+`followsTempo`, read as a region's: with both set the clip follows the song's opening tempo, its
+pitch unchanged, and a tempo outside 20 … 999 plays the file at its own speed) and `controls`.
 
 A clip that more than one placement or session slot names is a **linked copy** (an alias): every
 one of them plays the same notes, and an edit to the clip is heard in all of them. Nothing else is
