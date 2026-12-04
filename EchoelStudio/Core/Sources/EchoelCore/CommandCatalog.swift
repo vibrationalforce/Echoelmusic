@@ -67,6 +67,7 @@ extension Command {
         case makePlacementUnique
         case placeSubtitles, setSubtitleText, setSubtitleTiming, removeSubtitle
         case setBodyTake, removeBodyTake
+        case setClipWarp
     }
 
     public var kind: Kind {
@@ -132,6 +133,7 @@ extension Command {
         case .renameClip: .renameClip
         case .setClipLength: .setClipLength
         case .setClipAudio: .setClipAudio
+        case .setClipWarp: .setClipWarp
         case .addNotes: .addNotes
         case .updateNotes: .updateNotes
         case .removeNotes: .removeNotes
@@ -497,6 +499,12 @@ public enum CommandCatalog {
                                parameters: [P("clip", .clipID, "An audio clip."),
                                             P("offset", .integer, "First frame of the file that plays."),
                                             P("frames", .integer, "How many frames of the file play.")])
+        case .setClipWarp:
+            return CommandSpec(name: "clip.warp", title: "Set Clip Warp",
+                               summary: "Sets whether an audio clip follows the song's tempo, keeping its pitch, and the tempo its file was played at (20 to 999 BPM).",
+                               parameters: [P("clip", .clipID, "An audio clip."),
+                                            P("nativeBPM", .number, "The tempo the file was played at."),
+                                            P("followsTempo", .boolean, "True: the clip follows the song's tempo.")])
         case .addNotes:
             return CommandSpec(name: "notes.add", title: "Add Notes",
                                summary: "Adds notes to a MIDI clip.",

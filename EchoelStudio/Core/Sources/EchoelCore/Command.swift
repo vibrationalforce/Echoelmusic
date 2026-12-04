@@ -128,6 +128,9 @@ public enum Command: Codable, Equatable, Sendable {
     case setClipLength(ClipID, length: Tick)
     /// An audio clip's loop points: `length` frames of its file from `offset` play in each pass.
     case setClipAudio(ClipID, offset: Int, length: Int)
+    /// Whether an audio clip follows the song's tempo, and the tempo its file was played at
+    /// (`AudioRegion.nativeBPMRange`). Following, it keeps its pitch and spans its beats.
+    case setClipWarp(ClipID, nativeBPM: Double, followsTempo: Bool)
 
     // Notes
     case addNotes(ClipID, [Note])
@@ -1076,6 +1079,7 @@ extension Command {
             guard project.clipLocation(id) == nil else { throw CommandError.duplicateID(id.description) }
             try Self.validateLength(length)
             try project.validate(audio)
+            if let nativeBPM = audio.nativeBPM { try Self.validateNativeBPM(nativeBPM) }
             project.tracks[t].clips.append(Clip(id: id, name: try Names.validated(name, parameter: "name"),
                                                 length: length, audio: audio))
 
@@ -1106,6 +1110,16 @@ extension Command {
             audio.offset = offset
             audio.length = length
             try project.validate(audio)
+            project.tracks[t].clips[c].audio = audio
+
+        case let .setClipWarp(id, nativeBPM, followsTempo):
+            let (t, c) = try project.requireClip(id)
+            guard var audio = project.tracks[t].clips[c].audio else {
+                throw CommandError.invalidValue(parameter: "clip", reason: "only an audio clip follows the tempo")
+            }
+            try Self.validateNativeBPM(nativeBPM)
+            audio.nativeBPM = nativeBPM
+            audio.followsTempo = followsTempo ? true : nil
             project.tracks[t].clips[c].audio = audio
 
         case let .addNotes(id, notes):
@@ -1532,6 +1546,14 @@ extension Command {
     static func validateLength(_ length: Tick) throws {
         guard length > 0, length <= MusicalTime.maximumTick else {
             throw CommandError.invalidValue(parameter: "length", reason: "must be within 1…\(MusicalTime.maximumTick) ticks")
+        }
+    }
+
+    /// The tempo a file was played at, as a region and an audio clip store it.
+    static func validateNativeBPM(_ nativeBPM: Double) throws {
+        guard nativeBPM.isFinite, AudioRegion.nativeBPMRange.contains(nativeBPM) else {
+            throw CommandError.invalidValue(parameter: "nativeBPM",
+                                            reason: "must be within \(AudioRegion.nativeBPMRange.lowerBound)…\(AudioRegion.nativeBPMRange.upperBound) BPM")
         }
     }
 

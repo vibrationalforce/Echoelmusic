@@ -478,17 +478,35 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// The audio an audio clip plays: `length` frames of a song file from `offset`, at the file's
-/// own speed. A pass shorter than the clip's loop leaves silence until the next; a longer one is
-/// cut at the loop.
+/// own speed, or stretched to the song's tempo where the clip follows it (`warpBPM`). A pass
+/// shorter than the clip's loop leaves silence until the next; a longer one is cut at the loop.
 public struct ClipAudio: Codable, Equatable, Sendable {
     public var media: MediaID
     public var offset: Int
     public var length: Int
+    /// The tempo the file was played at (`AudioRegion.nativeBPMRange`), heard at import or set by
+    /// a command. Kept while the clip does not follow the song's tempo, so switching it back on
+    /// finds it. Added inside format 5; an older song has none.
+    public var nativeBPM: Double?
+    /// Whether the clip follows the song's tempo, its pitch unchanged; absent is false.
+    public var followsTempo: Bool?
 
-    public init(media: MediaID, offset: Int = 0, length: Int) {
+    public init(media: MediaID, offset: Int = 0, length: Int, nativeBPM: Double? = nil, followsTempo: Bool? = nil) {
         self.media = media
         self.offset = offset
         self.length = length
+        self.nativeBPM = nativeBPM
+        self.followsTempo = followsTempo
+    }
+
+    /// The tempo the clip is stretched from: its `nativeBPM` where it follows the song's tempo and
+    /// that tempo is one a region could have. Any other clip plays its file at the file's speed,
+    /// as a stored value out of range does — the same rule as a region's (`AudioRegion.warpBPM`).
+    public var warpBPM: Double? {
+        guard followsTempo == true, let nativeBPM, nativeBPM.isFinite, AudioRegion.nativeBPMRange.contains(nativeBPM) else {
+            return nil
+        }
+        return nativeBPM
     }
 }
 
