@@ -47,12 +47,22 @@ final class SamplePitchTests: XCTestCase {
         XCTAssertNil(SamplePitch.reading(of: sine(220), sampleRate: .nan))
     }
 
+    /// Each reading is a call of its own on the same samples, side by side (`sideBySide`). The first
+    /// readings have ended before any repeat starts, so whatever a call leaves behind reaches every
+    /// repeat, as it did one after another.
     func testTheSameInputAlwaysGivesTheSameReading() {
-        let input = sine(330)
-        let first = SamplePitch.reading(of: input, sampleRate: rate)
-        XCTAssertNotNil(first)
-        for _ in 0..<3 { XCTAssertEqual(SamplePitch.reading(of: input, sampleRate: rate), first) }
-        XCTAssertEqual(SamplePitch.measure(noise(), sampleRate: rate), SamplePitch.measure(noise(), sampleRate: rate))
+        let input = sine(330), noisy = noise(), rate = self.rate
+        let first = sideBySide(2) { index in
+            index == 0 ? SamplePitch.reading(of: input, sampleRate: rate) : SamplePitch.measure(noisy, sampleRate: rate)
+        }
+        guard first.count == 2 else { return XCTFail("\(first.count) of 2 first readings") }
+        XCTAssertNotNil(first[0])
+        let again = sideBySide(4) { index in
+            index < 3 ? SamplePitch.reading(of: input, sampleRate: rate) : SamplePitch.measure(noisy, sampleRate: rate)
+        }
+        guard again.count == 4 else { return XCTFail("\(again.count) of 4 repeats") }
+        for reading in again.prefix(3) { XCTAssertEqual(reading, first[0]) }
+        XCTAssertEqual(again[3], first[1], "the noise reads the same again")
     }
 
     func testABufferIsReadAsItsMonoMix() throws {

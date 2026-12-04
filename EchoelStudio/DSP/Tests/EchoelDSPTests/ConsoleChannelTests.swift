@@ -42,10 +42,14 @@ final class ConsoleChannelTests: XCTestCase {
 
     private func decibels(_ a: Double) -> Double { 20 * log10(Swift.max(a, 1e-12)) }
 
+    /// The 1st, 2nd and 3rd of the 1 kHz tone in `out`, in dBFS.
+    private func harmonics(of out: [Float]) -> (h1: Double, h2: Double, h3: Double) {
+        (decibels(amplitude(out, at: 1_000)), decibels(amplitude(out, at: 2_000)), decibels(amplitude(out, at: 3_000)))
+    }
+
     /// The 1st, 2nd and 3rd of a 1 kHz tone at `amplitude` through `settings`, in dBFS.
     private func harmonics(_ settings: ConsoleChannel.Settings, amplitude a: Double = 0.5) -> (h1: Double, h2: Double, h3: Double) {
-        let out = run(ConsoleChannel(sampleRate: rate, settings: settings), sine(1_000, amplitude: a)).left
-        return (decibels(amplitude(out, at: 1_000)), decibels(amplitude(out, at: 2_000)), decibels(amplitude(out, at: 3_000)))
+        harmonics(of: run(ConsoleChannel(sampleRate: rate, settings: settings), sine(1_000, amplitude: a)).left)
     }
 
     /// What the channel does to a quiet tone at `hz`, in dB.
@@ -89,17 +93,38 @@ final class ConsoleChannelTests: XCTestCase {
     /// Even and Odd add to what each circuit gives of its own: step by step more Even is more of
     /// the 2nd against the tone and more Odd more of the 3rd, with no hole on the way. (Added the
     /// other way round, Even first took the valve's own 2nd away.)
+    ///
+    /// Each render has a channel of its own; they run side by side (`sideBySide`) and are read in
+    /// the order the steps compare them.
     func testEvenAndOddAddToWhatEachCircuitGives() {
+        let drives = [0.0, 12], shares = [0.25, 0.5, 0.75, 1]
+        // Every render the steps read, in their order: none, then even and odd for each share.
+        var all: [ConsoleChannel.Settings] = []
         for circuit in 0...3 {
-            for drive in [0.0, 12] {
+            for drive in drives {
+                all.append(.init(circuit: circuit, drive: drive))
+                for share in shares {
+                    all.append(.init(circuit: circuit, drive: drive, even: share))
+                    all.append(.init(circuit: circuit, drive: drive, odd: share))
+                }
+            }
+        }
+        let settings = all
+        let test = Apart(value: self)
+        let measured = sideBySide(settings.count) { index in test.value.harmonics(settings[index]) }
+        guard measured.count == settings.count else { return XCTFail("\(measured.count) of \(settings.count) renders") }
+        var next = 0
+        for circuit in 0...3 {
+            for drive in drives {
                 let which = "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB"
-                let none = harmonics(.init(circuit: circuit, drive: drive))
+                let none = measured[next]
+                next += 1
                 var second = none.h2 - none.h1, third = none.h3 - none.h1
-                for share in [0.25, 0.5, 0.75, 1] {
-                    let even = harmonics(.init(circuit: circuit, drive: drive, even: share))
+                for share in shares {
+                    let even = measured[next], odd = measured[next + 1]
+                    next += 2
                     XCTAssertGreaterThan(even.h2 - even.h1, second + 0.1, "\(which), even \(share)")
                     second = even.h2 - even.h1
-                    let odd = harmonics(.init(circuit: circuit, drive: drive, odd: share))
                     XCTAssertGreaterThan(odd.h3 - odd.h1, third + 0.1, "\(which), odd \(share)")
                     third = odd.h3 - odd.h1
                 }
@@ -263,23 +288,33 @@ final class ConsoleChannelTests: XCTestCase {
 
     /// Even and Odd work on what the circuit gives, which is bounded, so the whole curve never
     /// turns back: however hard it is driven, the tone does not give way to its own overtone.
+    ///
+    /// One render a case, read twice — its harmonics and which way up the tone comes out — each
+    /// with a channel of its own, side by side (`sideBySide`).
     func testOddAtItsMostNeverLetsTheToneGiveWayToItsOvertone() {
         XCTAssertEqual(ConsoleChannel.circuitNames.count, ConsoleChannel.circuitCount)
+        var all: [(settings: ConsoleChannel.Settings, tone: Double)] = []
         for circuit in 0...3 {
             for drive in [12.0, 19.5, 24] {
-                for amplitude in [0.5, 1.0] {
-                    let h = harmonics(.init(circuit: circuit, drive: drive, even: 1, odd: 1), amplitude: amplitude)
-                    let which = "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB, tone \(amplitude)"
-                    XCTAssertGreaterThan(h.h1, h.h3 + 3, which)
-                    XCTAssertGreaterThan(h.h1, h.h2 + 3, which)
-                    // And the right way up: a curve that turned back would give the tone back upside down.
-                    let out = run(ConsoleChannel(sampleRate: rate, settings: .init(circuit: circuit, drive: drive, even: 1, odd: 1)),
-                                  sine(1_000, amplitude: amplitude)).left
-                    var dot = 0.0
-                    for index in 24_000..<48_000 { dot += Double(out[index]) * sin(2 * Double.pi * 1_000 * Double(index - late) / 48_000) }
-                    XCTAssertGreaterThan(dot, 0, which)
-                }
+                for tone in [0.5, 1.0] { all.append((.init(circuit: circuit, drive: drive, even: 1, odd: 1), tone)) }
             }
+        }
+        let cases = all
+        let test = Apart(value: self)
+        let outs = sideBySide(cases.count) { index in
+            test.value.run(ConsoleChannel(sampleRate: test.value.rate, settings: cases[index].settings),
+                           test.value.sine(1_000, amplitude: cases[index].tone)).left
+        }
+        XCTAssertEqual(outs.count, cases.count, "every case rendered")
+        for (played, out) in zip(cases, outs) {
+            let h = harmonics(of: out)
+            let which = "\(ConsoleChannel.circuitNames[played.settings.circuit]) at \(played.settings.drive) dB, tone \(played.tone)"
+            XCTAssertGreaterThan(h.h1, h.h3 + 3, which)
+            XCTAssertGreaterThan(h.h1, h.h2 + 3, which)
+            // And the right way up: a curve that turned back would give the tone back upside down.
+            var dot = 0.0
+            for index in 24_000..<48_000 { dot += Double(out[index]) * sin(2 * Double.pi * 1_000 * Double(index - late) / 48_000) }
+            XCTAssertGreaterThan(dot, 0, which)
         }
     }
 

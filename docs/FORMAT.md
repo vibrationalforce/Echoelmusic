@@ -155,8 +155,9 @@ key → number, e.g. `synth.cutoff`: the synth's `synth.*`, the drums' `drums.le
 1 metal), `drums.tomModel` (0 sine, 1 modal) and per piece `drums.<piece>.tune` (semitones, −24 … 24),
 `drums.<piece>.decay` (a factor on the piece's length, 0.1 … 4) and `drums.<piece>.level` (0 … 1) for the
 pieces `kick` · `snare` · `clap` · `lowTom` · `highTom` · `closedHat` · `openHat` · `crash`, and, from 2026-12-04,
-`drums.kickModel` (0 sine, 1 punch), `drums.snareModel` (0 noise, 1 shell) and `drums.clapModel` (0 noise, 1 hands); absent plays the kit
-as it always sounded — the sampler's
+`drums.kickModel` (0 sine, 1 punch), `drums.snareModel` (0 noise, 1 shell), `drums.clapModel` (0 noise, 1 hands),
+`drums.sideStick` (the piece note 37 plays: 0 the clap, 1 the rim) and the rim's `drums.rim.tune`, `drums.rim.decay` and
+`drums.rim.level`, ranged as the other pieces' rows; absent plays the kit as it always sounded — the sampler's
 `sampler.root` (0 … 127, the key that plays the sample at its own speed), `sampler.attack`,
 `sampler.release` (seconds), `sampler.level` (0 … 1) and `sampler.mode` (0 gate, 1 one-shot); a key
 absent plays its default, and every device's values are kept whichever device plays), optional
@@ -232,7 +233,7 @@ build played it, and an earlier build that meets them ignores them:
   0 dB. Echoel writes it only when it is not 0.
 - `nativeBPM` (20 … 999) and `followsTempo` (true or false, absent false) — warp: with both set,
   the region follows the song's tempo, its pitch unchanged, stretched from `nativeBPM`. Echoel sets
-  warp on audio regions only. `nativeBPM` is kept while warp is off, so switching it back on finds it.
+  warp on audio regions and, inside a clip's `audio`, on audio clips. `nativeBPM` is kept while warp is off, so switching it back on finds it.
 - `warpMode` — how a warped region stretches (added 2026-11-06): `beats` (each attack is kept on
   its beat and played once), `tones` (absent; the stretch every earlier build played) or `rePitch`
   (tempo and pitch move together, like tape). A name a reader does not know is kept, saved back
@@ -290,7 +291,9 @@ that overlap or name another folder's take refuse the song.
 
 **Clip:** `id`, `name`, `length` (ticks; the loop length), `notes` — required; optional `audio`
 (`{media, offset, length}` in frames: an audio loop, on an audio track, with no notes or controls,
-in session slots only) and `controls`.
+in session slots only; since 2026-12-04 also an audio region's warp keys `nativeBPM` and
+`followsTempo`, read as a region's: with both set the clip follows the song's opening tempo, its
+pitch unchanged, and a tempo outside 20 … 999 refuses the song) and `controls`.
 
 A clip that more than one placement or session slot names is a **linked copy** (an alias): every
 one of them plays the same notes, and an edit to the clip is heard in all of them. Nothing else is

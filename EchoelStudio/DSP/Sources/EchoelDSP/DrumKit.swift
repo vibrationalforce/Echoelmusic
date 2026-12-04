@@ -319,22 +319,29 @@ struct DrumVoice: Sendable {
     static let membraneLevels = SIMD8<Float>(1, 0.55, 0.4, 0.3, 0.2, 0.15, 0, 0)
 
     /// The rim. A stick struck on the hoop rings in its own bending modes, those of a bar free at
-    /// both ends: 1, 2.756 and 5.404 times the lowest (the roots of cos x · cosh x = 1). Each is a
-    /// two-pole resonator struck once, as the modal toms' are, the higher ones dying sooner; over
-    /// them a click of band noise for the first 1.5 ms, where the stick meets the metal. The
-    /// knock lasts 45 ms to a factor of e.
+    /// both ends: about 1, 2.756 and 5.404 times the lowest, the squares of the ratios of the
+    /// first roots of cos x · cosh x = 1 (4.730, 7.853 and 10.996). Each is a two-pole resonator
+    /// struck once, as the modal toms' are, the higher ones dying sooner; over them a click of
+    /// band noise for the first 1.5 ms, where the stick meets the metal. The hit's envelope falls
+    /// by a factor of e in 45 ms, and each mode rings down inside it, so the lowest mode falls by
+    /// e in about 25 ms and the higher ones sooner.
     static var rimHz: Float { 520 }
     static var rimSeconds: Float { 0.045 }
     static var rimRatios: SIMD8<Float> { SIMD8(1, 2.756, 5.404, 0, 0, 0, 0, 0) }
     static var rimLevels: SIMD8<Float> { SIMD8(1, 0.6, 0.35, 0, 0, 0, 0, 0) }
     static var rimClickHz: Float { 3_000 }
     static var rimClickSeconds: Float { 0.0015 }
-    /// How loud the modes and the click are in the hit: at the kit's defaults a little quieter
-    /// than the snare and louder than the clap note 37 plays until the rim is chosen. A roll of
-    /// hits 50 ms apart stays under full level at any tune with decays up to 4, at 44.1, 48 and
-    /// 96 kHz: a re-hit carries the ringing one over, which is why a single hit stays lower.
-    static var rimModeLevel: Float { 0.5 }
-    static var rimClickLevel: Float { 0.43 }
+    /// How loud the modes and the click are in the hit: at the kit's defaults, by RMS over the
+    /// first 100 ms, quieter than the snare and louder than the clap note 37 plays until the rim
+    /// is chosen (`DrumKitRimTests`). A re-hit carries the ringing one over, so a roll reaches
+    /// higher than a single hit, and how high depends on the click's noise, which differs from
+    /// hit to hit: what follows is a measurement of the kit's own noise, not a bound. Hits 50 ms
+    /// apart at decay 4, every whole tune, at 44.1, 48 and 96 kHz, peaked at 0.87 over 8 hits,
+    /// 0.90 over 60 and 0.95 over 400 (2026-12-04, all three at 44.1 kHz, the first two at tune
+    /// 23 and the third at tune 19; a probe test rolling the kit as `DrumKitRimTests` does, which
+    /// itself tries 8 hits a roll).
+    static var rimModeLevel: Float { 0.42 }
+    static var rimClickLevel: Float { 0.36 }
 
     /// The punch kick. Its pitch falls in two stages, each an exponential on top of the kit's
     /// kick frequency and each scaled by the glide: the dive of the body, 90 Hz falling by a
@@ -434,8 +441,9 @@ struct DrumVoice: Sendable {
             squareStep = Self.metalHz * (ratio / sampleRate)
         }
         if piece == .rim {
-            // The stick's three modes, struck once from 0 like the modal toms', so the knock
-            // starts without a step; the lanes above them stay silent.
+            // The stick's three modes, struck once from 0 like the modal toms', so they start
+            // without a step and the first sample holds only the click's noise; the lanes above
+            // them stay silent.
             let base = baseHz * ratio
             for k in 0..<8 {
                 guard k < 3 else {

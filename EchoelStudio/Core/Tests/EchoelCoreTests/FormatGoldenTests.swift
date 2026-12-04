@@ -873,6 +873,42 @@ final class FormatGoldenTests: XCTestCase {
     }
     """.utf8)
 
+    /// An audio clip that follows the song's tempo from 100 BPM (`nativeBPM` and `followsTempo`
+    /// inside its `audio`, optional inside format 5, 2026-12-04), next to one that plays its file
+    /// as it is.
+    static let formatFiveClipWarp = Data("""
+    {
+      "formatVersion": 5,
+      "name": "Following",
+      "tempo": 120,
+      "timeSignature": { "numerator": 4, "denominator": 4 },
+      "master": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+      "media": [
+        { "id": "3ED10000-0000-4000-8000-0000000000B1", "name": "Break",
+          "path": "Media/3ED10000-0000-4000-8000-0000000000B1.wav", "frameCount": 96000, "sampleRate": 48000 }
+      ],
+      "scenes": [],
+      "modRoutes": [],
+      "tracks": [
+        {
+          "id": "7A000000-0000-4000-8000-0000000000B2",
+          "name": "Break",
+          "kind": "audio",
+          "colorIndex": 0,
+          "mixer": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+          "clips": [
+            { "id": "C11B0000-0000-4000-8000-0000000000B3", "name": "Follows", "length": 3840, "notes": [],
+              "audio": { "media": "3ED10000-0000-4000-8000-0000000000B1", "offset": 0, "length": 96000,
+                         "nativeBPM": 100, "followsTempo": true } },
+            { "id": "C11B0000-0000-4000-8000-0000000000B4", "name": "As It Is", "length": 3840, "notes": [],
+              "audio": { "media": "3ED10000-0000-4000-8000-0000000000B1", "offset": 0, "length": 96000 } }
+          ],
+          "placements": [], "slots": []
+        }
+      ]
+    }
+    """.utf8)
+
     /// Format 5 (body recording BR-2, 2026-11-27): two body takes beside the routes on their sources —
     /// the pulse switched off and stating 0.2 %, the breath in two stretches with a gap between them,
     /// each stretch its ticks and its values in two lists, and among the values one that needs all
@@ -944,7 +980,7 @@ final class FormatGoldenTests: XCTestCase {
                      formatFourRegionEdits, formatFourArpeggio, formatFourMarkers, formatFourTakes, formatFourLighting,
                      formatFourTexture, formatFourBake, formatFourMotion, formatFourGrade, formatFourSubtitles,
                      formatFourDDSPProfile, formatFourStereoInput, Self.formatFourFromTheFuture, Self.formatFiveBodyTakes,
-                     Self.formatFiveKeyInput] {
+                     Self.formatFiveKeyInput, Self.formatFiveClipWarp] {
             let project = try ProjectCodec.decode(data)
             XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project)
         }
@@ -1665,6 +1701,23 @@ final class FormatGoldenTests: XCTestCase {
                                               with: "\"keyInput\": { \"track\": \"7A000000-0000-4000-8000-0000000000FF\" }")
         XCTAssertNotEqual(stray, text, "the replacement must land")
         XCTAssertThrowsError(try ProjectCodec.decode(Data(stray.utf8)), "a key from no track of the song")
+    }
+
+    /// A clip that follows the tempo opens with it and writes back exactly the five keys of its
+    /// `audio`; one that does not writes the three it always had.
+    func testAClipOpensWithItsWarpAndWritesBackExactlyItsKeys() throws {
+        let project = try ProjectCodec.decode(Self.formatFiveClipWarp)
+        let clips = try XCTUnwrap(project.tracks.first?.clips)
+        XCTAssertEqual(clips.map { $0.audio?.nativeBPM }, [100, nil])
+        XCTAssertEqual(clips.map { $0.audio?.followsTempo }, [true, nil])
+        XCTAssertEqual(clips.map { $0.audio?.warpBPM }, [100, nil])
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: ProjectCodec.encode(project)) as? [String: Any])
+        let stored = try XCTUnwrap((root["tracks"] as? [[String: Any]])?.first?["clips"] as? [[String: Any]])
+        XCTAssertEqual(stored.count, 2)
+        XCTAssertEqual(Set(try XCTUnwrap(stored[0]["audio"] as? [String: Any]).keys),
+                       ["media", "offset", "length", "nativeBPM", "followsTempo"])
+        XCTAssertEqual(Set(try XCTUnwrap(stored[1]["audio"] as? [String: Any]).keys), ["media", "offset", "length"],
+                       "a clip that does not follow writes no warp key")
     }
 
     func testAFormatFiveFileOpensWithItsBodyTakesAndSavesThemByteForByte() throws {

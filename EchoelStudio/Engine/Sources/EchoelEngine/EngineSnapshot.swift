@@ -315,8 +315,8 @@ public struct EngineSnapshot: Sendable {
     /// other one's own output is quiet, and every send still arrives, so the return a track feeds
     /// carries its reverb. Isolating a track quiets every return; the stems of one song add up
     /// to its mix.
-    /// `warped` holds the stretch of every warped region (`RegionWarp`); one whose stretch is not
-    /// there yet is silent.
+    /// `warped` holds the stretch of every warped region and of every session clip that follows the
+    /// tempo (`RegionWarp`); one whose stretch is not there yet is silent.
     public init(plan: PlaybackPlan, project: Project, slots: [TrackID: Int], sampleRate: Double, generation: UInt64,
                 samples: [MediaID: SampleBuffer] = [:], units: [TrackID: any HostedInstrument] = [:],
                 effects: [TrackID: [any HostedProcessor]] = [:], outputChannels: Int = 2,
@@ -416,6 +416,7 @@ public struct EngineSnapshot: Sendable {
                 return KeyTap(effect: effect, slot: slot)
             }
         }
+        let clipSong = RegionWarp.song(forClipsOf: project)
         audioLanes = project.tracks.filter { $0.kind == .audio }.map { track in
             let audible = !track.mixer.isMuted && (!anySolo || track.mixer.isSoloed)
             let outward = audible && heard(track.id)
@@ -429,6 +430,22 @@ public struct EngineSnapshot: Sendable {
             let inputs = Self.monitored(monitoring[track.id], right: monitoringRight[track.id])
             let loops = track.clips.compactMap { clip -> AudioLoop? in
                 guard let audio = clip.audio, let buffer = samples[audio.media], sampleRate > 0, sampleRate.isFinite else { return nil }
+                if let region = RegionWarp.region(of: clip) {
+                    // A clip that follows the tempo plays its stretch, which already runs at the
+                    // song's tempo; never at the wrong speed. Until the stretch for this key is in
+                    // (a new clip, a new tempo) it is a loop of no frames: silent, but the session
+                    // keeps it, so a launched clip stays launched on its beat and sounds from the
+                    // snapshot that brings the stretch. A missing loop would read as a deleted clip
+                    // and stop it. A clip with nothing to stretch (its part past the end of the
+                    // file as loaded) has no key, and no loop. One whose stretch cannot be made at
+                    // all, longer than `RegionWarp.maximumFrames`, waits silent like one not in yet.
+                    guard let key = RegionWarp.key(of: region, in: clipSong, buffer: buffer) else { return nil }
+                    guard let stretched = warped[key], stretched.frameCount > 0 else {
+                        return AudioLoop(clip: clip.id, buffer: buffer, offset: 0, length: 0, step: 1, loopLength: clip.length)
+                    }
+                    return AudioLoop(clip: clip.id, buffer: stretched, offset: 0, length: Double(stretched.frameCount),
+                                     step: stretched.sampleRate / sampleRate, loopLength: clip.length)
+                }
                 let length = Swift.min(audio.length, buffer.frameCount - audio.offset)
                 guard audio.offset >= 0, length > 0 else { return nil }
                 return AudioLoop(clip: clip.id, buffer: buffer, offset: Double(audio.offset), length: Double(length),

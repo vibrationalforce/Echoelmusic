@@ -2146,17 +2146,24 @@ final class DocumentController {
         dropBufferUnlessHeld(imported.file.id)
     }
 
-    /// Copies an audio file into the song as a session clip of an audio track, looping over the
-    /// nearest whole number of bars, in a scene's slot — one undo step.
+    /// Copies an audio file into the song as a session clip of an audio track, in a scene's slot —
+    /// one undo step. Its tempo is heard as a placed file's is (`TempoDetector`, settled by a tempo
+    /// its name states, `TempoHint`): with one, the clip follows the song's tempo from it and loops
+    /// over the whole bars the file spans at it, so a 132 loop in a 120 song stays a loop of its
+    /// bars. A file with neither plays at its own speed, looping over the nearest whole number of
+    /// bars at the song's tempo.
     func importAudioClip(_ source: URL, onto track: TrackID, scene: SceneID) async {
-        guard let imported = await importMedia(source, placing: { file, _ in
+        let beats = TempoAnalysis.beatsPerBar(at: 0, in: store.project)
+        guard let imported = await importMedia(source, hearingTempoIn: beats, placing: { file, heard in
             let project = store.project
-            let length = Arranging.loopLength(seconds: Double(file.frameCount) / file.sampleRate, bpm: project.tempo,
+            let native = AudioRegion.nativeBPM(heard: TempoHint.resolve(name: file.name, heard: heard?.bpm))
+            let length = Arranging.loopLength(seconds: Double(file.frameCount) / file.sampleRate, bpm: native ?? project.tempo,
                                               signature: project.timeSignature)
             let clip = ClipID()
             return [.addMedia(file),
                     .createAudioClip(track: track, id: clip, name: file.name, length: length,
-                                     audio: ClipAudio(media: file.id, length: file.frameCount)),
+                                     audio: ClipAudio(media: file.id, length: file.frameCount, nativeBPM: native,
+                                                      followsTempo: native == nil ? nil : true)),
                     .setSlot(track: track, scene: scene, clip: clip)]
         }) else { return }
         perform(imported.commands, title: "Import \(imported.file.name)")
