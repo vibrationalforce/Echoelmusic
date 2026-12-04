@@ -27,6 +27,7 @@ struct VideoExportView: View {
     @AppStorage(VideoExportView.fieldBlendKey) private var fieldBlend = FieldLayer.Blend.off
     /// Percent, 0 … 100.
     @AppStorage(VideoExportView.fieldOpacityKey) private var fieldOpacity = FieldLayer().opacityPercent
+    @AppStorage(SongMenu.zipExportsKey) private var zipExports = false
 
     var body: some View {
         NavigationStack {
@@ -148,8 +149,12 @@ struct VideoExportView: View {
         failure = nil
         Task {
             if let url = await documents.exportVideo(plugins: engine.plugins, options: chosen) {
-                router.share(url)
-                dismiss()
+                if let shareURL = await documents.shareExport(url, asZIP: zipExports) {
+                    router.share(shareURL)
+                    dismiss()
+                } else {
+                    failure = documents.lastError
+                }
             } else {
                 // What this export left on its way out: a failure writes its message there.
                 failure = documents.lastError
