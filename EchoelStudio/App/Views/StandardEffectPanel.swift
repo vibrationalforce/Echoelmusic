@@ -25,6 +25,7 @@ struct StandardEffectPanel: View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             // The effect's factory presets (Squish's programs); nothing for an effect without any.
             HostedPresetRow(slot: .insert(insert))
+            varyButton
             if effect == .compressor || effect == .limiter || effect == .multibandCompressor || effect == .busCompressor
                 || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
@@ -63,6 +64,17 @@ extension StandardEffectPanel {
         let all = EffectKernel.parameters(for: effect)
         guard effect == .harmonizer, let style = all.first(where: { $0.identifier == "style" }) else { return all }
         return [style] + all.filter { $0.identifier != "style" }
+    }
+
+    /// The preset generator: a new sound a random step from this one (`EffectVariation`), one undo
+    /// step. The effect's levels, its solo and listen switches and the song's key stay as they are.
+    var varyButton: some View {
+        Button("Vary") {
+            engine.plugins.vary(effect, in: .insert(insert), into: store)
+        }
+        .buttonStyle(ToolButtonStyle())
+        .disabled(!engine.plugins.isLoaded(.insert(insert)))
+        .accessibilityHint("Moves this effect's sound a random step. Levels, solos and the key stay. Undo puts it back.")
     }
 
     /// Where a parameter of this insert is automated and learned.

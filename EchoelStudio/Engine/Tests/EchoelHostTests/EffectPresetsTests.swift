@@ -58,6 +58,22 @@ final class EffectPresetsTests: XCTestCase {
         }
     }
 
+    /// Vary moves the sound through the tree exactly as `EffectVariation` moves the values it read
+    /// there, and leaves what it keeps, here Squish's output, alone.
+    func testVaryMovesTheSoundThroughTheTreeAndKeepsTheOutput() throws {
+        let squish = try unit(.squish)
+        let tree = try XCTUnwrap(squish.parameterTree)
+        let rows = EffectKernel.parameters(for: .squish)
+        func values() -> [Float] { rows.map { tree.parameter(withAddress: AUParameterAddress($0.address))?.value ?? .nan } }
+        let before = values()
+        EffectPresets.vary(.squish, tree: tree, seed: 11)
+        let after = values()
+        XCTAssertEqual(after, EffectVariation.vary(rows, values: before, amount: EffectVariation.pageAmount, seed: 11))
+        XCTAssertNotEqual(after, before, "the sound moved")
+        let output = try XCTUnwrap(rows.firstIndex { $0.identifier == "output" })
+        XCTAssertEqual(after[output], before[output])
+    }
+
     /// A song's saved sound restored into the unit is not a preset any more, and the app's row says so.
     func testARestoredStateIsNoPreset() throws {
         let squish = try unit(.squish)

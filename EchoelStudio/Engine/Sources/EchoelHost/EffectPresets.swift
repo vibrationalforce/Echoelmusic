@@ -1,4 +1,5 @@
 import AudioToolbox
+import EchoelCore
 import EchoelKernels
 
 /// An effect kernel's factory presets as its Audio Unit offers them to a host and to the app's
@@ -29,6 +30,18 @@ public enum EffectPresets {
     public static func apply(_ preset: EffectKernelPreset, to tree: AUParameterTree) {
         for (address, value) in preset.values.enumerated() {
             tree.parameter(withAddress: AUParameterAddress(address))?.value = AUValue(value)
+        }
+    }
+
+    /// Moves the effect's sound a random step from `seed` (`EffectVariation`, the page's amount)
+    /// through the tree, as `apply` sets a preset: the tree's values are the sound it starts from,
+    /// and only a value that moved is set. Off the render thread, like `apply`.
+    public static func vary(_ effect: StandardEffect, tree: AUParameterTree, seed: UInt64) {
+        let rows = EffectKernel.parameters(for: effect)
+        let current = rows.map { tree.parameter(withAddress: AUParameterAddress($0.address))?.value ?? $0.defaultValue }
+        let varied = EffectVariation.vary(rows, values: current, amount: EffectVariation.pageAmount, seed: seed)
+        for (row, (before, after)) in zip(rows, zip(current, varied)) where after != before {
+            tree.parameter(withAddress: AUParameterAddress(row.address))?.value = after
         }
     }
 }

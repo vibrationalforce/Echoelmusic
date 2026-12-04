@@ -890,6 +890,17 @@ final class PluginHost {
         return true
     }
 
+    /// Moves the sound of one of Echoel's own effects in `slot` a random step
+    /// (`EffectPresets.vary`) and stores it in the song as one undo step, as a chosen preset is.
+    /// False when no unit is loaded there.
+    @discardableResult
+    func vary(_ effect: StandardEffect, in slot: Slot, into songStore: ProjectStore) -> Bool {
+        guard let tree = loaded[slot]?.unit.parameterTree else { return false }
+        EffectPresets.vary(effect, tree: tree, seed: UInt64.random(in: .min ... .max))
+        store(into: songStore, only: slot, title: "Vary")
+        return true
+    }
+
     /// Saves the sound of the unit in `slot` as a preset of the musician's own. The system keeps it
     /// for that plugin, in every host; the song keeps the sound itself, as always. Nil when nothing
     /// was saved.
