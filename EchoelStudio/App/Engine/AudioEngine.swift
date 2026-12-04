@@ -55,8 +55,9 @@ final class AudioEngine {
     @ObservationIgnored private var watchdog = RenderWatchdog()
     @ObservationIgnored private var watchTask: Task<Void, Never>?
     /// The last second's render load with the route's buffer and output latency, once a second
-    /// while the song plays; nil while it is stopped and in the first second after Play. Only the
-    /// load line under the transport reads it (`RenderLoadLine`, Law 6).
+    /// while the song plays; nil from Play until a whole second has been measured, and again once
+    /// the watch sees the song stopped (within a second). Only the load line under the transport
+    /// reads it, and only while the song plays (`RenderLoadLine`, Law 6).
     private(set) var loadShown: LoadShown?
 
     /// A second of render load as the load line shows it.
@@ -797,12 +798,16 @@ final class AudioEngine {
     /// seconds read since then, merged.
     @ObservationIgnored private var loadSeconds = 0
     @ObservationIgnored private var loadWindow = RenderLoad.Reading()
+    /// When the window started: a watch already running when Play came keeps its own tick, so
+    /// its first tick can come a moment after Play.
+    @ObservationIgnored private var loadWindowStart = ContinuousClock.now
 
     /// Play starts a fresh window of render load.
     private func startLoadWindow() {
         loadSeconds = 0
         loadWindow = RenderLoad.Reading()
         loadShown = nil
+        loadWindowStart = ContinuousClock.now
         _ = core?.load.take()
     }
 
@@ -813,6 +818,13 @@ final class AudioEngine {
     /// (`startLoadWindow`): a pause's idle callbacks are not counted.
     private func reportLoad(of core: EngineCore) {
         let second = core.load.take()
+        // A tick soon after Play (a Stop and Play within one second keeps the watch's tick) has
+        // measured only a moment, maybe no callback at all: the log keeps it, the line waits for
+        // the next whole second instead of calling it one.
+        guard ContinuousClock.now - loadWindowStart >= .milliseconds(900) || loadShown != nil else {
+            loadWindow = loadWindow.merging(second)
+            return
+        }
         let session = AVAudioSession.sharedInstance()
         loadShown = LoadShown(reading: second, bufferSeconds: session.ioBufferDuration,
                               outputSeconds: session.outputLatency)

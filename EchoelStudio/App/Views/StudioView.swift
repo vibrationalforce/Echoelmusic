@@ -1130,8 +1130,11 @@ private struct RenderLoadLine: View {
 
     var body: some View {
         if shown {
-            let words = Self.words(for: engine.loadShown)
+            let words = Self.words(for: engine.isPlaying ? engine.loadShown : nil, playing: engine.isPlaying)
+            // Two lines kept whatever a second holds, so a late buffer or a gap never moves what
+            // lies below the line.
             Text(words.text)
+                .lineLimit(2, reservesSpace: true)
                 .font(Theme.Font.caption.monospacedDigit())
                 .foregroundStyle(words.trouble ? Theme.Color.warning : Theme.Color.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1143,10 +1146,14 @@ private struct RenderLoadLine: View {
         }
     }
 
-    /// The line written and spoken, and whether it warns.
-    private static func words(for second: AudioEngine.LoadShown?) -> (text: String, spoken: String, trouble: Bool) {
+    /// The line written and spoken, and whether it warns. Stopped, it shows no reading, even the
+    /// one the engine keeps until its watch sees the stop.
+    private static func words(for second: AudioEngine.LoadShown?, playing: Bool) -> (text: String, spoken: String,
+                                                                                    trouble: Bool) {
         guard let second else {
-            return ("Render load: play the song to measure it", "Play the song to measure it", false)
+            return playing
+                ? ("Render load: measuring the first second", "Measuring the first second", false)
+                : ("Render load: play the song to measure it", "Play the song to measure it", false)
         }
         let reading = second.reading
         guard reading.callbacks > 0 else {
@@ -1439,7 +1446,7 @@ struct SongMenu: View {
             // exports wait under More Formats and every MIDI entry under Connect › MIDI (simplify
             // audit 2026-11-27, SIMP-4 and SIMP-5). Counted then, one per control at a section's own
             // level: 28 entries, 30 while the export wait reason and the assistant show (41 and 44
-            // before); 29 and 31 since Show Render Load.
+            // before). Later entries, Show Render Load among them, are not in that count.
             Section("Song") {
                 Menu("New Song", systemImage: "plus") {
                     ForEach(StarterProject.allCases, id: \.self) { starter in
