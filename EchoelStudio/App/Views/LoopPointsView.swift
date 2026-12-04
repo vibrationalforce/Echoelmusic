@@ -94,7 +94,7 @@ struct LoopPointsView: View {
                 change(clip) { $0.setFollowsTempo(on, songBPM: store.project.tempo) }
             }))
             .toggleStyle(EchoelToggleStyle())
-            .accessibilityHint("Plays the clip in time with the song's tempo, its pitch unchanged.")
+            .accessibilityHint("Plays the clip in time with the song's opening tempo, its pitch unchanged.")
             // In hundredths of a BPM, as a region's native tempo: typed or stepped, never dragged,
             // since every value is a new stretch.
             SettingField(title: "Native Tempo", value: RegionEditView.hundredths(points.nativeBPM ?? store.project.tempo),
