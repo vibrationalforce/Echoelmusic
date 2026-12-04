@@ -27,6 +27,7 @@ struct StandardEffectPanel: View {
                 || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
             }
+            if effect == .compressor, case .track(let track) = owner { KeyInputField(track: track, insert: insert) }
             if effect == .pitchCorrection { songKeyButton }
             if effect == .harmonizer, let style = shownParameters.first, style.identifier == "style" {
                 HarmonyStyleNote(address: insertAddress(of: style), parameter: style)
@@ -100,6 +101,56 @@ extension StandardEffectPanel {
                                                                           address: UInt64(parameter.address))))
             writer.set(address, normalized: Double(position), gesture: false)
         }
+    }
+}
+
+/// Which track the compressor's detector hears in place of its own sound (`Insert.keyInput`): none,
+/// or an instrument track of the song. Shown on instrument and audio tracks, where the engine
+/// hands a key. A pick is one undo step; the song is read in this leaf, not in the panel.
+private struct KeyInputField: View {
+    @Environment(ProjectStore.self) private var store
+    let track: TrackID
+    let insert: InsertID
+
+    var body: some View {
+        let project = store.project
+        if let owner = project.track(track), owner.kind == .instrument || owner.kind == .audio {
+            let key = owner.inserts.first { $0.id == insert }?.keyInput?.track
+            let name = key.flatMap { project.track($0)?.name } ?? "None"
+            Menu {
+                Button { pick(nil) } label: {
+                    if key == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
+                }
+                ForEach(project.tracks.filter { $0.kind == .instrument && $0.id != track }, id: \.id) { source in
+                    Button { pick(source.id) } label: {
+                        if source.id == key { Label(source.name, systemImage: "checkmark") } else { Text(source.name) }
+                    }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text("Key Input")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Color.textSecondary)
+                        .lineLimit(1)
+                    Text(name)
+                        .font(Theme.Font.value)
+                        .foregroundStyle(key == nil ? Theme.Color.textSecondary : Theme.Color.text)
+                        .lineLimit(1)
+                }
+                .padding(Theme.Space.s)
+                .frame(maxWidth: .infinity, minHeight: Theme.Size.touch, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(Theme.Color.surface))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium)
+                    .strokeBorder(Theme.Color.borderStrong, lineWidth: 1))
+            }
+            .accessibilityLabel("Key Input")
+            .accessibilityValue(name)
+            .accessibilityHint("The compressor follows this track's level in place of its own.")
+        }
+    }
+
+    private func pick(_ key: TrackID?) {
+        try? store.perform(.setInsertKeyInput(track: track, insert, key: key))
     }
 }
 
