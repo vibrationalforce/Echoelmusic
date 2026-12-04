@@ -25,8 +25,9 @@ import Foundation
 ///
 /// **Around it.** `crosstalk` lets a little of each side into the other before the stage, as
 /// neighbouring channels of a desk do. A 12 dB/octave low cut before the stage (`lowCut`; at 20 Hz
-/// it is out of the path, and it fades in and out of it over some ten milliseconds; its corner
-/// moves at once, and the kernel that sets it glides it there), and after it a low shelf at
+/// it is out of the path, and it fades in and out of it over some ten milliseconds, keeping its
+/// corner while it goes; between two corners it moves at once, and the kernel that sets it
+/// glides it there), and after it a low shelf at
 /// 100 Hz, a broad bell at `midFrequency` and a high shelf at 10 kHz. A band at 0 dB returns what
 /// it was given bit for bit.
 ///
@@ -224,7 +225,9 @@ public final class ConsoleChannel: @unchecked Sendable {
             sides[1].cut = Deepmaster.Section()
         }
         cutTarget = s.lowCut > 20 ? 1 : 0
-        cut = Deepmaster.filter(.highPass, rate, s.lowCut, 0.7071)
+        // Going out of the path the cut keeps its corner and only fades: a corner thrown down to
+        // 20 Hz under a sound would step by what the two filters differ in.
+        if s.lowCut > 20 { cut = Deepmaster.filter(.highPass, rate, s.lowCut, 0.7071) }
         low = Deepmaster.filter(.lowShelf, rate, Self.lowShelfHertz, 0.7071, s.low)
         mid = Deepmaster.filter(.bell, rate, s.midFrequency, 0.7, s.mid)
         high = Deepmaster.filter(.highShelf, rate, Self.highShelfHertz, 0.7071, s.high)

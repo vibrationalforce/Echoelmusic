@@ -163,18 +163,21 @@ final class ConsoleChannelTests: XCTestCase {
     func testTheLowCutComesIntoAndOutOfThePathWithoutAStep() {
         let tone = sine(70, amplitude: 0.8, frames: 14_400)
         let usual = 0.8 * 2 * Double.pi * 70 / 48_000
-        for (from, to) in [(400.0, 20.0), (20, 400), (120, 20)] {
-            let channel = ConsoleChannel(sampleRate: 48_000, settings: .init(circuit: 0, drive: 0, lowCut: from))
-            let before = run(channel, Array(tone[..<7_200])).left
-            channel.settings.lowCut = to
-            let after = run(channel, Array(tone[7_200...])).left
-            var worst = 0.0
-            var last = Double(before.last ?? 0)
-            for sample in after.prefix(2_400) {
-                worst = Swift.max(worst, Swift.abs(Double(sample) - last))
-                last = Double(sample)
+        // Turned where the tone crosses zero (10.5 cycles in) and at its crest (10.75).
+        for turn in [7_200, 7_371] {
+            for (from, to) in [(400.0, 20.0), (20, 400), (120, 20)] {
+                let channel = ConsoleChannel(sampleRate: 48_000, settings: .init(circuit: 0, drive: 0, lowCut: from))
+                let before = run(channel, Array(tone[..<turn])).left
+                channel.settings.lowCut = to
+                let after = run(channel, Array(tone[turn...])).left
+                var worst = 0.0
+                var last = Double(before.last ?? 0)
+                for sample in after.prefix(2_400) {
+                    worst = Swift.max(worst, Swift.abs(Double(sample) - last))
+                    last = Double(sample)
+                }
+                XCTAssertLessThan(worst, 1.5 * usual, "low cut \(from) → \(to) at \(turn): a step of \(worst) against \(usual)")
             }
-            XCTAssertLessThan(worst, 1.5 * usual, "low cut \(from) → \(to): a step of \(worst) against \(usual)")
         }
     }
 
