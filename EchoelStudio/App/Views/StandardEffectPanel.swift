@@ -23,6 +23,8 @@ struct StandardEffectPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
+            // The effect's factory presets (Squish's programs); nothing for an effect without any.
+            HostedPresetRow(slot: .insert(insert))
             if effect == .compressor || effect == .limiter || effect == .multibandCompressor || effect == .busCompressor
                 || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
