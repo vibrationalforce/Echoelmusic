@@ -72,7 +72,9 @@ public struct LoopPoints: Equatable, Sendable {
         followsTempo = on && nativeBPM != nil
     }
 
-    /// The commands that give `clip` these points; empty when it has them or is a note clip.
+    /// The commands that give `clip` these points; empty when it has them or is a note clip. A
+    /// tempo the clip does not follow and the song did not hold changes nothing that plays, so
+    /// Follow Song Tempo turned on and off again stores nothing and makes no undo step.
     public func commands(for clip: Clip) -> [Command] {
         guard let audio = clip.audio else { return [] }
         var steps: [Command] = []
@@ -80,7 +82,8 @@ public struct LoopPoints: Equatable, Sendable {
             steps.append(.setClipAudio(clip.id, offset: offset, length: frames))
         }
         if clip.length != length { steps.append(.setClipLength(clip.id, length: length)) }
-        if let nativeBPM, nativeBPM != audio.nativeBPM || followsTempo != (audio.warpBPM != nil) {
+        let follows = followsTempo != (audio.warpBPM != nil)
+        if let nativeBPM, follows || (nativeBPM != audio.nativeBPM && (followsTempo || audio.nativeBPM != nil)) {
             steps.append(.setClipWarp(clip.id, nativeBPM: nativeBPM, followsTempo: followsTempo))
         }
         return steps

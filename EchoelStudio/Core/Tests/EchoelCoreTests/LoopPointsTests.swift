@@ -149,6 +149,10 @@ final class LoopPointsTests: XCTestCase {
         XCTAssertEqual(points.countingBPM(songBPM: 120), 120)
         points.setFollowsTempo(false, songBPM: 120)
         XCTAssertEqual(points.commands(for: clip), [], "off with no tempo: nothing to do")
+        var undone = points
+        undone.setFollowsTempo(true, songBPM: 120)
+        undone.setFollowsTempo(false, songBPM: 120)
+        XCTAssertEqual(undone.commands(for: clip), [], "on and off again: no guessed tempo stored, no undo step")
 
         points.setFollowsTempo(true, songBPM: 120)
         XCTAssertEqual(points.nativeBPM, 120, "none known: the song's")
