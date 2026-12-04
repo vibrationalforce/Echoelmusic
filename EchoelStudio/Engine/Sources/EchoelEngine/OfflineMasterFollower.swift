@@ -1,4 +1,5 @@
 import EchoelCore
+import EchoelDSP
 import EchoelKernels
 
 /// For a pre-master stem or object, advance a separate full mix that feeds its master's detector.

@@ -2,6 +2,7 @@ import AVFoundation
 import CoreAudioKit
 import UIKit
 import EchoelCore
+import EchoelDSP
 import EchoelEngine
 import EchoelHost
 import EchoelKernels
