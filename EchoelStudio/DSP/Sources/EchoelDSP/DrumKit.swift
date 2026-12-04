@@ -91,8 +91,11 @@ public struct DrumKit: Sendable {
         voices[piece.rawValue].trigger(velocity: velocity)
     }
 
-    /// How loud the hands' clap is against the hit voice's own level: beside the noise clap.
-    static var handsLevel: Float { 0.8 }
+    /// How loud the hands' clap is against the hit voice's own level: all of it, which puts it
+    /// beside the noise clap at the piece's own tune. The hit voice levels its band and the
+    /// noise clap does not, so tuned up the hands are the quieter of the two and tuned down the
+    /// louder.
+    static var handsLevel: Float { 1 }
 
     /// The hands' clap as the piece's sound sets it: tune moves the band, decay the strike and
     /// the ring under it, level the level.
@@ -301,9 +304,10 @@ struct DrumVoice: Sendable {
     /// How hard the punch kick's sine is pushed into its curve at the top of a hit, and the factor
     /// that puts the loudest sample back at 1: the drive over tanh(drive). The push falls with the
     /// hit, so the curve bends the first cycles and leaves the tail alone; the tail is that factor
-    /// louder than the sine kick's, which is the weight of this model.
+    /// louder than the sine kick's, which is the weight of this model. The factor is rounded
+    /// down, so the loudest sample stays at or under 1.
     static var punchDrive: Float { 1.2 }
-    static var punchLevel: Float { 1.439_45 }
+    static var punchLevel: Float { 1.439_44 }
 
     /// The shell snare. The head has two modes, the kit's snare frequency and the circular
     /// membrane's second mode above it (1.593), half as loud. Both start a quarter higher and
@@ -320,10 +324,11 @@ struct DrumVoice: Sendable {
     static var shellSnapShare: Float { 0.25 }
     static var shellWireHz: Float { 3_000 }
     static var shellWireSeconds: Float { 0.001 }
-    /// How loud the head, the snap and the wires are in the hit.
-    static var shellHeadLevel: Float { 0.55 }
-    static var shellSnapLevel: Float { 0.7 }
-    static var shellWireLevel: Float { 0.3 }
+    /// How loud the head, the snap and the wires are in the hit: together as loud as the noise
+    /// snare, and under full level in a roll at any tune.
+    static var shellHeadLevel: Float { 0.385 }
+    static var shellSnapLevel: Float { 0.49 }
+    static var shellWireLevel: Float { 0.21 }
 
     /// The fall per sample that, on top of `amp` falling in `seconds`, makes a part last `share`
     /// of that time.
@@ -444,6 +449,7 @@ struct DrumVoice: Sendable {
                 let push = Self.punchDrive * amp
                 sample = Self.punchLevel * tanhf(push * sinf(twoPi * phase)) / push
                 sweep *= sweepDecay
+                if sweep < 1e-20 { sweep = 0 }
                 knock *= knockDecay
                 if knock < 1e-20 { knock = 0 }
             case .snare where playsShell:

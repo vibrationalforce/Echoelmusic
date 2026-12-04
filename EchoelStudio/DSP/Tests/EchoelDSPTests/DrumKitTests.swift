@@ -342,8 +342,24 @@ final class DrumKitTests: XCTestCase {
         XCTAssertNotEqual(fresh, hit(38, velocity: 127), "the model changes the sound")
         XCTAssertTrue(fresh.allSatisfy(\.isFinite))
         XCTAssertGreaterThan(peak(fresh), 0.3)
-        XCTAssertLessThan(peak(fresh), 1.2)
+        XCTAssertLessThan(peak(fresh), 1)
         XCTAssertLessThan(Swift.abs(fresh.first ?? 1), 0.1)
+        // As loud as the noise snare, so the switch changes the drum and not the mix.
+        let noise = hit(38, velocity: 127)
+        let loudness = rms(Array(fresh.prefix(14_400))) / rms(Array(noise.prefix(14_400)))
+        XCTAssertGreaterThan(loudness, 0.8, "\(loudness)")
+        XCTAssertLessThan(loudness, 1.25, "\(loudness)")
+        // Tuned all the way up and played as a roll, where each hit starts on the last one's
+        // noise, it stays under full level.
+        var high = DrumKit(sampleRate: rate)
+        high.setSnareModel(.shell)
+        high.setSound(DrumKit.PieceSound(tune: 24), for: .snare)
+        var loudest: Float = 0
+        for _ in 0..<60 {
+            high.noteOn(pitch: 38, velocity: 127)
+            loudest = Swift.max(loudest, peak(render(&high, seconds: 0.05)))
+        }
+        XCTAssertLessThan(loudest, 1, "\(loudest)")
         var kit = DrumKit(sampleRate: rate)
         kit.setSnareModel(.shell)
         kit.noteOn(pitch: 38, velocity: 127)
@@ -430,10 +446,10 @@ final class DrumKitTests: XCTestCase {
         let fresh = hit(39, velocity: 127, hands), noise = hit(39, velocity: 127)
         XCTAssertNotEqual(fresh, noise, "the model changes the sound")
         XCTAssertTrue(fresh.allSatisfy(\.isFinite))
-        XCTAssertLessThan(peak(fresh), 1.2)
+        XCTAssertLessThan(peak(fresh), 1, "\(peak(fresh))")
         let loudness = rms(Array(fresh.prefix(4_800))) / rms(Array(noise.prefix(4_800)))
-        XCTAssertGreaterThan(loudness, 0.6, "\(loudness)")
-        XCTAssertLessThan(loudness, 1.6, "\(loudness)")
+        XCTAssertGreaterThan(loudness, 0.8, "\(loudness)")
+        XCTAssertLessThan(loudness, 1.25, "\(loudness)")
         var kit = DrumKit(sampleRate: rate)
         kit.setClapModel(.hands)
         kit.noteOn(pitch: 39, velocity: 127)
