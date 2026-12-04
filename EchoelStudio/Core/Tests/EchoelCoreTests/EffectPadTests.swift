@@ -27,4 +27,40 @@ final class EffectPadTests: XCTestCase {
             XCTAssertEqual(store.project.tempo, 135)
         }
     }
+
+    func testTwoPadDragsWithAnInterveningKnobEditUndoToTheOriginalInsert() async throws {
+        try await MainActor.run {
+            let insert = InsertID()
+            var original = Project()
+            try Command.addMasterInsert(id: insert, plugin: StandardEffect.delay.component, index: nil)
+                .apply(to: &original)
+            try Command.setMasterInsertState(insert, Data([1])).apply(to: &original)
+            let store = ProjectStore(project: original)
+
+            @MainActor func drag(to state: Data) throws {
+                try store.withGesture(key: "xy." + insert.description) {
+                    try store.perform([.setMasterInsertState(insert, state)], title: "Move XY Pad")
+                }
+                store.endGesture()
+            }
+
+            try drag(to: Data([2]))
+            let afterFirstDrag = store.project
+            // The knob changed the live unit. The next drag captures it before opening its gesture.
+            let pendingKnobState = Data([3])
+            try store.perform([.setMasterInsertState(insert, pendingKnobState)], title: "Plugin Settings")
+            let afterKnob = store.project
+            try drag(to: Data([4]))
+
+            XCTAssertEqual(store.project.masterInserts.first?.state, Data([4]))
+            XCTAssertEqual(store.undoStack.map(\.title), ["Move XY Pad", "Plugin Settings", "Move XY Pad"])
+            store.undo()
+            XCTAssertEqual(store.project, afterKnob)
+            store.undo()
+            XCTAssertEqual(store.project, afterFirstDrag)
+            store.undo()
+            XCTAssertEqual(store.project, original)
+            XCTAssertFalse(store.canUndo)
+        }
+    }
 }

@@ -75,7 +75,7 @@ struct EffectPadView: View {
         guard generation == nil || generation == store.documentGeneration else { finish(); return }
         if generation == nil {
             writer.endGesture()
-            guard engine.plugins.store(into: store, only: .insert(insert)) else { return }
+            guard engine.plugins.store(into: store, only: .insert(insert), title: "Plugin Settings") else { return }
             generation = store.documentGeneration
         }
         point = CGPoint(x: min(1, max(0, x)), y: min(1, max(0, y)))
