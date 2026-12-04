@@ -94,6 +94,27 @@ final class NoteDiceTests: XCTestCase {
         XCTAssertGreaterThan(placements.count, 10, "the seed decides")
     }
 
+    /// Notes that were recorded or placed freely start off the grid: a new rhythm still lands on the
+    /// magnet's steps, never on the old offset plus a step.
+    func testANewRhythmOfOffGridNotesLandsOnTheMagnet() throws {
+        let step = quarter / 2
+        let notes = [Note(pitch: 60, start: 10, length: quarter / 2),
+                     Note(pitch: 64, start: quarter + 10, length: quarter / 2),
+                     Note(pitch: 67, start: 2 * quarter + 10, length: quarter / 2)]
+        var placements: Set<[Tick]> = []
+        for seed: UInt64 in 0..<40 {
+            let rolled = try XCTUnwrap(NoteDice.rolled(notes, part: .rhythm, seed: seed, context: cMajor,
+                                                       step: step, in: clip(notes)))
+            let starts = rolled.map(\.start)
+            for start in starts {
+                XCTAssertEqual(start % step, 0, "seed \(seed): \(start) is off the magnet")
+                XCTAssertGreaterThanOrEqual(start, 10, "not before the first note")
+            }
+            placements.insert(starts)
+        }
+        XCTAssertGreaterThan(placements.count, 3, "the seed still decides")
+    }
+
     /// A chord moves as one: its notes keep one start.
     func testAChordMovesTogether() throws {
         let notes = [Note(pitch: 60, start: 0, length: quarter / 2), Note(pitch: 64, start: 0, length: quarter / 2),

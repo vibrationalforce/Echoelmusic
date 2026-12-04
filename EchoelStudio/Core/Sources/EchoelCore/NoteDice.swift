@@ -91,7 +91,13 @@ public enum NoteDice {
         guard step > 0, let first = notes.map(\.start).min() else { return nil }
         let last = Swift.min(notes.map { $0.start + $0.length }.max() ?? first, clip.length)
         let starts = Set(notes.map(\.start)).sorted()
-        let (span, overflow) = (last - first).addingReportingOverflow(step - 1)
+        // The slots are the magnet's steps from the first one at or after the earliest note, so a
+        // take that starts off the grid still lands on it.
+        let (rounded, roundedOverflow) = first.addingReportingOverflow(step - 1)
+        guard !roundedOverflow else { return nil }
+        let anchor = rounded / step * step
+        guard last > anchor else { return nil }
+        let (span, overflow) = (last - anchor).addingReportingOverflow(step - 1)
         guard !overflow else { return nil }
         let slots = Int(span / step)
         guard slots >= starts.count, slots > 0 else { return nil }
@@ -104,7 +110,7 @@ public enum NoteDice {
         let chosen = indices.prefix(starts.count).sorted()
         var newStart: [Tick: Tick] = [:]
         for (start, slot) in zip(starts, chosen) {
-            newStart[start] = first + Tick(slot) * step
+            newStart[start] = anchor + Tick(slot) * step
         }
         return notes.map { note in
             var timed = note

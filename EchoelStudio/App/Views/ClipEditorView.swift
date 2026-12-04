@@ -616,7 +616,7 @@ struct PianoRoll: View {
                 Button("New Pitches") { rollIdea(.pitch, on: notes) }
                 Button("New Rhythm") { rollIdea(.rhythm, on: notes) }
                 Button("New Pitches and Rhythm") { rollIdea(.both, on: notes) }
-                if let idea = lastIdea, idea.stands(in: clip) {
+                if let idea = lastIdea, idea.stands(in: clip, selection: notes) {
                     Button("Again (Idea \(idea.seed &+ 1))", systemImage: "arrow.clockwise") { rollAgain(idea) }
                 }
             }
@@ -1423,24 +1423,5 @@ final class NoteClipboard {
     func hold(_ notes: [Note], from clip: ClipID) {
         self.notes = notes
         source = clip
-    }
-}
-
-/// The last Idea rolled in a piano roll: what it rolled from, with which seed, and what it left.
-/// Again rolls the same notes with the next seed while the clip still holds what it left.
-struct NoteIdea {
-    let part: NoteDice.Part
-    var seed: UInt64
-    /// The chosen notes before the first roll; every Again rolls from these.
-    let original: [Note]
-    /// One undo step for a roll and all its Agains (`ProjectStore.perform(_:title:coalescingKey:)`).
-    let undoKey: String
-    var result: [Note] = []
-
-    /// Whether the clip still holds the notes the roll left, unchanged.
-    func stands(in clip: Clip) -> Bool {
-        guard !result.isEmpty else { return false }
-        let byID = Dictionary(clip.notes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return result.allSatisfy { byID[$0.id] == $0 }
     }
 }
