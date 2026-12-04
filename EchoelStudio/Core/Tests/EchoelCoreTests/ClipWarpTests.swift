@@ -92,9 +92,32 @@ final class ClipWarpTests: XCTestCase {
         XCTAssertTrue(text.contains("followsTempo"))
     }
 
-    /// A clip's audio as a song stores it, read back: without the keys (every song before them),
-    /// with them, and with a tempo no clip may follow, which plays the file at its own speed
-    /// instead of refusing the song — as a region's does.
+    /// A clip's audio as a song stores it, read back on its own: without the keys (every song
+    /// before them), with them, and with a tempo no clip may follow, which the clip alone ignores.
+    /// A song that holds one is refused when it opens (the next test).
+    /// A song whose clip holds a native tempo out of range is refused when it opens, whether the
+    /// clip follows it or not, as one whose region does; one in range opens and keeps it.
+    func testASongHoldingAClipTempoOutOfRangeIsRefused() throws {
+        var s = try song()
+        try Command.setClipWarp(s.loop, nativeBPM: 90, followsTempo: true).apply(to: &s.project)
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(s.project)), s.project, "in range: it opens")
+        let t = try XCTUnwrap(s.project.tracks.firstIndex { $0.id == s.audio })
+        let c = try XCTUnwrap(s.project.tracks[t].clips.firstIndex { $0.id == s.loop })
+        for (bpm, follows) in [(5_000.0, true), (5, true), (-90, true), (5_000, false)] {
+            var damaged = s.project
+            damaged.tracks[t].clips[c].audio?.nativeBPM = bpm
+            damaged.tracks[t].clips[c].audio?.followsTempo = follows
+            XCTAssertThrowsError(try damaged.validate(), "\(bpm) BPM, following \(follows)")
+            let file = try ProjectCodec.encode(damaged)
+            XCTAssertThrowsError(try ProjectCodec.decode(file), "the reader refuses \(bpm) BPM")
+        }
+        for bpm in [Double.nan, .infinity] {
+            var damaged = s.project
+            damaged.tracks[t].clips[c].audio?.nativeBPM = bpm
+            XCTAssertThrowsError(try damaged.validate(), "\(bpm)")
+        }
+    }
+
     func testAStoredClipReadsItsTempoAndIgnoresOneItCannotUse() throws {
         let media = file.id.description
         func read(_ extra: String) throws -> ClipAudio {

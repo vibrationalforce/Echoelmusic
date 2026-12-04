@@ -500,8 +500,10 @@ public struct ClipAudio: Codable, Equatable, Sendable {
     }
 
     /// The tempo the clip is stretched from: its `nativeBPM` where it follows the song's tempo and
-    /// that tempo is one a region could have. Any other clip plays its file at the file's speed,
-    /// as a stored value out of range does — the same rule as a region's (`AudioRegion.warpBPM`).
+    /// that tempo is one a region could have. Any other clip plays its file at the file's speed.
+    /// A song never holds a tempo out of range, since the reader refuses one as it refuses a
+    /// region's; the check here keeps a value made in code from reaching a stretch, as
+    /// `AudioRegion.warpBPM` does.
     public var warpBPM: Double? {
         guard followsTempo == true, let nativeBPM, nativeBPM.isFinite, AudioRegion.nativeBPMRange.contains(nativeBPM) else {
             return nil

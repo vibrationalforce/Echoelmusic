@@ -293,7 +293,7 @@ that overlap or name another folder's take refuse the song.
 (`{media, offset, length}` in frames: an audio loop, on an audio track, with no notes or controls,
 in session slots only; since 2026-12-04 also an audio region's warp keys `nativeBPM` and
 `followsTempo`, read as a region's: with both set the clip follows the song's opening tempo, its
-pitch unchanged, and a tempo outside 20 … 999 plays the file at its own speed) and `controls`.
+pitch unchanged, and a tempo outside 20 … 999 refuses the song) and `controls`.
 
 A clip that more than one placement or session slot names is a **linked copy** (an alias): every
 one of them plays the same notes, and an edit to the clip is heard in all of them. Nothing else is
