@@ -89,4 +89,18 @@ final class CharacterEffectsKernelTests: XCTestCase {
         XCTAssertGreaterThan(expected.reduce(0) { $0 + $1 * $1 }, 1, "the equaliser plays")
         waits(.tubeEQ, samples: TubeEQ.latencySamples)
     }
+
+    /// The valve compressor's meter is the kernel's, and it reports the wait of its oversampling.
+    func testTheValveCompressorHandsItsControlsToTheUnitAndShowsItsReduction() {
+        let (kernel, out) = played(.valveCompressor, [("drive", 14), ("threshold", -20), ("time", 5), ("midSide", 1),
+                                                      ("link", 0.4), ("mix", 0.9), ("makeup", 3)])
+        let unit = ValveCompressor(sampleRate: rate, settings: .init(drive: 14, threshold: -20, time: 5, midSide: true,
+                                                                     link: held(0.4), mix: held(0.9), makeup: 3))
+        XCTAssertEqual(out, direct { unit.process(left: $0, right: $1, frames: $2) })
+        XCTAssertLessThan(unit.reduction, -3, "the unit holds the tone")
+        XCTAssertEqual(kernel.gainReduction, unit.reduction)
+        XCTAssertEqual(EffectKernel.parameters(for: .valveCompressor).first { $0.identifier == "time" }?.choices,
+                       ["Fast", "Smooth", "Medium", "Slow", "Auto", "Auto Long"])
+        waits(.valveCompressor, samples: ValveCompressor.latencySamples)
+    }
 }

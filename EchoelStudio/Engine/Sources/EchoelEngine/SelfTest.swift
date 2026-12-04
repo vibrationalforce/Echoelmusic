@@ -192,6 +192,7 @@ public struct SelfTest: Sendable {
         case .tubeStage: "tubeStage"
         case .busCompressor: "busCompressor"
         case .tubeEQ: "tubeEQ"
+        case .valveCompressor: "valveCompressor"
         }
     }
 
