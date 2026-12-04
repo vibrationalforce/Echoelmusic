@@ -542,7 +542,8 @@ final class EffectKernelTests: XCTestCase {
 
     /// The tube stage's controls reach the stage as they are set, so the kernel plays what a
     /// `TubeStage` with the same settings plays, sample for sample; and it reports the wait of its
-    /// oversampling, at every rate, as its latency and its tail.
+    /// oversampling, at every rate, as its latency, and that wait plus the stage's own tail (the
+    /// DC blocker giving back a clipped sound's offset) as its tail.
     func testTheTubeStageHandsItsControlsToTheStageAndReportsItsWait() {
         let turned: [(String, Float)] = [("type", 1), ("input", 18), ("bias", -0.4), ("tone", 6_000), ("mix", 0.7), ("output", -3)]
         let kernel = EffectKernel(effect: .tubeStage, sampleRate: rate)

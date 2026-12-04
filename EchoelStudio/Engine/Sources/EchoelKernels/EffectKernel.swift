@@ -350,7 +350,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// and one line; the delay repeats until its feedback has fallen by 60 dB; the chorus, flanger
     /// (with its feedback), phaser and tape for their longest line; the granulator as far back as a
     /// grain reads, plus a grain; the pitch correction and the harmonizer their heads' reach; the
-    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring. Every other effect stops with its input: 0. Never more
+    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring; the Tube Stage, behind its
+    /// oversampling's wait, until its DC blocker has given back a clipped sound's offset. Every
+    /// other effect stops with its input: 0. Never more
     /// than `longestTailSeconds`, never negative, never NaN.
     public var tailSeconds: Double {
         func held(_ address: Int) -> Double { Double(parameter(address)) }
