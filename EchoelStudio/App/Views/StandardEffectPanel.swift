@@ -211,35 +211,66 @@ private struct EffectXYPad: View {
         .disabled(!engine.plugins.isLoaded(slot))
     }
 
+    /// The pad in pieces: one long chain of drawing, gesture and accessibility modifiers in one
+    /// expression is more than the compiler type-checks in reasonable time.
     private var pad: some View {
+        padLabelled
+            .accessibilityAction(named: "Right") { step(x: 0.1, y: 0) }
+            .accessibilityAction(named: "Left") { step(x: -0.1, y: 0) }
+            .accessibilityAction(named: "Up") { step(x: 0, y: 0.1) }
+            .accessibilityAction(named: "Down") { step(x: 0, y: -0.1) }
+    }
+
+    private var padLabelled: some View {
+        padReader
+            .onChange(of: dragging) { _, active in if !active { letGo() } }
+            .frame(width: Swift.min(side, 320), height: Swift.min(side, 320))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("XY Pad")
+            .accessibilityValue(padValue)
+            .accessibilityHint("Blends four sounds: the effect's own at the bottom left and three variations of it.")
+    }
+
+    private var padValue: String {
+        let across = Int((point.x * 100).rounded())
+        let up = Int((point.y * 100).rounded())
+        return "\(across) percent across, \(up) percent up"
+    }
+
+    private var padReader: some View {
         GeometryReader { geometry in
-            let size = geometry.size
-            ZStack {
-                RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(Theme.Color.surface)
-                RoundedRectangle(cornerRadius: Theme.Radius.medium).strokeBorder(Theme.Color.borderStrong, lineWidth: 1)
-                Circle()
-                    .fill(Theme.Color.text)
-                    .frame(width: 14, height: 14)
-                    .position(x: point.x * size.width, y: (1 - point.y) * size.height)
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 1)
-                .updating($dragging) { _, active, _ in active = true }
-                .onChanged { drag in
-                    guard size.width > 0, size.height > 0 else { return }
-                    move(to: CGPoint(x: drag.location.x / size.width, y: 1 - drag.location.y / size.height))
-                })
+            padSurface(geometry.size)
         }
-        .onChange(of: dragging) { _, active in if !active { letGo() } }
-        .frame(width: Swift.min(side, 320), height: Swift.min(side, 320))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("XY Pad")
-        .accessibilityValue("\(Int((point.x * 100).rounded())) percent across, \(Int((point.y * 100).rounded())) percent up")
-        .accessibilityHint("Blends four sounds: the effect's own at the bottom left and three variations of it.")
-        .accessibilityAction(named: "Right") { step(x: 0.1, y: 0) }
-        .accessibilityAction(named: "Left") { step(x: -0.1, y: 0) }
-        .accessibilityAction(named: "Up") { step(x: 0, y: 0.1) }
-        .accessibilityAction(named: "Down") { step(x: 0, y: -0.1) }
+    }
+
+    private func padSurface(_ size: CGSize) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(Theme.Color.surface)
+            RoundedRectangle(cornerRadius: Theme.Radius.medium).strokeBorder(Theme.Color.borderStrong, lineWidth: 1)
+            padHandle(size)
+        }
+        .contentShape(Rectangle())
+        .gesture(padDrag(size))
+    }
+
+    private func padHandle(_ size: CGSize) -> some View {
+        let across: CGFloat = point.x * size.width
+        let up: CGFloat = (1 - point.y) * size.height
+        return Circle()
+            .fill(Theme.Color.text)
+            .frame(width: 14, height: 14)
+            .position(x: across, y: up)
+    }
+
+    private func padDrag(_ size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 1)
+            .updating($dragging) { _, active, _ in active = true }
+            .onChanged { drag in
+                guard size.width > 0, size.height > 0 else { return }
+                let across: CGFloat = drag.location.x / size.width
+                let up: CGFloat = 1 - drag.location.y / size.height
+                move(to: CGPoint(x: across, y: up))
+            }
     }
 
     /// Moves the point to `target` (across and up, 0 … 1 each, clamped) and plays the sound there.
