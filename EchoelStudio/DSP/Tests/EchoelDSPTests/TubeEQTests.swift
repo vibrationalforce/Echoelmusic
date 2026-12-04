@@ -134,6 +134,20 @@ final class TubeEQTests: XCTestCase {
         XCTAssertTrue(out.allSatisfy { $0 == 0 })
     }
 
+    /// The low bands ring down and the valve's blocker gives back the offset of a driven sound.
+    /// `tailSeconds` after the latency the equaliser is 80 dB down, at the hardest settings.
+    func testAfterADrivenSoundTheEqualiserIsQuietWithinItsTail() {
+        let tail = TubeEQ.latencySamples + Int(TubeEQ.tailSeconds * 48_000)
+        for settings in [TubeEQ.Settings(lowFrequency: 20, lowBoost: 12, drive: 24), .init(lowFrequency: 120, lowBoost: 12, lowAttenuation: 12, drive: 24),
+                         .init(drive: 24), .init(lowFrequency: 20, lowBoost: 12, valve: 0)] {
+            let eq = TubeEQ(sampleRate: 48_000, settings: settings)
+            _ = run(eq, sine(80, amplitude: 0.9, frames: 24_000))
+            let after = run(eq, [Float](repeating: 0, count: 2 * tail))
+            let rest = after[tail...].map { Swift.abs($0) }.max() ?? 1
+            XCTAssertLessThan(rest, 1e-4, "\(settings): \(rest) after the tail")
+        }
+    }
+
     func testASampleThatIsNotANumberComesOutAsSilenceAndTheEqualiserGoesOn() {
         let eq = TubeEQ(sampleRate: rate, settings: .init(lowBoost: 12, highBoost: 12, drive: 12))
         var input = sine(1_000, amplitude: 0.7, frames: 9_600)

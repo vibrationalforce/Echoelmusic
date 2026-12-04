@@ -394,8 +394,12 @@ public final class EffectKernel: @unchecked Sendable {
             tail = latencySeconds
         case .tubeStage:
             tail = latencySeconds + TubeStage.tailSeconds
-        case .tubeEQ, .valveCompressor, .consoleChannel:
-            tail = latencySeconds
+        case .tubeEQ:
+            tail = latencySeconds + TubeEQ.tailSeconds
+        case .valveCompressor:
+            tail = latencySeconds + ValveCompressor.tailSeconds
+        case .consoleChannel:
+            tail = latencySeconds + ConsoleChannel.tailSeconds
         case .harmonics:
             tail = Harmonics.tailSeconds
         case .squish:

@@ -11,13 +11,17 @@ import Foundation
 /// the result is brought back to the level a sine at −6 dBFS came in at, so the drive changes the
 /// colour more than the loudness.
 ///
-/// The curve runs at four times the sample rate (`Oversampler4`), so the overtones it makes above
-/// half the sample rate are filtered away instead of folding back. That costs `latencySamples`,
-/// in every circuit, the clean one too: the latency never changes.
+/// The curve runs at four times the sample rate (`Oversampler4`), so the overtones it makes
+/// between half the sample rate and three and a half times the rate are filtered away instead of
+/// folding back; higher ones still fold under a hard drive (`ConsoleChannelTests` pins how much).
+/// That costs `latencySamples`, in every circuit, the clean one too: the latency never changes.
+/// A bent sound carries an offset, and the blocker behind the stage gives it back after the sound
+/// has ended: `tailSeconds`.
 ///
 /// **Around it.** `crosstalk` lets a little of each side into the other before the stage, as
 /// neighbouring channels of a desk do. A 12 dB/octave low cut before the stage (`lowCut`; at 20 Hz
-/// it is out of the path), and after it a low shelf at 100 Hz, a broad bell at `midFrequency` and
+/// it is out of the path, and it fades in and out of it over some ten milliseconds, so the
+/// control turns without a step), and after it a low shelf at 100 Hz, a broad bell at `midFrequency` and
 /// a high shelf at 10 kHz. A band at 0 dB returns what it was given bit for bit.
 ///
 /// A sample that is not a number comes out as silence and empties the channel. Owned by the
@@ -101,6 +105,10 @@ public final class ConsoleChannel: @unchecked Sendable {
     /// Computed: the render thread may read it.
     public static var latencySamples: Int { Oversampler4.latencySamples }
     public var latencySamples: Int { Self.latencySamples }
+    /// How long the channel still sounds after its input has ended, beyond the latency: the 4 Hz
+    /// blocker giving back the offset of a bent sound, and the bands ringing down. Measured at the
+    /// hardest drive (`ConsoleChannelTests`). Computed, like the latency.
+    public static var tailSeconds: Double { 0.5 }
 
     public var settings: Settings {
         didSet {
@@ -123,7 +131,6 @@ public final class ConsoleChannel: @unchecked Sendable {
     private let overRight = Oversampler4()
     private var cut = Deepmaster.Coefficients(), low = Deepmaster.Coefficients()
     private var mid = Deepmaster.Coefficients(), high = Deepmaster.Coefficients()
-    private var cuts = false
     private var curved = true
     private var bias = 0.0, idle = 0.0, slope = 1.0
     private let blockerPole: Double
@@ -134,6 +141,8 @@ public final class ConsoleChannel: @unchecked Sendable {
     private var oddTarget = 0.0, oddNow = 0.0
     private var crossTarget = 0.0, crossNow = 0.0
     private var outTarget = 1.0, outNow = 1.0
+    /// How much of the low cut is in the path, 0 … 1.
+    private var cutTarget = 0.0, cutNow = 0.0
     private var hasRun = false
 
     public init(sampleRate: Double, settings: Settings = Settings()) {
@@ -169,16 +178,18 @@ public final class ConsoleChannel: @unchecked Sendable {
         oddNow = oddTarget
         crossNow = crossTarget
         outNow = outTarget
+        cutNow = cutTarget
     }
 
     private func update() {
         let s = settings, rate = sampleRate
-        let cutsNow = s.lowCut > 20
-        if cutsNow != cuts {
+        // The cut comes into the path with empty sections and fades in; turned to 20 Hz it fades
+        // out while it still runs.
+        if s.lowCut > 20, cutNow == 0, cutTarget == 0 {
             sides[0].cut = Deepmaster.Section()
             sides[1].cut = Deepmaster.Section()
         }
-        cuts = cutsNow
+        cutTarget = s.lowCut > 20 ? 1 : 0
         cut = Deepmaster.filter(.highPass, rate, s.lowCut, 0.7071)
         low = Deepmaster.filter(.lowShelf, rate, Self.lowShelfHertz, 0.7071, s.low)
         mid = Deepmaster.filter(.bell, rate, s.midFrequency, 0.7, s.mid)
@@ -221,7 +232,8 @@ public final class ConsoleChannel: @unchecked Sendable {
     /// One sample of one side through the stage and the bands.
     @inline(__always)
     private func channel(_ input: Double, _ over: Oversampler4, _ side: UnsafeMutablePointer<Side>) -> Double {
-        let cutSound = cuts ? side.pointee.cut.tick(input, cut) : input
+        var cutSound = input
+        if cutNow > 0 { cutSound += cutNow * (side.pointee.cut.tick(input, cut) - input) }
         let up = over.up(Float(cutSound))
         let drive = driveNow, even = evenNow, odd = oddNow
         let z0 = Float(curve(Double(up.0) * drive, even, odd)), z1 = Float(curve(Double(up.1) * drive, even, odd))
@@ -256,6 +268,8 @@ public final class ConsoleChannel: @unchecked Sendable {
             if evenNow < 1e-9, evenTarget == 0 { evenNow = 0 }
             if oddNow < 1e-9, oddTarget == 0 { oddNow = 0 }
             if crossNow < 1e-9, crossTarget == 0 { crossNow = 0 }
+            cutNow += glide * (cutTarget - cutNow)
+            if cutNow < 1e-9, cutTarget == 0 { cutNow = 0 }
             // Held to a thousand times full scale: the filters stay finite whatever arrives.
             var l = Double(Swift.min(Swift.max(-1_000, inLeft), 1_000))
             var r = Double(Swift.min(Swift.max(-1_000, inRight), 1_000))
