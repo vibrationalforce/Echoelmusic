@@ -80,6 +80,10 @@ final class KernelParameterContractTests: XCTestCase {
             entry("drums_crash_tune", "Crash Tune", .amount, -24...24, 0),
             entry("drums_crash_decay", "Crash Decay", .amount, 0.1...4, 1),
             entry("drums_crash_level", "Crash Level", .amount, 0...1, 1),
+            // Appended 2026-12-04: the kick's model.
+            entry("drums_kickModel", "Kick", .choice, 0...1, 0, ["Sine", "Punch"]),
+            entry("drums_snareModel", "Snare", .choice, 0...1, 0, ["Noise", "Shell"]),
+            entry("drums_clapModel", "Clap", .choice, 0...1, 0, ["Noise", "Hands"]),
         ])
     }
 
