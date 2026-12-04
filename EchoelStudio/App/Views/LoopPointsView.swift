@@ -2,10 +2,11 @@ import EchoelCore
 import SwiftUI
 
 /// An audio clip's loop points: where in its file each pass starts, how much of the file it
-/// plays and how long the loop is. The three fields edit a copy (`LoopPoints`); Done performs
-/// what changed as one undo step, so a clip that is playing takes the start, the part and the
-/// loop at once and never a pair that was only half typed. Opened from the slot's hold menu
-/// ("Loop Points…") through the one sheet slot.
+/// plays and how long the loop is, and whether it follows the song's tempo from the tempo its
+/// file was played at. The fields edit a copy (`LoopPoints`); Done performs what changed as one
+/// undo step, so a clip that is playing takes the start, the part, the loop and the tempo at once
+/// and never a pair that was only half typed. Opened from the slot's hold menu ("Loop Points…")
+/// through the one sheet slot.
 struct LoopPointsView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
@@ -89,8 +90,23 @@ struct LoopPointsView: View {
                 change(clip) { $0.setLength(LoopPoints.ticks(hundredthBeats: typed)) }
             }
             .accessibilityHint("How long the loop is before the next pass starts.")
-            if let beats = points.beats(rate: rate, bpm: store.project.tempo) {
-                Text("The part lasts \(NumberText.string(beats, decimals: 2, unit: "beats")) at the song's opening tempo, \(NumberText.string(store.project.tempo, decimalsUpTo: 2, unit: "BPM")). It plays at the file's own speed: a longer loop leaves silence after it, a shorter one cuts it.")
+            Toggle("Follow Song Tempo", isOn: Binding(get: { points.followsTempo }, set: { on in
+                change(clip) { $0.setFollowsTempo(on, songBPM: store.project.tempo) }
+            }))
+            .toggleStyle(EchoelToggleStyle())
+            .accessibilityHint("Plays the clip in time with the song's tempo, its pitch unchanged.")
+            // In hundredths of a BPM, as a region's native tempo: typed or stepped, never dragged,
+            // since every value is a new stretch.
+            SettingField(title: "Native Tempo", value: RegionEditView.hundredths(points.nativeBPM ?? store.project.tempo),
+                         range: RegionEditView.hundredths(AudioRegion.nativeBPMRange.lowerBound)...RegionEditView.hundredths(AudioRegion.nativeBPMRange.upperBound),
+                         unit: "BPM", decimals: 2, adjustStep: 100, standard: RegionEditView.hundredths(store.project.tempo),
+                         spokenUnit: "beats a minute", drags: false) { typed in
+                change(clip) { $0.setNativeBPM(Double(typed) / 100) }
+            }
+            .disabled(!points.followsTempo)
+            .accessibilityHint("The tempo the file was played at.")
+            if let beats = points.beats(rate: rate, bpm: points.countingBPM(songBPM: store.project.tempo)) {
+                Text(sentence(beats: beats, points: points))
                     .font(Theme.Font.label)
                     .foregroundStyle(Theme.Color.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -102,6 +118,18 @@ struct LoopPointsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// How long the part lasts, and at which speed it plays: the file's own, or stretched to the
+    /// song's opening tempo, which a following clip keeps wherever it is launched.
+    private func sentence(beats: Double, points: LoopPoints) -> String {
+        let part = NumberText.string(beats, decimals: 2, unit: "beats")
+        let song = NumberText.string(store.project.tempo, decimalsUpTo: 2, unit: "BPM")
+        guard points.followsTempo, let native = points.nativeBPM else {
+            return "The part lasts \(part) at the song's opening tempo, \(song). It plays at the file's own speed: a longer loop leaves silence after it, a shorter one cuts it."
+        }
+        let file = NumberText.string(native, decimalsUpTo: 2, unit: "BPM")
+        return "The part lasts \(part) at its native tempo, \(file). It is stretched to the song's opening tempo, \(song), its pitch unchanged: a longer loop leaves silence after it, a shorter one cuts it."
     }
 
     private func change(_ clip: Clip, _ edit: (inout LoopPoints) -> Void) {
