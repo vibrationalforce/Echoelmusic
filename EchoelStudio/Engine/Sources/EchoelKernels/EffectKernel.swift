@@ -132,6 +132,11 @@ public final class EffectKernel: @unchecked Sendable {
     private var heardBeat = Double.nan
     /// The frames of the block `process` was called with, which a glide renders in pieces.
     private var blockFrames = 0
+    /// Render thread only: the key for the next `process` call (`hear`), and where in that call's
+    /// block the piece being rendered starts, so a glide's pieces read the key at their own frames.
+    private var keyLeft: UnsafePointer<Float>?
+    private var keyRight: UnsafePointer<Float>?
+    private var pieceStart = 0
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -476,8 +481,26 @@ public final class EffectKernel: @unchecked Sendable {
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
+    /// Whether this effect's detector can hear a key in place of its own sound: the compressor.
+    public var hearsKey: Bool { effect == .compressor }
+
+    /// Render thread: the key the detector hears during the NEXT `process` call in place of the
+    /// sound itself, two sides of at least that call's frames; nil for none. It holds for that one
+    /// call and is let go after it, so a pointer is never read twice. An effect that hears no key
+    /// ignores it.
+    public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {
+        guard hearsKey else { return }
+        self.keyLeft = keyLeft
+        self.keyRight = keyRight
+    }
+
     /// Render thread: processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
+        defer {
+            keyLeft = nil
+            keyRight = nil
+        }
+        pieceStart = 0
         blockFrames = frames
         let current = revision.load(ordering: .acquiring)
         if current != applied {
@@ -502,6 +525,7 @@ public final class EffectKernel: @unchecked Sendable {
             let piece = Swift.min(Self.glideFrames, frames - done)
             isGliding = glide(frames: piece)
             applySettings()
+            pieceStart = done
             render(left: left + done, right: right + done, frames: piece)
             done += piece
         }
@@ -548,7 +572,12 @@ public final class EffectKernel: @unchecked Sendable {
         switch effect {
         case .equalizer: equalizer.process(left: left, right: right, frames: frames)
         case .compressor:
-            compressor.process(left: left, right: right, frames: frames)
+            if let keyLeft, let keyRight {
+                compressor.process(left: left, right: right, keyLeft: keyLeft + pieceStart, keyRight: keyRight + pieceStart,
+                                   frames: frames)
+            } else {
+                compressor.process(left: left, right: right, frames: frames)
+            }
             reductionBits.store(compressor.reduction.bitPattern, ordering: .relaxed)
         case .delay: delay?.process(left: left, right: right, frames: frames)
         case .reverb: reverb?.process(left: left, right: right, frames: frames)
