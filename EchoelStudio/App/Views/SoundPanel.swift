@@ -41,6 +41,7 @@ struct SoundPanel: View {
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
                     choicePicker(.drumsKickModel)
+                    choicePicker(.drumsSnareModel)
                     choicePicker(.drumsHatModel)
                     choicePicker(.drumsTomModel)
                     deviceFields(.drums)

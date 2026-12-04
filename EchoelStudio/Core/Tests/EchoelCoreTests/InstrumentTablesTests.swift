@@ -64,8 +64,9 @@ final class InstrumentTablesTests: XCTestCase {
     func testEachDeviceHasOneTableInItsPluginsOrder() {
         XCTAssertEqual(InstrumentDevice.synth.parameters, SynthParameter.all)
         XCTAssertEqual(InstrumentDevice.drums.parameters.first?.key.rawValue, "drums.level", "the level stays at address 0")
-        XCTAssertEqual(InstrumentDevice.drums.parameters.count, 5 + 3 * SynthParameter.drumPieces.count)
-        XCTAssertEqual(InstrumentDevice.drums.parameters.last?.key.rawValue, "drums.kickModel", "appended after the pieces' rows")
+        XCTAssertEqual(InstrumentDevice.drums.parameters.count, 6 + 3 * SynthParameter.drumPieces.count)
+        XCTAssertEqual(InstrumentDevice.drums.parameters.suffix(2).map(\.key.rawValue), ["drums.kickModel", "drums.snareModel"],
+                       "appended after the pieces' rows")
         XCTAssertEqual(InstrumentDevice.sampler.parameters.map(\.key.rawValue),
                        ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode"])
         XCTAssertEqual(InstrumentDevice.plugin.parameters, [])

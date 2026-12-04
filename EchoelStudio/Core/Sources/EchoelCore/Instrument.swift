@@ -311,6 +311,9 @@ public struct SynthParameter: Sendable, Equatable {
     /// always sounded. A song stores the index, so a further model goes at the end.
     public static let drumsKickModel = SynthParameter("drums.kickModel", "Kick", .choice, 0...1, 0, .stepped,
                                                       choices: ["Sine", "Punch"])
+    /// The snare's model, after the kick's: index 0 is the snare as it always sounded.
+    public static let drumsSnareModel = SynthParameter("drums.snareModel", "Snare", .choice, 0...1, 0, .stepped,
+                                                       choices: ["Noise", "Shell"])
     public static let samplerRoot = SynthParameter("sampler.root", "Root key", .amount, 0...127, 60, .stepped)
     public static let samplerAttack = SynthParameter("sampler.attack", "Attack", .seconds, 0.001...2, 0.001, .exponential)
     public static let samplerRelease = SynthParameter("sampler.release", "Release", .seconds, 0.01...5, 0.15, .exponential)
@@ -361,7 +364,7 @@ extension InstrumentDevice {
         switch self {
         case .synth: SynthParameter.all
         case .drums: [.drumsLevel, .drumsKickGlide, .drumsHatModel, .drumsTomModel] + SynthParameter.drumsPieceRows
-            + [.drumsKickModel]
+            + [.drumsKickModel, .drumsSnareModel]
         case .sampler: [.samplerRoot, .samplerAttack, .samplerRelease, .samplerLevel, .samplerMode]
         case .plugin, .unrecognized: []
         }

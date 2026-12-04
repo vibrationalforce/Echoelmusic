@@ -126,6 +126,7 @@ final class DrumKitTests: XCTestCase {
                 kit.setHatModel(.noise)
                 kit.setTomModel(.sine)
                 kit.setKickModel(.sine)
+                kit.setSnareModel(.noise)
             }
             XCTAssertEqual(set, hit(pitch), "the defaults set explicitly change nothing, pitch \(pitch)")
         }
@@ -320,6 +321,107 @@ final class DrumKitTests: XCTestCase {
         XCTAssertEqual(Double(ring(2)) / Double(ring(1)), 2, accuracy: 0.02, "twice the decay rings twice as long")
     }
 
+    /// The amplitude of `hz` in `samples` (Goertzel).
+    private func amplitude(_ samples: [Float], at hz: Float) -> Double {
+        let w = 2 * Double.pi * Double(hz) / Double(rate)
+        var s1 = 0.0, s2 = 0.0
+        for x in samples {
+            let s0 = Double(x) + 2 * cos(w) * s1 - s2
+            s2 = s1
+            s1 = s0
+        }
+        return 2 * (s1 * s1 + s2 * s2 - 2 * cos(w) * s1 * s2).squareRoot() / Double(Swift.max(samples.count, 1))
+    }
+
+    /// The shell snare sounds, stays bounded, ends, and re-hits without a step: the head starts
+    /// at zero and the wires come in over a millisecond, so a hit's first sample is small.
+    func testTheShellSnareRingsBoundedEndsAndReHitsWithoutAStep() {
+        let shell: (inout DrumKit) -> Void = { $0.setSnareModel(.shell) }
+        let fresh = hit(38, velocity: 127, shell)
+        XCTAssertNotEqual(fresh, hit(38, velocity: 127), "the model changes the sound")
+        XCTAssertTrue(fresh.allSatisfy(\.isFinite))
+        XCTAssertGreaterThan(peak(fresh), 0.3)
+        XCTAssertLessThan(peak(fresh), 1.2)
+        XCTAssertLessThan(Swift.abs(fresh.first ?? 1), 0.1)
+        var kit = DrumKit(sampleRate: rate)
+        kit.setSnareModel(.shell)
+        kit.noteOn(pitch: 38, velocity: 127)
+        _ = render(&kit, seconds: 8)
+        XCTAssertEqual(kit.activeVoiceCount, 0, "it never stopped")
+        // A roll: each hit starts from what the last one played, plus that small first sample.
+        var largest: Float = 0
+        var roll = DrumKit(sampleRate: rate)
+        roll.setSnareModel(.shell)
+        roll.noteOn(pitch: 38, velocity: 127)
+        for gap in stride(from: 40, through: 90, by: 5) {
+            let before = render(&roll, seconds: Float(gap) / 1_000)
+            roll.noteOn(pitch: 38, velocity: 127)
+            let after = render(&roll, seconds: 0.002)
+            if let last = before.last, let next = after.first { largest = Swift.max(largest, Swift.abs(next - last)) }
+        }
+        XCTAssertLessThan(largest, 0.15)
+    }
+
+    /// The shell's head has two modes, the kit's snare frequency and the membrane's second mode
+    /// above it; they start a quarter higher and are back within some tens of milliseconds, and
+    /// tune moves both.
+    func testTheShellSnaresHeadHasTwoModesThatFallBackAndFollowTheTune() {
+        func shell(tune: Float = 0) -> (inout DrumKit) -> Void {
+            { kit in
+                kit.setSnareModel(.shell)
+                kit.setSound(DrumKit.PieceSound(tune: tune), for: .snare)
+            }
+        }
+        // 60 ms in the bend is under a half per cent; 100 ms from there.
+        let settled = Array(hit(38, seconds: 0.16, velocity: 127, shell())[2_880...])
+        let low = amplitude(settled, at: 185), upper = amplitude(settled, at: 185 * 1.593)
+        let between = amplitude(settled, at: 240), under = amplitude(settled, at: 130)
+        XCTAssertGreaterThan(low, 4 * between, "\(low) at 185 Hz against \(between) at 240")
+        XCTAssertGreaterThan(low, 4 * under)
+        XCTAssertGreaterThan(upper, 2 * between, "\(upper) at 295 Hz against \(between) at 240")
+        XCTAssertGreaterThan(low, upper, "the upper mode is the quieter and the shorter one")
+        // At the hit itself the low mode is a quarter higher: 231 Hz.
+        let first = Array(hit(38, seconds: 0.01, velocity: 127, shell()))
+        XCTAssertGreaterThan(amplitude(first, at: 225), amplitude(first, at: 185))
+        // An octave up, both modes are an octave up.
+        let octave = Array(hit(38, seconds: 0.16, velocity: 127, shell(tune: 12))[2_880...])
+        XCTAssertGreaterThan(amplitude(octave, at: 370), 4 * amplitude(octave, at: 185))
+        XCTAssertGreaterThan(amplitude(octave, at: 370 * 1.593), 2 * amplitude(octave, at: 480))
+    }
+
+    /// The parts have lengths of their own: late in a hit the wires are what is left, and they
+    /// are noise above the head. Decay sets the length of all of it, level its loudness, and the
+    /// hit lasts the same time at every sample rate.
+    func testTheShellSnaresWiresOutlastItsHeadAndDecayAndLevelActOnIt() {
+        let shell: (inout DrumKit) -> Void = { $0.setSnareModel(.shell) }
+        let out = hit(38, seconds: 1, velocity: 127, shell)
+        // Crossings per second: the head alone runs a few hundred, noise above 3 kHz thousands.
+        func rises(_ part: ArraySlice<Float>) -> Int {
+            zip(part, part.dropFirst()).reduce(0) { $0 + ($1.0 < 0 && $1.1 >= 0 ? 1 : 0) }
+        }
+        let late = rises(out[Int(0.4 * rate)..<Int(0.5 * rate)])
+        XCTAssertGreaterThan(late, 300, "in 100 ms: \(late)")
+
+        let half = hit(38, seconds: 1, velocity: 127) { kit in
+            kit.setSnareModel(.shell)
+            kit.setSound(DrumKit.PieceSound(level: 0.5), for: .snare)
+        }
+        for (a, b) in zip(half, out) { XCTAssertEqual(a, 0.5 * b, accuracy: 1e-6) }
+
+        func ring(_ decay: Float, at sampleRate: Float = 48_000) -> Double {
+            var kit = DrumKit(sampleRate: sampleRate)
+            kit.setSnareModel(.shell)
+            kit.setSound(DrumKit.PieceSound(decay: decay), for: .snare)
+            kit.noteOn(pitch: 38, velocity: 127)
+            var buffer = [Float](repeating: 0, count: Int(8 * sampleRate))
+            buffer.withUnsafeMutableBufferPointer { kit.render(into: $0) }
+            return Double(buffer.lastIndex { $0 != 0 } ?? 0) / Double(sampleRate)
+        }
+        XCTAssertEqual(ring(2) / ring(1), 2, accuracy: 0.02, "twice the decay rings twice as long")
+        XCTAssertEqual(ring(1, at: 44_100), ring(1), accuracy: 0.01 * ring(1))
+        XCTAssertEqual(ring(1, at: 96_000), ring(1), accuracy: 0.01 * ring(1))
+    }
+
     /// A sound set while a piece rings waits for its next hit: nothing steps inside a hit.
     func testASoundChangeWaitsForTheNextHit() {
         var a = DrumKit(sampleRate: rate), b = DrumKit(sampleRate: rate)
@@ -335,5 +437,10 @@ final class DrumKitTests: XCTestCase {
         b.noteOn(pitch: 36, velocity: 120)
         a.noteOn(pitch: 36, velocity: 120)
         XCTAssertNotEqual(render(&a, seconds: 0.3), render(&b, seconds: 0.3), "the next hit plays the new one")
+        var c = DrumKit(sampleRate: rate), d = DrumKit(sampleRate: rate)
+        c.noteOn(pitch: 38, velocity: 120)
+        d.noteOn(pitch: 38, velocity: 120)
+        d.setSnareModel(.shell)
+        XCTAssertEqual(render(&c, seconds: 0.3), render(&d, seconds: 0.3), "a ringing snare keeps its model")
     }
 }

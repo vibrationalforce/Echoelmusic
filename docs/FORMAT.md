@@ -155,7 +155,7 @@ key → number, e.g. `synth.cutoff`: the synth's `synth.*`, the drums' `drums.le
 1 metal), `drums.tomModel` (0 sine, 1 modal) and per piece `drums.<piece>.tune` (semitones, −24 … 24),
 `drums.<piece>.decay` (a factor on the piece's length, 0.1 … 4) and `drums.<piece>.level` (0 … 1) for the
 pieces `kick` · `snare` · `clap` · `lowTom` · `highTom` · `closedHat` · `openHat` · `crash`, and, from 2026-12-04,
-`drums.kickModel` (0 sine, 1 punch); absent plays the kit
+`drums.kickModel` (0 sine, 1 punch) and `drums.snareModel` (0 noise, 1 shell); absent plays the kit
 as it always sounded — the sampler's
 `sampler.root` (0 … 127, the key that plays the sample at its own speed), `sampler.attack`,
 `sampler.release` (seconds), `sampler.level` (0 … 1) and `sampler.mode` (0 gate, 1 one-shot); a key
