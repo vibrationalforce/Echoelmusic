@@ -71,6 +71,7 @@ final class EffectKernelTests: XCTestCase {
                           "discTrim", "discHighLimit"],
             .duck: ["rate", "depth", "attack", "release", "curve", "offset"],
             .envelopeFollower: ["attack", "release", "gain", "floor"],
+            .harmonics: ["evenDrive", "evenFrequency", "evenLevel", "oddDrive", "oddFrequency", "oddLevel", "channels", "output"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
@@ -112,7 +113,8 @@ final class EffectKernelTests: XCTestCase {
                                                       (.midSide, 1, -12), (.multibandCompressor, 10, 12),
                                                       (.dynamicEQ, 7, -18), (.multibandClipper, 0, 24),
                                                       (.deEsser, 3, 1), (.squish, 13, 18),
-                                                      (.deepmaster, 0, 18), (.duck, 1, 0)]
+                                                      (.deepmaster, 0, 18), (.duck, 1, 0),
+                                                      (.harmonics, 2, 1)]
         for (effect, address, value) in turned {
             let plain = process(EffectKernel(effect: effect, sampleRate: rate), tone)
             let kernel = EffectKernel(effect: effect, sampleRate: rate)

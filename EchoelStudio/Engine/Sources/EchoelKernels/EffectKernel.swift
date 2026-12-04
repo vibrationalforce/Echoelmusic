@@ -115,6 +115,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let deepmaster: Deepmaster?
     private let duck: Duck?
     private let envelopeFollower: EnvelopeFollower?
+    private let harmonics: Harmonics?
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -173,6 +174,7 @@ public final class EffectKernel: @unchecked Sendable {
         deepmaster = effect == .deepmaster ? Deepmaster(sampleRate: self.sampleRate) : nil
         duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
         envelopeFollower = effect == .envelopeFollower ? EnvelopeFollower(sampleRate: self.sampleRate) : nil
+        harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -408,6 +410,7 @@ public final class EffectKernel: @unchecked Sendable {
         deepmaster?.reset()
         duck?.reset()
         envelopeFollower?.reset()
+        harmonics?.reset()
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
@@ -530,6 +533,7 @@ public final class EffectKernel: @unchecked Sendable {
             guard let envelopeFollower else { return }
             envelopeFollower.process(left: left, right: right, frames: frames)
             levelBits.store(Float(envelopeFollower.level).bitPattern, ordering: .relaxed)
+        case .harmonics: harmonics?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -830,6 +834,12 @@ public final class EffectKernel: @unchecked Sendable {
             guard let envelopeFollower else { return }
             let s = EnvelopeFollower.Settings(attack: value(0), release: value(1), gain: value(2), floor: value(3))
             if s != envelopeFollower.settings { envelopeFollower.settings = s }
+        case .harmonics:
+            guard let harmonics else { return }
+            let s = Harmonics.Settings(evenDrive: value(0), evenFrequency: value(1), evenLevel: value(2), oddDrive: value(3),
+                                       oddFrequency: value(4), oddLevel: value(5), channels: Int(value(6).rounded()),
+                                       output: value(7))
+            if s != harmonics.settings { harmonics.settings = s }
         }
     }
 
@@ -1185,6 +1195,15 @@ public final class EffectKernel: @unchecked Sendable {
             add("release", "Release", 0.005...3, 0.15, .seconds)
             add("gain", "Gain", -24...24, 0, .decibels)
             add("floor", "Floor", -90...(-6), -48, .decibels)
+        case .harmonics:
+            add("evenDrive", "2nd Drive", 0...1, 0.5, .amount)
+            add("evenFrequency", "2nd Frequency", 20...8_000, 150, .hertz)
+            add("evenLevel", "2nd Level", 0...1, 0.4, .amount)
+            add("oddDrive", "3rd Drive", 0...1, 0.4, .amount)
+            add("oddFrequency", "3rd Frequency", 20...8_000, 1_000, .hertz)
+            add("oddLevel", "3rd Level", 0...1, 0.2, .amount)
+            choose("channels", "Channels", Harmonics.channelNames, 0)
+            add("output", "Output", -12...12, 0, .decibels)
         }
         return list
     }
