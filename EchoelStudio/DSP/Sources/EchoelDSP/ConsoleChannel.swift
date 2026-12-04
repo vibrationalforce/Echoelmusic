@@ -8,12 +8,13 @@ import Foundation
 /// same curve around a bias far from its middle, which adds the 2nd as well (valve: more of it
 /// than of the 3rd up to some 8 dB of drive, above that the 3rd leads), or around a small bias
 /// (class A). `even` and `odd` add a 2nd and a 3rd of their own to what the circuit gives, the
-/// clean one too; the whole curve stays one that never turns back, so however hard it is driven,
-/// a louder sample never comes out lower. `drive` pushes the sound into the stage; the result is
+/// clean one too, and the way round the circuit's own go: more Even is more of the 2nd in every
+/// circuit, never less of what the valve gives. The whole curve stays one that never turns back,
+/// so however hard it is driven, a louder sample never comes out lower. `drive` pushes the sound into the stage; the result is
 /// brought back to the level a sine at −6 dBFS came in at, so the drive changes the colour more
 /// than the loudness. That level belongs to the drive that plays: while Drive, Even or Odd are
-/// turned it is measured again every third of a millisecond, and a change of circuit takes its
-/// level along at once.
+/// turned it is measured again every 16 samples, and a change of circuit takes its level along
+/// at once.
 ///
 /// The curve runs at four times the sample rate (`Oversampler4`), so the overtones it makes
 /// between half the sample rate and three and a half times the rate are filtered away instead of
@@ -145,6 +146,9 @@ public final class ConsoleChannel: @unchecked Sendable {
     private var mid = Deepmaster.Coefficients(), high = Deepmaster.Coefficients()
     private var circuit = 1, curved = true
     private var bias = 0.0, idle = 0.0, slope = 1.0
+    /// A curve around a bias above its middle bends downwards: its own 2nd has the other sign,
+    /// and Even follows it.
+    private var evenWay = 1.0
     private let blockerPole: Double
     private let glide: Double
     /// One cycle of a sine, `levelPoints` long, and how much of a glide's way is left after
@@ -228,6 +232,7 @@ public final class ConsoleChannel: @unchecked Sendable {
         circuit = s.circuit
         curved = s.circuit != 0
         bias = Self.bias(s.circuit)
+        evenWay = bias > 0 ? -1 : 1
         idle = Foundation.tanh(bias)
         // What the curve does to a sound too quiet to bend: taken off behind it.
         slope = 1 - idle * idle
@@ -273,7 +278,7 @@ public final class ConsoleChannel: @unchecked Sendable {
         let base = curved ? (Foundation.tanh(y + bias) - idle) / slope : y
         guard even != 0 || odd != 0 else { return base }
         let square = base * base
-        return base + (even * square - odd * square * base) / (1 + square)
+        return base + (evenWay * even * square - odd * square * base) / (1 + square)
     }
 
     /// One sample of one side through the stage and the bands.

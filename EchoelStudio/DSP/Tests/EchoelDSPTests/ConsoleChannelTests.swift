@@ -86,6 +86,27 @@ final class ConsoleChannelTests: XCTestCase {
         XCTAssertLessThan(odd.h2, -100)
     }
 
+    /// Even and Odd add to what each circuit gives of its own: step by step more Even is more of
+    /// the 2nd against the tone and more Odd more of the 3rd, with no hole on the way. (Added the
+    /// other way round, Even first took the valve's own 2nd away.)
+    func testEvenAndOddAddToWhatEachCircuitGives() {
+        for circuit in 0...3 {
+            for drive in [0.0, 12] {
+                let which = "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB"
+                let none = harmonics(.init(circuit: circuit, drive: drive))
+                var second = none.h2 - none.h1, third = none.h3 - none.h1
+                for share in [0.25, 0.5, 0.75, 1] {
+                    let even = harmonics(.init(circuit: circuit, drive: drive, even: share))
+                    XCTAssertGreaterThan(even.h2 - even.h1, second + 0.1, "\(which), even \(share)")
+                    second = even.h2 - even.h1
+                    let odd = harmonics(.init(circuit: circuit, drive: drive, odd: share))
+                    XCTAssertGreaterThan(odd.h3 - odd.h1, third + 0.1, "\(which), odd \(share)")
+                    third = odd.h3 - odd.h1
+                }
+            }
+        }
+    }
+
     func testDriveChangesTheColourMoreThanTheLevel() {
         // A tone at −6 dBFS keeps its level whatever it is driven into, and however hard.
         for circuit in 0...3 {
@@ -248,6 +269,12 @@ final class ConsoleChannelTests: XCTestCase {
                     let which = "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB, tone \(amplitude)"
                     XCTAssertGreaterThan(h.h1, h.h3 + 3, which)
                     XCTAssertGreaterThan(h.h1, h.h2 + 3, which)
+                    // And the right way up: a curve that turned back would give the tone back upside down.
+                    let out = run(ConsoleChannel(sampleRate: rate, settings: .init(circuit: circuit, drive: drive, even: 1, odd: 1)),
+                                  sine(1_000, amplitude: amplitude)).left
+                    var dot = 0.0
+                    for index in 24_000..<48_000 { dot += Double(out[index]) * sin(2 * Double.pi * 1_000 * Double(index - late) / 48_000) }
+                    XCTAssertGreaterThan(dot, 0, which)
                 }
             }
         }
