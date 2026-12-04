@@ -37,6 +37,9 @@ struct RegionBakeView: View {
     /// move in cents (0 for none).
     @State private var editorNotes: [EditorNote] = []
     @State private var finding: Task<Void, Never>?
+    /// Which search `finding` is: a search stopped while its read still runs must not clear a
+    /// newer one's handle when it returns.
+    @State private var searchID: UUID?
     @State private var noteMessage: String?
 
     var body: some View {
@@ -134,7 +137,8 @@ struct RegionBakeView: View {
                             .font(Theme.Font.body)
                             .foregroundStyle(Theme.Color.text)
                         Spacer()
-                        SettingField(title: "Move", value: note.cents, range: -1_200...1_200, unit: "ct", standard: 0,
+                        SettingField(title: "Move \(note.name) at \(NumberText.string(note.seconds, decimals: 2, unit: "s"))",
+                                     value: note.cents, range: -1_200...1_200, unit: "ct", standard: 0,
                                      spokenUnit: "cents") { moved in move(note.id, to: moved) }
                     }
                     .accessibilityElement(children: .contain)
@@ -229,8 +233,9 @@ struct RegionBakeView: View {
     }
 
     /// Finds the notes in the region's stretch of its original off the main thread
-    /// (`RegionNotes`, as Convert to MIDI hears them). A note the list moved already keeps its
-    /// move when it is found at the same frame again.
+    /// (`RegionNotes`, as Convert to MIDI hears them). A note the list moved keeps its move when a
+    /// note found again overlaps it, the one that overlaps it most; the list as it stands when the
+    /// search ends counts, so a move typed meanwhile stays.
     private func findNotes(_ region: AudioRegion) {
         guard let file = store.project.mediaFile(region.original.media), let url = documents.mediaURL(file),
               file.sampleRate > 0 else {
@@ -239,27 +244,47 @@ struct RegionBakeView: View {
         }
         let offset = region.original.offset, length = region.length, rate = file.sampleRate
         let concertPitch = store.project.context.concertPitch
-        let kept = Dictionary(editorNotes.map { ($0.start, $0.cents) }, uniquingKeysWith: { first, _ in first })
         noteMessage = nil
+        let id = UUID()
+        searchID = id
         finding = Task {
             let reading = Task.detached(priority: .userInitiated) {
                 RegionNotes.notes(of: url, offset: offset, length: length, isCancelled: { Task.isCancelled })
             }
             let heard = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+            guard searchID == id else { return }
             finding = nil
+            searchID = nil
             guard !Task.isCancelled else { return }
             guard let heard else {
                 noteMessage = "The file could not be read."
                 return
             }
+            var kept = editorNotes.filter { $0.cents != 0 }
             editorNotes = heard.notes.map { found in
                 let start = offset + Int((found.start * rate).rounded())
-                return EditorNote(start: start, length: Swift.max(1, Int((found.length * rate).rounded())),
-                                  seconds: found.start, name: EditorNote.name(ofHertz: found.hertz, concertPitch: concertPitch),
-                                  cents: kept[start] ?? 0)
+                let length = Swift.max(1, Int((found.length * rate).rounded()))
+                var cents = 0
+                if let index = Self.mostOverlapping(kept, start: start, length: length) {
+                    cents = kept[index].cents
+                    kept.remove(at: index)
+                }
+                return EditorNote(start: start, length: length, seconds: found.start,
+                                  name: EditorNote.name(ofHertz: found.hertz, concertPitch: concertPitch), cents: cents)
             }
             noteMessage = heard.notes.isEmpty ? "No notes were heard in this region." : nil
         }
+    }
+
+    /// The index of the note in `notes` that overlaps `start ..< start + length` the most; nil
+    /// when none overlaps it.
+    private static func mostOverlapping(_ notes: [EditorNote], start: Int, length: Int) -> Int? {
+        var best: (index: Int, overlap: Int)?
+        for (index, note) in notes.enumerated() {
+            let overlap = Swift.min(note.start + note.length, start + length) - Swift.max(note.start, start)
+            if overlap > 0, overlap > (best?.overlap ?? 0) { best = (index, overlap) }
+        }
+        return best?.index
     }
 
     /// A baked region opens with the settings it was baked with.
@@ -272,10 +297,12 @@ struct RegionBakeView: View {
             strength = Int((correction.strength * 100).rounded())
             retuneMS = Int((correction.retune * 1_000).rounded())
             // The moved notes as the bake keeps them; Find Notes names them again.
-            let rate = store.project.mediaFile(bake.source)?.sampleRate ?? 0
+            // Times from the region's own start in its original, as Find Notes gives them.
+            let rate = store.project.mediaFile(region.original.media)?.sampleRate ?? 0
+            let origin = region.original.offset
             editorNotes = (correction.notes ?? []).map { note in
                 EditorNote(start: note.start, length: note.length,
-                           seconds: rate > 0 ? Double(note.start - bake.sourceOffset) / rate : 0,
+                           seconds: rate > 0 ? Double(note.start - origin) / rate : 0,
                            name: "Moved note", cents: Int(note.cents.rounded()))
             }
         }
@@ -334,6 +361,7 @@ struct RegionBakeView: View {
     private func stop() {
         finding?.cancel()
         finding = nil
+        searchID = nil
         running?.cancel()
         running = nil
         isBaking = false
