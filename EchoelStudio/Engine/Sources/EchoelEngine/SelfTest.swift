@@ -39,8 +39,8 @@ extension SelfTestUnit {
 /// an instrument by `BuiltInKernels`, an effect as an `EffectKernel` at its defaults — and plays a
 /// fixed part (`Part`, `signal`): the synth and the sampler chords of eight notes that change on
 /// every sixteenth at 120 BPM and keep all sixteen voices sounding (the sampler from a tone made
-/// for the test), the drums a bar of sixteenths that strikes all nine pieces (note 37 set to the
-/// rim), each effect a tone with a little noise.
+/// for the test), the drums a bar of sixteenths that strikes all thirteen pieces (notes 37, 47 and
+/// 51 set to the rim, the mid tom and the ride), each effect a tone with a little noise.
 ///
 /// A run is measured in time, not in blocks. Each unit starts from silence and first plays one bar
 /// (`barSeconds`) untimed: its part plays and every sample is checked, but no time is kept, so its
@@ -413,7 +413,7 @@ extension SelfTest {
         /// half second would leave about half the blocks at eight voices and half at sixteen, and
         /// the median would fall between the two.
         case chords
-        /// A bar of sixteen sixteenths that strikes all nine pieces of the kit.
+        /// A bar of sixteen sixteenths that strikes all thirteen pieces of the kit.
         case beat
 
         /// Seconds from one step to the next, in both parts: a sixteenth at 120 BPM.
@@ -427,7 +427,11 @@ extension SelfTest {
         /// full scale, the loudest the synth at −4.0 dBFS and the harmonizer at −4.1, every other
         /// unit −5.7 or below, the sampler −6.8 and the kit −8.0 at most; played for 62 s, the
         /// synth −4.1, the sampler −6.8 and the kit −7.1. Struck at 64 the kit had come to
-        /// −2.1 dBFS over 62 s, too near full scale.
+        /// −2.1 dBFS over 62 s, too near full scale. With the cowbell and the clave in the bar
+        /// (2026-12-04, Linux debug build, a probe rendering this unit): the kit −8.0 dBFS at most
+        /// over 4 s at 44.1 kHz in blocks of 64, 48 kHz in 256 and 96 kHz in 4,096, and −7.9 over
+        /// 62 s at 48 kHz. With the mid tom and the ride in it too (2026-12-04, the same probe): −7.9
+        /// dBFS at most over 4 s in those three settings (−9.4, −9.8 and −7.9), and −8.1 over 62 s.
         var velocity: UInt8 {
             switch self {
             case .chords: 80
@@ -451,14 +455,14 @@ extension SelfTest {
         /// The parts' notes, values rather than arrays, so the render reads them without touching
         /// the heap: two chords (C and then F, each with its major seventh, from the bass to the
         /// fifth octave), and the kit's pieces — kick, snare, clap, closed hat, low tom, open hat,
-        /// crash, high tom and the rim on note 37 — with a bar of sixteen steps, bit `j` of a step
-        /// striking piece `j`.
+        /// crash, high tom, the rim on note 37, the cowbell, the clave, the mid tom on 47 and the
+        /// ride on 51 — with a bar of sixteen steps, bit `j` of a step striking piece `j`.
         private let firstChord = SIMD8<UInt8>(36, 48, 55, 59, 64, 67, 71, 76)
         private let secondChord = SIMD8<UInt8>(41, 53, 60, 64, 69, 72, 76, 81)
-        private let pieces = SIMD16<UInt8>(36, 38, 39, 42, 45, 46, 49, 50, 37, 0, 0, 0, 0, 0, 0, 0)
-        private let pieceCount = 9
-        private let bar = SIMD16<UInt16>(0x041, 0x008, 0x008, 0x108, 0x00A, 0x008, 0x009, 0x020,
-                                         0x009, 0x008, 0x008, 0x108, 0x00E, 0x010, 0x080, 0x020)
+        private let pieces = SIMD16<UInt8>(36, 38, 39, 42, 45, 46, 49, 50, 37, 56, 75, 47, 51, 0, 0, 0)
+        private let pieceCount = 13
+        private let bar = SIMD16<UInt16>(0x041, 0x008, 0x208, 0x508, 0x00A, 0x1008, 0x009, 0x020,
+                                         0x009, 0x808, 0x208, 0x508, 0x00E, 0x010, 0x080, 0x020)
 
         init?(_ device: InstrumentDevice, test: SelfTest) {
             guard let name = SelfTest.name(of: device),
@@ -469,9 +473,14 @@ extension SelfTest {
             self.kernel = kernel
             self.part = part
             stepFrames = Part.stepSeconds * test.sampleRate
-            if device == .drums, let sideStick = device.parameters.firstIndex(where: { $0.key == SynthParameter.drumsSideStick.key }) {
-                // Note 37 plays the rim, so the bar strikes every piece the kit has.
-                kernel.setParameter(sideStick, 1)
+            if device == .drums {
+                // Notes 37, 47, 51 and 56 play the rim, the mid tom, the ride and the cowbell only
+                // where their rows say so, so the bar strikes every piece the kit has.
+                for row in [SynthParameter.drumsSideStick, .drumsMidTomNotes, .drumsRideNotes, .drumsPercussionNotes] {
+                    if let index = device.parameters.firstIndex(where: { $0.key == row.key }) {
+                        kernel.setParameter(index, 1)
+                    }
+                }
             }
             if let sampler = kernel as? any SampleAssigningKernel {
                 let tone = SelfTest.testSample(sampleRate: test.sampleRate)
