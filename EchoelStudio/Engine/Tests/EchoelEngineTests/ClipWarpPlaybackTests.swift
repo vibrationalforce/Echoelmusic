@@ -124,25 +124,38 @@ final class ClipWarpPlaybackTests: XCTestCase {
         XCTAssertEqual(out.reduce(0) { Swift.max($0, abs($1)) }, 0, "never heard at the file's speed")
     }
 
-    /// A launched clip whose stretch is not in stays launched: silent, then sounding on its beat
-    /// once a snapshot brings the stretch. A new tempo needs a new stretch, and the clip waits for
-    /// it the same way instead of stopping, so a tempo that moves under a playing clip does not
-    /// end it.
-    func testAClipWaitsSilentlyForItsStretchAndSoundsWhenItArrives() throws {
-        let s = try stage(tempo: 60)
-        let beat = 48_000
-        let engine = EngineCore(sampleRate: rate)
-        engine.setClickEnabled(false)
-        engine.setLaunchQuantum(0)
-        var slots = SlotAssigner(capacity: engine.slotCapacity)
-        slots.update(for: s.project)
-        let slot = try XCTUnwrap(slots.slots[s.track])
-        var generation: UInt64 = 0
+    /// An engine playing a stage's clip from its launch, with the snapshots published by hand.
+    private final class Live {
+        let engine: EngineCore
+        let stage: Stage
+        private var slots: SlotAssigner
+        private var generation: UInt64 = 0
+
+        init(_ stage: Stage, rate: Double) throws {
+            self.stage = stage
+            engine = EngineCore(sampleRate: rate)
+            engine.setClickEnabled(false)
+            engine.setLaunchQuantum(0)
+            slots = SlotAssigner(capacity: engine.slotCapacity)
+            slots.update(for: stage.project)
+        }
+
+        /// Publishes `project` with `warped` as the stretches in.
         func publish(_ project: Project, _ warped: [RegionWarp.Key: SampleBuffer]) {
             generation += 1
             engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
-                                          sampleRate: rate, generation: generation, samples: s.samples, warped: warped))
+                                          sampleRate: engine.sampleRate, generation: generation, samples: stage.samples,
+                                          warped: warped))
         }
+
+        /// Launches the clip at once and starts the transport.
+        func launch() throws {
+            let slot = try XCTUnwrap(slots.slots[stage.track])
+            engine.launch(slot: slot, .launch(stage.clip))
+            engine.play()
+        }
+
+        /// The left side of the next `frames`, rendered in blocks of 256.
         func render(_ frames: Int) -> [Float] {
             var left = [Float](repeating: 0, count: frames), right = [Float](repeating: 0, count: frames)
             var start = 0
@@ -158,29 +171,72 @@ final class ClipWarpPlaybackTests: XCTestCase {
             }
             return left
         }
+    }
+
+    /// A launched clip whose stretch is not in stays launched: silent, then sounding once a
+    /// snapshot brings the stretch. A new tempo needs a new stretch, and the clip waits for it the
+    /// same way instead of stopping, so a tempo that moves under a playing clip does not end it.
+    /// Where in its pass it sounds when the stretch comes mid-pass: the test after this one.
+    func testAClipWaitsSilentlyForItsStretchAndSoundsWhenItArrives() throws {
+        let s = try stage(tempo: 60)
+        let beat = 48_000
+        let live = try Live(s, rate: rate)
         let loud = 0.5 * Double(centre) / 2.squareRoot()
 
         // Launched before its stretch is in: silent for the first pass.
-        publish(s.project, [:])
-        engine.launch(slot: slot, .launch(s.clip))
-        engine.play()
-        let waiting = render(2 * beat)
+        live.publish(s.project, [:])
+        try live.launch()
+        let waiting = live.render(2 * beat)
         XCTAssertEqual(waiting.reduce(0) { Swift.max($0, abs($1)) }, 0, "silent while the stretch is made")
         // The stretch arrives: the next pass plays the tone for its beat.
-        publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
-        let arrived = render(2 * beat)
+        live.publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
+        let arrived = live.render(2 * beat)
         XCTAssertEqual(rms(arrived, (beat / 10)..<(9 * beat / 10)), loud, accuracy: 0.2 * loud, "it sounds without a new launch")
 
-        // A new tempo: silent again until its stretch is in, and then it sounds, still launched.
+        // A new tempo: silent from the change until its stretch is in, and then it sounds, still
+        // launched. The change cuts what played: its fade-out reads the new tempo's clip, which
+        // has no frames yet.
         var faster = s.project
         faster.tempo = 80
-        publish(faster, [:])
-        let retuning = render(beat)
-        XCTAssertEqual(retuning[256...].reduce(0) { Swift.max($0, abs($1)) }, 0, "no stretch for 80 BPM yet: silent")
-        publish(faster, RegionWarp.prepare(faster, samples: s.samples, clips: true))
-        let pass = beat * 3 / 4
-        let again = render(4 * pass)
-        XCTAssertGreaterThan(rms(again, 0..<(4 * pass)), 0.2 * loud, "the clip plays on at the new tempo")
+        live.publish(faster, [:])
+        let retuning = live.render(beat)
+        XCTAssertEqual(retuning.reduce(0) { Swift.max($0, abs($1)) }, 0, "no stretch for 80 BPM yet: silent")
+        live.publish(faster, RegionWarp.prepare(faster, samples: s.samples, clips: true))
+        let beatAt80 = beat * 3 / 4
+        let again = live.render(4 * beatAt80)
+        XCTAssertGreaterThan(rms(again, 0..<(4 * beatAt80)), 0.2 * loud, "the clip plays on at the new tempo")
+    }
+
+    /// A stretch that comes in mid-pass joins the pass where it stands: the clip, launched at 0,
+    /// plays the rest of its first beat and rests for its second, as if it had sounded all along,
+    /// where a clip launched anew when the stretch came would play a whole beat from there. It
+    /// fades in over a few milliseconds instead of stepping up from silence: no neighbouring
+    /// samples lie further apart than in the steady tone.
+    func testAStretchArrivingMidPassFadesInOnItsBeat() throws {
+        let s = try stage(tempo: 60)
+        let beat = 48_000
+        let live = try Live(s, rate: rate)
+        let loud = 0.5 * Double(centre) / 2.squareRoot()
+        live.publish(s.project, [:])
+        try live.launch()
+        let early = 24_037
+        XCTAssertEqual(live.render(early).reduce(0) { Swift.max($0, abs($1)) }, 0, "silent while the stretch is made")
+        live.publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
+        let out = live.render(4 * beat - early)
+        func at(_ frame: Int) -> Int { frame - early }
+
+        XCTAssertEqual(rms(out, at(30_000)..<at(46_000)), loud, accuracy: 0.2 * loud, "the rest of the first beat sounds")
+        XCTAssertLessThan(rms(out, at(beat + 2_000)..<at(2 * beat - 2_000)), 0.02 * loud, "the second beat rests")
+        XCTAssertEqual(rms(out, at(2 * beat + 4_800)..<at(3 * beat - 4_800)), loud, accuracy: 0.2 * loud,
+                       "the next pass starts on its beat")
+
+        func largestStep(_ samples: [Float]) -> Float {
+            zip(samples, samples.dropFirst()).reduce(Float(0)) { Swift.max($0, Swift.abs($1.1 - $1.0)) }
+        }
+        let steady = largestStep(Array(out[at(30_000)..<at(40_000)]))
+        XCTAssertLessThan(abs(out[0]), 0.1 * steady, "it starts from silence")
+        // From the silent sample before it on.
+        XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steady, "and rises without a step")
     }
 
     /// The clip's stretch is made for the song's opening tempo, whatever changes later, so its key

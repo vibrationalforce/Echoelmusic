@@ -143,6 +143,12 @@ public final class EngineCore: @unchecked Sendable {
     /// Per slot, while a snapshot is taken: its notes changed or its track did, so its cursors
     /// are pointed at the playhead again. Every other slot keeps the cursors it has.
     private let stale: UnsafeMutablePointer<Bool>
+    /// Per slot, in the chunk that takes a snapshot: its playing clip's stretch came in with it, so
+    /// the clip, silent while it waited, starts sounding wherever in its pass the playhead stands
+    /// and fades in there (`moveFadeFrames`) instead of stepping up from silence.
+    private let arriving: UnsafeMutablePointer<Bool>
+    /// Whether any slot is `arriving`: the chunk keeps room for the fade.
+    private var anyArriving = false
     /// Per audio lane, after a tempo change moved the playhead this chunk: where its fade-out
     /// reads, so what fades out is exactly what the old tempo was playing — or `nothingToFade`
     /// when the old tempo played nothing there.
@@ -426,6 +432,8 @@ public final class EngineCore: @unchecked Sendable {
         revisions.initialize(repeating: .max, count: self.slotCapacity)
         stale = .allocate(capacity: self.slotCapacity)
         stale.initialize(repeating: true, count: self.slotCapacity)
+        arriving = .allocate(capacity: self.slotCapacity)
+        arriving.initialize(repeating: false, count: self.slotCapacity)
         liveSinceStop = .allocate(capacity: self.slotCapacity)
         liveSinceStop.initialize(repeating: false, count: self.slotCapacity)
         remapFade = .allocate(capacity: Self.smoothedAudioTracks)
@@ -520,6 +528,7 @@ public final class EngineCore: @unchecked Sendable {
         sessions.deallocate()
         revisions.deallocate()
         stale.deallocate()
+        arriving.deallocate()
         liveSinceStop.deallocate()
         remapFade.deallocate()
         heldRegion.deallocate()
@@ -936,6 +945,7 @@ public final class EngineCore: @unchecked Sendable {
         let transportAsked = asked && countIn == nil
 
         remapped = false
+        anyArriving = false
         let changed = roomy && takePendingSnapshot()
         spatialOn = spatialFlag.load(ordering: .relaxed)
         if !hasRendered {
@@ -1056,7 +1066,7 @@ public final class EngineCore: @unchecked Sendable {
         // song changed (a mute, a fader, a solo).
         var room = 0
         if changed || remapped || nudgedBy != 0 || stopping { room = Int(Self.regionFadeFrames) }
-        if playing, movedFrom != nil { room = Int(Self.moveFadeFrames) }
+        if playing, movedFrom != nil || anyArriving { room = Int(Self.moveFadeFrames) }
         frames = chunkFrames(frames, playing: playing, room: room)
         meterFall = MeterBank.fall(frames: frames, sampleRate: sampleRate)
         for c in 0..<outputCount { outputs[c].update(repeating: 0, count: frames) }
@@ -1557,6 +1567,8 @@ public final class EngineCore: @unchecked Sendable {
         if let previous { followRegionGains(from: previous.takeUnretainedValue().snapshot, to: snapshot) }
         unitAutomationPrimed = false
         stale.update(repeating: previous == nil, count: slotCapacity)
+        arriving.update(repeating: false, count: slotCapacity)
+        anyArriving = false
 
         // A slot handed to a different track, or no track at all, starts silent.
         for slot in 0..<slotCapacity {
@@ -1609,6 +1621,18 @@ public final class EngineCore: @unchecked Sendable {
             guard let clip = sessions[lane.slot].clip, !lane.loops.contains(where: { $0.clip == clip }) else { continue }
             sessions[lane.slot].clip = nil
             report(lane.slot, clip, .stopped)
+        }
+        // A playing clip whose stretch was not in (a loop of no frames) and is in now.
+        if let was = previous?.takeUnretainedValue().snapshot {
+            for lane in snapshot.audioLanes where lane.slot >= 0 && lane.slot < slotCapacity {
+                guard let clip = sessions[lane.slot].clip,
+                      lane.loops.contains(where: { $0.clip == clip && $0.length > 0 }) else { continue }
+                for old in was.audioLanes where old.slot == lane.slot
+                    && old.loops.contains(where: { $0.clip == clip && $0.length <= 0 }) {
+                    arriving[lane.slot] = true
+                    anyArriving = true
+                }
+            }
         }
         for lane in snapshot.lanes {
             guard let clip = sessions[lane.slot].clip else { continue }
@@ -2720,6 +2744,9 @@ public final class EngineCore: @unchecked Sendable {
             // instead of clicking off.
             let fading = point >= 0 && (Self.isSounding(gainMemory + point * 2) || sendsLinger(point: point))
             let session = lane.slot >= 0 && lane.slot < slotCapacity
+            // Read once: a lane skipped below does not fade in a later chunk.
+            let arrives = session && arriving[lane.slot]
+            if session { arriving[lane.slot] = false }
             // A track silenced by someone else's solo still feeds a soloed return: the snapshot gives
             // it sends only then, so a lane with sends renders even when its own output is quiet.
             // A lane that waits in delay lines renders too, at its silent gains, as an instrument
@@ -2782,6 +2809,7 @@ public final class EngineCore: @unchecked Sendable {
                     if isUnderWay(lane, index: index, state: state) { fadeEnd = length }
                 }
             }
+            if playing, arrives { fadeEnd = Swift.max(fadeEnd, Swift.min(Int(Self.moveFadeFrames), frames)) }
             while from < frames {
                 var until = frames
                 var due = false
