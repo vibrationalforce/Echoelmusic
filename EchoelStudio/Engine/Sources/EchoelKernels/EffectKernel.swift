@@ -112,7 +112,8 @@ public final class EffectKernel: @unchecked Sendable {
     private let multibandClipper: MultibandClipper?
     private let deEsser: DeEsser?
     private let squish: Squish?
-    private let deepmaster: Deepmaster?
+    /// Internal, not private: the preset tests read the settings the kernel gave it.
+    let deepmaster: Deepmaster?
     private let duck: Duck?
     private let envelopeFollower: EnvelopeFollower?
     private let harmonics: Harmonics?
@@ -506,8 +507,9 @@ public final class EffectKernel: @unchecked Sendable {
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
-    /// Whether this effect's detector can hear a key in place of its own sound: the compressor.
-    public var hearsKey: Bool { effect == .compressor }
+    /// Whether this effect's detector can hear a key in place of its own sound: the compressor and
+    /// Squish's compressor.
+    public var hearsKey: Bool { effect == .compressor || effect == .squish }
 
     /// Render thread: the key the detector hears during the NEXT `process` call in place of the
     /// sound itself, two sides of at least that call's frames; nil for none. It holds for that one
@@ -639,7 +641,12 @@ public final class EffectKernel: @unchecked Sendable {
         case .squish:
             guard let squish else { return }
             squish.tempo = Double(Float(bitPattern: tempoBits.load(ordering: .relaxed)))
-            squish.process(left: left, right: right, frames: frames)
+            if let keyLeft, let keyRight {
+                squish.process(left: left, right: right, keyLeft: keyLeft + pieceStart, keyRight: keyRight + pieceStart,
+                               frames: frames)
+            } else {
+                squish.process(left: left, right: right, frames: frames)
+            }
             reductionBits.store(Float(squish.reduction).bitPattern, ordering: .relaxed)
         case .deepmaster:
             guard let deepmaster else { return }

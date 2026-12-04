@@ -110,8 +110,9 @@ struct PluginInterfaceSection: View {
 /// The loaded unit's presets: back and forward arrows, the menu (the unit's factory presets, then
 /// the musician's own), and Save, which names a new user preset in place — no alert, the page
 /// already holds its one presentation (Law 7). Choosing one stores the unit's settings in the song
-/// as one undo step. Nothing shows while the unit is not loaded or offers no presets at all.
-private struct HostedPresetRow: View {
+/// as one undo step. Nothing shows while the unit is not loaded or offers no presets at all. Also
+/// on the page of one of Echoel's own effects (`StandardEffectPanel`), for the presets it offers.
+struct HostedPresetRow: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     let slot: PluginHost.Slot

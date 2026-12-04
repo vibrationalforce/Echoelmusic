@@ -128,6 +128,11 @@ public final class StandardEffectUnit: AUAudioUnit {
 
     public let effect: StandardEffect
     private let render: RenderState
+    /// The effect's factory presets (`EffectKernelPreset.factory`) and the menu a host reads.
+    private let presets: [EffectKernelPreset]
+    private let presetMenu: [AUAudioUnitPreset]
+    /// The preset chosen last, while the effect offers presets; nil once a saved state replaced it.
+    private var selectedPreset: AUAudioUnitPreset?
     private var inputBus: AUAudioUnitBus?
     private var outputBus: AUAudioUnitBus?
     private var inputs: AUAudioUnitBusArray?
@@ -144,6 +149,8 @@ public final class StandardEffectUnit: AUAudioUnit {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_InvalidProperty))
         }
         self.effect = effect
+        presets = EffectKernelPreset.factory(for: effect)
+        presetMenu = EffectPresets.menu(presets)
         render = RenderState(kernel: EffectKernel(effect: effect, sampleRate: 48_000),
                              guardsOutput: StandardEffect(component: component) == nil)
         try super.init(componentDescription: componentDescription, options: options)
@@ -167,6 +174,8 @@ public final class StandardEffectUnit: AUAudioUnit {
             state.kernel.parameter(Int(parameter.address))
         }
         maximumFramesToRender = 4_096
+        // The tree starts at the parameters' defaults, which is the first preset ("Init").
+        selectedPreset = presetMenu.first
     }
 
     /// The tree a host reaches: `.flag_CanRamp` exactly where the kernel runs a host's ramp over
@@ -247,12 +256,39 @@ public final class StandardEffectUnit: AUAudioUnit {
             // names no unit and holds no blob.
             if let newValue, newValue[InstrumentState.baseSnapshotKey] != nil { super.fullState = newValue }
             guard let newValue else { return }
+            // A saved sound is not known to be a preset any more.
+            selectedPreset = nil
             for setting in StandardEffectSettings.values(in: newValue, for: effect) {
                 if let parameter = tree?.parameter(withAddress: AUParameterAddress(setting.address)) {
                     parameter.value = setting.value
                 }
                 render.kernel.setParameter(setting.address, setting.value)
             }
+        }
+    }
+
+    /// This effect's starting sounds, numbered by their place (`EffectKernelPreset.factory`): Squish's
+    /// programs. Nil for an effect that offers none, as before.
+    public override var factoryPresets: [AUAudioUnitPreset]? { presetMenu.isEmpty ? nil : presetMenu }
+
+    /// A host, or the app's preset row, chooses a preset from its own interface, never on the render
+    /// thread. A factory preset sets every value through the parameter tree, so the controls and the
+    /// automation follow. A number this effect does not list changes nothing and keeps the preset
+    /// chosen before. An effect without presets leaves the choice to the base unit, as before.
+    public override var currentPreset: AUAudioUnitPreset? {
+        get { presets.isEmpty ? super.currentPreset : selectedPreset }
+        set {
+            guard !presets.isEmpty else {
+                super.currentPreset = newValue
+                return
+            }
+            guard let newValue else {
+                selectedPreset = nil
+                return
+            }
+            guard let listed = EffectPresets.factory(newValue.number, in: presets), let tree else { return }
+            EffectPresets.apply(listed, to: tree)
+            selectedPreset = newValue
         }
     }
 
@@ -449,8 +485,8 @@ extension StandardEffectUnit: ModulationLevelReading {
 }
 
 extension StandardEffectUnit: KeyInputHearing {
-    /// The key from the app's engine for the next render block. Only the Compressor's kernel reads
-    /// it (`EffectKernel.hearsKey`); every other effect is handed it and plays as without.
+    /// The key from the app's engine for the next render block. Only the Compressor's and Squish's
+    /// kernels read it (`EffectKernel.hearsKey`); every other effect is handed it and plays as without.
     public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {
         render.keyLeft = keyLeft
         render.keyRight = keyRight

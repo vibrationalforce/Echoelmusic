@@ -23,11 +23,17 @@ struct StandardEffectPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
+            // The effect's factory presets (Squish's programs); nothing for an effect without any.
+            HostedPresetRow(slot: .insert(insert))
+            varyButton
+            EffectXYPad(insert: insert, effect: effect)
             if effect == .compressor || effect == .limiter || effect == .multibandCompressor || effect == .busCompressor
                 || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
             }
-            if effect == .compressor, case .track(let track) = owner { KeyInputField(track: track, insert: insert) }
+            if effect == .compressor || effect == .squish, case .track(let track) = owner {
+                KeyInputField(track: track, insert: insert)
+            }
             if effect == .pitchCorrection { songKeyButton }
             if effect == .harmonizer, let style = shownParameters.first, style.identifier == "style" {
                 HarmonyStyleNote(address: insertAddress(of: style), parameter: style)
@@ -62,6 +68,18 @@ extension StandardEffectPanel {
         let all = EffectKernel.parameters(for: effect)
         guard effect == .harmonizer, let style = all.first(where: { $0.identifier == "style" }) else { return all }
         return [style] + all.filter { $0.identifier != "style" }
+    }
+
+    /// The preset generator: a new sound a random step from this one (`EffectVariation`), one undo
+    /// step. Only numbers move; the effect's levels, its solo and listen switches, the song's key,
+    /// its choices and its switches stay as they are.
+    var varyButton: some View {
+        Button("Vary") {
+            engine.plugins.vary(effect, in: .insert(insert), into: store)
+        }
+        .buttonStyle(ToolButtonStyle())
+        .disabled(!engine.plugins.isLoaded(.insert(insert)))
+        .accessibilityHint("Moves the numbers of this effect's sound a random step. Levels, solos, the key, choices and switches stay.")
     }
 
     /// Where a parameter of this insert is automated and learned.
@@ -107,9 +125,10 @@ extension StandardEffectPanel {
     }
 }
 
-/// Which track the compressor's detector hears in place of its own sound (`Insert.keyInput`): none,
-/// or an instrument track of the song. Shown on instrument and audio tracks, where the engine
-/// hands a key. A pick is one undo step; the song is read in this leaf, not in the panel.
+/// Which track the compressor's detector hears in place of its own sound (`Insert.keyInput`), the
+/// Compressor's or Squish's (`EffectKernel.hearsKey`): none, or an instrument track of the song.
+/// Shown on instrument and audio tracks, where the engine hands a key. A pick is one undo step;
+/// the song is read in this leaf, not in the panel.
 private struct KeyInputField: View {
     @Environment(ProjectStore.self) private var store
     let track: TrackID
@@ -154,6 +173,146 @@ private struct KeyInputField: View {
 
     private func pick(_ key: TrackID?) {
         try? store.perform(.setInsertKeyInput(track: track, insert, key: key))
+    }
+}
+
+/// The effect's XY pad (`EffectMorph`): four sounds at its corners, the effect's own sound at the
+/// bottom left and three variations of it, and a drag blends them. Only numbers move; choices,
+/// switches, levels and solos are the ones the effect plays. Letting go, or a drag the system
+/// cancels, stores the sound in the song as one undo step. The corners are set up at the first
+/// touch from the sound the effect plays then, again by New Corners, and again at a touch after
+/// anything else moved the sound (a field, Vary, a preset, Undo, automation), so a touch never
+/// takes back an edit. They live on this page, not in the song.
+private struct EffectXYPad: View {
+    @Environment(AudioEngine.self) private var engine
+    @Environment(ProjectStore.self) private var store
+    let insert: InsertID
+    let effect: StandardEffect
+    @State private var corners: [[Float]]?
+    /// The sound the pad set last, or set its corners up from.
+    @State private var lastSet: [Float]?
+    /// Across and up, each 0 … 1; the bottom left is the effect's own sound.
+    @State private var point = CGPoint.zero
+    /// Whether this touch moved the sound, so letting go has a step to store.
+    @State private var moved = false
+    /// A drag under way; the system resets it when the drag ends and when it is cancelled.
+    @GestureState private var dragging = false
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 200
+
+    private var slot: PluginHost.Slot { .insert(insert) }
+    private var rows: [EffectParameter] { EffectKernel.parameters(for: effect) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            pad
+            Button("New Corners") {
+                if let playing = engine.plugins.effectValues(effect, in: slot) { setUp(from: playing) }
+            }
+                .buttonStyle(ToolButtonStyle())
+                .accessibilityHint("Sets the XY pad up again from the sound the effect plays now.")
+        }
+        .disabled(!engine.plugins.isLoaded(slot))
+    }
+
+    /// The pad in pieces: one long chain of drawing, gesture and accessibility modifiers in one
+    /// expression is more than the compiler type-checks in reasonable time.
+    private var pad: some View {
+        padLabelled
+            .accessibilityAction(named: "Right") { step(x: 0.1, y: 0) }
+            .accessibilityAction(named: "Left") { step(x: -0.1, y: 0) }
+            .accessibilityAction(named: "Up") { step(x: 0, y: 0.1) }
+            .accessibilityAction(named: "Down") { step(x: 0, y: -0.1) }
+    }
+
+    private var padLabelled: some View {
+        padReader
+            .onChange(of: dragging) { _, active in if !active { letGo() } }
+            .frame(width: Swift.min(side, 320), height: Swift.min(side, 320))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("XY Pad")
+            .accessibilityValue(padValue)
+            .accessibilityHint("Blends four sounds: the effect's own at the bottom left and three variations of it.")
+    }
+
+    private var padValue: String {
+        let across = Int((point.x * 100).rounded())
+        let up = Int((point.y * 100).rounded())
+        return "\(across) percent across, \(up) percent up"
+    }
+
+    private var padReader: some View {
+        GeometryReader { geometry in
+            padSurface(geometry.size)
+        }
+    }
+
+    private func padSurface(_ size: CGSize) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(Theme.Color.surface)
+            RoundedRectangle(cornerRadius: Theme.Radius.medium).strokeBorder(Theme.Color.borderStrong, lineWidth: 1)
+            padHandle(size)
+        }
+        .contentShape(Rectangle())
+        .gesture(padDrag(size))
+    }
+
+    private func padHandle(_ size: CGSize) -> some View {
+        let across: CGFloat = point.x * size.width
+        let up: CGFloat = (1 - point.y) * size.height
+        return Circle()
+            .fill(Theme.Color.text)
+            .frame(width: 14, height: 14)
+            .position(x: across, y: up)
+    }
+
+    private func padDrag(_ size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 1)
+            .updating($dragging) { _, active, _ in active = true }
+            .onChanged { drag in
+                guard size.width > 0, size.height > 0 else { return }
+                let across: CGFloat = drag.location.x / size.width
+                let up: CGFloat = 1 - drag.location.y / size.height
+                move(to: CGPoint(x: across, y: up))
+            }
+    }
+
+    /// Moves the point to `target` (across and up, 0 … 1 each, clamped) and plays the sound there.
+    /// The first move of a touch sets the corners up again when the effect plays another sound
+    /// than the pad set last.
+    private func move(to target: CGPoint) {
+        guard let playing = engine.plugins.effectValues(effect, in: slot) else { return }
+        if corners == nil || (!moved && playing != lastSet) { setUp(from: playing) }
+        guard let corners else { return }
+        point = CGPoint(x: Swift.min(Swift.max(target.x, 0), 1), y: Swift.min(Swift.max(target.y, 0), 1))
+        let sound = EffectMorph.blend(rows, corners: corners, playing: playing, x: Float(point.x), y: Float(point.y))
+        engine.plugins.setEffectValues(sound, in: slot)
+        lastSet = sound
+        moved = true
+    }
+
+    /// One VoiceOver step, a tenth of the pad, kept in the song like a drag let go. A step from a
+    /// sound the pad did not set starts from the bottom left of new corners around it.
+    private func step(x: CGFloat, y: CGFloat) {
+        if let playing = engine.plugins.effectValues(effect, in: slot), corners == nil || playing != lastSet {
+            setUp(from: playing)
+        }
+        move(to: CGPoint(x: point.x + x, y: point.y + y))
+        letGo()
+    }
+
+    /// Stores the sound in the song as one undo step, once per touch that moved it.
+    private func letGo() {
+        guard moved else { return }
+        moved = false
+        engine.plugins.store(into: store, only: slot, title: "XY Pad")
+    }
+
+    /// New corners from `sound`, the one the effect plays now, with the point back at the bottom
+    /// left.
+    private func setUp(from sound: [Float]) {
+        corners = EffectMorph.corners(rows, sound: sound, seed: UInt64.random(in: .min ... .max))
+        lastSet = sound
+        point = .zero
     }
 }
 
