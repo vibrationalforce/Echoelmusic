@@ -8,7 +8,12 @@ import Foundation
 /// detector hears the input; in the feedback circuit it hears the output, the sound after the gain
 /// it is about to change. What that circuit asks for depends on what it has already done, so its
 /// times follow the work: above the threshold it closes in `ratio` times faster than its `attack`
-/// says. Both end on the same levels: `ratio` dB in for one dB out above the threshold.
+/// says, though never more than all the way in one sample: the shortest attacks at a high ratio
+/// are held to that, or the reduction would swing past where it ends. Above the knee both end on
+/// the same levels, `ratio` dB in for one dB out. Inside it they differ a little: the feedback
+/// circuit's knee is around the threshold of what comes out, so at the input it reaches `ratio`
+/// times as far above the threshold (with the widest knee at the highest ratio it takes up to
+/// 3 dB more there).
 ///
 /// **The gain.** A soft knee `knee` dB wide around the threshold, then `attack` and `release` in
 /// the dB domain. With `autoRelease` the release depends on how long the compression has lasted:
@@ -124,6 +129,8 @@ public struct BusCompressor: Sendable {
         // feedback detector hears what is left above the threshold after the gain.
         slope = feedback ? s.ratio - 1 : 1 - 1 / s.ratio
         attack = -Foundation.expm1(-1_000 / (sampleRate * s.attack))
+        // The feedback loop's reduction moves by `attack · ratio` of what is missing per sample.
+        if feedback { attack = Swift.min(attack, 1 / s.ratio) }
         release = -Foundation.expm1(-1_000 / (sampleRate * s.release))
         detector = Deepmaster.pole(s.detectorHighPass, sampleRate)
         makeup = Deepmaster.gain(s.makeup)
@@ -185,10 +192,11 @@ public struct BusCompressor: Sendable {
             applied = Deepmaster.gain(-held)
             makeupNow += glide * (makeup - makeupNow)
             wetNow += glide * (wet - wetNow)
+            if wet == 0, wetNow < 1e-9 { wetNow = 0 }
             let scale = 1 + wetNow * (applied * makeupNow - 1)
             left[index] = Float(inLeft * scale)
             right[index] = Float(inRight * scale)
         }
-        reduction = Float(-held)
+        reduction = held > 0 ? Float(-held) : 0
     }
 }

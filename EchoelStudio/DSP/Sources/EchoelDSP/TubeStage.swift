@@ -22,19 +22,23 @@ import Foundation
 /// that side) and slowly charges the capacitor, so under a sustained hard drive the valve idles
 /// colder and comes back over `couplingSeconds` — the way a driven stage answers to how it is
 /// played. The leak is small against the series resistor on purpose: the idle point moves by about
-/// a tenth of the overdrive, enough to shift the colour. At the middle bias a quiet sound right
-/// after a loud one keeps more than half its level; driven to the top of `input` at a cold bias it
-/// is held down further for those milliseconds.
+/// a tenth of the overdrive, enough to shift the colour. A quiet sound right after a loud one is
+/// held down for those milliseconds: hardly at a moderate drive, by more than half at the top of
+/// `input`, and to near silence when the bias is cold as well.
 ///
 /// **Little fold-back.** The curve runs at four times the sample rate (`Oversampler4`), so the
 /// overtones it makes between half the sample rate and three and a half times the rate are
-/// filtered away instead of folding back. Overtones higher than that still fold: under a hard
-/// drive a high tone at full level leaves them some 45 dB down (`TubeStageTests` pins the figure),
-/// at a moderate drive far lower. That costs `latencySamples`; the dry sound waits as long, so
-/// `mix` blends the two in step.
+/// filtered away instead of folding back. Overtones higher than that still fold, and the higher
+/// the tone the more: under a hard drive at full level a tone at 4 kHz leaves them some 45 dB
+/// down and one at 15 kHz some 30 dB down (`TubeStageTests` pins both), at a moderate drive far
+/// lower. That costs `latencySamples`; the dry sound waits as long, so `mix` blends the two in
+/// step.
 ///
 /// **Level.** `input` drives the grid harder; the result is brought back to the level a sine at
-/// −6 dBFS came in at, so the drive changes the colour more than the loudness. After the valve a
+/// −6 dBFS came in at, so the drive changes the colour more than the loudness. A turned `input`
+/// glides in dB, and the level is read for the drive that plays at that sample, so the way from
+/// one drive to another is no louder than a sound that starts at the louder of the two. After
+/// the valve a
 /// first-order roll-off (`tone`; open at the top of its range) and a 10 Hz DC blocker. A stage
 /// driven hard clips more on one side, and the blocker gives that offset back after the sound has
 /// ended: `tailSeconds` is how long it takes.
@@ -97,6 +101,13 @@ public final class TubeStage: @unchecked Sendable {
     static var cathodeSeconds: Double { 0.025 }
     /// How long the coupling capacitor takes to lose what the grid's current charged it with.
     static var couplingSeconds: Double { 0.03 }
+    /// The level that answers a drive is kept at this many drives, `levelSpacing` dB apart from
+    /// `lowestInput`: the whole range of `input`. Computed: the render thread reads them.
+    static var levelPoints: Int { 25 }
+    static var levelSpacing: Double { 2 }
+    static var lowestInput: Double { -12 }
+    /// Natural logarithm per dB.
+    static var neperPerDecibel: Double { 0.115_129_254_649_702_28 }
 
     public var settings: Settings {
         didSet {
@@ -135,8 +146,19 @@ public final class TubeStage: @unchecked Sendable {
     /// The values the sound plays with: where they are set to, and where their glide has got to.
     /// The roll-off's coefficient glides too, so a thrown tone bends the sound instead of kinking it.
     private var toneTarget = 1.0, toneNow = 1.0
-    private var gainTarget = 1.0, gainNow = 1.0
-    private var normTarget = 1.0, normNow = 1.0
+    /// `input` glides in dB. The drive (`gainNow`) and the level that answers it (`normNow`) are
+    /// both read from where that glide has got to, so the two never part: gliding apart as two
+    /// factors, the drive ran ahead of its level and an input turned up played many times too
+    /// loud on the way.
+    private var inputTarget = 0.0, inputNow = 0.0
+    private var gainNow = 1.0, normNow = 1.0
+    /// The natural logarithm of the level factor at `levelPoints` drives, for the valve and the
+    /// bias that play; between two of them the level is read off the straight line.
+    private let levels: UnsafeMutablePointer<Double>
+    /// What a changed bias moved the level by at the drive that plays, as a logarithm: taken off
+    /// at once and given back over the glide, so the level bends instead of stepping.
+    private var levelTrim = 0.0
+    private var levelsBias = Double.nan
     private var mixTarget = 1.0, mixNow = 1.0
     private var outTarget = 1.0, outNow = 1.0
     /// Whether a block has run since the start or the last `reset`: until one has, a setting is
@@ -154,6 +176,8 @@ public final class TubeStage: @unchecked Sendable {
         dryLength = Self.latencySamples
         dryLine = .allocate(capacity: 2 * dryLength)
         dryLine.initialize(repeating: 0, count: 2 * dryLength)
+        levels = .allocate(capacity: Self.levelPoints)
+        levels.initialize(repeating: 0, count: Self.levelPoints)
         glide = 1 - Foundation.exp(-1 / (Compressor.gainGlideSeconds * rate))
         capStep = 1 / (4 * rate * Self.couplingSeconds)
         cathodeStep = 1 / (4 * rate * Self.cathodeSeconds)
@@ -166,6 +190,7 @@ public final class TubeStage: @unchecked Sendable {
         sides.deinitialize(count: 2)
         sides.deallocate()
         dryLine.deallocate()
+        levels.deallocate()
     }
 
     /// Empties the stage: the valve back at its idle point, the filters and the dry sound's wait
@@ -183,8 +208,10 @@ public final class TubeStage: @unchecked Sendable {
     /// Every gliding value at its target.
     private func arrive() {
         toneNow = toneTarget
-        gainNow = gainTarget
-        normNow = normTarget
+        inputNow = inputTarget
+        levelTrim = 0
+        gainNow = Self.gridVolts * Foundation.exp(inputNow * Self.neperPerDecibel)
+        normNow = Foundation.exp(level(at: inputNow))
         mixNow = mixTarget
         outNow = outTarget
     }
@@ -204,19 +231,15 @@ public final class TubeStage: @unchecked Sendable {
             if middle - cathodeRatio * plateDrop(-middle) < 0 { low = middle } else { high = middle }
         }
         idleCathode = 0.5 * (low + high)
-        gainTarget = Self.gridVolts * Foundation.pow(10, s.input / 20)
-        // The level: one cycle of a sine at the reference amplitude through the idle curve.
-        let swing = Self.referenceAmplitude * gainTarget
-        let points = 32
-        var sum = 0.0, squares = 0.0
-        for k in 0..<points {
-            let drop = plateDrop(-idleCathode + swing * Foundation.sin(2 * Double.pi * (Double(k) + 0.5) / Double(points)))
-            sum += drop
-            squares += drop * drop
+        inputTarget = s.input
+        if typeChanged || s.bias != levelsBias {
+            // Another idle point has another level for every drive. What that moves at the drive
+            // that plays is held back and let go over the glide.
+            let before = level(at: inputNow)
+            measureLevels()
+            levelsBias = s.bias
+            levelTrim += before - level(at: inputNow)
         }
-        let mean = sum / Double(points)
-        let power = Swift.max(squares / Double(points) - mean * mean, 0)
-        normTarget = power > 1e-18 ? Self.referenceAmplitude / (2 * power).squareRoot() : 0
         toneTarget = s.tone >= 20_000 ? 1 : 1 - Foundation.exp(-2 * Double.pi * Swift.min(s.tone, 0.45 * sampleRate) / sampleRate)
         mixTarget = s.mix
         outTarget = Foundation.pow(10, s.output / 20)
@@ -228,9 +251,42 @@ public final class TubeStage: @unchecked Sendable {
                 sides[side].coupling = 0
             }
             // The other valve's level belongs to its curve: both change in the same sample.
-            normNow = normTarget
+            levelTrim = 0
+            normNow = Foundation.exp(level(at: inputNow))
         }
         if !hasRun { arrive() }
+    }
+
+    /// The level for every drive: at each, one cycle of a sine at the reference amplitude through
+    /// the idle curve, and the factor that brings its fundamental's power back to the reference.
+    private func measureLevels() {
+        let points = 32
+        for index in 0..<Self.levelPoints {
+            let input = Self.lowestInput + Double(index) * Self.levelSpacing
+            let swing = Self.referenceAmplitude * Self.gridVolts * Foundation.exp(input * Self.neperPerDecibel)
+            var sum = 0.0, squares = 0.0
+            for k in 0..<points {
+                let drop = plateDrop(-idleCathode + swing * Foundation.sin(2 * Double.pi * (Double(k) + 0.5) / Double(points)))
+                sum += drop
+                squares += drop * drop
+            }
+            let mean = sum / Double(points)
+            let power = Swift.max(squares / Double(points) - mean * mean, 0)
+            // A valve that passes nothing at this drive gets a level too small to hear, not none:
+            // a logarithm has no zero.
+            levels[index] = power > 1e-18 ? Foundation.log(Self.referenceAmplitude / (2 * power).squareRoot()) : -60
+        }
+    }
+
+    /// The logarithm of the level factor for `input` dB of drive, off the line between the two
+    /// measured drives around it.
+    @inline(__always)
+    private func level(at input: Double) -> Double {
+        let last = Double(Self.levelPoints - 1)
+        let position = Swift.min(Swift.max(0, (input - Self.lowestInput) / Self.levelSpacing), last)
+        let index = Swift.min(Int(position), Self.levelPoints - 2)
+        let between = position - Double(index)
+        return levels[index] + between * (levels[index + 1] - levels[index])
     }
 
     /// Where `drive` lies in the playing valve's curves: the first of the four points around it and
@@ -240,7 +296,7 @@ public final class TubeStage: @unchecked Sendable {
         if drive >= -8, drive < 8 {
             // Held to the last point: a drive a rounding step under 8 lands on 2 048 exactly.
             let position = (drive + 8) * 128
-            let index = Swift.min(Int(position), 2_047)
+            let index = Swift.min(Int(position), ValveCurves.fineCount - 1)
             return (fine + 2 * index, position - Double(index))
         }
         // In this order a value that is not a number is held too (`max(x, y)` keeps `x` unless `y >= x`).
@@ -318,8 +374,14 @@ public final class TubeStage: @unchecked Sendable {
                 continue
             }
             toneNow += glide * (toneTarget - toneNow)
-            gainNow += glide * (gainTarget - gainNow)
-            normNow += glide * (normTarget - normNow)
+            if inputNow != inputTarget || levelTrim != 0 {
+                inputNow += glide * (inputTarget - inputNow)
+                if Swift.abs(inputTarget - inputNow) < 1e-6 { inputNow = inputTarget }
+                levelTrim -= glide * levelTrim
+                if Swift.abs(levelTrim) < 1e-7 { levelTrim = 0 }
+                gainNow = Self.gridVolts * Foundation.exp(inputNow * Self.neperPerDecibel)
+                normNow = Foundation.exp(level(at: inputNow) + levelTrim)
+            }
             mixNow += glide * (mixTarget - mixNow)
             // A mix turned to nothing arrives there, instead of falling for ever through numbers
             // too small to compute with quickly.
