@@ -675,21 +675,55 @@ final class EffectKernelTests: XCTestCase {
             }
             kernel.setParameter(address, value)
         }
-        // The defaults: echo 0.15 with feedback 0.4 at 120 BPM: a dotted eighth, nine times.
-        XCTAssertEqual(kernel.tailSeconds, 0.09 + 0.375 * 9, accuracy: 0.001)
+        // The defaults: echo 0.15 with feedback 0.4 at 120 BPM: a dotted eighth, nine times. The
+        // filter's ring: a quality of 0.8 at 550 Hz, where the curve and the envelope, an octave
+        // each, carry the cutoff of 2 200 Hz at the lowest.
+        let ring = 2.198_8 * 0.8 / 550
+        XCTAssertEqual(kernel.tailSeconds, 0.09 + ring + 0.375 * 9, accuracy: 0.0005)
         set("echo", 0)
-        XCTAssertEqual(kernel.tailSeconds, 0.09, accuracy: 0.001)
+        XCTAssertEqual(kernel.tailSeconds, 0.09 + ring, accuracy: 0.0005)
         set("stoneRoom", 0.5)
-        XCTAssertEqual(kernel.tailSeconds, 8.09, accuracy: 0.001)
+        XCTAssertEqual(kernel.tailSeconds, 8.09 + ring, accuracy: 0.0005)
         set("halfSpeed", 1)
-        XCTAssertEqual(kernel.tailSeconds, 9.09, accuracy: 0.001)
+        XCTAssertEqual(kernel.tailSeconds, 9.09 + ring, accuracy: 0.0005)
         set("freeze", 1)
         XCTAssertEqual(kernel.tailSeconds, EffectKernel.longestTailSeconds)
         set("freeze", 0)
         set("medium", 1)
         XCTAssertEqual(kernel.tailSeconds, EffectKernel.longestTailSeconds, "a medium's noise sounds without an input")
         set("noise", 0)
-        XCTAssertEqual(kernel.tailSeconds, 9.09, accuracy: 0.001)
+        XCTAssertEqual(kernel.tailSeconds, 9.09 + ring, accuracy: 0.0005)
+    }
+
+    /// A resonant filter rings on at its cutoff long after its input, the longer the lower the
+    /// cutoff: the tail covers it, so a host that stops rendering after the tail cuts off nothing
+    /// that is heard.
+    func testWhirltoolsTailCoversTheFiltersRingAtALowCutoff() {
+        let kernel = EffectKernel(effect: .whirltool, sampleRate: rate)
+        for (identifier, value) in [("echo", Float(0)), ("cutoff", 30), ("resonance", 9), ("curveDepth", 0),
+                                    ("envelopeDepth", 0), ("mix", 1)] {
+            guard let address = kernel.parameters.firstIndex(where: { $0.identifier == identifier }) else {
+                return XCTFail("no parameter \(identifier)")
+            }
+            kernel.setParameter(address, value)
+        }
+        XCTAssertEqual(kernel.tailSeconds, 0.09 + 2.198_8 * 9 / 30, accuracy: 0.001)
+        // A second of a 30 Hz tone, then silence for the tail and a tenth of a second more.
+        let sounding = Int(rate), tail = Int((kernel.tailSeconds * rate).rounded(.up))
+        var input = [Float](repeating: 0, count: sounding + tail + 4_800)
+        for index in 0..<sounding { input[index] = Float(0.5 * sin(2 * Double.pi * 30 * Double(index) / rate)) }
+        let out = process(kernel, input)
+        let before = out[(sounding - 4_800)..<sounding].map { abs($0) }.max() ?? 0
+        let after = out[(sounding + tail)...].map { abs($0) }.max() ?? 1
+        XCTAssertGreaterThan(before, 0.1, "the tone comes through")
+        XCTAssertLessThan(after, before * 0.002, "54 dB down or more once the tail has passed")
+        // Moved by the curve and the envelope, the cutoff can stand octaves lower: the tail counts
+        // from there, and from 20 Hz at the lowest.
+        guard let curveDepth = kernel.parameters.firstIndex(where: { $0.identifier == "curveDepth" }) else {
+            return XCTFail("no parameter curveDepth")
+        }
+        kernel.setParameter(curveDepth, -5)
+        XCTAssertEqual(kernel.tailSeconds, 0.09 + 2.198_8 * 9 / 20, accuracy: 0.001)
     }
 
     /// Deepmaster reports its chain's delay, so a host lines the track up and the bypass waits as
