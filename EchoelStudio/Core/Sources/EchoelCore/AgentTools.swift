@@ -455,7 +455,8 @@ public enum AgentTools {
                                                  "dyneq": .dynamicEQ,
                                                  "multibandclipper": .multibandClipper, "clipper": .multibandClipper,
                                                  "softclipper": .multibandClipper, "mbclipper": .multibandClipper,
-                                                 "deesser": .deEsser, "sibilance": .deEsser]
+                                                 "deesser": .deEsser, "sibilance": .deEsser,
+                                                 "squish": .squish, "drumprocessor": .squish, "drumbus": .squish]
         guard let effect = aliases[key] else {
             throw AgentError.invalid("There is no effect \"\(name)\". Effects: \(StandardEffect.allCases.map(\.title).joined(separator: ", ")).")
         }
