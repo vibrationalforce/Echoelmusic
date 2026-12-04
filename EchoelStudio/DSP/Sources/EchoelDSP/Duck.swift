@@ -101,8 +101,7 @@ public final class Duck: @unchecked Sendable {
     /// stopped takes the beat with its first block.
     public func follow(beat hostBeat: Double, tempo hostTempo: Double, isPlaying: Bool) {
         if hostTempo.isFinite, hostTempo > 0 {
-            let range = Self.tempoRange
-            tempo = Swift.min(Swift.max(hostTempo, range.lowerBound), range.upperBound)
+            tempo = Swift.min(Swift.max(hostTempo, 20), 999)
         }
         let stands = isPlaying && hostBeat == heardBeat
         heardBeat = isPlaying ? hostBeat : .nan

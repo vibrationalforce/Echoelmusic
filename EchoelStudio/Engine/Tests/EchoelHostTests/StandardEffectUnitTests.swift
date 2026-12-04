@@ -11,6 +11,24 @@ final class StandardEffectUnitTests: XCTestCase {
         return unit
     }
 
+    func testEveryExtensionOffersCompleteDistinctFactorySounds() throws {
+        for effect in StandardEffect.allCases {
+            let au = try StandardEffectUnit(componentDescription: StandardEffectUnit.audioComponent(effect.extensionComponent))
+            let tree = try XCTUnwrap(au.parameterTree)
+            let rows = EffectKernel.parameters(for: effect)
+            XCTAssertEqual(tree.allParameters.map(\.identifier), rows.map(\.identifier))
+            let menu = try XCTUnwrap(au.factoryPresets)
+            XCTAssertEqual(menu.map(\.number), [0, 1])
+            au.currentPreset = menu[1]
+            let changed = tree.allParameters.map(\.value)
+            XCTAssertNotEqual(changed, rows.map(\.defaultValue), effect.title)
+            au.currentPreset = menu[0]
+            XCTAssertEqual(tree.allParameters.map(\.value), rows.map(\.defaultValue))
+            au.currentPreset = menu[1]
+            XCTAssertEqual(tree.allParameters.map(\.value), changed)
+        }
+    }
+
     private func render(_ unit: StandardEffectUnit, _ input: [Float]) -> [Float] {
         let effect = HostedEffect(render: unit.renderBlock, sampleRate: 48_000, maximumFrames: 4_096, owner: unit)
         var left = input, right = input
@@ -238,6 +256,22 @@ final class StandardEffectUnitTests: XCTestCase {
 
     /// A host that hands the unit no musical context and no transport state (the blocks are
     /// missing) still hears Duck: it runs at its own count, a quarter note at 120 BPM.
+    func testDuckUsesHostPositionOnlyWhenTransportReportsMotion() throws {
+        func rendered(moving: Bool, reportsState: Bool = true) throws -> [Float] {
+            let duck = try StandardEffectUnit(componentDescription: StandardEffectUnit.audioComponent(StandardEffect.duck.component))
+            let clock = HostClock()
+            clock.update(HostTransport(isPlaying: moving, changed: true, tempo: 120, numerator: 4, denominator: 4,
+                                       beat: 0.5, downbeat: 0, samplesToNextBeat: 12_000, sample: 12_000))
+            duck.musicalContextBlock = clock.musicalContextBlock
+            if reportsState { duck.transportStateBlock = clock.transportStateBlock }
+            try duck.allocateRenderResources()
+            return render(duck, Array(repeating: 1, count: 512))
+        }
+        let moving = try rendered(moving: true), resting = try rendered(moving: false)
+        XCTAssertEqual(try rendered(moving: true, reportsState: false), moving)
+        XCTAssertGreaterThan(zip(moving, resting).map { abs($0 - $1) }.max() ?? 0, 0.05)
+    }
+
     func testWithoutTheHostsBlocksDuckRunsAtItsOwnCount() throws {
         let duck = try unit(.duck)
         XCTAssertNil(duck.musicalContextBlock)

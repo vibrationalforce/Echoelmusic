@@ -18,6 +18,20 @@ final class DuckTests: XCTestCase {
         return Array(UnsafeBufferPointer(start: left, count: frames))
     }
 
+    func testMovingHostBlocksAtFastestRateReachFullDepthAtHalfACycle() {
+        let a = Duck(sampleRate: rate, settings: .init(rate: 4, depth: 1, attack: 0.05, release: 1))
+        let b = Duck(sampleRate: rate, settings: a.settings)
+        a.follow(beat: 0, tempo: 999, isPlaying: true)
+        XCTAssertEqual(a.shape(atBeat: 0.125), 0, accuracy: 1e-5)
+        let expected = gains(a, frames: 2048)
+        var actual: [Float] = []
+        for n in [37, 256, 511, 1024, 220] {
+            b.follow(beat: Double(actual.count) * 999 / (60 * rate), tempo: 999, isPlaying: true)
+            actual += gains(b, frames: n)
+        }
+        XCTAssertLessThan(zip(expected, actual).map { abs($0 - $1) }.max() ?? 1, 1e-5)
+    }
+
     /// The frames at which the gain is lowest in each window of `period` frames.
     private func lows(_ values: [Float], period: Int) -> [Int] {
         stride(from: 0, to: values.count - period + 1, by: period).map { start in
