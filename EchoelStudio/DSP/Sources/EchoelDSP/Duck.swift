@@ -76,7 +76,7 @@ public final class Duck: @unchecked Sendable {
     public private(set) var tempo: Double = Duck.defaultTempo
     /// The gain the last sample played at.
     public private(set) var gain: Float = 1
-    /// The beat the host told last (`follow`); not a number until it tells one.
+    /// The beat the host told last while it played (`follow`); not a number until it tells one.
     private var heardBeat = Double.nan
     private let glide: Float
 
@@ -95,15 +95,17 @@ public final class Duck: @unchecked Sendable {
 
     /// The host's place in the song before a block: while it plays, the cycle takes its beat; a
     /// tempo that is a number is taken either way. A beat that is not a number is ignored, and so
-    /// is a beat that stands: a host without a transport state says "playing" while it is stopped,
-    /// and the same beat taken before every block would hold the shape in place.
+    /// is a beat that stands while the host says "playing": a host without a transport state says
+    /// so while it is stopped, and the same beat taken before every block would hold the shape in
+    /// place. A beat told while the host is stopped is not remembered, so Play from where it
+    /// stopped takes the beat with its first block.
     public func follow(beat hostBeat: Double, tempo hostTempo: Double, isPlaying: Bool) {
         if hostTempo.isFinite, hostTempo > 0 {
             let range = Self.tempoRange
             tempo = Swift.min(Swift.max(hostTempo, range.lowerBound), range.upperBound)
         }
-        let stands = hostBeat == heardBeat
-        heardBeat = hostBeat
+        let stands = isPlaying && hostBeat == heardBeat
+        heardBeat = isPlaying ? hostBeat : .nan
         if isPlaying, !stands, hostBeat.isFinite, abs(hostBeat) < 1e12 { beat = hostBeat }
     }
 

@@ -337,7 +337,7 @@ public final class EffectKernel: @unchecked Sendable {
     /// and one line; the delay repeats until its feedback has fallen by 60 dB; the chorus, flanger
     /// (with its feedback), phaser and tape for their longest line; the granulator as far back as a
     /// grain reads, plus a grain; the pitch correction and the harmonizer their heads' reach; the
-    /// multiband clipper and Deepmaster their look-ahead. Every other effect stops with its input: 0. Never more
+    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring. Every other effect stops with its input: 0. Never more
     /// than `longestTailSeconds`, never negative, never NaN.
     public var tailSeconds: Double {
         func held(_ address: Int) -> Double { Double(parameter(address)) }
@@ -367,6 +367,8 @@ public final class EffectKernel: @unchecked Sendable {
             tail = Harmonizer.tailSeconds
         case .multibandClipper, .deepmaster:
             tail = latencySeconds
+        case .harmonics:
+            tail = Harmonics.tailSeconds
         case .squish:
             // The room rings for its decay; the echo, on the grid, until its feedback has fallen by 60 dB;
             // the Foundation resonator for Ring, the time it takes to fall by 60 dB, wash or not.

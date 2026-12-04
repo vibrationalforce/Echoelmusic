@@ -690,7 +690,7 @@ final class EffectKernelTests: XCTestCase {
         for effect in [StandardEffect.equalizer, .compressor, .limiter, .saturation, .stereoWidth] {
             XCTAssertEqual(EffectKernel(effect: effect, sampleRate: rate).tailSeconds, 0, effect.rawValue)
         }
-        for effect in [StandardEffect.chorus, .flanger, .phaser, .tape, .granular, .pitchCorrection, .harmonizer] {
+        for effect in [StandardEffect.chorus, .flanger, .phaser, .tape, .granular, .pitchCorrection, .harmonizer, .harmonics] {
             XCTAssertGreaterThan(EffectKernel(effect: effect, sampleRate: rate).tailSeconds, 0, effect.rawValue)
         }
         for effect in StandardEffect.allCases {
@@ -702,6 +702,37 @@ final class EffectKernelTests: XCTestCase {
                 XCTAssertTrue((0...EffectKernel.longestTailSeconds).contains(tail), "\(effect) \(tail)")
             }
         }
+    }
+
+    /// Harmonics hands its eight controls to the generators in their order, and its choice has the
+    /// generators' names: the kernel plays what a `Harmonics` with those settings plays.
+    func testHarmonicsHandsItsControlsToTheGeneratorsInTheirOrder() {
+        let values: [Float] = [0.9, 300, 0.8, 0.7, 2_000, 0.6, 1, -3]
+        let kernel = EffectKernel(effect: .harmonics, sampleRate: rate, values: values)
+        XCTAssertEqual(kernel.parameters.first { $0.identifier == "channels" }?.choices, Harmonics.channelNames)
+        // The kernel holds its controls as `Float`: the same numbers, as wide.
+        let v = values.map(Double.init)
+        let direct = Harmonics(sampleRate: rate, settings: .init(evenDrive: v[0], evenFrequency: v[1], evenLevel: v[2],
+                                                                 oddDrive: v[3], oddFrequency: v[4], oddLevel: v[5],
+                                                                 channels: 1, output: v[7]))
+        let left = (0..<4_800).map { (i: Int) -> Float in Float(0.4 * sin(2 * Double.pi * 500 * Double(i) / 48_000)) }
+        let right = (0..<4_800).map { (i: Int) -> Float in Float(0.3 * sin(2 * Double.pi * 1_300 * Double(i) / 48_000)) }
+        var kl = left, kr = right, dl = left, dr = right
+        kl.withUnsafeMutableBufferPointer { a in
+            kr.withUnsafeMutableBufferPointer { b in
+                guard let x = a.baseAddress, let y = b.baseAddress else { return }
+                kernel.process(left: x, right: y, frames: a.count)
+            }
+        }
+        dl.withUnsafeMutableBufferPointer { a in
+            dr.withUnsafeMutableBufferPointer { b in
+                guard let x = a.baseAddress, let y = b.baseAddress else { return }
+                direct.process(left: x, right: y, frames: a.count)
+            }
+        }
+        XCTAssertEqual(kl, dl)
+        XCTAssertEqual(kr, dr)
+        XCTAssertNotEqual(kl, left, "and the generators are heard")
     }
 
     /// The tail is what the delay plays: after it, an impulse's repeats have fallen below −60 dB.
