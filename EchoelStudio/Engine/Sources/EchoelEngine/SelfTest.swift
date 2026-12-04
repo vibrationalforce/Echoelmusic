@@ -195,6 +195,7 @@ public struct SelfTest: Sendable {
         case .tubeEQ: "tubeEQ"
         case .valveCompressor: "valveCompressor"
         case .consoleChannel: "consoleChannel"
+        case .multibandLimiter: "multibandLimiter"
         }
     }
 

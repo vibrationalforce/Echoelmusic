@@ -107,6 +107,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let formantFilter: FormantFilter?
     private let transientDesigner: TransientDesigner?
     private let midSide: MidSide?
+    private let multibandLimiter: MultibandLimiter?
     private let multiband: MultibandCompressor?
     private let dynamicEQ: DynamicEQ?
     private let multibandClipper: MultibandClipper?
@@ -188,6 +189,7 @@ public final class EffectKernel: @unchecked Sendable {
         formantFilter = effect == .formantFilter ? FormantFilter(sampleRate: self.sampleRate) : nil
         transientDesigner = effect == .transientDesigner ? TransientDesigner(sampleRate: self.sampleRate) : nil
         midSide = effect == .midSide ? MidSide(sampleRate: self.sampleRate) : nil
+        multibandLimiter = effect == .multibandLimiter ? MultibandLimiter(sampleRate: self.sampleRate) : nil
         multiband = effect == .multibandCompressor ? MultibandCompressor(sampleRate: self.sampleRate) : nil
         dynamicEQ = effect == .dynamicEQ ? DynamicEQ(sampleRate: self.sampleRate) : nil
         multibandClipper = effect == .multibandClipper ? MultibandClipper(sampleRate: self.sampleRate) : nil
@@ -406,6 +408,9 @@ public final class EffectKernel: @unchecked Sendable {
             tail = PitchCorrector.tailSeconds
         case .harmonizer:
             tail = Harmonizer.tailSeconds
+        case .multibandLimiter:
+            // Ring-down of the fixed 200 Hz crossover.
+            tail = 0.05
         case .multibandClipper, .deepmaster:
             tail = latencySeconds
         case .tubeStage:
@@ -496,6 +501,7 @@ public final class EffectKernel: @unchecked Sendable {
         transientDesigner?.reset()
         midSide?.reset()
         multiband?.reset()
+        multibandLimiter?.reset()
         dynamicEQ?.reset()
         multibandClipper?.reset()
         deEsser?.reset()
@@ -634,6 +640,8 @@ public final class EffectKernel: @unchecked Sendable {
         case .formantFilter: formantFilter?.process(left: left, right: right, frames: frames)
         case .transientDesigner: transientDesigner?.process(left: left, right: right, frames: frames)
         case .midSide: midSide?.process(left: left, right: right, frames: frames)
+        case .multibandLimiter:
+            multibandLimiter?.process(left: left, right: right, frames: frames)
         case .multibandCompressor:
             guard let multiband else { return }
             multiband.process(left: left, right: right, frames: frames)
@@ -822,6 +830,9 @@ public final class EffectKernel: @unchecked Sendable {
             let s = MidSide.Settings(width: value(0), midGain: value(1), sideGain: value(2), tilt: value(3),
                                      monoBelow: value(4))
             if s != midSide.settings { midSide.settings = s }
+        case .multibandLimiter:
+            multibandLimiter?.configure(low: value(0), mid: value(1), high: value(2),
+                                       ceiling: value(3), release: value(4))
         case .multibandCompressor:
             guard let multiband else { return }
             let s = MultibandCompressor.Settings(lowCrossover: value(0), highCrossover: value(1),
@@ -1239,6 +1250,12 @@ public final class EffectKernel: @unchecked Sendable {
             add("sideGain", "Side Gain", -24...12, 0, .decibels)
             add("tilt", "Side Tilt", -6...6, 0, .decibels)
             add("monoBelow", "Mono Below", 20...500, 20, .hertz)
+        case .multibandLimiter:
+            add("lowCeiling", "Low Ceiling", -24...0, -3, .decibels)
+            add("midCeiling", "Mid Ceiling", -24...0, -3, .decibels)
+            add("highCeiling", "High Ceiling", -24...0, -3, .decibels)
+            add("ceiling", "Output Ceiling", -24...0, -0.3, .decibels)
+            add("release", "Release", 0.005...1, 0.06, .seconds)
         case .multibandCompressor:
             add("lowCrossover", "Low Crossover", 50...1_000, 200, .hertz)
             add("highCrossover", "High Crossover", 1_000...12_000, 2_500, .hertz)
