@@ -589,9 +589,11 @@ final class EffectKernelTests: XCTestCase {
         let values: [Float] = [0.9, 300, 0.8, 0.7, 2_000, 0.6, 1, -3]
         let kernel = EffectKernel(effect: .harmonics, sampleRate: rate, values: values)
         XCTAssertEqual(kernel.parameters.first { $0.identifier == "channels" }?.choices, Harmonics.channelNames)
-        let direct = Harmonics(sampleRate: rate, settings: .init(evenDrive: 0.9, evenFrequency: 300, evenLevel: 0.8,
-                                                                 oddDrive: 0.7, oddFrequency: 2_000, oddLevel: 0.6,
-                                                                 channels: 1, output: -3))
+        // The kernel holds its controls as `Float`: the same numbers, as wide.
+        let v = values.map(Double.init)
+        let direct = Harmonics(sampleRate: rate, settings: .init(evenDrive: v[0], evenFrequency: v[1], evenLevel: v[2],
+                                                                 oddDrive: v[3], oddFrequency: v[4], oddLevel: v[5],
+                                                                 channels: 1, output: v[7]))
         let left = (0..<4_800).map { (i: Int) -> Float in Float(0.4 * sin(2 * Double.pi * 500 * Double(i) / 48_000)) }
         let right = (0..<4_800).map { (i: Int) -> Float in Float(0.3 * sin(2 * Double.pi * 1_300 * Double(i) / 48_000)) }
         var kl = left, kr = right, dl = left, dr = right
