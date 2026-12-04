@@ -78,6 +78,30 @@ final class TubeStageTests: XCTestCase {
         }
     }
 
+    /// `input` thrown while a tone plays: the drive and the level that answers it move together, so
+    /// the sound is no louder on the way than at the louder of its two ends. (Gliding apart, the
+    /// drive ran ahead of its level: a 0.5 sine peaked at 5.9 on the way from −12 dB to 36 dB.)
+    func testInputThrownWhileATonePlaysIsNoLouderOnTheWay() {
+        for (from, to) in [(-12.0, 36.0), (36.0, -12.0), (0.0, 24.0)] {
+            for type in 0...1 {
+                let stage = TubeStage(sampleRate: rate, settings: .init(type: type, input: from))
+                let before = run(stage, sine(1_000, frames: 24_000)).suffix(4_800).map { abs($0) }.max() ?? 0
+                stage.settings.input = to
+                let after = run(stage, sine(1_000, frames: 24_000))
+                let onTheWay = after.prefix(4_800).map { abs($0) }.max() ?? 0
+                let settled = after.suffix(4_800).map { abs($0) }.max() ?? 0
+                XCTAssertLessThan(onTheWay, 1.25 * Swift.max(before, settled), "valve \(type), input \(from) → \(to)")
+            }
+        }
+        // A low tone near full level, thrown from the hardest drive to the softest: it stays
+        // under full scale all the way.
+        let stage = TubeStage(sampleRate: rate, settings: .init(input: 36))
+        _ = run(stage, sine(220, amplitude: 0.9, frames: 24_000))
+        stage.settings.input = -12
+        let down = run(stage, sine(220, amplitude: 0.9, frames: 24_000)).map { abs($0) }.max() ?? 0
+        XCTAssertLessThan(down, 1.15, "0.9 came in")
+    }
+
     func testBiasMovesTheColour() {
         // Cold, the triode idles nearer its cut-off, where its curve bends more: more of the 2nd.
         let cold = harmonics(type: 0, input: 0, bias: -0.5), hot = harmonics(type: 0, input: 0, bias: 0.5)
@@ -128,6 +152,11 @@ final class TubeStageTests: XCTestCase {
         }
         let hard = run(TubeStage(sampleRate: rate, settings: .init(type: 1, input: 30)), sine(4_100, amplitude: 0.9))
         XCTAssertGreaterThan(decibels(amplitude(hard, at: 700)), -70, "it is not nothing: the header says so")
+        // The higher the tone, the more: the 13th of 15 kHz lands on 3 kHz.
+        let high = run(TubeStage(sampleRate: rate, settings: .init(type: 1, input: 30)), sine(15_000, amplitude: 0.9))
+        let folded = decibels(amplitude(high, at: 3_000))
+        XCTAssertLessThan(folded, -28, "some 30 dB under the tone")
+        XCTAssertGreaterThan(folded, -40, "and there: the header says so")
     }
 
     /// A stage driven hard clips more on one side; the DC blocker gives that offset back after the
