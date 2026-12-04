@@ -141,14 +141,14 @@ final class OwnPluginTests: XCTestCase {
 
     /// The line that describes the free effects counts every standard effect and names the first
     /// ones, so it can never say fewer than the extension carries (it said four of 25).
-    func testTheFreeEffectsLineCountsEveryStandardEffect() {
+    func testTheFreeEffectsLineCountsEveryExtensionEffect() {
         let line = OwnPlugin.effects.summary
         XCTAssertEqual(line, StandardEffect.freeSummary)
-        XCTAssertTrue(line.hasPrefix("\(StandardEffect.allCases.count) effects, free in every host: "), line)
-        for effect in StandardEffect.allCases.prefix(4) {
+        XCTAssertTrue(line.hasPrefix("\(StandardEffect.extensionEffects.count) effects, free in every host: "), line)
+        for effect in StandardEffect.extensionEffects.prefix(4) {
             XCTAssertTrue(line.contains(effect.title), effect.title)
         }
-        XCTAssertTrue(line.contains("and \(StandardEffect.allCases.count - 4) more"), line)
+        XCTAssertTrue(line.contains("and \(StandardEffect.extensionEffects.count - 4) more"), line)
         XCTAssertTrue(line.hasSuffix("."))
     }
 
@@ -167,15 +167,16 @@ final class OwnPluginTests: XCTestCase {
 
     func testTheExtensionCopiesNeverShareAnIdWithTheFreeOnes() {
         let free = Set(StandardEffect.allCases.map(\.component))
-        let sold = StandardEffect.allCases.map(\.extensionComponent)
-        XCTAssertEqual(Set(sold).count, StandardEffect.allCases.count)
-        for (effect, component) in zip(StandardEffect.allCases, sold) {
+        let sold = StandardEffect.extensionEffects.map(\.extensionComponent)
+        XCTAssertEqual(Set(sold).count, StandardEffect.extensionEffects.count)
+        for (effect, component) in zip(StandardEffect.extensionEffects, sold) {
             XCTAssertFalse(free.contains(component), "one id, two registrations: which loads is chance")
             XCTAssertEqual(component.role, .effect)
             XCTAssertEqual(StandardEffect(extensionComponent: component), effect)
             XCTAssertNil(StandardEffect(component: component), "the app's own chain never takes the paid copy")
             XCTAssertNil(StandardEffect(extensionComponent: effect.component))
         }
+        XCTAssertNil(StandardEffect(extensionComponent: StandardEffect.granularFreeze.extensionComponent))
         XCTAssertTrue(OwnPlugin.all.contains(OwnPlugin.effects))
     }
 
@@ -183,7 +184,7 @@ final class OwnPluginTests: XCTestCase {
     /// ("Echoel: Synth", never "Echoel: Echoel Synth"), and an effect is named by its title.
     func testAHostShowsTheMakerOnceAndTheUnitByItsOwnName() {
         let registered = OwnPlugin.all.map(\.component) + [OwnPlugin.legacyBodyVibe.component]
-            + StandardEffect.allCases.map(\.extensionComponent)
+            + StandardEffect.extensionEffects.map(\.extensionComponent)
         for component in registered {
             XCTAssertEqual(component.manufacturerName, "Echoelmusic")
             XCTAssertFalse(component.name.hasPrefix("Echoel"), "\(component.name) repeats the maker")

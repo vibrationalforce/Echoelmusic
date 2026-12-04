@@ -100,17 +100,20 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
     // A new effect goes at the end: a saved insert names its component, never this order.
     case equalizer, compressor, delay, reverb, chorus, phaser, flanger, limiter, saturation, tremolo, bitcrusher, tape, stereoWidth, ringModulator, frequencyShifter,
         pitchCorrection, harmonizer, granular, formantFilter, transientDesigner, midSide, multibandCompressor,
-        dynamicEQ, multibandClipper, deEsser, squish, deepmaster, duck, envelopeFollower, harmonics, whirltool, tubeStage
+        dynamicEQ, multibandClipper, deEsser, squish, deepmaster, duck, envelopeFollower, harmonics, whirltool, tubeStage, granularFreeze
 
     public var id: String { rawValue }
+
+    /// Effects declared by the extension. The other standard inserts are registered inside the app.
+    public static let extensionEffects = allCases.filter { $0 != .granularFreeze }
 
     /// The effects as one line for a store or a plugin list: how many, that they are free, the first
     /// four by name. Built from `allCases`, so a new effect is counted the day it is added.
     public static var freeSummary: String {
-        let named = allCases.prefix(4).map(\.title)
-        let more = allCases.count - named.count
+        let named = extensionEffects.prefix(4).map(\.title)
+        let more = extensionEffects.count - named.count
         let names = named.joined(separator: ", ") + (more > 0 ? " and \(more) more" : "")
-        return "\(allCases.count) effects, free in every host: \(names)."
+        return "\(extensionEffects.count) effects, free in every host: \(names)."
     }
 
     public enum Family: String, CaseIterable, Sendable {
@@ -158,6 +161,7 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
         case .harmonics: ("Harmonics", "Hmc", .colour)
         case .whirltool: ("Whirltool", "Whl", .modulation)
         case .tubeStage: ("Tube Stage", "Tub", .colour)
+        case .granularFreeze: ("Granular Freeze", "GFr", .pitch)
         }
     }
 
@@ -175,7 +179,7 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
     }
 
     private static let localByComponent = Dictionary(uniqueKeysWithValues: allCases.map { ($0.component, $0) })
-    private static let externalByComponent = Dictionary(uniqueKeysWithValues: allCases.map { ($0.extensionComponent, $0) })
+    private static let externalByComponent = Dictionary(uniqueKeysWithValues: extensionEffects.map { ($0.extensionComponent, $0) })
 
     /// The standard effect an extension component is, if it is one.
     public init?(extensionComponent component: PluginComponent) {
