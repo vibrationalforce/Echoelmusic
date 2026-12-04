@@ -184,7 +184,8 @@ public final class EffectKernel: @unchecked Sendable {
         multibandClipper = effect == .multibandClipper ? MultibandClipper(sampleRate: self.sampleRate) : nil
         deEsser = effect == .deEsser ? DeEsser(sampleRate: self.sampleRate) : nil
         squish = effect == .squish ? Squish(sampleRate: self.sampleRate) : nil
-        deepmaster = effect == .deepmaster ? Deepmaster(sampleRate: self.sampleRate) : nil
+        deepmaster = effect == .deepmaster || effect == .deepmasterLive
+            ? Deepmaster(sampleRate: self.sampleRate, live: effect == .deepmasterLive) : nil
         duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
         envelopeFollower = effect == .envelopeFollower ? EnvelopeFollower(sampleRate: self.sampleRate) : nil
         harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
@@ -333,7 +334,7 @@ public final class EffectKernel: @unchecked Sendable {
         case .pitchCorrection: PitchCorrector.latencySeconds
         case .multibandClipper: Double(MultibandClipper.latencySamples) / sampleRate
         case .tape: Tape.baseSeconds
-        case .deepmaster: Double(deepmaster?.latency ?? 0) / sampleRate
+        case .deepmaster, .deepmasterLive: Double(deepmaster?.latency ?? 0) / sampleRate
         case .tubeStage: Double(TubeStage.latencySamples) / sampleRate
         default: 0
         }
@@ -383,7 +384,7 @@ public final class EffectKernel: @unchecked Sendable {
             tail = PitchCorrector.tailSeconds
         case .harmonizer:
             tail = Harmonizer.tailSeconds
-        case .multibandClipper, .deepmaster:
+        case .multibandClipper, .deepmaster, .deepmasterLive:
             tail = latencySeconds
         case .tubeStage:
             tail = latencySeconds + TubeStage.tailSeconds
@@ -593,7 +594,7 @@ public final class EffectKernel: @unchecked Sendable {
             squish.tempo = Double(Float(bitPattern: tempoBits.load(ordering: .relaxed)))
             squish.process(left: left, right: right, frames: frames)
             reductionBits.store(Float(squish.reduction).bitPattern, ordering: .relaxed)
-        case .deepmaster:
+        case .deepmaster, .deepmasterLive:
             guard let deepmaster else { return }
             deepmaster.process(left: left, right: right, frames: frames)
             reductionBits.store(Float(deepmaster.reduction).bitPattern, ordering: .relaxed)
@@ -793,7 +794,7 @@ public final class EffectKernel: @unchecked Sendable {
             s.mix = value(21)
             s.output = value(22)
             if s.clamped != squish.settings { squish.settings = s }
-        case .deepmaster:
+        case .deepmaster, .deepmasterLive:
             guard let deepmaster else { return }
             // Built as a whole value and assigned once: a field changed in place on the engine's
             // settings would copy the struct on the render thread.
@@ -898,15 +899,17 @@ public final class EffectKernel: @unchecked Sendable {
             s.airBand.threshold = value(97)
             s.airBand.solo = value(98) >= 0.5
             s.limiterStyle = Int(value(99).rounded())
-            s.lookahead = value(100) * 1000
-            s.limiterRelease = value(101) * 1000
-            s.ceiling = value(102)
-            s.output = value(103)
-            s.push = value(104)
-            s.vinyl = value(105) >= 0.5
-            s.discSideHighPass = value(106)
-            s.discTrim = value(107)
-            s.discHighLimit = value(108)
+            // Live has no Lookahead control: what follows its place stands one address lower.
+            let after = effect == .deepmasterLive ? -1 : 0
+            if effect == .deepmaster { s.lookahead = value(100) * 1000 }
+            s.limiterRelease = value(101 + after) * 1000
+            s.ceiling = value(102 + after)
+            s.output = value(103 + after)
+            s.push = value(104 + after)
+            s.vinyl = value(105 + after) >= 0.5
+            s.discSideHighPass = value(106 + after)
+            s.discTrim = value(107 + after)
+            s.discHighLimit = value(108 + after)
             if s.clamped != deepmaster.settings { deepmaster.settings = s }
         case .duck:
             guard let duck else { return }
@@ -1320,6 +1323,17 @@ public final class EffectKernel: @unchecked Sendable {
             add("discSideHighPass", "Disc Side HP", 30...200, 90, .hertz)
             add("discTrim", "Disc Trim", -18...0, -6, .decibels)
             add("discHighLimit", "Disc High Limit", 0...8, 3, .decibels)
+        case .deepmasterLive:
+            // Deepmaster's controls in their order, without its Lookahead (Live has none), and its
+            // ceiling is a sample ceiling that holds on every sample.
+            for p in parameters(for: .deepmaster) where p.identifier != "lookahead" {
+                if p.identifier == "ceiling" {
+                    add("ceiling", "Sample Ceiling", -3 ... -0.1, -1, .decibels)
+                } else {
+                    list.append(EffectParameter(address: list.count, identifier: p.identifier, title: p.title, range: p.range,
+                                                defaultValue: p.defaultValue, unit: p.unit, choices: p.choices))
+                }
+            }
         case .duck:
             choose("rate", "Rate", Duck.rateNames, 2)
             add("depth", "Depth", 0...1, 0.8, .amount)

@@ -192,6 +192,7 @@ public struct SelfTest: Sendable {
         case .tubeStage: "tubeStage"
         case .granularFreeze: "granularFreeze"
         case .liveEQ: "liveEQ"
+        case .deepmasterLive: "deepmasterLive"
         }
     }
 
