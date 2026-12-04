@@ -2,7 +2,8 @@ import Foundation
 
 /// A valve stage: the sound drives the grid of one valve in a common-cathode circuit, and what
 /// comes off its plate is the result. Own synthesis from the published valve equations and the
-/// circuit's arithmetic; it models no particular device.
+/// circuit's arithmetic; it models no particular device, and the constants of both valves are its
+/// own.
 ///
 /// **The valve.** The plate current follows Koren's equations (N. Koren, "Improved vacuum tube
 /// models for SPICE simulations", 1996). A triode's is `2·E₁ˣ / k_G1` with
@@ -21,15 +22,22 @@ import Foundation
 /// that side) and slowly charges the capacitor, so under a sustained hard drive the valve idles
 /// colder and comes back over `couplingSeconds` — the way a driven stage answers to how it is
 /// played. The leak is small against the series resistor on purpose: the idle point moves by about
-/// a tenth of the overdrive, enough to shift the colour and never enough to choke the sound.
+/// a tenth of the overdrive, enough to shift the colour. At the middle bias a quiet sound right
+/// after a loud one keeps more than half its level; driven to the top of `input` at a cold bias it
+/// is held down further for those milliseconds.
 ///
-/// **Without fold-back.** The curve runs at four times the sample rate (`Oversampler4`), so the
-/// overtones it makes above half the sample rate are filtered away instead of folding back. That
-/// costs `latencySamples`; the dry sound waits as long, so `mix` blends the two in step.
+/// **Little fold-back.** The curve runs at four times the sample rate (`Oversampler4`), so the
+/// overtones it makes between half the sample rate and three and a half times the rate are
+/// filtered away instead of folding back. Overtones higher than that still fold: under a hard
+/// drive a high tone at full level leaves them some 45 dB down (`TubeStageTests` pins the figure),
+/// at a moderate drive far lower. That costs `latencySamples`; the dry sound waits as long, so
+/// `mix` blends the two in step.
 ///
 /// **Level.** `input` drives the grid harder; the result is brought back to the level a sine at
 /// −6 dBFS came in at, so the drive changes the colour more than the loudness. After the valve a
-/// first-order roll-off (`tone`; open at the top of its range) and a 10 Hz DC blocker.
+/// first-order roll-off (`tone`; open at the top of its range) and a 10 Hz DC blocker. A stage
+/// driven hard clips more on one side, and the blocker gives that offset back after the sound has
+/// ended: `tailSeconds` is how long it takes.
 ///
 /// A sample that is not a number comes out as silence and empties the stage. Owned by the render
 /// thread: set `settings` and call `process` from that thread. Nothing allocates after `init`.
@@ -76,6 +84,10 @@ public final class TubeStage: @unchecked Sendable {
     /// filters. Computed: the render thread may read it.
     public static var latencySamples: Int { Oversampler4.latencySamples }
     public var latencySamples: Int { Self.latencySamples }
+    /// How long the stage still sounds after its input has ended, beyond the latency: the DC
+    /// blocker giving back the offset of a clipped sound. Measured at the hardest drive
+    /// (`TubeStageTests`): 100 dB down within this time. Computed, like the latency.
+    public static var tailSeconds: Double { 0.2 }
 
     /// Volts at the grid for a full-scale sample at `input` 0 dB.
     static var gridVolts: Double { 1 }
@@ -215,6 +227,8 @@ public final class TubeStage: @unchecked Sendable {
                 sides[side].cathode = idleCathode
                 sides[side].coupling = 0
             }
+            // The other valve's level belongs to its curve: both change in the same sample.
+            normNow = normTarget
         }
         if !hasRun { arrive() }
     }
@@ -224,8 +238,9 @@ public final class TubeStage: @unchecked Sendable {
     @inline(__always)
     private func place(_ drive: Double) -> (UnsafePointer<Double>, Double) {
         if drive >= -8, drive < 8 {
+            // Held to the last point: a drive a rounding step under 8 lands on 2 048 exactly.
             let position = (drive + 8) * 128
-            let index = Int(position)
+            let index = Swift.min(Int(position), 2_047)
             return (fine + 2 * index, position - Double(index))
         }
         // In this order a value that is not a number is held too (`max(x, y)` keeps `x` unless `y >= x`).
@@ -306,6 +321,9 @@ public final class TubeStage: @unchecked Sendable {
             gainNow += glide * (gainTarget - gainNow)
             normNow += glide * (normTarget - normNow)
             mixNow += glide * (mixTarget - mixNow)
+            // A mix turned to nothing arrives there, instead of falling for ever through numbers
+            // too small to compute with quickly.
+            if mixTarget == 0, mixNow < 1e-9 { mixNow = 0 }
             outNow += glide * (outTarget - outNow)
             let dryLeft = line[dryPosition], dryRight = line[length + dryPosition]
             line[dryPosition] = inLeft
@@ -400,8 +418,8 @@ final class ValveCurves: @unchecked Sendable {
             let e1 = screen / kP * Self.softplus(kP * (1 / mu + grid / screen))
             return 2 * Foundation.pow(e1, exponent) / kG1 * Foundation.atan(plate / kVB)
         }
-        // Koren's fit of a high-gain small triode.
-        let mu = 100.0, exponent = 1.4, kG1 = 1_060.0, kP = 600.0, kVB = 300.0
+        // Own values for a small high-gain triode stage.
+        let mu = 92.0, exponent = 1.38, kG1 = 1_150.0, kP = 560.0, kVB = 320.0
         let e1 = plate / kP * Self.softplus(kP * (1 / mu + grid / (kVB + plate * plate).squareRoot()))
         return 2 * Foundation.pow(e1, exponent) / kG1
     }

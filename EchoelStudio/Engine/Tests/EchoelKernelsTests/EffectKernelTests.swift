@@ -573,7 +573,8 @@ final class EffectKernelTests: XCTestCase {
         for kernelRate in [44_100.0, 48_000, 96_000] {
             let other = EffectKernel(effect: .tubeStage, sampleRate: kernelRate)
             XCTAssertEqual(other.latencySeconds, Double(TubeStage.latencySamples) / kernelRate, accuracy: 1e-12)
-            XCTAssertEqual(other.tailSeconds, other.latencySeconds, accuracy: 1e-12)
+            XCTAssertEqual(other.tailSeconds, other.latencySeconds + TubeStage.tailSeconds, accuracy: 1e-12,
+                           "a host draws until the offset of a clipped sound has died away")
         }
     }
 
