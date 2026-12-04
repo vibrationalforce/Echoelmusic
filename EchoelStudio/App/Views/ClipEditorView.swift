@@ -337,6 +337,8 @@ struct PianoRoll: View {
     @State private var revoiceNote: (text: String, notes: [Note])?
     /// Quantize's swing, kept on this device: 0, 0.25, 0.5 or 0.75.
     @AppStorage(PianoRoll.swingKey) private var swing = 0.0
+    /// The last Idea on the chosen notes, so Again can replace it with the next seed's.
+    @State private var lastIdea: NoteIdea?
 
     nonisolated static let swingKey = "pianoRoll.quantizeSwing"
     /// The steps Quantize and VoiceOver count in: the magnet's, or a sixteenth with it off.
@@ -610,6 +612,14 @@ struct PianoRoll: View {
             if notes.count > 1 {
                 Button("Legato", systemImage: "arrow.right.to.line") { legato(notes) }
             }
+            Menu("Idea", systemImage: "dice") {
+                Button("New Pitches") { rollIdea(.pitch, on: notes) }
+                Button("New Rhythm") { rollIdea(.rhythm, on: notes) }
+                Button("New Pitches and Rhythm") { rollIdea(.both, on: notes) }
+                if let idea = lastIdea, idea.stands(in: clip) {
+                    Button("Again (Idea \(idea.seed &+ 1))", systemImage: "arrow.clockwise") { rollAgain(idea) }
+                }
+            }
         } label: {
             Label("Edit Notes", systemImage: "ellipsis.circle")
         }
@@ -617,7 +627,7 @@ struct PianoRoll: View {
         .buttonStyle(ToolButtonStyle())
         .labelStyle(.iconOnly)
         .accessibilityLabel("Edit Notes")
-        .accessibilityHint("Transpose, duplicate or join the chosen notes.")
+        .accessibilityHint("Transpose, duplicate, join or roll an idea for the chosen notes.")
     }
 
     private func transpose(_ notes: [Note], by semitones: Int) {
@@ -727,6 +737,40 @@ struct PianoRoll: View {
             announce(copies.count == 1 ? "Note copied after it." : "\(copies.count) notes copied after them.")
         } catch {
             announce("The notes could not be copied.", urgent: true)
+        }
+    }
+
+    /// Idea: the chosen notes with new pitches from the song's scale, a new rhythm on the magnet's
+    /// steps, or both, from a numbered seed (`NoteDice`); one undo step back to what was there.
+    private func rollIdea(_ part: NoteDice.Part, on notes: [Note]) {
+        let idea = NoteIdea(part: part, seed: UInt64.random(in: 1...9_999), original: notes,
+                            undoKey: "noteIdea.\(UUID().uuidString)")
+        roll(idea)
+    }
+
+    /// Again: the last idea's notes as they were, rolled with the next seed, in place of the last
+    /// idea inside the same undo step.
+    private func rollAgain(_ idea: NoteIdea) {
+        var next = idea
+        next.seed &+= 1
+        roll(next)
+    }
+
+    private func roll(_ idea: NoteIdea) {
+        guard let rolled = NoteDice.rolled(idea.original, part: idea.part, seed: idea.seed,
+                                           context: store.project.context, step: step, in: clip) else {
+            announce(idea.part == .pitch ? "No other pitches fit these notes."
+                     : "Not enough steps between these notes for a new rhythm.", urgent: true)
+            return
+        }
+        do {
+            try store.perform([.updateNotes(clip.id, rolled)], title: "Idea", coalescingKey: idea.undoKey)
+            var done = idea
+            done.result = rolled
+            lastIdea = done
+            announce("Idea \(idea.seed).")
+        } catch {
+            announce("The idea could not be applied.", urgent: true)
         }
     }
 
@@ -1379,5 +1423,24 @@ final class NoteClipboard {
     func hold(_ notes: [Note], from clip: ClipID) {
         self.notes = notes
         source = clip
+    }
+}
+
+/// The last Idea rolled in a piano roll: what it rolled from, with which seed, and what it left.
+/// Again rolls the same notes with the next seed while the clip still holds what it left.
+struct NoteIdea {
+    let part: NoteDice.Part
+    var seed: UInt64
+    /// The chosen notes before the first roll; every Again rolls from these.
+    let original: [Note]
+    /// One undo step for a roll and all its Agains (`ProjectStore.perform(_:title:coalescingKey:)`).
+    let undoKey: String
+    var result: [Note] = []
+
+    /// Whether the clip still holds the notes the roll left, unchanged.
+    func stands(in clip: Clip) -> Bool {
+        guard !result.isEmpty else { return false }
+        let byID = Dictionary(clip.notes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return result.allSatisfy { byID[$0.id] == $0 }
     }
 }
