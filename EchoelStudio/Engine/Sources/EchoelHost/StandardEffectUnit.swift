@@ -42,6 +42,10 @@ public final class StandardEffectUnit: AUAudioUnit {
         /// `allocateRenderResources`, never in the render.
         var bypassLine = LatencyLine(frames: 0)
         var demoFrame: Int64 = 0
+        /// The key the app's engine handed for the next render block (`KeyInputHearing`), or nil.
+        /// Written and read on the render thread only; another host never sets it.
+        var keyLeft: UnsafePointer<Float>?
+        var keyRight: UnsafePointer<Float>?
         /// The host's blocks for where the song is, taken when the resources are allocated (a host
         /// sets them before that), never read from the unit on the render thread, and only for an
         /// effect that counts in the song's tempo (`EffectKernel.followsTempo`) or keeps time with
@@ -381,13 +385,18 @@ public final class StandardEffectUnit: AUAudioUnit {
             // The host's numbers are read without arithmetic that can stop the process
             // (`RenderEvents`): in another app's host that process runs every Echoelmusic unit.
             let start = RenderEvents.start(sampleTime: timestamp.pointee.mSampleTime)
+            // The key covers the whole block; each piece between two events hears its own frames.
+            let keyLeft = state.keyLeft, keyRight = state.keyRight
             var done = 0
             var event = eventList
             while let current = event {
                 let header = current.pointee.head
                 let offset = RenderEvents.offset(eventTime: header.eventSampleTime, start: start, done: done, frames: frames)
                 if offset > done {
-                    if !bypassed { kernel.process(left: left + done, right: right + done, frames: offset - done) }
+                    if !bypassed {
+                        if let keyLeft, let keyRight { kernel.hear(keyLeft: keyLeft + done, keyRight: keyRight + done) }
+                        kernel.process(left: left + done, right: right + done, frames: offset - done)
+                    }
                     done = offset
                 }
                 if header.eventType == .parameter {
@@ -413,7 +422,10 @@ public final class StandardEffectUnit: AUAudioUnit {
                 if line.length > 0 { flags.pointee.remove(.unitRenderAction_OutputIsSilence) }
                 return noErr
             }
-            if done < frames { kernel.process(left: left + done, right: right + done, frames: frames - done) }
+            if done < frames {
+                if let keyLeft, let keyRight { kernel.hear(keyLeft: keyLeft + done, keyRight: keyRight + done) }
+                kernel.process(left: left + done, right: right + done, frames: frames - done)
+            }
             // A flanger at feedback −0.9 still rings above full scale (audit 2026-11-04).
             if state.guardsOutput { OutputSafety.apply(left: left, right: right, frames: frames) }
             // The pull may have reported a silent input; a delay or reverb tail is not silent, so the
@@ -433,6 +445,15 @@ extension StandardEffectUnit: ModulationLevelReading {
     /// The Envelope Follower's level (`EffectKernel.followerLevel`); nil for every other effect.
     public var modulationLevel: Double? {
         render.kernel.followerLevel
+    }
+}
+
+extension StandardEffectUnit: KeyInputHearing {
+    /// The key from the app's engine for the next render block. Only the Compressor's kernel reads
+    /// it (`EffectKernel.hearsKey`); every other effect is handed it and plays as without.
+    public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {
+        render.keyLeft = keyLeft
+        render.keyRight = keyRight
     }
 }
 

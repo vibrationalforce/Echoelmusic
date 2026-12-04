@@ -37,6 +37,8 @@ public struct EngineSnapshot: Sendable {
         public var slices = SampleSlices.none
         /// The track's insert effects, in order, held like the unit.
         public let inserts: [any HostedProcessor]
+        /// Those of `inserts` that hear another track (`KeyTap`).
+        public var keyed: [KeyTap] = []
         public let sends: [SendTap]
         /// First interface channel of the pair the lane plays on, or −1 for the master mix.
         public let output: Int
@@ -177,6 +179,15 @@ public struct EngineSnapshot: Sendable {
         public let moving: MovingSend?
     }
 
+    /// An insert that hears another track (`Insert.keyInput`): the effect, and the slot of the
+    /// instrument track whose sound it hears. The engine copies that slot's bus before the track's
+    /// own inserts and fader touch it, so a muted track still keys, and hands the copy to the
+    /// effect for each run of its chain.
+    public struct KeyTap: Sendable {
+        public let effect: any HostedProcessor
+        public let slot: Int
+    }
+
     /// A return track: its own bus, effects and fader. Solo does not silence it — the soloed
     /// track's sends must still be heard through it. A soloed return plays in place: every other
     /// track's own output goes quiet, but what it sends to that return still arrives.
@@ -202,6 +213,8 @@ public struct EngineSnapshot: Sendable {
         /// Sorted by `startSample`. Overlapping regions both sound.
         public let regions: [Region]
         public let inserts: [any HostedProcessor]
+        /// Those of `inserts` that hear another track (`KeyTap`).
+        public var keyed: [KeyTap] = []
         public let sends: [SendTap]
         public let output: Int
         public let mix: MovingMix?
@@ -253,6 +266,8 @@ public struct EngineSnapshot: Sendable {
     public let temperament: Temperament
     public private(set) var lanes: [Lane]
     public private(set) var audioLanes: [AudioLane]
+    /// The slots whose bus some insert hears (`KeyTap`), each once, ascending.
+    public private(set) var keySlots: [Int]
     /// The interface inputs the audio lanes monitor, a bit per input, in sets the render reads
     /// together each chunk (`InputMonitor.read(group:into:stride:frames:)`): the two sides of a
     /// stereo pair, and every input linked to them through another pair, stay lined up sample for
@@ -390,6 +405,17 @@ public struct EngineSnapshot: Sendable {
                 return SendTap(bus: bus, gainLeft: left * level, gainRight: right * level, moving: movingSend)
             }
         }
+        // A key comes from the bus of an instrument track that plays in this plan. An insert keyed
+        // from any other track, or one whose effect is not in the chain, hears itself.
+        var keySources: [TrackID: Int] = [:]
+        for events in plan.tracks where project.track(events.track) != nil { keySources[events.track] = slots[events.track] }
+        let keyed = { (track: Track, chain: [any HostedProcessor]) -> [KeyTap] in
+            track.inserts.compactMap { insert -> KeyTap? in
+                guard let key = insert.keyInput, let slot = keySources[key.track],
+                      let effect = chain.first(where: { $0.insert == insert.id }) else { return nil }
+                return KeyTap(effect: effect, slot: slot)
+            }
+        }
         audioLanes = project.tracks.filter { $0.kind == .audio }.map { track in
             let audible = !track.mixer.isMuted && (!anySolo || track.mixer.isSoloed)
             let outward = audible && heard(track.id)
@@ -408,9 +434,10 @@ public struct EngineSnapshot: Sendable {
                 return AudioLoop(clip: clip.id, buffer: buffer, offset: Double(audio.offset), length: Double(length),
                                  step: buffer.sampleRate / sampleRate, loopLength: clip.length)
             }
+            let chain = inserts(track.id)
             return AudioLane(track: track.id, slot: slots[track.id] ?? -1, loops: loops,
                              gainLeft: left, gainRight: right, regions: regions,
-                             inserts: inserts(track.id), sends: sends(track, audible), output: output,
+                             inserts: chain, keyed: keyed(track, chain), sends: sends(track, audible), output: output,
                              mix: outward ? moving(track, output < 0) : nil,
                              monitor: inputs.left, monitorRight: inputs.right)
         }
@@ -448,6 +475,7 @@ public struct EngineSnapshot: Sendable {
                         clips: events.clips, eventsRevision: revisions[events.track] ?? generation,
                         mix: outward ? moving(track, output < 0) : nil, patchLanes: patchLanes, patchRoutes: patchRoutes)
             lane.arpeggio = track.playingArpeggio.map(ArpSettings.init)
+            lane.keyed = keyed(track, lane.inserts)
             if let buffer = lane.sample, let cut = track.instrument.slices, !cut.isEmpty {
                 lane.slices = SampleSlices(starts: cut.map(\.start), frameCount: buffer.frameCount,
                                            tunes: cut.map { Float($0.tune) }, reversed: cut.map(\.reverse))
@@ -457,6 +485,7 @@ public struct EngineSnapshot: Sendable {
             return lane
         }
         lanes = compiled
+        keySlots = Set((compiled.flatMap(\.keyed) + audioLanes.flatMap(\.keyed)).map(\.slot)).sorted()
         automatesPatches = compiled.contains { !$0.patchLanes.isEmpty }
         modulatesPatches = compiled.contains { !$0.patchRoutes.isEmpty }
         clocksPatches = compiled.contains { $0.patchRoutes.contains { $0.routes.followsSongClock } }
@@ -494,6 +523,10 @@ public struct EngineSnapshot: Sendable {
         for index in copy.audioLanes.indices where copy.audioLanes[index].slot >= capacity {
             copy.audioLanes[index].slot = -1
         }
+        // A key from a lane that is gone is no key: the insert hears itself.
+        copy.keySlots.removeAll { $0 < 0 || $0 >= capacity }
+        for index in copy.lanes.indices { copy.lanes[index].keyed.removeAll { $0.slot < 0 || $0.slot >= capacity } }
+        for index in copy.audioLanes.indices { copy.audioLanes[index].keyed.removeAll { $0.slot < 0 || $0.slot >= capacity } }
         copy.returns.removeAll { $0.bus < 0 || $0.bus >= returnCapacity }
         copy.compensation = Self.compensate(lanes: copy.lanes, audioLanes: copy.audioLanes, returns: copy.returns,
                                             master: copy.masterEffects, feeds: copy.feeds)

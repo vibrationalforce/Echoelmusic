@@ -101,6 +101,26 @@ final class RegionBakeTests: XCTestCase {
         }
     }
 
+    /// The cut song holds one track, so no insert in it names another; and a track whose insert
+    /// hears another one is said to, so the app does not bake a region that would play differently.
+    func testABakeHearsNoOtherTrackAndSaysWhenTheTrackDoes() throws {
+        var (project, track, region, _) = try song()
+        let other = try XCTUnwrap(project.tracks.last?.id)
+        let insert = InsertID()
+        try Command.addInsert(track: track, id: insert, plugin: StandardEffect.compressor.component, index: nil).apply(to: &project)
+        XCTAssertFalse(RegionBake.hearsAnotherTrack(project, track: track))
+        try Command.setInsertKeyInput(track: track, insert, key: track).apply(to: &project)
+        XCTAssertFalse(RegionBake.hearsAnotherTrack(project, track: track), "its own track is in the cut")
+        try Command.setInsertKeyInput(track: track, insert, key: other).apply(to: &project)
+        XCTAssertTrue(RegionBake.hearsAnotherTrack(project, track: track))
+        let cut = try XCTUnwrap(RegionBake.project(project, track: track, region: region))
+        XCTAssertEqual(cut.tracks.first?.inserts.map(\.keyInput), [nil], "the cut is a song of its own")
+        XCTAssertNoThrow(try ProjectCodec.decode(ProjectCodec.encode(cut)))
+        try Command.setInsertBypass(track: track, insert, true).apply(to: &project)
+        XCTAssertFalse(RegionBake.hearsAnotherTrack(project, track: track), "a bypassed insert is not baked")
+        XCTAssertFalse(RegionBake.hearsAnotherTrack(project, track: TrackID()))
+    }
+
     func testTheCutSongHoldsOnlyTheRegionOnAPlainTrack() throws {
         let (project, track, region, _) = try song()
         let cut = try XCTUnwrap(RegionBake.project(project, track: track, region: region))

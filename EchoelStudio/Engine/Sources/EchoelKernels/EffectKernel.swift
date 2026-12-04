@@ -118,6 +118,10 @@ public final class EffectKernel: @unchecked Sendable {
     private let harmonics: Harmonics?
     private let whirltool: Whirltool?
     private let tubeStage: TubeStage?
+    private var busCompressor: BusCompressor?
+    private let tubeEQ: TubeEQ?
+    private let valveCompressor: ValveCompressor?
+    private let consoleChannel: ConsoleChannel?
     /// Render thread: where the host said its song is before this block, until the block has
     /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
     private var hostTold = false
@@ -128,6 +132,11 @@ public final class EffectKernel: @unchecked Sendable {
     private var heardBeat = Double.nan
     /// The frames of the block `process` was called with, which a glide renders in pieces.
     private var blockFrames = 0
+    /// Render thread only: the key for the next `process` call (`hear`), and where in that call's
+    /// block the piece being rendered starts, so a glide's pieces read the key at their own frames.
+    private var keyLeft: UnsafePointer<Float>?
+    private var keyRight: UnsafePointer<Float>?
+    private var pieceStart = 0
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -189,6 +198,10 @@ public final class EffectKernel: @unchecked Sendable {
         harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
         whirltool = effect == .whirltool ? Whirltool(sampleRate: self.sampleRate) : nil
         tubeStage = effect == .tubeStage ? TubeStage(sampleRate: self.sampleRate) : nil
+        busCompressor = effect == .busCompressor ? BusCompressor(sampleRate: self.sampleRate) : nil
+        tubeEQ = effect == .tubeEQ ? TubeEQ(sampleRate: self.sampleRate) : nil
+        valveCompressor = effect == .valveCompressor ? ValveCompressor(sampleRate: self.sampleRate) : nil
+        consoleChannel = effect == .consoleChannel ? ConsoleChannel(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -324,7 +337,8 @@ public final class EffectKernel: @unchecked Sendable {
     /// multiband clipper's oversampling and look-ahead (`MultibandClipper.latencySamples`) and the
     /// tape's line, read 6 ms behind with no dry path (`Tape.baseSeconds`; its wow sways around
     /// that point), Deepmaster's limiter window and oversampling filters (`Deepmaster.latency`),
-    /// the tube stage's oversampling filters (`TubeStage.latencySamples`);
+    /// the tube stage's oversampling filters (`TubeStage.latencySamples`), which the tube EQ's
+    /// valve, the valve compressor's and the console channel's stage wait for as well;
     /// 0 for every other effect (the harmonizer's voices lag, its dry sound does not).
     public var latencySeconds: Double {
         switch effect {
@@ -333,6 +347,9 @@ public final class EffectKernel: @unchecked Sendable {
         case .tape: Tape.baseSeconds
         case .deepmaster: Double(deepmaster?.latency ?? 0) / sampleRate
         case .tubeStage: Double(TubeStage.latencySamples) / sampleRate
+        case .tubeEQ: Double(TubeEQ.latencySamples) / sampleRate
+        case .valveCompressor: Double(ValveCompressor.latencySamples) / sampleRate
+        case .consoleChannel: Double(ConsoleChannel.latencySamples) / sampleRate
         default: 0
         }
     }
@@ -350,8 +367,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// and one line; the delay repeats until its feedback has fallen by 60 dB; the chorus, flanger
     /// (with its feedback), phaser and tape for their longest line; the granulator as far back as a
     /// grain reads, plus a grain; the pitch correction and the harmonizer their heads' reach; the
-    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring; the Tube Stage, behind its
-    /// oversampling's wait, until its DC blocker has given back a clipped sound's offset. Every
+    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring; the
+    /// Tube Stage, the Tube EQ, the Valve Compressor and the Console Channel, behind their
+    /// oversampling's wait, until their DC blockers have given back a bent sound's offset. Every
     /// other effect stops with its input: 0. Never more
     /// than `longestTailSeconds`, never negative, never NaN.
     public var tailSeconds: Double {
@@ -384,6 +402,12 @@ public final class EffectKernel: @unchecked Sendable {
             tail = latencySeconds
         case .tubeStage:
             tail = latencySeconds + TubeStage.tailSeconds
+        case .tubeEQ:
+            tail = latencySeconds + TubeEQ.tailSeconds
+        case .valveCompressor:
+            tail = latencySeconds + ValveCompressor.tailSeconds
+        case .consoleChannel:
+            tail = latencySeconds + ConsoleChannel.tailSeconds
         case .harmonics:
             tail = Harmonics.tailSeconds
         case .squish:
@@ -435,8 +459,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// Every value, in address order, to carry into a new kernel.
     public var allValues: [Float] { parameters.indices.map(parameter) }
 
-    /// The compressor's, the multiband's (its deepest band), the limiter's or the de-esser's (its
-    /// highs) gain reduction in dB (0 or less); 0 for the other effects.
+    /// The compressor's, the multiband's (its deepest band), the limiter's, the de-esser's (its
+    /// highs), the Bus Compressor's or the Valve Compressor's (its harder-held cell) gain reduction
+    /// in dB (0 or less); 0 for the other effects.
     public var gainReduction: Float { Float(bitPattern: reductionBits.load(ordering: .relaxed)) }
 
     /// Empties delay lines and tails.
@@ -473,11 +498,33 @@ public final class EffectKernel: @unchecked Sendable {
         harmonics?.reset()
         whirltool?.reset()
         tubeStage?.reset()
+        busCompressor?.reset()
+        tubeEQ?.reset()
+        valveCompressor?.reset()
+        consoleChannel?.reset()
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
+    }
+
+    /// Whether this effect's detector can hear a key in place of its own sound: the compressor.
+    public var hearsKey: Bool { effect == .compressor }
+
+    /// Render thread: the key the detector hears during the NEXT `process` call in place of the
+    /// sound itself, two sides of at least that call's frames; nil for none. It holds for that one
+    /// call and is let go after it, so a pointer is never read twice. An effect that hears no key
+    /// ignores it.
+    public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {
+        guard hearsKey else { return }
+        self.keyLeft = keyLeft
+        self.keyRight = keyRight
     }
 
     /// Render thread: processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
+        defer {
+            keyLeft = nil
+            keyRight = nil
+        }
+        pieceStart = 0
         blockFrames = frames
         let current = revision.load(ordering: .acquiring)
         if current != applied {
@@ -502,6 +549,7 @@ public final class EffectKernel: @unchecked Sendable {
             let piece = Swift.min(Self.glideFrames, frames - done)
             isGliding = glide(frames: piece)
             applySettings()
+            pieceStart = done
             render(left: left + done, right: right + done, frames: piece)
             done += piece
         }
@@ -548,7 +596,12 @@ public final class EffectKernel: @unchecked Sendable {
         switch effect {
         case .equalizer: equalizer.process(left: left, right: right, frames: frames)
         case .compressor:
-            compressor.process(left: left, right: right, frames: frames)
+            if let keyLeft, let keyRight {
+                compressor.process(left: left, right: right, keyLeft: keyLeft + pieceStart, keyRight: keyRight + pieceStart,
+                                   frames: frames)
+            } else {
+                compressor.process(left: left, right: right, frames: frames)
+            }
             reductionBits.store(compressor.reduction.bitPattern, ordering: .relaxed)
         case .delay: delay?.process(left: left, right: right, frames: frames)
         case .reverb: reverb?.process(left: left, right: right, frames: frames)
@@ -609,6 +662,15 @@ public final class EffectKernel: @unchecked Sendable {
             }
             whirltool.process(left: left, right: right, frames: frames)
         case .tubeStage: tubeStage?.process(left: left, right: right, frames: frames)
+        case .busCompressor:
+            busCompressor?.process(left: left, right: right, frames: frames)
+            reductionBits.store((busCompressor?.reduction ?? 0).bitPattern, ordering: .relaxed)
+        case .tubeEQ: tubeEQ?.process(left: left, right: right, frames: frames)
+        case .valveCompressor:
+            guard let valveCompressor else { return }
+            valveCompressor.process(left: left, right: right, frames: frames)
+            reductionBits.store(valveCompressor.reduction.bitPattern, ordering: .relaxed)
+        case .consoleChannel: consoleChannel?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -955,6 +1017,31 @@ public final class EffectKernel: @unchecked Sendable {
             let s = TubeStage.Settings(type: Int(value(0).rounded()), input: value(1), bias: value(2), tone: value(3),
                                        mix: value(4), output: value(5))
             if s != tubeStage.settings { tubeStage.settings = s }
+        case .busCompressor:
+            // Attack and release are seconds here, as on the other compressors, and milliseconds there.
+            let s = BusCompressor.Settings(threshold: value(0), ratio: value(1), attack: value(2) * 1_000,
+                                           release: value(3) * 1_000, autoRelease: value(4) >= 0.5, knee: value(5),
+                                           detectorHighPass: value(6), circuit: Int(value(7).rounded()), mix: value(8),
+                                           makeup: value(9)).clamped
+            if s != busCompressor?.settings { busCompressor?.settings = s }
+        case .tubeEQ:
+            guard let tubeEQ else { return }
+            let s = TubeEQ.Settings(lowFrequency: value(0), lowBoost: value(1), lowAttenuation: value(2),
+                                    highFrequency: value(3), highBoost: value(4), highQ: value(5),
+                                    highCutFrequency: value(6), highAttenuation: value(7), drive: value(8),
+                                    valve: value(9), output: value(10)).clamped
+            if s != tubeEQ.settings { tubeEQ.settings = s }
+        case .valveCompressor:
+            guard let valveCompressor else { return }
+            let s = ValveCompressor.Settings(drive: value(0), threshold: value(1), time: Int(value(2).rounded()),
+                                             midSide: value(3) >= 0.5, link: value(4), mix: value(5), makeup: value(6)).clamped
+            if s != valveCompressor.settings { valveCompressor.settings = s }
+        case .consoleChannel:
+            guard let consoleChannel else { return }
+            let s = ConsoleChannel.Settings(circuit: Int(value(0).rounded()), drive: value(1), even: value(2), odd: value(3),
+                                            crosstalk: value(4), lowCut: value(5), low: value(6), mid: value(7),
+                                            midFrequency: value(8), high: value(9), output: value(10)).clamped
+            if s != consoleChannel.settings { consoleChannel.settings = s }
         }
     }
 
@@ -1358,6 +1445,49 @@ public final class EffectKernel: @unchecked Sendable {
             add("bias", "Bias", -1...1, 0, .amount)
             add("tone", "Tone", 1_000...20_000, 20_000, .hertz)
             add("mix", "Mix", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
+        case .busCompressor:
+            add("threshold", "Threshold", -48...0, -18, .decibels)
+            add("ratio", "Ratio", 1...10, 4, .ratio)
+            add("attack", "Attack", 0.0001...0.1, 0.01, .seconds)
+            add("release", "Release", 0.02...1.2, 0.3, .seconds)
+            add("autoRelease", "Auto Release", 0...1, 0, .boolean)
+            add("knee", "Knee", 0...18, 6, .decibels)
+            add("detectorHighPass", "Detector Low Cut", 20...350, 60, .hertz)
+            choose("circuit", "Circuit", BusCompressor.circuitNames, 0)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("makeup", "Makeup", 0...24, 0, .decibels)
+        case .tubeEQ:
+            add("lowFrequency", "Low Freq", 20...120, 60, .hertz)
+            add("lowBoost", "Low Boost", 0...12, 0, .decibels)
+            add("lowAttenuation", "Low Atten", 0...12, 0, .decibels)
+            add("highFrequency", "High Freq", 3_000...16_000, 10_000, .hertz)
+            add("highBoost", "High Boost", 0...12, 0, .decibels)
+            add("highQ", "High Q", 0.35...2, 0.7, .ratio)
+            add("highCutFrequency", "High Atten Freq", 5_000...20_000, 12_000, .hertz)
+            add("highAttenuation", "High Atten", 0...12, 0, .decibels)
+            add("drive", "Drive", -12...24, 0, .decibels)
+            add("valve", "Valve", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
+        case .valveCompressor:
+            add("drive", "Drive", 0...18, 6, .decibels)
+            add("threshold", "Threshold", -32...0, -12, .decibels)
+            choose("time", "Time", ValveCompressor.timeNames, 2)
+            add("midSide", "Mid/Side", 0...1, 0, .boolean)
+            add("link", "Link", 0...1, 1, .amount)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("makeup", "Makeup", -12...12, 0, .decibels)
+        case .consoleChannel:
+            choose("circuit", "Circuit", ConsoleChannel.circuitNames, 1)
+            add("drive", "Drive", 0...24, 6, .decibels)
+            add("even", "Even", 0...1, 0, .amount)
+            add("odd", "Odd", 0...1, 0, .amount)
+            add("crosstalk", "Crosstalk", -100...(-30), -100, .decibels)
+            add("lowCut", "Low Cut", 20...400, 20, .hertz)
+            add("low", "Low", -12...12, 0, .decibels)
+            add("mid", "Mid", -12...12, 0, .decibels)
+            add("midFrequency", "Mid Freq", 200...8_000, 1_000, .hertz)
+            add("high", "High", -12...12, 0, .decibels)
             add("output", "Output", -24...12, 0, .decibels)
         }
         return list

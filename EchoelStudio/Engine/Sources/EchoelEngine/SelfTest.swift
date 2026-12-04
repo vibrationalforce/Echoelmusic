@@ -190,6 +190,10 @@ public struct SelfTest: Sendable {
         case .harmonics: "harmonics"
         case .whirltool: "whirltool"
         case .tubeStage: "tubeStage"
+        case .busCompressor: "busCompressor"
+        case .tubeEQ: "tubeEQ"
+        case .valveCompressor: "valveCompressor"
+        case .consoleChannel: "consoleChannel"
         }
     }
 

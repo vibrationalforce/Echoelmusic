@@ -828,6 +828,51 @@ final class FormatGoldenTests: XCTestCase {
     }
     """.utf8)
 
+    /// A compressor on the bass keyed by the kick (`keyInput`, optional inside format 5), next to
+    /// an effect with no key.
+    static let formatFiveKeyInput = Data("""
+    {
+      "formatVersion": 5,
+      "name": "Keyed",
+      "tempo": 120,
+      "timeSignature": { "numerator": 4, "denominator": 4 },
+      "master": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+      "scenes": [],
+      "modRoutes": [],
+      "tracks": [
+        {
+          "id": "7A000000-0000-4000-8000-0000000000A1",
+          "name": "Kick",
+          "kind": "instrument",
+          "colorIndex": 0,
+          "mixer": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+          "clips": [], "placements": [], "slots": [],
+          "instrument": { "device": "drums", "preset": "Init", "values": {} }
+        },
+        {
+          "id": "7A000000-0000-4000-8000-0000000000A2",
+          "name": "Bass",
+          "kind": "instrument",
+          "colorIndex": 1,
+          "mixer": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+          "clips": [], "placements": [], "slots": [],
+          "instrument": { "device": "synth", "preset": "Init", "values": {} },
+          "inserts": [
+            { "id": "15E00000-0000-4000-8000-0000000000A3",
+              "plugin": { "type": 1635083896, "subtype": 1698917744, "manufacturer": 1164142703,
+                          "name": "Echoel Compressor", "manufacturerName": "Echoel" },
+              "isBypassed": false,
+              "keyInput": { "track": "7A000000-0000-4000-8000-0000000000A1" } },
+            { "id": "15E00000-0000-4000-8000-0000000000A4",
+              "plugin": { "type": 1635083896, "subtype": 1684368505, "manufacturer": 1096967012,
+                          "name": "Delay", "manufacturerName": "Maker" },
+              "isBypassed": false }
+          ]
+        }
+      ]
+    }
+    """.utf8)
+
     /// Format 5 (body recording BR-2, 2026-11-27): two body takes beside the routes on their sources —
     /// the pulse switched off and stating 0.2 %, the breath in two stretches with a gap between them,
     /// each stretch its ticks and its values in two lists, and among the values one that needs all
@@ -898,7 +943,8 @@ final class FormatGoldenTests: XCTestCase {
         for data in [earliest, current, formatOneAddresses, formatTwo, laterNames, formatTwoMedia, formatThree, formatFour,
                      formatFourRegionEdits, formatFourArpeggio, formatFourMarkers, formatFourTakes, formatFourLighting,
                      formatFourTexture, formatFourBake, formatFourMotion, formatFourGrade, formatFourSubtitles,
-                     formatFourDDSPProfile, formatFourStereoInput, Self.formatFourFromTheFuture, Self.formatFiveBodyTakes] {
+                     formatFourDDSPProfile, formatFourStereoInput, Self.formatFourFromTheFuture, Self.formatFiveBodyTakes,
+                     Self.formatFiveKeyInput] {
             let project = try ProjectCodec.decode(data)
             XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project)
         }
@@ -1594,6 +1640,31 @@ final class FormatGoldenTests: XCTestCase {
         [formatFour, formatFourRegionEdits, formatFourGrade, formatFourBake, formatFourArpeggio, formatFourSlices,
          formatFourWavetable, formatFourTexture, formatFourDDSPProfile, formatFourStereoInput, formatFourMarkers,
          formatFourMotion, formatFourLighting, formatFourSubtitles, formatFourTakes, Self.formatFourFromTheFuture]
+    }
+
+    /// An insert opens with the track that keys it and writes it back as `{track}`; an insert
+    /// without one writes no key, so every older song is saved as before. A key that names no
+    /// track of the song refuses it.
+    func testAnInsertOpensWithItsKeyInputAndAnOlderOneWritesNoKey() throws {
+        let project = try ProjectCodec.decode(Self.formatFiveKeyInput)
+        let kick = try XCTUnwrap(project.tracks.first?.id)
+        XCTAssertEqual(project.tracks.last?.inserts.map(\.keyInput), [Insert.KeyInput(track: kick), nil])
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: ProjectCodec.encode(project)) as? [String: Any])
+        let inserts = try XCTUnwrap((root["tracks"] as? [[String: Any]])?.last?["inserts"] as? [[String: Any]])
+        XCTAssertEqual(inserts.first?["keyInput"] as? [String: String], ["track": kick.description])
+        XCTAssertEqual(Set(inserts[0].keys), ["id", "plugin", "isBypassed", "keyInput"])
+        XCTAssertEqual(Set(inserts[1].keys), ["id", "plugin", "isBypassed"], "no key: no field")
+        for data in [formatTwoMedia, Self.formatFourFromTheFuture] {
+            let older = try ProjectCodec.decode(data)
+            XCTAssertTrue((older.masterInserts + older.tracks.flatMap(\.inserts)).allSatisfy { $0.keyInput == nil })
+            let written = String(decoding: try ProjectCodec.encode(older), as: UTF8.self)
+            XCTAssertFalse(written.contains("keyInput"), "an older song is saved without the field")
+        }
+        let text = String(decoding: Self.formatFiveKeyInput, as: UTF8.self)
+        let stray = text.replacingOccurrences(of: "\"keyInput\": { \"track\": \"7A000000-0000-4000-8000-0000000000A1\" }",
+                                              with: "\"keyInput\": { \"track\": \"7A000000-0000-4000-8000-0000000000FF\" }")
+        XCTAssertNotEqual(stray, text, "the replacement must land")
+        XCTAssertThrowsError(try ProjectCodec.decode(Data(stray.utf8)), "a key from no track of the song")
     }
 
     func testAFormatFiveFileOpensWithItsBodyTakesAndSavesThemByteForByte() throws {
