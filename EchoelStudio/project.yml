@@ -21,10 +21,11 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    # One version for the app and its extension (App Store Connect rejects a mismatch). The
-    # record already shipped 10.79.x builds to TestFlight, so this one must be higher. The build
-    # number is set by the release workflow, which replaces the literal below with the run number.
-    MARKETING_VERSION: "11.0.0"
+    # One version for the app and its extension (App Store Connect rejects a mismatch). Since
+    # 2026-12-04 it matches the first App Store version, 1.0, which was never released; builds up
+    # to 10098 carried 11.0.0 and stay internal TestFlight builds. The build number is set by the
+    # release workflow, which replaces the literal below with the run number.
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "${BUILD_NUMBER:=1}"
 
 packages:
