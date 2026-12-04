@@ -109,13 +109,23 @@ final class DrumMapTests: XCTestCase {
             "Kick": .kick, "Snare": .snare, "Clap": .clap, "Closed Hat": .closedHat,
             "Low Tom": .lowTom, "Open Hat": .openHat, "Crash": .crash, "High Tom": .highTom,
         ]
-        XCTAssertEqual(DrumNoteMap.pieces.count, DrumKit.Piece.allCases.count, "every piece is named once")
+        XCTAssertEqual(DrumNoteMap.pieces.count + 1, DrumKit.Piece.allCases.count,
+                       "every piece is named once: the rim in the side stick's sentence")
         for (name, note) in DrumNoteMap.pieces {
             XCTAssertEqual(DrumKit.Piece.forPitch(UInt8(note)), expected[name], "\(name) \(note)")
         }
         let notes = DrumNoteMap.pieces.map(\.note)
         XCTAssertEqual(notes, notes.sorted(), "in note order")
         XCTAssertTrue(DrumNoteMap.line.hasPrefix("General MIDI drum map: Kick 36 · Snare 38"))
-        XCTAssertTrue(DrumNoteMap.line.hasSuffix("High Tom 50."))
+        XCTAssertTrue(DrumNoteMap.line.contains("High Tom 50. "))
+        XCTAssertTrue(DrumNoteMap.line.hasSuffix(DrumNoteMap.sideStick))
+        // What the sentence says: 37 is the clap by default and the rim where it is chosen, and
+        // the row it names is the one that chooses.
+        var kit = DrumKit(sampleRate: 48_000)
+        XCTAssertEqual(kit.piece(forPitch: 37), .clap)
+        kit.setSideStick(.rim)
+        XCTAssertEqual(kit.piece(forPitch: 37), .rim)
+        XCTAssertTrue(DrumNoteMap.sideStick.contains(SynthParameter.drumsSideStick.title))
+        XCTAssertTrue(DrumNoteMap.sideStick.contains(SynthParameter.drumsSideStick.choices[1]))
     }
 }
