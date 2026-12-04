@@ -84,6 +84,11 @@ final class KernelParameterContractTests: XCTestCase {
             entry("drums_kickModel", "Kick", .choice, 0...1, 0, ["Sine", "Punch"]),
             entry("drums_snareModel", "Snare", .choice, 0...1, 0, ["Noise", "Shell"]),
             entry("drums_clapModel", "Clap", .choice, 0...1, 0, ["Noise", "Hands"]),
+            // Appended 2026-12-04: what note 37 plays, and the rim's sound.
+            entry("drums_sideStick", "Note 37", .choice, 0...1, 0, ["Clap", "Rim"]),
+            entry("drums_rim_tune", "Rim Tune", .amount, -24...24, 0),
+            entry("drums_rim_decay", "Rim Decay", .amount, 0.1...4, 1),
+            entry("drums_rim_level", "Rim Level", .amount, 0...1, 1),
         ])
     }
 

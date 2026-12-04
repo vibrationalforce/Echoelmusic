@@ -39,8 +39,8 @@ extension SelfTestUnit {
 /// an instrument by `BuiltInKernels`, an effect as an `EffectKernel` at its defaults — and plays a
 /// fixed part (`Part`, `signal`): the synth and the sampler chords of eight notes that change on
 /// every sixteenth at 120 BPM and keep all sixteen voices sounding (the sampler from a tone made
-/// for the test), the drums a bar of sixteenths that strikes all eight pieces, each effect a tone
-/// with a little noise.
+/// for the test), the drums a bar of sixteenths that strikes all nine pieces (note 37 set to the
+/// rim), each effect a tone with a little noise.
 ///
 /// A run is measured in time, not in blocks. Each unit starts from silence and first plays one bar
 /// (`barSeconds`) untimed: its part plays and every sample is checked, but no time is kept, so its
@@ -414,7 +414,7 @@ extension SelfTest {
         /// half second would leave about half the blocks at eight voices and half at sixteen, and
         /// the median would fall between the two.
         case chords
-        /// A bar of sixteen sixteenths that strikes all eight pieces of the kit.
+        /// A bar of sixteen sixteenths that strikes all nine pieces of the kit.
         case beat
 
         /// Seconds from one step to the next, in both parts: a sixteenth at 120 BPM.
@@ -442,7 +442,8 @@ extension SelfTest {
     /// sounding is not rendered, as the engine renders none (`EngineCore`).
     final class InstrumentUnit: SelfTestUnit {
         let name: StaticString
-        private let kernel: any EngineInstrumentKernel
+        /// Internal, not private, so a test can read what the unit set on it.
+        let kernel: any EngineInstrumentKernel
         /// The sampler's sound, kept alive while the kernel plays it.
         private let sample: SampleBuffer?
         private let part: Part
@@ -451,12 +452,14 @@ extension SelfTest {
         /// The parts' notes, values rather than arrays, so the render reads them without touching
         /// the heap: two chords (C and then F, each with its major seventh, from the bass to the
         /// fifth octave), and the kit's pieces — kick, snare, clap, closed hat, low tom, open hat,
-        /// crash, high tom — with a bar of sixteen steps, bit `j` of a step striking piece `j`.
+        /// crash, high tom and the rim on note 37 — with a bar of sixteen steps, bit `j` of a step
+        /// striking piece `j`.
         private let firstChord = SIMD8<UInt8>(36, 48, 55, 59, 64, 67, 71, 76)
         private let secondChord = SIMD8<UInt8>(41, 53, 60, 64, 69, 72, 76, 81)
-        private let pieces = SIMD8<UInt8>(36, 38, 39, 42, 45, 46, 49, 50)
-        private let bar = SIMD16<UInt8>(0x41, 0x08, 0x08, 0x08, 0x0A, 0x08, 0x09, 0x20,
-                                        0x09, 0x08, 0x08, 0x08, 0x0E, 0x10, 0x80, 0x20)
+        private let pieces = SIMD16<UInt8>(36, 38, 39, 42, 45, 46, 49, 50, 37, 0, 0, 0, 0, 0, 0, 0)
+        private let pieceCount = 9
+        private let bar = SIMD16<UInt16>(0x041, 0x008, 0x008, 0x108, 0x00A, 0x008, 0x009, 0x020,
+                                         0x009, 0x008, 0x008, 0x108, 0x00E, 0x010, 0x080, 0x020)
 
         init?(_ device: InstrumentDevice, test: SelfTest) {
             guard let name = SelfTest.name(of: device),
@@ -467,6 +470,10 @@ extension SelfTest {
             self.kernel = kernel
             self.part = part
             stepFrames = Part.stepSeconds * test.sampleRate
+            if device == .drums, let sideStick = device.parameters.firstIndex(where: { $0.key == SynthParameter.drumsSideStick.key }) {
+                // Note 37 plays the rim, so the bar strikes every piece the kit has.
+                kernel.setParameter(sideStick, 1)
+            }
             if let sampler = kernel as? any SampleAssigningKernel {
                 let tone = SelfTest.testSample(sampleRate: test.sampleRate)
                 sampler.assign(tone)
@@ -528,7 +535,7 @@ extension SelfTest {
                 for voice in 0..<8 { send(0x90, next[voice], part.velocity) }
             case .beat:
                 let hits = bar[index % 16]
-                for piece in 0..<8 where (hits >> UInt8(piece)) & 1 == 1 {
+                for piece in 0..<pieceCount where (hits >> UInt16(piece)) & 1 == 1 {
                     send(0x90, pieces[piece], part.velocity)
                 }
             }
