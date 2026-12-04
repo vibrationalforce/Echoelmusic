@@ -211,7 +211,7 @@ final class ClipWarpPlaybackTests: XCTestCase {
     /// plays the rest of its first beat and rests for its second, as if it had sounded all along,
     /// where a clip launched anew when the stretch came would play a whole beat from there. It
     /// fades in over a few milliseconds instead of stepping up from silence: no neighbouring
-    /// samples lie further apart than in the steady tone.
+    /// samples lie more than a quarter further apart than in the steady tone.
     func testAStretchArrivingMidPassFadesInOnItsBeat() throws {
         let s = try stage(tempo: 60)
         let beat = 48_000

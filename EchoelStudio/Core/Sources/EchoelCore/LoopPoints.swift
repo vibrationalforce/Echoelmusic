@@ -80,10 +80,10 @@ public struct LoopPoints: Equatable, Sendable {
     }
 
     /// The commands that give `clip` these points; empty when it has them or is a note clip. The
-    /// tempo is stored when the clip follows, or its following changes, or it differs from the
-    /// stored one; but a guessed tempo the clip does not follow changes nothing that plays, so
-    /// Follow Song Tempo turned on and off again stores nothing and makes no undo step, while a
-    /// tempo typed in between is kept for switching back on.
+    /// tempo is stored when the following changes, or when it differs from the stored one and is
+    /// not a guess the clip leaves unfollowed: such a guess changes nothing that plays, so Follow
+    /// Song Tempo turned on and off again stores nothing and makes no undo step, while a tempo
+    /// typed in between is kept for switching back on.
     public func commands(for clip: Clip) -> [Command] {
         guard let audio = clip.audio else { return [] }
         var steps: [Command] = []

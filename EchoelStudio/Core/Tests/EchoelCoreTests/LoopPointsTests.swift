@@ -185,10 +185,11 @@ final class LoopPointsTests: XCTestCase {
         XCTAssertEqual(known.nativeBPM, 96, "a known tempo is kept whatever the song's")
     }
 
-    /// The tempo becomes the warp command whenever it is not a guess the clip leaves unfollowed:
-    /// a following clip given a new tempo; a clip that does not follow, whose stored tempo was
-    /// changed while it followed for a moment; and a clip with none stored, whose song-tempo guess
-    /// was typed over before Follow went off again. Only the guess left alone is dropped.
+    /// A tempo that differs from the stored one becomes the warp command unless it is a guess the
+    /// clip leaves unfollowed: a following clip given a new tempo; a clip that does not follow,
+    /// whose stored tempo was changed while it followed for a moment; and a clip with none stored,
+    /// whose song-tempo guess was typed over before Follow went off again. Only the guess left
+    /// alone is dropped.
     func testATempoThatIsNotAnUntouchedGuessIsStored() throws {
         var s = try song()
         try Command.setClipWarp(s.loop, nativeBPM: 100, followsTempo: true).apply(to: &s.project)
