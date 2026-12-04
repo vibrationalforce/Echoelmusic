@@ -41,6 +41,9 @@ struct StandardEffectPanel: View {
                     }
                 }
             }
+            DisclosureGroup("XY Pad") {
+                EffectPadView(owner: owner, insert: insert, effect: effect)
+            }
             if !engine.plugins.isLoaded(.insert(insert)) {
                 Text("Loading…")
                     .font(Theme.Font.caption)
