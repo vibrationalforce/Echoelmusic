@@ -1,0 +1,189 @@
+@testable import EchoelDSP
+import XCTest
+
+final class ConsoleChannelTests: XCTestCase {
+    private let rate = 48_000.0
+    private let late = ConsoleChannel.latencySamples
+
+    private func sine(_ hz: Double, amplitude: Double = 0.5, frames: Int = 48_000) -> [Float] {
+        (0..<frames).map { (index: Int) -> Float in Float(amplitude * sin(2 * Double.pi * hz * Double(index) / 48_000)) }
+    }
+
+    private func run(_ channel: ConsoleChannel, _ left: [Float], _ right: [Float]? = nil, block: Int = 512)
+        -> (left: [Float], right: [Float]) {
+        var l = left, r = right ?? left
+        l.withUnsafeMutableBufferPointer { a in
+            r.withUnsafeMutableBufferPointer { b in
+                guard let x = a.baseAddress, let y = b.baseAddress else { return }
+                var done = 0
+                while done < a.count {
+                    let frames = Swift.min(block, a.count - done)
+                    channel.process(left: x + done, right: y + done, frames: frames)
+                    done += frames
+                }
+            }
+        }
+        return (l, r)
+    }
+
+    /// The amplitude of `hz` in the last `count` samples of `signal` (Goertzel over whole cycles).
+    private func amplitude(_ signal: [Float], at hz: Double, last count: Int = 24_000) -> Double {
+        let part = signal.suffix(count)
+        let w = 2 * Double.pi * hz / rate
+        var s1 = 0.0, s2 = 0.0
+        for x in part {
+            let s0 = Double(x) + 2 * cos(w) * s1 - s2
+            s2 = s1
+            s1 = s0
+        }
+        let power = s1 * s1 + s2 * s2 - 2 * cos(w) * s1 * s2
+        return 2 * power.squareRoot() / Double(part.count)
+    }
+
+    private func decibels(_ a: Double) -> Double { 20 * log10(Swift.max(a, 1e-12)) }
+
+    /// The 1st, 2nd and 3rd of a 1 kHz tone at `amplitude` through `settings`, in dBFS.
+    private func harmonics(_ settings: ConsoleChannel.Settings, amplitude a: Double = 0.5) -> (h1: Double, h2: Double, h3: Double) {
+        let out = run(ConsoleChannel(sampleRate: rate, settings: settings), sine(1_000, amplitude: a)).left
+        return (decibels(amplitude(out, at: 1_000)), decibels(amplitude(out, at: 2_000)), decibels(amplitude(out, at: 3_000)))
+    }
+
+    /// What the channel does to a quiet tone at `hz`, in dB.
+    private func gain(_ settings: ConsoleChannel.Settings, at hz: Double) -> Double {
+        let out = run(ConsoleChannel(sampleRate: rate, settings: settings), sine(hz, amplitude: 0.01)).left
+        return decibels(amplitude(out, at: hz)) - decibels(0.01)
+    }
+
+    func testTheCleanCircuitAddsNothing() {
+        let clean = harmonics(.init(circuit: 0, drive: 24))
+        XCTAssertEqual(clean.h1, -6.02, accuracy: 0.02)
+        XCTAssertLessThan(clean.h2, -110)
+        XCTAssertLessThan(clean.h3, -110)
+    }
+
+    func testTheTransformerAddsOddHarmonicsOnly() {
+        let iron = harmonics(.init(circuit: 1, drive: 6)), hot = harmonics(.init(circuit: 1, drive: 18))
+        XCTAssertGreaterThan(iron.h3, iron.h1 - 30)
+        XCTAssertLessThan(iron.h2, -100)
+        XCTAssertGreaterThan(hot.h3 - hot.h1, iron.h3 - iron.h1 + 6, "driven harder, more of it")
+    }
+
+    func testTheValveAddsMoreOfTheSecondThanOfTheThird() {
+        let valve = harmonics(.init(circuit: 2, drive: 0))
+        XCTAssertEqual(valve.h2 - valve.h1, -25, accuracy: 2)
+        XCTAssertGreaterThan(valve.h2, valve.h3 + 6)
+        let classA = harmonics(.init(circuit: 3, drive: 0), amplitude: 0.1)
+        XCTAssertGreaterThan(classA.h2, classA.h3 + 10, "class A, quiet: a little of the second")
+        XCTAssertLessThan(classA.h2 - classA.h1, valve.h2 - valve.h1 - 15)
+    }
+
+    func testEvenAndOddAddAHarmonicOfTheirOwnToTheCleanCircuit() {
+        let even = harmonics(.init(circuit: 0, drive: 6, even: 1))
+        XCTAssertGreaterThan(even.h2, even.h1 - 30)
+        XCTAssertLessThan(even.h3, even.h2 - 20)
+        let odd = harmonics(.init(circuit: 0, drive: 6, odd: 1))
+        XCTAssertGreaterThan(odd.h3, odd.h1 - 35)
+        XCTAssertLessThan(odd.h2, -100)
+    }
+
+    func testDriveChangesTheColourMoreThanTheLevel() {
+        // A tone at −6 dBFS keeps its level whatever it is driven into, and however hard.
+        for circuit in 0...3 {
+            for drive in [0.0, 12, 24] {
+                let out = run(ConsoleChannel(sampleRate: rate, settings: .init(circuit: circuit, drive: drive, even: 0.5, odd: 0.5)),
+                              sine(1_000)).left
+                let power = out.suffix(24_000).reduce(0.0) { $0 + Double($1) * Double($1) } / 24_000
+                XCTAssertEqual(10 * log10(power), -9.03, accuracy: 0.3, "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB")
+            }
+        }
+        // A stage that bends holds the loud sound back, so a quiet one comes up with the drive;
+        // the clean circuit only passes it on.
+        XCTAssertGreaterThan(gain(.init(circuit: 1, drive: 24), at: 1_000), 6)
+        XCTAssertEqual(gain(.init(circuit: 0, drive: 24), at: 1_000), 0, accuracy: 0.01)
+    }
+
+    func testTheCurveFoldsBackFarLessThanItWouldAtTheSampleRate() {
+        // A tone at 14 kHz, driven hard: its 3rd is at 42 kHz, which a curve at the sample rate
+        // folds back to 6 kHz. At four times the rate only far higher overtones can land there.
+        let input = sine(14_000)
+        let plain = input.map { Float(tanh(Double($0) * 8)) }
+        let folded = decibels(amplitude(plain, at: 6_000)) - decibels(amplitude(plain, at: 14_000))
+        let out = run(ConsoleChannel(sampleRate: rate, settings: .init(circuit: 1, drive: 18)), input).left
+        let kept = decibels(amplitude(out, at: 6_000)) - decibels(amplitude(out, at: 14_000))
+        XCTAssertGreaterThan(folded, -15)
+        XCTAssertLessThan(kept, folded - 30)
+        // Driven as it comes, nothing of it is left to hear.
+        let mild = run(ConsoleChannel(sampleRate: rate, settings: .init(circuit: 1, drive: 6)), input).left
+        XCTAssertLessThan(decibels(amplitude(mild, at: 6_000)) - decibels(amplitude(mild, at: 14_000)), -80)
+    }
+
+    func testCrosstalkLetsALittleOfEachSideIntoTheOther() {
+        let silent = [Float](repeating: 0, count: 48_000)
+        let none = run(ConsoleChannel(sampleRate: rate, settings: .init(circuit: 0)), sine(1_000), silent)
+        XCTAssertTrue(none.right.allSatisfy { $0 == 0 })
+        let some = run(ConsoleChannel(sampleRate: rate, settings: .init(circuit: 0, crosstalk: -40)), sine(1_000), silent)
+        XCTAssertEqual(decibels(amplitude(some.right, at: 1_000)) - decibels(amplitude(some.left, at: 1_000)), -40, accuracy: 0.2)
+    }
+
+    func testTheLowCutFallsAtTwelveDecibelsAnOctave() {
+        XCTAssertEqual(gain(.init(circuit: 0, lowCut: 120), at: 30), -24, accuracy: 1)
+        XCTAssertEqual(gain(.init(circuit: 0, lowCut: 120), at: 120), -3, accuracy: 0.3)
+        XCTAssertEqual(gain(.init(circuit: 0, lowCut: 20), at: 30), 0, accuracy: 0.1, "at 20 Hz it is out of the path")
+    }
+
+    func testTheThreeBandsEachMoveTheirOwnRange() {
+        XCTAssertEqual(gain(.init(circuit: 0, low: 6), at: 25), 6, accuracy: 0.5)
+        XCTAssertEqual(gain(.init(circuit: 0, low: 6), at: 2_000), 0, accuracy: 0.1)
+        XCTAssertEqual(gain(.init(circuit: 0, mid: -9, midFrequency: 3_000), at: 3_000), -9, accuracy: 0.2)
+        XCTAssertEqual(gain(.init(circuit: 0, mid: -9, midFrequency: 3_000), at: 100), 0, accuracy: 0.15)
+        XCTAssertEqual(gain(.init(circuit: 0, high: 8), at: 20_000), 8, accuracy: 0.8)
+        XCTAssertEqual(gain(.init(circuit: 0, high: 8), at: 300), 0, accuracy: 0.1)
+    }
+
+    func testTheLatencyIsTheSameInEveryCircuit() {
+        for circuit in 0...3 {
+            var click = [Float](repeating: 0, count: 2_048)
+            click[100] = 0.5
+            let out = run(ConsoleChannel(sampleRate: rate, settings: .init(circuit: circuit, drive: 0)), click).left
+            let loudest = out.indices.max { Swift.abs(out[$0]) < Swift.abs(out[$1]) }
+            XCTAssertEqual(loudest, 100 + late, ConsoleChannel.circuitNames[circuit])
+        }
+    }
+
+    func testOutputSetsTheLevelAndGlidesThere() {
+        let channel = ConsoleChannel(sampleRate: rate, settings: .init(circuit: 0))
+        let input = sine(1_000, amplitude: 0.1)
+        _ = run(channel, input)
+        channel.settings.output = -12
+        let out = run(channel, input).left
+        XCTAssertEqual(decibels(amplitude(out, at: 1_000)), -32, accuracy: 0.05)
+        let first = out[..<48].map { Swift.abs($0) }.max() ?? 0
+        XCTAssertGreaterThan(first, 0.08, "the first millisecond is hardly quieter: no step")
+    }
+
+    func testBlocksOfAnyLengthSoundTheSame() {
+        let settings = ConsoleChannel.Settings(circuit: 2, drive: 12, even: 0.3, odd: 0.2, crosstalk: -50, lowCut: 80, low: 3,
+                                               mid: -2, high: 4)
+        let input = sine(180, amplitude: 0.6, frames: 10_000)
+        XCTAssertEqual(run(ConsoleChannel(sampleRate: rate, settings: settings), input, block: 10_000).left,
+                       run(ConsoleChannel(sampleRate: rate, settings: settings), input, block: 37).left)
+    }
+
+    func testASampleThatIsNotANumberComesOutAsSilenceAndTheChannelGoesOn() {
+        let channel = ConsoleChannel(sampleRate: rate, settings: .init(circuit: 2, drive: 24, low: 12, high: 12))
+        var input = sine(1_000, amplitude: 0.7, frames: 9_600)
+        input[4_000] = .nan
+        input[4_001] = .infinity
+        let out = run(channel, input)
+        XCTAssertTrue(out.left.allSatisfy(\.isFinite) && out.right.allSatisfy(\.isFinite))
+        XCTAssertEqual(out.left[4_000], 0)
+        XCTAssertGreaterThan(amplitude(out.left, at: 1_000, last: 2_400), 0.1, "it plays on")
+    }
+
+    func testSettingsOutsideTheirRangesAreHeld() {
+        let wild = ConsoleChannel.Settings(circuit: 12, drive: -5, even: 3, odd: .nan, crosstalk: 0, lowCut: 1, low: 40, mid: -40,
+                                           midFrequency: 50_000, high: .infinity, output: -90).clamped
+        XCTAssertEqual(wild, ConsoleChannel.Settings(circuit: 3, drive: 0, even: 1, odd: 0, crosstalk: -30, lowCut: 20, low: 12,
+                                                     mid: -12, midFrequency: 8_000, high: 0, output: -24))
+    }
+}

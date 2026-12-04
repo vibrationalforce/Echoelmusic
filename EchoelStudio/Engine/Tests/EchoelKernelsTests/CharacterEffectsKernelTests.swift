@@ -103,4 +103,20 @@ final class CharacterEffectsKernelTests: XCTestCase {
                        ["Fast", "Smooth", "Medium", "Slow", "Auto", "Auto Long"])
         waits(.valveCompressor, samples: ValveCompressor.latencySamples)
     }
+
+    /// The console channel reports the wait of its stage's oversampling, in every circuit.
+    func testTheConsoleChannelHandsItsControlsToTheUnitAndReportsItsWait() {
+        let (_, out) = played(.consoleChannel, [("circuit", 2), ("drive", 15), ("even", 0.3), ("odd", 0.2), ("crosstalk", -45),
+                                                ("lowCut", 90), ("low", 4), ("mid", -3), ("midFrequency", 2_500), ("high", 5),
+                                                ("output", -4)])
+        let unit = ConsoleChannel(sampleRate: rate, settings: .init(circuit: 2, drive: 15, even: held(0.3), odd: held(0.2),
+                                                                    crosstalk: -45, lowCut: 90, low: 4, mid: -3,
+                                                                    midFrequency: 2_500, high: 5, output: -4))
+        let expected = direct { unit.process(left: $0, right: $1, frames: $2) }
+        XCTAssertEqual(out, expected)
+        XCTAssertGreaterThan(expected.reduce(0) { $0 + $1 * $1 }, 1, "the channel plays")
+        XCTAssertEqual(EffectKernel.parameters(for: .consoleChannel).first { $0.identifier == "circuit" }?.choices,
+                       ["Clean", "Transformer", "Valve", "Class A"])
+        waits(.consoleChannel, samples: ConsoleChannel.latencySamples)
+    }
 }

@@ -121,6 +121,7 @@ public final class EffectKernel: @unchecked Sendable {
     private var busCompressor: BusCompressor?
     private let tubeEQ: TubeEQ?
     private let valveCompressor: ValveCompressor?
+    private let consoleChannel: ConsoleChannel?
     /// Render thread: where the host said its song is before this block, until the block has
     /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
     private var hostTold = false
@@ -195,6 +196,7 @@ public final class EffectKernel: @unchecked Sendable {
         busCompressor = effect == .busCompressor ? BusCompressor(sampleRate: self.sampleRate) : nil
         tubeEQ = effect == .tubeEQ ? TubeEQ(sampleRate: self.sampleRate) : nil
         valveCompressor = effect == .valveCompressor ? ValveCompressor(sampleRate: self.sampleRate) : nil
+        consoleChannel = effect == .consoleChannel ? ConsoleChannel(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -331,7 +333,7 @@ public final class EffectKernel: @unchecked Sendable {
     /// tape's line, read 6 ms behind with no dry path (`Tape.baseSeconds`; its wow sways around
     /// that point), Deepmaster's limiter window and oversampling filters (`Deepmaster.latency`),
     /// the tube stage's oversampling filters (`TubeStage.latencySamples`), which the tube EQ's
-    /// valve and the valve compressor's wait for as well;
+    /// valve, the valve compressor's and the console channel's stage wait for as well;
     /// 0 for every other effect (the harmonizer's voices lag, its dry sound does not).
     public var latencySeconds: Double {
         switch effect {
@@ -342,6 +344,7 @@ public final class EffectKernel: @unchecked Sendable {
         case .tubeStage: Double(TubeStage.latencySamples) / sampleRate
         case .tubeEQ: Double(TubeEQ.latencySamples) / sampleRate
         case .valveCompressor: Double(ValveCompressor.latencySamples) / sampleRate
+        case .consoleChannel: Double(ConsoleChannel.latencySamples) / sampleRate
         default: 0
         }
     }
@@ -387,7 +390,7 @@ public final class EffectKernel: @unchecked Sendable {
             tail = PitchCorrector.tailSeconds
         case .harmonizer:
             tail = Harmonizer.tailSeconds
-        case .multibandClipper, .deepmaster, .tubeStage, .tubeEQ, .valveCompressor:
+        case .multibandClipper, .deepmaster, .tubeStage, .tubeEQ, .valveCompressor, .consoleChannel:
             tail = latencySeconds
         case .harmonics:
             tail = Harmonics.tailSeconds
@@ -469,6 +472,7 @@ public final class EffectKernel: @unchecked Sendable {
         busCompressor?.reset()
         tubeEQ?.reset()
         valveCompressor?.reset()
+        consoleChannel?.reset()
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
@@ -613,6 +617,7 @@ public final class EffectKernel: @unchecked Sendable {
             guard let valveCompressor else { return }
             valveCompressor.process(left: left, right: right, frames: frames)
             reductionBits.store(valveCompressor.reduction.bitPattern, ordering: .relaxed)
+        case .consoleChannel: consoleChannel?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -978,6 +983,12 @@ public final class EffectKernel: @unchecked Sendable {
             let s = ValveCompressor.Settings(drive: value(0), threshold: value(1), time: Int(value(2).rounded()),
                                              midSide: value(3) >= 0.5, link: value(4), mix: value(5), makeup: value(6)).clamped
             if s != valveCompressor.settings { valveCompressor.settings = s }
+        case .consoleChannel:
+            guard let consoleChannel else { return }
+            let s = ConsoleChannel.Settings(circuit: Int(value(0).rounded()), drive: value(1), even: value(2), odd: value(3),
+                                            crosstalk: value(4), lowCut: value(5), low: value(6), mid: value(7),
+                                            midFrequency: value(8), high: value(9), output: value(10)).clamped
+            if s != consoleChannel.settings { consoleChannel.settings = s }
         }
     }
 
@@ -1413,6 +1424,18 @@ public final class EffectKernel: @unchecked Sendable {
             add("link", "Link", 0...1, 1, .amount)
             add("mix", "Mix", 0...1, 1, .amount)
             add("makeup", "Makeup", -12...12, 0, .decibels)
+        case .consoleChannel:
+            choose("circuit", "Circuit", ConsoleChannel.circuitNames, 1)
+            add("drive", "Drive", 0...24, 6, .decibels)
+            add("even", "Even", 0...1, 0, .amount)
+            add("odd", "Odd", 0...1, 0, .amount)
+            add("crosstalk", "Crosstalk", -100...(-30), -100, .decibels)
+            add("lowCut", "Low Cut", 20...400, 20, .hertz)
+            add("low", "Low", -12...12, 0, .decibels)
+            add("mid", "Mid", -12...12, 0, .decibels)
+            add("midFrequency", "Mid Freq", 200...8_000, 1_000, .hertz)
+            add("high", "High", -12...12, 0, .decibels)
+            add("output", "Output", -24...12, 0, .decibels)
         }
         return list
     }
