@@ -202,6 +202,11 @@ extension Project {
                 }
             }
         }
+        // A key comes from a track of this song (any track: which ones the engine can take a key
+        // from is the engine's to say, and it grows).
+        for insert in masterInserts + tracks.flatMap(\.inserts) {
+            if let key = insert.keyInput, !trackIDs.contains(key.track) { throw CommandError.unknownTrack(key.track) }
+        }
         // A route moves a parameter that exists in this song; unlike a lane it is not kept for a
         // later build — a route on nothing would be a body moving nothing (G-A M11).
         guard modRoutes.allSatisfy({ descriptor(for: $0.target) != nil }) else {
