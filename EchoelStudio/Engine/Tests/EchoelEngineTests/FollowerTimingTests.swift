@@ -182,10 +182,10 @@ final class FollowerTimingTests: XCTestCase {
 
     /// One audio track with a region of a 220 Hz sine at the song's start, a clip of that sine half
     /// a beat long to launch (`clip`, in the track's `slot`) and an Envelope Follower that reads
-    /// zero, in an engine; `routed` adds a route that reads the follower. The route moves nothing,
-    /// so the song sounds the same with it and without.
+    /// zero (`follower`), in an engine; `routed` adds a route that reads the follower. The route
+    /// moves nothing, so the song sounds the same with it and without.
     private func audioEngine(routed: Bool, tempo: Double = 120, seconds: Double = 4)
-        throws -> (engine: EngineCore, slot: Int, clip: ClipID) {
+        throws -> (engine: EngineCore, slot: Int, clip: ClipID, follower: RisingFollower) {
         var project = Project(tempo: tempo)
         let track = TrackID(), clip = ClipID()
         let count = Int(seconds * rate)
@@ -205,10 +205,11 @@ final class FollowerTimingTests: XCTestCase {
         var slots = SlotAssigner(capacity: engine.slotCapacity)
         slots.update(for: project)
         let slot = try XCTUnwrap(slots.slots[track], "an audio track gets a session slot")
+        let follower = RisingFollower(sampleRate: rate, rises: false)
         engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
                                       sampleRate: rate, generation: 1, samples: [media.id: buffer],
-                                      effects: [track: [RisingFollower(sampleRate: rate, rises: false)]]))
-        return (engine, slot, clip)
+                                      effects: [track: [follower]]))
+        return (engine, slot, clip, follower)
     }
 
     /// The left channel of `frames` rendered in device buffers of `block`.
@@ -268,7 +269,7 @@ final class FollowerTimingTests: XCTestCase {
     }
 
     /// At 128 BPM a bar is 90,000 frames: the loop over the second bar starts 16 frames after a
-    /// point of the grid and ends 32 after one, so each wrap began a chunk of 48 frames.
+    /// point of the grid and ends 32 after one, so each wrap began a chunk of 32 frames.
     func testTheLoopsWrapBetweenTwoPointsFadesAsWithoutARoute() throws {
         let bar = MusicalTime.ticksPerBar(.common)
         try assertTheRouteChangesNoFade("loop wrap", tempo: 128, seconds: 5) { engine, _, _ in
@@ -279,16 +280,61 @@ final class FollowerTimingTests: XCTestCase {
     }
 
     /// A clip starts and stops on a beat, 22,500 frames at 128 BPM: 36 frames after a point of the
-    /// grid, so the chunk it fell in ended 28 frames later, and the fade with it.
+    /// grid, so the chunk it fell in ended 28 frames later, and the fade with it. (The device
+    /// buffers start at 2,000 here, so neither beat is near a buffer's end, where the song
+    /// without a route has a short fade of its own.)
     func testAClipLaunchedAndStoppedBetweenTwoPointsFadesAsWithoutARoute() throws {
         try assertTheRouteChangesNoFade("launch and stop of a clip", tempo: 128) { engine, slot, clip in
             engine.setLaunchQuantum(MusicalTime.ticksPerQuarter)
             engine.play()
-            var out = self.render(engine, frames: 2_048)
+            var out = self.render(engine, frames: 2_000)
             engine.launch(slot: slot, .launch(clip))
             out += self.render(engine, frames: 30_000)
             engine.launch(slot: slot, .stop)
             out += self.render(engine, frames: 30_000)
+            return out
+        }
+    }
+
+    /// A clip launched with no quantum while a device buffer is rendered waits for the next
+    /// buffer, as a changed song does: taken by the short rest of this one, its fade was that rest
+    /// long. The song without a route takes it with the next buffer's first frame, so the two
+    /// sound the same.
+    func testAClipLaunchedAtOnceWaitsForAChunkWithRoomForItsFade() throws {
+        func scene(routed: Bool) throws -> [Float] {
+            let (engine, slot, clip, follower) = try audioEngine(routed: routed)
+            engine.setLaunchQuantum(0)
+            engine.seek(toSample: 16)
+            engine.play()
+            var out = render(engine, frames: 512)
+            // With a route the next buffer is rendered in pieces of 48, seven times 64, and 16:
+            // the launch arrives while the last whole piece is processed, 16 frames left. Without
+            // one the buffer is one piece, and the launch arrives while it is processed.
+            let before = follower.pieces.count
+            follower.onPiece = { count in
+                if count == before + (routed ? 8 : 1) { engine.launch(slot: slot, .launch(clip)) }
+            }
+            out += render(engine, frames: 512)
+            follower.onPiece = nil
+            out += render(engine, frames: 1_024)
+            return out
+        }
+        let plain = try scene(routed: false)
+        let routed = try scene(routed: true)
+        let worst = zip(plain, routed).map { Swift.abs($0 - $1) }.max() ?? 1
+        XCTAssertLessThan(worst, 1e-4, "the clip comes in with the fade it has without a route")
+    }
+
+    /// A loop set behind the playhead takes the song back with a chunk that has room for the
+    /// move's fade. In device buffers of 128 frames it went back with the rest of the buffer in
+    /// which it was set, and the fade was that rest long.
+    func testALoopSetBehindThePlayheadWrapsWithAChunkThatHoldsItsFade() throws {
+        let bar = MusicalTime.ticksPerBar(.common)
+        try assertTheRouteChangesNoFade("loop set behind the playhead") { engine, _, _ in
+            engine.play()
+            var out = self.render(engine, frames: 100_000, block: 128)
+            engine.setLoop(0..<bar)
+            out += self.render(engine, frames: 2_048, block: 128)
             return out
         }
     }

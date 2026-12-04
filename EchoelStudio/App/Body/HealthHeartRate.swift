@@ -3,7 +3,7 @@ import EchoelEngine
 import Foundation
 import Observation
 import os
-#if canImport(HealthKit)
+#if canImport(HealthKit) && ECHOEL_APPLE_HEALTH
 import HealthKit
 #endif
 
@@ -56,12 +56,26 @@ final class HealthHeartRate {
     /// The Apple Health pulse's life in the diagnostics log (BR-8): on, lost, measured again, off.
     /// Fixed words and durations only, never a pulse: the log is a file the musician shares.
     @ObservationIgnored private var lifecycle = BodySourceLog(.health)
-    #if canImport(HealthKit)
+    #if canImport(HealthKit) && ECHOEL_APPLE_HEALTH
     @ObservationIgnored private var health: HKHealthStore?
     @ObservationIgnored private var query: HKAnchoredObjectQuery?
     #endif
 
     var isOn: Bool { status != .off }
+
+    /// Whether this build offers Apple Health as a body source at all. 1.0 does not (GM76 B,
+    /// 2026-11-19): App Review reads HealthKit as a health-and-fitness API (guideline 2.5.1), and
+    /// a pulse that moves sound is not a fitness feature. Without the compile flag the HealthKit
+    /// code is not even compiled, the entitlement is gone, and the Body Source menu hides the
+    /// entry; the strap and the camera stay. It comes back by setting `ECHOEL_APPLE_HEALTH` and
+    /// the entitlement together, after a device has shown the source.
+    static var isOffered: Bool {
+        #if canImport(HealthKit) && ECHOEL_APPLE_HEALTH
+        true
+        #else
+        false
+        #endif
+    }
 
     /// iOS ends the app at the first Health request when the build carries no reason text, so
     /// nothing is asked without it.
@@ -75,7 +89,7 @@ final class HealthHeartRate {
         noteLifecycle(lifecycle.start(at: nowMilliseconds))
         run &+= 1
         apply(.start(.health, .unknown))
-        #if canImport(HealthKit)
+        #if canImport(HealthKit) && ECHOEL_APPLE_HEALTH
         guard Self.hasUsageDescription, HKHealthStore.isHealthDataAvailable(),
               let type = HKQuantityType.quantityType(forIdentifier: .heartRate) else {
             status = .unavailable
@@ -115,7 +129,7 @@ final class HealthHeartRate {
         glide?.cancel()
         ticker = nil
         glide = nil
-        #if canImport(HealthKit)
+        #if canImport(HealthKit) && ECHOEL_APPLE_HEALTH
         if let query, let health { health.stop(query) }
         query = nil
         #endif
@@ -187,7 +201,7 @@ final class HealthHeartRate {
         }
     }
 
-    #if canImport(HealthKit)
+    #if canImport(HealthKit) && ECHOEL_APPLE_HEALTH
     private func authorized(_ success: Bool, run current: UInt64) {
         guard isOn, current == run, let health,
               let type = HKQuantityType.quantityType(forIdentifier: .heartRate) else { return }
@@ -207,7 +221,7 @@ final class HealthHeartRate {
     #endif
 }
 
-#if canImport(HealthKit)
+#if canImport(HealthKit) && ECHOEL_APPLE_HEALTH
 /// The anchored query, outside the main actor: HealthKit calls its handlers on a queue of its own,
 /// so they are `@Sendable` and hand only plain numbers to the main actor.
 enum HealthHeartRateQuery {
