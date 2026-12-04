@@ -173,6 +173,7 @@ struct StudioView: View {
             StudioIntentBridge.shared.share = { [weak router = self.router] url in router?.share(url) }
             engine.setSamples(documents.samples)
             engine.update(store.project)
+            streaming.picturesPaused = scenePhase == .background
             connections.scene(sceneID, is: ScenePresence.Phase(scenePhase))
             jam.attach(engine: engine, store: store, midi: midi)
             flow.attach(engine: engine, store: store, strap: strap, camera: camera, midi: midi, jam: jam,
@@ -192,7 +193,10 @@ struct StudioView: View {
             engine.setLoopRegion(nil)
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
-        .onChange(of: scenePhase) { _, phase in connections.scene(sceneID, is: ScenePresence.Phase(phase)) }
+        .onChange(of: scenePhase) { _, phase in
+            streaming.picturesPaused = phase == .background
+            connections.scene(sceneID, is: ScenePresence.Phase(phase))
+        }
         .onDisappear { connections.sceneLeft(sceneID) }
     }
 

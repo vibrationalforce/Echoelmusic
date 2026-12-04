@@ -648,6 +648,7 @@ private final class ArrangeViewport {
 /// playhead in a task and the transport in its actions, never in a body (Law 6); draws nothing and
 /// takes no touch.
 private struct PlayheadFollower: View {
+    @Environment(\.scenePhase) private var phase
     @Environment(AudioEngine.self) private var engine
     @Environment(ProjectStore.self) private var store
     /// The tick at the lanes' left edge when Arrange was last left in this window.
@@ -669,8 +670,8 @@ private struct PlayheadFollower: View {
             // A background has the scroll view's frame: its width is the lanes' visible width.
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in open(width: width) }
             .onDisappear { keep() }
-            .task(id: "\(playing) \(follows) \(ticksPerPoint)") {
-                guard playing, follows else { return }
+            .task(id: "\(playing) \(follows) \(ticksPerPoint) \(phase == .background)") {
+                guard playing, follows, phase != .background else { return }
                 while !Task.isCancelled {
                     page()
                     try? await Task.sleep(for: .milliseconds(200))
