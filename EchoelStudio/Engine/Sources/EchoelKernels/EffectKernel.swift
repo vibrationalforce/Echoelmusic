@@ -118,6 +118,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let harmonics: Harmonics?
     private let whirltool: Whirltool?
     private let tubeStage: TubeStage?
+    private var busCompressor: BusCompressor?
     /// Render thread: where the host said its song is before this block, until the block has
     /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
     private var hostTold = false
@@ -189,6 +190,7 @@ public final class EffectKernel: @unchecked Sendable {
         harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
         whirltool = effect == .whirltool ? Whirltool(sampleRate: self.sampleRate) : nil
         tubeStage = effect == .tubeStage ? TubeStage(sampleRate: self.sampleRate) : nil
+        busCompressor = effect == .busCompressor ? BusCompressor(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -457,6 +459,7 @@ public final class EffectKernel: @unchecked Sendable {
         harmonics?.reset()
         whirltool?.reset()
         tubeStage?.reset()
+        busCompressor?.reset()
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
@@ -593,6 +596,9 @@ public final class EffectKernel: @unchecked Sendable {
             }
             whirltool.process(left: left, right: right, frames: frames)
         case .tubeStage: tubeStage?.process(left: left, right: right, frames: frames)
+        case .busCompressor:
+            busCompressor?.process(left: left, right: right, frames: frames)
+            reductionBits.store((busCompressor?.reduction ?? 0).bitPattern, ordering: .relaxed)
         }
     }
 
@@ -939,6 +945,13 @@ public final class EffectKernel: @unchecked Sendable {
             let s = TubeStage.Settings(type: Int(value(0).rounded()), input: value(1), bias: value(2), tone: value(3),
                                        mix: value(4), output: value(5))
             if s != tubeStage.settings { tubeStage.settings = s }
+        case .busCompressor:
+            // Attack and release are seconds here, as on the other compressors, and milliseconds there.
+            let s = BusCompressor.Settings(threshold: value(0), ratio: value(1), attack: value(2) * 1_000,
+                                           release: value(3) * 1_000, autoRelease: value(4) >= 0.5, knee: value(5),
+                                           detectorHighPass: value(6), circuit: Int(value(7).rounded()), mix: value(8),
+                                           makeup: value(9)).clamped
+            if s != busCompressor?.settings { busCompressor?.settings = s }
         }
     }
 
@@ -1343,6 +1356,17 @@ public final class EffectKernel: @unchecked Sendable {
             add("tone", "Tone", 1_000...20_000, 20_000, .hertz)
             add("mix", "Mix", 0...1, 1, .amount)
             add("output", "Output", -24...12, 0, .decibels)
+        case .busCompressor:
+            add("threshold", "Threshold", -48...0, -18, .decibels)
+            add("ratio", "Ratio", 1...10, 4, .ratio)
+            add("attack", "Attack", 0.0001...0.1, 0.01, .seconds)
+            add("release", "Release", 0.02...1.2, 0.3, .seconds)
+            add("autoRelease", "Auto Release", 0...1, 0, .boolean)
+            add("knee", "Knee", 0...18, 6, .decibels)
+            add("detectorHighPass", "Detector Low Cut", 20...350, 60, .hertz)
+            choose("circuit", "Circuit", BusCompressor.circuitNames, 0)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("makeup", "Makeup", 0...24, 0, .decibels)
         }
         return list
     }

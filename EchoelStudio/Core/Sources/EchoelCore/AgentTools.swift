@@ -465,7 +465,8 @@ public enum AgentTools {
                                                  "harmonics": .harmonics, "exciter": .harmonics, "harmonicgenerator": .harmonics,
                                                  "overtones": .harmonics, "character": .harmonics,
                                                  "whirltool": .whirltool, "whirl": .whirltool, "motionfilter": .whirltool, "movingfilter": .whirltool,
-                                                 "tubestage": .tubeStage, "tube": .tubeStage, "valve": .tubeStage, "triode": .tubeStage, "pentode": .tubeStage]
+                                                 "tubestage": .tubeStage, "tube": .tubeStage, "valve": .tubeStage, "triode": .tubeStage, "pentode": .tubeStage,
+                                                 "buscompressor": .busCompressor, "bus": .busCompressor, "buscomp": .busCompressor, "glue": .busCompressor]
         guard let effect = aliases[key] else {
             throw AgentError.invalid("There is no effect \"\(name)\". Effects: \(StandardEffect.allCases.map(\.title).joined(separator: ", ")).")
         }
