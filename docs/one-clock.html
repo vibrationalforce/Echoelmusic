@@ -6,11 +6,11 @@
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>One Clock — Echoelmusic</title>
-    <meta name="description" content="Everyone with this page open breathes in and out at the same moment. One clock for every device — no server, no account, no data.">
+    <meta name="description" content="A shared breathing cycle based on your device's clock. No account or synchronization server.">
     <meta name="theme-color" content="#000000">
     <meta name="color-scheme" content="dark">
     <meta property="og:title" content="One Clock — Echoelmusic">
-    <meta property="og:description" content="Everyone with this page open breathes in and out at the same moment. One clock for every device — no server, no account, no data.">
+    <meta property="og:description" content="A shared breathing cycle based on your device's clock. No account or synchronization server.">
     <meta property="og:url" content="https://echoelmusic.com/one-clock.html">
     <meta property="og:image" content="https://echoelmusic.com/og-cover.png">
     <meta property="og:image:width" content="1200">
@@ -20,13 +20,13 @@
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="One Clock — Echoelmusic">
-    <meta name="twitter:description" content="Everyone with this page open breathes in and out at the same moment. One clock for every device.">
+    <meta name="twitter:description" content="A shared breathing cycle based on your device's clock. No account or synchronization server.">
     <meta name="twitter:image" content="https://echoelmusic.com/og-cover.png">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
     <link rel="apple-touch-icon" sizes="512x512" href="favicon-512.png">
     <link rel="canonical" href="https://echoelmusic.com/one-clock.html">
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"One Clock","url":"https://echoelmusic.com/one-clock.html","description":"Everyone with this page open breathes in and out at the same moment. One clock for every device — no server, no account, no data.","isPartOf":{"@type":"WebSite","name":"Echoelmusic","url":"https://echoelmusic.com/"}}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"One Clock","url":"https://echoelmusic.com/one-clock.html","description":"A shared breathing cycle based on your device's clock. No account or synchronization server.","isPartOf":{"@type":"WebSite","name":"Echoelmusic","url":"https://echoelmusic.com/"}}</script>
     <!-- Standalone on purpose: this page must stay small and work on any device, so it
          loads no shared stylesheet or script. Only the site's own typeface is reused. -->
     <style>
@@ -103,7 +103,7 @@
 
     <main id="main">
         <h1>One Clock</h1>
-        <p class="lead">Everyone with this page open breathes in and out at the same moment — anywhere on Earth. No server, no account, nothing to install.</p>
+        <p class="lead">A shared breathing cycle, wherever you are. No account, synchronization server or installation.</p>
 
         <div class="stage">
             <svg class="ring" viewBox="0 0 260 260" aria-hidden="true" focusable="false">
@@ -121,9 +121,9 @@
 
         <section>
             <h2>How it works</h2>
-            <p>The cycle is tied to Coordinated Universal Time: ten seconds long, four in, six out, starting on every tenth second. Your device sets its clock from the network, usually to within a few hundredths of a second — far closer than anyone can feel across a ten-second breath. Open it in Hamburg, Lagos or Lima: same moment, same breath.</p>
+            <p>The cycle uses your device's clock and Coordinated Universal Time: ten seconds long, four in, six out, starting on every tenth second. Devices show a similar cycle when their clocks agree. This page does not measure or correct the difference, and display and sound delays vary by device.</p>
             <p>Nothing runs behind it. Once the page has loaded it keeps going without a connection, because the only thing it reads is your own clock.</p>
-            <p class="de" lang="de">Alle, die diese Seite offen haben, atmen im selben Moment ein und aus — überall auf der Erde. Vier Sekunden ein, sechs Sekunden aus, nach der Weltzeit. Kein Server, kein Konto, keine Daten.</p>
+            <p class="de" lang="de">Ein gemeinsamer Atemzyklus nach der Geräteuhr: vier Sekunden ein, sechs Sekunden aus. Stimmen die Geräteuhren überein, ist der Zyklus ähnlich. Diese Seite misst oder korrigiert die Unterschiede nicht; Anzeige und Ton können zusätzlich verzögert sein.</p>
         </section>
 
         <section>
@@ -156,7 +156,7 @@
         var clock = document.getElementById('clock');
         var button = document.getElementById('sound');
         var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        var audio = null, gain = null;
+        var audio = null, gain = null, suspendTimer = null, soundGeneration = 0;
         var lastInhale = null, lastCount = null, lastSecond = null;
 
         fill.setAttribute('stroke-dasharray', C);
@@ -191,7 +191,7 @@
                 lastSecond = second;
             }
 
-            if (gain && audio) {
+            if (gain && audio && button.getAttribute('aria-pressed') === 'true') {
                 // Quiet, and it breathes with the ring: up through the inhale, away through the exhale.
                 var level = 0.015 + 0.055 * f;
                 gain.gain.setTargetAtTime(level, audio.currentTime, 0.08);
@@ -201,10 +201,20 @@
 
         button.addEventListener('click', function () {
             var on = button.getAttribute('aria-pressed') === 'true';
+            var generation = ++soundGeneration;
+            if (suspendTimer !== null) {
+                window.clearTimeout(suspendTimer);
+                suspendTimer = null;
+            }
             if (on) {
                 button.setAttribute('aria-pressed', 'false');
                 if (gain && audio) { gain.gain.setTargetAtTime(0, audio.currentTime, 0.05); }
-                if (audio) { window.setTimeout(function () { if (audio) { audio.suspend(); } }, 300); }
+                if (audio) {
+                    suspendTimer = window.setTimeout(function () {
+                        suspendTimer = null;
+                        if (button.getAttribute('aria-pressed') === 'false') { audio.suspend(); }
+                    }, 300);
+                }
                 return;
             }
             var Ctx = window.AudioContext || window.webkitAudioContext;
@@ -220,8 +230,15 @@
                 gain.connect(audio.destination);
                 osc.start();
             }
-            audio.resume();
             button.setAttribute('aria-pressed', 'true');
+            button.textContent = 'Sound';
+            audio.resume().catch(function () {
+                if (generation === soundGeneration) {
+                    button.setAttribute('aria-pressed', 'false');
+                    gain.gain.setTargetAtTime(0, audio.currentTime, 0.05);
+                    button.textContent = 'Sound unavailable — try again';
+                }
+            });
         });
 
         tick();
