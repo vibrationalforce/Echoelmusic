@@ -449,8 +449,8 @@ extension StandardEffectUnit: ModulationLevelReading {
 }
 
 extension StandardEffectUnit: KeyInputHearing {
-    /// The key from the app's engine for the next render block. Only the Compressor's kernel reads
-    /// it (`EffectKernel.hearsKey`); every other effect is handed it and plays as without.
+    /// The key from the app's engine for the next render block. Only the Compressor's and Squish's
+    /// kernels read it (`EffectKernel.hearsKey`); every other effect is handed it and plays as without.
     public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {
         render.keyLeft = keyLeft
         render.keyRight = keyRight

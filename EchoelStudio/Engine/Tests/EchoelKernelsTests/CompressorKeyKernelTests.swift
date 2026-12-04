@@ -40,8 +40,9 @@ final class CompressorKeyKernelTests: XCTestCase {
         return l
     }
 
-    func testTheCompressorHearsItsKeyForOneCallAndNoOtherEffectDoes() {
-        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).hearsKey }, [.compressor])
+    func testTheCompressorHearsItsKeyForOneCallAndAnEffectWithoutADetectorDoesNot() {
+        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).hearsKey }, [.compressor, .squish],
+                       "the compressor, and Squish's compressor (`SquishKeyKernelTests`)")
         let kernel = compressor()
         let sound = pad(frames: 4_800)
         let loud = [Float](repeating: 0.9, count: 4_800)
