@@ -191,6 +191,8 @@ final class StoredNamesTests: XCTestCase {
 
     func testGranularFreezeReopensByItsStoredComponent() throws {
         let effect = try XCTUnwrap(StandardEffect(rawValue: "granularFreeze"))
+        XCTAssertEqual(effect.extensionComponent.subtype, PluginComponent.code("xGFr"))
+        XCTAssertEqual(StandardEffect(extensionComponent: effect.extensionComponent), effect)
         var song = Project()
         try Command.addMasterInsert(id: InsertID(), plugin: effect.component, index: nil).apply(to: &song)
         let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
