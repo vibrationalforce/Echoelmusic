@@ -54,6 +54,18 @@ final class AudioEngine {
     /// Looks at the render count once a second while the song plays (`watchRendering`).
     @ObservationIgnored private var watchdog = RenderWatchdog()
     @ObservationIgnored private var watchTask: Task<Void, Never>?
+    /// The last second's render load with the route's buffer and output latency, once a second
+    /// while the song plays; nil while it is stopped and in the first second after Play. Only the
+    /// load line under the transport reads it (`RenderLoadLine`, Law 6).
+    private(set) var loadShown: LoadShown?
+
+    /// A second of render load as the load line shows it.
+    struct LoadShown: Equatable {
+        var reading: RenderLoad.Reading
+        /// The session's I/O buffer and output latency, in seconds, as it reported them then.
+        var bufferSeconds: Double
+        var outputSeconds: Double
+    }
 
     /// Replaced, never restarted, after the media services reset (`replaceEngine`).
     @ObservationIgnored private var engine = AVAudioEngine()
@@ -773,6 +785,7 @@ final class AudioEngine {
                 guard self.isPlaying else {
                     _ = self.watchdog.look(count: 0, at: ContinuousClock.now - origin, playing: false)
                     self.watchTask = nil
+                    self.loadShown = nil
                     return
                 }
                 self.lookAtRendering(at: ContinuousClock.now - origin)
@@ -780,24 +793,35 @@ final class AudioEngine {
         }
     }
 
-    /// Seconds of play since the render load was last written to the diagnostics log.
+    /// Seconds of play since the render load was last written to the diagnostics log, and the
+    /// seconds read since then, merged.
     @ObservationIgnored private var loadSeconds = 0
+    @ObservationIgnored private var loadWindow = RenderLoad.Reading()
 
     /// Play starts a fresh window of render load.
     private func startLoadWindow() {
         loadSeconds = 0
+        loadWindow = RenderLoad.Reading()
+        loadShown = nil
         _ = core?.load.take()
     }
 
-    /// Every ten seconds of play, the render load of that window goes to the diagnostics log —
-    /// as an error when the engine's render alone overran its frames' time or its sample time
-    /// jumped, so a shared log shows trouble where it happened instead of a guess. A window
-    /// starts at Play (`startLoadWindow`): a pause's idle callbacks are not counted.
+    /// Each second of play, the load of that second goes to the load line (`loadShown`). Every
+    /// ten, the ten seconds merged go to the diagnostics log — as an error when the engine's
+    /// render alone overran its frames' time or its sample time jumped, so a shared log shows
+    /// trouble where it happened instead of a guess. A window starts at Play
+    /// (`startLoadWindow`): a pause's idle callbacks are not counted.
     private func reportLoad(of core: EngineCore) {
+        let second = core.load.take()
+        let session = AVAudioSession.sharedInstance()
+        loadShown = LoadShown(reading: second, bufferSeconds: session.ioBufferDuration,
+                              outputSeconds: session.outputLatency)
+        loadWindow = loadWindow.merging(second)
         loadSeconds += 1
         guard loadSeconds >= 10 else { return }
         loadSeconds = 0
-        let load = core.load.take()
+        let load = loadWindow
+        loadWindow = RenderLoad.Reading()
         guard load.callbacks > 0 || load.isTroubled else { return }
         step("engine: render load", [("callbacks", Double(load.callbacks)), ("peak", load.peak),
                                       ("over50", Double(load.overHalf)), ("over75", Double(load.overThreeQuarters)),
