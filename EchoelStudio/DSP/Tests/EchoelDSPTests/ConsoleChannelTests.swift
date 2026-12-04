@@ -131,6 +131,43 @@ final class ConsoleChannelTests: XCTestCase {
         XCTAssertEqual(gain(.init(circuit: 0, lowCut: 20), at: 30), 0, accuracy: 0.1, "at 20 Hz it is out of the path")
     }
 
+    /// The cut fades in and out of the path: turned to 20 Hz under a low tone, and back up, the
+    /// sound never steps further between two samples than the tone itself does at its steepest.
+    func testTheLowCutComesIntoAndOutOfThePathWithoutAStep() {
+        let tone = sine(70, amplitude: 0.8, frames: 14_400)
+        let usual = 0.8 * 2 * Double.pi * 70 / 48_000
+        for (from, to) in [(400.0, 20.0), (20, 400), (120, 20)] {
+            let channel = ConsoleChannel(sampleRate: 48_000, settings: .init(circuit: 0, drive: 0, lowCut: from))
+            let before = run(channel, Array(tone[..<7_200])).left
+            channel.settings.lowCut = to
+            let after = run(channel, Array(tone[7_200...])).left
+            var worst = 0.0
+            var last = Double(before.last ?? 0)
+            for sample in after.prefix(2_400) {
+                worst = Swift.max(worst, Swift.abs(Double(sample) - last))
+                last = Double(sample)
+            }
+            XCTAssertLessThan(worst, 1.5 * usual, "low cut \(from) → \(to): a step of \(worst) against \(usual)")
+        }
+    }
+
+    /// A bent sound carries an offset; the blocker gives it back after the sound has ended.
+    /// `tailSeconds` after the latency the channel is 80 dB down, at the hardest drive.
+    func testAfterAHardDrivenSoundTheChannelIsQuietWithinItsTail() {
+        let tail = ConsoleChannel.latencySamples + Int(ConsoleChannel.tailSeconds * 48_000)
+        for (circuit, even) in [(2, 0.0), (3, 0), (0, 1), (2, 1)] {
+            let channel = ConsoleChannel(sampleRate: 48_000, settings: .init(circuit: circuit, drive: 24, even: even, low: 12))
+            _ = run(channel, sine(300, amplitude: 0.9, frames: 24_000))
+            let after = run(channel, [Float](repeating: 0, count: 2 * tail)).left
+            let rest = after[tail...].map { Swift.abs($0) }.max() ?? 1
+            XCTAssertLessThan(rest, 1e-4, "circuit \(circuit), even \(even): \(rest) after the tail")
+        }
+        let valve = ConsoleChannel(sampleRate: 48_000, settings: .init(circuit: 2, drive: 24))
+        _ = run(valve, sine(300, amplitude: 0.9, frames: 24_000))
+        let soon = run(valve, [Float](repeating: 0, count: 600)).left[ConsoleChannel.latencySamples..<300].map { Swift.abs($0) }.max() ?? 0
+        XCTAssertGreaterThan(soon, 0.003, "right after the sound the offset is there: \(soon)")
+    }
+
     func testTheThreeBandsEachMoveTheirOwnRange() {
         XCTAssertEqual(gain(.init(circuit: 0, low: 6), at: 25), 6, accuracy: 0.5)
         XCTAssertEqual(gain(.init(circuit: 0, low: 6), at: 2_000), 0, accuracy: 0.1)

@@ -50,11 +50,13 @@ final class CharacterEffectsKernelTests: XCTestCase {
         return l
     }
 
-    private func waits(_ effect: StandardEffect, samples: Int) {
+    /// The latency the kernel reports, and the tail: the latency plus what the unit says it still
+    /// gives back after its input has ended.
+    private func waits(_ effect: StandardEffect, samples: Int, tail: Double) {
         for kernelRate in [44_100.0, 48_000, 96_000] {
             let kernel = EffectKernel(effect: effect, sampleRate: kernelRate)
             XCTAssertEqual(kernel.latencySeconds, Double(samples) / kernelRate, accuracy: 1e-12, effect.rawValue)
-            XCTAssertEqual(kernel.tailSeconds, kernel.latencySeconds, accuracy: 1e-12, effect.rawValue)
+            XCTAssertEqual(kernel.tailSeconds, kernel.latencySeconds + tail, accuracy: 1e-12, effect.rawValue)
         }
     }
 
@@ -72,7 +74,7 @@ final class CharacterEffectsKernelTests: XCTestCase {
         XCTAssertEqual(kernel.gainReduction, unit.reduction)
         XCTAssertEqual(EffectKernel.parameters(for: .busCompressor).first { $0.identifier == "circuit" }?.choices,
                        ["Feed-forward", "Feedback"])
-        waits(.busCompressor, samples: 0)
+        waits(.busCompressor, samples: 0, tail: 0)
     }
 
     /// The tube EQ reports the wait of its valve's oversampling, whatever is set.
@@ -87,7 +89,7 @@ final class CharacterEffectsKernelTests: XCTestCase {
         let expected = direct { unit.process(left: $0, right: $1, frames: $2) }
         XCTAssertEqual(out, expected)
         XCTAssertGreaterThan(expected.reduce(0) { $0 + $1 * $1 }, 1, "the equaliser plays")
-        waits(.tubeEQ, samples: TubeEQ.latencySamples)
+        waits(.tubeEQ, samples: TubeEQ.latencySamples, tail: TubeEQ.tailSeconds)
     }
 
     /// The valve compressor's meter is the kernel's, and it reports the wait of its oversampling.
@@ -101,7 +103,7 @@ final class CharacterEffectsKernelTests: XCTestCase {
         XCTAssertEqual(kernel.gainReduction, unit.reduction)
         XCTAssertEqual(EffectKernel.parameters(for: .valveCompressor).first { $0.identifier == "time" }?.choices,
                        ["Fast", "Smooth", "Medium", "Slow", "Auto", "Auto Long"])
-        waits(.valveCompressor, samples: ValveCompressor.latencySamples)
+        waits(.valveCompressor, samples: ValveCompressor.latencySamples, tail: ValveCompressor.tailSeconds)
     }
 
     /// The console channel reports the wait of its stage's oversampling, in every circuit.
@@ -117,6 +119,6 @@ final class CharacterEffectsKernelTests: XCTestCase {
         XCTAssertGreaterThan(expected.reduce(0) { $0 + $1 * $1 }, 1, "the channel plays")
         XCTAssertEqual(EffectKernel.parameters(for: .consoleChannel).first { $0.identifier == "circuit" }?.choices,
                        ["Clean", "Transformer", "Valve", "Class A"])
-        waits(.consoleChannel, samples: ConsoleChannel.latencySamples)
+        waits(.consoleChannel, samples: ConsoleChannel.latencySamples, tail: ConsoleChannel.tailSeconds)
     }
 }

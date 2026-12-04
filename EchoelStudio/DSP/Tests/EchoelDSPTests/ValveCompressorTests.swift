@@ -164,6 +164,20 @@ final class ValveCompressorTests: XCTestCase {
         XCTAssertEqual(whole.right, pieces.right)
     }
 
+    /// The valve's curve leaves an offset that the 3 Hz blocker gives back after the sound has
+    /// ended. `tailSeconds` after the latency the compressor is 80 dB down, at the hardest drive.
+    func testAfterADrivenSoundTheCompressorIsQuietWithinItsTail() {
+        let tail = ValveCompressor.latencySamples + Int(ValveCompressor.tailSeconds * 48_000)
+        for settings in [ValveCompressor.Settings(drive: 18, threshold: -32, time: 0), .init(drive: 18, threshold: -32, time: 5, makeup: 12),
+                         .init(drive: 18, threshold: 0, time: 2, makeup: 12)] {
+            let compressor = ValveCompressor(sampleRate: 48_000, settings: settings)
+            _ = run(compressor, sine(300, amplitude: 0.9, frames: 48_000))
+            let after = run(compressor, [Float](repeating: 0, count: 2 * tail)).left
+            let rest = after[tail...].map { Swift.abs($0) }.max() ?? 1
+            XCTAssertLessThan(rest, 1e-4, "\(settings): \(rest) after the tail")
+        }
+    }
+
     func testASampleThatIsNotANumberComesOutAsSilenceAndTheCompressorGoesOn() {
         let compressor = ValveCompressor(sampleRate: rate, settings: .init(drive: 18, threshold: -32, time: 5))
         var input = sine(1_000, amplitude: 0.7, frames: 9_600)

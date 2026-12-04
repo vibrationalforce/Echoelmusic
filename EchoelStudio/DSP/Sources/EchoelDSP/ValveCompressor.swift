@@ -94,6 +94,10 @@ public final class ValveCompressor: @unchecked Sendable {
     /// filters. Computed: the render thread may read it.
     public static var latencySamples: Int { Oversampler4.latencySamples }
     public var latencySamples: Int { Self.latencySamples }
+    /// How long the compressor still sounds after its input has ended, beyond the latency: the
+    /// 3 Hz blocker giving back the offset the valve's curve made. Measured at the hardest drive
+    /// (`ValveCompressorTests`). Computed, like the latency.
+    public static var tailSeconds: Double { 0.6 }
 
     public var settings: Settings {
         didSet {

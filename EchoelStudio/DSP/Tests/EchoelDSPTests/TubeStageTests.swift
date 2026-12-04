@@ -104,7 +104,7 @@ final class TubeStageTests: XCTestCase {
         XCTAssertEqual(out.dropFirst(late).map(\.bitPattern), tone.dropLast(late).map(\.bitPattern))
     }
 
-    func testNothingFoldsBackFromAHighToneDrivenHard() {
+    func testOvertonesUpToThreeAndAHalfTimesTheRateDoNotFoldBack() {
         // 4.1 kHz far into the pentode's clip: its 7th to 11th harmonics lie above half the sample
         // rate and would fold to these places.
         for input in [12.0, 30] {
@@ -114,6 +114,69 @@ final class TubeStageTests: XCTestCase {
                 XCTAssertLessThan(decibels(amplitude(out, at: folded)), -100, "\(folded) Hz at input \(input) dB")
             }
         }
+    }
+
+    /// What the four times does not reach: overtones above three and a half times the rate fold
+    /// at the oversampled rate and stay. From 4.1 kHz the 47th lands on 700 Hz and the 45th on
+    /// 7.5 kHz. At a moderate drive they are nothing; driven hard they are there, and this is how much.
+    func testOvertonesFarAboveTheOversampledRateStillFoldAndThisIsHowMuch() {
+        for (type, input, ceiling) in [(1, 12.0, -90.0), (0, 30, -50), (1, 30, -42)] {
+            let out = run(TubeStage(sampleRate: rate, settings: .init(type: type, input: input)), sine(4_100, amplitude: 0.9))
+            for folded in [700.0, 7_500] {
+                XCTAssertLessThan(decibels(amplitude(out, at: folded)), ceiling, "valve \(type), \(folded) Hz at input \(input) dB")
+            }
+        }
+        let hard = run(TubeStage(sampleRate: rate, settings: .init(type: 1, input: 30)), sine(4_100, amplitude: 0.9))
+        XCTAssertGreaterThan(decibels(amplitude(hard, at: 700)), -70, "it is not nothing: the header says so")
+    }
+
+    /// A stage driven hard clips more on one side; the DC blocker gives that offset back after the
+    /// sound has ended. `tailSeconds` after the latency it is 100 dB down, at the hardest settings.
+    func testAfterAHardDrivenSoundTheOffsetIsGoneWithinTheTail() {
+        let tail = late + Int(TubeStage.tailSeconds * rate)
+        for (type, input, bias) in [(0, 36.0, 0.0), (1, 36, 0), (0, 24, -1), (1, 24, 1), (0, 6, 0)] {
+            let stage = TubeStage(sampleRate: rate, settings: .init(type: type, input: input, bias: bias))
+            _ = run(stage, sine(300, amplitude: 0.9, frames: 24_000))
+            let after = run(stage, [Float](repeating: 0, count: 2 * tail))
+            let soon = after[late..<(late + 240)].map { Swift.abs($0) }.max() ?? 0
+            let rest = after[tail...].map { Swift.abs($0) }.max() ?? 1
+            XCTAssertLessThan(rest, 1e-5, "valve \(type), input \(input), bias \(bias): \(rest) after the tail")
+            if input >= 24 { XCTAssertGreaterThan(soon, 0.01, "and right after the sound it is there: \(soon)") }
+        }
+    }
+
+    func testOutputTurnsTheLevelAndHalfTheMixKeepsAQuietSoundsLevel() {
+        let tone = sine(440, amplitude: 0.05)
+        let plain = run(TubeStage(sampleRate: rate, settings: .init(input: 6)), tone)
+        let quieter = run(TubeStage(sampleRate: rate, settings: .init(input: 6, output: -6)), tone)
+        XCTAssertEqual(level(quieter) - level(plain), -6.02, accuracy: 0.05, "output is a gain after the stage")
+        // A quiet sound passes the valve at its own level and the dry sound waits as long: half and
+        // half is the same sound, not a comb.
+        for hz in [100.0, 1_000, 8_000, 16_000] {
+            let sound = sine(hz, amplitude: 0.01)
+            let half = run(TubeStage(sampleRate: rate, settings: .init(input: 0, mix: 0.5)), sound)
+            XCTAssertEqual(level(half), level(sound), accuracy: 0.3, "\(hz) Hz at half the mix")
+        }
+    }
+
+    func testAfterAResetTheStagePlaysLikeAFreshOneAndAnotherValveStaysInBounds() {
+        let tone = sine(220, amplitude: 0.5, frames: 9_600)
+        let used = TubeStage(sampleRate: rate, settings: .init(input: 24, tone: 3_000))
+        _ = run(used, sine(90, amplitude: 0.9, frames: 9_600))
+        used.reset()
+        let fresh = TubeStage(sampleRate: rate, settings: .init(input: 24, tone: 3_000))
+        XCTAssertEqual(run(used, tone).map(\.bitPattern), run(fresh, tone).map(\.bitPattern))
+
+        // The other valve in the middle of a sound: its curve and its level change together, so the
+        // sound stays where a stage that began on that valve plays it.
+        let stage = TubeStage(sampleRate: rate, settings: .init(type: 0, input: 6))
+        _ = run(stage, tone)
+        stage.settings.type = 1
+        let switched = run(stage, tone)
+        let pentode = run(TubeStage(sampleRate: rate, settings: .init(type: 1, input: 6)), tone)
+        XCTAssertTrue(switched.allSatisfy(\.isFinite))
+        let peak = switched.map { Swift.abs($0) }.max() ?? 0, usual = pentode.map { Swift.abs($0) }.max() ?? 1
+        XCTAssertLessThan(peak, 1.15 * usual, "no burst while a level catches up: \(peak) against \(usual)")
     }
 
     /// Under a sustained hard drive the grid's current charges the coupling capacitor: the valve

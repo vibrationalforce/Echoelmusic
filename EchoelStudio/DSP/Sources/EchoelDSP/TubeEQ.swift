@@ -85,6 +85,10 @@ public final class TubeEQ: @unchecked Sendable {
     /// Computed: the render thread may read it.
     public static var latencySamples: Int { TubeStage.latencySamples }
     public var latencySamples: Int { Self.latencySamples }
+    /// How long the equaliser still sounds after its input has ended, beyond the latency: the low
+    /// bands ringing down and the valve's blocker giving back the offset of a driven sound.
+    /// Measured at the hardest settings (`TubeEQTests`). Computed, like the latency.
+    public static var tailSeconds: Double { 0.3 }
     /// How much higher than the boost's corner the low attenuation's sits.
     static var lowAttenuationRatio: Double { 2.5 }
     private static var bands: Int { 4 }

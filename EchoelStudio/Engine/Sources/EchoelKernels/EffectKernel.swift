@@ -395,8 +395,16 @@ public final class EffectKernel: @unchecked Sendable {
             tail = PitchCorrector.tailSeconds
         case .harmonizer:
             tail = Harmonizer.tailSeconds
-        case .multibandClipper, .deepmaster, .tubeStage, .tubeEQ, .valveCompressor, .consoleChannel:
+        case .multibandClipper, .deepmaster:
             tail = latencySeconds
+        case .tubeStage:
+            tail = latencySeconds + TubeStage.tailSeconds
+        case .tubeEQ:
+            tail = latencySeconds + TubeEQ.tailSeconds
+        case .valveCompressor:
+            tail = latencySeconds + ValveCompressor.tailSeconds
+        case .consoleChannel:
+            tail = latencySeconds + ConsoleChannel.tailSeconds
         case .harmonics:
             tail = Harmonics.tailSeconds
         case .squish:
