@@ -68,6 +68,16 @@ final class ClipWarpPlaybackTests: XCTestCase {
         return left
     }
 
+    private func peak<C: Collection<Float>>(_ samples: C) -> Float { samples.reduce(0) { Swift.max($0, Swift.abs($1)) } }
+
+    /// The largest difference between neighbouring samples.
+    private func largestStep(_ samples: [Float]) -> Float {
+        zip(samples, samples.dropFirst()).reduce(Float(0)) { Swift.max($0, Swift.abs($1.1 - $1.0)) }
+    }
+
+    /// The tone's own largest step: its amplitude, centred, times its phase step.
+    private var steadyStep: Float { 0.5 * centre * 2 * Float.pi * 440 / Float(rate) }
+
     private func rms(_ signal: [Float], _ range: Range<Int>) -> Double {
         let part = signal[range]
         guard !part.isEmpty else { return 0 }
@@ -176,7 +186,9 @@ final class ClipWarpPlaybackTests: XCTestCase {
     /// A launched clip whose stretch is not in stays launched: silent, then sounding once a
     /// snapshot brings the stretch. A new tempo needs a new stretch, and the clip waits for it the
     /// same way instead of stopping, so a tempo that moves under a playing clip does not end it.
-    /// Where in its pass it sounds when the stretch comes mid-pass: the test after this one.
+    /// The change comes mid-tone: what the old tempo played fades out instead of being cut, then
+    /// the clip is silent until the new stretch is in. Where in its pass it sounds when the
+    /// stretch comes mid-pass: the test after this one.
     func testAClipWaitsSilentlyForItsStretchAndSoundsWhenItArrives() throws {
         let s = try stage(tempo: 60)
         let beat = 48_000
@@ -193,14 +205,19 @@ final class ClipWarpPlaybackTests: XCTestCase {
         let arrived = live.render(2 * beat)
         XCTAssertEqual(rms(arrived, (beat / 10)..<(9 * beat / 10)), loud, accuracy: 0.2 * loud, "it sounds without a new launch")
 
-        // A new tempo: silent from the change until its stretch is in, and then it sounds, still
-        // launched. The change cuts what played: its fade-out reads the new tempo's clip, which
-        // has no frames yet.
+        // Half a beat into the next pass's tone, a new tempo: what played fades out from the old
+        // stretch over the move's fade, then silence until the new stretch is in, and then it
+        // sounds, still launched.
+        let toning = live.render(24_064)
+        let last = try XCTUnwrap(toning.last)
+        XCTAssertGreaterThan(abs(last), 10 * steadyStep, "the change comes where the tone is far from zero")
         var faster = s.project
         faster.tempo = 80
         live.publish(faster, [:])
         let retuning = live.render(beat)
-        XCTAssertEqual(retuning.reduce(0) { Swift.max($0, abs($1)) }, 0, "no stretch for 80 BPM yet: silent")
+        XCTAssertLessThan(largestStep([last] + retuning[0..<512]), 1.25 * steadyStep, "what played fades out, not cut")
+        XCTAssertGreaterThan(peak(retuning[0..<16]), 0.5 * abs(last), "the fade starts where the tone was")
+        XCTAssertEqual(peak(retuning[Int(EngineCore.moveFadeFrames)...]), 0, "no stretch for 80 BPM yet: silent after the fade")
         live.publish(faster, RegionWarp.prepare(faster, samples: s.samples, clips: true))
         let beatAt80 = beat * 3 / 4
         let again = live.render(4 * beatAt80)
@@ -230,13 +247,73 @@ final class ClipWarpPlaybackTests: XCTestCase {
         XCTAssertEqual(rms(out, at(2 * beat + 4_800)..<at(3 * beat - 4_800)), loud, accuracy: 0.2 * loud,
                        "the next pass starts on its beat")
 
-        func largestStep(_ samples: [Float]) -> Float {
-            zip(samples, samples.dropFirst()).reduce(Float(0)) { Swift.max($0, Swift.abs($1.1 - $1.0)) }
-        }
         let steady = largestStep(Array(out[at(30_000)..<at(40_000)]))
         XCTAssertLessThan(abs(out[0]), 0.1 * steady, "it starts from silence")
         // From the silent sample before it on.
         XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steady, "and rises without a step")
+    }
+
+    /// A stretch that comes in the chunk a jump, a stop or a tempo point also lands in: the clip
+    /// played nothing before it, so nothing fades out — no burst of frames nobody heard — and
+    /// what follows rises from silence.
+    func testAnArrivalMetByAJumpAStopOrATempoPointRisesFromSilence() throws {
+        let s = try stage(tempo: 60)
+        var later = s.project
+        later.tempoChanges = [TempoChange(tick: 64 * MusicalTime.ticksPerQuarter, bpm: 90)]
+        let meetings: [(String, (Live) -> Project)] = [
+            ("a jump", { $0.engine.jump(bySamples: 1_000); return s.project }),
+            ("a stop", { $0.engine.pause(); return s.project }),
+            ("a tempo point", { _ in later }),
+        ]
+        for (name, meet) in meetings {
+            let live = try Live(s, rate: rate)
+            live.publish(s.project, [:])
+            try live.launch()
+            XCTAssertEqual(peak(live.render(24_037)), 0, "\(name): silent while the stretch is made")
+            let project = meet(live)
+            live.publish(project, RegionWarp.prepare(project, samples: s.samples, clips: true))
+            let out = live.render(4_096)
+            XCTAssertLessThan(abs(out[0]), 0.1 * steadyStep, "\(name): it starts from silence")
+            XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steadyStep, "\(name): and rises without a step")
+        }
+    }
+
+    /// Two changes that give a playing clip another loop without moving the playhead: a new
+    /// native tempo (a stretch not in yet) and following switched off (the file at its own speed,
+    /// here its rest). Each comes mid-tone, and what played fades out instead of being cut.
+    func testANewNativeTempoOrFollowingOffUnderAPlayingClipFadesWhatPlayed() throws {
+        let s = try stage(tempo: 60)
+        let warped = RegionWarp.prepare(s.project, samples: s.samples, clips: true)
+        for (name, native, follows) in [("a new native tempo", 100.0, true), ("following off", 120.0, false)] {
+            let live = try Live(s, rate: rate)
+            live.publish(s.project, warped)
+            try live.launch()
+            let toning = live.render(24_064)
+            let last = try XCTUnwrap(toning.last)
+            XCTAssertGreaterThan(abs(last), 10 * steadyStep, "\(name): the change comes where the tone is far from zero")
+            var changed = s.project
+            try Command.setClipWarp(s.clip, nativeBPM: native, followsTempo: follows).apply(to: &changed)
+            live.publish(changed, warped)
+            let out = live.render(4_096)
+            XCTAssertLessThan(largestStep([last] + out[0..<512]), 1.25 * steadyStep, "\(name): what played fades out")
+            XCTAssertEqual(peak(out[Int(EngineCore.moveFadeFrames)...]), 0, "\(name): then the new loop, silent here")
+        }
+    }
+
+    /// A clip that waits for its stretch has the file and no frames; switched to the file's own
+    /// speed it has frames of the same file. It sounds from there mid-tone, and rises.
+    func testFollowingOffWhileTheClipWaitsFadesTheFileIn() throws {
+        let s = try stage(tempo: 60)
+        let live = try Live(s, rate: rate)
+        live.publish(s.project, [:])
+        try live.launch()
+        XCTAssertEqual(peak(live.render(12_037)), 0, "silent while the stretch is made")
+        var plain = s.project
+        try Command.setClipWarp(s.clip, nativeBPM: 120, followsTempo: false).apply(to: &plain)
+        live.publish(plain, [:])
+        let out = live.render(4_096)
+        XCTAssertGreaterThan(peak(out[256...]), 0.8 * 0.5 * centre, "the file sounds mid-tone")
+        XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steadyStep, "and rises without a step")
     }
 
     /// A following clip whose part starts past the end of its file as loaded (a file shorter on
