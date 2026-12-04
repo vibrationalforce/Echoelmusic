@@ -468,7 +468,7 @@ public enum AgentTools {
                                                  "tubestage": .tubeStage, "tube": .tubeStage, "valve": .tubeStage, "triode": .tubeStage, "pentode": .tubeStage,
                                                  "buscompressor": .busCompressor, "bus": .busCompressor, "buscomp": .busCompressor, "glue": .busCompressor,
                                                  "tubeeq": .tubeEQ, "passiveeq": .tubeEQ, "valveeq": .tubeEQ,
-                                                 "valvecompressor": .valveCompressor, "varimu": .valveCompressor, "variablemu": .valveCompressor, "tubecompressor": .valveCompressor,
+                                                 "valvecompressor": .valveCompressor, "variablegain": .valveCompressor, "tubecompressor": .valveCompressor,
                                                  "consolechannel": .consoleChannel, "console": .consoleChannel, "channelstrip": .consoleChannel, "preamp": .consoleChannel]
         guard let effect = aliases[key] else {
             throw AgentError.invalid("There is no effect \"\(name)\". Effects: \(StandardEffect.allCases.map(\.title).joined(separator: ", ")).")
