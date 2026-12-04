@@ -1003,3 +1003,60 @@ public final class Deepmaster: @unchecked Sendable {
         return out
     }
 }
+
+extension Deepmaster {
+    /// One of the desktop plug-in's factory voicings: its name and its settings.
+    public struct Preset: Equatable, Sendable {
+        public let name: String
+        public let settings: Settings
+    }
+
+    /// The desktop plug-in's factory presets (`Suggestions.h` `voicing`, `Editor.mm`'s preset list)
+    /// in its order, in this port's units (% and ms, as `Settings`): Neutral, the defaults; the four
+    /// genre voicings; and two finishing settings. Each is the defaults plus what it sets, as the
+    /// desktop loads it (which also sets its suggestion profile: no part of the sound, and nothing
+    /// this port has). Three of the desktop's names are products of other makers and are named
+    /// anew here (Basalt, Fjord, Cairn); the two presets that only add to another (an overlay, not
+    /// a whole sound) are left out. `DeepmasterTests` holds each one's desktop output as reference.
+    public static let presets: [Preset] = {
+        let names = ["Neutral", "Basalt", "Fjord", "Caldera", "Cairn", "Tessera", "Vela"]
+        return names.enumerated().map { Preset(name: $0.element, settings: voicing($0.offset)) }
+    }()
+
+    /// The settings of preset `index`; the defaults for Neutral and for a number past the list.
+    private static func voicing(_ index: Int) -> Settings {
+        var s = Settings()
+        switch index {
+        case 1:
+            s.monoBelow = 120; s.mud = -1.25; s.glueAttack = 32
+            s.bass.shape = 3; s.bass.threshold = -8; s.bass.mix = 12
+            s.glueThreshold = -15; s.glueMix = 25; s.console = 3; s.consoleDrive = 0.4
+        case 2:
+            s.glueFeedback = true; s.tapeMix = 12; s.tapeSpeed = 1; s.console = 1; s.consoleDrive = 1
+            s.eqDomain = 2; s.air = 0.6; s.body.shape = 1; s.body.mix = 15
+            s.glueThreshold = -16; s.glueAutoRelease = true; s.glueRatio = 1.5; s.glueMix = 40
+        case 3:
+            s.tapeMix = 30; s.tapeSpeed = 0; s.lowBoost = 1.5; s.lowAttenuation = 0.6; s.highAttenuation = 0.5
+            s.console = 2; s.consoleDrive = 1.6
+            s.sub.shape = 0; s.sub.drive = 1.5; s.sub.mix = 25
+            s.airBand.shape = 1; s.bass.shape = 1; s.bass.drive = 1.2; s.bass.mix = 18
+            s.airBand.drive = 1; s.airBand.mix = 20; s.air = -0.7
+        case 4:
+            s.presence = 1
+            s.lowMids.shape = 3; s.lowMids.drive = 2.5; s.lowMids.mix = 45
+            s.airBand.shape = 3; s.airBand.drive = 1.5; s.airBand.mix = 25
+            s.limiterStyle = 1
+            s.bass.shape = 3; s.bass.threshold = -8; s.bass.mix = 28
+            s.body.shape = 4; s.body.threshold = -12; s.body.mix = 20
+            s.presenceBand.shape = 3; s.presenceBand.threshold = -14; s.presenceBand.mix = 25
+        case 5:
+            s.monoBelow = 95; s.mud = -0.6; s.glueAttack = 38; s.glueMix = 16; s.bass.threshold = -6; s.bass.mix = 20
+        case 6:
+            s.monoBelow = 65; s.glueAttack = 45; s.glueMix = 12; s.presence = 0.5
+            s.lowMids.threshold = -7; s.lowMids.mix = 12
+        default:
+            break
+        }
+        return s
+    }
+}
