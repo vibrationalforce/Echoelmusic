@@ -7,7 +7,8 @@ import Foundation
 ///   how much of a sound is its strike: Strike turns the strike up or down, Body the rest.
 ///   A gate (Gate threshold, off at −90 dB) closes between hits.
 /// - **Squash.** A compressor keyed from the input above Detector HP, at Threshold, Ratio,
-///   Attack and Release, mixed in parallel by Comp Mix.
+///   Attack and Release, mixed in parallel by Comp Mix. A key, another track's sound, can take
+///   the input's place in its detector (`process(left:right:keyLeft:keyRight:frames:)`).
 /// - **Foundation.** A resonator at Fundamental, ringing for Ring, adds a tuned low body.
 /// - **Drive.** Antiderivative soft clipping, so it adds little aliasing.
 /// - **Wash.** A four-line room fed above Wash Low Cut, with Decay and Damping, ducked on each
@@ -216,27 +217,65 @@ public final class Squish: @unchecked Sendable {
 
     /// Render thread: processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
-        for frame in 0..<Swift.max(frames, 0) {
-            let out = tick(Double(left[frame]), Double(right[frame]))
-            left[frame] = Float(out.left)
-            right[frame] = Float(out.right)
+        process(left: left, right: right, keyLeft: nil, keyRight: nil, frames: frames)
+    }
+
+    /// Render thread: processes `frames` samples in place with a key, the desktop plug-in's side
+    /// chain: the compressor's detector hears `keyLeft` and `keyRight` (`frames` samples each at
+    /// least) in place of the sound. The hit detector, and with it the gate and the room's duck,
+    /// still hears the sound. Without both sides of a key the sound keys itself, as in
+    /// `process(left:right:frames:)`.
+    public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>,
+                        keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?, frames: Int) {
+        let count = Swift.max(frames, 0)
+        if let keyLeft, let keyRight {
+            for frame in 0..<count {
+                let out = tick(Double(left[frame]), Double(right[frame]),
+                               keyLeft: Double(keyLeft[frame]), keyRight: Double(keyRight[frame]))
+                left[frame] = Float(out.left)
+                right[frame] = Float(out.right)
+            }
+        } else {
+            for frame in 0..<count {
+                let out = tick(Double(left[frame]), Double(right[frame]))
+                left[frame] = Float(out.left)
+                right[frame] = Float(out.right)
+            }
         }
     }
 
     /// One stereo sample, in double precision (the desktop plug-in's `tick`, with the side chain
     /// fed from the input itself).
     func tick(_ inLeft: Double, _ inRight: Double) -> (left: Double, right: Double) {
+        step(inLeft, inRight, inLeft, inRight)
+    }
+
+    /// One stereo sample with a key on the side chain. As in the desktop plug-in, a key sample
+    /// that is not a number counts as silence and one beyond ±32 as ±32.
+    func tick(_ inLeft: Double, _ inRight: Double, keyLeft: Double, keyRight: Double) -> (left: Double, right: Double) {
+        step(inLeft, inRight, Self.keySample(keyLeft), Self.keySample(keyRight))
+    }
+
+    private static func keySample(_ value: Double) -> Double {
+        value.isFinite ? Self.clamp(value, -32, 32) : 0
+    }
+
+    /// The desktop plug-in's `tick(x, side, tempo)`; `sideLeft` and `sideRight` are finite.
+    @inline(__always)
+    private func step(_ inLeft: Double, _ inRight: Double, _ sideLeft: Double, _ sideRight: Double)
+        -> (left: Double, right: Double) {
         // Non-finite input enters as silence and touches no state, also where the neutral path
         // below would hand the input straight back.
         guard inLeft.isFinite, inRight.isFinite else { return (0, 0) }
         let s = settings
         let x = SIMD2(inLeft, inRight)
+        let side = SIMD2(sideLeft, sideRight)
         var level = 0.0, keyLevel = 0.0
         for i in 0..<2 {
             focusLow[i] += focusK * (x[i] - focusLow[i])
-            keyLow[i] += keyK * (x[i] - keyLow[i])
+            keyLow[i] += keyK * (side[i] - keyLow[i])
             level = Self.larger(level, Swift.abs(x[i] - 0.85 * focusLow[i]))
-            keyLevel = Self.larger(keyLevel, Swift.abs(x[i] - keyLow[i]))
+            keyLevel = Self.larger(keyLevel, Swift.abs(side[i] - keyLow[i]))
         }
         fast += (level > fast ? fastA : fastR) * (level - fast)
         slow += slowK * (level - slow)

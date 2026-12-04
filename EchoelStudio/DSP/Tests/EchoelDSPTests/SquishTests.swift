@@ -79,6 +79,85 @@ final class SquishTests: XCTestCase {
         XCTAssertEqual(whole, pieces)
     }
 
+    /// A loud key takes a quiet sound down that its own level leaves alone, and lets it back up
+    /// when it stops: a 200 Hz tone at −34 dBFS under a threshold of −30, keyed by the same tone
+    /// at −2 dBFS for a fifth of a second.
+    func testAKeyTakesDownASoundItsOwnLevelLeavesAlone() {
+        var s = Squish.Settings()
+        s.compMix = 1
+        s.ratio = 16
+        s.threshold = -30
+        s.attack = 0.001
+        s.release = 0.02
+        s.detectorHighpass = 20
+        let tone = (0..<48_000).map { (n: Int) -> Float in Float(Foundation.sin(2 * Double.pi * 200 * Double(n) / 48_000)) }
+        let input = tone.map { 0.02 * $0 }
+        let key = tone.enumerated().map { $0.offset >= 24_000 && $0.offset < 33_600 ? 0.8 * $0.element : 0 }
+        func level(_ signal: [Float], _ from: Double, _ to: Double) -> Double {
+            let part = signal[Int(from * rate)..<Int(to * rate)]
+            let power = part.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(part.count)
+            return 10 * Foundation.log10(Swift.max(power, 1e-20))
+        }
+        let keyed = run(Squish(sampleRate: rate, settings: s), input, key: key)
+        let before = level(keyed, 0.3, 0.45), under = level(keyed, 0.55, 0.65), after = level(keyed, 0.85, 0.95)
+        XCTAssertGreaterThan(before - under, 20, "the key takes it down: \(before) dB before, \(under) dB under the key")
+        XCTAssertEqual(after, before, accuracy: 0.5, "and lets it back up")
+
+        let alone = run(Squish(sampleRate: rate, settings: s), input)
+        XCTAssertEqual(level(alone, 0.55, 0.65), level(alone, 0.3, 0.45), accuracy: 0.5,
+                       "its own level is under the threshold")
+        XCTAssertEqual(level(alone, 0.3, 0.45), before, accuracy: 0.5)
+    }
+
+    /// The desktop plug-in's side chain with the input on it is what this port does without a key.
+    func testAKeyThatIsTheSoundItselfSoundsAsNoKey() {
+        var seed: UInt32 = 3
+        let input = (0..<20_000).map { (n: Int) -> Float in Float(signal(n, &seed)) }
+        for index in [1, 4, 8] {
+            let keyed = run(Squish(sampleRate: rate, settings: preset(index)), input, key: input)
+            let plain = run(Squish(sampleRate: rate, settings: preset(index)), input)
+            XCTAssertEqual(keyed, plain, "preset \(index)")
+        }
+    }
+
+    /// A silent key leaves the compressor open: the sound comes out as with Comp Mix at zero, and
+    /// the meter reads no reduction.
+    func testASilentKeyLeavesTheCompressorOpen() {
+        var seed: UInt32 = 5
+        let input = (0..<20_000).map { (n: Int) -> Float in Float(signal(n, &seed)) }
+        let squish = Squish(sampleRate: rate, settings: preset(8))
+        let keyed = run(squish, input, key: [Float](repeating: 0, count: input.count))
+        XCTAssertEqual(squish.reduction, 0)
+        var open = preset(8)
+        open.compMix = 0
+        XCTAssertEqual(keyed, run(Squish(sampleRate: rate, settings: open), input))
+        XCTAssertNotEqual(keyed, run(Squish(sampleRate: rate, settings: preset(8)), input), "its own sound would close it")
+    }
+
+    /// A key sample that is not a number counts as silence, and one beyond ±32 as ±32.
+    func testAKeySampleThatIsNotANumberIsSilenceAndAHugeOneIsHeldAtThirtyTwo() {
+        var seed: UInt32 = 9
+        let input = (0..<8_000).map { (n: Int) -> Float in Float(signal(n, &seed)) }
+        let silent = run(Squish(sampleRate: rate, settings: preset(4)), input, key: [Float](repeating: 0, count: input.count))
+        let broken = run(Squish(sampleRate: rate, settings: preset(4)), input,
+                         key: (0..<input.count).map { [Float.nan, .infinity, -.infinity][$0 % 3] })
+        XCTAssertEqual(broken, silent)
+        let edge = (0..<input.count).map { (n: Int) -> Float in n % 2 == 0 ? 32 : -32 }
+        let huge = (0..<input.count).map { (n: Int) -> Float in n % 2 == 0 ? 1e30 : -1e30 }
+        XCTAssertEqual(run(Squish(sampleRate: rate, settings: preset(4)), input, key: huge),
+                       run(Squish(sampleRate: rate, settings: preset(4)), input, key: edge))
+    }
+
+    func testAKeyedResultDoesNotDependOnTheBlockSize() {
+        var seed: UInt32 = 11
+        let input = (0..<20_000).map { (n: Int) -> Float in Float(signal(n, &seed)) }
+        let key = (0..<20_000).map { (n: Int) -> Float in Float(signal(n + 3_000, &seed)) }
+        let whole = run(Squish(sampleRate: rate, settings: preset(4)), input, key: key)
+        let pieces = run(Squish(sampleRate: rate, settings: preset(4)), input, key: key, blocks: [1, 7, 64, 333, 512])
+        XCTAssertEqual(whole, pieces)
+        XCTAssertNotEqual(whole, run(Squish(sampleRate: rate, settings: preset(4)), input), "the key is heard")
+    }
+
     func testTheEchoLandsOnTheSongsBeat() {
         var s = Squish.Settings()
         s.wash = 1
@@ -143,23 +222,30 @@ final class SquishTests: XCTestCase {
         XCTAssertEqual(squish.settings.decay, 0.12)
     }
 
-    private func run(_ squish: Squish, _ input: [Float], blocks: [Int] = []) -> [Float] {
+    /// `input` on both sides through `squish`, in `blocks` of these sizes in turn (one block when
+    /// empty), with `key` on both sides of the side chain when given; the left side out.
+    private func run(_ squish: Squish, _ input: [Float], key: [Float]? = nil, blocks: [Int] = []) -> [Float] {
         var left = input
         var right = input
+        let side = key ?? []
         left.withUnsafeMutableBufferPointer { lp in
             right.withUnsafeMutableBufferPointer { rp in
-                guard let a = lp.baseAddress, let b = rp.baseAddress else { return }
-                guard !blocks.isEmpty else {
-                    squish.process(left: a, right: b, frames: lp.count)
-                    return
-                }
-                var done = 0
-                var turn = 0
-                while done < lp.count {
-                    let piece = Swift.min(blocks[turn % blocks.count], lp.count - done)
-                    squish.process(left: a + done, right: b + done, frames: piece)
-                    done += piece
-                    turn += 1
+                side.withUnsafeBufferPointer { kp in
+                    guard let a = lp.baseAddress, let b = rp.baseAddress else { return }
+                    let k = key == nil ? nil : kp.baseAddress
+                    let sizes = blocks.isEmpty ? [lp.count] : blocks
+                    var done = 0
+                    var turn = 0
+                    while done < lp.count {
+                        let piece = Swift.min(sizes[turn % sizes.count], lp.count - done)
+                        if let k {
+                            squish.process(left: a + done, right: b + done, keyLeft: k + done, keyRight: k + done, frames: piece)
+                        } else {
+                            squish.process(left: a + done, right: b + done, frames: piece)
+                        }
+                        done += piece
+                        turn += 1
+                    }
                 }
             }
         }
