@@ -543,6 +543,7 @@ public final class Deepmaster: @unchecked Sendable {
     // coefficient), the push, the band crossfade, the meter.
     private var drive = 1.0, limiterGain = 1.0, liveCeiling = 1.0, ceilingTarget = 1.0, limiterRelease = 0.0
     private var bandBlend = 0.0, bandTarget = 0.0, liveReduction = 0.0
+    private var colourBlend = (0.0, 0.0)
     private let ceilingK: Double, bandStep: Double
 
     public init(sampleRate: Double, settings: Settings = Settings(), live: Bool = false) {
@@ -712,6 +713,8 @@ public final class Deepmaster: @unchecked Sendable {
             if firstLiveConfiguration {
                 liveCeiling = ceilingTarget
                 bandBlend = bandTarget
+                let neutral = circuit == 0 && even == 0 && odd == 0
+                colourBlend = neutral ? (0, 0) : (1, 1)
                 firstLiveConfiguration = false
             }
         }
@@ -852,12 +855,32 @@ public final class Deepmaster: @unchecked Sendable {
     // MARK: - The chain
 
     private func color(_ x: Double, _ channel: Int) -> Double {
+        if isLive { return liveColor(x, channel) }
         if circuit == 0 && even == 0 && odd == 0 { return x * consoleDrive }
         let y = x * consoleDrive
         let bias = circuit == 2 ? 0.23 : circuit == 3 ? 0.09 : 0
         let folded = Foundation.tanh(y + bias) - Foundation.tanh(bias)
         let z = (circuit == 0 ? y : folded) + even * y * y / (1 + y * y) - odd * y * y * y / (1 + y * y)
         return blockers[channel].tick(z, dcPole)
+    }
+
+    /// Live's console stage. Neutral (circuit 0, no even, no odd) it is the input itself, bit for bit; the
+    /// curve and the DC blocker keep running behind it, and going in or out of neutral crossfades over
+    /// 10 ms: the blocker's phase turn (about a degree at 220 Hz) would otherwise step the sound at the
+    /// instant the last harmonic reached zero.
+    private func liveColor(_ x: Double, _ channel: Int) -> Double {
+        let y = x * consoleDrive
+        let bias = circuit == 2 ? 0.23 : circuit == 3 ? 0.09 : 0
+        let shaped = circuit == 0 ? y : Foundation.tanh(y + bias) - Foundation.tanh(bias)
+        let z = shaped + even * y * y / (1 + y * y) - odd * y * y * y / (1 + y * y)
+        let processed = blockers[channel].tick(z, dcPole)
+        let neutral = circuit == 0 && even == 0 && odd == 0
+        var blend = channel == 0 ? colourBlend.0 : colourBlend.1
+        blend += Self.clamp((neutral ? 0 : 1) - blend, -bandStep, bandStep)
+        if channel == 0 { colourBlend.0 = blend } else { colourBlend.1 = blend }
+        if blend <= 0 { return y }
+        if blend >= 1 { return processed }
+        return y + blend * (processed - y)
     }
 
     private func tape(_ input: Double, _ channel: Int) -> Double {
