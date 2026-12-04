@@ -76,6 +76,7 @@ final class EffectKernelTests: XCTestCase {
                          "release", "voiceA", "voiceB", "harmony", "drive", "echo", "feedback", "mix", "motionMode",
                          "halfSpeed", "medium", "motionEffect", "texture", "stoneRoom", "freeze", "voicing",
                          "architecture", "wow", "flutter", "noise"],
+            .tubeStage: ["type", "input", "bias", "tone", "mix", "output"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
@@ -119,7 +120,8 @@ final class EffectKernelTests: XCTestCase {
                                                       (.deEsser, 3, 1), (.squish, 13, 18),
                                                       (.deepmaster, 0, 18), (.duck, 1, 0),
                                                       (.harmonics, 2, 1),
-                                                      (.whirltool, 0, 400)]
+                                                      (.whirltool, 0, 400),
+                                                      (.tubeStage, 1, 30)]
         for (effect, address, value) in turned {
             let plain = process(EffectKernel(effect: effect, sampleRate: rate), tone)
             let kernel = EffectKernel(effect: effect, sampleRate: rate)
@@ -536,6 +538,43 @@ final class EffectKernelTests: XCTestCase {
         let played = process(kernel, tone)
         XCTAssertEqual(played, left)
         XCTAssertGreaterThan(left.reduce(0) { $0 + $1 * $1 }, 1, "the chain plays")
+    }
+
+    /// The tube stage's controls reach the stage as they are set, so the kernel plays what a
+    /// `TubeStage` with the same settings plays, sample for sample; and it reports the wait of its
+    /// oversampling, at every rate, as its latency and its tail.
+    func testTheTubeStageHandsItsControlsToTheStageAndReportsItsWait() {
+        let turned: [(String, Float)] = [("type", 1), ("input", 18), ("bias", -0.4), ("tone", 6_000), ("mix", 0.7), ("output", -3)]
+        let kernel = EffectKernel(effect: .tubeStage, sampleRate: rate)
+        for (identifier, value) in turned {
+            guard let address = kernel.parameters.firstIndex(where: { $0.identifier == identifier }) else {
+                return XCTFail("no parameter \(identifier)")
+            }
+            kernel.setParameter(address, value)
+        }
+        // The kernel holds every value as a Float; the expected stage gets the same.
+        func held(_ value: Double) -> Double { Double(Float(value)) }
+        let stage = TubeStage(sampleRate: rate, settings: .init(type: 1, input: 18, bias: held(-0.4), tone: 6_000,
+                                                                 mix: held(0.7), output: -3))
+        let tone: [Float] = (0..<9_600).map { (index: Int) -> Float in
+            let t = Double(index) / 48_000
+            return Float(0.6 * sin(2 * Double.pi * 110 * t) + 0.2 * sin(2 * Double.pi * 2_300 * t))
+        }
+        var left = tone, right = tone
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                guard let lb = l.baseAddress, let rb = r.baseAddress else { return }
+                stage.process(left: lb, right: rb, frames: l.count)
+            }
+        }
+        XCTAssertEqual(process(kernel, tone), left)
+        XCTAssertGreaterThan(left.reduce(0) { $0 + $1 * $1 }, 1, "the stage plays")
+        XCTAssertEqual(EffectKernel.parameters(for: .tubeStage).first { $0.identifier == "type" }?.choices, ["Triode", "Pentode"])
+        for kernelRate in [44_100.0, 48_000, 96_000] {
+            let other = EffectKernel(effect: .tubeStage, sampleRate: kernelRate)
+            XCTAssertEqual(other.latencySeconds, Double(TubeStage.latencySamples) / kernelRate, accuracy: 1e-12)
+            XCTAssertEqual(other.tailSeconds, other.latencySeconds, accuracy: 1e-12)
+        }
     }
 
     /// Whirltool's controls reach the unit in the unit's own units (seconds become milliseconds,

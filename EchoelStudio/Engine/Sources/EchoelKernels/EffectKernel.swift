@@ -117,6 +117,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let envelopeFollower: EnvelopeFollower?
     private let harmonics: Harmonics?
     private let whirltool: Whirltool?
+    private let tubeStage: TubeStage?
     /// Render thread: where the host said its song is before this block, until the block has
     /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
     private var hostTold = false
@@ -182,6 +183,7 @@ public final class EffectKernel: @unchecked Sendable {
         envelopeFollower = effect == .envelopeFollower ? EnvelopeFollower(sampleRate: self.sampleRate) : nil
         harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
         whirltool = effect == .whirltool ? Whirltool(sampleRate: self.sampleRate) : nil
+        tubeStage = effect == .tubeStage ? TubeStage(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -312,7 +314,8 @@ public final class EffectKernel: @unchecked Sendable {
     /// How far the output sits behind the input, in seconds: the pitch correction's delay, the
     /// multiband clipper's oversampling and look-ahead (`MultibandClipper.latencySamples`) and the
     /// tape's line, read 6 ms behind with no dry path (`Tape.baseSeconds`; its wow sways around
-    /// that point), Deepmaster's limiter window and oversampling filters (`Deepmaster.latency`);
+    /// that point), Deepmaster's limiter window and oversampling filters (`Deepmaster.latency`),
+    /// the tube stage's oversampling filters (`TubeStage.latencySamples`);
     /// 0 for every other effect (the harmonizer's voices lag, its dry sound does not).
     public var latencySeconds: Double {
         switch effect {
@@ -320,6 +323,7 @@ public final class EffectKernel: @unchecked Sendable {
         case .multibandClipper: Double(MultibandClipper.latencySamples) / sampleRate
         case .tape: Tape.baseSeconds
         case .deepmaster: Double(deepmaster?.latency ?? 0) / sampleRate
+        case .tubeStage: Double(TubeStage.latencySamples) / sampleRate
         default: 0
         }
     }
@@ -365,7 +369,7 @@ public final class EffectKernel: @unchecked Sendable {
             tail = PitchCorrector.tailSeconds
         case .harmonizer:
             tail = Harmonizer.tailSeconds
-        case .multibandClipper, .deepmaster:
+        case .multibandClipper, .deepmaster, .tubeStage:
             tail = latencySeconds
         case .squish:
             // The room rings for its decay; the echo, on the grid, until its feedback has fallen by 60 dB;
@@ -441,6 +445,7 @@ public final class EffectKernel: @unchecked Sendable {
         envelopeFollower?.reset()
         harmonics?.reset()
         whirltool?.reset()
+        tubeStage?.reset()
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
@@ -573,6 +578,7 @@ public final class EffectKernel: @unchecked Sendable {
                 whirltool.followTransport(playing: hostPlaying, beat: hostBeat, frames: frames)
             }
             whirltool.process(left: left, right: right, frames: frames)
+        case .tubeStage: tubeStage?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -914,6 +920,11 @@ public final class EffectKernel: @unchecked Sendable {
             s.flutter = value(26) * 100
             s.noise = value(27) * 100
             if s != whirltool.settings { whirltool.settings = s }
+        case .tubeStage:
+            guard let tubeStage else { return }
+            let s = TubeStage.Settings(type: Int(value(0).rounded()), input: value(1), bias: value(2), tone: value(3),
+                                       mix: value(4), output: value(5))
+            if s != tubeStage.settings { tubeStage.settings = s }
         }
     }
 
@@ -1311,6 +1322,13 @@ public final class EffectKernel: @unchecked Sendable {
             add("wow", "Wow", 0...1.5, 1, .amount)
             add("flutter", "Flutter", 0...1.5, 1, .amount)
             add("noise", "Noise", 0...1.5, 1, .amount)
+        case .tubeStage:
+            choose("type", "Valve", TubeStage.typeNames, 0)
+            add("input", "Input", -12...36, 6, .decibels)
+            add("bias", "Bias", -1...1, 0, .amount)
+            add("tone", "Tone", 1_000...20_000, 20_000, .hertz)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
         }
         return list
     }
