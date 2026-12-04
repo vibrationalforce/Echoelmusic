@@ -2,7 +2,7 @@
 
 This build carries the main line plus the plug-in work of the last days. The version is now 1.0, the
 number of the first store version; builds up to 10098 carried 11.0.0. Nothing below is verified on a
-device yet, and this file is a test list, not a promise.
+device yet, and this file is a test list, not a promise. (Second cut of the same list.)
 
 New since 10098
 - Effects: Bus Compressor, Tube EQ, Valve Compressor, Console Channel, Multiband Limiter and Granular
