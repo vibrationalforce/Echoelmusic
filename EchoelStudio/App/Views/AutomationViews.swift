@@ -155,6 +155,7 @@ struct AutomationRow: View {
         .accessibilityElement()
         .accessibilityLabel("\(AutomationName.title(of: lane.target, project: store.project, plugins: engine.plugins)) automation")
         .accessibilityValue("\(lane.points.count) points")
+        .accessibilityHint("Swipe up or down to adjust the nearest point within one quarter note of the playhead. If none is in range, nothing changes.")
         .accessibilityAction(named: "Remove Automation") {
             try? store.perform(.setAutomation(lane.target, points: []))
         }
