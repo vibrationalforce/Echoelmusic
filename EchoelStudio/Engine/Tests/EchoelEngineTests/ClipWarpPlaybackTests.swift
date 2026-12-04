@@ -17,21 +17,22 @@ final class ClipWarpPlaybackTests: XCTestCase {
         var samples: [MediaID: SampleBuffer]
     }
 
-    /// Two beats at 120 BPM: a 440 Hz tone for the first, silence for the second.
-    private func toneThenRest() throws -> SampleBuffer {
+    /// Two beats at 120 BPM: a 440 Hz tone for the first, silence for the second — or, `whole`,
+    /// the tone through both.
+    private func toneThenRest(whole: Bool = false) throws -> SampleBuffer {
         let beat = 24_000
         let samples = (0..<(2 * beat)).map { (i: Int) -> Float in
-            i < beat ? Float(0.5 * sin(2 * Double.pi * 440 * Double(i) / 48_000)) : 0
+            i < beat || whole ? Float(0.5 * sin(2 * Double.pi * 440 * Double(i) / 48_000)) : 0
         }
         return try XCTUnwrap(SampleBuffer(samples: samples, sampleRate: rate))
     }
 
     /// A song at `tempo` with one audio track and a two-beat clip of the file, played at 120 BPM,
-    /// following the song's tempo when `follows`.
-    private func stage(tempo: Double, follows: Bool = true) throws -> Stage {
+    /// following the song's tempo when `follows`; the tone through the whole clip when `whole`.
+    private func stage(tempo: Double, follows: Bool = true, whole: Bool = false) throws -> Stage {
         var project = Project(tempo: tempo)
         let track = TrackID(), clip = ClipID()
-        let buffer = try toneThenRest()
+        let buffer = try toneThenRest(whole: whole)
         let media = MediaFile(name: "Tone", path: "Media/tone.wav", frameCount: buffer.frameCount, sampleRate: rate)
         try Command.addTrack(id: track, name: "Audio", kind: .audio, index: nil).apply(to: &project)
         try Command.addMedia(media).apply(to: &project)
@@ -322,6 +323,87 @@ final class ClipWarpPlaybackTests: XCTestCase {
             let out = live.render(4_096)
             XCTAssertLessThan(largestStep([last] + out[0..<512]), 1.25 * steadyStep, "\(name): what played fades out")
             XCTAssertEqual(peak(out[Int(EngineCore.moveFadeFrames)...]), 0, "\(name): then the new loop, silent here")
+        }
+    }
+
+    /// A faster tempo late in a pass, past where the new tempo's pass would already have ended:
+    /// what fades out is the old stretch where the old tempo played it, read in the old tempo's
+    /// time. Read in the new tempo's, the playhead lies in the next pass, and the fade-out played
+    /// the stretch's start at another phase — a step of six to twenty-eight times the tone's own.
+    /// Through the whole pass the tone fades out without a step; where the old tempo rested, the
+    /// fade-out rests too, the new stretch in or not.
+    func testATempoRiseLateInAPassFadesOutWhatPlayedThere() throws {
+        // 60 → 80: the new pass is 72,000 samples, the playhead is past it. 60 → 63: 91,429.
+        for (tempo, at) in [(80.0, 80_064), (63.0, 93_536)] {
+            let s = try stage(tempo: 60, whole: true)
+            let live = try Live(s, rate: rate)
+            live.publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
+            try live.launch()
+            let last = try XCTUnwrap(live.render(at).last)
+            XCTAssertGreaterThan(abs(last), 10 * steadyStep, "\(tempo): the change comes where the tone is far from zero")
+            var faster = s.project
+            faster.tempo = tempo
+            live.publish(faster, [:])
+            let out = live.render(4_096)
+            XCTAssertLessThan(largestStep([last] + out[0..<512]), 1.25 * steadyStep, "\(tempo): what played fades out")
+            XCTAssertEqual(peak(out[Int(EngineCore.moveFadeFrames)...]), 0, "\(tempo): silent until its stretch is in")
+        }
+        for prepared in [false, true] {
+            let s = try stage(tempo: 60)
+            let live = try Live(s, rate: rate)
+            live.publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
+            try live.launch()
+            XCTAssertEqual(peak(live.render(80_064)[50_000...]), 0, "the second beat rests")
+            var faster = s.project
+            faster.tempo = 80
+            live.publish(faster, prepared ? RegionWarp.prepare(faster, samples: s.samples, clips: true) : [:])
+            XCTAssertEqual(peak(live.render(4_096)), 0, "stretch in: \(prepared): nothing played here, nothing fades out")
+        }
+    }
+
+    /// A clip at the file's own speed, launched, under a tempo of 280 BPM late in its pass (past
+    /// where the new pass ends): its fade-out, too, is read where the old tempo played it, so the file crossfades into
+    /// the place the new tempo gives it instead of stepping.
+    func testATempoRiseLateInAPassCrossfadesAClipAtTheFilesSpeed() throws {
+        let s = try stage(tempo: 60, follows: false, whole: true)
+        let live = try Live(s, rate: rate)
+        live.publish(s.project, [:])
+        try live.launch()
+        let last = try XCTUnwrap(live.render(22_016).last)
+        XCTAssertGreaterThan(abs(last), 10 * steadyStep, "the change comes where the tone is far from zero")
+        var faster = s.project
+        faster.tempo = 280
+        live.publish(faster, [:])
+        let out = live.render(4_096)
+        XCTAssertLessThan(largestStep([last] + out[0..<512]), 1.6 * steadyStep, "what played crossfades")
+        XCTAssertGreaterThan(peak(out[512...]), 0.8 * 0.5 * centre, "the file plays on at its new place")
+    }
+
+    /// A tempo change taken in the chunk where the transport stops, or the playhead jumps: the
+    /// fade-out is read where the old tempo played, not where the new tempo puts the playhead, so
+    /// the clip falls from the waveform it was playing.
+    func testAStopOrAJumpWithANewTempoFadesFromWhatPlayed() throws {
+        let s = try stage(tempo: 60)
+        let warped = RegionWarp.prepare(s.project, samples: s.samples, clips: true)
+        let meetings: [(String, (Live) -> Void)] = [
+            ("a stop", { $0.engine.pause() }),
+            ("a jump", { $0.engine.jump(bySamples: 1_000) }),
+        ]
+        for (name, meet) in meetings {
+            for tempo in [61.0, 80.0] {
+                let live = try Live(s, rate: rate)
+                live.publish(s.project, warped)
+                try live.launch()
+                let last = try XCTUnwrap(live.render(24_064).last)
+                XCTAssertGreaterThan(abs(last), 10 * steadyStep, "\(name): the change comes where the tone is far from zero")
+                var faster = s.project
+                faster.tempo = tempo
+                live.publish(faster, [:])
+                meet(live)
+                let out = live.render(4_096)
+                XCTAssertLessThan(largestStep([last] + out[0..<512]), 1.25 * steadyStep, "\(name), \(tempo): what played fades out")
+                XCTAssertEqual(peak(out[Int(EngineCore.moveFadeFrames)...]), 0, "\(name), \(tempo): then silent")
+            }
         }
     }
 
