@@ -4,26 +4,19 @@ import XCTest
 final class SquishTests: XCTestCase {
     private let rate = 48_000.0
 
-    /// The desktop plug-in's twelve presets, in this port's units (seconds, 0 … 1).
+    /// The desktop plug-in's preset `index` (`Squish.presets`).
     private func preset(_ index: Int) -> Squish.Settings {
-        var s = Squish.Settings()
-        switch index {
-        case 1: s.compMix = 0.52; s.ratio = 1.6; s.attack = 0.028
-        case 2: s.strike = 7; s.body = -3; s.drive = 5
-        case 3: s.foundation = 0.53; s.fundamental = 48; s.ring = 0.19; s.focus = 60; s.strike = 3
-        case 4: s.compMix = 0.72; s.ratio = 3; s.threshold = -23; s.detectorHighpass = 135; s.body = -2
-        case 5: s.strike = 10; s.body = -10; s.focus = 1_400; s.gate = -54
-        case 6: s.drive = 21; s.strike = 3; s.mix = 0.63; s.output = -1
-        case 7: s.wash = 0.36; s.decay = 0.47; s.hitDuck = 0.84; s.washLowCut = 300
-        case 8: s.foundation = 0.38; s.fundamental = 57; s.compMix = 0.6; s.drive = 8
-        case 9: s.wash = 0.56; s.echoGrid = 3; s.echoFeedback = 0.52; s.body = -3
-        case 10: s.strike = -10; s.wash = 0.85; s.decay = 4.1; s.damping = 1_700; s.hitDuck = 0.25; s.echoGrid = 2
-        case 11:
-            s.strike = -15; s.body = 3; s.wash = 1; s.decay = 7.4; s.echoGrid = 4; s.echoFeedback = 0.71
-            s.washLowCut = 240; s.hitDuck = 0.05
-        default: break
+        Squish.presets[index].settings
+    }
+
+    func testThePresetsAreTheDesktopPlugInsTwelveInItsOrder() {
+        XCTAssertEqual(Squish.presets.map(\.name), ["Init", "Felt", "Rivet", "Keel", "Pocket", "Split Reed", "Carbon",
+                                                    "Salt Room", "Ballast", "Ghost Steps", "Undertow", "Whiteout"])
+        XCTAssertEqual(Squish.presets.first?.settings, Squish.Settings(), "Init is the defaults")
+        XCTAssertEqual(Squish.presets.count, Self.reference.count, "each one has its desktop output")
+        for preset in Squish.presets {
+            XCTAssertEqual(preset.settings.clamped, preset.settings, "\(preset.name) is inside every range")
         }
-        return s
     }
 
     /// The reference's test signal: a 55 Hz kick with a click every quarter second and a noise hat

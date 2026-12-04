@@ -408,3 +408,42 @@ public final class Squish: @unchecked Sendable {
         return lerp(x, y * (1 + 0.16 * drive) / drive, Swift.min(drive, 1))
     }
 }
+
+extension Squish {
+    /// One of the desktop plug-in's programs: its name and its settings.
+    public struct Preset: Equatable, Sendable {
+        public let name: String
+        public let settings: Settings
+    }
+
+    /// The desktop plug-in's twelve programs (`Squish/Dsp.h`, `names` and `preset`) in its order and
+    /// in this port's units (seconds, 0 … 1). Init is the default settings. `SquishTests` holds each
+    /// one's desktop output as reference.
+    public static let presets: [Preset] = {
+        let names = ["Init", "Felt", "Rivet", "Keel", "Pocket", "Split Reed", "Carbon", "Salt Room", "Ballast",
+                     "Ghost Steps", "Undertow", "Whiteout"]
+        return names.enumerated().map { Preset(name: $0.element, settings: program($0.offset)) }
+    }()
+
+    /// The settings of program `index`; the defaults for Init and for a number past the list.
+    private static func program(_ index: Int) -> Settings {
+        var s = Settings()
+        switch index {
+        case 1: s.compMix = 0.52; s.ratio = 1.6; s.attack = 0.028
+        case 2: s.strike = 7; s.body = -3; s.drive = 5
+        case 3: s.foundation = 0.53; s.fundamental = 48; s.ring = 0.19; s.focus = 60; s.strike = 3
+        case 4: s.compMix = 0.72; s.ratio = 3; s.threshold = -23; s.detectorHighpass = 135; s.body = -2
+        case 5: s.strike = 10; s.body = -10; s.focus = 1_400; s.gate = -54
+        case 6: s.drive = 21; s.strike = 3; s.mix = 0.63; s.output = -1
+        case 7: s.wash = 0.36; s.decay = 0.47; s.hitDuck = 0.84; s.washLowCut = 300
+        case 8: s.foundation = 0.38; s.fundamental = 57; s.compMix = 0.6; s.drive = 8
+        case 9: s.wash = 0.56; s.echoGrid = 3; s.echoFeedback = 0.52; s.body = -3
+        case 10: s.strike = -10; s.wash = 0.85; s.decay = 4.1; s.damping = 1_700; s.hitDuck = 0.25; s.echoGrid = 2
+        case 11:
+            s.strike = -15; s.body = 3; s.wash = 1; s.decay = 7.4; s.echoGrid = 4; s.echoFeedback = 0.71
+            s.washLowCut = 240; s.hitDuck = 0.05
+        default: break
+        }
+        return s
+    }
+}
