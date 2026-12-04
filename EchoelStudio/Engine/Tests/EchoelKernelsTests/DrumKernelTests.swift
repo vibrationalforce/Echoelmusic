@@ -110,8 +110,8 @@ final class DrumMapTests: XCTestCase {
             "Low Tom": .lowTom, "Open Hat": .openHat, "Crash": .crash, "High Tom": .highTom,
             "Cowbell": .cowbell, "Clave": .clave,
         ]
-        XCTAssertEqual(DrumNoteMap.pieces.count + 1, DrumKit.Piece.allCases.count,
-                       "every piece is named once: the rim in the side stick's sentence")
+        XCTAssertEqual(DrumNoteMap.pieces.count + 3, DrumKit.Piece.allCases.count,
+                       "every piece is named once: the rim, the mid tom and the ride in their choices' sentences")
         for (name, note) in DrumNoteMap.pieces {
             XCTAssertEqual(DrumKit.Piece.forPitch(UInt8(note)), expected[name], "\(name) \(note)")
         }
@@ -119,7 +119,7 @@ final class DrumMapTests: XCTestCase {
         XCTAssertEqual(notes, notes.sorted(), "in note order")
         XCTAssertTrue(DrumNoteMap.line.hasPrefix("General MIDI drum map: Kick 36 · Snare 38"))
         XCTAssertTrue(DrumNoteMap.line.contains("High Tom 50 · Cowbell 56 · Clave 75. "))
-        XCTAssertTrue(DrumNoteMap.line.hasSuffix(DrumNoteMap.sideStick))
+        XCTAssertTrue(DrumNoteMap.line.hasSuffix(". " + DrumNoteMap.sideStick + " " + DrumNoteMap.midTom + " " + DrumNoteMap.ride))
         // What the sentence says: 37 is the clap by default and the rim where it is chosen, and
         // the row it names is the one that chooses.
         var kit = DrumKit(sampleRate: 48_000)
@@ -128,5 +128,17 @@ final class DrumMapTests: XCTestCase {
         XCTAssertEqual(kit.piece(forPitch: 37), .rim)
         XCTAssertTrue(DrumNoteMap.sideStick.contains(SynthParameter.drumsSideStick.title))
         XCTAssertTrue(DrumNoteMap.sideStick.contains(SynthParameter.drumsSideStick.choices[1]))
+        // The same for the two later choices: 47 and 48 are the high tom until Mid Tom is chosen,
+        // 51 and 59 the crash and 53 nothing until Ride is.
+        XCTAssertEqual([47, 48].map { kit.piece(forPitch: $0) }, [.highTom, .highTom])
+        XCTAssertEqual([51, 53, 59].map { kit.piece(forPitch: $0) }, [.crash, nil, .crash])
+        kit.setMidTomNotes(.midTom)
+        kit.setRideNotes(.ride)
+        XCTAssertEqual([47, 48, 50].map { kit.piece(forPitch: $0) }, [.midTom, .midTom, .highTom])
+        XCTAssertEqual([49, 51, 53, 59].map { kit.piece(forPitch: $0) }, [.crash, .ride, .ride, .ride])
+        for (sentence, row) in [(DrumNoteMap.midTom, SynthParameter.drumsMidTomNotes), (DrumNoteMap.ride, SynthParameter.drumsRideNotes)] {
+            XCTAssertTrue(sentence.contains(row.title), row.title)
+            XCTAssertTrue(sentence.contains("set to \(row.choices[1])"), row.title)
+        }
     }
 }

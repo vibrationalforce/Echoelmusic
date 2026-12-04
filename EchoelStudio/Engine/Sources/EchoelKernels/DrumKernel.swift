@@ -39,6 +39,8 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
     private let snareAddress: Int
     private let clapAddress: Int
     private let sideStickAddress: Int
+    private let midTomNotesAddress: Int
+    private let rideNotesAddress: Int
     /// Per piece (kit order): tune, decay, level.
     private let pieceAddresses: UnsafeMutablePointer<SIMD4<Int32>>
     /// How many pieces the kit has, counted once in `init`: the render thread walks the pieces by
@@ -85,6 +87,8 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
         snareAddress = address(SynthParameter.drumsSnareModel.key.rawValue)
         clapAddress = address(SynthParameter.drumsClapModel.key.rawValue)
         sideStickAddress = address(SynthParameter.drumsSideStick.key.rawValue)
+        midTomNotesAddress = address(SynthParameter.drumsMidTomNotes.key.rawValue)
+        rideNotesAddress = address(SynthParameter.drumsRideNotes.key.rawValue)
         pieceCount = DrumKit.Piece.allCases.count
         pieceAddresses = .allocate(capacity: pieceCount)
         pieceAddresses.initialize(repeating: SIMD4(repeating: -1), count: pieceCount)
@@ -100,7 +104,8 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
                                         Int32(address(SynthParameter.drumsRimLevel.key.rawValue)), -1)
         }
         // The pieces after the rim, their rows after its own, each named here with its piece.
-        for (key, piece) in zip(SynthParameter.drumsLaterPieces.map(\.key), [DrumKit.Piece.cowbell, .clave])
+        let later = SynthParameter.drumsLaterPieces + SynthParameter.drumsChosenPieces
+        for (key, piece) in zip(later.map(\.key), [DrumKit.Piece.cowbell, .clave, .midTom, .ride])
         where piece.rawValue < pieceCount {
             pieceAddresses[piece.rawValue] = SIMD4(Int32(address("drums.\(key).tune")), Int32(address("drums.\(key).decay")),
                                                    Int32(address("drums.\(key).level")), -1)
@@ -158,6 +163,8 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
         kit.setSnareModel(value(Int32(snareAddress), 0).rounded() == 1 ? .shell : .noise)
         kit.setClapModel(value(Int32(clapAddress), 0).rounded() == 1 ? .hands : .noise)
         kit.setSideStick(value(Int32(sideStickAddress), 0).rounded() == 1 ? .rim : .clap)
+        kit.setMidTomNotes(value(Int32(midTomNotesAddress), 0).rounded() == 1 ? .midTom : .highTom)
+        kit.setRideNotes(value(Int32(rideNotesAddress), 0).rounded() == 1 ? .ride : .crash)
     }
 
     // MARK: - Render thread

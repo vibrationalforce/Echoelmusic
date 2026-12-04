@@ -91,9 +91,17 @@ public enum DrumNoteMap {
     /// The piece note 37 plays where the row "Note 37" says Rim; the clap otherwise.
     public static let sideStick = "Note 37 plays the clap, or the rim where Note 37 is set to Rim."
 
+    /// What notes 47 and 48 play: the high tom, or the mid tom where their row says so.
+    public static let midTom = "Notes 47 and 48 play the high tom, or the mid tom where Notes 47, 48 is set to Mid Tom."
+
+    /// What notes 51, 53 and 59 play: the crash on 51 and 59, or the ride on all three where their
+    /// row says so.
+    public static let ride = "Notes 51 and 59 play the crash; where Notes 51, 53, 59 is set to Ride, they and 53 play the ride."
+
     /// "General MIDI drum map: Kick 36 · Snare 38 · … · Clave 75. Note 37 plays the clap, …"
     public static var line: String {
-        "General MIDI drum map: " + pieces.map { "\($0.name) \($0.note)" }.joined(separator: " · ") + ". " + sideStick
+        "General MIDI drum map: " + pieces.map { "\($0.name) \($0.note)" }.joined(separator: " · ") + ". "
+            + [sideStick, midTom, ride].joined(separator: " ")
     }
 }
 

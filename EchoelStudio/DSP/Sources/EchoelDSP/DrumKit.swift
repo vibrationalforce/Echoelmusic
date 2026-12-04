@@ -1,6 +1,6 @@
 import Foundation
 
-/// A synthesized drum kit: eleven one-shot voices on the General MIDI drum map, so a pattern
+/// A synthesized drum kit: thirteen one-shot voices on the General MIDI drum map, so a pattern
 /// sounds without a single sample file. Render-thread safe — every voice is preallocated, every
 /// decay is a precomputed per-sample multiplier, the noise is a 32-bit xorshift.
 public struct DrumKit: Sendable {

@@ -96,6 +96,16 @@ final class KernelParameterContractTests: XCTestCase {
             entry("drums_clave_tune", "Clave Tune", .amount, -24...24, 0),
             entry("drums_clave_decay", "Clave Decay", .amount, 0.1...4, 1),
             entry("drums_clave_level", "Clave Level", .amount, 0...1, 1),
+            // Appended 2026-12-04: what notes 47 and 48 and notes 51, 53 and 59 play, and the mid
+            // tom's and the ride's sound.
+            entry("drums_midTomNotes", "Notes 47, 48", .choice, 0...1, 0, ["High Tom", "Mid Tom"]),
+            entry("drums_rideNotes", "Notes 51, 53, 59", .choice, 0...1, 0, ["Crash", "Ride"]),
+            entry("drums_midTom_tune", "Mid Tom Tune", .amount, -24...24, 0),
+            entry("drums_midTom_decay", "Mid Tom Decay", .amount, 0.1...4, 1),
+            entry("drums_midTom_level", "Mid Tom Level", .amount, 0...1, 1),
+            entry("drums_ride_tune", "Ride Tune", .amount, -24...24, 0),
+            entry("drums_ride_decay", "Ride Decay", .amount, 0.1...4, 1),
+            entry("drums_ride_level", "Ride Level", .amount, 0...1, 1),
         ])
     }
 

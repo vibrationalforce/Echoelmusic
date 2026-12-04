@@ -335,6 +335,20 @@ public struct SynthParameter: Sendable, Equatable {
     /// a host finds a row by its place, so a further piece's rows go at the end.
     public static let drumsLaterPieces: [(key: String, title: String)] = [("cowbell", "Cowbell"), ("clave", "Clave")]
     public static let drumsLaterPieceRows: [SynthParameter] = drumsLaterPieces.flatMap(drumsRows)
+    /// What notes 47 and 48, the General MIDI low-mid and high-mid toms, play: index 0 the high tom
+    /// as they always did, index 1 the mid tom.
+    public static let drumsMidTomNotes = SynthParameter("drums.midTomNotes", "Notes 47, 48", .choice, 0...1, 0, .stepped,
+                                                        choices: ["High Tom", "Mid Tom"])
+    /// What notes 51 and 59, the General MIDI ride cymbals, and 53, the ride bell, play: index 0
+    /// the crash on 51 and 59 and nothing on 53 as always, index 1 the ride on all three.
+    public static let drumsRideNotes = SynthParameter("drums.rideNotes", "Notes 51, 53, 59", .choice, 0...1, 0, .stepped,
+                                                      choices: ["Crash", "Ride"])
+    /// The pieces behind those choices (2026-12-04), the mid tom and the ride, in their order.
+    public static let drumsChosenPieces: [(key: String, title: String)] = [("midTom", "Mid Tom"), ("ride", "Ride")]
+    /// After the clave's rows: the two choices, then the mid tom's three rows and the ride's. A host
+    /// finds a row by its place, so whatever comes next goes after these.
+    public static let drumsChosenPieceRows: [SynthParameter] = [drumsMidTomNotes, drumsRideNotes]
+        + drumsChosenPieces.flatMap(drumsRows)
     public static let samplerRoot = SynthParameter("sampler.root", "Root key", .amount, 0...127, 60, .stepped)
     public static let samplerAttack = SynthParameter("sampler.attack", "Attack", .seconds, 0.001...2, 0.001, .exponential)
     public static let samplerRelease = SynthParameter("sampler.release", "Release", .seconds, 0.01...5, 0.15, .exponential)
@@ -386,7 +400,7 @@ extension InstrumentDevice {
         case .synth: SynthParameter.all
         case .drums: [.drumsLevel, .drumsKickGlide, .drumsHatModel, .drumsTomModel] + SynthParameter.drumsPieceRows
             + [.drumsKickModel, .drumsSnareModel, .drumsClapModel, .drumsSideStick, .drumsRimTune, .drumsRimDecay, .drumsRimLevel]
-            + SynthParameter.drumsLaterPieceRows
+            + SynthParameter.drumsLaterPieceRows + SynthParameter.drumsChosenPieceRows
         case .sampler: [.samplerRoot, .samplerAttack, .samplerRelease, .samplerLevel, .samplerMode]
         case .plugin, .unrecognized: []
         }

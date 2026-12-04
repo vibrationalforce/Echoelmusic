@@ -44,6 +44,8 @@ struct SoundPanel: View {
                     namedChoice(.drumsSnareModel)
                     namedChoice(.drumsClapModel)
                     namedChoice(.drumsSideStick)
+                    namedChoice(.drumsMidTomNotes)
+                    namedChoice(.drumsRideNotes)
                     namedChoice(.drumsHatModel)
                     namedChoice(.drumsTomModel)
                     deviceFields(.drums)
