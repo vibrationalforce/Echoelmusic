@@ -37,18 +37,6 @@ func sideBySide<Value>(_ count: Int, _ work: @Sendable (Int) -> Value) -> [Value
     return slots.all
 }
 
-/// `sideBySide`, with the pieces `first` names started before the others: the longest ones, so
-/// none of them is begun last and left to run alone while the other cores wait. What the pieces
-/// return comes back in the order of their indices, as `sideBySide` gives it.
-func sideBySide<Value>(_ count: Int, startingWith first: [Int], _ work: @Sendable (Int) -> Value) -> [Value] {
-    let leading = first.filter { $0 >= 0 && $0 < count }
-    let order = leading + (0..<count).filter { !leading.contains($0) }
-    let started = sideBySide(order.count) { k in (index: order[k], value: work(order[k])) }
-    var back = [Value?](repeating: nil, count: count)
-    for piece in started { back[piece.index] = piece.value }
-    return back.compactMap { $0 }
-}
-
 /// A value handed to work done side by side that the compiler cannot see is safe to hand over.
 /// The caller sees to it: the workers only read it, or each touches a part of its own.
 struct Apart<Value>: @unchecked Sendable {
