@@ -2064,7 +2064,7 @@ final class DocumentController {
             guard let inside = paths[file.id], let source = mediaURL(file) else { return nil }
             return (file.id, source, inside)
         }
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "11.0.0"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let bundle = exports.appendingPathComponent(name).appendingPathExtension("dawproject")
         let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
             Result {
