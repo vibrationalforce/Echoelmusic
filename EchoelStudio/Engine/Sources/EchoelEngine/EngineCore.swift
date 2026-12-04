@@ -908,9 +908,10 @@ public final class EngineCore: @unchecked Sendable {
     /// next chunk starts there, and while a route reads the Envelope Follower (`chunkFrames`).
     private func renderChunk(frames requested: Int) -> Int {
         // What the main thread asks for carries a fade that runs inside one chunk (a start, a
-        // stop, a jump, a changed song). The first chunk of a render call takes it, as it always
-        // did; a later one only with a move's fade of frames left. The short rest of a device
-        // buffer leaves it to the next call, instead of fading over that rest.
+        // stop, a jump, a changed song, a clip launched or stopped). The first chunk of a render
+        // call takes it, as it always did; a later one only with a move's fade of frames left. The
+        // short rest of a device buffer leaves it to the next call, instead of fading over that
+        // rest. The loop's own wrap is no request: it falls on its sample in any chunk.
         let roomy = chunkStart == 0 || requested >= Int(Self.moveFadeFrames)
         // The transport the main thread asks for, read BEFORE the count-in's request: a Play stored
         // after its count-in then never starts without it. A cancel stops the transport too.
@@ -1028,8 +1029,10 @@ public final class EngineCore: @unchecked Sendable {
             stoppedAt = nil
         }
         wasPlaying = playing
-        // A stopping block still fades out the clips that were playing; they stop after it.
-        if !stopping { takeLaunchRequests(playing: playing) }
+        // A stopping block still fades out the clips that were playing; they stop after it. A
+        // launch waits for a chunk with room like every other request: its clip fades in or out
+        // from the chunk's first frame when nothing quantises it.
+        if !stopping, roomy { takeLaunchRequests(playing: playing) }
         metronome.isEnabled = clickFlag.load(ordering: .relaxed)
         let clickGain = Float(bitPattern: clickLevelBits.load(ordering: .relaxed))
         metronome.level = clickGain
@@ -1082,8 +1085,11 @@ public final class EngineCore: @unchecked Sendable {
         let snapshot = box.snapshot
         if let loop = loopSamples(snapshot) {
             if playhead >= loop.end {
-                // Already past the end (the loop was set behind the playhead): back at once.
-                loopSeek = loop.start
+                // Already past the end (the loop was set behind the playhead): back with the next
+                // chunk that has room for the move's fade, the first of the next call if none
+                // of this one has.
+                let rest = requested - frames
+                if rest == 0 || rest >= Int(Self.moveFadeFrames) { loopSeek = loop.start }
             } else if playhead + Int64(frames) >= loop.end {
                 frames = Int(loop.end - playhead)
                 loopSeek = loop.start
@@ -2265,9 +2271,11 @@ public final class EngineCore: @unchecked Sendable {
     ///   the loop's wrap (`moveFadeFrames`), at a stop, a nudge, a tempo change and where a clip
     ///   starts or stops (`regionFadeFrames`), and every fixed gain ramps over the chunk that takes
     ///   a changed song. Such a chunk runs on to the first point of the grid at least `room` frames
-    ///   ahead, so the fade is as long as in a song no route reads the follower in. The follower is
-    ///   read up to three segments late there, once for each such event; an export and playback
-    ///   still end that chunk on the same point, in a device buffer long enough to hold it.
+    ///   ahead, so an audio track's fade is as long as in a song no route reads the follower in,
+    ///   and a fixed gain's ramp at least a segment (without a route it is the whole chunk). The
+    ///   follower is read later there, once for each such event: by two or three segments, and by
+    ///   more where clips start one after another inside the chunk. An export and playback still
+    ///   end that chunk on the same point, in a device buffer long enough to hold it.
     private func chunkFrames(_ most: Int, playing: Bool, room: Int) -> Int {
         guard let snapshot = current?.snapshot, snapshot.readsFollower else { return most }
         let step = Self.followerSegment

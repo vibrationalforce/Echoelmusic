@@ -269,8 +269,9 @@ public struct EngineSnapshot: Sendable {
     /// plays and is set again on the automation grid, live and in an export alike.
     public let clocksPatches: Bool
     /// Whether an enabled route reads the song's Envelope Follower (`envelope.1`) and the song has
-    /// one: then the engine renders in pieces of at most `EngineCore.followerSegment` frames, so
-    /// the level is read at the same points live and in an export.
+    /// one: then the engine renders in pieces that end on the song's grid of
+    /// `EngineCore.followerSegment` frames (longer only where a piece carries a fade), so the level
+    /// is read at the same points live and in an export.
     public let readsFollower: Bool
     /// The song's lanes on parameters of loaded, playing units. A lane on a unit that is not
     /// loaded, bypassed, or does not have that parameter (another version) does nothing.
