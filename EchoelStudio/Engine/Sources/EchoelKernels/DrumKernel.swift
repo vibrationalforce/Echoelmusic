@@ -99,6 +99,12 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
                                         Int32(address(SynthParameter.drumsRimDecay.key.rawValue)),
                                         Int32(address(SynthParameter.drumsRimLevel.key.rawValue)), -1)
         }
+        // The pieces after the rim, their rows after its own, each named here with its piece.
+        for (key, piece) in zip(SynthParameter.drumsLaterPieces.map(\.key), [DrumKit.Piece.cowbell, .clave])
+        where piece.rawValue < pieceCount {
+            pieceAddresses[piece.rawValue] = SIMD4(Int32(address("drums.\(key).tune")), Int32(address("drums.\(key).decay")),
+                                                   Int32(address("drums.\(key).level")), -1)
+        }
         applySound()
     }
 

@@ -89,6 +89,13 @@ final class KernelParameterContractTests: XCTestCase {
             entry("drums_rim_tune", "Rim Tune", .amount, -24...24, 0),
             entry("drums_rim_decay", "Rim Decay", .amount, 0.1...4, 1),
             entry("drums_rim_level", "Rim Level", .amount, 0...1, 1),
+            // Appended 2026-12-04: the cowbell's and the clave's sound.
+            entry("drums_cowbell_tune", "Cowbell Tune", .amount, -24...24, 0),
+            entry("drums_cowbell_decay", "Cowbell Decay", .amount, 0.1...4, 1),
+            entry("drums_cowbell_level", "Cowbell Level", .amount, 0...1, 1),
+            entry("drums_clave_tune", "Clave Tune", .amount, -24...24, 0),
+            entry("drums_clave_decay", "Clave Decay", .amount, 0.1...4, 1),
+            entry("drums_clave_level", "Clave Level", .amount, 0...1, 1),
         ])
     }
 

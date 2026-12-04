@@ -3,7 +3,7 @@ import EchoelDSP
 import XCTest
 @testable import EchoelKernels
 
-/// Every one of the kit's nine pieces hears its own tune, decay and level rows through the
+/// Every one of the kit's eleven pieces hears its own tune, decay and level rows through the
 /// kernel, sample for sample as the kit set directly. `testTheSoundRowsReachTheKitAndClamp`
 /// hears only the kick; this one would catch a row that lands on the wrong piece. The pieces are
 /// matched to their rows by an explicit table here, not by the order the kernel uses.
@@ -12,7 +12,7 @@ final class DrumKernelPieceRowsTests: XCTestCase {
     private static let pieces: [(key: String, piece: DrumKit.Piece, note: UInt8)] = [
         ("kick", .kick, 36), ("snare", .snare, 38), ("clap", .clap, 39), ("lowTom", .lowTom, 41),
         ("highTom", .highTom, 48), ("closedHat", .closedHat, 42), ("openHat", .openHat, 46), ("crash", .crash, 49),
-        ("rim", .rim, 37),
+        ("rim", .rim, 37), ("cowbell", .cowbell, 56), ("clave", .clave, 75),
     ]
 
     func testEveryPiecesRowsReachThatPieceAsTheKitSetDirectly() {

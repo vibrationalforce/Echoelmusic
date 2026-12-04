@@ -415,7 +415,7 @@ final class SelfTestTests: XCTestCase {
 
     /// Every built-in unit renders whole at 44.1, 48 and 96 kHz in 256-frame blocks: no value that
     /// is not a number, none past full scale, and never silent — over the run the app makes, a bar
-    /// untimed and a bar timed, so the kit strikes all nine pieces twice and the chords change on
+    /// untimed and a bar timed, so the kit strikes all eleven pieces twice and the chords change on
     /// each of the 32 sixteenths.
     ///
     /// Each unit at each rate is measured as `run` measures it, with a scripted clock of its own,
@@ -447,8 +447,8 @@ final class SelfTestTests: XCTestCase {
     }
 
     /// A bar of the beat strikes every piece of the kit, and the warm-up and the timed blocks each
-    /// hold a whole bar at every rate and block size — so a run strikes all nine pieces before its
-    /// clock starts and all nine again while it runs. Note 37 is the rim only where the side stick
+    /// hold a whole bar at every rate and block size — so a run strikes all eleven pieces before its
+    /// clock starts and all eleven again while it runs. Note 37 is the rim only where the side stick
     /// says so, and the run's kit says so.
     func testEveryRunStrikesEveryPieceOfTheKitBeforeAndWhileItIsTimed() throws {
         let kit = Set(DrumKit.Piece.allCases)
