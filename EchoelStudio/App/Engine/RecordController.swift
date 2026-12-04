@@ -102,20 +102,16 @@ final class RecordController {
             // track and reopen the input.
             guard armedTrack == asked else { return }
         }
-        // An armed track that is gone (deleted, or another song opened) counts as audio: its kind
-        // cannot be read any more, and closing an input nothing else wants is always right. Read
-        // from the project alone, it left the microphone open, and every recovery reopened it.
+        // A deleted audio arm also releases its monitoring selection.
         let wasAudio = armedTrack.map { store.project.track($0)?.kind ?? .audio } == .audio
         if armedTrack == track {
             armedTrack = nil
             engine.setArmedTrack(nil)
-            if wasAudio, !monitorsAlways { engine.closeInput() }
             return
         }
         if store.project.track(track)?.kind == .instrument {
             if wasAudio {
                 engine.setArmedTrack(nil)
-                if !monitorsAlways { engine.closeInput() }
             }
             armedTrack = track
             engine.setLiveTrack(track)
@@ -151,7 +147,7 @@ final class RecordController {
 
     /// When an audio track hears its input. `in` opens the input now; leaving the last `in`
     /// closes it again unless a track is armed. Only on this choice — never on any edit, because
-    /// opening the input reconfigures the session and stops the song.
+    /// the first opening can briefly interrupt the route. Subsequent arms share the open input.
     func setMonitor(_ mode: MonitorMode, on track: TrackID) async {
         do { try store.perform(.setMonitor(track, mode)) } catch { return }
         if monitorsAlways {
@@ -159,8 +155,6 @@ final class RecordController {
             _ = await engine.openInput()
             // Another song opened during the microphone question: the input follows that one.
             if store.documentGeneration != generation { await inputFollowsSong() }
-        } else if armedTrack == nil, !isRecording {
-            engine.closeInput()
         }
     }
 
@@ -367,7 +361,7 @@ final class RecordController {
         var opened = engine.isInputOpen
         if !opened {
             openingForSong = true
-            opened = await engine.openInputKeepingPosition()
+            opened = await engine.openInput()
             openingForSong = false
         }
         guard store.documentGeneration == generation else {
@@ -400,10 +394,16 @@ final class RecordController {
             return
         }
         seenGeneration = store.documentGeneration
-        // Also while suspended in the background: an input that would reopen at the return is
-        // closed for a song that no longer wants it.
-        guard engine.holdsInput else { return }
-        if let armed = armedTrack, store.project.track(armed)?.kind == .audio { return }
+    }
+
+    /// The musician explicitly releases the shared microphone input. A take must finish first.
+    func closeInput() {
+        guard !isRecording, !isCommitting else { return }
+        if let track = armedTrack, store.project.track(track)?.kind == .audio {
+            armedTrack = nil
+            engine.setArmedTrack(nil)
+        }
+        seenGeneration = store.documentGeneration
         engine.closeInput()
     }
 
