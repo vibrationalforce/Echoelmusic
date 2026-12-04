@@ -448,22 +448,23 @@ final class SelfTestTests: XCTestCase {
 
     /// A bar of the beat strikes every piece of the kit, and the warm-up and the timed blocks each
     /// hold a whole bar at every rate and block size — so a run strikes all thirteen pieces before
-    /// its clock starts and all thirteen again while it runs. Notes 37, 47 and 51 are the rim, the mid
-    /// tom and the ride only where their rows say so, and the run's kit says so.
+    /// its clock starts and all thirteen again while it runs. Notes 37, 47, 51 and 56 are the rim, the mid
+    /// tom, the ride and the cowbell only where their rows say so, and the run's kit says so.
     func testEveryRunStrikesEveryPieceOfTheKitBeforeAndWhileItIsTimed() throws {
         let kit = Set(DrumKit.Piece.allCases)
-        let rows = try [SynthParameter.drumsSideStick, .drumsMidTomNotes, .drumsRideNotes].map { row in
+        let rows = try [SynthParameter.drumsSideStick, .drumsMidTomNotes, .drumsRideNotes, .drumsPercussionNotes].map { row in
             try XCTUnwrap(InstrumentDevice.drums.parameters.firstIndex { $0.key == row.key })
         }
         let settings: [(Double, Int)] = [(44_100, 256), (48_000, 256), (96_000, 256), (48_000, 128), (96_000, 4_096), (44_100, 1)]
         for (rate, frames) in settings {
             let test = SelfTest(sampleRate: rate, blockFrames: frames)
             let unit = try XCTUnwrap(SelfTest.InstrumentUnit(.drums, test: test))
-            XCTAssertEqual(rows.map { unit.kernel.parameter($0) }, [1, 1, 1], "the run's kit plays the rim, the mid tom and the ride")
+            XCTAssertEqual(rows.map { unit.kernel.parameter($0) }, [1, 1, 1, 1], "the run's kit plays the rim, the mid tom, the ride, the cowbell and the clave")
             var player = DrumKit(sampleRate: Float(rate))
             player.setSideStick(.rim)
             player.setMidTomNotes(.midTom)
             player.setRideNotes(.ride)
+            player.setPercussionNotes(.played)
             let clockStarts = test.warmUpBlocks * frames
             let spans = [("warm-up", unit.steps(start: 0, frames: clockStarts)),
                          ("timed", unit.steps(start: clockStarts, frames: test.blocks * frames))]

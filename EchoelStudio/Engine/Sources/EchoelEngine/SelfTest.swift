@@ -474,9 +474,9 @@ extension SelfTest {
             self.part = part
             stepFrames = Part.stepSeconds * test.sampleRate
             if device == .drums {
-                // Notes 37, 47 and 51 play the rim, the mid tom and the ride, so the bar strikes
-                // every piece the kit has.
-                for row in [SynthParameter.drumsSideStick, .drumsMidTomNotes, .drumsRideNotes] {
+                // Notes 37, 47, 51 and 56 play the rim, the mid tom, the ride and the cowbell only
+                // where their rows say so, so the bar strikes every piece the kit has.
+                for row in [SynthParameter.drumsSideStick, .drumsMidTomNotes, .drumsRideNotes, .drumsPercussionNotes] {
                     if let index = device.parameters.firstIndex(where: { $0.key == row.key }) {
                         kernel.setParameter(index, 1)
                     }

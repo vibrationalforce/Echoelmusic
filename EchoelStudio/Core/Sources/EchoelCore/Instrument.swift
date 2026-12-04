@@ -349,6 +349,11 @@ public struct SynthParameter: Sendable, Equatable {
     /// finds a row by its place, so whatever comes next goes after these.
     public static let drumsChosenPieceRows: [SynthParameter] = [drumsMidTomNotes, drumsRideNotes]
         + drumsChosenPieces.flatMap(drumsRows)
+    /// Whether notes 56 and 75, the General MIDI cowbell and claves, sound: index 0 nothing, as they
+    /// never did before the cowbell and the clave existed, so an old song or MIDI file stays as it
+    /// sounded; index 1 the cowbell and the clave. After every other drum row.
+    public static let drumsPercussionNotes = SynthParameter("drums.percussionNotes", "Notes 56, 75", .choice, 0...1, 0, .stepped,
+                                                            choices: ["Silent", "Cowbell, Clave"])
     public static let samplerRoot = SynthParameter("sampler.root", "Root key", .amount, 0...127, 60, .stepped)
     public static let samplerAttack = SynthParameter("sampler.attack", "Attack", .seconds, 0.001...2, 0.001, .exponential)
     public static let samplerRelease = SynthParameter("sampler.release", "Release", .seconds, 0.01...5, 0.15, .exponential)
@@ -400,7 +405,7 @@ extension InstrumentDevice {
         case .synth: SynthParameter.all
         case .drums: [.drumsLevel, .drumsKickGlide, .drumsHatModel, .drumsTomModel] + SynthParameter.drumsPieceRows
             + [.drumsKickModel, .drumsSnareModel, .drumsClapModel, .drumsSideStick, .drumsRimTune, .drumsRimDecay, .drumsRimLevel]
-            + SynthParameter.drumsLaterPieceRows + SynthParameter.drumsChosenPieceRows
+            + SynthParameter.drumsLaterPieceRows + SynthParameter.drumsChosenPieceRows + [.drumsPercussionNotes]
         case .sampler: [.samplerRoot, .samplerAttack, .samplerRelease, .samplerLevel, .samplerMode]
         case .plugin, .unrecognized: []
         }

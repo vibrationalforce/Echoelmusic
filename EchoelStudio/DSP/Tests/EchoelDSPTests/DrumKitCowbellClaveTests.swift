@@ -11,6 +11,7 @@ final class DrumKitCowbellClaveTests: XCTestCase {
     private func hit(_ pitch: UInt8, seconds: Float = 0.5, at sampleRate: Float = 48_000,
                      _ setup: (inout DrumKit) -> Void = { _ in }) -> [Float] {
         var kit = DrumKit(sampleRate: sampleRate)
+        kit.setPercussionNotes(.played)
         setup(&kit)
         kit.noteOn(pitch: pitch, velocity: 127)
         var buffer = [Float](repeating: 0, count: Int(seconds * sampleRate))
@@ -54,7 +55,8 @@ final class DrumKitCowbellClaveTests: XCTestCase {
     }
 
     func testNotes56And75PlayTheCowbellAndTheClave() {
-        let kit = DrumKit(sampleRate: rate)
+        var kit = DrumKit(sampleRate: rate)
+        kit.setPercussionNotes(.played)
         for (pitch, piece, _) in pieces {
             XCTAssertEqual(DrumKit.Piece.forPitch(pitch), piece)
             XCTAssertEqual(kit.piece(forPitch: pitch), piece)
@@ -65,6 +67,25 @@ final class DrumKitCowbellClaveTests: XCTestCase {
         XCTAssertNil(DrumKit.Piece.forPitch(74))
         XCTAssertNil(DrumKit.Piece.forPitch(76))
         XCTAssertEqual([DrumKit.Piece.cowbell, .clave].map(\.rawValue), [9, 10], "they went in at the end, after the rim")
+    }
+
+    /// A kit plays nothing on 56 and 75 until the choice is made, as it never did before the
+    /// cowbell and the clave existed: an old song or a MIDI file with such notes sounds as it did.
+    func testNotes56And75AreSilentUntilTheyAreChosen() {
+        var kit = DrumKit(sampleRate: rate)
+        for pitch: UInt8 in [56, 75] {
+            XCTAssertNil(kit.piece(forPitch: pitch))
+            var out = [Float](repeating: 0, count: 4_800)
+            kit.noteOn(pitch: pitch, velocity: 127)
+            out.withUnsafeMutableBufferPointer { kit.render(into: $0) }
+            XCTAssertEqual(peak(out), 0, "note \(pitch) is silent by default")
+            XCTAssertEqual(kit.activeVoiceCount, 0)
+        }
+        kit.setPercussionNotes(.played)
+        XCTAssertEqual([56, 75].map { kit.piece(forPitch: $0) }, [.cowbell, .clave])
+        kit.setPercussionNotes(.silent)
+        XCTAssertEqual([56, 75].map { kit.piece(forPitch: $0) }, [nil, nil], "and silent again when unchosen")
+        XCTAssertEqual(kit.piece(forPitch: 55), .crash, "the neighbours are untouched")
     }
 
     /// Each stays under full scale and ends on its own, and reset silences it. Its modes start
@@ -78,6 +99,7 @@ final class DrumKitCowbellClaveTests: XCTestCase {
             XCTAssertLessThan(ring(pitch), 2, "\(piece) ends within two seconds")
 
             var kit = DrumKit(sampleRate: rate)
+            kit.setPercussionNotes(.played)
             var each = [Float](repeating: 0, count: 2_400)
             var firsts = 0.0
             for _ in 0..<50 {
@@ -156,6 +178,7 @@ final class DrumKitCowbellClaveTests: XCTestCase {
             let rest = index % perPiece
             let sampleRate = rates[rest / tried.count], sound = tried[rest % tried.count]
             var kit = DrumKit(sampleRate: sampleRate)
+            kit.setPercussionNotes(.played)
             kit.setSound(DrumKit.PieceSound(tune: sound.tune, decay: sound.decay), for: piece)
             var loudest: Float = 0
             var buffer = [Float](repeating: 0, count: Int(0.05 * sampleRate))
@@ -176,6 +199,7 @@ final class DrumKitCowbellClaveTests: XCTestCase {
             let single = hit(pitch, seconds: 0.05)
             let largestStep = zip(single, single.dropFirst()).map { abs($1 - $0) }.max() ?? 0
             var kit = DrumKit(sampleRate: rate)
+            kit.setPercussionNotes(.played)
             kit.noteOn(pitch: pitch, velocity: 127)
             var first = [Float](repeating: 0, count: 120)
             first.withUnsafeMutableBufferPointer { kit.render(into: $0) }

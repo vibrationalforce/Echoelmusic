@@ -160,7 +160,7 @@ pieces `kick` · `snare` · `clap` · `lowTom` · `highTom` · `closedHat` · `o
 `drums.rim.level`, and the same three for the `cowbell` (note 56) and the `clave` (note 75), ranged as the other
 pieces' rows, then `drums.midTomNotes` (what notes 47 and 48 play: 0 the high tom, 1 the mid tom),
 `drums.rideNotes` (what notes 51, 53 and 59 play: 0 the crash on 51 and 59 and nothing on 53, 1 the ride on all three)
-and the same three rows for the `midTom` and the `ride`; absent plays the kit as it always sounded — the sampler's
+and the same three rows for the `midTom` and the `ride`, then `drums.percussionNotes` (what notes 56 and 75 play: 0 nothing, as before, 1 the cowbell and the clave); absent plays the kit as it always sounded — the sampler's
 `sampler.root` (0 … 127, the key that plays the sample at its own speed), `sampler.attack`,
 `sampler.release` (seconds), `sampler.level` (0 … 1) and `sampler.mode` (0 gate, 1 one-shot); a key
 absent plays its default, and every device's values are kept whichever device plays), optional

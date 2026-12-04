@@ -85,7 +85,7 @@ extension InstrumentDevice {
 public enum DrumNoteMap {
     public static let pieces: [(name: String, note: Int)] = [
         ("Kick", 36), ("Snare", 38), ("Clap", 39), ("Closed Hat", 42),
-        ("Low Tom", 45), ("Open Hat", 46), ("Crash", 49), ("High Tom", 50), ("Cowbell", 56), ("Clave", 75),
+        ("Low Tom", 45), ("Open Hat", 46), ("Crash", 49), ("High Tom", 50),
     ]
 
     /// The piece note 37 plays where the row "Note 37" says Rim; the clap otherwise.
@@ -98,10 +98,13 @@ public enum DrumNoteMap {
     /// row says so.
     public static let ride = "Notes 51 and 59 play the crash; where Notes 51, 53, 59 is set to Ride, they and 53 play the ride."
 
+    /// What notes 56 and 75 play: nothing, or the cowbell and the clave where their row says so.
+    public static let percussion = "Notes 56 and 75 are silent; where Notes 56, 75 is set to Cowbell, Clave, 56 plays the cowbell and 75 the clave."
+
     /// "General MIDI drum map: Kick 36 · Snare 38 · … · Clave 75. Note 37 plays the clap, …"
     public static var line: String {
         "General MIDI drum map: " + pieces.map { "\($0.name) \($0.note)" }.joined(separator: " · ") + ". "
-            + [sideStick, midTom, ride].joined(separator: " ")
+            + [sideStick, midTom, ride, percussion].joined(separator: " ")
     }
 }
 

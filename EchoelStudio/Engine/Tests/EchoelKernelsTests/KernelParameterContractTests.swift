@@ -106,6 +106,8 @@ final class KernelParameterContractTests: XCTestCase {
             entry("drums_ride_tune", "Ride Tune", .amount, -24...24, 0),
             entry("drums_ride_decay", "Ride Decay", .amount, 0.1...4, 1),
             entry("drums_ride_level", "Ride Level", .amount, 0...1, 1),
+            // Appended 2026-12-04: whether notes 56 and 75 sound (silent until chosen, as they were).
+            entry("drums_percussionNotes", "Notes 56, 75", .choice, 0...1, 0, ["Silent", "Cowbell, Clave"]),
         ])
     }
 

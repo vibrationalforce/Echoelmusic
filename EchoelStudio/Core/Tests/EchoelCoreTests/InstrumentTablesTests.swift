@@ -64,16 +64,17 @@ final class InstrumentTablesTests: XCTestCase {
     func testEachDeviceHasOneTableInItsPluginsOrder() {
         XCTAssertEqual(InstrumentDevice.synth.parameters, SynthParameter.all)
         XCTAssertEqual(InstrumentDevice.drums.parameters.first?.key.rawValue, "drums.level", "the level stays at address 0")
-        XCTAssertEqual(InstrumentDevice.drums.parameters.count, 11 + 3 * SynthParameter.drumPieces.count + 6 + 8)
-        XCTAssertEqual(InstrumentDevice.drums.parameters.suffix(21).map(\.key.rawValue),
+        XCTAssertEqual(InstrumentDevice.drums.parameters.count, 11 + 3 * SynthParameter.drumPieces.count + 6 + 9)
+        XCTAssertEqual(InstrumentDevice.drums.parameters.suffix(22).map(\.key.rawValue),
                        ["drums.kickModel", "drums.snareModel", "drums.clapModel",
                         "drums.sideStick", "drums.rim.tune", "drums.rim.decay", "drums.rim.level",
                         "drums.cowbell.tune", "drums.cowbell.decay", "drums.cowbell.level",
                         "drums.clave.tune", "drums.clave.decay", "drums.clave.level",
                         "drums.midTomNotes", "drums.rideNotes",
                         "drums.midTom.tune", "drums.midTom.decay", "drums.midTom.level",
-                        "drums.ride.tune", "drums.ride.decay", "drums.ride.level"],
-                       "appended after the pieces' rows: the cowbell's and the clave's after the rim's, then the two note choices and the mid tom's and the ride's rows")
+                        "drums.ride.tune", "drums.ride.decay", "drums.ride.level",
+                        "drums.percussionNotes"],
+                       "appended after the pieces' rows: the cowbell's and the clave's after the rim's, then the two note choices and the mid tom's and the ride's rows, and last the choice of notes 56 and 75")
         XCTAssertEqual(InstrumentDevice.sampler.parameters.map(\.key.rawValue),
                        ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode"])
         XCTAssertEqual(InstrumentDevice.plugin.parameters, [])

@@ -77,6 +77,9 @@ public struct DrumKit: Sendable {
     /// What notes 51 and 59, the General MIDI ride cymbals, and 53, the ride bell, play: the
     /// crash on 51 and 59 and nothing on 53 (as always), or the ride on all three.
     public enum RideNotes: Int, Sendable { case crash, ride }
+    /// What notes 56 and 75, the General MIDI cowbell and claves, play: nothing (as they always did,
+    /// so a song or a MIDI file that has such notes sounds as it always has), or the cowbell and the clave.
+    public enum PercussionNotes: Int, Sendable { case silent, played }
 
     private var voices: [DrumVoice]
     /// The hands' clap is a voice of its own beside the pieces' voices; a noise clap that still rings
@@ -86,6 +89,7 @@ public struct DrumKit: Sendable {
     private var sideStickRim = false
     private var midToms = false
     private var rides = false
+    private var percussion = false
     private let sampleRate: Float
 
     public init(sampleRate: Float = 48_000) {
@@ -98,11 +102,13 @@ public struct DrumKit: Sendable {
     public var activeVoiceCount: Int { voices.reduce(hands.isActive ? 1 : 0) { $0 + ($1.isActive ? 1 : 0) } }
 
     /// The piece `pitch` strikes in this kit: the General MIDI map, with note 37 the rim, notes
-    /// 47 and 48 the mid tom and notes 51, 53 and 59 the ride once each is chosen.
+    /// 47 and 48 the mid tom, notes 51, 53 and 59 the ride and notes 56 and 75 the cowbell and the
+    /// clave once each is chosen (nothing plays on 56 and 75 before).
     public func piece(forPitch pitch: UInt8) -> Piece? {
         if pitch == 37, sideStickRim { return .rim }
         if pitch == 47 || pitch == 48, midToms { return .midTom }
         if pitch == 51 || pitch == 53 || pitch == 59, rides { return .ride }
+        if pitch == 56 || pitch == 75 { return percussion ? Piece.forPitch(pitch) : nil }
         return Piece.forPitch(pitch)
     }
 
@@ -176,6 +182,12 @@ public struct DrumKit: Sendable {
     /// Render-safe.
     public mutating func setRideNotes(_ choice: RideNotes) {
         rides = choice == .ride
+    }
+
+    /// Whether notes 56 and 75 sound from their next hit on; a ringing cowbell or clave finishes.
+    /// Render-safe.
+    public mutating func setPercussionNotes(_ choice: PercussionNotes) {
+        percussion = choice == .played
     }
 
     /// The snare's model from its next hit on. Render-safe.

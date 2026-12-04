@@ -41,6 +41,7 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
     private let sideStickAddress: Int
     private let midTomNotesAddress: Int
     private let rideNotesAddress: Int
+    private let percussionNotesAddress: Int
     /// Per piece (kit order): tune, decay, level.
     private let pieceAddresses: UnsafeMutablePointer<SIMD4<Int32>>
     /// How many pieces the kit has, counted once in `init`: the render thread walks the pieces by
@@ -89,6 +90,7 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
         sideStickAddress = address(SynthParameter.drumsSideStick.key.rawValue)
         midTomNotesAddress = address(SynthParameter.drumsMidTomNotes.key.rawValue)
         rideNotesAddress = address(SynthParameter.drumsRideNotes.key.rawValue)
+        percussionNotesAddress = address(SynthParameter.drumsPercussionNotes.key.rawValue)
         pieceCount = DrumKit.Piece.allCases.count
         pieceAddresses = .allocate(capacity: pieceCount)
         pieceAddresses.initialize(repeating: SIMD4(repeating: -1), count: pieceCount)
@@ -165,6 +167,7 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
         kit.setSideStick(value(Int32(sideStickAddress), 0).rounded() == 1 ? .rim : .clap)
         kit.setMidTomNotes(value(Int32(midTomNotesAddress), 0).rounded() == 1 ? .midTom : .highTom)
         kit.setRideNotes(value(Int32(rideNotesAddress), 0).rounded() == 1 ? .ride : .crash)
+        kit.setPercussionNotes(value(Int32(percussionNotesAddress), 0).rounded() == 1 ? .played : .silent)
     }
 
     // MARK: - Render thread
