@@ -84,7 +84,7 @@ public final class ProjectStore {
             try command.apply(to: &draft)
         }
         guard draft != project else { return }
-        let song = draft
+        let song = project
         func absorbed(_ snapshot: Project) -> Project {
             var copy = snapshot
             for command in commands where Self.belongs(command, capturedIn: song, to: snapshot) {
