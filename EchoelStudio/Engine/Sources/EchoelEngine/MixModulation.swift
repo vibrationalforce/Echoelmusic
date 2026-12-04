@@ -11,8 +11,8 @@ import Foundation
 /// from the song position (`Modulation.songLFO`, `Modulation.songWeave`), so they move an export
 /// exactly as they move playback; `envelope.1` from the song's Envelope Follower after its last
 /// piece, which the engine cuts on the song's 64-frame grid while such a route plays
-/// (`EngineCore.followerSegment`): the same readings in an export, plus one where a device buffer
-/// ends between two points of the grid.
+/// (`EngineCore.followerSegment`; a piece that carries a fade runs on to a later point): the same
+/// readings in an export, plus one where a device buffer ends between two points of the grid.
 public struct MixModulation: Sendable {
     /// One enabled route, reduced to plain values. `source` is its `ModulationInputs` cell; a
     /// route on the song clock (`lfo.1`, `weave.1` — `weave`) reads the position instead.

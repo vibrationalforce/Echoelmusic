@@ -1,4 +1,4 @@
-import EchoelDSP
+@testable import EchoelDSP
 import XCTest
 
 final class HarmonicsTests: XCTestCase {
@@ -141,6 +141,149 @@ final class HarmonicsTests: XCTestCase {
         XCTAssertTrue(l.allSatisfy(\.isFinite) && r.allSatisfy(\.isFinite))
         XCTAssertEqual(l[100], 0)
         XCTAssertGreaterThan(l.suffix(1_000).map { abs($0) }.max() ?? 0, 0.3)
+    }
+
+    // MARK: - Sounds that are not one steady tone
+
+    /// `seconds` of tones (`hz`, `amplitude` each) at `sampleRate`.
+    private func tones(_ hz: [Double], amplitude: Double, seconds: Double = 1, sampleRate: Double) -> [Float] {
+        (0..<Int(seconds * sampleRate)).map { (index: Int) -> Float in
+            Float(hz.reduce(0) { $0 + amplitude * sin(2 * Double.pi * $1 * Double(index) / sampleRate) })
+        }
+    }
+
+    /// The amplitude of `hz` in the last half second of `signal` at `sampleRate`.
+    private func amplitude(_ signal: [Float], at hz: Double, sampleRate: Double) -> Double {
+        let part = signal.suffix(Int(sampleRate / 2))
+        let w = 2 * Double.pi * hz / sampleRate
+        var s1 = 0.0, s2 = 0.0
+        for x in part {
+            let s0 = Double(x) + 2 * cos(w) * s1 - s2
+            s2 = s1
+            s1 = s0
+        }
+        let power = s1 * s1 + s2 * s2 - 2 * cos(w) * s1 * s2
+        return 2 * Swift.max(power, 0).squareRoot() / Double(part.count)
+    }
+
+    private var everythingUp: Harmonics.Settings {
+        .init(evenDrive: 1, evenFrequency: 20, evenLevel: 1, oddDrive: 1, oddFrequency: 20, oddLevel: 1)
+    }
+
+    /// When the sound ends, what the generators add ends with it: it is never louder than it was
+    /// while the tone sounded, and `tailSeconds` later it is under −100 dBFS at every rate. (A
+    /// follower of the level that fell slower than the sound once left the 2nd generator's offset
+    /// standing: a thump of −19 dBFS out of silence.)
+    func testWhenTheSoundEndsTheHarmonicsEndWithIt() {
+        for sampleRate in [44_100.0, 48_000, 96_000] {
+            for settings in [Harmonics.Settings(), everythingUp] {
+                for hz in [60.0, 240, 2_000] {
+                    // Whole cycles, then silence: the tone ends on a zero crossing.
+                    let sounding = Int((0.5 * hz).rounded() / hz * sampleRate)
+                    var input = tones([hz], amplitude: 0.5, sampleRate: sampleRate)
+                    for index in sounding..<input.count { input[index] = 0 }
+                    let (out, _) = run(Harmonics(sampleRate: sampleRate, settings: settings), input)
+                    let late = out[(sounding + Int(Harmonics.tailSeconds * sampleRate))...].map { abs($0) }.max() ?? 1
+                    XCTAssertLessThan(late, 1e-5, "\(hz) Hz at \(sampleRate), even level \(settings.evenLevel)")
+                    let added = ((sounding / 2)..<sounding).map { abs(out[$0] - input[$0]) }.max() ?? 0
+                    let early = out[sounding...].map { abs($0) }.max() ?? 1
+                    XCTAssertLessThan(early, 1.25 * added + 0.01, "and nothing louder than the harmonics were")
+                }
+            }
+        }
+    }
+
+    /// Two tones keep their own level and gain tones above them only: their overtones and the
+    /// tones at their sums. Nothing of the tones themselves is added or taken, and next to nothing
+    /// appears below them.
+    func testTwoTonesKeepTheirLevelAndGainTonesAboveThem() {
+        let pair = tones([300, 470], amplitude: 0.3, sampleRate: rate)
+        var odd = everythingUp
+        odd.evenLevel = 0
+        let (third, _) = run(Harmonics(sampleRate: rate, settings: odd), pair)
+        XCTAssertEqual(amplitude(third, at: 300), 0.3, accuracy: 0.003, "the lower tone as it was")
+        XCTAssertEqual(amplitude(third, at: 470), 0.3, accuracy: 0.003, "the upper tone as it was")
+        XCTAssertGreaterThan(decibels(amplitude(third, at: 1_070)), -30, "twice the lower plus the upper")
+        XCTAssertGreaterThan(decibels(amplitude(third, at: 900)), -40, "the lower tone's 3rd")
+        XCTAssertLessThan(decibels(amplitude(third, at: 130)), -60, "twice the lower less the upper: below both")
+        var even = everythingUp
+        even.oddLevel = 0
+        let (second, _) = run(Harmonics(sampleRate: rate, settings: even), pair)
+        XCTAssertEqual(amplitude(second, at: 300), 0.3, accuracy: 0.003)
+        XCTAssertEqual(amplitude(second, at: 470), 0.3, accuracy: 0.003)
+        XCTAssertGreaterThan(decibels(amplitude(second, at: 770)), -30, "the sum of the two")
+        XCTAssertLessThan(decibels(amplitude(second, at: 170)), -55, "their difference: below both")
+    }
+
+    /// From 48 kHz up the generators listen to the same band, so a sound gains the same overtones
+    /// at every rate: a tone well inside the band and one at its edge, where the 2nd generator
+    /// hears 3 dB less. (The band once grew with the rate: twice the top at 96 kHz.)
+    func testItSoundsTheSameAtEverySampleRateFrom48kHzUp() {
+        for hz in [5_000.0, 9_000] {
+            var levels: [Double] = []
+            for sampleRate in [48_000.0, 96_000, 192_000] {
+                var settings = everythingUp
+                settings.oddLevel = 0
+                let (out, _) = run(Harmonics(sampleRate: sampleRate, settings: settings),
+                                   tones([hz], amplitude: 0.5, sampleRate: sampleRate))
+                levels.append(decibels(amplitude(out, at: 2 * hz, sampleRate: sampleRate)))
+            }
+            XCTAssertGreaterThan(levels[0], -20, "the 2nd of a \(hz) Hz tone is made")
+            XCTAssertEqual(levels[1], levels[0], accuracy: 0.5, "\(hz) Hz: 96 kHz as 48 kHz")
+            XCTAssertEqual(levels[2], levels[0], accuracy: 0.5, "\(hz) Hz: 192 kHz as 48 kHz")
+        }
+    }
+
+    /// One wild sample that a `Float` still carries does not fill the generators' filters or hold
+    /// their followers up: a second later the sound gains what it gains without it. (A follower
+    /// once took the sample whole and was seconds in falling.)
+    func testAWildSampleDoesNotFillTheGenerators() {
+        let tone = tones([300], amplitude: 0.5, seconds: 2, sampleRate: rate)
+        var wild = tone
+        wild[4_800] = 1e30
+        let (clean, _) = run(Harmonics(sampleRate: rate, settings: everythingUp), tone)
+        let (out, _) = run(Harmonics(sampleRate: rate, settings: everythingUp), wild)
+        XCTAssertTrue(out.allSatisfy(\.isFinite))
+        let late = zip(out, clean).dropFirst(4_800 + 48_000).map { abs($0 - $1) }.max() ?? 1
+        XCTAssertLessThan(late, 1e-4, "a second later the generators are back")
+    }
+
+    /// A change of `channels` starts every generator empty: the ones that rested do not come in
+    /// with what they last heard.
+    func testAChangeOfChannelsStartsTheGeneratorsEmpty() {
+        let harmonics = Harmonics(sampleRate: rate, settings: everythingUp)
+        _ = run(harmonics, sine(200, frames: 4_800))
+        harmonics.settings.channels = 1
+        _ = run(harmonics, [Float](repeating: 0, count: 1))
+        harmonics.settings.channels = 2
+        let (l, r) = run(harmonics, [Float](repeating: 0, count: 4_800))
+        XCTAssertEqual(l.map { abs($0) }.max(), 0, "silence in, silence out")
+        XCTAssertEqual(r.map { abs($0) }.max(), 0)
+    }
+
+    /// The two chains of a generator's pair are a quarter cycle apart from 15 Hz up, at every rate.
+    func testThePairIsAQuarterCycleApart() {
+        for sampleRate in [44_100.0, 48_000, 96_000, 192_000] {
+            let sections = Harmonics.pairSections
+            let c = Harmonics.quarterCyclePair(sections: sections, edge: Harmonics.pairEdge, sampleRate: sampleRate)
+            XCTAssertEqual(c.count, 2 * sections)
+            XCTAssertTrue(c.allSatisfy { $0 > 0 && $0 < 1 }, "every section is stable")
+            // The phase of one chain at `w` radians a sample: each section is (c − z⁻²)/(1 − c·z⁻²).
+            func phase(_ chain: ArraySlice<Double>, _ w: Double, wait: Double) -> Double {
+                chain.reduce(-wait * w) { sum, c in
+                    sum + atan2(sin(2 * w), c - cos(2 * w)) - atan2(c * sin(2 * w), 1 - c * cos(2 * w))
+                }
+            }
+            var worst = 0.0
+            for step in 0...2_000 {
+                let hz = Harmonics.pairEdge * pow(sampleRate / 4 / Harmonics.pairEdge, Double(step) / 2_000)
+                let w = 2 * Double.pi * hz / sampleRate
+                let apart = phase(c[..<sections], w, wait: 0) - phase(c[sections...], w, wait: 1)
+                let turned = apart - 2 * Double.pi * (apart / (2 * Double.pi)).rounded()
+                worst = Swift.max(worst, abs(abs(turned) - Double.pi / 2))
+            }
+            XCTAssertLessThan(worst * 180 / Double.pi, sampleRate > 100_000 ? 2 : 1, "degrees off at \(sampleRate)")
+        }
     }
 
     func testValuesOutsideTheirRangesAreHeldToThem() {

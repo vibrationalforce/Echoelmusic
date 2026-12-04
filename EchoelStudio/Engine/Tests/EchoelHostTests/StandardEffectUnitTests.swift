@@ -236,8 +236,6 @@ final class StandardEffectUnitTests: XCTestCase {
         XCTAssertEqual(cleared.parameterTree?.parameter(withAddress: 2)?.value, 1, "the parameters stay")
     }
 
-    /// A host's bypass passes the input through untouched, and the effect plays again when the
-    /// host switches it back on (review 2026-10-23: GarageBand's switch did nothing before).
     /// A host that hands the unit no musical context and no transport state (the blocks are
     /// missing) still hears Duck: it runs at its own count, a quarter note at 120 BPM.
     func testWithoutTheHostsBlocksDuckRunsAtItsOwnCount() throws {
@@ -250,6 +248,8 @@ final class StandardEffectUnitTests: XCTestCase {
         XCTAssertEqual(out[24_150], 0.2, accuracy: 0.05, "and down again one quarter later")
     }
 
+    /// A host's bypass passes the input through untouched, and the effect plays again when the
+    /// host switches it back on (review 2026-10-23: GarageBand's switch did nothing before).
     func testTheHostsBypassPassesTheInputThrough() throws {
         let delay = try unit(.delay)
         let tree = try XCTUnwrap(delay.parameterTree)
