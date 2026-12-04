@@ -53,6 +53,18 @@ public struct SongKey: Equatable, Sendable {
     }
 }
 
+/// Stored choices for the source of a harmonizer's tonal frame.
+public enum HarmonyKeySource: Int, CaseIterable, Sendable {
+    case song, own
+
+    public var title: String { self == .song ? "Song" : "Own" }
+}
+
+/// Parameter identifiers appended after the six original controls.
+public enum HarmonyKeyParameter: String, CaseIterable, Sendable {
+    case keySource, key, scale
+}
+
 /// How the harmonizer sets its voices (VOX, founder 2026-11-01: "Harmonizer mit gregorianischen und
 /// anderen traditionellen Chor-Stilen"). Free plays the three voices at the intervals chosen for
 /// them, as the harmonizer always did; every other style is one of the ways singers added lines to
