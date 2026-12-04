@@ -211,8 +211,7 @@ final class OfflineBakeTests: XCTestCase {
 
     /// A moved held tone never clicks, at its edges or inside: no two neighbouring samples lie
     /// further apart than in a steady tone at the highest pitch it reaches, here an octave up.
-    /// Switching from the original to the moved voice at once, without the glide, steps about
-    /// eight times that far.
+    /// The glide's own shape is pinned by `testAMovesEdgeIsAGlideCentredOnIt`.
     func testAMovedNoteNeverClicks() throws {
         let input = sine(hertz: 220, seconds: 2)
         let moves = [OfflineBake.NoteMove(start: Int(0.5 * rate), length: Int(0.5 * rate), cents: 1_200),
@@ -223,5 +222,74 @@ final class OfflineBakeTests: XCTestCase {
         XCTAssertLessThan(largest, 1.1 * steady)
         XCTAssertEqual(output.left, output.right, "both sides move alike")
         XCTAssertTrue(output.left.allSatisfy(\.isFinite))
+    }
+
+    /// A tone of two partials with a phase that is not zero at its end.
+    private func voice(seconds: Double) -> [Float] {
+        let count = Int(seconds * rate)
+        return (0..<count).map { (index: Int) -> Float in
+            let t = Double(index) / rate
+            return Float(0.4 * sin(2 * Double.pi * 233 * t + 0.7) + 0.1 * sin(2 * Double.pi * 699 * t + 0.3))
+        }
+    }
+
+    /// Before a move and once it has glided out, the output is the input sample for sample: the
+    /// moved note leaves the rest of the take where it was, in time and in sound, whichever way
+    /// it moved. A head left where the move parked it plays the rest up to 11 ms off.
+    func testTheRestOfTheTakeIsTheOriginalSampleForSample() throws {
+        let input = voice(seconds: 1.2)
+        for shift in [1_200.0, 300, -500] {
+            let move = OfflineBake.NoteMove(start: Int(0.3 * rate), length: Int(0.3 * rate), cents: shift)
+            let output = try XCTUnwrap(OfflineBake.notesMoved(.init(left: input, right: input), sampleRate: rate, moves: [move]))
+            let glide = Int(OfflineBake.moveGlideSeconds * rate / 2) + 1
+            let before = 0..<(move.start - glide)
+            // After the glide, the head's farthest reach and the way back to the input.
+            let after = (move.start + move.length + glide + Int((SpliceHead.farthest + OfflineBake.moveReturnSeconds) * rate))..<input.count
+            XCTAssertEqual(Array(output.left[before]), Array(input[before]), "\(shift): before the move")
+            XCTAssertEqual(Array(output.left[after]), Array(input[after]), "\(shift): after it")
+            let moved = try XCTUnwrap(measuredHertz(output.left, in: Int(0.35 * rate)..<Int(0.55 * rate)))
+            XCTAssertEqual(cents(moved, from: 233), shift, accuracy: 8, "\(shift): the note itself moved")
+        }
+    }
+
+    /// A move up to the stretch's end still ends in sound, never in a run of silence with a step
+    /// before it: past the end the head reads the take mirrored, not zeros.
+    func testAMoveUpToTheEndEndsWithoutASilence() throws {
+        let input = voice(seconds: 1)
+        for shift in [1_200.0, 300, 100] {
+            let move = OfflineBake.NoteMove(start: Int(0.3 * rate), length: input.count, cents: shift)
+            let output = try XCTUnwrap(OfflineBake.notesMoved(.init(left: input), sampleRate: rate, moves: [move]))
+            let silentTail = output.left.reversed().prefix { $0 == 0 }.count
+            XCTAssertEqual(silentTail, 0, "\(shift): no silent tail")
+            let top = 699 * Foundation.pow(2, shift / 1_200)
+            let steady = (0.4 * 233 + 0.1 * 699) * Foundation.pow(2, shift / 1_200) * 2 * Double.pi / rate
+            let tail = Array(output.left[(input.count - 4_800)...])
+            let largest = zip(tail, tail.dropFirst()).reduce(0.0) { Swift.max($0, Double(Swift.abs($1.1 - $1.0))) }
+            XCTAssertLessThan(largest, 1.25 * steady, "\(shift): no step at the end (partial up to \(Int(top)) Hz)")
+        }
+    }
+
+    /// A second move after the voice has gone back to the input starts from the input without a
+    /// seam: the head waits at its centre between moves, not where the first one left it.
+    func testASecondMoveStartsFromTheInputWithoutASeam() throws {
+        let input = voice(seconds: 1.2)
+        let moves = [OfflineBake.NoteMove(start: Int(0.2 * rate), length: Int(0.2 * rate), cents: 1_200),
+                     OfflineBake.NoteMove(start: Int(0.7 * rate), length: Int(0.2 * rate), cents: 300)]
+        let output = try XCTUnwrap(OfflineBake.notesMoved(.init(left: input), sampleRate: rate, moves: moves))
+        let steady = (0.4 * 233 + 0.1 * 699) * 2 * 2 * Double.pi / rate
+        let largest = zip(output.left, output.left.dropFirst()).reduce(0.0) { Swift.max($0, Double(Swift.abs($1.1 - $1.0))) }
+        XCTAssertLessThan(largest, 1.1 * steady)
+    }
+
+    /// Moves whose cents do not add up evenly in binary still hand back to the input exactly once
+    /// they are over: the curve comes back to exactly 0 (pinned; measured so, no fix behind it).
+    func testMovesThatAddUnevenlyStillEndInTheInput() throws {
+        let input = voice(seconds: 1)
+        let moves = [OfflineBake.NoteMove(start: Int(0.10 * rate), length: Int(0.30 * rate), cents: 33.3),
+                     OfflineBake.NoteMove(start: Int(0.15 * rate), length: Int(0.10 * rate), cents: 71.7),
+                     OfflineBake.NoteMove(start: Int(0.20 * rate), length: Int(0.15 * rate), cents: -10.1)]
+        let output = try XCTUnwrap(OfflineBake.notesMoved(.init(left: input), sampleRate: rate, moves: moves))
+        let after = Int(0.55 * rate)..<input.count
+        XCTAssertEqual(Array(output.left[after]), Array(input[after]))
     }
 }

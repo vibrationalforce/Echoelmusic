@@ -19,7 +19,8 @@ import Foundation
 ///   result lines up with the original frame for frame.
 /// · **Moved notes** (the pitch editor) drive the same splice head by moves the editor stores
 ///   instead of a target the key gives: each moved note sounds its cents higher or lower, the
-///   pitch gliding over `moveGlideSeconds` at its edges, and the rest of the stretch keeps its own.
+///   pitch gliding over `moveGlideSeconds` at its edges, and the rest of the stretch is the input
+///   itself, sample for sample.
 /// · **Granular texture** is `Granulator` fully wet over the stretch, the grains reading around
 ///   the moment they play: the read position is set back by exactly what the output is set back
 ///   by, so the texture stays where its material was. The same input, settings and seed give the
@@ -148,11 +149,19 @@ public enum OfflineBake {
     /// The span a move's edge is spread over, in seconds, centred on the edge: the pitch glides
     /// into a moved note and out of it instead of jumping on the frame a note was heard to start.
     public static let moveGlideSeconds = 0.02
+    /// After a move has glided out, the moved voice fades back to the input over this long: the
+    /// head is wherever the move left it, a few milliseconds off, and the input is where the rest
+    /// of the take belongs.
+    public static let moveReturnSeconds = 0.01
 
     /// `audio` with each of `moves` sounding `cents` higher or lower over its frames and the rest
-    /// at its own pitch, through the pitch correction's splice head: the period the tracker hears
-    /// keeps every splice in phase, and the head's delay is taken back out, so the result lines up
-    /// with the original frame for frame. Like the correction it moves the formants with the
+    /// the input itself, through the pitch correction's splice head: the period the tracker hears
+    /// keeps every splice in phase. Outside a move the head rests at its centre, a whole number of
+    /// samples behind, and the output is the input, sample for sample; a move starts there, so it
+    /// starts from the input without a seam, reads its pitch at the input frame under the head,
+    /// and once it has glided out the moved voice fades back to the input over
+    /// `moveReturnSeconds`. Past the stretch's end the head reads the stretch mirrored, so a move
+    /// up to the end never runs into silence. Like the correction it moves the formants with the
     /// pitch. A move's cents are held to `moveReach` and its frames to the stretch; one that is
     /// not a number, of no frames or of 0 cents moves nothing. Overlapping moves add. Without a
     /// move left it is the input itself, every value that is not a number read as silence.
@@ -171,25 +180,41 @@ public enum OfflineBake {
         let history = StereoHistory(seconds: 0.08, sampleRate: rate)
         var head = SpliceHead(sampleRate: rate)
         let lead = Int((SpliceHead.delaySeconds * rate).rounded())
+        let returnStep = 1 / Float(Swift.max(1, Int((moveReturnSeconds * rate).rounded())))
         var outLeft = [Float](repeating: 0, count: count)
         var outRight: [Float]? = right == nil ? nil : [Float](repeating: 0, count: count)
         var frame = -1
+        // How much of the output is the moved voice: 1 while a move plays, falling to 0 after it.
+        var wet: Float = 0
         for i in 0..<(count + lead) {
             if i % cancelStride == 0, isCancelled() { return nil }
-            // The head reads about `lead` frames behind what it is given: the move it plays now
-            // belongs to that frame of the input.
+            // The output frame now: the head reads `lead` frames behind what it is given while it
+            // rests at its centre.
             let reading = i - lead
             while frame + 1 < frames.count, frames[frame + 1].time <= reading { frame += 1 }
             let period = frame >= 0 ? frames[frame].period : 0
-            let semitones = reading >= 0 && reading < count ? shifts[reading] : 0
-            let l = i < count ? left[i] : 0
-            let r = i < count ? (right?[i] ?? l) : 0
-            history.push(l, r)
-            head.advance(ratio: Foundation.pow(2, semitones / 12), period: period)
+            // Past the end, the stretch mirrored on its last frame instead of silence.
+            let source = i < count ? i : Swift.max(0, 2 * (count - 1) - i)
+            let l = count > 0 ? left[source] : 0
+            history.push(l, right?[source] ?? l)
+            // The move belongs to the input frame the head reads, wherever a move took it.
+            let under = i - Int(head.distance.rounded())
+            let semitones = under >= 0 && under < count ? shifts[under] : 0
+            let moving = semitones != 0 || (reading >= 0 && reading < count && shifts[reading] != 0)
+            if moving { wet = 1 }
+            if wet > 0 {
+                head.advance(ratio: Foundation.pow(2, semitones / 12), period: period)
+            } else {
+                head.park(at: Double(lead))
+            }
             let (oL, oR) = head.read(history)
+            let mix = wet
+            if !moving { wet = Swift.max(0, wet - returnStep) }
             guard reading >= 0 else { continue }
-            outLeft[reading] = oL.isFinite ? oL : 0
-            if outRight != nil { outRight?[reading] = oR.isFinite ? oR : 0 }
+            let dryL = left[reading], dryR = right?[reading] ?? dryL
+            let wetL = oL.isFinite ? oL : dryL, wetR = oR.isFinite ? oR : dryR
+            outLeft[reading] = mix > 0 ? dryL + (wetL - dryL) * mix : dryL
+            if outRight != nil { outRight?[reading] = mix > 0 ? dryR + (wetR - dryR) * mix : dryR }
         }
         return Audio(left: outLeft, right: outRight)
     }

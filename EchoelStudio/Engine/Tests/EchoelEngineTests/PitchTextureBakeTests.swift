@@ -87,6 +87,8 @@ final class PitchTextureBakeTests: XCTestCase {
         XCTAssertEqual(hertz(output.left, from: 52_000, to: 68_000), fifth, accuracy: fifth * 0.003, "the note, a fifth up")
         XCTAssertEqual(hertz(output.left, from: 8_000, to: 40_000), 220, accuracy: 220 * 0.003, "before it, its own pitch")
         XCTAssertEqual(hertz(output.left, from: 80_000, to: 100_000), 220, accuracy: 220 * 0.003, "and after it")
+        XCTAssertEqual(Array(output.left[..<46_000]), Array(stretch.left[..<46_000]), "before it, the original itself")
+        XCTAssertEqual(Array(output.left[76_000...]), Array(stretch.left[76_000...]), "and after it, sample for sample")
 
         // With the correction toward the key, the moves come after it.
         let both = RegionBaking(source: MediaID(), sourceOffset: offset, pitchCorrection: .init(strength: 1, notes: [note]))
