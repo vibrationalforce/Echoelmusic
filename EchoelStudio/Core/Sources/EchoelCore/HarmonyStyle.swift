@@ -73,7 +73,7 @@ public enum HarmonyKeyParameter: String, CaseIterable, Sendable {
 /// century), fauxbourdon (15th century) — and the held ison of Byzantine chant.
 ///
 /// The harmonizer stores the style as the INDEX of its choice (an Audio Unit indexed parameter, the
-/// last of the effect's list), so the order is frozen like the intervals' (`StoredNamesTests`):
+/// sixth in the effect's list), so the order is frozen like the intervals' (`StoredNamesTests`):
 /// never reorder, a new style goes at the end. An insert saved before styles existed has no value
 /// for it and plays Free, as it did.
 public enum HarmonyStyle: Int, CaseIterable, Sendable, Identifiable {
@@ -98,8 +98,8 @@ public enum HarmonyStyle: Int, CaseIterable, Sendable, Identifiable {
         case .free: "Each voice sings the interval chosen for it."
         case .organum: "Parallel organum of the 9th century: a fifth and an octave below the melody."
         case .organumAtTheFourth: "Parallel organum at the fourth: a fourth and an octave below the melody."
-        case .fauxbourdon: "Fauxbourdon of the 15th century: a fourth and a sixth below the melody, the sixth in the song's key."
-        case .diatonicThirds: "A third above and a third below the melody, each major or minor as the song's key has it."
+        case .fauxbourdon: "Fauxbourdon of the 15th century: a fourth and a sixth below the melody, the sixth in the selected key."
+        case .diatonicThirds: "A third above and a third below the melody, each major or minor as the selected key has it."
         case .ison: "The ison of Byzantine chant: one voice holds the key's root below the melody."
         }
     }

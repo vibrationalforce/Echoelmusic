@@ -81,6 +81,7 @@ extension StandardEffectPanel {
                     .strokeBorder(Theme.Color.borderStrong, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .disabled(!engine.plugins.isLoaded(.insert(insert)))
         .accessibilityHint(effect == .harmonizer ? "Follows the song’s key." : "Copies the song’s tuning and key.")
     }
 

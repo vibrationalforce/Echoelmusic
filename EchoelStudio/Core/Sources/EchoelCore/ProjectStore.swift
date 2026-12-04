@@ -110,11 +110,13 @@ public final class ProjectStore {
         case let .setInsertState(track, id, _):
             guard let now = try? song.requireInsert(id, on: track),
                   let then = try? snapshot.requireInsert(id, on: track) else { return false }
-            return song.tracks[now.0].inserts[now.1].plugin == snapshot.tracks[then.0].inserts[then.1].plugin
+            let current = song.tracks[now.0].inserts[now.1]
+            let previous = snapshot.tracks[then.0].inserts[then.1]
+            return current.plugin == previous.plugin && current.state == previous.state
         case let .setMasterInsertState(id, _):
             guard let now = song.masterInserts.first(where: { $0.id == id }),
                   let then = snapshot.masterInserts.first(where: { $0.id == id }) else { return false }
-            return now.plugin == then.plugin
+            return now.plugin == then.plugin && now.state == then.state
         default:
             return true
         }
