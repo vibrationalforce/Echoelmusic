@@ -363,15 +363,30 @@ final class SelfTestTests: XCTestCase {
     /// is not a number, none past full scale, and never silent — over the run the app makes, a bar
     /// untimed and a bar timed, so the kit strikes all eight pieces twice and the chords change on
     /// each of the 32 sixteenths.
+    ///
+    /// Each unit at each rate is measured as `run` measures it, with a scripted clock of its own,
+    /// side by side instead of one after another (`sideBySide`). The highest rate goes first: its
+    /// mastering chain is the longest single piece of the work.
     func testEveryBuiltInUnitRendersWholeAtTheThreeRates() {
-        for rate in [44_100.0, 48_000, 96_000] {
-            let test = SelfTest(sampleRate: rate, blockFrames: 256)
-            let bar = Int((SelfTest.barSeconds * rate / 256).rounded(.up))
+        let tests = [96_000.0, 48_000, 44_100].map { SelfTest(sampleRate: $0, blockFrames: 256) }
+        var all: [(test: Int, unit: any SelfTestUnit)] = []
+        for (index, test) in tests.enumerated() {
+            for unit in test.units() { all.append((index, unit)) }
+        }
+        // Each unit is played by the one piece of work that measures it.
+        let pieces = Apart(value: all)
+        let measurements = sideBySide(all.count) { index -> SelfTest.Measurement in
+            let piece = pieces.value[index]
             var now: UInt64 = 0
-            let result = test.run(clock: {
+            return tests[piece.test].measure(piece.unit, clock: {
                 now += 1_000
                 return now
             })
+        }
+        for (index, test) in tests.enumerated() {
+            let rate = test.sampleRate
+            let bar = Int((SelfTest.barSeconds * rate / 256).rounded(.up))
+            let result = SelfTest.Result(test, zip(all, measurements).filter { $0.0.test == index }.map(\.1))
             XCTAssertEqual(result.measurements.map(\.unit), storedNames)
             for measured in result.measurements {
                 XCTAssertEqual(measured.sampleRate, rate)
