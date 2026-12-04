@@ -175,7 +175,7 @@ public final class EffectKernel: @unchecked Sendable {
         frequencyShifter = effect == .frequencyShifter ? FrequencyShifter(sampleRate: self.sampleRate) : nil
         pitchCorrector = effect == .pitchCorrection ? PitchCorrector(sampleRate: self.sampleRate) : nil
         harmonizer = effect == .harmonizer ? Harmonizer(sampleRate: self.sampleRate) : nil
-        granulator = effect == .granular ? Granulator(sampleRate: self.sampleRate) : nil
+        granulator = effect == .granular || effect == .granularFreeze ? Granulator(sampleRate: self.sampleRate) : nil
         formantFilter = effect == .formantFilter ? FormantFilter(sampleRate: self.sampleRate) : nil
         transientDesigner = effect == .transientDesigner ? TransientDesigner(sampleRate: self.sampleRate) : nil
         midSide = effect == .midSide ? MidSide(sampleRate: self.sampleRate) : nil
@@ -376,8 +376,9 @@ public final class EffectKernel: @unchecked Sendable {
             tail = pass * (1 + Self.repeatsUntilSilent(feedback: held(2)))
         case .tape:
             tail = Tape.baseSeconds + Tape.wowSeconds + Tape.flutterSeconds
-        case .granular:
-            tail = Swift.min(held(3) + held(4), Granulator.memorySeconds) + held(0)
+        case .granular, .granularFreeze:
+            tail = effect == .granularFreeze && held(7) >= 0.5 ? Self.longestTailSeconds
+                : Swift.min(held(3) + held(4), Granulator.memorySeconds) + held(0)
         case .pitchCorrection:
             tail = PitchCorrector.tailSeconds
         case .harmonizer:
@@ -573,7 +574,7 @@ public final class EffectKernel: @unchecked Sendable {
         case .frequencyShifter: frequencyShifter?.process(left: left, right: right, frames: frames)
         case .pitchCorrection: pitchCorrector?.process(left: left, right: right, frames: frames)
         case .harmonizer: harmonizer?.process(left: left, right: right, frames: frames)
-        case .granular: granulator?.process(left: left, right: right, frames: frames)
+        case .granular, .granularFreeze: granulator?.process(left: left, right: right, frames: frames)
         case .formantFilter: formantFilter?.process(left: left, right: right, frames: frames)
         case .transientDesigner: transientDesigner?.process(left: left, right: right, frames: frames)
         case .midSide: midSide?.process(left: left, right: right, frames: frames)
@@ -723,8 +724,9 @@ public final class EffectKernel: @unchecked Sendable {
             let s = Harmonizer.Settings(first: shift(0), second: shift(1), third: shift(2), level: value(3),
                                         spread: value(4), voicing: Self.voicing(style, in: key))
             if s != harmonizer.settings { harmonizer.settings = s }
-        case .granular:
+        case .granular, .granularFreeze:
             guard let granulator else { return }
+            granulator.isFrozen = effect == .granularFreeze && value(7) >= 0.5
             let s = Granulator.Settings(size: value(0), density: value(1), pitch: value(2), position: value(3),
                                         spray: value(4), spread: value(5), mix: value(6))
             if s != granulator.settings { granulator.settings = s }
@@ -1118,7 +1120,7 @@ public final class EffectKernel: @unchecked Sendable {
             add("spread", "Spread", 0...1, 0.5, .amount)
             // Appended (VOX): an insert saved before it has no value here and plays Free, as it did.
             choose("style", "Style", HarmonyStyle.allCases.map(\.title), HarmonyStyle.free.rawValue)
-        case .granular:
+        case .granular, .granularFreeze:
             add("size", "Grain Size", 0.01...0.5, 0.08, .seconds)
             add("density", "Density", 0...1, 0.5, .amount)
             add("pitch", "Pitch", -24...24, 0, .amount)
@@ -1126,6 +1128,7 @@ public final class EffectKernel: @unchecked Sendable {
             add("spray", "Spray", 0...0.5, 0.05, .seconds)
             add("spread", "Spread", 0...1, 0.5, .amount)
             add("mix", "Mix", 0...1, 0.5, .amount)
+            if effect == .granularFreeze { add("freeze", "Freeze", 0...1, 0, .boolean) }
         case .formantFilter:
             // 0 "a" · 1 "e" · 2 "i" · 3 "o" · 4 "u", morphing in between: a number, so it sweeps.
             add("vowel", "Vowel", 0...4, 0, .amount)
