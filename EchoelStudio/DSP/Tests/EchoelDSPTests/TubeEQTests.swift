@@ -168,6 +168,11 @@ final class TubeEQTests: XCTestCase {
         // In blocks of any length the same comes out: the valve hears what came before the bad
         // sample before it is emptied.
         XCTAssertEqual(run(TubeEQ(sampleRate: rate, settings: .init(lowBoost: 12, highBoost: 12, drive: 12)), input, block: 37), out)
+        // Also with the bad sample first in its block, and last in it.
+        for block in [4_000, 4_001] {
+            XCTAssertEqual(run(TubeEQ(sampleRate: rate, settings: .init(lowBoost: 12, highBoost: 12, drive: 12)), input, block: block),
+                           out, "blocks of \(block)")
+        }
     }
 
     func testSettingsOutsideTheirRangesAreHeld() {

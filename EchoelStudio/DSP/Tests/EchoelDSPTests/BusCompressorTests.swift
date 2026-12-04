@@ -117,6 +117,39 @@ final class BusCompressorTests: XCTestCase {
         }
     }
 
+    /// The detector's high-pass stays out of the feedback loop. Inside it, every move of the gain
+    /// rang through the filter and came back as level: a bass note under a short attack threw the
+    /// reduction to 80 dB where it ends on 9. With the filter in front, the feedback circuit goes
+    /// no deeper under bass than the feed-forward one, whatever the corner.
+    func testBassDoesNotMakeTheFeedbackCircuitRing() {
+        func deepest(_ circuit: Int, corner: Double, ratio: Double, attack: Double, threshold: Double, knee: Double,
+                     at rate: Double) -> (deepest: Double, step: Double) {
+            var compressor = BusCompressor(sampleRate: rate, settings: .init(threshold: threshold, ratio: ratio, attack: attack,
+                                                                             release: 300, knee: knee, detectorHighPass: corner,
+                                                                             circuit: circuit))
+            var deepest = 0.0, step = 0.0, last = 0.0
+            for index in 0..<Int(0.5 * rate) {
+                var l = Float(0.7 * sin(2 * Double.pi * 50 * Double(index) / rate)), r = l
+                compressor.process(left: &l, right: &r, frames: 1)
+                let now = Double(compressor.reduction)
+                deepest = Swift.min(deepest, now)
+                step = Swift.max(step, Swift.abs(now - last))
+                last = now
+            }
+            return (deepest, step)
+        }
+        for rate in [44_100.0, 48_000] {
+            for (corner, ratio, attack, threshold, knee) in [(350.0, 10.0, 0.1, -30.0, 0.0), (150, 4, 0.1, -18, 6), (60, 10, 0.1, -18, 6)] {
+                let forward = deepest(0, corner: corner, ratio: ratio, attack: attack, threshold: threshold, knee: knee, at: rate)
+                let back = deepest(1, corner: corner, ratio: ratio, attack: attack, threshold: threshold, knee: knee, at: rate)
+                let which = "low cut \(corner) Hz, \(ratio):1, at \(rate) Hz"
+                XCTAssertLessThan(forward.deepest, -2, which)
+                XCTAssertGreaterThan(back.deepest, forward.deepest - 1.5, "\(which): \(back.deepest) dB against \(forward.deepest)")
+                XCTAssertLessThan(back.step, 2, "\(which): the reduction moves \(back.step) dB in one sample")
+            }
+        }
+    }
+
     func testTheReleaseIsTheTimeBackToAThird() {
         var compressor = BusCompressor(sampleRate: rate, settings: .init(threshold: -18, ratio: 4, release: 100, knee: 0,
                                                                          detectorHighPass: 20))
