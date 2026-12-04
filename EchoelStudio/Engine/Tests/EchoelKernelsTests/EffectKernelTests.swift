@@ -53,6 +53,23 @@ final class EffectKernelTests: XCTestCase {
             .squish: ["threshold", "ratio", "attack", "release", "detectorHighpass", "compMix", "strike", "body", "focus",
                       "gate", "fundamental", "ring", "foundation", "drive", "wash", "decay", "damping", "hitDuck",
                       "washLowCut", "echoGrid", "echoFeedback", "mix", "output"],
+            .deepmaster: ["input", "console", "consoleDrive", "even", "odd", "crosstalk", "tapeMix", "tapeDrive", "tapeSpeed",
+                          "tapeBias", "tapeBump", "tapeEmphasis", "tapeMemory", "tapeAutoGain", "lowBoostFrequency", "lowBoost",
+                          "lowAttenuation", "highBoostFrequency", "highBoost", "highBandwidth", "highAttenuationFrequency",
+                          "highAttenuation", "eqDomain", "highPass", "highPassSlope", "monoBelow", "punchFrequency", "punch",
+                          "punchQ", "mudFrequency", "mud", "mudQ", "presenceFrequency", "presence", "presenceQ", "airFrequency",
+                          "air", "airQ", "tilt", "tiltPivot", "glueThreshold", "glueDetectorHighPass", "glueAttack",
+                          "glueRelease", "glueAutoRelease", "glueRatio", "glueKnee", "glueMix", "glueFeedback", "glueMakeup",
+                          "muMix", "muDrive", "muThreshold", "muTime", "muMidSide", "muLink", "muMakeup", "lowSplit", "highSplit",
+                          "subSplit", "bodySplit", "airSplit", "bandAutoGain", "subShape", "subDrive", "subKnee", "subMix",
+                          "subThreshold", "subSolo", "bassShape", "bassDrive", "bassKnee", "bassMix", "bassThreshold", "bassSolo",
+                          "lowMidsShape", "lowMidsDrive", "lowMidsKnee", "lowMidsMix", "lowMidsThreshold", "lowMidsSolo",
+                          "bodyShape", "bodyDrive", "bodyKnee", "bodyMix", "bodyThreshold", "bodySolo", "presenceBandShape",
+                          "presenceBandDrive", "presenceBandKnee", "presenceBandMix", "presenceBandThreshold", "presenceBandSolo",
+                          "airBandShape", "airBandDrive", "airBandKnee", "airBandMix", "airBandThreshold", "airBandSolo",
+                          "limiterStyle", "lookahead", "limiterRelease", "ceiling", "output", "push", "vinyl", "discSideHighPass",
+                          "discTrim", "discHighLimit"],
+            .duck: ["rate", "depth", "attack", "release", "curve", "offset"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
@@ -93,7 +110,8 @@ final class EffectKernelTests: XCTestCase {
         let turned: [(StandardEffect, Int, Float)] = [(.formantFilter, 0, 3), (.transientDesigner, 2, -12),
                                                       (.midSide, 1, -12), (.multibandCompressor, 10, 12),
                                                       (.dynamicEQ, 7, -18), (.multibandClipper, 0, 24),
-                                                      (.deEsser, 3, 1), (.squish, 13, 18)]
+                                                      (.deEsser, 3, 1), (.squish, 13, 18),
+                                                      (.deepmaster, 0, 18), (.duck, 1, 0)]
         for (effect, address, value) in turned {
             let plain = process(EffectKernel(effect: effect, sampleRate: rate), tone)
             let kernel = EffectKernel(effect: effect, sampleRate: rate)
@@ -106,6 +124,39 @@ final class EffectKernelTests: XCTestCase {
         multiband.setParameter(2, -50)
         _ = process(multiband, tone)
         XCTAssertLessThan(multiband.gainReduction, -10, "the meter reads the multiband's deepest band")
+    }
+
+    /// The Duck keeps time with the host: its Rate is a named choice, and at 120 BPM a quarter is
+    /// 24 000 frames, so the level is lowest just after each quarter's start; a beat handed by the
+    /// host moves the shape, and no other effect keeps time.
+    func testTheDuckFallsOnTheHostsBeat() {
+        let parameters = EffectKernel.parameters(for: .duck)
+        XCTAssertEqual(parameters[0].unit, .choice)
+        XCTAssertEqual(parameters[0].choices, Duck.rateNames)
+        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).keepsTime }, [.duck])
+        let kernel = EffectKernel(effect: .duck, sampleRate: rate)
+        kernel.follow(beat: 0, tempo: 120, isPlaying: true)
+        let out = process(kernel, [Float](repeating: 1, count: 48_000))
+        for start in [0, 24_000] {
+            let window = Array(out[start..<(start + 24_000)])
+            let low = window.indices.min { window[$0] < window[$1] } ?? 0
+            XCTAssertEqual(window[low], 0.2, accuracy: 0.02)
+            XCTAssertLessThan(low, 480, "low at \(low)")
+        }
+        // Half a quarter in, the shape is rising: the first sample is far above the low.
+        let late = EffectKernel(effect: .duck, sampleRate: rate)
+        late.follow(beat: 0.5, tempo: 120, isPlaying: true)
+        XCTAssertGreaterThan(process(late, [Float](repeating: 1, count: 1_200))[1_199], 0.5)
+    }
+
+    /// A host that tells the Duck nothing still hears it: never followed, it runs at its own count,
+    /// a quarter note at 120 BPM. The same frames are read at the unit, where the host's blocks are
+    /// missing (`testWithoutTheHostsBlocksDuckRunsAtItsOwnCount`).
+    func testTheDuckThatIsNeverFollowedRunsAtItsOwnCount() {
+        let out = process(EffectKernel(effect: .duck, sampleRate: rate), [Float](repeating: 1, count: 48_000))
+        XCTAssertEqual(out[150], 0.2, accuracy: 0.05, "down by the depth after the attack")
+        XCTAssertEqual(out[23_900], 1, accuracy: 0.01, "back at full level before the next quarter")
+        XCTAssertEqual(out[24_150], 0.2, accuracy: 0.05, "and down again one quarter later")
     }
 
     /// The clipper's ranges and defaults as they shipped, and its delay reported to the host in
@@ -401,6 +452,84 @@ final class EffectKernelTests: XCTestCase {
         XCTAssertEqual(delay.tailSeconds, EffectKernel.longestTailSeconds)
     }
 
+    /// Deepmaster's controls reach its chain in the chain's own units: seconds become ms, 0 … 1
+    /// becomes %, a choice its index, a switch on or off. Set before the first block, the values
+    /// play at once, so the kernel renders what the chain renders with the same settings.
+    func testDeepmasterHandsItsControlsToTheChainInTheChainsUnits() {
+        let turned: [(String, Float)] = [("input", 6), ("console", 2), ("consoleDrive", 9), ("tapeMix", 0.4),
+                                         ("glueThreshold", -20), ("glueAttack", 0.005), ("glueMix", 0.5),
+                                         ("bassShape", 4), ("bassDrive", 12), ("bassMix", 0.8), ("bassSolo", 1),
+                                         ("limiterRelease", 0.3), ("push", 6), ("vinyl", 1)]
+        let kernel = EffectKernel(effect: .deepmaster, sampleRate: rate)
+        for (identifier, value) in turned {
+            guard let address = kernel.parameters.firstIndex(where: { $0.identifier == identifier }) else {
+                return XCTFail("no parameter \(identifier)")
+            }
+            kernel.setParameter(address, value)
+        }
+        // The kernel holds every value as a Float, so a default such as Q 0.707 reaches the chain as
+        // the Float nearest to it; the expected chain gets the same.
+        func held(_ value: Double) -> Double { Double(Float(value)) }
+        var settings = Deepmaster.Settings()
+        settings.tapeBump = held(0.7)
+        settings.highBandwidth = held(0.7)
+        settings.punchQ = held(0.707)
+        settings.mudQ = held(0.707)
+        settings.presenceQ = held(0.707)
+        settings.airQ = held(0.707)
+        settings.glueRelease = held(0.18) * 1000
+        settings.lookahead = held(0.005) * 1000
+        settings.input = 6
+        settings.console = 2
+        settings.consoleDrive = 9
+        settings.tapeMix = held(0.4) * 100
+        settings.glueThreshold = -20
+        settings.glueAttack = held(0.005) * 1000
+        settings.glueMix = 50
+        settings.bass.shape = 4
+        settings.bass.drive = 12
+        settings.bass.mix = held(0.8) * 100
+        settings.bass.solo = true
+        settings.limiterRelease = held(0.3) * 1000
+        settings.push = 6
+        settings.vinyl = true
+        let chain = Deepmaster(sampleRate: rate, settings: settings)
+        let tone: [Float] = (0..<9_600).map { (index: Int) -> Float in
+            let t = Double(index) / 48_000
+            return Float(0.5 * sin(2 * Double.pi * 90 * t) + 0.2 * sin(2 * Double.pi * 3_100 * t))
+        }
+        var left = tone, right = tone
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                guard let lb = l.baseAddress, let rb = r.baseAddress else { return }
+                chain.process(left: lb, right: rb, frames: l.count)
+            }
+        }
+        let played = process(kernel, tone)
+        XCTAssertEqual(played, left)
+        XCTAssertGreaterThan(left.reduce(0) { $0 + $1 * $1 }, 1, "the chain plays")
+    }
+
+    /// Deepmaster reports its chain's delay, so a host lines the track up and the bypass waits as
+    /// long; the tail is that delay, and an impulse comes out exactly that late.
+    func testDeepmasterReportsTheDelayOfItsChain() {
+        for sampleRate in [44_100.0, 48_000, 96_000] {
+            let kernel = EffectKernel(effect: .deepmaster, sampleRate: sampleRate)
+            let frames = Deepmaster(sampleRate: sampleRate).latency
+            XCTAssertEqual(kernel.latencySeconds * sampleRate, Double(frames), accuracy: 1e-6)
+            XCTAssertEqual(kernel.tailSeconds, kernel.latencySeconds, accuracy: 1e-9)
+        }
+        let kernel = EffectKernel(effect: .deepmaster, sampleRate: rate)
+        var impulse = [Float](repeating: 0, count: 4_096)
+        impulse[0] = 0.5
+        let out = process(kernel, impulse)
+        // The impulse's peak lands within a few samples of the delay: the oversampling filters and
+        // the high-pass smear it, so its loudest sample is not exactly the delay.
+        let loudest = out.indices.max { abs(out[$0]) < abs(out[$1]) } ?? -1
+        XCTAssertEqual(Double(loudest), kernel.latencySeconds * rate, accuracy: 4)
+        XCTAssertTrue(out[..<(loudest - 48)].allSatisfy { abs($0) < 1e-3 }, "nothing comes out early")
+    }
+
     /// Squish rings after the input stops only through what makes a tail: the Foundation resonator
     /// for its Ring time, the wash for its decay. Neutral, it reports none.
     func testSquishReportsTheRingOfItsFoundationAsATail() {
@@ -444,36 +573,52 @@ final class EffectKernelTests: XCTestCase {
     }
 
     /// A host's ramp runs over its frames exactly where the kernel says it can: a number moves in a
-    /// straight line — a tenth of the way after a tenth of a one-second ramp — and a named choice,
-    /// a switch and the delay's time (which glides itself) take the end value at once.
+    /// straight line — a tenth of the way after a tenth of a ramp of a tenth of a second — and a
+    /// named choice, a switch and the delay's time (which glides itself) take the end value at
+    /// once. Each parameter has a kernel of its own, and they run side by side (`sideBySide`).
     func testAHostsRampRunsOverItsFramesExactlyWhereTheKernelCanRamp() {
-        let silence = [Float](repeating: 0, count: 256)
-        let tenth = [Float](repeating: 0, count: 4_800)
+        var all: [(effect: StandardEffect, parameter: EffectParameter)] = []
         for effect in StandardEffect.allCases {
-            for p in EffectKernel.parameters(for: effect) {
-                let kernel = EffectKernel(effect: effect, sampleRate: rate)
-                _ = process(kernel, silence)
-                let start = kernel.playingValue(p.address)
-                let end = p.defaultValue - p.range.lowerBound > p.range.upperBound - p.defaultValue
-                    ? p.range.lowerBound : p.range.upperBound
-                kernel.rampParameter(p.address, to: end, frames: 48_000)
-                XCTAssertEqual(kernel.parameter(p.address), end, "\(effect) \(p.identifier) is set to its end")
-                _ = process(kernel, tenth)
-                let now = kernel.playingValue(p.address)
-                let label = "\(effect) \(p.identifier)"
-                if EffectKernel.canRamp(effect, p.address) {
-                    XCTAssertEqual(now, start + (end - start) * 0.1, accuracy: abs(end - start) * 1e-3, label)
-                } else {
-                    XCTAssertEqual(now, end, label)
-                }
-                if p.unit == .choice || p.unit == .boolean {
-                    XCTAssertFalse(EffectKernel.canRamp(effect, p.address), "\(label) never ramps")
-                }
-            }
+            for parameter in EffectKernel.parameters(for: effect) { all.append((effect, parameter)) }
         }
+        let ramped = all
+        // The test case is only read by the work: the rate.
+        let test = Apart(value: self)
+        let wrong = sideBySide(ramped.count) { index -> [String] in
+            test.value.rampGoesWrong(ramped[index].effect, ramped[index].parameter)
+        }.flatMap { $0 }
+        XCTAssertEqual(wrong, [], wrong.joined(separator: "\n"))
         XCTAssertFalse(EffectKernel.canRamp(.delay, 0), "the delay's time glides itself")
         XCTAssertTrue(EffectKernel.canRamp(.reverb, 1))
         XCTAssertFalse(EffectKernel.canRamp(.reverb, 99))
+    }
+
+    /// What a ramp of `p` over 4,800 frames does that it should not, 480 frames in, as text —
+    /// empty when it runs as the test above says.
+    private func rampGoesWrong(_ effect: StandardEffect, _ p: EffectParameter) -> [String] {
+        var wrong: [String] = []
+        let label = "\(effect) \(p.identifier)"
+        let kernel = EffectKernel(effect: effect, sampleRate: rate)
+        _ = process(kernel, [Float](repeating: 0, count: 256))
+        let start = kernel.playingValue(p.address)
+        let end = p.defaultValue - p.range.lowerBound > p.range.upperBound - p.defaultValue
+            ? p.range.lowerBound : p.range.upperBound
+        kernel.rampParameter(p.address, to: end, frames: 4_800)
+        if kernel.parameter(p.address) != end { wrong.append("\(label) is not set to its end") }
+        _ = process(kernel, [Float](repeating: 0, count: 480))
+        let now = kernel.playingValue(p.address)
+        if EffectKernel.canRamp(effect, p.address) {
+            let tenth = start + (end - start) * 0.1
+            if !(abs(now - tenth) <= abs(end - start) * 1e-3) {
+                wrong.append("\(label) is at \(now), not a tenth of the way at \(tenth)")
+            }
+        } else if now != end {
+            wrong.append("\(label) is at \(now), not at its end \(end)")
+        }
+        if p.unit == .choice || p.unit == .boolean, EffectKernel.canRamp(effect, p.address) {
+            wrong.append("\(label) ramps, and a choice or a switch never does")
+        }
+        return wrong
     }
 
     /// A ramp shorter than a glide is stretched to one, so a host's 32-frame step still glides; a
