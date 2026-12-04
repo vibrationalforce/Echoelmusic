@@ -27,7 +27,9 @@ struct StandardEffectPanel: View {
                 || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
             }
-            if effect == .compressor, case .track(let track) = owner { KeyInputField(track: track, insert: insert) }
+            if effect == .compressor || effect == .squish, case .track(let track) = owner {
+                KeyInputField(track: track, insert: insert)
+            }
             if effect == .pitchCorrection { songKeyButton }
             if effect == .harmonizer, let style = shownParameters.first, style.identifier == "style" {
                 HarmonyStyleNote(address: insertAddress(of: style), parameter: style)
@@ -104,9 +106,10 @@ extension StandardEffectPanel {
     }
 }
 
-/// Which track the compressor's detector hears in place of its own sound (`Insert.keyInput`): none,
-/// or an instrument track of the song. Shown on instrument and audio tracks, where the engine
-/// hands a key. A pick is one undo step; the song is read in this leaf, not in the panel.
+/// Which track the compressor's detector hears in place of its own sound (`Insert.keyInput`), the
+/// Compressor's or Squish's (`EffectKernel.hearsKey`): none, or an instrument track of the song.
+/// Shown on instrument and audio tracks, where the engine hands a key. A pick is one undo step;
+/// the song is read in this leaf, not in the panel.
 private struct KeyInputField: View {
     @Environment(ProjectStore.self) private var store
     let track: TrackID
