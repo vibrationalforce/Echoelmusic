@@ -29,6 +29,21 @@ public final class RenderLoad: @unchecked Sendable {
 
         /// Whether the window holds a callback that missed its time or a gap in the samples.
         public var isTroubled: Bool { overBudget > 0 || discontinuities > 0 }
+
+        /// This window and the one after it as one window: every count added, the larger peak. So
+        /// readings taken each second, for the screen, add up to the ten-second window the log
+        /// writes, exactly as if it had been taken once.
+        public func merging(_ later: Reading) -> Reading {
+            var both = self
+            both.callbacks += later.callbacks
+            both.overHalf += later.overHalf
+            both.overThreeQuarters += later.overThreeQuarters
+            both.overBudget += later.overBudget
+            both.discontinuities += later.discontinuities
+            both.silent += later.silent
+            both.peak = Swift.max(peak, later.peak)
+            return both
+        }
     }
 
     private let callbacks = Atomic<Int>(0)
