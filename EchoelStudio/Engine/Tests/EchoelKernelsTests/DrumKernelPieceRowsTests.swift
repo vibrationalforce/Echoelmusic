@@ -57,10 +57,15 @@ final class DrumKernelPieceRowsTests: XCTestCase {
         let rows = InstrumentDevice.drums.parameters
         let sideStick = rows.firstIndex { $0.key == SynthParameter.drumsSideStick.key } ?? -1
         XCTAssertGreaterThan(sideStick, 0)
-        /// A note on a new kernel whose row was set to each of `values` in turn.
+        /// A note on a new kernel whose row was set to each of `values` in turn, each applied to the
+        /// kit before the next: a value set and replaced before anything applies it never reaches
+        /// the kit, so [1, 0] unapplied would be a fresh kernel and could not test the way back.
         func hit(_ note: UInt8, sideStick values: [Float] = []) -> [Float] {
             let kernel = DrumKernel(sampleRate: 48_000, maximumFrames: 4_096, level: 1)
-            for value in values { kernel.setParameter(sideStick, value) }
+            for value in values {
+                kernel.setParameter(sideStick, value)
+                kernel.commitParameters()
+            }
             kernel.receive(status: 0x90, note, 120)
             return render(kernel, frames: 2_400)
         }
