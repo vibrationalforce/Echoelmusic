@@ -40,11 +40,11 @@ struct SoundPanel: View {
                     Text(DrumNoteMap.line)
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
-                    choicePicker(.drumsKickModel)
-                    choicePicker(.drumsSnareModel)
-                    choicePicker(.drumsClapModel)
-                    choicePicker(.drumsHatModel)
-                    choicePicker(.drumsTomModel)
+                    namedChoice(.drumsKickModel)
+                    namedChoice(.drumsSnareModel)
+                    namedChoice(.drumsClapModel)
+                    namedChoice(.drumsHatModel)
+                    namedChoice(.drumsTomModel)
                     deviceFields(.drums)
                 case .sampler:
                     samplerControls
@@ -313,6 +313,19 @@ struct SoundPanel: View {
     /// Through the writer like every other control, so a choice made while automation writing is
     /// armed and the song plays lands in its lane instead of being overridden by it.
     private enum ChoiceStyle { case segmented, menu }
+
+    /// A row of choices with its name above it. The kit has five such rows and three of them
+    /// begin with "Noise": without the name only the second word told them apart. The row
+    /// itself already carries the name for VoiceOver.
+    private func namedChoice(_ parameter: InstrumentParameter) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text(parameter.title)
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
+                .accessibilityHidden(true)
+            choicePicker(parameter)
+        }
+    }
 
     /// The engines do not fit a row of cells on a phone: the engine is a menu, the short choices
     /// are a row (`EchoelSegments`).
