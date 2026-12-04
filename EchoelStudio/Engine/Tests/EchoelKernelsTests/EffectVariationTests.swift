@@ -153,5 +153,6 @@ final class EffectVariationTests: XCTestCase {
         "deepmaster.push", "deepmaster.vinyl", "deepmaster.discTrim",
         "envelopeFollower.gain", "harmonics.output", "whirltool.freeze", "tubeStage.input", "tubeStage.output",
         "busCompressor.makeup", "tubeEQ.output", "valveCompressor.makeup", "consoleChannel.output",
+        "multibandLimiter.ceiling",
     ]
 }
