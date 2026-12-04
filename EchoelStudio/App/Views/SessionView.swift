@@ -216,6 +216,7 @@ struct SessionCell: View {
                 Button("Edit Notes", systemImage: "pianokeys") { open(track.id, clip.id) }
             } else {
                 loopMenu(clip)
+                Button("Loop Points…", systemImage: "arrow.left.and.right") { router.sheet = .loopPoints(clip.id) }
             }
             Button("Rename Clip…", systemImage: "pencil") { router.sheet = .rename(.clip(clip.id)) }
             Button("Remove from Slot", systemImage: "minus.circle") {
@@ -231,7 +232,11 @@ struct SessionCell: View {
         .accessibilityHint("Launches the clip.")
         .accessibilityAction { engine.launch(clip.id, on: track.id) }
         .accessibilityActions {
-            if clip.audio == nil { Button("Edit Notes") { open(track.id, clip.id) } }
+            if clip.audio == nil {
+                Button("Edit Notes") { open(track.id, clip.id) }
+            } else {
+                Button("Loop Points") { router.sheet = .loopPoints(clip.id) }
+            }
             Button("Rename Clip") { router.sheet = .rename(.clip(clip.id)) }
             Button("Delete Clip Everywhere") { documents.attempt(.deleteClip(clip.id)) }
         }
