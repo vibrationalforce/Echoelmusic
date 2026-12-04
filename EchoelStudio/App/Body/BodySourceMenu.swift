@@ -54,14 +54,17 @@ struct BodySourceMenu: View {
                 }
                 // Apple Health: read only, never written, never sent off the device. A Watch reading
                 // comes only when Health syncs, which iOS does not time, so it modulates slowly and never
-                // sets the beat — the caption says so, without a figure Apple does not give.
-                Button {
-                    strap.stop()
-                    camera.stop()
-                    health.start()
-                } label: {
-                    choice("Apple Health (Apple Watch)", chosen: health.isOn,
-                           caption: "Arrives late, whenever Health syncs: slow modulation only, never the beat. Read only; the reading stays on this device.")
+                // sets the beat — the caption says so, without a figure Apple does not give. Not in
+                // 1.0 (`HealthHeartRate.isOffered`, GM76 B).
+                if HealthHeartRate.isOffered {
+                    Button {
+                        strap.stop()
+                        camera.stop()
+                        health.start()
+                    } label: {
+                        choice("Apple Health (Apple Watch)", chosen: health.isOn,
+                               caption: "Arrives late, whenever Health syncs: slow modulation only, never the beat. Read only; the reading stays on this device.")
+                    }
                 }
             }
             // The phone itself, beside whichever pulse source is chosen: it feeds other sources
