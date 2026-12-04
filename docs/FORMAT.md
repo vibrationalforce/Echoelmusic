@@ -246,8 +246,13 @@ build played it, and an earlier build that meets them ignores them:
   the original audio file, `sourceOffset` the frame of it the rendered file's first frame came
   from; the two files run frame for frame at one sample rate, so the region at `offset` plays what
   the original plays at `sourceOffset + offset`, and reverting points the region back there.
-  `pitchCorrection` is `{strength, retune}` — 0 … 1 of the correction toward the nearest note of
-  the song's key and scale in its tone system, and the seconds it takes to arrive, 0 … 0.5;
+  `pitchCorrection` is `{strength, retune, notes?}` — 0 … 1 of the correction toward the nearest
+  note of the song's key and scale in its tone system, and the seconds it takes to arrive,
+  0 … 0.5; `notes` (added inside format 5, 2026-12-04) are the notes moved by hand in the pitch
+  editor, each `{start, length, cents}` — the first frame and the frame count of a note in the
+  original, and how far it moves, −1200 … +1200 cents and never 0 — rising and apart, at most
+  10000, the last one ending inside the original; they apply after the correction toward the key,
+  so at strength 0 only they sound. An earlier build ignores `notes` and plays the rendered file.
   `texture` is a granular texture, `{size, density, scatter, pitch, seed}` — grain length in
   seconds 0.01 … 0.5, density 0 … 1, how far around its moment a grain reads in seconds 0 … 0.5,
   transposition in semitones −24 … 24, and the random sequence 0 … 4294967295. At least one of the

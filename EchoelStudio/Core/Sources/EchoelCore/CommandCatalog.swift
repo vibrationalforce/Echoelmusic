@@ -605,7 +605,7 @@ public enum CommandCatalog {
                                             P("grade", .string, "exposure, contrast, saturation, temperature, tint, lift, gamma, gain.")])
         case .bakeRegion:
             return CommandSpec(name: "audio.bake", title: "Pitch & Texture",
-                               summary: "Points an audio region at a file the app rendered from its original with pitch correction, a granular texture or both; the original stays in the song. Written by the app, not typed.",
+                               summary: "Points an audio region at a file the app rendered from its original with pitch correction (toward the key, notes moved by hand or both), a granular texture or both; the original stays in the song. Written by the app, not typed.",
                                parameters: [P("track", .trackID, "The audio track."), P("region", .regionID, "The region."),
                                             P("media", .string, "The rendered file: id, name, path inside Media/, frame count, sample rate."),
                                             P("bake", .string, "The original, its first frame and the settings.")])

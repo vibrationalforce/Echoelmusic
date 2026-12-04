@@ -90,6 +90,15 @@ struct SpliceHead {
         fade = fadeLength
     }
 
+    /// Holds the head still at `distance` with no splice under way: a head parked at a whole
+    /// number of samples reads the input exactly, so a voice that starts moving from here starts
+    /// from the dry input without a seam.
+    mutating func park(at distance: Double) {
+        self.distance = distance
+        previous = distance
+        fade = fadeLength
+    }
+
     /// One sample on: moves by the ratio, and splices when the head has left its window.
     /// `period` is the input's, in samples, or 0 when it has none.
     @inline(__always)
