@@ -348,9 +348,17 @@ final class DeepmasterTests: XCTestCase {
         XCTAssertEqual(Deepmaster(sampleRate: 48_000).latency, 690)
     }
 
+    /// The nine renders share nothing — each has a master of its own and starts the program from
+    /// its own seed — so they run side by side (`sideBySide`), each in full, and are compared one
+    /// after another as before.
     func testNineSettingsMatchTheOriginalSampleForSample() {
-        for reference in Self.references {
-            let out = render(reference.settings)
+        let references = Self.references
+        let settings = references.map(\.settings)
+        // The renders only read the test case: `render` and its fixed program.
+        let test = Apart(value: self)
+        let outs = sideBySide(settings.count) { index in test.value.render(settings[index]) }
+        XCTAssertEqual(outs.count, references.count, "every setting rendered")
+        for (reference, out) in zip(references, outs) {
             for (n, left, right) in reference.samples {
                 XCTAssertEqual(out[n].0, left, accuracy: 1e-9, "\(reference.name), left \(n)")
                 XCTAssertEqual(out[n].1, right, accuracy: 1e-9, "\(reference.name), right \(n)")
