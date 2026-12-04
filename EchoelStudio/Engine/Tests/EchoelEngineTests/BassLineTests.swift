@@ -58,6 +58,49 @@ final class BassLineTests: XCTestCase {
         XCTAssertNotNil(InstrumentPreset.named("Reese Bass"))
     }
 
+    func testPocketPulseSoftensEachDetachedSixteenthInTheOfflineMix() throws {
+        let preset = try XCTUnwrap(InstrumentPreset.named("Pocket Pulse"))
+        XCTAssertEqual(preset.family, .bass)
+        let track = TrackID(), clip = ClipID()
+        var project = Project(tempo: 150)
+        try Command.addTrack(id: track, name: "Bass", kind: .instrument, index: nil).apply(to: &project)
+        try Command.loadInstrumentPreset(track, name: preset.name).apply(to: &project)
+        let sixteenth = quarter / 4
+        try Command.createClip(track: track, id: clip, name: "Line", length: quarter).apply(to: &project)
+        let notes = [36, 43, 39, 41].enumerated().map { index, pitch in
+            Note(pitch: pitch, velocity: 110, start: Tick(index) * sixteenth, length: sixteenth / 2)
+        }
+        try Command.addNotes(clip, notes).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+
+        func samples(softness: Double) throws -> [Float] {
+            var take = project
+            let address = ParameterAddress(.track(track), SynthParameter.onsetSoftness.key)
+            try XCTUnwrap(Command.setParameter(address, to: softness)).apply(to: &take)
+            XCTAssertEqual(take.track(track)?.instrument.preset, "Pocket Pulse")
+            return OfflineRender.render(take, sampleRate: rate, tailSeconds: 0, ringOutSeconds: 0).left
+        }
+        let hard = try samples(softness: 0), soft = try samples(softness: 1)
+        let framesPerSixteenth = 4_800  // 150 BPM at 48 kHz
+        for index in notes.indices {
+            let start = index * framesPerSixteenth
+            let attack = (start + 1)..<(start + 384)  // first 8 ms
+            let held = (start + 960)..<(start + 1_920)  // 20–40 ms, before note-off
+            guard held.upperBound <= min(hard.count, soft.count) else { return XCTFail("Missing hit \(index)") }
+            func attackEnergy(_ pcm: [Float]) -> Double {
+                attack.reduce(0) { sum, frame in
+                    let delta = Double(pcm[frame] - pcm[frame - 1])
+                    return sum + delta * delta
+                }
+            }
+            let reference = attackEnergy(hard)
+            XCTAssertGreaterThan(reference, 0)
+            XCTAssertLessThan(attackEnergy(soft), reference * 0.98, "hit \(index)")
+            XCTAssertTrue(hard[held].contains { abs($0) > 0.001 })
+            XCTAssertTrue(soft[held].elementsEqual(hard[held]), "the held sound survives on hit \(index)")
+        }
+    }
+
     func testABassLinePlaysTheSameLiveAndInTheExport() throws {
         for preset in ["808 Glide", "Reese Bass", "Pocket Pulse"] {
             let project = try line(preset)
