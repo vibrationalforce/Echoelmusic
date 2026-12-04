@@ -94,6 +94,12 @@ final class ConsoleChannelTests: XCTestCase {
                               sine(1_000)).left
                 let power = out.suffix(24_000).reduce(0.0) { $0 + Double($1) * Double($1) } / 24_000
                 XCTAssertEqual(10 * log10(power), -9.03, accuracy: 0.3, "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB")
+                // The tone itself stays the loudest thing there and the right way up: the curve
+                // never turns back, so no drive makes the tone give way to its overtones.
+                XCTAssertGreaterThan(decibels(amplitude(out, at: 1_000)), -10, "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB")
+                var dot = 0.0
+                for index in 24_000..<48_000 { dot += Double(out[index]) * sin(2 * Double.pi * 1_000 * Double(index - late) / 48_000) }
+                XCTAssertGreaterThan(dot, 0, "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB")
             }
         }
         // A stage that bends holds the loud sound back, so a quiet one comes up with the drive;
@@ -196,6 +202,63 @@ final class ConsoleChannelTests: XCTestCase {
         XCTAssertEqual(decibels(amplitude(out, at: 1_000)), -32, accuracy: 0.05)
         let first = out[..<48].map { Swift.abs($0) }.max() ?? 0
         XCTAssertGreaterThan(first, 0.08, "the first millisecond is hardly quieter: no step")
+    }
+
+    /// Drive pushes the sound into the stage and the level is brought back behind it. Thrown while
+    /// a tone plays, the two move together: the level is the one of the drive that plays.
+    func testDriveThrownWhileATonePlaysIsNoLouderOnTheWay() {
+        for circuit in 0...3 {
+            for (from, to) in [(0.0, 24.0), (24.0, 0.0)] {
+                let channel = ConsoleChannel(sampleRate: rate, settings: .init(circuit: circuit, drive: from, even: 0.5, odd: 0.5))
+                let before = run(channel, sine(1_000, frames: 24_000)).left.suffix(4_800).map { Swift.abs($0) }.max() ?? 0
+                channel.settings.drive = to
+                let after = run(channel, sine(1_000, frames: 24_000)).left
+                let onTheWay = after.prefix(4_800).map { Swift.abs($0) }.max() ?? 0
+                let settled = after.suffix(4_800).map { Swift.abs($0) }.max() ?? 0
+                XCTAssertLessThan(onTheWay, 1.25 * Swift.max(before, settled),
+                                  "\(ConsoleChannel.circuitNames[circuit]), drive \(from) → \(to)")
+            }
+        }
+    }
+
+    /// A circuit is a choice and changes at once, and the level that belongs to its curve with it.
+    func testACircuitSwitchedWhileATonePlaysKeepsTheLevel() {
+        for (from, to) in [(1, 0), (0, 1), (2, 0), (0, 3), (3, 2)] {
+            let channel = ConsoleChannel(sampleRate: rate, settings: .init(circuit: from, drive: 24))
+            let before = run(channel, sine(1_000, frames: 24_000)).left.suffix(4_800).map { Swift.abs($0) }.max() ?? 0
+            channel.settings.circuit = to
+            let after = run(channel, sine(1_000, frames: 24_000)).left
+            let onTheWay = after.prefix(4_800).map { Swift.abs($0) }.max() ?? 0
+            let settled = after.suffix(4_800).map { Swift.abs($0) }.max() ?? 0
+            XCTAssertLessThan(onTheWay, 1.25 * Swift.max(before, settled),
+                              "\(ConsoleChannel.circuitNames[from]) → \(ConsoleChannel.circuitNames[to])")
+            XCTAssertGreaterThan(after.prefix(480).map { Swift.abs($0) }.max() ?? 0, 0.6 * Swift.min(before, settled),
+                                 "and no hole: \(ConsoleChannel.circuitNames[from]) → \(ConsoleChannel.circuitNames[to])")
+        }
+    }
+
+    /// Even and Odd work on what the circuit gives, which is bounded, so the whole curve never
+    /// turns back: however hard it is driven, the tone does not give way to its own overtone.
+    func testOddAtItsMostNeverLetsTheToneGiveWayToItsOvertone() {
+        XCTAssertEqual(ConsoleChannel.circuitNames.count, ConsoleChannel.circuitCount)
+        for circuit in 0...3 {
+            for drive in [12.0, 19.5, 24] {
+                for amplitude in [0.5, 1.0] {
+                    let h = harmonics(.init(circuit: circuit, drive: drive, even: 1, odd: 1), amplitude: amplitude)
+                    let which = "\(ConsoleChannel.circuitNames[circuit]) at \(drive) dB, tone \(amplitude)"
+                    XCTAssertGreaterThan(h.h1, h.h3 + 3, which)
+                    XCTAssertGreaterThan(h.h1, h.h2 + 3, which)
+                }
+            }
+        }
+    }
+
+    func testResetEmptiesTheChannel() {
+        let channel = ConsoleChannel(sampleRate: rate, settings: .init(circuit: 2, drive: 24, lowCut: 80, low: 12, high: 12))
+        _ = run(channel, sine(60, amplitude: 0.9, frames: 9_600))
+        channel.reset()
+        let out = run(channel, [Float](repeating: 0, count: 4_800))
+        XCTAssertTrue(out.left.allSatisfy { $0 == 0 } && out.right.allSatisfy { $0 == 0 })
     }
 
     func testBlocksOfAnyLengthSoundTheSame() {

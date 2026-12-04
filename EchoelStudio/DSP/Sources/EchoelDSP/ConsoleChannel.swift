@@ -5,11 +5,15 @@ import Foundation
 ///
 /// **The stage.** `circuit` picks what the sound is driven into (`circuitNames`): nothing (clean),
 /// a symmetric curve that adds odd harmonics the way iron does when it fills (transformer), the
-/// same curve around a bias far from its middle, which adds the 2nd as well and more of it than
-/// the 3rd (valve), or around a small bias (class A). `even` and `odd` add a 2nd and a 3rd of
-/// their own on top of any circuit, the clean one too. `drive` pushes the sound into the stage;
-/// the result is brought back to the level a sine at −6 dBFS came in at, so the drive changes the
-/// colour more than the loudness.
+/// same curve around a bias far from its middle, which adds the 2nd as well (valve: more of it
+/// than of the 3rd up to some 8 dB of drive, above that the 3rd leads), or around a small bias
+/// (class A). `even` and `odd` add a 2nd and a 3rd of their own to what the circuit gives, the
+/// clean one too; the whole curve stays one that never turns back, so however hard it is driven,
+/// a louder sample never comes out lower. `drive` pushes the sound into the stage; the result is
+/// brought back to the level a sine at −6 dBFS came in at, so the drive changes the colour more
+/// than the loudness. That level belongs to the drive that plays: while Drive, Even or Odd are
+/// turned it is measured again every third of a millisecond, and a change of circuit takes its
+/// level along at once.
 ///
 /// The curve runs at four times the sample rate (`Oversampler4`), so the overtones it makes
 /// between half the sample rate and three and a half times the rate are filtered away instead of
@@ -20,9 +24,10 @@ import Foundation
 ///
 /// **Around it.** `crosstalk` lets a little of each side into the other before the stage, as
 /// neighbouring channels of a desk do. A 12 dB/octave low cut before the stage (`lowCut`; at 20 Hz
-/// it is out of the path, and it fades in and out of it over some ten milliseconds, so the
-/// control turns without a step), and after it a low shelf at 100 Hz, a broad bell at `midFrequency` and
-/// a high shelf at 10 kHz. A band at 0 dB returns what it was given bit for bit.
+/// it is out of the path, and it fades in and out of it over some ten milliseconds; its corner
+/// moves at once, and the kernel that sets it glides it there), and after it a low shelf at
+/// 100 Hz, a broad bell at `midFrequency` and a high shelf at 10 kHz. A band at 0 dB returns what
+/// it was given bit for bit.
 ///
 /// A sample that is not a number comes out as silence and empties the channel. Owned by the
 /// render thread: set `settings` and call `process` from that thread. Nothing allocates after
@@ -73,7 +78,7 @@ public final class ConsoleChannel: @unchecked Sendable {
             func clamp(_ value: Double, _ range: ClosedRange<Double>, _ fallback: Double) -> Double {
                 value.isFinite ? Swift.min(Swift.max(value, range.lowerBound), range.upperBound) : fallback
             }
-            return Settings(circuit: Swift.min(Swift.max(circuit, 0), ConsoleChannel.circuitNames.count - 1),
+            return Settings(circuit: Swift.min(Swift.max(circuit, 0), ConsoleChannel.circuitCount - 1),
                             drive: clamp(drive, 0...24, base.drive), even: clamp(even, 0...1, base.even),
                             odd: clamp(odd, 0...1, base.odd), crosstalk: clamp(crosstalk, -100...(-30), base.crosstalk),
                             lowCut: clamp(lowCut, 20...400, base.lowCut), low: clamp(low, -12...12, base.low),
@@ -84,6 +89,9 @@ public final class ConsoleChannel: @unchecked Sendable {
 
     /// The names of `Settings.circuit`, index 0 first.
     public static let circuitNames = ["Clean", "Transformer", "Valve", "Class A"]
+    /// How many circuits there are. Computed: the render thread reads it when it holds a setting
+    /// in its range, and a stored list would be made on first use.
+    public static var circuitCount: Int { 4 }
     /// The bias each circuit's curve sits around.
     static func bias(_ circuit: Int) -> Double {
         switch circuit {
@@ -97,6 +105,10 @@ public final class ConsoleChannel: @unchecked Sendable {
     static var harmonicShare: Double { 0.3 }
     /// The level the result is brought back to: a sine at this amplitude keeps its level.
     static var referenceAmplitude: Double { 0.5 }
+    /// The points of the cycle the level is measured over, and how many samples lie between two
+    /// measurements while Drive, Even or Odd are on their way.
+    static var levelPoints: Int { 64 }
+    static var levelSpan: Int { 16 }
     /// The corners of the two shelves, in Hz.
     static var lowShelfHertz: Double { 100 }
     static var highShelfHertz: Double { 10_000 }
@@ -131,10 +143,17 @@ public final class ConsoleChannel: @unchecked Sendable {
     private let overRight = Oversampler4()
     private var cut = Deepmaster.Coefficients(), low = Deepmaster.Coefficients()
     private var mid = Deepmaster.Coefficients(), high = Deepmaster.Coefficients()
-    private var curved = true
+    private var circuit = 1, curved = true
     private var bias = 0.0, idle = 0.0, slope = 1.0
     private let blockerPole: Double
     private let glide: Double
+    /// One cycle of a sine, `levelPoints` long, and how much of a glide's way is left after
+    /// `levelSpan` samples.
+    private let cycle: UnsafeMutablePointer<Double>
+    private let ahead: Double
+    /// The level on its way: the step a sample, the samples the step still holds for, and whether
+    /// it has arrived where the targets are.
+    private var normStep = 0.0, normSteps = 0, levelSettled = true
     private var driveTarget = 1.0, driveNow = 1.0
     private var normTarget = 1.0, normNow = 1.0
     private var evenTarget = 0.0, evenNow = 0.0
@@ -151,7 +170,13 @@ public final class ConsoleChannel: @unchecked Sendable {
         sides = .allocate(capacity: 2)
         sides.initialize(repeating: Side(), count: 2)
         blockerPole = 1 - Deepmaster.pole(4, rate)
-        glide = 1 - Foundation.exp(-1 / (Compressor.gainGlideSeconds * rate))
+        let step = 1 - Foundation.exp(-1 / (Compressor.gainGlideSeconds * rate))
+        glide = step
+        ahead = Foundation.pow(1 - step, Double(Self.levelSpan))
+        cycle = .allocate(capacity: Self.levelPoints)
+        for k in 0..<Self.levelPoints {
+            (cycle + k).initialize(to: Foundation.sin(2 * Double.pi * (Double(k) + 0.5) / Double(Self.levelPoints)))
+        }
         self.settings = settings.clamped
         update()
     }
@@ -159,6 +184,8 @@ public final class ConsoleChannel: @unchecked Sendable {
     deinit {
         sides.deinitialize(count: 2)
         sides.deallocate()
+        cycle.deinitialize(count: Self.levelPoints)
+        cycle.deallocate()
     }
 
     /// Empties the channel; every gliding value at its target.
@@ -179,6 +206,9 @@ public final class ConsoleChannel: @unchecked Sendable {
         crossNow = crossTarget
         outNow = outTarget
         cutNow = cutTarget
+        normStep = 0
+        normSteps = 0
+        levelSettled = true
     }
 
     private func update() {
@@ -194,6 +224,8 @@ public final class ConsoleChannel: @unchecked Sendable {
         low = Deepmaster.filter(.lowShelf, rate, Self.lowShelfHertz, 0.7071, s.low)
         mid = Deepmaster.filter(.bell, rate, s.midFrequency, 0.7, s.mid)
         high = Deepmaster.filter(.highShelf, rate, Self.highShelfHertz, 0.7071, s.high)
+        let switched = s.circuit != circuit
+        circuit = s.circuit
         curved = s.circuit != 0
         bias = Self.bias(s.circuit)
         idle = Foundation.tanh(bias)
@@ -204,29 +236,44 @@ public final class ConsoleChannel: @unchecked Sendable {
         oddTarget = Self.harmonicShare * s.odd
         crossTarget = s.crosstalk <= -100 ? 0 : Deepmaster.gain(s.crosstalk)
         outTarget = Deepmaster.gain(s.output)
-        // The level: one cycle of a sine at the reference amplitude through the curve.
-        let swing = Self.referenceAmplitude * driveTarget
-        let points = 64
+        normTarget = level(drive: driveTarget, even: evenTarget, odd: oddTarget)
+        guard hasRun else {
+            arrive()
+            return
+        }
+        // Another circuit is another curve at once, and its level with it: the level of what plays.
+        if switched {
+            normNow = level(drive: driveNow, even: evenNow, odd: oddNow)
+            normStep = 0
+            normSteps = 0
+        }
+        levelSettled = false
+    }
+
+    /// What brings a sine at the reference amplitude back to its level behind the curve, driven
+    /// by `drive` with `even` and `odd`: one cycle through the curve.
+    private func level(drive: Double, even: Double, odd: Double) -> Double {
+        let swing = Self.referenceAmplitude * drive
         var sum = 0.0, squares = 0.0
-        for k in 0..<points {
-            let z = curve(swing * Foundation.sin(2 * Double.pi * (Double(k) + 0.5) / Double(points)), evenTarget, oddTarget)
+        for k in 0..<Self.levelPoints {
+            let z = curve(swing * cycle[k], even, odd)
             sum += z
             squares += z * z
         }
-        let mean = sum / Double(points)
-        let power = Swift.max(squares / Double(points) - mean * mean, 0)
-        normTarget = power > 1e-18 ? Self.referenceAmplitude / (2 * power).squareRoot() : 1 / driveTarget
-        if !hasRun { arrive() }
+        let mean = sum / Double(Self.levelPoints)
+        let power = Swift.max(squares / Double(Self.levelPoints) - mean * mean, 0)
+        return power > 1e-18 ? Self.referenceAmplitude / (2 * power).squareRoot() : 1 / Swift.max(drive, 1e-9)
     }
 
-    /// The stage's curve at the driven sample `y`, with `even` and `odd` of the harmonics of
-    /// their own.
+    /// The stage's curve at the driven sample `y`: the circuit's own, and on what that gives,
+    /// `even` and `odd` of the harmonics of their own. With shares of 0.3 at most its slope
+    /// never falls under a half of the circuit's, so the whole curve never turns back.
     @inline(__always)
     private func curve(_ y: Double, _ even: Double, _ odd: Double) -> Double {
         let base = curved ? (Foundation.tanh(y + bias) - idle) / slope : y
         guard even != 0 || odd != 0 else { return base }
-        let square = y * y
-        return base + (even * square - odd * square * y) / (1 + square)
+        let square = base * base
+        return base + (even * square - odd * square * base) / (1 + square)
     }
 
     /// One sample of one side through the stage and the bands.
@@ -235,11 +282,13 @@ public final class ConsoleChannel: @unchecked Sendable {
         var cutSound = input
         if cutNow > 0 { cutSound += cutNow * (side.pointee.cut.tick(input, cut) - input) }
         let up = over.up(Float(cutSound))
-        let drive = driveNow, even = evenNow, odd = oddNow
-        let z0 = Float(curve(Double(up.0) * drive, even, odd)), z1 = Float(curve(Double(up.1) * drive, even, odd))
-        let z2 = Float(curve(Double(up.2) * drive, even, odd)), z3 = Float(curve(Double(up.3) * drive, even, odd))
+        // The level is taken at the curve's own rate, in front of the filter back down: what that
+        // filter still holds of another drive or circuit then has that one's level.
+        let drive = driveNow, even = evenNow, odd = oddNow, norm = normNow
+        let z0 = Float(curve(Double(up.0) * drive, even, odd) * norm), z1 = Float(curve(Double(up.1) * drive, even, odd) * norm)
+        let z2 = Float(curve(Double(up.2) * drive, even, odd) * norm), z3 = Float(curve(Double(up.3) * drive, even, odd) * norm)
         // A bent sound carries an offset: a blocker at 4 Hz takes it off.
-        var x = side.pointee.blocker.tick(Double(over.down(z0, z1, z2, z3)) * normNow, blockerPole)
+        var x = side.pointee.blocker.tick(Double(over.down(z0, z1, z2, z3)), blockerPole)
         x = side.pointee.low.tick(x, low)
         x = side.pointee.mid.tick(x, mid)
         return side.pointee.high.tick(x, high)
@@ -259,14 +308,9 @@ public final class ConsoleChannel: @unchecked Sendable {
                 right[index] = 0
                 continue
             }
-            driveNow += glide * (driveTarget - driveNow)
-            normNow += glide * (normTarget - normNow)
-            evenNow += glide * (evenTarget - evenNow)
-            oddNow += glide * (oddTarget - oddNow)
+            if !levelSettled { moveLevel() }
             crossNow += glide * (crossTarget - crossNow)
             outNow += glide * (outTarget - outNow)
-            if evenNow < 1e-9, evenTarget == 0 { evenNow = 0 }
-            if oddNow < 1e-9, oddTarget == 0 { oddNow = 0 }
             if crossNow < 1e-9, crossTarget == 0 { crossNow = 0 }
             cutNow += glide * (cutTarget - cutNow)
             if cutNow < 1e-9, cutTarget == 0 { cutNow = 0 }
@@ -295,6 +339,35 @@ public final class ConsoleChannel: @unchecked Sendable {
             flush(&sides[index].mid)
             flush(&sides[index].high)
             if Swift.abs(sides[index].blocker.previousOutput) < 1e-30 { sides[index].blocker.previousOutput = 0 }
+        }
+    }
+
+    /// One sample of Drive, Even and Odd on their way, and of the level that goes with them. The
+    /// level is not a glide of its own: every `levelSpan` samples it is measured for where the
+    /// three will be that many samples on, and it moves there in a straight line.
+    @inline(__always)
+    private func moveLevel() {
+        driveNow += glide * (driveTarget - driveNow)
+        evenNow += glide * (evenTarget - evenNow)
+        oddNow += glide * (oddTarget - oddNow)
+        if Swift.abs(driveTarget - driveNow) < 1e-7 * driveTarget { driveNow = driveTarget }
+        if Swift.abs(evenTarget - evenNow) < 1e-9 { evenNow = evenTarget }
+        if Swift.abs(oddTarget - oddNow) < 1e-9 { oddNow = oddTarget }
+        if normSteps > 0 {
+            normNow += normStep
+            normSteps -= 1
+        }
+        guard normSteps == 0 else { return }
+        if driveNow == driveTarget, evenNow == evenTarget, oddNow == oddTarget {
+            normNow = normTarget
+            normStep = 0
+            levelSettled = true
+        } else {
+            let next = level(drive: driveTarget + (driveNow - driveTarget) * ahead,
+                             even: evenTarget + (evenNow - evenTarget) * ahead,
+                             odd: oddTarget + (oddNow - oddTarget) * ahead)
+            normStep = (next - normNow) / Double(Self.levelSpan)
+            normSteps = Self.levelSpan
         }
     }
 
