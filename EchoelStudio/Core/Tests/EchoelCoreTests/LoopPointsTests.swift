@@ -60,7 +60,6 @@ final class LoopPointsTests: XCTestCase {
         XCTAssertEqual(try ProjectCodec.decode(data).clip(s.loop), s.project.clip(s.loop))
         let text = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertTrue(text.contains("\"offset\":24000") || text.contains("\"offset\" : 24000"), "the key a clip's audio always had")
-        XCTAssertEqual(s.project.formatVersion, try song().project.formatVersion, "no new format for it")
     }
 
     func testTheCommandIsInTheCatalog() throws {

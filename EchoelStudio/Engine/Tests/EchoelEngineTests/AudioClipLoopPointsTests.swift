@@ -84,9 +84,10 @@ final class AudioClipLoopPointsTests: XCTestCase {
                           "and nothing of the file behind it: the rest of the loop is silence")
         }
         // Each pass comes in and goes out through a short fade, so a part cut out of the middle
-        // of a sound does not click at the seam.
-        XCTAssertLessThan(abs(out[0]), heard(6_000) * 0.1)
-        XCTAssertLessThan(abs(out[5_999]), heard(12_000) * 0.1)
+        // of a sound does not click at the seam. Read at the second pass: the first one starts
+        // under the clip's launch fade as well, which would hide a missing fade of its own.
+        XCTAssertLessThan(abs(out[beat]), heard(6_000) * 0.1)
+        XCTAssertLessThan(abs(out[beat + 5_999]), heard(12_000) * 0.1)
         let steps = zip(out.dropFirst(), out).map { abs($0 - $1) }
         XCTAssertLessThan(steps.max() ?? 1, heard(12_000) / 32, "no sample jumps")
     }
