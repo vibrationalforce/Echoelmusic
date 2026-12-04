@@ -901,6 +901,20 @@ final class PluginHost {
         return true
     }
 
+    /// The sound of one of Echoel's own effects in `slot`, a value per parameter by address; nil
+    /// when no unit is loaded there. What the XY pad sets its corners up from.
+    func effectValues(_ effect: StandardEffect, in slot: Slot) -> [Float]? {
+        guard let tree = loaded[slot]?.unit.parameterTree else { return nil }
+        return EffectPresets.values(of: effect, in: tree)
+    }
+
+    /// Sets the effect in `slot` to `values` (by address), as the XY pad moves it. The song takes
+    /// the sound when the finger lets go (`store(into:only:title:)`).
+    func setEffectValues(_ values: [Float], in slot: Slot) {
+        guard let tree = loaded[slot]?.unit.parameterTree else { return }
+        EffectPresets.set(values, in: tree)
+    }
+
     /// Saves the sound of the unit in `slot` as a preset of the musician's own. The system keeps it
     /// for that plugin, in every host; the song keeps the sound itself, as always. Nil when nothing
     /// was saved.

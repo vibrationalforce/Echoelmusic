@@ -38,10 +38,24 @@ public enum EffectPresets {
     /// and only a value that moved is set. Off the render thread, like `apply`.
     public static func vary(_ effect: StandardEffect, tree: AUParameterTree, seed: UInt64) {
         let rows = EffectKernel.parameters(for: effect)
-        let current = rows.map { tree.parameter(withAddress: AUParameterAddress($0.address))?.value ?? $0.defaultValue }
-        let varied = EffectVariation.vary(rows, values: current, amount: EffectVariation.pageAmount, seed: seed)
-        for (row, (before, after)) in zip(rows, zip(current, varied)) where after != before {
-            tree.parameter(withAddress: AUParameterAddress(row.address))?.value = after
+        set(EffectVariation.vary(rows, values: values(of: effect, in: tree), amount: EffectVariation.pageAmount, seed: seed),
+            in: tree)
+    }
+
+    /// The values the tree holds for the effect's parameters, by address; one the tree lacks as
+    /// its default.
+    public static func values(of effect: StandardEffect, in tree: AUParameterTree) -> [Float] {
+        EffectKernel.parameters(for: effect).map {
+            tree.parameter(withAddress: AUParameterAddress($0.address))?.value ?? $0.defaultValue
+        }
+    }
+
+    /// Sets each of `values` (by address) that differs from what the tree holds, so a value that
+    /// stays is not set again. Off the render thread, like `apply`.
+    public static func set(_ values: [Float], in tree: AUParameterTree) {
+        for (address, value) in values.enumerated() {
+            guard let parameter = tree.parameter(withAddress: AUParameterAddress(address)), parameter.value != value else { continue }
+            parameter.value = value
         }
     }
 }

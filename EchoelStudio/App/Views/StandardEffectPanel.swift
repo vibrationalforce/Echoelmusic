@@ -26,6 +26,7 @@ struct StandardEffectPanel: View {
             // The effect's factory presets (Squish's programs); nothing for an effect without any.
             HostedPresetRow(slot: .insert(insert))
             varyButton
+            EffectXYPad(insert: insert, effect: effect)
             if effect == .compressor || effect == .limiter || effect == .multibandCompressor || effect == .busCompressor
                 || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
@@ -168,6 +169,92 @@ private struct KeyInputField: View {
 
     private func pick(_ key: TrackID?) {
         try? store.perform(.setInsertKeyInput(track: track, insert, key: key))
+    }
+}
+
+/// The effect's XY pad (`EffectMorph`): four sounds at its corners, the effect's own sound at the
+/// bottom left and three variations of it, and a drag blends them. Only numbers move; choices,
+/// switches, levels and solos stay. Letting go stores the sound in the song as one undo step. The
+/// corners are set up at the first touch from the sound the effect plays then, and again by New
+/// Corners; they live on this page, not in the song.
+private struct EffectXYPad: View {
+    @Environment(AudioEngine.self) private var engine
+    @Environment(ProjectStore.self) private var store
+    let insert: InsertID
+    let effect: StandardEffect
+    @State private var corners: [[Float]]?
+    /// Across and up, each 0 … 1; the bottom left is the effect's own sound.
+    @State private var point = CGPoint.zero
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 200
+
+    private var slot: PluginHost.Slot { .insert(insert) }
+    private var rows: [EffectParameter] { EffectKernel.parameters(for: effect) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            pad
+            Button("New Corners") { _ = setUp() }
+                .buttonStyle(ToolButtonStyle())
+                .accessibilityHint("Sets the XY pad up again from the sound the effect plays now.")
+        }
+        .disabled(!engine.plugins.isLoaded(slot))
+    }
+
+    private var pad: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            ZStack {
+                RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(Theme.Color.surface)
+                RoundedRectangle(cornerRadius: Theme.Radius.medium).strokeBorder(Theme.Color.borderStrong, lineWidth: 1)
+                Circle()
+                    .fill(Theme.Color.text)
+                    .frame(width: 14, height: 14)
+                    .position(x: point.x * size.width, y: (1 - point.y) * size.height)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { drag in
+                    guard size.width > 0, size.height > 0 else { return }
+                    move(to: CGPoint(x: drag.location.x / size.width, y: 1 - drag.location.y / size.height))
+                }
+                .onEnded { _ in letGo() })
+        }
+        .frame(width: Swift.min(side, 320), height: Swift.min(side, 320))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("XY Pad")
+        .accessibilityValue("\(Int((point.x * 100).rounded())) percent across, \(Int((point.y * 100).rounded())) percent up")
+        .accessibilityHint("Blends four sounds: the effect's own at the bottom left and three variations of it.")
+        .accessibilityAction(named: "Right") { step(x: 0.1, y: 0) }
+        .accessibilityAction(named: "Left") { step(x: -0.1, y: 0) }
+        .accessibilityAction(named: "Up") { step(x: 0, y: 0.1) }
+        .accessibilityAction(named: "Down") { step(x: 0, y: -0.1) }
+    }
+
+    /// Moves the point to `target` (across and up, 0 … 1 each, clamped) and plays the sound there.
+    private func move(to target: CGPoint) {
+        guard let corners = corners ?? setUp() else { return }
+        point = CGPoint(x: Swift.min(Swift.max(target.x, 0), 1), y: Swift.min(Swift.max(target.y, 0), 1))
+        engine.plugins.setEffectValues(EffectMorph.blend(rows, corners: corners, x: Float(point.x), y: Float(point.y)), in: slot)
+    }
+
+    /// One VoiceOver step, a tenth of the pad, kept in the song like a drag let go.
+    private func step(x: CGFloat, y: CGFloat) {
+        move(to: CGPoint(x: point.x + x, y: point.y + y))
+        letGo()
+    }
+
+    private func letGo() {
+        engine.plugins.store(into: store, only: slot, title: "XY Pad")
+    }
+
+    /// New corners from the sound the effect plays now, with the point back at the bottom left;
+    /// nil while the unit is not loaded.
+    private func setUp() -> [[Float]]? {
+        guard let sound = engine.plugins.effectValues(effect, in: slot) else { return nil }
+        let made = EffectMorph.corners(rows, sound: sound, seed: UInt64.random(in: .min ... .max))
+        corners = made
+        point = .zero
+        return made
     }
 }
 

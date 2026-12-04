@@ -74,6 +74,19 @@ final class EffectPresetsTests: XCTestCase {
         XCTAssertEqual(after[output], before[output])
     }
 
+    /// The XY pad's path through the tree: the values read are the unit's, and a set sound is read
+    /// back as set.
+    func testTheTreeReadsBackTheSoundSetOnIt() throws {
+        let squish = try unit(.squish)
+        let tree = try XCTUnwrap(squish.parameterTree)
+        let rows = EffectKernel.parameters(for: .squish)
+        XCTAssertEqual(EffectPresets.values(of: .squish, in: tree), rows.map(\.defaultValue))
+        let corners = EffectMorph.corners(rows, sound: rows.map(\.defaultValue), seed: 3)
+        let sound = EffectMorph.blend(rows, corners: corners, x: 0.3, y: 0.8)
+        EffectPresets.set(sound, in: tree)
+        XCTAssertEqual(EffectPresets.values(of: .squish, in: tree), sound)
+    }
+
     /// A song's saved sound restored into the unit is not a preset any more, and the app's row says so.
     func testARestoredStateIsNoPreset() throws {
         let squish = try unit(.squish)
