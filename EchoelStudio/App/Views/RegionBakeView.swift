@@ -2,8 +2,10 @@ import EchoelCore
 import EchoelEngine
 import SwiftUI
 
-/// Pitch & Texture (W3): one audio region baked with pitch correction toward the song's key, a
-/// granular texture, or both — offline, never live. The page holds the settings until Bake; Preview
+/// Pitch & Texture (W3): one audio region baked with pitch correction toward the song's key, notes
+/// moved by hand (the pitch editor's first stage: Find Notes lists the notes one voice sings in the
+/// region, and each can move by cents, its timing kept), a granular texture, or both — offline,
+/// never live. The page holds the settings until Bake; Preview
 /// plays the first seconds through the engine's preview player; Bake renders the region's stretch of
 /// its original into a new file and points the region at it in one undo step; Revert plays the
 /// original again. A baked region opens with the settings it was baked with. Opened from the
@@ -31,6 +33,11 @@ struct RegionBakeView: View {
     @State private var isBaking = false
     @State private var isPreviewing = false
     @State private var previewTake: UInt64?
+    /// The pitch editor's list: the notes found in the region, or kept by its bake, and each one's
+    /// move in cents (0 for none).
+    @State private var editorNotes: [EditorNote] = []
+    @State private var finding: Task<Void, Never>?
+    @State private var noteMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -60,6 +67,7 @@ struct RegionBakeView: View {
                         .font(Theme.Font.label)
                         .foregroundStyle(Theme.Color.textSecondary)
                     correctionSection
+                    if corrects { notesSection(region) }
                     textureSection
                     actions(region)
                 }
@@ -93,6 +101,47 @@ struct RegionBakeView: View {
                     .foregroundStyle(Theme.Color.textSecondary)
             }
         }
+    }
+
+    /// The pitch editor's first stage: the notes one voice sings in the region, each with its move.
+    private func notesSection(_ region: AudioRegion) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack(spacing: Theme.Space.s) {
+                Text("Notes")
+                    .font(Theme.Font.label)
+                    .foregroundStyle(Theme.Color.text)
+                Spacer()
+                Button(finding == nil ? "Find Notes" : "Finding…", systemImage: "waveform") { findNotes(region) }
+                    .buttonStyle(ToolButtonStyle())
+                    .disabled(finding != nil || isBaking)
+                    .accessibilityHint("Lists the notes one voice sings or plays in this region, so each can be moved.")
+            }
+            Text("Moves single notes by cents, their timing kept, after the correction toward the key. At Strength 0 only the moved notes change.")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
+            if let noteMessage {
+                Text(noteMessage)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.text)
+            }
+            LazyVStack(alignment: .leading, spacing: Theme.Space.xs) {
+                ForEach(editorNotes) { note in
+                    HStack(spacing: Theme.Space.s) {
+                        Text(NumberText.string(note.seconds, decimals: 2, unit: "s"))
+                            .font(Theme.Font.caption.monospacedDigit())
+                            .foregroundStyle(Theme.Color.textSecondary)
+                        Text(note.name)
+                            .font(Theme.Font.body)
+                            .foregroundStyle(Theme.Color.text)
+                        Spacer()
+                        SettingField(title: "Move", value: note.cents, range: -1_200...1_200, unit: "ct", standard: 0,
+                                     spokenUnit: "cents") { moved in move(note.id, to: moved) }
+                    }
+                    .accessibilityElement(children: .contain)
+                }
+            }
+        }
+        .padding(.top, Theme.Space.m)
     }
 
     private var textureSection: some View {
@@ -156,7 +205,10 @@ struct RegionBakeView: View {
 
     /// The page's values as a bake's edits.
     private var edits: (pitch: RegionBaking.PitchCorrection?, texture: RegionBaking.GrainTexture?) {
-        let correction = corrects ? RegionBaking.PitchCorrection(strength: Double(strength) / 100, retune: Double(retuneMS) / 1_000) : nil
+        let correction = corrects
+            ? RegionBaking.PitchCorrection(strength: Double(strength) / 100, retune: Double(retuneMS) / 1_000,
+                                           notes: movedNotes)
+            : nil
         let grains = textured
             ? RegionBaking.GrainTexture(size: Double(sizeMS) / 1_000, density: Double(density) / 100,
                                         scatter: Double(scatterMS) / 1_000, pitch: Double(pitch), seed: seed)
@@ -164,15 +216,68 @@ struct RegionBakeView: View {
         return (correction, grains)
     }
 
+    /// The list's moved notes as a bake keeps them, inside the region's original; nil for none.
+    private var movedNotes: [RegionBaking.NoteMove]? {
+        guard let region, let original = store.project.mediaFile(region.original.media) else { return nil }
+        let list = editorNotes.map { RegionBaking.NoteMove(start: $0.start, length: $0.length, cents: Double($0.cents)) }
+        return RegionBaking.NoteMove.fitted(list, within: original.frameCount)
+    }
+
+    private func move(_ id: EditorNote.ID, to cents: Int) {
+        guard let index = editorNotes.firstIndex(where: { $0.id == id }) else { return }
+        editorNotes[index].cents = cents
+    }
+
+    /// Finds the notes in the region's stretch of its original off the main thread
+    /// (`RegionNotes`, as Convert to MIDI hears them). A note the list moved already keeps its
+    /// move when it is found at the same frame again.
+    private func findNotes(_ region: AudioRegion) {
+        guard let file = store.project.mediaFile(region.original.media), let url = documents.mediaURL(file),
+              file.sampleRate > 0 else {
+            noteMessage = "The original file is not where the song keeps it; finding notes needs it."
+            return
+        }
+        let offset = region.original.offset, length = region.length, rate = file.sampleRate
+        let concertPitch = store.project.context.concertPitch
+        let kept = Dictionary(editorNotes.map { ($0.start, $0.cents) }, uniquingKeysWith: { first, _ in first })
+        noteMessage = nil
+        finding = Task {
+            let reading = Task.detached(priority: .userInitiated) {
+                RegionNotes.notes(of: url, offset: offset, length: length, isCancelled: { Task.isCancelled })
+            }
+            let heard = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+            finding = nil
+            guard !Task.isCancelled else { return }
+            guard let heard else {
+                noteMessage = "The file could not be read."
+                return
+            }
+            editorNotes = heard.notes.map { found in
+                let start = offset + Int((found.start * rate).rounded())
+                return EditorNote(start: start, length: Swift.max(1, Int((found.length * rate).rounded())),
+                                  seconds: found.start, name: EditorNote.name(ofHertz: found.hertz, concertPitch: concertPitch),
+                                  cents: kept[start] ?? 0)
+            }
+            noteMessage = heard.notes.isEmpty ? "No notes were heard in this region." : nil
+        }
+    }
+
     /// A baked region opens with the settings it was baked with.
     private func load() {
         guard !loaded else { return }
         loaded = true
-        guard let bake = region?.bake else { return }
+        guard let region, let bake = region.bake else { return }
         corrects = bake.pitchCorrection != nil
         if let correction = bake.pitchCorrection {
             strength = Int((correction.strength * 100).rounded())
             retuneMS = Int((correction.retune * 1_000).rounded())
+            // The moved notes as the bake keeps them; Find Notes names them again.
+            let rate = store.project.mediaFile(bake.source)?.sampleRate ?? 0
+            editorNotes = (correction.notes ?? []).map { note in
+                EditorNote(start: note.start, length: note.length,
+                           seconds: rate > 0 ? Double(note.start - bake.sourceOffset) / rate : 0,
+                           name: "Moved note", cents: Int(note.cents.rounded()))
+            }
         }
         textured = bake.texture != nil
         if let texture = bake.texture {
@@ -225,8 +330,10 @@ struct RegionBakeView: View {
         Task { await documents.revertBake(region: regionID, on: trackID) }
     }
 
-    /// Ends a preview or a bake under way; a stopped bake changes nothing.
+    /// Ends a preview, a bake or a search for notes under way; a stopped bake changes nothing.
     private func stop() {
+        finding?.cancel()
+        finding = nil
         running?.cancel()
         running = nil
         isBaking = false
@@ -238,5 +345,27 @@ struct RegionBakeView: View {
     private func close() {
         stop()
         dismiss()
+    }
+}
+
+/// One row of the pitch editor's list: a note of the region's original, where it sounds in the
+/// region, its name as heard, and its move in cents.
+private struct EditorNote: Identifiable, Equatable {
+    /// Its first frame in the original file.
+    var start: Int
+    var length: Int
+    /// Where it starts, in seconds from the region's start.
+    var seconds: Double
+    var name: String
+    var cents: Int
+
+    var id: Int { start }
+
+    /// The nearest note name to `hertz` at the song's concert pitch, "–" for none.
+    static func name(ofHertz hertz: Double, concertPitch: Double) -> String {
+        guard hertz.isFinite, hertz > 0, concertPitch.isFinite, concertPitch > 0 else { return "–" }
+        let pitch = (69 + 12 * log2(hertz / concertPitch)).rounded()
+        guard pitch >= 0, pitch <= 127 else { return "–" }
+        return NoteEditing.name(of: Int(pitch))
     }
 }
