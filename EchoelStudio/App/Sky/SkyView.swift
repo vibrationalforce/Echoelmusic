@@ -95,7 +95,7 @@ struct SkyCanvas: View {
 
     var body: some View {
         GeometryReader { geometry in
-            TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+            ForegroundTimeline(.animation(minimumInterval: 1.0 / 60)) { context in
                 let frame = SkyFrame.make(pointing: pointing, cache: cache, camera: frames.read(), size: geometry.size,
                                           latitude: latitude, longitude: longitude, at: context.date)
                 ZStack {

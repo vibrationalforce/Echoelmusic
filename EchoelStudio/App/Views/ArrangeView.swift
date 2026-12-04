@@ -613,7 +613,7 @@ private struct PlayheadLine: View {
         let playing = engine.isPlaying
         let resting = Double(engine.restingTick)
         let project = store.project
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !playing)) { _ in
+        ForegroundTimeline(.animation(minimumInterval: 1.0 / 30.0, paused: !playing)) { _ in
             let at = playing ? engine.heardTick(in: project) : resting
             let x = TimelineGeometry.x(ofPosition: at, ticksPerPoint: ticksPerPoint)
             Rectangle()

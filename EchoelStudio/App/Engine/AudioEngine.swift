@@ -19,7 +19,9 @@ import os
 @Observable
 final class AudioEngine {
     private(set) var isRunning = false
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false { didSet { updateLockScreen() } }
+    @ObservationIgnored private var interrupted = InterruptionPlayback()
+    @ObservationIgnored private var lockScreen: LockScreenTransport?
     /// Where the transport stands while it does not play: set by Stop, a pause and a locate, so
     /// the playhead line and the position readout show it without polling (Law 6). While playing
     /// it says nothing; the leaves poll `heardTick(in:)` then.
@@ -498,16 +500,22 @@ final class AudioEngine {
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let type = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             MainActor.assumeIsolated {
                 guard let self else { return }
                 switch type {
                 case .began:
+                    let wasPlaying = self.isPlaying
+                    let wasRecording = self.take != nil || self.hasRecordingIntent?() == true
                     self.outputBreaks &+= 1
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
                     self.pauseFromOutside(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
+                    self.interrupted.began(playing: wasPlaying, recording: wasRecording)
                 case .ended:
+                    let restart = self.interrupted.ended(shouldResume: options.contains(.shouldResume))
                     self.step("engine: interruption ended", [("buffers", self.renderedBuffers)])
-                    self.resume(after: "interruption ended")
+                    if restart { self.play() }
+                    else if options.contains(.shouldResume) { self.resume(after: "interruption ended") }
                 default: break
                 }
             }
@@ -524,6 +532,7 @@ final class AudioEngine {
                 guard let self else { return }
                 if reason != .categoryChange { self.outputBreaks &+= 1 }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
+                if lost { self.interrupted = InterruptionPlayback() }
                 if lost, self.isPlaying {
                     self.step("route: output device gone while playing, pausing")
                     self.pauseFromOutside("Paused: the headphones or the audio interface were disconnected.")
@@ -693,7 +702,13 @@ final class AudioEngine {
     /// In the foreground, or in the background while a followed clock keeps the engine running
     /// (`enterBackground` leaves it up for that): a suspended app would never hear the next Start.
     private var mayRebuildNow: Bool {
-        !isInBackground || followsExternalClock && (clockSourceConnected || clockSourceGone != nil)
+        !isInBackground || needsBackgroundAudio
+    }
+
+    private var needsBackgroundAudio: Bool {
+        AudioRecoveryPolicy.needsAudio(playing: isPlaying, recording: take != nil,
+                                      monitoring: project.map { !monitoring(in: $0).isEmpty } ?? false,
+                                      following: followsExternalClock && (clockSourceConnected || clockSourceGone != nil))
     }
 
     /// Rebuilds the graph for the interface now attached, unless it already matches and runs.
@@ -725,6 +740,7 @@ final class AudioEngine {
 
     /// The user asks for audio again after the automatic tries ran out.
     func restartAudio() {
+        guard !isInBackground || !recovery.waitingForForeground else { return }
         step("engine: restart asked")
         wantsAudio = true
         suspendedInput = nil
@@ -735,6 +751,7 @@ final class AudioEngine {
 
     /// The graph as it was before the background, or rebuilt when iOS stopped it underneath.
     private func wake(_ reason: StaticString) {
+        guard !isInBackground || !recovery.waitingForForeground else { return }
         guard let input = suspendedInput else {
             healIfStopped(reason)
             return
@@ -836,6 +853,23 @@ final class AudioEngine {
     /// The app went to the background. With nothing playing, recording or following a connected
     /// clock the audio stops, so a silent app does not keep the device awake (App Review 2.5.4).
     /// The playhead, the voices and the song stay; `enterForeground` or a play brings it back.
+    @ObservationIgnored var hasRecordingIntent: (() -> Bool)?
+
+    func installLockScreen() {
+        guard lockScreen == nil else { return }
+        lockScreen = LockScreenTransport(play: { [weak self] in
+            guard let self, !self.isPlaying else { return }
+            self.play()
+        }, pause: { [weak self] in self?.pauseFromOutside(nil) })
+        updateLockScreen()
+    }
+
+    private func updateLockScreen() {
+        guard let lockScreen, let project else { return }
+        let tick = isPlaying ? playheadTick(in: project) : restingTick
+        lockScreen.update(title: project.name, seconds: playedTempoMap(of: project).seconds(at: tick), playing: isPlaying)
+    }
+
     func enterBackground() {
         isInBackground = true
         suspendIfIdleInBackground()
@@ -844,8 +878,7 @@ final class AudioEngine {
     /// Stops the audio while in the background with nothing to play, record or follow. Also when
     /// a pause from outside or the end of a take leaves the app that idle after it went there.
     private func suspendIfIdleInBackground() {
-        guard isInBackground, isRunning, !isPlaying, take == nil,
-              !(followsExternalClock && (clockSourceConnected || clockSourceGone != nil)) else { return }
+        guard isInBackground, isRunning, !needsBackgroundAudio else { return }
         step("engine: suspend in background", [("buffers", renderedBuffers)])
         tellSuspending()
         suspendedInput = wantsInput
@@ -866,6 +899,7 @@ final class AudioEngine {
     func enterForeground() {
         let stayedUp = isUp
         isInBackground = false
+        if recovery.waitingForForeground { recovery.reset() }
         wake("foreground")
         if stayedUp { cameBack() }
     }
@@ -1158,6 +1192,20 @@ final class AudioEngine {
         } catch {
             failed("engine: configure failed", error)
             lastError = error.localizedDescription
+            let systemError = error as NSError
+            let startDenied = systemError.domain == NSOSStatusErrorDomain
+                && systemError.code == AVAudioSession.ErrorCode.cannotStartPlaying.rawValue
+            if recovery.deferIfStartDenied(inBackground: isInBackground, startDenied: startDenied) {
+                step("engine: playback start denied in background, waiting for foreground", level: .error)
+                tellSuspending()
+                suspendedInput = wantsInput
+                if isPlaying {
+                    pauseFromOutside("Audio paused in the background. Return to the app, then press Play.")
+                }
+                isStalled = false
+                lastError = "Audio could not start in the background. Return to the app to restart it."
+                return
+            }
             // A rebuild that failed in the background with nothing playing leaves an idle app the
             // system may suspend: the lights hear it as they would a suspend.
             if isInBackground && !isPlaying { tellSuspending() }
@@ -1306,6 +1354,7 @@ final class AudioEngine {
     /// cheap (the note events are shared, not copied).
     func update(_ project: Project) {
         self.project = project
+        updateLockScreen()
         publish(project)
     }
 
@@ -1477,6 +1526,7 @@ final class AudioEngine {
 
     /// Stops where it is (an external clock's Stop; Continue goes on from here).
     func pause() {
+        interrupted = InterruptionPlayback()
         endCountIn()
         core?.pause()
         isPlaying = false
@@ -1486,6 +1536,7 @@ final class AudioEngine {
     func seek(toTick tick: Tick) {
         guard let core, let project else { return }
         core.seek(toSample: TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).sample(at: tick))
+        if isPlaying { updateLockScreen() }
         if !isPlaying { rest(at: tick) }
     }
 
@@ -1493,7 +1544,7 @@ final class AudioEngine {
     /// leaves that observe it redraw only when it moved.
     private func rest(at tick: Tick) {
         let at = Swift.min(Swift.max(0, tick), MusicalTime.maximumTick)
-        if restingTick != at { restingTick = at }
+        if restingTick != at { restingTick = at; updateLockScreen() }
     }
 
     /// Moves the playhead to `seconds` of the song's clock time (MTC chase). Any tempo map: the
@@ -1682,6 +1733,7 @@ final class AudioEngine {
 
     /// Stops the core and rests at `target`; at bar 1 the core's own stop rewinds it.
     private func halt(at target: Tick) {
+        interrupted = InterruptionPlayback()
         if target > 0, let core, project != nil {
             core.pause()
             seek(toTick: target)

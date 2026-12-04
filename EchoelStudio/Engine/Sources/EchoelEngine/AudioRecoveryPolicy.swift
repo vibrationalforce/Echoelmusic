@@ -11,12 +11,26 @@ public struct AudioRecoveryPolicy: Equatable, Sendable {
     public static var retryLimit: Int { 3 }
 
     public private(set) var failures = 0
+    public private(set) var waitingForForeground = false
 
     public init() {}
+
+    public static func needsAudio(playing: Bool, recording: Bool, monitoring: Bool, following: Bool) -> Bool {
+        playing || recording || monitoring || following
+    }
+
+    /// Once the system refuses a background playback start, wait for the foreground instead of
+    /// spending retries on a start the system has just denied.
+    public mutating func deferIfStartDenied(inBackground: Bool, startDenied: Bool) -> Bool {
+        guard inBackground && startDenied else { return false }
+        waitingForForeground = true
+        return true
+    }
 
     /// A start failed. Returns how long to wait before the next automatic try, or nil when the
     /// automatic tries are used up.
     public mutating func failed() -> Duration? {
+        guard !waitingForForeground else { return nil }
         failures += 1
         guard failures <= Self.retryLimit else { return nil }
         return Self.settle * failures
@@ -26,5 +40,18 @@ public struct AudioRecoveryPolicy: Equatable, Sendable {
     /// again.
     public mutating func reset() {
         failures = 0
+        waitingForForeground = false
+    }
+}
+
+/// Only ordinary playback can be resumed once after an interruption.
+public struct InterruptionPlayback: Sendable {
+    private var requested = false
+
+    public init() {}
+    public mutating func began(playing: Bool, recording: Bool) { requested = playing && !recording }
+    public mutating func ended(shouldResume: Bool) -> Bool {
+        defer { requested = false }
+        return requested && shouldResume
     }
 }

@@ -175,7 +175,7 @@ struct FieldCanvasView: View {
     @State private var light = FieldLight()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+        ForegroundTimeline(.animation(minimumInterval: 1.0 / 30)) { context in
             let frame = FieldFrame.current(store: store, engine: engine)
             let shown = light.shown(frame, at: context.date)
             Canvas { canvas, size in

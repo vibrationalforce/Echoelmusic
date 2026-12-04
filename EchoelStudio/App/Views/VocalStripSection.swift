@@ -78,7 +78,7 @@ private struct VocalStripField: View {
     var body: some View {
         // The values live in the effect, not the song: read them in this leaf, often enough to
         // follow automation, MIDI and the effect's own panel (Law 6).
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             field(shown: currentPlace())
         }
     }

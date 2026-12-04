@@ -223,7 +223,7 @@ private struct OutputOffsetCurrentSection: View {
 
     var body: some View {
         Section("Output") {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in row }
+            ForegroundTimeline(.periodic(from: .now, by: 1)) { _ in row }
         }
     }
 

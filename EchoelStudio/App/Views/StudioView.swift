@@ -968,7 +968,7 @@ private struct PositionReadout: View {
         let project = store.project
         let writing = recording.isRecording
         let width = numerals == .large ? largeWidth : cellWidth
-        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !playing)) { _ in
+        ForegroundTimeline(.animation(minimumInterval: 1.0 / 15.0, paused: !playing)) { _ in
             let position = TimelineGeometry.position(atPosition: playing ? engine.heardTick(in: project) : resting,
                                                      meter: engine.playedMeterMap(of: project))
             Button { backToStart() } label: {
@@ -1061,7 +1061,7 @@ private struct CountInLine: View {
 
     var body: some View {
         if engine.runningCountIn != nil {
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
                 let left = engine.countInBeatsLeft
                 if left > 0 {
                     Text("Count-in \(left)")
@@ -1083,7 +1083,7 @@ private struct LoopRecordLine: View {
 
     var body: some View {
         if recording.isLoopRecording {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            ForegroundTimeline(.periodic(from: .now, by: 0.25)) { _ in
                 Text("Loop Record · take \(recording.loopTakeNumber)")
                     .font(Theme.Font.label)
                     .foregroundStyle(Theme.Color.record)
