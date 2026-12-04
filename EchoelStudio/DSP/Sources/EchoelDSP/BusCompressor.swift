@@ -6,14 +6,15 @@ import Foundation
 /// **The detector.** Each side goes through a first-order high-pass (`detectorHighPass`), so the
 /// bass does not pump the mix, and the louder side decides. In the feed-forward circuit the
 /// detector hears the input; in the feedback circuit it hears the output, the sound after the gain
-/// it is about to change. What that circuit asks for depends on what it has already done, so its
+/// it is about to change (the high-pass stays in front of that gain, so the loop is the envelope
+/// alone and bass cannot make it ring). What that circuit asks for depends on what it has already done, so its
 /// times follow the work: above the threshold it closes in `ratio` times faster than its `attack`
 /// says, though never more than all the way in one sample: the shortest attacks at a high ratio
 /// are held to that, or the reduction would swing past where it ends. Above the knee both end on
 /// the same levels, `ratio` dB in for one dB out. Inside it they differ a little: the feedback
 /// circuit's knee is around the threshold of what comes out, so at the input it reaches `ratio`
 /// times as far above the threshold (with the widest knee at the highest ratio it takes up to
-/// 3 dB more there).
+/// about 3.4 dB more there).
 ///
 /// **The gain.** A soft knee `knee` dB wide around the threshold, then `attack` and `release` in
 /// the dB domain. With `autoRelease` the release depends on how long the compression has lasted:
@@ -167,11 +168,13 @@ public struct BusCompressor: Sendable {
                 right[index] = 0
                 continue
             }
+            // The high-pass filters the input and the gain comes after it: the feedback loop then
+            // holds nothing but its envelope. With the filter inside the loop every move of the
+            // gain rang through the filter and came back as level.
+            lowLeft += detector * (inLeft - lowLeft)
+            lowRight += detector * (inRight - lowRight)
             let heard = feedback ? applied : 1
-            let heardLeft = inLeft * heard, heardRight = inRight * heard
-            lowLeft += detector * (heardLeft - lowLeft)
-            lowRight += detector * (heardRight - lowRight)
-            let level = Swift.max(Swift.abs(heardLeft - lowLeft), Swift.abs(heardRight - lowRight))
+            let level = Swift.max(Swift.abs(inLeft - lowLeft), Swift.abs(inRight - lowRight)) * heard
             let over = Deepmaster.db(level) - threshold
             var above = Swift.max(0, over)
             if knee > 0, over > -0.5 * knee, over < 0.5 * knee {
