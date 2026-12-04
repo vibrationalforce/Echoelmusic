@@ -100,6 +100,22 @@ final class ValveCompressorTests: XCTestCase {
         return (during, Double(compressor.reduction) / during)
     }
 
+    /// The shares of what `sounding` samples of a loud tone built that are left after each count
+    /// of silent samples in `after` (ascending, each counted from the end of the sound), read from
+    /// one compressor as it goes: it runs one sample after another whatever the blocks
+    /// (`testBlocksOfAnyLengthSoundTheSame`), so each share is what `left` gives for that count.
+    private func shares(_ program: Int, sounding: Int, after: [Int]) -> [Double] {
+        let compressor = ValveCompressor(sampleRate: rate, settings: .init(drive: 12, threshold: -18, time: program))
+        run(compressor, sine(1_000, amplitude: 0.7, frames: sounding))
+        let during = Double(compressor.reduction)
+        var heard = 0
+        return after.map { silence in
+            run(compressor, [Float](repeating: 0, count: silence - heard))
+            heard = silence
+            return Double(compressor.reduction) / during
+        }
+    }
+
     func testTheProgramsAreASeriesOfTheirOwn() {
         XCTAssertEqual(ValveCompressor.timeNames.count, ValveCompressor.programCount)
         for (program, seconds) in [0.000_25, 0.000_75, 0.002_25, 0.006_75, 0.000_75, 0.002_25].enumerated() {
@@ -149,13 +165,27 @@ final class ValveCompressorTests: XCTestCase {
     }
 
     func testTheAutomaticProgramsLetGoByHowLongTheSoundHasLasted() {
+        // Four sounds, each on a compressor of its own, side by side (`sideBySide`), the longest
+        // first: five seconds in Auto, read after one second of silence and after three; five
+        // seconds in Auto Long; a peak of 50 ms in each.
+        let sounds: [(program: Int, sounding: Int, after: [Int])] = [
+            (4, 240_000, [48_000, 144_000]), (5, 240_000, [144_000]), (5, 2_400, [144_000]), (4, 2_400, [48_000]),
+        ]
+        let test = Apart(value: self)
+        let read = sideBySide(sounds.count) { index in
+            test.value.shares(sounds[index].program, sounding: sounds[index].sounding, after: sounds[index].after)
+        }
+        guard read.count == sounds.count, read.map(\.count) == sounds.map(\.after.count) else {
+            return XCTFail("\(read.count) of \(sounds.count) sounds read")
+        }
+        let autoHeld = read[0], autoLongHeld = read[1][0], autoLongPeak = read[2][0], autoPeak = read[3][0]
         // A peak of 50 ms is let go quickly; five seconds of sound are held.
-        XCTAssertLessThan(left(4, sounding: 2_400, after: 48_000).share, 0.25)
-        XCTAssertGreaterThan(left(4, sounding: 240_000, after: 48_000).share, 0.6)
-        XCTAssertLessThan(left(5, sounding: 2_400, after: 144_000).share, 0.25)
-        XCTAssertGreaterThan(left(5, sounding: 240_000, after: 144_000).share, 0.6)
+        XCTAssertLessThan(autoPeak, 0.25)
+        XCTAssertGreaterThan(autoHeld[0], 0.6)
+        XCTAssertLessThan(autoLongPeak, 0.25)
+        XCTAssertGreaterThan(autoLongHeld, 0.6)
         // What lasted, Auto Long holds three times as long as Auto.
-        XCTAssertLessThan(left(4, sounding: 240_000, after: 144_000).share, left(5, sounding: 240_000, after: 144_000).share - 0.2)
+        XCTAssertLessThan(autoHeld[1], autoLongHeld - 0.2)
     }
 
     func testAFixedProgramKeepsCountOfHowLongTheSoundHasLasted() {
