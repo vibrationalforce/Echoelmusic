@@ -390,6 +390,31 @@ final class ClipWarpPlaybackTests: XCTestCase {
         XCTAssertGreaterThan(peak(out[512...]), 0.8 * 0.5 * centre, "the file plays on at its new place")
     }
 
+    /// An edit of a playing clip's loop points mid-pass — another Start and part of the file, or a
+    /// loop length that puts the playhead in another pass — crossfades from what played to what
+    /// the new points read there, instead of jumping (12 and 32 times the tone's own, measured).
+    func testAnEditOfAPlayingClipsLoopPointsCrossfades() throws {
+        let s = try stage(tempo: 60, follows: false, whole: true)
+        let beat = 48_000
+        let edits: [(String, Int, (inout Project) throws -> Void)] = [
+            ("another part", 12_032, { try Command.setClipAudio(s.clip, offset: 1_000, length: 40_000).apply(to: &$0) }),
+            ("a shorter loop", beat + 12_032,
+             { try Command.setClipLength(s.clip, length: MusicalTime.ticksPerQuarter + 1).apply(to: &$0) }),
+        ]
+        for (name, at, edit) in edits {
+            let live = try Live(s, rate: rate)
+            live.publish(s.project, [:])
+            try live.launch()
+            let last = try XCTUnwrap(live.render(at).last)
+            var edited = s.project
+            try edit(&edited)
+            live.publish(edited, [:])
+            let out = live.render(4_096)
+            XCTAssertLessThan(largestStep([last] + out[0..<1_024]), 1.6 * steadyStep, "\(name): no jump")
+            XCTAssertGreaterThan(peak(out[1_024...]), 0.8 * 0.5 * centre, "\(name): the new points play on")
+        }
+    }
+
     /// A tempo change taken in the chunk where the transport stops, or the playhead jumps: the
     /// fade-out is read where the old tempo played, not where the new tempo puts the playhead, so
     /// the clip falls from the waveform it was playing.

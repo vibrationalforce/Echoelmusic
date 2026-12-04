@@ -159,9 +159,10 @@ public final class EngineCore: @unchecked Sendable {
     /// silent), went (a new tempo waits for its own) or replaced another; or the clip stopped or
     /// started following. What it played fades out from `playedBox` while the new loop fades in
     /// where the playhead stands (`moveFadeFrames`), so the clip neither steps up from silence nor
-    /// is cut. An edit of the loop points of a clip at the file's speed keeps its file and is no
-    /// such change; a following clip's Start, Length or native tempo is part of its stretch's key,
-    /// so an edit of one is, and the clip waits for its stretch as for a new tempo.
+    /// is cut. An edit of its loop points is such a change too: a clip at the file's speed keeps
+    /// its file but reads another part of it, or another pass of it, where it stands. A following
+    /// clip's Start, Length or native tempo is part of its stretch's key, so the clip waits for its
+    /// stretch as for a new tempo.
     private let swapped: UnsafeMutablePointer<Bool>
     /// Whether any slot is `swapped`: the chunk keeps room for the fade.
     private var anySwapped = false
@@ -1641,14 +1642,16 @@ public final class EngineCore: @unchecked Sendable {
             report(lane.slot, clip, .stopped)
         }
         // A playing clip that plays another loop now (`swapped`): another buffer — a stretch that
-        // came in, went or replaced one — or frames where it had none, or none where it had some.
+        // came in, went or replaced one — or frames where it had none, or none where it had some,
+        // or other loop points (Start, part, speed or loop length) in the same buffer.
         if let was = previous?.takeUnretainedValue().snapshot {
             for lane in snapshot.audioLanes where lane.slot >= 0 && lane.slot < slotCapacity {
                 guard let clip = sessions[lane.slot].clip,
                       let now = lane.loops.first(where: { $0.clip == clip }) else { continue }
                 for old in was.audioLanes where old.slot == lane.slot && old.track == lane.track {
                     guard let then = old.loops.first(where: { $0.clip == clip }) else { continue }
-                    if then.buffer !== now.buffer || (then.length > 0) != (now.length > 0) {
+                    if then.buffer !== now.buffer || then.offset != now.offset || then.length != now.length
+                        || then.step != now.step || then.loopLength != now.loopLength {
                         swapped[lane.slot] = true
                         anySwapped = true
                     }
