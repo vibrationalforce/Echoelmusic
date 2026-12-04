@@ -12,8 +12,10 @@ final class EffectMorphTests: XCTestCase {
     }
 
     /// The bottom left is the sound itself, the other three are its variations from the seed and
-    /// the next two, half a travel away at most, and the same seed sets up the same pad.
-    func testTheCornersAreTheSoundAndThreeVariationsOfIt() {
+    /// the next two, half a travel away at most (a gain a quarter), farther than a Vary, and the
+    /// same seed sets up the same pad.
+    func testTheCornersAreTheSoundAndThreeVariationsOfIt() throws {
+        var farthest: Float = 0
         for effect in StandardEffect.allCases {
             let rows = EffectKernel.parameters(for: effect)
             let sound = rows.map(\.defaultValue)
@@ -26,21 +28,29 @@ final class EffectMorphTests: XCTestCase {
                                "\(effect.rawValue) corner \(corner)")
             }
             XCTAssertEqual(EffectMorph.corners(rows, sound: sound, seed: 40), corners)
+            for (index, row) in rows.enumerated() where EffectVariation.moves(row) {
+                let reach = row.unit == .decibels ? EffectMorph.cornerAmount / 2 : EffectMorph.cornerAmount
+                for corner in 1..<4 {
+                    let step = abs(EffectVariation.curve(of: corners[corner][index], row) - EffectVariation.curve(of: sound[index], row))
+                    XCTAssertLessThanOrEqual(step, reach + 1e-5, "\(effect.rawValue).\(row.identifier) corner \(corner)")
+                    farthest = Swift.max(farthest, step)
+                }
+            }
         }
+        XCTAssertGreaterThan(farthest, 0.4, "a corner lies about half a travel away, twice a Vary's step")
     }
 
-    /// Each corner of the pad plays exactly its corner's numbers, and the bottom left's choices,
+    /// Each corner of the pad plays exactly its corner's numbers, and the playing sound's choices,
     /// switches and kept values everywhere.
     func testEachCornerOfThePadPlaysItsCornersNumbers() {
         for effect in StandardEffect.allCases {
             let rows = EffectKernel.parameters(for: effect)
             let corners = EffectMorph.corners(rows, sound: rows.map(\.defaultValue), seed: 5)
             for (corner, (x, y)) in [(Float(0), Float(0)), (1, 0), (0, 1), (1, 1)].enumerated() {
-                let sound = EffectMorph.blend(rows, corners: corners, x: x, y: y)
+                let sound = EffectMorph.blend(rows, corners: corners, playing: corners[0], x: x, y: y)
                 for (index, row) in rows.enumerated() {
                     let name = "\(effect.rawValue).\(row.identifier) corner \(corner)"
-                    let numberMoves = EffectVariation.role(of: row) == .sound && row.unit != .choice && row.unit != .boolean
-                    let expected = numberMoves ? corners[corner][index] : corners[0][index]
+                    let expected = EffectVariation.moves(row) ? corners[corner][index] : corners[0][index]
                     XCTAssertEqual(sound[index], expected, name)
                 }
             }
@@ -58,19 +68,20 @@ final class EffectMorphTests: XCTestCase {
         left[gain] = -18
         right[gain] = 18
         let corners = [left, right, left, right]
-        let centre = EffectMorph.blend(rows, corners: corners, x: 0.5, y: 0.5)
+        let centre = EffectMorph.blend(rows, corners: corners, playing: left, x: 0.5, y: 0.5)
         XCTAssertEqual(centre[frequency], (30 * 1_000).squareRoot(), accuracy: 0.01)
         XCTAssertEqual(centre[gain], 0, accuracy: 1e-5)
-        let quarter = EffectMorph.blend(rows, corners: corners, x: 0.25, y: 0.9)
+        let quarter = EffectMorph.blend(rows, corners: corners, playing: left, x: 0.25, y: 0.9)
         XCTAssertEqual(quarter[gain], -9, accuracy: 1e-4, "only x crosses from left to right here")
         // Up the pad the top corners take over: the top right alone is 1 kHz at full height.
-        let rising = EffectMorph.blend(rows, corners: [left, left, left, right], x: 1, y: 0.5)
+        let rising = EffectMorph.blend(rows, corners: [left, left, left, right], playing: left, x: 1, y: 0.5)
         XCTAssertEqual(rising[frequency], (30 * 1_000).squareRoot(), accuracy: 0.01)
     }
 
-    /// A choice, a switch and a kept value stay as the bottom-left sound has them wherever the
-    /// finger is, even where the other corners hold others.
-    func testChoicesSwitchesAndKeptValuesNeverMoveUnderADrag() throws {
+    /// A choice, a switch and a kept value are the ones the effect plays now wherever the finger
+    /// is: not the other corners' and not the bottom left's, which may hold what played before a
+    /// choice, a Vary or a level set since the corners were made.
+    func testChoicesSwitchesAndKeptValuesAreTheOnesPlayingNow() throws {
         let delay = EffectKernel.parameters(for: .delay)
         let pingPong = try index("pingPong", in: delay)
         let own = delay.map(\.defaultValue)
@@ -86,15 +97,21 @@ final class EffectMorphTests: XCTestCase {
         let squashed = squish.map(\.defaultValue)
         var louder = squashed
         louder[output] = 12
-        for (x, y) in [(Float(1), Float(1)), (0.7, 0.2), (0.5, 0.5)] {
-            XCTAssertEqual(EffectMorph.blend(delay, corners: [own, other, other, other], x: x, y: y)[pingPong], 0)
-            XCTAssertEqual(EffectMorph.blend(reverb, corners: [room, otherRoom, otherRoom, otherRoom], x: x, y: y)[mode],
-                           reverb[mode].defaultValue)
-            XCTAssertEqual(EffectMorph.blend(squish, corners: [squashed, louder, louder, louder], x: x, y: y)[output], 0)
+        var quieter = squashed
+        quieter[output] = -12
+        var hall = room
+        hall[mode] = 1
+        for (x, y) in [(Float(0), Float(0)), (1, 1), (0.7, 0.2), (0.5, 0.5)] {
+            XCTAssertEqual(EffectMorph.blend(delay, corners: [own, other, other, other], playing: own, x: x, y: y)[pingPong], 0)
+            XCTAssertEqual(EffectMorph.blend(delay, corners: [own, own, own, own], playing: other, x: x, y: y)[pingPong], 1)
+            XCTAssertEqual(EffectMorph.blend(reverb, corners: [room, otherRoom, otherRoom, otherRoom], playing: hall,
+                                             x: x, y: y)[mode], 1)
+            XCTAssertEqual(EffectMorph.blend(squish, corners: [squashed, louder, louder, louder], playing: quieter,
+                                             x: x, y: y)[output], -12, "a trim lowered since the corners were made stays low")
         }
     }
 
-    /// A point outside the pad is read at its edge and a coordinate that is not a number as 0; a
+    /// A point outside the pad is read at its edge and a coordinate that is not finite as 0; a
     /// missing corner, or one of another length, plays the bottom-left sound.
     func testBadPointsAndCornersReadSafely() throws {
         let gain = try index("lowGain", in: rows)
@@ -103,16 +120,20 @@ final class EffectMorphTests: XCTestCase {
         left[gain] = -6
         right[gain] = 6
         let corners = [left, right, left, right]
-        XCTAssertEqual(EffectMorph.blend(rows, corners: corners, x: 2, y: -1)[gain], 6, accuracy: 1e-5)
-        XCTAssertEqual(EffectMorph.blend(rows, corners: corners, x: -3, y: 0.5)[gain], -6, accuracy: 1e-5)
-        XCTAssertEqual(EffectMorph.blend(rows, corners: [left, left, right, right], x: 0.5, y: 3)[gain], 6, accuracy: 1e-5,
+        XCTAssertEqual(EffectMorph.blend(rows, corners: corners, playing: left, x: 2, y: -1)[gain], 6, accuracy: 1e-5)
+        XCTAssertEqual(EffectMorph.blend(rows, corners: corners, playing: left, x: -3, y: 0.5)[gain], -6, accuracy: 1e-5)
+        let upward = [left, left, right, right]
+        XCTAssertEqual(EffectMorph.blend(rows, corners: upward, playing: left, x: 0.5, y: 3)[gain], 6, accuracy: 1e-5,
                        "and above the pad")
-        XCTAssertEqual(EffectMorph.blend(rows, corners: corners, x: .nan, y: .infinity)[gain], -6, accuracy: 1e-5)
-        XCTAssertEqual(EffectMorph.blend(rows, corners: [left], x: 1, y: 1)[gain], -6, accuracy: 1e-5,
+        XCTAssertEqual(EffectMorph.blend(rows, corners: corners, playing: left, x: .nan, y: 0)[gain], -6, accuracy: 1e-5)
+        XCTAssertEqual(EffectMorph.blend(rows, corners: upward, playing: left, x: 0, y: .infinity)[gain], -6, accuracy: 1e-5,
+                       "a coordinate that is not finite is the bottom, not the top")
+        XCTAssertEqual(EffectMorph.blend(rows, corners: [left], playing: left, x: 1, y: 1)[gain], -6, accuracy: 1e-5,
                        "the missing corners play the bottom left")
-        XCTAssertEqual(EffectMorph.blend(rows, corners: [left, [1, 2], left, left], x: 1, y: 0)[gain], -6, accuracy: 1e-5)
-        XCTAssertEqual(EffectMorph.blend(rows, corners: [], x: 0.5, y: 0.5), rows.map(\.defaultValue),
+        XCTAssertEqual(EffectMorph.blend(rows, corners: [left, [1, 2], left, left], playing: left, x: 1, y: 0)[gain], -6,
+                       accuracy: 1e-5)
+        XCTAssertEqual(EffectMorph.blend(rows, corners: [], playing: [], x: 0.5, y: 0.5), rows.map(\.defaultValue),
                        "four corners that agree play exactly their sound")
-        XCTAssertEqual(EffectMorph.blend([], corners: corners, x: 0.5, y: 0.5), [])
+        XCTAssertEqual(EffectMorph.blend([], corners: corners, playing: left, x: 0.5, y: 0.5), [])
     }
 }

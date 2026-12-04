@@ -91,7 +91,7 @@ final class EffectPresetsTests: XCTestCase {
         let rows = EffectKernel.parameters(for: .squish)
         XCTAssertEqual(EffectPresets.values(of: .squish, in: tree), rows.map(\.defaultValue))
         let corners = EffectMorph.corners(rows, sound: rows.map(\.defaultValue), seed: 3)
-        let sound = EffectMorph.blend(rows, corners: corners, x: 0.3, y: 0.8)
+        let sound = EffectMorph.blend(rows, corners: corners, playing: rows.map(\.defaultValue), x: 0.3, y: 0.8)
         XCTAssertNotEqual(sound, rows.map(\.defaultValue))
         EffectPresets.set(sound, on: squish)
         XCTAssertEqual(EffectPresets.values(of: .squish, in: tree), sound)
