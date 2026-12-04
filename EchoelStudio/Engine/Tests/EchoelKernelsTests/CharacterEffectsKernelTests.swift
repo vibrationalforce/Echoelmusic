@@ -74,4 +74,19 @@ final class CharacterEffectsKernelTests: XCTestCase {
                        ["Feed-forward", "Feedback"])
         waits(.busCompressor, samples: 0)
     }
+
+    /// The tube EQ reports the wait of its valve's oversampling, whatever is set.
+    func testTheTubeEQHandsItsControlsToTheUnitAndReportsItsWait() {
+        let (_, out) = played(.tubeEQ, [("lowFrequency", 80), ("lowBoost", 9), ("lowAttenuation", 4), ("highFrequency", 8_000),
+                                        ("highBoost", 6), ("highQ", 1.4), ("highCutFrequency", 9_000), ("highAttenuation", 3),
+                                        ("drive", 9), ("valve", 0.6), ("output", -2)])
+        let unit = TubeEQ(sampleRate: rate, settings: .init(lowFrequency: 80, lowBoost: 9, lowAttenuation: 4,
+                                                            highFrequency: 8_000, highBoost: 6, highQ: held(1.4),
+                                                            highCutFrequency: 9_000, highAttenuation: 3, drive: 9,
+                                                            valve: held(0.6), output: -2))
+        let expected = direct { unit.process(left: $0, right: $1, frames: $2) }
+        XCTAssertEqual(out, expected)
+        XCTAssertGreaterThan(expected.reduce(0) { $0 + $1 * $1 }, 1, "the equaliser plays")
+        waits(.tubeEQ, samples: TubeEQ.latencySamples)
+    }
 }

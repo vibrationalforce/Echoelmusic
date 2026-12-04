@@ -79,6 +79,8 @@ final class EffectKernelTests: XCTestCase {
             .tubeStage: ["type", "input", "bias", "tone", "mix", "output"],
             .busCompressor: ["threshold", "ratio", "attack", "release", "autoRelease", "knee", "detectorHighPass",
                              "circuit", "mix", "makeup"],
+            .tubeEQ: ["lowFrequency", "lowBoost", "lowAttenuation", "highFrequency", "highBoost", "highQ",
+                      "highCutFrequency", "highAttenuation", "drive", "valve", "output"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
@@ -124,7 +126,8 @@ final class EffectKernelTests: XCTestCase {
                                                       (.harmonics, 2, 1),
                                                       (.whirltool, 0, 400),
                                                       (.tubeStage, 1, 30),
-                                                      (.busCompressor, 0, -40)]
+                                                      (.busCompressor, 0, -40),
+                                                      (.tubeEQ, 1, 12)]
         for (effect, address, value) in turned {
             let plain = process(EffectKernel(effect: effect, sampleRate: rate), tone)
             let kernel = EffectKernel(effect: effect, sampleRate: rate)
