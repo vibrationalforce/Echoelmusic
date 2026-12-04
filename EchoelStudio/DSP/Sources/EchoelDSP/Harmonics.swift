@@ -7,44 +7,62 @@ import Foundation
 /// - **Even** adds the 2nd harmonic, an octave up: the warmth of a driven transistor.
 /// - **Odd** adds the 3rd harmonic, an octave and a fifth up: the edge of a symmetric clip.
 ///
-/// A generator follows its feed's level `e` (a peak follower: at once up, 80 ms down) and plays
-/// the Chebyshev polynomial of its harmonic on the feed's ratio to it, `e·T₂(x/e)` = `2x²/e − e` or
-/// `e·T₃(x/e)` = `4x³/e² − 3x`, with the ratio held to ±1. For a steady tone of amplitude `A` that
-/// is exactly `A·cos 2θ` or `A·cos 3θ`: the one harmonic, no other, and nothing taken from the
-/// tone. `drive` (0 … 24 dB) sets how the harmonic grows with the level, as in a circuit: weighted
-/// by `w = tanh(g·e) / tanh(g)` once for the 2nd and twice for the 3rd, so at a low drive a
-/// quiet sound gains almost none (the 2nd grows with `A²`, the 3rd with `A³`, a weak curve's law)
-/// and at a high drive every level gains about as much. `level` (0 … 1) sets the harmonic up to
-/// half the feed's amplitude (−6 dB).
+/// **How a harmonic is made.** A generator turns its feed into two signals a quarter cycle apart,
+/// `i` and `q` (two all-pass chains, see `quarterCyclePair`): together they are the feed as a
+/// turning pointer of length `m = √(i² + q²)` at an angle `φ`. The 2nd harmonic is that pointer at
+/// twice the angle, `m·cos 2φ` = `(i² − q²) / m`, the 3rd at three times, `m·cos 3φ` =
+/// `i·(i² − 3q²) / m²`. Neither has a part that is the feed itself or its level: a steady tone of
+/// amplitude `A` gains exactly `A·cos 2θ` or `A·cos 3θ`, two tones gain their overtones and the
+/// tones at their sums, and when the feed ends the harmonic ends with it. The division is by a
+/// follower of `m` (at once up, 80 ms down) instead of `m` itself, so a sound that beats is not
+/// divided by its own beat.
 ///
-/// **Little aliasing, no latency.** Before the polynomial, the feed passes an 8th-order
-/// Butterworth low-pass at 0.75 of the band a harmonic can come from without passing half the
-/// sample rate (fs/4 for the 2nd, fs/6 for the 3rd: 9 and 6 kHz at 48 kHz): a polynomial makes no
-/// overtone above its own order, so what is made from below the corner stays below half the sample
-/// rate, and what lies far above it is too quiet, and weighs too little, to fold back audibly. The
-/// 2nd of a sound above 9 kHz and the 3rd of one above 6 kHz would sit above 18 kHz anyway. What a
-/// fast change of level adds around it is small and falls with the follower's 80 ms. A 10 Hz
-/// high-pass takes out the offset the 2nd leaves while a level changes. `frequency` (20 Hz … 8 kHz, first order) sets where a generator starts to listen.
+/// `drive` (0 … 24 dB) sets how the harmonic grows with the level, as in a circuit: weighted by
+/// `w = tanh(g·e) / tanh(g)` once for the 2nd and twice for the 3rd, so at a low drive a quiet
+/// sound gains almost none (the 2nd grows with `A²`, the 3rd with `A³`, a weak curve's law) and at
+/// a high drive every level gains about as much. `level` (0 … 1) sets the harmonic up to half the
+/// feed's amplitude (−6 dB).
+///
+/// **Little aliasing, no latency.** Before the pair, the feed passes an 8th-order Butterworth
+/// low-pass at 9 kHz for the 2nd and 6 kHz for the 3rd (lower where the sample rate asks for it:
+/// 0.75 of the band a harmonic can come from without passing half the sample rate), so what is
+/// made stays below half the sample rate, and from 48 kHz up a generator listens to the same band
+/// at every rate. `frequency` (20 Hz … 8 kHz, first order) sets where a generator starts to listen.
 /// `channels` runs both on the two sides, on the mid only or on the side only.
 ///
-/// A bad sample comes out as silence and empties the filters, and so does a sample too loud for a
+/// After the sound ends the generators ring on for up to a fifth of a second (`tailSeconds`),
+/// longest with a low `frequency`. A generator listens to no sample louder than `feedLimit`, so one
+/// wild sample does not fill its filters, and its follower is back within a second. A
+/// bad sample comes out as silence and empties the filters, and so does a sample too loud for a
 /// `Float` to carry on. Owned by the render thread: set `settings` and call `process` from that
-/// thread. Nothing allocates.
+/// thread. Nothing allocates after `init`.
 public final class Harmonics: @unchecked Sendable {
     /// The names of `Settings.channels`, index 0 first.
     public static let channelNames = ["Stereo", "Mid", "Side"]
-    /// The most a drive raises a generator's weighting, in dB. Computed, like `maximumShare`: the
-    /// render thread reads both when a setting changes, and a stored static is made on first use,
-    /// behind a lock.
+    /// The most a drive raises a generator's weighting, in dB. Computed, like every static the
+    /// render thread reads here: a stored static is made on first use, behind a lock.
     public static var maximumDriveDecibels: Double { 24 }
     /// The harmonic at `level` 1, as a share of the feed's amplitude.
     public static var maximumShare: Double { 0.5 }
+    /// How long the generators sound on after their input ended, in seconds: under −100 dBFS by
+    /// then, after a 20 Hz tone at full level with both generators listening from 20 Hz (measured:
+    /// 145 ms at 44.1 kHz, less at higher rates and frequencies).
+    public static var tailSeconds: Double { 0.2 }
     /// How fast a generator's level follower falls, in seconds.
-    static let followerReleaseSeconds = 0.08
-    /// The low-pass before a generator, as a share of `fs / (2 · order)`.
-    static let guardShare = 0.75
+    static var followerReleaseSeconds: Double { 0.08 }
+    /// The low-pass before a generator, as a share of `fs / (2 · order)` …
+    static var guardShare: Double { 0.75 }
+    /// … and its highest corner in Hz, which it has from 48 kHz up.
+    static func guardCeiling(order: Int) -> Double { order == 2 ? 9_000 : 6_000 }
     /// The qualities of an 8th-order Butterworth's four sections.
-    static let guardQualities = (0.509_795_6, 0.601_344_9, 0.899_976_2, 2.562_915_4)
+    static var guardQualities: (Double, Double, Double, Double) { (0.509_795_6, 0.601_344_9, 0.899_976_2, 2.562_915_4) }
+    /// The all-pass sections of each chain of a generator's pair.
+    static var pairSections: Int { 5 }
+    /// From where up the pair is a quarter cycle apart, in Hz (and down to as far below half the
+    /// sample rate): within half a degree at 48 kHz.
+    static var pairEdge: Double { 15 }
+    /// The loudest sample a generator listens to (+18 dBFS).
+    static var feedLimit: Double { 8 }
 
     public struct Settings: Equatable, Codable, Sendable {
         /// How the 2nd harmonic grows with the level, 0 … 1 (0 dB … 24 dB).
@@ -107,40 +125,52 @@ public final class Harmonics: @unchecked Sendable {
         }
     }
 
-    /// One generator on one channel: its filters' memories and its level follower.
-    struct Generator {
-        var highPass = 0.0
-        /// The four low-pass sections' memories.
-        var m = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-        var level = 0.0
-        var previous = 0.0
-        var blocked = 0.0
-
-        /// One section in transposed direct form II; a tiny memory flushes to zero.
-        @inline(__always)
-        static func section(_ x: Double, _ c: Biquad, _ z1: inout Double, _ z2: inout Double) -> Double {
-            let y = c.b0 * x + z1
-            z1 = c.b1 * x - c.a1 * y + z2
-            z2 = c.b2 * x - c.a2 * y
-            if Swift.abs(z1) < 1e-30 { z1 = 0 }
-            if Swift.abs(z2) < 1e-30 { z2 = 0 }
-            return y
+    /// The coefficients of the two all-pass chains that turn a signal into two a quarter cycle
+    /// apart: `sections` for the first chain, then `sections` for the second, which also waits one
+    /// sample. Each section is `(c − z⁻²) / (1 − c·z⁻²)`.
+    ///
+    /// They are the two all-pass branches of an elliptic half-band low-pass (Valenzuela and
+    /// Constantinides, 1983: the half-band filter as the sum of two all-passes), turned by a
+    /// quarter of the sample rate: where the low-pass has its pass and its stop band, the two
+    /// branches are in phase and opposed, so turned they are a quarter cycle apart from `edge` up
+    /// to as far below half the sample rate. The branches' poles follow from the transition's
+    /// width through the elliptic nome `q`, as the series below.
+    static func quarterCyclePair(sections: Int, edge: Double, sampleRate: Double) -> [Double] {
+        let count = 2 * sections
+        let transition = Swift.min(Swift.max(2 * edge / sampleRate, 1e-5), 0.2)
+        let tangent = Foundation.tan((0.5 - transition) * Double.pi / 2)
+        let k = tangent * tangent
+        let rootComplement = (1 - k * k).squareRoot().squareRoot()
+        let e = 0.5 * (1 - rootComplement) / (1 + rootComplement)
+        let q = e + 2 * Foundation.pow(e, 5) + 15 * Foundation.pow(e, 9) + 150 * Foundation.pow(e, 13)
+        let order = Double(2 * count + 1)
+        var all: [Double] = []
+        for index in 1...count {
+            var numerator = 0.0, denominator = 0.5
+            for m in 0..<12 {
+                let sign = m % 2 == 0 ? 1.0 : -1.0
+                numerator += sign * Foundation.pow(q, Double(m * (m + 1)))
+                    * Foundation.sin(Double(2 * m + 1) * Double(index) * Double.pi / order)
+                if m > 0 {
+                    denominator += sign * Foundation.pow(q, Double(m * m))
+                        * Foundation.cos(Double(2 * m) * Double(index) * Double.pi / order)
+                }
+            }
+            let root = numerator / denominator * Foundation.pow(q, 0.25)
+            let w = root * root
+            let x = ((1 - w * k) * (1 - w / k)).squareRoot() / (1 + w)
+            all.append((1 - x) / (1 + x))
         }
-
-        /// The four sections in a row.
-        @inline(__always)
-        mutating func guardFilter(_ x: Double, _ c: (Biquad, Biquad, Biquad, Biquad)) -> Double {
-            let a = Self.section(x, c.0, &m.0, &m.1)
-            let b = Self.section(a, c.1, &m.2, &m.3)
-            let d = Self.section(b, c.2, &m.4, &m.5)
-            return Self.section(d, c.3, &m.6, &m.7)
-        }
+        // In rising order they alternate between the two chains.
+        return stride(from: 0, to: count, by: 2).map { all[$0] } + stride(from: 1, to: count, by: 2).map { all[$0] }
     }
 
     public var settings: Settings {
         didSet {
             settings = settings.clamped
             coefficients()
+            // The generators that rested hold what they last heard: all start empty.
+            if settings.channels != oldValue.channels { reset() }
         }
     }
 
@@ -151,27 +181,49 @@ public final class Harmonics: @unchecked Sendable {
     private var evenShare = 0.0, oddShare = 0.0
     private var outputGain = 1.0
     private let release: Double
-    private let blocker: Double
     private let evenGuard: (Biquad, Biquad, Biquad, Biquad)
     private let oddGuard: (Biquad, Biquad, Biquad, Biquad)
-    /// Even and odd generators of the two channels (left or mid, right or side).
-    private var generators = (Generator(), Generator(), Generator(), Generator())
+    /// The pair's coefficients: the first chain's, then the second's.
+    private let pair: UnsafeMutablePointer<Double>
+    /// The four generators' memories, `memoryStride` each: the even and the odd generator of the
+    /// first channel (left or mid), then those of the second (right or side).
+    private let memory: UnsafeMutablePointer<Double>
+
+    // One generator's memory: the high-pass, the low-pass's four sections, the follower, the
+    // second chain's last sample, then the two chains' (input and every section's last two).
+    private static var guardAt: Int { 1 }
+    private static var levelAt: Int { 9 }
+    private static var waitAt: Int { 10 }
+    private static var firstChainAt: Int { 11 }
+    private static var chainLength: Int { 2 * (pairSections + 1) }
+    private static var secondChainAt: Int { firstChainAt + chainLength }
+    private static var memoryStride: Int { secondChainAt + chainLength }
+    private static var generatorCount: Int { 4 }
 
     public init(sampleRate: Double, settings: Settings = Settings()) {
         let rate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
         self.sampleRate = rate
         release = Foundation.exp(-1 / (Self.followerReleaseSeconds * rate))
-        blocker = Foundation.exp(-2 * Double.pi * 10 / rate)
-        func guardPair(order: Double) -> (Biquad, Biquad, Biquad, Biquad) {
-            let hz = Self.guardShare * rate / (2 * order)
+        func guardPair(order: Int) -> (Biquad, Biquad, Biquad, Biquad) {
+            let hz = Swift.min(Self.guardShare * rate / Double(2 * order), Self.guardCeiling(order: order))
             let q = Self.guardQualities
             return (.lowPass(hz, q: q.0, sampleRate: rate), .lowPass(hz, q: q.1, sampleRate: rate),
                     .lowPass(hz, q: q.2, sampleRate: rate), .lowPass(hz, q: q.3, sampleRate: rate))
         }
         evenGuard = guardPair(order: 2)
         oddGuard = guardPair(order: 3)
+        let coefficients = Self.quarterCyclePair(sections: Self.pairSections, edge: Self.pairEdge, sampleRate: rate)
+        pair = .allocate(capacity: coefficients.count)
+        for (index, value) in coefficients.enumerated() { pair[index] = value }
+        memory = .allocate(capacity: Self.generatorCount * Self.memoryStride)
+        memory.initialize(repeating: 0, count: Self.generatorCount * Self.memoryStride)
         self.settings = settings.clamped
-        coefficients()
+        self.coefficients()
+    }
+
+    deinit {
+        pair.deallocate()
+        memory.deallocate()
     }
 
     private func coefficients() {
@@ -193,49 +245,75 @@ public final class Harmonics: @unchecked Sendable {
 
     /// Silence again: every filter and follower empty.
     public func reset() {
-        generators = (Generator(), Generator(), Generator(), Generator())
+        memory.update(repeating: 0, count: Self.generatorCount * Self.memoryStride)
     }
 
-    /// The harmonic of `order` (2 or 3) that the generator `g` makes from `x` now.
+    /// One low-pass section in transposed direct form II, its two memories at `z`.
     @inline(__always)
-    private func harmonic(_ x: Double, order: Int, _ g: inout Generator) -> Double {
-        let even = order == 2
-        // The feed: above the generator's frequency (first-order high-pass) …
-        let v = (x - g.highPass) * (even ? evenFeed : oddFeed)
-        let low = v + g.highPass
-        g.highPass = low + v
-        // … and below where its harmonic would pass half the sample rate.
-        let pair = even ? evenGuard : oddGuard
-        let feed = g.guardFilter(x - low, pair)
-        let magnitude = Swift.abs(feed)
-        g.level = magnitude > g.level ? magnitude : magnitude + (g.level - magnitude) * release
-        if g.level < 1e-9 { g.level = 0 }
-        let e = g.level
-        var made = 0.0
-        if e > 0 {
-            let r = Swift.min(Swift.max(feed / e, -1), 1)
-            let w = Foundation.tanh((even ? evenGain : oddGain) * e) * (even ? evenNorm : oddNorm)
-            made = even ? e * (2 * r * r - 1) * w : e * r * (4 * r * r - 3) * w * w
+    private static func section(_ x: Double, _ c: Biquad, _ z: UnsafeMutablePointer<Double>) -> Double {
+        let y = c.b0 * x + z[0]
+        z[0] = c.b1 * x - c.a1 * y + z[1]
+        z[1] = c.b2 * x - c.a2 * y
+        return y
+    }
+
+    /// One all-pass chain: `v` holds the last two samples of the input and of every section.
+    @inline(__always)
+    private static func chain(_ input: Double, _ c: UnsafeMutablePointer<Double>, _ v: UnsafeMutablePointer<Double>) -> Double {
+        let sections = pairSections
+        var x = input
+        for k in 0..<sections {
+            let y = c[k] * (x + v[2 * k + 3]) - v[2 * k + 1]
+            v[2 * k + 1] = v[2 * k]
+            v[2 * k] = x
+            x = y
         }
-        let share = even ? evenShare : oddShare
-        guard even else { return share * made }
-        // A 10 Hz one-pole high-pass: the 2nd's offset out while a level changes.
-        let out = made - g.previous + blocker * g.blocked
-        g.previous = made
-        g.blocked = Swift.abs(out) < 1e-30 ? 0 : out
-        return share * g.blocked
+        v[2 * sections + 1] = v[2 * sections]
+        v[2 * sections] = x
+        return x
+    }
+
+    /// The 2nd (`even`) or the 3rd harmonic that the generator with its memory at `g` makes from
+    /// `x` now.
+    @inline(__always)
+    private func harmonic(_ x: Double, even: Bool, _ g: UnsafeMutablePointer<Double>) -> Double {
+        let limit = Self.feedLimit
+        let heard = Swift.min(Swift.max(-limit, x), limit)
+        // The feed: above the generator's frequency (first-order high-pass) …
+        let v = (heard - g[0]) * (even ? evenFeed : oddFeed)
+        let low = v + g[0]
+        g[0] = low + v
+        // … and below where its harmonic would pass half the sample rate.
+        let c = even ? evenGuard : oddGuard
+        let z = g + Self.guardAt
+        let feed = Self.section(Self.section(Self.section(Self.section(heard - low, c.0, z), c.1, z + 2), c.2, z + 4), c.3, z + 6)
+        // The feed as two signals a quarter cycle apart; the second chain waits one sample.
+        let i = Self.chain(feed, pair, g + Self.firstChainAt)
+        let ahead = Self.chain(feed, pair + Self.pairSections, g + Self.secondChainAt)
+        let q = g[Self.waitAt]
+        g[Self.waitAt] = ahead
+        let magnitude = (i * i + q * q).squareRoot()
+        var e = g[Self.levelAt]
+        e = magnitude > e ? magnitude : magnitude + (e - magnitude) * release
+        if e < 1e-9 { e = 0 }
+        g[Self.levelAt] = e
+        guard e > 0 else { return 0 }
+        let w = Foundation.tanh((even ? evenGain : oddGain) * e) * (even ? evenNorm : oddNorm)
+        if even { return evenShare * (i * i - q * q) / e * w }
+        return oddShare * i * (i * i - 3 * q * q) / (e * e) * w * w
     }
 
     /// Processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
         let channels = settings.channels
-        var g = generators
+        let stride = Self.memoryStride
+        let g0 = memory, g1 = memory + stride, g2 = memory + 2 * stride, g3 = memory + 3 * stride
         for i in 0..<frames {
             let inLeft = left[i], inRight = right[i]
             guard inLeft.isFinite, inRight.isFinite else {
                 left[i] = 0
                 right[i] = 0
-                g = (Generator(), Generator(), Generator(), Generator())
+                reset()
                 continue
             }
             let l = Double(inLeft), r = Double(inRight)
@@ -245,26 +323,27 @@ public final class Harmonics: @unchecked Sendable {
                 // Mid and side; only the one chosen gains overtones.
                 var mid = (l + r) / 2, side = (l - r) / 2
                 if channels == 1 {
-                    mid += harmonic(mid, order: 2, &g.0) + harmonic(mid, order: 3, &g.1)
+                    mid += harmonic(mid, even: true, g0) + harmonic(mid, even: false, g1)
                 } else {
-                    side += harmonic(side, order: 2, &g.2) + harmonic(side, order: 3, &g.3)
+                    side += harmonic(side, even: true, g2) + harmonic(side, even: false, g3)
                 }
                 outLeft = mid + side
                 outRight = mid - side
             default:
-                outLeft = l + harmonic(l, order: 2, &g.0) + harmonic(l, order: 3, &g.1)
-                outRight = r + harmonic(r, order: 2, &g.2) + harmonic(r, order: 3, &g.3)
+                outLeft = l + harmonic(l, even: true, g0) + harmonic(l, even: false, g1)
+                outRight = r + harmonic(r, even: true, g2) + harmonic(r, even: false, g3)
             }
             let playedLeft = Float(outLeft * outputGain), playedRight = Float(outRight * outputGain)
             guard playedLeft.isFinite, playedRight.isFinite else {
                 left[i] = 0
                 right[i] = 0
-                g = (Generator(), Generator(), Generator(), Generator())
+                reset()
                 continue
             }
             left[i] = playedLeft
             right[i] = playedRight
         }
-        generators = g
+        // A memory that has all but died away is zero: no filter idles on in tiny numbers.
+        for index in 0..<(Self.generatorCount * stride) where Swift.abs(memory[index]) < 1e-30 { memory[index] = 0 }
     }
 }
