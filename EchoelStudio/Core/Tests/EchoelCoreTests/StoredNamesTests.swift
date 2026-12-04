@@ -61,11 +61,15 @@ final class StoredNamesTests: XCTestCase {
             XCTFail("a take folder encodes")
         }
         // A region's bake stores its fields by these names (W3); it names its original by id.
-        let bake = RegionBaking(source: MediaID(), sourceOffset: 0, pitchCorrection: .init(), texture: .init())
+        // The pitch editor's moved notes sit inside the correction (2026-12-04).
+        let moved = RegionBaking.PitchCorrection(notes: [.init(start: 0, length: 1, cents: 100)])
+        let bake = RegionBaking(source: MediaID(), sourceOffset: 0, pitchCorrection: moved, texture: .init())
         if let data = try? JSONEncoder().encode(bake),
            let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             XCTAssertEqual(Set(stored.keys), ["source", "sourceOffset", "pitchCorrection", "texture"])
-            XCTAssertEqual(Set((stored["pitchCorrection"] as? [String: Any] ?? [:]).keys), ["strength", "retune"])
+            let correction = stored["pitchCorrection"] as? [String: Any] ?? [:]
+            XCTAssertEqual(Set(correction.keys), ["strength", "retune", "notes"])
+            XCTAssertEqual(Set(((correction["notes"] as? [[String: Any]])?.first ?? [:]).keys), ["start", "length", "cents"])
             XCTAssertEqual(Set((stored["texture"] as? [String: Any] ?? [:]).keys), ["size", "density", "scatter", "pitch", "seed"])
         } else {
             XCTFail("a bake encodes")

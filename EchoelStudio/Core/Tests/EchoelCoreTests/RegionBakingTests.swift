@@ -131,6 +131,88 @@ final class RegionBakingTests: XCTestCase {
         XCTAssertEqual(p, before)
     }
 
+    private func moving(_ notes: [RegionBaking.NoteMove], strength: Double = 0) -> RegionBaking {
+        RegionBaking(source: original.id, sourceOffset: 12_000, pitchCorrection: .init(strength: strength, notes: notes))
+    }
+
+    /// The pitch editor's bake: notes moved by hand are part of the pitch correction, so at
+    /// strength 0 they alone are the edit. They are frames of the original, so a bake made again
+    /// from it and a revert keep them meaningful; they are saved and read back, and each one
+    /// outside its range, out of order, overlapping or past the original's end is refused, by the
+    /// command and in a song file.
+    func testMovedNotesArePartOfThePitchCorrectionAndOnlyNotesInTheirRangesAreKept() throws {
+        var (p, audio, region) = try song()
+        let fresh = p
+        let notes = [RegionBaking.NoteMove(start: 12_000, length: 9_000, cents: 200),
+                     RegionBaking.NoteMove(start: 21_000, length: 30_000, cents: -1_200)]
+        let bake = moving(notes)
+        XCTAssertTrue(bake.isValid)
+        try Command.bakeRegion(track: audio, region, media: baked(), bake: bake).apply(to: &p)
+        XCTAssertEqual(p.track(audio)?.regions.first?.bake?.pitchCorrection?.notes, notes)
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
+
+        let refused: [[RegionBaking.NoteMove]] = [
+            [.init(start: 12_000, length: 9_000, cents: 0)],
+            [.init(start: 12_000, length: 9_000, cents: .nan)],
+            [.init(start: 12_000, length: 9_000, cents: 1_200.5)],
+            [.init(start: 12_000, length: 9_000, cents: -1_201)],
+            [.init(start: 12_000, length: 0, cents: 100)],
+            [.init(start: -1, length: 9_000, cents: 100)],
+            [.init(start: .max, length: 1, cents: 100)],
+            [.init(start: 30_000, length: 1_000, cents: 100), .init(start: 12_000, length: 1_000, cents: 100)],
+            [.init(start: 12_000, length: 2_000, cents: 100), .init(start: 13_999, length: 1_000, cents: 100)],
+            [.init(start: 90_000, length: 6_001, cents: 100)],
+            Array(repeating: .init(start: 12_000, length: 1, cents: 100), count: RegionBaking.NoteMove.maximum + 1),
+        ]
+        for moved in refused {
+            for strength in [0.0, 1] {
+                var q = fresh
+                XCTAssertThrowsError(try Command.bakeRegion(track: audio, region, media: baked(),
+                                                            bake: moving(moved, strength: strength)).apply(to: &q),
+                                     "\(moved.prefix(2)) at strength \(strength)")
+                XCTAssertEqual(q, fresh)
+            }
+        }
+        let edge = [RegionBaking.NoteMove(start: 12_000, length: 2_000, cents: 100),
+                    RegionBaking.NoteMove(start: 14_000, length: 82_000, cents: -1_200)]
+        var q = fresh
+        try Command.bakeRegion(track: audio, region, media: baked(), bake: moving(edge)).apply(to: &q)
+        XCTAssertEqual(q.track(audio)?.regions.first?.bake?.pitchCorrection?.notes, edge,
+                       "notes touching end to start, the last to the file's end")
+        XCTAssertTrue(moving([], strength: 0.8).isValid, "an empty list is no notes")
+
+        // A song file that holds a broken note refuses to open, as any value out of range, and so
+        // does one whose last note ends past its original.
+        let text = String(decoding: try ProjectCodec.encode(p), as: UTF8.self)
+        for (needle, wrong) in [("\"cents\" : -1200", "\"cents\" : -2400"), ("\"length\" : 30000", "\"length\" : 75001")] {
+            let broken = text.replacingOccurrences(of: needle, with: wrong)
+            XCTAssertNotEqual(broken, text, "the replacement must land: \(needle)")
+            XCTAssertThrowsError(try ProjectCodec.decode(Data(broken.utf8)), wrong)
+        }
+    }
+
+    /// The stored form of a moved note, as a song file writes it: inside the pitch correction, so
+    /// an earlier build, which knows only its strength and retune, still reads a valid correction
+    /// and opens the song.
+    func testAMovedNoteIsReadFromItsStoredNames() throws {
+        let stored = Data("""
+        { "source": "3ED10000-0000-4000-8000-000000000006", "sourceOffset": 0, "pitchCorrection": {
+          "strength": 0, "retune": 0.04, "notes": [ { "start": 4800, "length": 24000, "cents": -300 } ] } }
+        """.utf8)
+        let bake = try JSONDecoder().decode(RegionBaking.self, from: stored)
+        XCTAssertEqual(bake.pitchCorrection, .init(strength: 0, retune: 0.04,
+                                                   notes: [RegionBaking.NoteMove(start: 4_800, length: 24_000, cents: -300)]))
+        XCTAssertTrue(bake.isValid)
+        let plain = try JSONDecoder().decode(RegionBaking.self, from: Data("""
+        { "source": "3ED10000-0000-4000-8000-000000000006", "sourceOffset": 0, "pitchCorrection": {
+          "strength": 0.8, "retune": 0.02 } }
+        """.utf8))
+        XCTAssertNil(plain.pitchCorrection?.notes, "a bake from before the pitch editor moves nothing")
+        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as? [String: Any])
+        let correction = try XCTUnwrap(written["pitchCorrection"] as? [String: Any])
+        XCTAssertEqual(Set(correction.keys), ["strength", "retune"], "and is written back without the key")
+    }
+
     func testRemovingTheOriginalKeepsTheBakedRegionWithoutAWayBack() throws {
         var (p, audio, region) = try song()
         let file = baked()

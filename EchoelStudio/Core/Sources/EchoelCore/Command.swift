@@ -1427,6 +1427,9 @@ extension Command {
                 throw CommandError.invalidValue(parameter: "bake", reason: "a region is baked from the file it was made from")
             }
             guard let source = project.mediaFile(bake.source), source.kind == .audio else { throw CommandError.unknownMedia(bake.source) }
+            guard bake.pitchCorrection?.notesEnd(within: source.frameCount) ?? true else {
+                throw CommandError.invalidValue(parameter: "bake", reason: "a moved note ends past its original")
+            }
             guard file.kind == .audio, file.sampleRate == source.sampleRate else {
                 throw CommandError.invalidValue(parameter: "media", reason: "a baked file is audio at its original's rate")
             }

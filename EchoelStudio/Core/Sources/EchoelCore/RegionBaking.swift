@@ -1,7 +1,8 @@
 import Foundation
 
-/// What a region's bake did (W3): pitch correction toward the song's key, a granular texture, or
-/// both in that order, rendered off the render thread into a new file of the song. The region
+/// What a region's bake did (W3): pitch correction — toward the song's key, and notes moved by
+/// hand (the pitch editor) — a granular texture, or both in that order, rendered off the render
+/// thread into a new file of the song. The region
 /// plays that file; this record keeps the file it was baked from and the settings, so the bake can
 /// be opened again with the same values, baked anew from the original, or reverted.
 ///
@@ -24,23 +25,77 @@ public struct RegionBaking: Codable, Equatable, Sendable {
         self.texture = texture
     }
 
-    /// Notes pulled toward the nearest pitch of the song's key and scale, in its tone system.
+    /// Notes pulled toward the nearest pitch of the song's key and scale, in its tone system, then
+    /// the notes the pitch editor moved, each by its own cents. At strength 0 only the moves sound.
     public struct PitchCorrection: Codable, Equatable, Sendable {
         /// How much of the correction applies, 0 … 1 (shown as a percentage).
         public var strength: Double
         /// Seconds the voice takes to arrive at its note, 0 … 0.5; 0 snaps.
         public var retune: Double
+        /// The pitch editor's moved notes (added inside format 5, 2026-12-04), rising and apart;
+        /// nil for none. An earlier build ignores them: it plays the baked file, and a bake made
+        /// again there moves no note.
+        public var notes: [NoteMove]?
 
         public static let strengthRange: ClosedRange<Double> = 0...1
         public static let retuneRange: ClosedRange<Double> = 0...0.5
 
-        public init(strength: Double = 1, retune: Double = 0.04) {
+        public init(strength: Double = 1, retune: Double = 0.04, notes: [NoteMove]? = nil) {
             self.strength = strength
             self.retune = retune
+            self.notes = notes
         }
 
         public var isValid: Bool {
             strength.isFinite && Self.strengthRange.contains(strength) && retune.isFinite && Self.retuneRange.contains(retune)
+                && NoteMove.fit(notes ?? [])
+        }
+
+        /// Whether every moved note ends inside an original of `frameCount` frames; for valid
+        /// notes, which rise, the last one tells.
+        public func notesEnd(within frameCount: Int) -> Bool {
+            guard let last = notes?.last else { return true }
+            let (end, overflow) = last.start.addingReportingOverflow(last.length)
+            return !overflow && end <= frameCount
+        }
+    }
+
+    /// One note of the original moved in pitch, its timing kept: frames `start ..< start + length`
+    /// of `source` sound `cents` higher or lower.
+    public struct NoteMove: Codable, Equatable, Sendable {
+        /// The note's first frame in the original file.
+        public var start: Int
+        /// Its frames, at least one.
+        public var length: Int
+        /// How far it moves, in cents, never 0.
+        public var cents: Double
+
+        /// An octave either way: the farthest the bake's pitch shifter moves a voice.
+        public static let centsRange: ClosedRange<Double> = -1_200...1_200
+        /// The most notes one bake moves: far more than a take holds.
+        public static let maximum = 10_000
+
+        public init(start: Int, length: Int, cents: Double) {
+            self.start = start
+            self.length = length
+            self.cents = cents
+        }
+
+        public var isValid: Bool {
+            start >= 0 && length > 0 && start <= Int.max - length
+                && cents.isFinite && cents != 0 && Self.centsRange.contains(cents)
+        }
+
+        /// Moved notes that are each valid, rising and apart — none starts before the one before
+        /// it ends — and no more than `maximum`; an empty list is none.
+        public static func fit(_ notes: [NoteMove]) -> Bool {
+            guard notes.count <= maximum else { return false }
+            var end = 0
+            for note in notes {
+                guard note.isValid, note.start >= end else { return false }
+                end = note.start + note.length
+            }
+            return true
         }
     }
 
@@ -97,7 +152,8 @@ extension Project {
     /// Whether `region`'s bake names an audio file of the song that holds the region's stretch.
     func bakeFits(_ region: AudioRegion) -> Bool {
         guard let bake = region.bake else { return true }
-        guard bake.isValid, let source = mediaFile(bake.source), source.kind == .audio else { return false }
+        guard bake.isValid, let source = mediaFile(bake.source), source.kind == .audio,
+              bake.pitchCorrection?.notesEnd(within: source.frameCount) ?? true else { return false }
         let (first, overflow) = bake.sourceOffset.addingReportingOverflow(region.offset)
         return !overflow && first >= 0 && region.length <= source.frameCount - first
     }
