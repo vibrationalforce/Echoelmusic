@@ -59,18 +59,27 @@ final class EffectPresetsTests: XCTestCase {
     }
 
     /// Vary moves the sound through the tree exactly as `EffectVariation` moves the values it read
-    /// there, and leaves what it keeps, here Squish's output, alone.
+    /// there, from the sound the unit plays now rather than its defaults, and leaves what it keeps,
+    /// here Squish's output, where it was set.
     func testVaryMovesTheSoundThroughTheTreeAndKeepsTheOutput() throws {
         let squish = try unit(.squish)
         let tree = try XCTUnwrap(squish.parameterTree)
         let rows = EffectKernel.parameters(for: .squish)
-        func values() -> [Float] { rows.map { tree.parameter(withAddress: AUParameterAddress($0.address))?.value ?? .nan } }
-        let before = values()
-        EffectPresets.vary(.squish, tree: tree, seed: 11)
-        let after = values()
+        // Away from the defaults: a third of the way along each range, a choice or a switch on a
+        // whole value.
+        let start = rows.map { row -> Float in
+            let third = row.range.lowerBound + (row.range.upperBound - row.range.lowerBound) / 3
+            return row.unit == .choice || row.unit == .boolean ? third.rounded() : third
+        }
+        XCTAssertGreaterThan(EffectPresets.set(start, on: squish), 0)
+        let before = EffectPresets.values(of: .squish, in: tree)
+        XCTAssertEqual(before, start)
+        XCTAssertTrue(EffectPresets.vary(.squish, on: squish, seed: 11))
+        let after = EffectPresets.values(of: .squish, in: tree)
         XCTAssertEqual(after, EffectVariation.vary(rows, values: before, amount: EffectVariation.pageAmount, seed: 11))
         XCTAssertNotEqual(after, before, "the sound moved")
         let output = try XCTUnwrap(rows.firstIndex { $0.identifier == "output" })
+        XCTAssertNotEqual(after[output], rows[output].defaultValue)
         XCTAssertEqual(after[output], before[output])
     }
 
@@ -83,8 +92,53 @@ final class EffectPresetsTests: XCTestCase {
         XCTAssertEqual(EffectPresets.values(of: .squish, in: tree), rows.map(\.defaultValue))
         let corners = EffectMorph.corners(rows, sound: rows.map(\.defaultValue), seed: 3)
         let sound = EffectMorph.blend(rows, corners: corners, x: 0.3, y: 0.8)
-        EffectPresets.set(sound, in: tree)
+        XCTAssertNotEqual(sound, rows.map(\.defaultValue))
+        EffectPresets.set(sound, on: squish)
         XCTAssertEqual(EffectPresets.values(of: .squish, in: tree), sound)
+    }
+
+    /// Only a value that differs is set, and as the host's own: the observer the host names as
+    /// originator hears none of them (so they are not recorded as automation or learned), another
+    /// observer hears each one once.
+    func testOnlyAChangedValueIsSetAndNotReportedToItsOriginator() throws {
+        let squish = try unit(.squish)
+        let tree = try XCTUnwrap(squish.parameterTree)
+        let rows = EffectKernel.parameters(for: .squish)
+        var sound = rows.map(\.defaultValue)
+        let changed = try [XCTUnwrap(rows.firstIndex { $0.identifier == "threshold" }),
+                           XCTUnwrap(rows.firstIndex { $0.identifier == "ratio" })]
+        for index in changed { sound[index] = rows[index].range.upperBound }
+        let own = Heard(), other = Heard()
+        let heard = expectation(description: "the other observer hears each changed value")
+        heard.expectedFulfillmentCount = changed.count
+        let ownToken = tree.token(byAddingParameterObserver: { @Sendable address, _ in own.add(address) })
+        let otherToken = tree.token(byAddingParameterObserver: { @Sendable address, _ in
+            other.add(address)
+            heard.fulfill()
+        })
+        defer {
+            tree.removeParameterObserver(ownToken)
+            tree.removeParameterObserver(otherToken)
+        }
+        XCTAssertEqual(EffectPresets.set(sound, on: squish, originator: ownToken), changed.count)
+        wait(for: [heard], timeout: 5)
+        XCTAssertEqual(Set(other.addresses), Set(changed.map { AUParameterAddress(rows[$0].address) }))
+        XCTAssertEqual(other.addresses.count, changed.count, "each once")
+        XCTAssertTrue(own.addresses.isEmpty, "the originator hears none of its own")
+        XCTAssertEqual(EffectPresets.set(sound, on: squish, originator: ownToken), 0, "the same sound sets nothing")
+    }
+
+    /// A sound moved by Vary or the pad is no preset any more, so the preset row stops naming one;
+    /// a sound that does not move keeps it.
+    func testAMovedSoundIsNoPreset() throws {
+        let squish = try unit(.squish)
+        let tree = try XCTUnwrap(squish.parameterTree)
+        XCTAssertTrue(HostedPresets.choose(2, on: squish))
+        XCTAssertEqual(EffectPresets.set(EffectPresets.values(of: .squish, in: tree), on: squish), 0)
+        XCTAssertEqual(squish.currentPreset?.number, 2, "setting the same sound keeps the preset")
+        XCTAssertTrue(EffectPresets.vary(.squish, on: squish, seed: 4))
+        XCTAssertNil(squish.currentPreset)
+        XCTAssertNil(HostedPresets.current(of: squish))
     }
 
     /// A song's saved sound restored into the unit is not a preset any more, and the app's row says so.
@@ -96,5 +150,23 @@ final class EffectPresetsTests: XCTestCase {
         other.fullState = saved
         XCTAssertNil(other.currentPreset)
         XCTAssertNil(HostedPresets.current(of: other))
+    }
+}
+
+/// The addresses an observer heard, from whatever thread the tree tells it on.
+private final class Heard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var heard: [AUParameterAddress] = []
+
+    func add(_ address: AUParameterAddress) {
+        lock.lock()
+        heard.append(address)
+        lock.unlock()
+    }
+
+    var addresses: [AUParameterAddress] {
+        lock.lock()
+        defer { lock.unlock() }
+        return heard
     }
 }

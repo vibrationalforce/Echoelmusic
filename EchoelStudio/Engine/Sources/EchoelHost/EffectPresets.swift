@@ -34,12 +34,15 @@ public enum EffectPresets {
     }
 
     /// Moves the effect's sound a random step from `seed` (`EffectVariation`, the page's amount)
-    /// through the tree, as `apply` sets a preset: the tree's values are the sound it starts from,
-    /// and only a value that moved is set. Off the render thread, like `apply`.
-    public static func vary(_ effect: StandardEffect, tree: AUParameterTree, seed: UInt64) {
+    /// through its tree, as `set` sets it: the tree's values are the sound it starts from. Returns
+    /// whether the sound moved. Off the render thread, like `apply`.
+    @discardableResult
+    public static func vary(_ effect: StandardEffect, on unit: AUAudioUnit, seed: UInt64,
+                            originator: AUParameterObserverToken? = nil) -> Bool {
+        guard let tree = unit.parameterTree else { return false }
         let rows = EffectKernel.parameters(for: effect)
-        set(EffectVariation.vary(rows, values: values(of: effect, in: tree), amount: EffectVariation.pageAmount, seed: seed),
-            in: tree)
+        let moved = EffectVariation.vary(rows, values: values(of: effect, in: tree), amount: EffectVariation.pageAmount, seed: seed)
+        return set(moved, on: unit, originator: originator) > 0
     }
 
     /// The values the tree holds for the effect's parameters, by address; one the tree lacks as
@@ -50,12 +53,21 @@ public enum EffectPresets {
         }
     }
 
-    /// Sets each of `values` (by address) that differs from what the tree holds, so a value that
-    /// stays is not set again. Off the render thread, like `apply`.
-    public static func set(_ values: [Float], in tree: AUParameterTree) {
+    /// Sets each of `values` (by address) that differs from what the unit's tree holds, so a value
+    /// that stays is not set again, and returns how many it set. `originator` is the host's own
+    /// observer: a sound the host sets is not reported back to it as a move of a control in the
+    /// plugin's interface, which it would record as automation or take as a control to learn. A
+    /// sound that changed is no preset any more. Off the render thread, like `apply`.
+    @discardableResult
+    public static func set(_ values: [Float], on unit: AUAudioUnit, originator: AUParameterObserverToken? = nil) -> Int {
+        guard let tree = unit.parameterTree else { return 0 }
+        var changed = 0
         for (address, value) in values.enumerated() {
             guard let parameter = tree.parameter(withAddress: AUParameterAddress(address)), parameter.value != value else { continue }
-            parameter.value = value
+            if let originator { parameter.setValue(value, originator: originator) } else { parameter.value = value }
+            changed += 1
         }
+        if changed > 0 { unit.currentPreset = nil }
+        return changed
     }
 }
