@@ -12,6 +12,7 @@ struct StudioView: View {
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(MIDIInput.self) private var midi
+    @Environment(RecordController.self) private var recording
 
     /// The Connections module (wave W4), the app's one: this window reports its phase to it, and
     /// the rig is let go only when the last window leaves the foreground (Q2).
@@ -155,6 +156,8 @@ struct StudioView: View {
                     .zIndex(1)
             }
         }
+        // VoiceOver's Magic Tap, a two-finger double tap wherever the focus is, does what Play does.
+        .accessibilityAction(.magicTap) { PlayStopKey.press(engine: engine, recording: recording, jam: jam) }
         .sheet(item: $router.sheet, onDismiss: { router.sheetClosed() }) { sheet in
             sheetContent(sheet)
         }
@@ -615,15 +618,7 @@ struct TransportBar: View {
     private func deck(stretches: Bool) -> some View {
         BarGroup {
             Button {
-                if engine.isStalled {
-                    engine.restartAudio()
-                } else if countsIn {
-                    jam?.cancelPendingStart()
-                } else if engine.isPlaying {
-                    Task { await recording.stopTransport() }
-                } else if jam?.playOnTheNextBar() != true {
-                    engine.play()
-                }
+                PlayStopKey.press(engine: engine, recording: recording, jam: jam)
             } label: {
                 Image(systemName: engine.isStalled ? "arrow.clockwise" : engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
             }
@@ -2058,6 +2053,27 @@ private struct LocateKeys: View {
             engine.locate(to: marker)
         default:
             engine.locate(to: ShortcutMap.locate(action, from: from, meter: engine.playedMeterMap(of: project)))
+        }
+    }
+}
+
+/// What the transport's Play key does, in one place for the key and for VoiceOver's Magic Tap:
+/// restart audio that stalled, call off a jam start that waits for its bar line, stop (a running
+/// take ends with the song), or play, on the jam's next bar line where this phone hosts one.
+/// Nothing while audio could not start, when the key is dimmed.
+@MainActor
+enum PlayStopKey {
+    static func press(engine: AudioEngine, recording: RecordController, jam: JamSession?) {
+        if engine.isStalled {
+            engine.restartAudio()
+        } else if !engine.isRunning {
+            return
+        } else if jam?.startIsPending == true {
+            jam?.cancelPendingStart()
+        } else if engine.isPlaying {
+            Task { await recording.stopTransport() }
+        } else if jam?.playOnTheNextBar() != true {
+            engine.play()
         }
     }
 }

@@ -164,6 +164,8 @@ struct ClipEditorView: View {
             }
             .toolbar(showsLengthMenu(track) ? .visible : .hidden, for: .bottomBar)
         }
+        // VoiceOver's Magic Tap does what the editor's Play does, while audio runs.
+        .accessibilityAction(.magicTap) { if engine.isRunning { playOrStop() } }
         .onDisappear { engine.stopAudition() }
         .onChange(of: page) { _, _ in engine.stopAudition() }
         .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
