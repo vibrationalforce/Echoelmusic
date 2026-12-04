@@ -126,6 +126,8 @@ public enum Command: Codable, Equatable, Sendable {
     case deleteClip(ClipID)
     case renameClip(ClipID, name: String)
     case setClipLength(ClipID, length: Tick)
+    /// An audio clip's loop points: `length` frames of its file from `offset` play in each pass.
+    case setClipAudio(ClipID, offset: Int, length: Int)
 
     // Notes
     case addNotes(ClipID, [Note])
@@ -1095,6 +1097,16 @@ extension Command {
             project.tracks[t].clips[c].length = length
             project.tracks[t].clips[c].notes.removeAll { $0.start >= length }
             project.tracks[t].clips[c].controls.removeAll { $0.start >= length }
+
+        case let .setClipAudio(id, offset, length):
+            let (t, c) = try project.requireClip(id)
+            guard var audio = project.tracks[t].clips[c].audio else {
+                throw CommandError.invalidValue(parameter: "clip", reason: "only an audio clip has loop points")
+            }
+            audio.offset = offset
+            audio.length = length
+            try project.validate(audio)
+            project.tracks[t].clips[c].audio = audio
 
         case let .addNotes(id, notes):
             let (t, c) = try project.requireClip(id)

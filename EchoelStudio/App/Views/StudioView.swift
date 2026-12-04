@@ -281,6 +281,7 @@ struct StudioView: View {
         case .subtitles: SubtitlesView()
         case .browser: MediaBrowserView()
         case .outputOffset: OutputOffsetView()
+        case .loopPoints(let clip): LoopPointsView(clipID: clip)
         case let .importAudio(track, start):
             AudioFilePicker(pick: { url in
                 router.sheet = nil

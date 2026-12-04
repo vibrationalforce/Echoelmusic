@@ -1,0 +1,89 @@
+import Foundation
+
+/// An audio clip's loop points, chosen in Session: where in its file a pass starts, how much of
+/// the file a pass plays and how long the loop is. The clip plays at the file's own speed, so a
+/// part shorter than the loop leaves silence until the next pass and a longer one is cut at the
+/// loop. Pure: the sheet edits a copy and performs `commands(for:)` as one undo step when it is
+/// confirmed, so a clip that is playing takes all three at once.
+public struct LoopPoints: Equatable, Sendable {
+    /// First frame of the file a pass plays.
+    public private(set) var offset: Int
+    /// How many frames of the file a pass plays.
+    public private(set) var frames: Int
+    /// The loop's length.
+    public private(set) var length: Tick
+
+    /// The points `clip` has; nil for a note clip.
+    public init?(_ clip: Clip) {
+        guard let audio = clip.audio else { return nil }
+        offset = audio.offset
+        frames = audio.length
+        length = clip.length
+    }
+
+    /// Starts each pass at `frame` of a file `fileFrames` long. The part keeps its length where
+    /// the file has that much left after the new start, and ends with the file where it has not.
+    public mutating func setStart(_ frame: Int, fileFrames: Int) {
+        guard fileFrames >= 1 else { return }
+        offset = Swift.min(Swift.max(frame, 0), fileFrames - 1)
+        frames = Swift.min(Swift.max(frames, 1), fileFrames - offset)
+    }
+
+    /// Plays `count` frames in each pass: at least one, at most what the file has after the start.
+    public mutating func setFrames(_ count: Int, fileFrames: Int) {
+        guard fileFrames >= 1, offset < fileFrames else { return }
+        frames = Swift.min(Swift.max(count, 1), fileFrames - offset)
+    }
+
+    /// Makes the loop `ticks` long: at least one tick, at most what a song holds.
+    public mutating func setLength(_ ticks: Tick) {
+        length = Swift.min(Swift.max(ticks, 1), MusicalTime.maximumTick)
+    }
+
+    /// The commands that give `clip` these points; empty when it has them or is a note clip.
+    public func commands(for clip: Clip) -> [Command] {
+        guard let audio = clip.audio else { return [] }
+        var steps: [Command] = []
+        if audio.offset != offset || audio.length != frames {
+            steps.append(.setClipAudio(clip.id, offset: offset, length: frames))
+        }
+        if clip.length != length { steps.append(.setClipLength(clip.id, length: length)) }
+        return steps
+    }
+
+    /// How many quarter notes the part lasts in a file recorded at `rate`, played at `bpm`; nil
+    /// when either is no usable number.
+    public func beats(rate: Double, bpm: Double) -> Double? {
+        guard rate.isFinite, rate > 0, bpm.isFinite, bpm > 0 else { return nil }
+        return Double(frames) / rate * bpm / 60
+    }
+
+    // MARK: What the sheet's fields show and take
+
+    /// `frames` of a file at `rate` in whole milliseconds; 0 when the rate is no usable number.
+    public static func milliseconds(_ frames: Int, rate: Double) -> Int {
+        guard rate.isFinite, rate > 0 else { return 0 }
+        let value = (Double(frames) / rate * 1_000).rounded()
+        return value < Double(Int.max) ? Int(Swift.max(value, 0)) : Int.max
+    }
+
+    /// `milliseconds` in frames of a file at `rate`; 0 when the rate is no usable number.
+    public static func frames(milliseconds: Int, rate: Double) -> Int {
+        guard rate.isFinite, rate > 0 else { return 0 }
+        let value = (Double(milliseconds) / 1_000 * rate).rounded()
+        return value < Double(Int.max) ? Int(Swift.max(value, 0)) : Int.max
+    }
+
+    /// A length in hundredths of a quarter note, as the loop field shows it.
+    public static func hundredthBeats(_ ticks: Tick) -> Int {
+        let value = (Double(ticks) * 100 / Double(MusicalTime.ticksPerQuarter)).rounded()
+        return value < Double(Int.max) ? Int(Swift.max(value, 0)) : Int.max
+    }
+
+    /// Hundredths of a quarter note in ticks, at least one.
+    public static func ticks(hundredthBeats: Int) -> Tick {
+        let value = (Double(hundredthBeats) * Double(MusicalTime.ticksPerQuarter) / 100).rounded()
+        guard value < Double(MusicalTime.maximumTick) else { return MusicalTime.maximumTick }
+        return Swift.max(Tick(value), 1)
+    }
+}
