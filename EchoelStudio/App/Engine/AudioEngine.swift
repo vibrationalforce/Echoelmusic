@@ -793,6 +793,7 @@ final class AudioEngine {
                     return
                 }
                 self.lookAtRendering(at: ContinuousClock.now - origin)
+                self.updateLockScreen()
             }
         }
     }
@@ -864,9 +865,9 @@ final class AudioEngine {
         updateLockScreen()
     }
 
-    private func updateLockScreen() {
+    private func updateLockScreen(at requested: Tick? = nil) {
         guard let lockScreen, let project else { return }
-        let tick = isPlaying ? playheadTick(in: project) : restingTick
+        let tick = requested ?? (isPlaying ? playheadTick(in: project) : restingTick)
         lockScreen.update(title: project.name, seconds: playedTempoMap(of: project).seconds(at: tick), playing: isPlaying)
     }
 
@@ -1536,7 +1537,7 @@ final class AudioEngine {
     func seek(toTick tick: Tick) {
         guard let core, let project else { return }
         core.seek(toSample: TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).sample(at: tick))
-        if isPlaying { updateLockScreen() }
+        if isPlaying { updateLockScreen(at: tick) }
         if !isPlaying { rest(at: tick) }
     }
 
