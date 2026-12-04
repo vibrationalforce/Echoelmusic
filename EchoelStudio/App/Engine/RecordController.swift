@@ -337,25 +337,10 @@ final class RecordController {
         await inputFollowsSong()
     }
 
-    /// A pause from outside — a followed clock's Stop, a call, lost headphones, a rate change — is a
-    /// stop too: a song that monitors always and was opened while playing opens its input here, as
-    /// it does at the transport's Stop (second night review, 2026-10-23: only the on-screen Stop
-    /// did). It only ever opens, never closes: the same callback runs while an arm opens the input,
-    /// before the arm is recorded. The song stays where the pause left it — Play or a clock's
-    /// Continue goes on from there — and opening waits while a call or a lost audio system holds
-    /// the session: the song stays unseen, so the next Stop or edit opens it once the audio is back.
-    /// It counts as seen only when the input really opened (third night review, 2026-10-23: it
-    /// rewound to bar 1, and a call marked the song seen and then failed, leaving it deaf) — or
-    /// when it was tried with the audio running and refused: no permission, an input at another
-    /// rate. Tried again at every pause, each locate of a followed clock would stop and restart
-    /// the audio (fourth night review, 2026-10-23). A song that waits for the audio — a call, the
-    /// background — is opened by its return (`AudioEngine.onAudioBack`), and by every Stop and
-    /// edit (`inputFollowsSong`), here too.
-    /// One at a time: a second ask while the first waits for the microphone answer is the same ask
-    /// (fifth night review, 2026-10-23: the launch alone asked twice, and a refusal rebuilt the
-    /// graph twice over).
+    /// One permission request per document. A refused input waits for the next document or
+    /// an explicit request. An interrupted or background session waits for the audio to return.
     private func inputOpensForUnseenSong() async {
-        guard !openingForSong, !engine.isPlaying, !isRecording, monitorsAlways,
+        guard !openingForSong, !isRecording, monitorsAlways,
               store.documentGeneration != seenGeneration, engine.canOpenInputNow else { return }
         let generation = store.documentGeneration
         var opened = engine.isInputOpen
@@ -371,20 +356,14 @@ final class RecordController {
             await inputFollowsSong()
             return
         }
-        guard opened || (engine.canOpenInputNow && !engine.isPlaying) else { return }
+        guard opened || engine.canOpenInputNow else { return }
         seenGeneration = generation
     }
 
-    /// The input is open while something wants it: an armed audio track, a take, a track that
-    /// monitors always. A song opened, an undo or a deleted track can change that without going
-    /// through `setMonitor`: the microphone stayed live for a song that uses none, and a song
-    /// that monitors always opened deaf (audit 2026-10-23). Run on every song change. Never while
-    /// playing: opening or closing reconfigures the session and stops the song, so it waits for
-    /// Stop. It opens only for an opened song, never on an ordinary edit (`setMonitor`).
+    /// A newly opened song can request monitoring during playback. Ordinary edits and disarming
+    /// leave the shared input alone.
     func inputFollowsSong() async {
-        guard !engine.isPlaying, !isRecording else { return }
-        // Read only past the wait: a song opened while playing is still news at Stop, or a song
-        // that monitors always stays deaf after it (review 2026-10-23).
+        guard !isRecording else { return }
         let opened = store.documentGeneration != seenGeneration
         if monitorsAlways {
             // Where the song stands — after a call it is paused, and an edit must not send it to
