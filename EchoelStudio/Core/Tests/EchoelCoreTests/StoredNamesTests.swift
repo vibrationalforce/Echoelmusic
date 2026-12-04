@@ -38,6 +38,50 @@ final class StoredNamesTests: XCTestCase {
     private let drumsKeys = ["drums.level", "drums.kickGlide", "drums.hatModel", "drums.tomModel", "drums.kick.tune", "drums.kick.decay", "drums.kick.level", "drums.snare.tune", "drums.snare.decay", "drums.snare.level", "drums.clap.tune", "drums.clap.decay", "drums.clap.level", "drums.lowTom.tune", "drums.lowTom.decay", "drums.lowTom.level", "drums.highTom.tune", "drums.highTom.decay", "drums.highTom.level", "drums.closedHat.tune", "drums.closedHat.decay", "drums.closedHat.level", "drums.openHat.tune", "drums.openHat.decay", "drums.openHat.level", "drums.crash.tune", "drums.crash.decay", "drums.crash.level"]
     private let samplerKeys = ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode"]
 
+    func testFactoryNumbersAndTheNamesAHostStores() {
+        XCTAssertEqual(EffectFactorySlot.allCases.map(\.rawValue), [0, 1])
+        let names = [
+            "equalizer": "Low Cut",
+            "compressor": "Gentle Peaks",
+            "delay": "Short Echo",
+            "reverb": "Small Room",
+            "chorus": "Slow Motion",
+            "phaser": "Slow Sweep",
+            "flanger": "Fast Sweep",
+            "limiter": "Bus Lift",
+            "saturation": "Soft Colour",
+            "tremolo": "Slow Pulse",
+            "bitcrusher": "Coarse Steps",
+            "tape": "Soft Drift",
+            "stereoWidth": "Narrow Field",
+            "ringModulator": "Low Ring",
+            "frequencyShifter": "Small Shift",
+            "pitchCorrection": "Slow Correction",
+            "harmonizer": "Diatonic Thirds",
+            "granular": "Short Grains",
+            "formantFilter": "Open Vowel",
+            "transientDesigner": "Soft Attack",
+            "midSide": "Narrow Sides",
+            "multibandCompressor": "Low Bass Split",
+            "dynamicEQ": "Low Mid Focus",
+            "multibandClipper": "Driven Bands",
+            "deEsser": "Upper Sibilance",
+            "squish": "Firm Bus",
+            "deepmaster": "Gentle Lift",
+            "duck": "Slow Swell",
+            "envelopeFollower": "Slow Tracking",
+            "harmonics": "Even Colour",
+            "whirltool": "Dark Sweep",
+            "tubeStage": "Valve Colour",
+            "multibandLimiter": "Low Band Control",
+            "granularFreeze": "Fine Grains",
+        ]
+        for effect in StandardEffect.allCases where names[effect.rawValue] != nil {
+            XCTAssertEqual(EffectFactorySlot.initial.name(for: effect), "Initial")
+            XCTAssertEqual(EffectFactorySlot.variation.name(for: effect), names[effect.rawValue])
+        }
+    }
+
     func testEveryStoredNameStillReadsAsTheSameThing() {
         XCTAssertEqual(Scale.allCases.map(\.rawValue), scales, "never rename or reorder; a new scale goes at the end")
         XCTAssertEqual(TuningSystem.library.map(\.id), toneSystems, "never rename or reorder; a new one goes at the end")
