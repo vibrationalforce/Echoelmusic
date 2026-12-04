@@ -84,33 +84,45 @@ final class EffectClickHuntTests: XCTestCase {
         return found
     }
 
-    /// Every (effect, parameter, direction) whose throw clicks, as text — empty when none does.
-    private func sweep(_ effects: [StandardEffect]) -> [String] {
+    /// One parameter thrown from one end of its range to the other in a render of its own, each
+    /// way, read from the second half of the block before the throw to 0.2 s after.
+    private func eachWay(_ effect: StandardEffect, _ parameter: EffectParameter) -> [String] {
         var found: [String] = []
-        for effect in effects {
-            for parameter in EffectKernel.parameters(for: effect) where parameter.unit != .choice && parameter.unit != .boolean {
-                if Self.thrownBothWaysInOneRender.contains(effect) {
-                    found += bothWays(effect, parameter)
-                    continue
-                }
-                for (from, to) in [(parameter.range.lowerBound, parameter.range.upperBound),
-                                   (parameter.range.upperBound, parameter.range.lowerBound)] {
-                    let kernel = EffectKernel(effect: effect, sampleRate: rate)
-                    kernel.setParameter(parameter.address, from)
-                    // Only around the throw: the second half of the block before it to 0.2 s after.
-                    // The render ends where the detector's neighbourhood of the last sample read does.
-                    let window = (94 * 256 - 128)..<(94 * 256 + 9_600)
-                    let out = play(kernel, frames: window.upperBound + ClickDetector().window, changeAt: 94) {
-                        kernel.setParameter(parameter.address, to)
-                    }
-                    let clicks = ClickDetector().clicks(in: Array(out.left)).filter { window.contains($0.index) }
-                    if let first = clicks.first {
-                        found.append("\(effect.rawValue).\(parameter.identifier) \(from)→\(to): \(first)")
-                    }
-                }
+        for (from, to) in [(parameter.range.lowerBound, parameter.range.upperBound),
+                           (parameter.range.upperBound, parameter.range.lowerBound)] {
+            let kernel = EffectKernel(effect: effect, sampleRate: rate)
+            kernel.setParameter(parameter.address, from)
+            // The render ends where the detector's neighbourhood of the last sample read does.
+            let window = (94 * 256 - 128)..<(94 * 256 + 9_600)
+            let out = play(kernel, frames: window.upperBound + ClickDetector().window, changeAt: 94) {
+                kernel.setParameter(parameter.address, to)
+            }
+            let clicks = ClickDetector().clicks(in: Array(out.left)).filter { window.contains($0.index) }
+            if let first = clicks.first {
+                found.append("\(effect.rawValue).\(parameter.identifier) \(from)→\(to): \(first)")
             }
         }
         return found
+    }
+
+    /// Every (effect, parameter, direction) whose throw clicks, as text — empty when none does.
+    /// Each parameter's renders have kernels of their own and run side by side (`sideBySide`);
+    /// what they find is read in the order they would have run in one after another.
+    private func sweep(_ effects: [StandardEffect]) -> [String] {
+        var all: [(effect: StandardEffect, parameter: EffectParameter)] = []
+        for effect in effects {
+            for parameter in EffectKernel.parameters(for: effect) where parameter.unit != .choice && parameter.unit != .boolean {
+                all.append((effect, parameter))
+            }
+        }
+        let thrown = all
+        // The test case is only read by the renders: the rate, and the tone they play.
+        let test = Apart(value: self)
+        return sideBySide(thrown.count) { index -> [String] in
+            let (effect, parameter) = thrown[index]
+            return EffectClickHuntTests.thrownBothWaysInOneRender.contains(effect)
+                ? test.value.bothWays(effect, parameter) : test.value.eachWay(effect, parameter)
+        }.flatMap { $0 }
     }
 
     func testThrowingAParameterOfAnEffectDoesNotClick() {
