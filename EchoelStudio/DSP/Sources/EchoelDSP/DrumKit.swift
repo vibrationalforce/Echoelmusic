@@ -333,9 +333,12 @@ struct DrumVoice: Sendable {
     static var rimClickSeconds: Float { 0.0015 }
     /// How loud the modes and the click are in the hit: at the kit's defaults, by RMS over the
     /// first 100 ms, quieter than the snare and louder than the clap note 37 plays until the rim
-    /// is chosen (`DrumKitRimTests`). A roll of hits 50 ms apart stays under full level at every
-    /// whole tune with decays up to 4, at 44.1, 48 and 96 kHz: a re-hit carries the ringing one
-    /// over, and the click's noise differs from hit to hit, so a single hit stays well lower.
+    /// is chosen (`DrumKitRimTests`). A re-hit carries the ringing one over, so a roll reaches
+    /// higher than a single hit, and how high depends on the click's noise, which differs from
+    /// hit to hit: what follows is a measurement of the kit's own noise, not a bound. Hits 50 ms
+    /// apart at decay 4, every whole tune, at 44.1, 48 and 96 kHz, peaked at 0.87 over 8 hits,
+    /// 0.90 over 60 and 0.95 over 400 (2026-12-04, loudest at 44.1 kHz near tune 20; a probe
+    /// test rolling the kit as `DrumKitRimTests` does, which itself tries 8 hits a roll).
     static var rimModeLevel: Float { 0.42 }
     static var rimClickLevel: Float { 0.36 }
 
