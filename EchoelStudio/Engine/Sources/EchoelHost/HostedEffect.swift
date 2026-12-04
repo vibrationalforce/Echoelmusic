@@ -21,6 +21,16 @@ public protocol ModulationLevelReading: AnyObject {
     var modulationLevel: Double? { get }
 }
 
+/// A unit whose detector can hear another sound in place of its own: Echoel's Compressor
+/// (`StandardEffectUnit`). The unit has one input bus, so the engine's key (`Insert.keyInput`)
+/// reaches it through `HostedEffect` and this door, not through the Audio Unit API.
+public protocol KeyInputHearing: AnyObject {
+    /// The sound for the unit's next render block, as many samples a side as that block has
+    /// frames, or nil on both sides for none. Render thread only, in the thread that then calls the
+    /// render block: must not allocate or lock.
+    func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?)
+}
+
 /// An Audio Unit effect on a track's insert chain, processed inside the engine's own render
 /// pass like `HostedUnit`. The unit pulls the track's stereo bus through a pull-input block made
 /// once, here; its output replaces the bus.
@@ -49,6 +59,8 @@ public final class HostedEffect: HostedProcessor, @unchecked Sendable {
     private let keyFollower: (any SongKeyFollowing)?
     /// The owner, when it reads a level (`envelope.1`); found once, here.
     private let levelReader: (any ModulationLevelReading)?
+    /// The owner, when its detector can hear a key; found once, here.
+    private let keyListener: (any KeyInputHearing)?
     /// What the unit's host blocks read, when they were set on it.
     private let clock: HostClock?
     private let outLeft: UnsafeMutablePointer<Float>
@@ -89,6 +101,7 @@ public final class HostedEffect: HostedProcessor, @unchecked Sendable {
         self.owner = owner
         keyFollower = owner as? any SongKeyFollowing
         levelReader = owner as? any ModulationLevelReading
+        keyListener = owner as? any KeyInputHearing
         outLeft = .allocate(capacity: self.maximumFrames)
         outLeft.initialize(repeating: 0, count: self.maximumFrames)
         outRight = .allocate(capacity: self.maximumFrames)
@@ -152,6 +165,13 @@ public final class HostedEffect: HostedProcessor, @unchecked Sendable {
     /// The song's key, for a unit that sings in it; any other unit never hears of it.
     public func follow(key: SongKey) {
         keyFollower?.follow(key: key)
+    }
+
+    /// The key for the next `process` call, for a unit that hears one; any other unit never hears
+    /// of it. A bypassed effect is not rendered, so it keeps the pointers until the engine hands
+    /// nil after the chain's run, and never reads them.
+    public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {
+        keyListener?.hear(keyLeft: keyLeft, keyRight: keyRight)
     }
 
     /// The owner's level; nil for a bypassed effect, which the engine skips, so its level would
