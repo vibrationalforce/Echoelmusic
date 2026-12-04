@@ -362,8 +362,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// and one line; the delay repeats until its feedback has fallen by 60 dB; the chorus, flanger
     /// (with its feedback), phaser and tape for their longest line; the granulator as far back as a
     /// grain reads, plus a grain; the pitch correction and the harmonizer their heads' reach; the
-    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring; the Tube Stage, behind its
-    /// oversampling's wait, until its DC blocker has given back a clipped sound's offset. Every
+    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring; the
+    /// Tube Stage, the Tube EQ, the Valve Compressor and the Console Channel, behind their
+    /// oversampling's wait, until their DC blockers have given back a bent sound's offset. Every
     /// other effect stops with its input: 0. Never more
     /// than `longestTailSeconds`, never negative, never NaN.
     public var tailSeconds: Double {
@@ -453,8 +454,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// Every value, in address order, to carry into a new kernel.
     public var allValues: [Float] { parameters.indices.map(parameter) }
 
-    /// The compressor's, the multiband's (its deepest band), the limiter's or the de-esser's (its
-    /// highs) gain reduction in dB (0 or less); 0 for the other effects.
+    /// The compressor's, the multiband's (its deepest band), the limiter's, the de-esser's (its
+    /// highs), the Bus Compressor's or the Valve Compressor's (its harder-held cell) gain reduction
+    /// in dB (0 or less); 0 for the other effects.
     public var gainReduction: Float { Float(bitPattern: reductionBits.load(ordering: .relaxed)) }
 
     /// Empties delay lines and tails.
