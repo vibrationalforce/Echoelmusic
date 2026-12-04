@@ -1057,7 +1057,8 @@ public final class EngineCore: @unchecked Sendable {
             movedFrom = nil
         }
         // A region read on across a tempo change goes back to the grid when the playhead jumps or
-        // the transport starts; the stopping block still fades out what it was playing.
+        // the transport starts. A pause keeps it, so the stopping block fades out what it was
+        // playing; a stop or seek releases it first, and its fade-out reads at the grid.
         if seek >= 0 || (playing && !wasPlaying) { releaseHeldRegions() }
         // A start, a stop or a jump: every live arpeggio finds the grid of the clock that runs now.
         if transportMoved { reanchorArps() }
@@ -1737,7 +1738,8 @@ public final class EngineCore: @unchecked Sendable {
         }
         resync(keeping: true, recountingBeats: recountBeats)
         // Acknowledged at the chunk's end, not here: until then the main thread keeps the
-        // previous box, from which a swapped clip fades out what it played.
+        // previous box, from which a launched clip fades out what it played — on a stop, seek,
+        // jump, wrap, nudge, tempo change or swap (`playedBox`).
         playedBox = previous
         unacknowledged = snapshot.generation
         return true

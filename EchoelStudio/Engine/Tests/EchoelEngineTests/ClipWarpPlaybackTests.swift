@@ -159,11 +159,11 @@ final class ClipWarpPlaybackTests: XCTestCase {
                                           warped: warped))
         }
 
-        /// Launches the clip at once and starts the transport.
-        func launch() throws {
+        /// Launches the clip at once and starts the transport, unless `playing` is false.
+        func launch(playing: Bool = true) throws {
             let slot = try XCTUnwrap(slots.slots[stage.track])
             engine.launch(slot: slot, .launch(stage.clip))
-            engine.play()
+            if playing { engine.play() }
         }
 
         /// Stops the clip, on the launch quantum's boundary.
@@ -340,7 +340,8 @@ final class ClipWarpPlaybackTests: XCTestCase {
     /// A faster tempo late in a pass, past where the new tempo's pass would already have ended:
     /// what fades out is the old stretch where the old tempo played it, read in the old tempo's
     /// time. Read in the new tempo's, the playhead lies in the next pass, and the fade-out played
-    /// the stretch's start at another phase — a step of six to twenty-eight times the tone's own.
+    /// the stretch's start at another phase — a step of 21.5 (60 → 80) and 32.4 (60 → 63) times the
+    /// tone's own, measured on the engine before the fix.
     /// Through the whole pass the tone fades out without a step; where the old tempo rested, the
     /// fade-out rests too, the new stretch in or not.
     func testATempoRiseLateInAPassFadesOutWhatPlayedThere() throws {
@@ -388,6 +389,50 @@ final class ClipWarpPlaybackTests: XCTestCase {
         let out = live.render(4_096)
         XCTAssertLessThan(largestStep([last] + out[0..<512]), 1.6 * steadyStep, "what played crossfades")
         XCTAssertGreaterThan(peak(out[512...]), 0.8 * 0.5 * centre, "the file plays on at its new place")
+    }
+
+    /// The same clip at the file's own speed, under 280 BPM late in its pass, stopped before the
+    /// next chunk: it falls from what it played, read where the old tempo played it. Its loop is
+    /// the same file, so no swap marks it; read where the new tempo puts the playhead, the fade-out
+    /// steps (33 times the tone's own, measured).
+    func testAStopWithATempoRiseFadesAClipAtTheFilesSpeedFromWhatPlayed() throws {
+        let s = try stage(tempo: 60, follows: false, whole: true)
+        let live = try Live(s, rate: rate)
+        live.publish(s.project, [:])
+        try live.launch()
+        let last = try XCTUnwrap(live.render(22_016).last)
+        XCTAssertGreaterThan(abs(last), 10 * steadyStep, "the stop comes where the tone is far from zero")
+        var faster = s.project
+        faster.tempo = 280
+        live.publish(faster, [:])
+        live.engine.pause()
+        let out = live.render(4_096)
+        XCTAssertLessThan(largestStep([last] + out[0..<512]), 1.25 * steadyStep, "what played fades out")
+        XCTAssertEqual(peak(out[Int(EngineCore.regionFadeFrames)...]), 0, "then silent")
+    }
+
+    /// A clip launched while the transport stands, the playhead sought into its tone, and a start
+    /// in the chunk that takes a snapshot: it heard nothing, so nothing fades out, and it rises
+    /// from silence (without that, a fade-out of the tone where it was sought starts at a third of
+    /// full scale).
+    func testAStartAfterASeekWithASnapshotRisesFromSilence() throws {
+        for tempo in [60.0, 61.0] {
+            let s = try stage(tempo: 60)
+            let live = try Live(s, rate: rate)
+            live.publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
+            try live.launch(playing: false)
+            XCTAssertEqual(peak(live.render(256)), 0, "\(tempo): stopped, silent")
+            live.engine.seek(toSample: 24_064)
+            XCTAssertEqual(peak(live.render(256)), 0, "\(tempo): sought, still silent")
+            var project = s.project
+            project.tempo = tempo
+            live.publish(project, RegionWarp.prepare(project, samples: s.samples, clips: true))
+            live.engine.play()
+            let out = live.render(4_096)
+            XCTAssertLessThan(abs(out[0]), 0.15 * steadyStep, "\(tempo): it starts from silence")
+            XCTAssertLessThan(largestStep([0] + out[0..<1_024]), 1.25 * steadyStep, "\(tempo): and rises without a step")
+            XCTAssertGreaterThan(peak(out[1_024...]), 0.8 * 0.5 * centre, "\(tempo): to the tone")
+        }
     }
 
     /// An edit of a playing clip's loop points mid-pass — another Start and part of the file, or a
