@@ -44,6 +44,7 @@ final class BusCompressorTests: XCTestCase {
         let input = sine(1_000, amplitude: 0.1)
         XCTAssertEqual(run(&compressor, input).left, input, "20 dB down: under the knee")
         XCTAssertEqual(compressor.reduction, 0)
+        XCTAssertEqual(compressor.reduction.sign, .plus, "a meter at rest reads 0, not −0")
     }
 
     func testBothCircuitsEndOnTheSameLevel() {
@@ -93,6 +94,27 @@ final class BusCompressorTests: XCTestCase {
         // 5 ms in: a quarter of the attack forward, a whole one through the loop.
         XCTAssertEqual(after(0), -9 * (1 - exp(-0.25)), accuracy: 0.4)
         XCTAssertEqual(after(1), -9 * (1 - exp(-1)), accuracy: 0.6)
+    }
+
+    /// The feedback loop closes in `ratio` times faster than the attack says. At the shortest
+    /// attack and a high ratio that would be more than all the way in one sample: the reduction
+    /// would swing past where it ends and come back only with the release.
+    func testTheFeedbackCircuitDoesNotSwingPastWhereItEnds() {
+        for rate in [44_100.0, 48_000] {
+            var compressor = BusCompressor(sampleRate: rate, settings: .init(threshold: -18, ratio: 10, attack: 0.1, release: 300,
+                                                                             knee: 0, detectorHighPass: 20, circuit: 1))
+            let input = square(0.5, frames: 48_000)
+            var deepest = 0.0
+            for index in 0..<2_400 {
+                var l = input[index], r = input[index]
+                compressor.process(left: &l, right: &r, frames: 1)
+                deepest = Swift.min(deepest, Double(compressor.reduction))
+            }
+            run(&compressor, Array(input[2_400...]))
+            let end = Double(compressor.reduction)
+            XCTAssertEqual(end, -10.8, accuracy: 0.3, "12 dB over at 10:1, at \(rate) Hz")
+            XCTAssertGreaterThan(deepest, end - 0.5, "at \(rate) Hz")
+        }
     }
 
     func testTheReleaseIsTheTimeBackToAThird() {
@@ -158,6 +180,27 @@ final class BusCompressorTests: XCTestCase {
         // The first sample after the turn is hardly louder: the makeup glides, it does not step.
         XCTAssertEqual(Double(Swift.abs(out[0])), 0.1, accuracy: 0.002)
         XCTAssertGreaterThan(Double(Swift.abs(out[480])), 0.2, "a time constant on: two thirds of the way")
+    }
+
+    func testResetPlaysLikeNew() {
+        let settings = BusCompressor.Settings(threshold: -24, ratio: 6, autoRelease: true, circuit: 1, mix: 0.7, makeup: 6)
+        var used = BusCompressor(sampleRate: rate, settings: settings)
+        run(&used, sine(200, amplitude: 0.9, frames: 24_000))
+        used.reset()
+        XCTAssertEqual(used.reduction, 0)
+        var new = BusCompressor(sampleRate: rate, settings: settings)
+        let input = sine(180, amplitude: 0.6, frames: 4_800)
+        XCTAssertEqual(run(&used, input).left, run(&new, input).left)
+    }
+
+    func testMixGlidesWhereItIsTurned() {
+        var compressor = BusCompressor(sampleRate: rate, settings: .init(threshold: -30, ratio: 8, knee: 0))
+        let input = square(0.5, frames: 24_000)
+        let held = peak(run(&compressor, input).left)
+        compressor.settings.mix = 0
+        let out = run(&compressor, input).left
+        XCTAssertLessThan(Double(out[..<48].map { Swift.abs($0) }.max() ?? 1), held + 0.15 * (0.5 - held), "a tenth of the way after a millisecond: no step")
+        XCTAssertEqual(Array(out.suffix(4_800)), Array(input.suffix(4_800)), "and it ends on the dry sound itself")
     }
 
     func testBlocksOfAnyLengthSoundTheSame() {
