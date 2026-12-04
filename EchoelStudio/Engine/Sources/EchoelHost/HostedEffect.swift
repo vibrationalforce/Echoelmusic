@@ -21,8 +21,8 @@ public protocol ModulationLevelReading: AnyObject {
     var modulationLevel: Double? { get }
 }
 
-/// A unit whose detector can hear another sound in place of its own: Echoel's Compressor
-/// (`StandardEffectUnit`). The unit has one input bus, so the engine's key (`Insert.keyInput`)
+/// A unit whose detector can hear another sound in place of its own: Echoel's Compressor and
+/// Squish (`StandardEffectUnit`). The unit has one input bus, so the engine's key (`Insert.keyInput`)
 /// reaches it through `HostedEffect` and this door, not through the Audio Unit API.
 public protocol KeyInputHearing: AnyObject {
     /// The sound for the unit's next render block, as many samples a side as that block has

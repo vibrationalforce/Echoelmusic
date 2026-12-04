@@ -890,6 +890,37 @@ final class PluginHost {
         return true
     }
 
+    /// Moves the sound of one of Echoel's own effects in `slot` a random step
+    /// (`EffectPresets.vary`) and stores it in the song as one undo step, as a chosen preset is.
+    /// The values are set as our own, so the automation observer does not record them as moves;
+    /// the preset row stops naming a preset. False when no unit is loaded there.
+    @discardableResult
+    func vary(_ effect: StandardEffect, in slot: Slot, into songStore: ProjectStore) -> Bool {
+        guard let entry = loaded[slot] else { return false }
+        let named = entry.unit.currentPreset != nil
+        guard EffectPresets.vary(effect, on: entry.unit, seed: UInt64.random(in: .min ... .max),
+                                 originator: entry.observer) else { return true }
+        if named { presetRevision += 1 }
+        store(into: songStore, only: slot, title: "Vary")
+        return true
+    }
+
+    /// The sound of one of Echoel's own effects in `slot`, a value per parameter by address; nil
+    /// when no unit is loaded there. What the XY pad sets its corners up from.
+    func effectValues(_ effect: StandardEffect, in slot: Slot) -> [Float]? {
+        guard let tree = loaded[slot]?.unit.parameterTree else { return nil }
+        return EffectPresets.values(of: effect, in: tree)
+    }
+
+    /// Sets the effect in `slot` to `values` (by address), as the XY pad moves it, as our own
+    /// values: the automation observer does not record them and MIDI learn does not take them.
+    /// The song takes the sound when the finger lets go (`store(into:only:title:)`).
+    func setEffectValues(_ values: [Float], in slot: Slot) {
+        guard let entry = loaded[slot] else { return }
+        let named = entry.unit.currentPreset != nil
+        if EffectPresets.set(values, on: entry.unit, originator: entry.observer) > 0, named { presetRevision += 1 }
+    }
+
     /// Saves the sound of the unit in `slot` as a preset of the musician's own. The system keeps it
     /// for that plugin, in every host; the song keeps the sound itself, as always. Nil when nothing
     /// was saved.

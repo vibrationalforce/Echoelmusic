@@ -150,7 +150,7 @@ extension HostedProcessor {
     public func follow(_ transport: HostTransport) {}
     /// A unit that is not one of Echoel's effects knows no song key.
     public func follow(key: SongKey) {}
-    /// Only Echoel's Compressor hears a key; every other unit hears itself.
+    /// Only Echoel's Compressor and Squish hear a key; every other unit hears itself.
     public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {}
     public var renderFailures: Int { 0 }
     public var latencyFrames: Int { 0 }
