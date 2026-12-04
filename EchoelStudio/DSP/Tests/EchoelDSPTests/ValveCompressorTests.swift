@@ -56,6 +56,7 @@ final class ValveCompressorTests: XCTestCase {
         let quiet = settled(.init(), at: -40)
         XCTAssertEqual(quiet.out, -40, accuracy: 0.1)
         XCTAssertEqual(quiet.meter, 0, accuracy: 0.01)
+        XCTAssertEqual(Float(quiet.meter).sign, .plus, "a meter at rest reads 0, not −0")
         var click = [Float](repeating: 0, count: 2_048)
         click[100] = 0.01
         let out = run(ValveCompressor(sampleRate: rate), click).left
@@ -84,23 +85,87 @@ final class ValveCompressorTests: XCTestCase {
         XCTAssertEqual(loud.out - -6, loud.meter, accuracy: 2, "the valve's curve takes a little more off the top")
     }
 
-    func testTheProgramsDifferInHowLongTheyHold() {
-        func left(_ program: Int, sounding: Int, after: Int) -> (during: Double, after: Double) {
-            let compressor = ValveCompressor(sampleRate: rate, settings: .init(drive: 12, threshold: -18, time: program))
-            run(compressor, sine(1_000, amplitude: 0.7, frames: sounding))
-            let during = Double(compressor.reduction)
-            run(compressor, [Float](repeating: 0, count: after))
-            return (during, Double(compressor.reduction))
+    /// A square wave at 1 kHz: its level is the same at every sample, so the reduction can be read
+    /// as it grows.
+    private func square(_ amplitude: Double, frames: Int) -> [Float] {
+        (0..<frames).map { (index: Int) -> Float in Float((index / 24) % 2 == 0 ? amplitude : -amplitude) }
+    }
+
+    /// The reduction `after` samples of silence leave of what `sounding` samples of a loud tone built.
+    private func left(_ program: Int, sounding: Int, after: Int) -> (during: Double, share: Double) {
+        let compressor = ValveCompressor(sampleRate: rate, settings: .init(drive: 12, threshold: -18, time: program))
+        run(compressor, sine(1_000, amplitude: 0.7, frames: sounding))
+        let during = Double(compressor.reduction)
+        run(compressor, [Float](repeating: 0, count: after))
+        return (during, Double(compressor.reduction) / during)
+    }
+
+    func testTheProgramsAreASeriesOfTheirOwn() {
+        XCTAssertEqual(ValveCompressor.timeNames.count, ValveCompressor.programCount)
+        for (program, seconds) in [0.000_25, 0.000_75, 0.002_25, 0.006_75, 0.000_75, 0.002_25].enumerated() {
+            XCTAssertEqual(ValveCompressor.onsetSeconds(program), seconds, accuracy: 1e-12, ValveCompressor.timeNames[program])
         }
-        // 0.3 s after the sound: the fast program is a time constant on, the slow one hardly moved.
-        let fast = left(0, sounding: 48_000, after: 14_400), slow = left(3, sounding: 48_000, after: 14_400)
-        XCTAssertLessThan(fast.during, -6)
-        XCTAssertEqual(fast.after / fast.during, exp(-1), accuracy: 0.05)
-        XCTAssertGreaterThan(slow.after / slow.during, 0.9)
-        // The automatic program lets a short peak go as the fast one does, and holds what lasted.
-        let peak = left(5, sounding: 2_400, after: 48_000), passage = left(5, sounding: 240_000, after: 48_000)
-        XCTAssertLessThan(peak.after / peak.during, 0.25)
-        XCTAssertGreaterThan(passage.after / passage.during, 0.6)
+        for (program, seconds) in [0.12, 0.36, 1.08, 3.24, 0.12, 0.36].enumerated() {
+            XCTAssertEqual(ValveCompressor.recoverySeconds(program), seconds, accuracy: 1e-9, ValveCompressor.timeNames[program])
+        }
+        XCTAssertEqual(ValveCompressor.slowRecoverySeconds(4), 3.24, accuracy: 1e-9)
+        XCTAssertEqual(ValveCompressor.slowRecoverySeconds(5), 9.72, accuracy: 1e-9)
+    }
+
+    func testEachFixedProgramLetsGoInItsOwnTime() {
+        // A recovery time after the sound, one time constant of the reduction is gone.
+        for program in 0...3 {
+            let result = left(program, sounding: 48_000, after: Int(ValveCompressor.recoverySeconds(program) * rate))
+            XCTAssertLessThan(result.during, -6, ValveCompressor.timeNames[program])
+            XCTAssertEqual(result.share, exp(-1), accuracy: 0.05, ValveCompressor.timeNames[program])
+        }
+    }
+
+    func testEachProgramTakesHoldInItsOwnTime() {
+        // The samples until half of the reduction a steady sound ends on.
+        func half(_ program: Int) -> Int {
+            let settings = ValveCompressor.Settings(drive: 12, threshold: -18, time: program)
+            let whole = ValveCompressor(sampleRate: rate, settings: settings)
+            run(whole, square(0.7, frames: 24_000))
+            let end = Double(whole.reduction)
+            let compressor = ValveCompressor(sampleRate: rate, settings: settings)
+            let input = square(0.7, frames: 4_800)
+            for index in input.indices {
+                var l = input[index], r = input[index]
+                compressor.process(left: &l, right: &r, frames: 1)
+                if Double(compressor.reduction) <= 0.5 * end { return index + 1 }
+            }
+            return input.count
+        }
+        let halves = (0..<ValveCompressor.programCount).map(half)
+        XCTAssertGreaterThan(halves[0], 1)
+        XCTAssertLessThanOrEqual(halves[0], 12, "the loop closes in faster than the quarter of a millisecond the onset names")
+        for program in 1...3 {
+            XCTAssertGreaterThan(Double(halves[program]), 2 * Double(halves[program - 1]), ValveCompressor.timeNames[program])
+            XCTAssertLessThan(Double(halves[program]), 4 * Double(halves[program - 1]), ValveCompressor.timeNames[program])
+        }
+        XCTAssertEqual(halves[4], halves[1], "Auto takes hold as Smooth does")
+        XCTAssertEqual(halves[5], halves[2], "Auto Long takes hold as Medium does")
+    }
+
+    func testTheAutomaticProgramsLetGoByHowLongTheSoundHasLasted() {
+        // A peak of 50 ms is let go quickly; five seconds of sound are held.
+        XCTAssertLessThan(left(4, sounding: 2_400, after: 48_000).share, 0.25)
+        XCTAssertGreaterThan(left(4, sounding: 240_000, after: 48_000).share, 0.6)
+        XCTAssertLessThan(left(5, sounding: 2_400, after: 144_000).share, 0.25)
+        XCTAssertGreaterThan(left(5, sounding: 240_000, after: 144_000).share, 0.6)
+        // What lasted, Auto Long holds three times as long as Auto.
+        XCTAssertLessThan(left(4, sounding: 240_000, after: 144_000).share, left(5, sounding: 240_000, after: 144_000).share - 0.2)
+    }
+
+    func testAFixedProgramKeepsCountOfHowLongTheSoundHasLasted() {
+        // Five seconds in a fixed program, then Auto: it holds what has lasted, as if it had heard it.
+        let compressor = ValveCompressor(sampleRate: rate, settings: .init(drive: 12, threshold: -18, time: 3))
+        run(compressor, sine(1_000, amplitude: 0.7, frames: 240_000))
+        compressor.settings.time = 4
+        let during = Double(compressor.reduction)
+        run(compressor, [Float](repeating: 0, count: 48_000))
+        XCTAssertGreaterThan(Double(compressor.reduction) / during, 0.6)
     }
 
     func testLinkedTheLouderSideSpeaksForBoth() {
@@ -125,21 +190,98 @@ final class ValveCompressorTests: XCTestCase {
         XCTAssertLessThan(sidesOut(midSide: false), -5, "left and right each carry the loud tone")
     }
 
+    /// Middle and sides are made and taken apart again at the same instant, inside the valve's
+    /// four-times rate, so the switch leaves no moment in which one is read as the other.
+    func testSwitchingMidSideWhileAQuietSoundPlaysLeavesNoStep() {
+        // Quiet enough that nothing is held: both ways the sound only passes, a latency late.
+        let left = sine(440, amplitude: 0.05, frames: 9_600), right = sine(550, amplitude: 0.04, frames: 9_600)
+        let plain = run(ValveCompressor(sampleRate: rate), left, right)
+        for start in [false, true] {
+            let compressor = ValveCompressor(sampleRate: rate, settings: .init(midSide: start))
+            let first = run(compressor, Array(left[..<4_800]), Array(right[..<4_800]))
+            compressor.settings.midSide = !start
+            let second = run(compressor, Array(left[4_800...]), Array(right[4_800...]))
+            let outLeft = first.left + second.left, outRight = first.right + second.right
+            let apart = zip(outLeft, plain.left).map { Swift.abs($0 - $1) }.max() ?? 1
+            let apartRight = zip(outRight, plain.right).map { Swift.abs($0 - $1) }.max() ?? 1
+            XCTAssertLessThan(Swift.max(apart, apartRight), 0.002, "from \(start ? "middle and sides" : "left and right")")
+        }
+    }
+
     func testTheValveAddsASecondHarmonicWhileItHolds() {
         func second(at dBFS: Double) -> Double {
             let out = run(ValveCompressor(sampleRate: rate, settings: .init(drive: 12, threshold: -18)),
                           sine(1_000, amplitude: pow(10, dBFS / 20), frames: 96_000)).left
             return decibels(amplitude(out, at: 2_000)) - decibels(amplitude(out, at: 1_000))
         }
-        XCTAssertGreaterThan(second(at: -6), -45)
+        // 15 dB held: the valve idles nearly twice as far from its middle as at rest. With the
+        // bias left where it rests the 2nd would be some 5 dB lower, about −40 dB.
+        XCTAssertGreaterThan(second(at: -6), -38)
         XCTAssertGreaterThan(second(at: -6), second(at: -40) + 10)
     }
 
-    func testTheCurveDoesNotFoldBack() {
-        // 15 kHz, driven hard: the 3rd is at 45 kHz and would fold back to 3 kHz.
-        let out = run(ValveCompressor(sampleRate: rate, settings: .init(drive: 18, threshold: -32)),
-                      sine(15_000, amplitude: 0.9, frames: 96_000)).left
-        XCTAssertLessThan(decibels(amplitude(out, at: 3_000)) - decibels(amplitude(out, at: 15_000)), -70)
+    func testTheLowOvertonesDoNotFoldBackAndTheHighOnesHardly() {
+        // 15 kHz: the 3rd is at 45 kHz and would fold back to 3 kHz. Held hard (threshold −32) the
+        // sound is small at the curve; at threshold 0 it hits the curve as hard as it can.
+        for threshold in [-32.0, 0] {
+            let out = run(ValveCompressor(sampleRate: rate, settings: .init(drive: 18, threshold: threshold)),
+                          sine(15_000, amplitude: 0.9, frames: 96_000)).left
+            XCTAssertLessThan(decibels(amplitude(out, at: 3_000)) - decibels(amplitude(out, at: 15_000)), -70, "threshold \(threshold)")
+        }
+        // A 20 kHz tone at full level, the hardest drive: its 9th is at 180 kHz, above three and a
+        // half times the rate, and comes back to 12 kHz. That is what still folds.
+        let top = run(ValveCompressor(sampleRate: rate, settings: .init(drive: 18, threshold: 0)),
+                      sine(20_000, amplitude: 1, frames: 96_000)).left
+        let folded = decibels(amplitude(top, at: 12_000)) - decibels(amplitude(top, at: 20_000))
+        XCTAssertLessThan(folded, -45)
+        XCTAssertGreaterThan(folded, -75, "measured −62 dB: if this fails low, the header's limit can go")
+    }
+
+    func testResetPlaysLikeNew() {
+        let settings = ValveCompressor.Settings(drive: 12, threshold: -18, time: 5, midSide: true, link: 0.5)
+        let used = ValveCompressor(sampleRate: rate, settings: settings)
+        run(used, sine(300, amplitude: 0.9, frames: 24_000), sine(200, amplitude: 0.4, frames: 24_000))
+        used.reset()
+        XCTAssertEqual(used.reduction, 0)
+        let left = sine(180, amplitude: 0.6, frames: 4_800), right = sine(260, amplitude: 0.3, frames: 4_800)
+        let again = run(used, left, right), new = run(ValveCompressor(sampleRate: rate, settings: settings), left, right)
+        XCTAssertEqual(again.left, new.left)
+        XCTAssertEqual(again.right, new.right)
+    }
+
+    func testMixAndDriveGlideWhereTheyAreTurned() {
+        // Mix turned from the held sound to the dry one: the first millisecond is still nearly the held sound.
+        let compressor = ValveCompressor(sampleRate: rate, settings: .init(drive: 12, threshold: -18, time: 0))
+        let input = sine(1_000, amplitude: 0.7, frames: 24_000)
+        let held = run(compressor, input).left.suffix(4_800).map { Swift.abs($0) }.max() ?? 0
+        compressor.settings.mix = 0
+        let out = run(compressor, input).left
+        XCTAssertLessThan(out[..<48].map { Swift.abs($0) }.max() ?? 1, held + 0.15 * (0.7 - held), "a tenth of the way after a millisecond: no step")
+        XCTAssertEqual(out.suffix(4_800).map { Swift.abs($0) }.max() ?? 0, 0.7, accuracy: 0.01, "and it ends on the dry sound")
+        // Drive thrown up: the held level rises to where it ends, with no jump on the way.
+        let driven = ValveCompressor(sampleRate: rate, settings: .init(drive: 0, threshold: -18, time: 0))
+        run(driven, input)
+        driven.settings.drive = 18
+        let after = run(driven, input).left
+        let settled = after.suffix(4_800).map { Swift.abs($0) }.max() ?? 0
+        XCTAssertLessThan(after.prefix(4_800).map { Swift.abs($0) }.max() ?? 1, 1.25 * Swift.max(settled, 0.7 * 0.9))
+    }
+
+    func testAtAnotherSampleRateItHoldsAsMuch() {
+        func settled(at sampleRate: Double) -> (out: Double, meter: Double) {
+            let compressor = ValveCompressor(sampleRate: sampleRate, settings: .init(drive: 12, threshold: -18, time: 0))
+            let frames = Int(2 * sampleRate)
+            let tone = (0..<frames).map { (index: Int) -> Float in Float(0.5 * sin(2 * Double.pi * 1_000 * Double(index) / sampleRate)) }
+            let out = run(compressor, tone).left.suffix(Int(sampleRate / 10))
+            XCTAssertTrue(out.allSatisfy(\.isFinite))
+            return (decibels(Double(out.map { Swift.abs($0) }.max() ?? 0)), Double(compressor.reduction))
+        }
+        let here = settled(at: 48_000)
+        for other in [44_100.0, 96_000] {
+            let there = settled(at: other)
+            XCTAssertEqual(there.out, here.out, accuracy: 0.3, "\(other) Hz")
+            XCTAssertEqual(there.meter, here.meter, accuracy: 0.3, "\(other) Hz")
+        }
     }
 
     func testMixAtNoneIsTheDrySoundALatencyLate() {
