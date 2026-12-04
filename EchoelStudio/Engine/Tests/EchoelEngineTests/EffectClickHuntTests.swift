@@ -23,12 +23,20 @@ final class EffectClickHuntTests: XCTestCase {
     /// `frames` of the tone through `kernel` in 256-frame blocks, `change` applied before block
     /// `at`.
     private func play(_ kernel: EffectKernel, frames: Int, changeAt at: Int, _ change: () -> Void) -> (left: [Float], right: [Float]) {
+        play(kernel, frames: frames) { block in
+            if block == at { change() }
+        }
+    }
+
+    /// `frames` of the tone through `kernel` in 256-frame blocks, `before` called with each
+    /// block's number before that block.
+    private func play(_ kernel: EffectKernel, frames: Int, before: (Int) -> Void) -> (left: [Float], right: [Float]) {
         let input = tone(frames)
         var left = input, right = input
         var start = 0, block = 0
         while start < frames {
             let n = Swift.min(256, frames - start)
-            if block == at { change() }
+            before(block)
             left.withUnsafeMutableBufferPointer { l in
                 right.withUnsafeMutableBufferPointer { r in
                     guard let lp = l.baseAddress, let rp = r.baseAddress else { return }
@@ -41,18 +49,60 @@ final class EffectClickHuntTests: XCTestCase {
         return (left, right)
     }
 
+    /// The effects whose parameters are thrown both ways inside one short render (`bothWays`).
+    /// The mastering chain is about eight times the work of the next most expensive effect for a
+    /// second of sound in a debug build, and it has 85 number parameters: thrown as the others
+    /// are, in two renders of a second each, its sweep was nine tenths of this test's time (289 of
+    /// 319 seconds on the Linux machine, 2026-12-04), and the macOS job, some four times slower,
+    /// ran into its limit with it.
+    private static let thrownBothWaysInOneRender: Set<StandardEffect> = [.deepmaster]
+    /// The blocks before which `bothWays` throws: up after 85 ms of the tone, down a tenth of a
+    /// second later.
+    private static let upBlock = 16, downBlock = 35
+
+    /// One parameter thrown from the low end of its range to the high end and back inside one
+    /// render, each throw read from the second half of the block before it to a tenth of a second
+    /// after. The render ends where the detector's neighbourhood of the last sample read does
+    /// (`ClickDetector.window`).
+    private func bothWays(_ effect: StandardEffect, _ parameter: EffectParameter) -> [String] {
+        let low = parameter.range.lowerBound, high = parameter.range.upperBound
+        let kernel = EffectKernel(effect: effect, sampleRate: rate)
+        kernel.setParameter(parameter.address, low)
+        let read = (Self.downBlock - Self.upBlock) * 256
+        let out = play(kernel, frames: Self.downBlock * 256 + read + ClickDetector().window) { block in
+            if block == Self.upBlock { kernel.setParameter(parameter.address, high) }
+            if block == Self.downBlock { kernel.setParameter(parameter.address, low) }
+        }
+        let clicks = ClickDetector().clicks(in: out.left)
+        var found: [String] = []
+        for (block, from, to) in [(Self.upBlock, low, high), (Self.downBlock, high, low)] {
+            let window = (block * 256 - 128)..<(block * 256 + read)
+            if let first = clicks.first(where: { window.contains($0.index) }) {
+                found.append("\(effect.rawValue).\(parameter.identifier) \(from)→\(to): \(first)")
+            }
+        }
+        return found
+    }
+
     /// Every (effect, parameter, direction) whose throw clicks, as text — empty when none does.
     private func sweep(_ effects: [StandardEffect]) -> [String] {
         var found: [String] = []
         for effect in effects {
             for parameter in EffectKernel.parameters(for: effect) where parameter.unit != .choice && parameter.unit != .boolean {
+                if Self.thrownBothWaysInOneRender.contains(effect) {
+                    found += bothWays(effect, parameter)
+                    continue
+                }
                 for (from, to) in [(parameter.range.lowerBound, parameter.range.upperBound),
                                    (parameter.range.upperBound, parameter.range.lowerBound)] {
                     let kernel = EffectKernel(effect: effect, sampleRate: rate)
                     kernel.setParameter(parameter.address, from)
-                    let out = play(kernel, frames: 48_000, changeAt: 94) { kernel.setParameter(parameter.address, to) }
                     // Only around the throw: the second half of the block before it to 0.2 s after.
+                    // The render ends where the detector's neighbourhood of the last sample read does.
                     let window = (94 * 256 - 128)..<(94 * 256 + 9_600)
+                    let out = play(kernel, frames: window.upperBound + ClickDetector().window, changeAt: 94) {
+                        kernel.setParameter(parameter.address, to)
+                    }
                     let clicks = ClickDetector().clicks(in: Array(out.left)).filter { window.contains($0.index) }
                     if let first = clicks.first {
                         found.append("\(effect.rawValue).\(parameter.identifier) \(from)→\(to): \(first)")
