@@ -465,6 +465,7 @@ public enum AgentTools {
                                                  "harmonics": .harmonics, "exciter": .harmonics, "harmonicgenerator": .harmonics,
                                                  "overtones": .harmonics, "character": .harmonics,
                                                  "whirltool": .whirltool, "whirl": .whirltool, "motionfilter": .whirltool, "movingfilter": .whirltool,
+                                                 "granularfreeze": .granularFreeze,
                                                  "tubestage": .tubeStage, "tube": .tubeStage, "valve": .tubeStage, "triode": .tubeStage, "pentode": .tubeStage,
                                                  "liveeq": .liveEQ, "zerolatencyeq": .liveEQ, "stageeq": .liveEQ, "bandeq": .liveEQ,
                                                  "deepmasterlive": .deepmasterLive, "livemaster": .deepmasterLive, "livemastering": .deepmasterLive]

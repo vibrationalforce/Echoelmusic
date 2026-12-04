@@ -190,6 +190,7 @@ public struct SelfTest: Sendable {
         case .harmonics: "harmonics"
         case .whirltool: "whirltool"
         case .tubeStage: "tubeStage"
+        case .granularFreeze: "granularFreeze"
         case .liveEQ: "liveEQ"
         case .deepmasterLive: "deepmasterLive"
         }

@@ -88,6 +88,9 @@ public final class Granulator: @unchecked Sendable {
 
     private let capacity: Int
     private let ring: UnsafeMutablePointer<Float>
+    /// Render-owned capture switch. Sounding grains finish their windows across a change.
+    public var isFrozen = false
+    private var recorded = 0
     private var newest = 0
     private let grains: UnsafeMutablePointer<Grain>
     private var accumulator: Float = 1
@@ -98,7 +101,7 @@ public final class Granulator: @unchecked Sendable {
 
     public init(sampleRate: Double, settings: Settings = Settings(), seed: UInt64 = 0x9E37_79B9_7F4A_7C15) {
         self.sampleRate = sampleRate > 0 && sampleRate.isFinite ? Swift.min(sampleRate, 384_000) : 48_000
-        capacity = Int(Self.memorySeconds * self.sampleRate)
+        capacity = Swift.max(4, Int(Self.memorySeconds * self.sampleRate))
         ring = .allocate(capacity: capacity)
         ring.initialize(repeating: 0, count: capacity)
         grains = .allocate(capacity: Self.maxGrains)
@@ -127,6 +130,7 @@ public final class Granulator: @unchecked Sendable {
     public func reset() {
         ring.update(repeating: 0, count: capacity)
         newest = 0
+        recorded = 0
         for i in 0..<Self.maxGrains { grains[i] = Grain() }
         accumulator = 1
         random = Self.mixed(seed)
@@ -136,8 +140,13 @@ public final class Granulator: @unchecked Sendable {
     /// Processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
         let s = settings
-        let length = Swift.max(2, Float(s.size * sampleRate))
         let ratio = Foundation.pow(2, s.pitch / 12)
+        let requested = s.size * sampleRate
+        // At the start of a take only the recorded prefix exists. A shorter grain can still
+        // scan that prefix at its selected pitch without reading unwritten history.
+        let available = Double(Swift.max(0, recorded - 3))
+        let length = Swift.max(2, Float(isFrozen ? Swift.min(requested, available / ratio) : requested))
+        let writerStep = isFrozen ? 0.0 : 1.0
         let overlap = Float(0.5 + 3 * s.density)
         let perSample = overlap / length
         let norm = 1 / Swift.max(1, overlap * 0.5)
@@ -146,8 +155,11 @@ public final class Granulator: @unchecked Sendable {
         for i in 0..<frames {
             let inLeft = left[i].isFinite ? left[i] : 0
             let inRight = right[i].isFinite ? right[i] : 0
-            newest = newest + 1 < capacity ? newest + 1 : 0
-            ring[newest] = 0.5 * (inLeft + inRight)
+            if !isFrozen {
+                newest = newest + 1 < capacity ? newest + 1 : 0
+                ring[newest] = 0.5 * (inLeft + inRight)
+                if recorded < capacity { recorded += 1 }
+            }
             accumulator += perSample
             while accumulator >= 1 {
                 accumulator -= 1
@@ -160,7 +172,7 @@ public final class Granulator: @unchecked Sendable {
                 let sample = read(grains[g].distance) * window
                 wetLeft += sample * grains[g].gainLeft
                 wetRight += sample * grains[g].gainRight
-                grains[g].distance += 1 - grains[g].ratio
+                grains[g].distance += writerStep - grains[g].ratio
                 grains[g].position += 1
                 if grains[g].position >= grains[g].length { grains[g].active = false }
             }
@@ -188,8 +200,15 @@ public final class Granulator: @unchecked Sendable {
             break
         }
         guard slot >= 0 else { return }
-        let nearest = ratio > 1 ? length * (ratio - 1) + 2 : 2
-        let farthest = Double(capacity - 3) - (ratio < 1 ? length * (1 - ratio) : 0)
+        let nearest: Double, farthest: Double
+        if isFrozen {
+            guard recorded > 0 else { return }
+            farthest = Double(Swift.min(recorded - 1, capacity - 2))
+            nearest = Swift.min(farthest, length * ratio + 1)
+        } else {
+            nearest = ratio > 1 ? length * (ratio - 1) + 2 : 2
+            farthest = Double(capacity - 3) - (ratio < 1 ? length * (1 - ratio) : 0)
+        }
         guard nearest <= farthest else { return }
         let wanted = s.position * sampleRate + Double(next01() * 2 - 1) * s.spray * sampleRate
         let pan = (next01() * 2 - 1) * Float(s.spread)
