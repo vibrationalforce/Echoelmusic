@@ -4,7 +4,9 @@ import Foundation
 /// far apart, how fast the strike falls, the quiet ring under it and how much darker that is, the
 /// band, and the air over it. A clap, a snare's wires, a shaker and a hat are settings of these.
 ///
-/// Nothing stores a `HitSound` yet: the fields can still change until a song keeps them.
+/// A song stores no `HitSound`, but it stores the kit's clap model (`drums.clapModel`), and that
+/// plays `HitSound.clap` through this voice: from the first build that ships it, the clap's
+/// numbers and the voice's arithmetic stay as they are, or old songs sound different.
 public struct HitSound: Equatable, Sendable {
     /// How many bursts strike, 1 … 4: one is a single smack, more are hands that do not land together.
     public var bursts: Int

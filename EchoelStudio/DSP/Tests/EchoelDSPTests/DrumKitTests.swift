@@ -127,6 +127,7 @@ final class DrumKitTests: XCTestCase {
                 kit.setTomModel(.sine)
                 kit.setKickModel(.sine)
                 kit.setSnareModel(.noise)
+                kit.setClapModel(.noise)
             }
             XCTAssertEqual(set, hit(pitch), "the defaults set explicitly change nothing, pitch \(pitch)")
         }
@@ -422,6 +423,71 @@ final class DrumKitTests: XCTestCase {
         XCTAssertEqual(ring(1, at: 96_000), ring(1), accuracy: 0.01 * ring(1))
     }
 
+    /// The hands' clap sounds, stays bounded, ends and is about as loud as the noise clap; the
+    /// kit counts it as sounding and reset silences it.
+    func testTheHandsClapRingsBoundedEndsAndSitsBesideTheNoiseClap() {
+        let hands: (inout DrumKit) -> Void = { $0.setClapModel(.hands) }
+        let fresh = hit(39, velocity: 127, hands), noise = hit(39, velocity: 127)
+        XCTAssertNotEqual(fresh, noise, "the model changes the sound")
+        XCTAssertTrue(fresh.allSatisfy(\.isFinite))
+        XCTAssertLessThan(peak(fresh), 1.2)
+        let loudness = rms(Array(fresh.prefix(4_800))) / rms(Array(noise.prefix(4_800)))
+        XCTAssertGreaterThan(loudness, 0.6, "\(loudness)")
+        XCTAssertLessThan(loudness, 1.6, "\(loudness)")
+        var kit = DrumKit(sampleRate: rate)
+        kit.setClapModel(.hands)
+        kit.noteOn(pitch: 39, velocity: 127)
+        XCTAssertEqual(kit.activeVoiceCount, 1)
+        _ = render(&kit, seconds: 0.01)
+        kit.reset()
+        XCTAssertEqual(kit.activeVoiceCount, 0)
+        XCTAssertEqual(peak(render(&kit, seconds: 0.05)), 0, "reset silences it")
+        kit.noteOn(pitch: 39, velocity: 127)
+        _ = render(&kit, seconds: 8)
+        XCTAssertEqual(kit.activeVoiceCount, 0, "it never stopped")
+    }
+
+    /// Two hands, 11 ms apart: the sound is loud at the first, falls nearly away, and is loud
+    /// again at the second, where the noise clap runs three bursts 10 ms apart.
+    func testTheHandsClapIsTwoBurstsApart() {
+        let out = hit(39, seconds: 0.05, velocity: 127) { $0.setClapModel(.hands) }
+        func level(_ from: Double, _ to: Double) -> Double { rms(Array(out[Int(from * Double(rate))..<Int(to * Double(rate))])) }
+        let first = level(0.001, 0.004), between = level(0.008, 0.0105), second = level(0.012, 0.016)
+        XCTAssertGreaterThan(first, 3 * between, "\(first) then \(between)")
+        XCTAssertGreaterThan(second, 3 * between, "\(between) then \(second)")
+    }
+
+    /// Tune moves the hands' band, decay their strike and ring, level their level, and the clap
+    /// lasts the same time at every sample rate.
+    func testTuneDecayAndLevelActOnTheHandsClap() {
+        func hands(_ sound: DrumKit.PieceSound = .init()) -> (inout DrumKit) -> Void {
+            { kit in
+                kit.setClapModel(.hands)
+                kit.setSound(sound, for: .clap)
+            }
+        }
+        func rises(_ samples: [Float]) -> Int {
+            zip(samples, samples.dropFirst()).reduce(0) { $0 + ($1.0 < 0 && $1.1 >= 0 ? 1 : 0) }
+        }
+        let plain = hit(39, seconds: 0.2, velocity: 127, hands())
+        let high = hit(39, seconds: 0.2, velocity: 127, hands(.init(tune: 12)))
+        XCTAssertGreaterThan(Double(rises(Array(high.prefix(2_400)))), 1.3 * Double(rises(Array(plain.prefix(2_400)))), "an octave up")
+        let half = hit(39, seconds: 0.2, velocity: 127, hands(.init(level: 0.5)))
+        for (a, b) in zip(half, plain) { XCTAssertEqual(a, 0.5 * b, accuracy: 1e-6) }
+        func ring(_ decay: Float, at sampleRate: Float = 48_000) -> Double {
+            var kit = DrumKit(sampleRate: sampleRate)
+            kit.setClapModel(.hands)
+            kit.setSound(DrumKit.PieceSound(decay: decay), for: .clap)
+            kit.noteOn(pitch: 39, velocity: 127)
+            var buffer = [Float](repeating: 0, count: Int(8 * sampleRate))
+            buffer.withUnsafeMutableBufferPointer { kit.render(into: $0) }
+            return Double(buffer.lastIndex { $0 != 0 } ?? 0) / Double(sampleRate)
+        }
+        XCTAssertGreaterThan(ring(2), 1.5 * ring(1), "twice the decay rings longer: \(ring(2)) against \(ring(1))")
+        XCTAssertEqual(ring(1, at: 44_100), ring(1), accuracy: 0.05 * ring(1))
+        XCTAssertEqual(ring(1, at: 96_000), ring(1), accuracy: 0.05 * ring(1))
+    }
+
     /// A sound set while a piece rings waits for its next hit: nothing steps inside a hit.
     func testASoundChangeWaitsForTheNextHit() {
         var a = DrumKit(sampleRate: rate), b = DrumKit(sampleRate: rate)
@@ -442,5 +508,14 @@ final class DrumKitTests: XCTestCase {
         d.noteOn(pitch: 38, velocity: 120)
         d.setSnareModel(.shell)
         XCTAssertEqual(render(&c, seconds: 0.3), render(&d, seconds: 0.3), "a ringing snare keeps its model")
+        // A noise clap that rings when the model changes finishes, and the next hit is the hands'.
+        var e = DrumKit(sampleRate: rate), f = DrumKit(sampleRate: rate)
+        e.noteOn(pitch: 39, velocity: 120)
+        f.noteOn(pitch: 39, velocity: 120)
+        f.setClapModel(.hands)
+        XCTAssertEqual(render(&e, seconds: 0.05), render(&f, seconds: 0.05), "a ringing clap keeps its model")
+        e.noteOn(pitch: 39, velocity: 120)
+        f.noteOn(pitch: 39, velocity: 120)
+        XCTAssertNotEqual(render(&e, seconds: 0.05), render(&f, seconds: 0.05), "the next hit plays the new one")
     }
 }

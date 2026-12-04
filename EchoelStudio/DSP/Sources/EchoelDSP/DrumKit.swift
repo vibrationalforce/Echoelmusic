@@ -59,23 +59,52 @@ public struct DrumKit: Sendable {
     /// head that start high and fall back, a short snap of band noise and the wires over it,
     /// each with a length of its own.
     public enum SnareModel: Int, Sendable { case noise, shell }
+    /// The clap's sound: three bursts of band noise and their tail (as always), or hands that do
+    /// not land together — two bursts, the strike, a short dark ring under it and air over it
+    /// (`HitVoice` playing `HitSound.clap`).
+    public enum ClapModel: Int, Sendable { case noise, hands }
 
     private var voices: [DrumVoice]
+    /// The hands' clap is a voice of its own beside the eight; a noise clap that still rings
+    /// when the model changes finishes there.
+    private var hands: HitVoice
+    private var clapHands = false
     private let sampleRate: Float
 
     public init(sampleRate: Float = 48_000) {
         let rate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
         self.sampleRate = rate
         voices = Piece.allCases.map { DrumVoice(piece: $0, sampleRate: rate) }
+        hands = HitVoice(sampleRate: rate)
     }
 
-    public var activeVoiceCount: Int { voices.reduce(0) { $0 + ($1.isActive ? 1 : 0) } }
+    public var activeVoiceCount: Int { voices.reduce(hands.isActive ? 1 : 0) { $0 + ($1.isActive ? 1 : 0) } }
 
     public mutating func noteOn(pitch: UInt8, velocity: UInt8) {
         guard velocity > 0, let piece = Piece.forPitch(pitch) else { return }
         // A closed hat cuts the open one off, as on every drum machine.
         if piece == .closedHat { voices[Piece.openHat.rawValue].choke() }
+        if piece == .clap, clapHands {
+            hands.trigger(Self.handsSound(voices[piece.rawValue].sound), velocity: velocity)
+            return
+        }
         voices[piece.rawValue].trigger(velocity: velocity)
+    }
+
+    /// How loud the hands' clap is against the hit voice's own level: beside the noise clap.
+    static var handsLevel: Float { 0.8 }
+
+    /// The hands' clap as the piece's sound sets it: tune moves the band, decay the strike and
+    /// the ring under it, level the level.
+    static func handsSound(_ sound: PieceSound) -> HitSound {
+        var hit = HitSound.clap
+        if sound.tune != 0 { hit.band *= exp2f(sound.tune / 12) }
+        if sound.decay != 1 {
+            hit.snap *= sound.decay
+            hit.tail *= sound.decay
+        }
+        hit.level = handsLevel * sound.level
+        return hit
     }
 
     /// The piece's tune, decay and level from its next hit on: a ringing hit keeps its sound, so
@@ -95,6 +124,11 @@ public struct DrumKit: Sendable {
     /// The kick's model from its next hit on. Render-safe.
     public mutating func setKickModel(_ model: KickModel) {
         voices[Piece.kick.rawValue].punch = model == .punch
+    }
+
+    /// The clap's model from its next hit on. Render-safe.
+    public mutating func setClapModel(_ model: ClapModel) {
+        clapHands = model == .hands
     }
 
     /// The snare's model from its next hit on. Render-safe.
@@ -122,6 +156,7 @@ public struct DrumKit: Sendable {
 
     public mutating func reset() {
         for i in voices.indices { voices[i].silence() }
+        hands.silence()
     }
 
     /// Adds every sounding piece into `buffer`; the caller clears it first.
@@ -132,6 +167,7 @@ public struct DrumKit: Sendable {
                 all[i].render(into: buffer)
             }
         }
+        hands.render(into: buffer)
     }
 }
 
