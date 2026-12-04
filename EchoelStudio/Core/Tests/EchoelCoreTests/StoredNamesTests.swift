@@ -189,6 +189,16 @@ final class StoredNamesTests: XCTestCase {
                        "never change a standard effect's id; a new effect goes at the end")
     }
 
+    func testGranularFreezeReopensByItsStoredComponent() throws {
+        let effect = try XCTUnwrap(StandardEffect(rawValue: "granularFreeze"))
+        var song = Project()
+        try Command.addMasterInsert(id: InsertID(), plugin: effect.component, index: nil).apply(to: &song)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let component = try XCTUnwrap(reopened.masterInserts.first?.plugin)
+        XCTAssertEqual(component.displayName, "Granular Freeze")
+        XCTAssertEqual(StandardEffect(component: component), effect)
+    }
+
     /// A track stores the name of the preset it was loaded from, and the Sound page shows it. Only
     /// the name is stored, never a position, and the song keeps its own values, so the order is
     /// free and a value may be retuned — only the "edited" mark reads the values back through the
