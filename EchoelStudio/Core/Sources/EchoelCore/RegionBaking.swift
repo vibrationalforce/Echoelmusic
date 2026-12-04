@@ -97,6 +97,27 @@ public struct RegionBaking: Codable, Equatable, Sendable {
             }
             return true
         }
+
+        /// The pitch editor's list as a bake's notes for an original of `frameCount` frames: the
+        /// notes that move (not 0 cents, a number), their cents held to `centsRange`, in order of
+        /// their start, each shortened to begin where the one before it ends and to end inside the
+        /// original, a note left with no frame dropped, at most `maximum`. Nil when no note moves.
+        /// What it returns passes `fit` and ends within `frameCount`.
+        public static func fitted(_ list: [NoteMove], within frameCount: Int) -> [NoteMove]? {
+            var notes: [NoteMove] = []
+            var end = 0
+            for note in list.sorted(by: { $0.start < $1.start }) where note.cents.isFinite && note.cents != 0 {
+                guard notes.count < maximum else { break }
+                let first = Swift.max(note.start, end)
+                let (stop, overflow) = note.start.addingReportingOverflow(Swift.max(note.length, 0))
+                let last = Swift.min(overflow ? frameCount : stop, frameCount)
+                guard last > first else { continue }
+                let cents = Swift.min(Swift.max(note.cents, centsRange.lowerBound), centsRange.upperBound)
+                notes.append(NoteMove(start: first, length: last - first, cents: cents))
+                end = last
+            }
+            return notes.isEmpty ? nil : notes
+        }
     }
 
     /// A cloud of short grains read around the moment they play.

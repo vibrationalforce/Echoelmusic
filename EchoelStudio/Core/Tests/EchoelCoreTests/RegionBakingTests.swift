@@ -191,6 +191,30 @@ final class RegionBakingTests: XCTestCase {
         }
     }
 
+    /// The pitch editor's list becomes notes a bake keeps: unmoved ones left out, the rest in order,
+    /// shortened where they overlap or pass the original's end, cents held to an octave.
+    func testTheEditorsListBecomesNotesABakeKeeps() throws {
+        let list = [RegionBaking.NoteMove(start: 30_000, length: 10_000, cents: 300),
+                    RegionBaking.NoteMove(start: 10_000, length: 5_000, cents: 0),
+                    RegionBaking.NoteMove(start: 12_000, length: 20_000, cents: -150),
+                    RegionBaking.NoteMove(start: 50_000, length: 4_000, cents: .nan),
+                    RegionBaking.NoteMove(start: 35_000, length: 2_000, cents: 100),
+                    RegionBaking.NoteMove(start: 90_000, length: 9_000, cents: 5_000),
+                    RegionBaking.NoteMove(start: -400, length: 900, cents: 50),
+                    RegionBaking.NoteMove(start: 95_000, length: .max, cents: 20)]
+        let notes = try XCTUnwrap(RegionBaking.NoteMove.fitted(list, within: 96_000))
+        XCTAssertEqual(notes, [.init(start: 0, length: 500, cents: 50),
+                               .init(start: 12_000, length: 20_000, cents: -150),
+                               .init(start: 32_000, length: 8_000, cents: 300),
+                               .init(start: 90_000, length: 6_000, cents: 1_200)])
+        XCTAssertTrue(RegionBaking.NoteMove.fit(notes))
+        XCTAssertTrue(RegionBaking.PitchCorrection(notes: notes).notesEnd(within: 96_000))
+        XCTAssertNil(RegionBaking.NoteMove.fitted([.init(start: 0, length: 9, cents: 0)], within: 96_000), "nothing moves")
+        XCTAssertNil(RegionBaking.NoteMove.fitted([.init(start: 96_000, length: 9, cents: 100)], within: 96_000))
+        let many = (0..<(RegionBaking.NoteMove.maximum + 5)).map { RegionBaking.NoteMove(start: $0, length: 1, cents: 100) }
+        XCTAssertEqual(RegionBaking.NoteMove.fitted(many, within: 96_000)?.count, RegionBaking.NoteMove.maximum)
+    }
+
     /// The stored form of a moved note, as a song file writes it: inside the pitch correction, so
     /// an earlier build, which knows only its strength and retune, still reads a valid correction
     /// and opens the song.
