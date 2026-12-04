@@ -40,6 +40,7 @@ struct SoundPanel: View {
                     Text(DrumNoteMap.line)
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
+                    choicePicker(.drumsKickModel)
                     choicePicker(.drumsHatModel)
                     choicePicker(.drumsTomModel)
                     deviceFields(.drums)

@@ -307,6 +307,10 @@ public struct SynthParameter: Sendable, Equatable {
          SynthParameter("drums.\(piece.key).decay", "\(piece.title) Decay", .amount, 0.1...4, 1, .exponential),
          SynthParameter("drums.\(piece.key).level", "\(piece.title) Level", .amount, 0...1, 1, .linear)]
     }
+    /// The kick's model, appended after the pieces' rows (2026-12-04): index 0 is the kick as it
+    /// always sounded. A song stores the index, so a further model goes at the end.
+    public static let drumsKickModel = SynthParameter("drums.kickModel", "Kick", .choice, 0...1, 0, .stepped,
+                                                      choices: ["Sine", "Punch"])
     public static let samplerRoot = SynthParameter("sampler.root", "Root key", .amount, 0...127, 60, .stepped)
     public static let samplerAttack = SynthParameter("sampler.attack", "Attack", .seconds, 0.001...2, 0.001, .exponential)
     public static let samplerRelease = SynthParameter("sampler.release", "Release", .seconds, 0.01...5, 0.15, .exponential)
@@ -357,6 +361,7 @@ extension InstrumentDevice {
         switch self {
         case .synth: SynthParameter.all
         case .drums: [.drumsLevel, .drumsKickGlide, .drumsHatModel, .drumsTomModel] + SynthParameter.drumsPieceRows
+            + [.drumsKickModel]
         case .sampler: [.samplerRoot, .samplerAttack, .samplerRelease, .samplerLevel, .samplerMode]
         case .plugin, .unrecognized: []
         }

@@ -214,7 +214,7 @@ final class InstrumentPathTests: XCTestCase {
                           Note(pitch: 42, velocity: 100, start: 1_200, length: 120)], device: .drums)
         for (key, value) in [("drums.kick.tune", -5.0), ("drums.kick.decay", 2), ("drums.kickGlide", 3),
                              ("drums.hatModel", 1), ("drums.tomModel", 1), ("drums.lowTom.level", 0.6),
-                             ("drums.openHat.decay", 0.5)] {
+                             ("drums.openHat.decay", 0.5), ("drums.kickModel", 1)] {
             try Command.setInstrumentParameter(t.track, key: key, value: value).apply(to: &t.project)
         }
         var kit = DrumKit(sampleRate: Float(rate))
@@ -222,6 +222,7 @@ final class InstrumentPathTests: XCTestCase {
         kit.setKickGlide(3)
         kit.setHatModel(.metal)
         kit.setTomModel(.modal)
+        kit.setKickModel(.punch)
         kit.setSound(DrumKit.PieceSound(level: 0.6), for: .lowTom)
         kit.setSound(DrumKit.PieceSound(decay: 0.5), for: .openHat)
         let expected = try reference(&kit, t, frames: 72_000)

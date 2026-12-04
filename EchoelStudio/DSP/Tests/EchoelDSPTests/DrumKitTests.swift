@@ -125,6 +125,7 @@ final class DrumKitTests: XCTestCase {
                 kit.setKickGlide(1)
                 kit.setHatModel(.noise)
                 kit.setTomModel(.sine)
+                kit.setKickModel(.sine)
             }
             XCTAssertEqual(set, hit(pitch), "the defaults set explicitly change nothing, pitch \(pitch)")
         }
@@ -230,6 +231,95 @@ final class DrumKitTests: XCTestCase {
         }
     }
 
+    /// The punch kick sounds, stays under the level of its hit, starts from zero without noise,
+    /// ends, and is the same on every hit. A hit on one that still rings adds no step of its own:
+    /// the first sample moves no further than a fresh hit's does.
+    func testThePunchKickRingsBoundedEndsAndReHitsWithoutAStep() {
+        let punch: (inout DrumKit) -> Void = { $0.setKickModel(.punch) }
+        let fresh = hit(36, velocity: 127, punch)
+        XCTAssertNotEqual(fresh, hit(36, velocity: 127), "the model changes the sound")
+        XCTAssertTrue(fresh.allSatisfy(\.isFinite))
+        XCTAssertGreaterThan(peak(fresh), 0.75)
+        XCTAssertLessThanOrEqual(peak(fresh), 0.8, "the curve holds the loudest sample at the hit's own level")
+        XCTAssertEqual(fresh, hit(36, velocity: 127, punch), "the same on every hit")
+        let first = Swift.abs(fresh.first ?? 1)
+        XCTAssertLessThan(first, 0.1, "a sine from zero: no step, and no noise on top")
+        var kit = DrumKit(sampleRate: rate)
+        kit.setKickModel(.punch)
+        kit.noteOn(pitch: 36, velocity: 127)
+        _ = render(&kit, seconds: 8)
+        XCTAssertEqual(kit.activeVoiceCount, 0, "it never stopped")
+        var largest: Float = 0
+        for gap in stride(from: 100, through: 150, by: 5) {
+            var roll = DrumKit(sampleRate: rate)
+            roll.setKickModel(.punch)
+            roll.noteOn(pitch: 36, velocity: 127)
+            let before = render(&roll, seconds: Float(gap) / 1_000)
+            roll.noteOn(pitch: 36, velocity: 127)
+            let after = render(&roll, seconds: 0.01)
+            if let last = before.last, let next = after.first { largest = Swift.max(largest, Swift.abs(next - last)) }
+        }
+        XCTAssertLessThan(largest, first + 0.02)
+    }
+
+    /// The punch kick's pitch falls in two stages, both by the glide: with none it is the kit's
+    /// own 48 Hz from the first sample, at 1 the knock runs two cycles and more in the first 8 ms
+    /// (a single dive of the sine kick's size runs one), and tune moves all of it.
+    func testThePunchKicksPitchFallsInTwoStagesByTheGlide() {
+        func punch(glide: Float, tune: Float = 0) -> (inout DrumKit) -> Void {
+            { kit in
+                kit.setKickModel(.punch)
+                kit.setKickGlide(glide)
+                kit.setSound(DrumKit.PieceSound(tune: tune), for: .kick)
+            }
+        }
+        func rises(_ samples: [Float]) -> Int {
+            zip(samples, samples.dropFirst()).reduce(0) { $0 + ($1.0 < 0 && $1.1 >= 0 ? 1 : 0) }
+        }
+        XCTAssertEqual(rises(hit(36, seconds: 0.008, punch(glide: 0))), 0, "48 Hz has not come round in 8 ms")
+        XCTAssertEqual(rises(hit(36, seconds: 0.008, punch(glide: 1))), 2, "the knock: 2.8 cycles in 8 ms")
+        let flat = rises(hit(36, seconds: 0.105, punch(glide: 0)))
+        let one = rises(hit(36, seconds: 0.105, punch(glide: 1)))
+        let four = rises(hit(36, seconds: 0.105, punch(glide: 4)))
+        XCTAssertTrue((4...5).contains(flat), "\(flat)")
+        XCTAssertLessThan(flat, one)
+        XCTAssertLessThan(one, four)
+        let octave = rises(hit(36, seconds: 0.105, punch(glide: 0, tune: 12)))
+        XCTAssertTrue((9...10).contains(octave), "an octave up runs twice as often: \(octave)")
+    }
+
+    /// The curve bends the hit and leaves the tail alone: late in a hit both kicks are the same
+    /// sine, the punch kick's louder by its level factor (1.44, a little less while the curve
+    /// still acts). Level scales the whole hit, and decay sets how long it rings.
+    func testThePunchKicksTailIsASineAndLevelAndDecayActOnIt() {
+        let punch: (inout DrumKit) -> Void = { kit in
+            kit.setKickModel(.punch)
+            kit.setKickGlide(0)
+        }
+        let sine = hit(36, velocity: 127) { $0.setKickGlide(0) }
+        let dense = hit(36, velocity: 127, punch)
+        let late = Int(0.6 * rate)..<Int(0.7 * rate)
+        let ratio = rms(Array(dense[late])) / rms(Array(sine[late]))
+        XCTAssertEqual(ratio, 1.43, accuracy: 0.02, "the tail is the sine kick's, 1.44 times as loud")
+        let early = 0..<Int(0.05 * rate)
+        XCTAssertLessThan(rms(Array(dense[early])) / rms(Array(sine[early])), 1.3, "the hit itself is bent, not only louder")
+
+        let half = hit(36, velocity: 127) { kit in
+            punch(&kit)
+            kit.setSound(DrumKit.PieceSound(level: 0.5), for: .kick)
+        }
+        for (a, b) in zip(half, dense) { XCTAssertEqual(a, 0.5 * b, accuracy: 1e-6) }
+
+        func ring(_ decay: Float) -> Int {
+            let out = hit(36, seconds: 8, velocity: 127) { kit in
+                punch(&kit)
+                kit.setSound(DrumKit.PieceSound(decay: decay), for: .kick)
+            }
+            return out.lastIndex { $0 != 0 } ?? 0
+        }
+        XCTAssertEqual(Double(ring(2)) / Double(ring(1)), 2, accuracy: 0.02, "twice the decay rings twice as long")
+    }
+
     /// A sound set while a piece rings waits for its next hit: nothing steps inside a hit.
     func testASoundChangeWaitsForTheNextHit() {
         var a = DrumKit(sampleRate: rate), b = DrumKit(sampleRate: rate)
@@ -238,5 +328,12 @@ final class DrumKitTests: XCTestCase {
         b.setSound(DrumKit.PieceSound(tune: 12, decay: 0.2, level: 0.3), for: .highTom)
         b.setTomModel(.modal)
         XCTAssertEqual(render(&a, seconds: 0.3), render(&b, seconds: 0.3))
+        a.noteOn(pitch: 36, velocity: 120)
+        b.noteOn(pitch: 36, velocity: 120)
+        b.setKickModel(.punch)
+        XCTAssertEqual(render(&a, seconds: 0.3), render(&b, seconds: 0.3), "a ringing kick keeps its model")
+        b.noteOn(pitch: 36, velocity: 120)
+        a.noteOn(pitch: 36, velocity: 120)
+        XCTAssertNotEqual(render(&a, seconds: 0.3), render(&b, seconds: 0.3), "the next hit plays the new one")
     }
 }

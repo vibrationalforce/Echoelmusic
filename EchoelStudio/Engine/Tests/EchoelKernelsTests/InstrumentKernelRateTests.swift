@@ -74,17 +74,22 @@ final class InstrumentKernelRateTests: XCTestCase {
     }
 
     func testADrumHitRingsForTheSameTimeAtEveryRate() {
-        var rings: [Double] = []
-        for rate in rates {
-            let kernel = DrumKernel(sampleRate: rate, maximumFrames: 4_096)
-            let out = play(kernel, note: 36, seconds: 1.5, rate: rate)
-            assertFinite(out, "kick at \(rate)")
-            rings.append(ringSeconds(out, rate: rate))
-        }
-        let reference = rings[1]
-        XCTAssertGreaterThan(reference, 0.01)
-        for (rate, ring) in zip(rates, rings) {
-            XCTAssertEqual(ring, reference, accuracy: reference * 0.1, "kick ring at \(rate) Hz")
+        let kickModel = DrumKernel.parameters.firstIndex { $0.identifier == "drums_kickModel" } ?? -1
+        XCTAssertGreaterThanOrEqual(kickModel, 0)
+        for model: Float in [0, 1] {
+            var rings: [Double] = []
+            for rate in rates {
+                let kernel = DrumKernel(sampleRate: rate, maximumFrames: 4_096)
+                kernel.setParameter(kickModel, model)
+                let out = play(kernel, note: 36, seconds: 1.5, rate: rate)
+                assertFinite(out, "kick \(model) at \(rate)")
+                rings.append(ringSeconds(out, rate: rate))
+            }
+            let reference = rings[1]
+            XCTAssertGreaterThan(reference, 0.01)
+            for (rate, ring) in zip(rates, rings) {
+                XCTAssertEqual(ring, reference, accuracy: reference * 0.1, "kick \(model) ring at \(rate) Hz")
+            }
         }
     }
 

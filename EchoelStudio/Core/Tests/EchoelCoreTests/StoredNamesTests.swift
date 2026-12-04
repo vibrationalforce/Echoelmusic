@@ -35,7 +35,7 @@ final class StoredNamesTests: XCTestCase {
                              "synth.textureRule", "synth.textureDensity", "synth.textureRate", "synth.textureSeed",
                              "synth.ddspProfile", "synth.onsetSoftness"]
     // The kit's sound appended after its level (EchoelTools A11, 2026-11-04).
-    private let drumsKeys = ["drums.level", "drums.kickGlide", "drums.hatModel", "drums.tomModel", "drums.kick.tune", "drums.kick.decay", "drums.kick.level", "drums.snare.tune", "drums.snare.decay", "drums.snare.level", "drums.clap.tune", "drums.clap.decay", "drums.clap.level", "drums.lowTom.tune", "drums.lowTom.decay", "drums.lowTom.level", "drums.highTom.tune", "drums.highTom.decay", "drums.highTom.level", "drums.closedHat.tune", "drums.closedHat.decay", "drums.closedHat.level", "drums.openHat.tune", "drums.openHat.decay", "drums.openHat.level", "drums.crash.tune", "drums.crash.decay", "drums.crash.level"]
+    private let drumsKeys = ["drums.level", "drums.kickGlide", "drums.hatModel", "drums.tomModel", "drums.kick.tune", "drums.kick.decay", "drums.kick.level", "drums.snare.tune", "drums.snare.decay", "drums.snare.level", "drums.clap.tune", "drums.clap.decay", "drums.clap.level", "drums.lowTom.tune", "drums.lowTom.decay", "drums.lowTom.level", "drums.highTom.tune", "drums.highTom.decay", "drums.highTom.level", "drums.closedHat.tune", "drums.closedHat.decay", "drums.closedHat.level", "drums.openHat.tune", "drums.openHat.decay", "drums.openHat.level", "drums.crash.tune", "drums.crash.decay", "drums.crash.level", "drums.kickModel"]
     private let samplerKeys = ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode"]
 
     func testEveryStoredNameStillReadsAsTheSameThing() {
@@ -174,6 +174,7 @@ final class StoredNamesTests: XCTestCase {
         XCTAssertEqual(SynthParameter.samplerMode.choices, ["Gate", "One-shot"], "the song stores the mode's index")
         XCTAssertEqual(SynthParameter.drumsHatModel.choices, ["Noise", "Metal"], "the song stores the hats' index")
         XCTAssertEqual(SynthParameter.drumsTomModel.choices, ["Sine", "Modal"], "the song stores the toms' index")
+        XCTAssertEqual(SynthParameter.drumsKickModel.choices, ["Sine", "Punch"], "the song stores the kick's index")
         // A harmonizer voice is an indexed parameter of its insert: the song stores the index.
         XCTAssertEqual(HarmonyInterval.allCases.map(\.semitones),
                        [nil, -12, -9, -8, -7, -5, -4, -3, 0, 3, 4, 5, 7, 8, 9, 12], "a new interval goes at the end")
