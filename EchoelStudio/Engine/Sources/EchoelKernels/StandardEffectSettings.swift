@@ -47,6 +47,23 @@ public enum StandardEffectSettings {
         return values(in: list, for: effect)
     }
 
+    /// One edit using the actual insert's published AU ranges, units and binary state format.
+    @MainActor
+    public static func randomize(_ insert: InsertID, owner: ParameterAddress.Owner, in store: ProjectStore,
+                                 seed: UInt64) throws {
+        let track: TrackID?
+        switch owner {
+        case .master: track = nil
+        case .track(let id): track = id
+        case .project: throw CommandError.invalidValue(parameter: "insert", reason: "requires a mixer insert")
+        }
+        try EffectPresetGenerator.apply(to: insert, track: track, in: store, seed: seed, parameters: { effect in
+            EffectKernel.parameters(for: effect).map {
+                .init($0.identifier, $0.range, stepped: $0.unit == .choice || $0.unit == .boolean)
+            }
+        }, encode: { values, effect in state(values, for: effect) })
+    }
+
     private static func sanitised(_ values: [String: Float], for effect: StandardEffect)
         -> [(address: Int, identifier: String, value: Float)] {
         EffectKernel.parameters(for: effect).compactMap { parameter in
