@@ -185,6 +185,43 @@ final class LoopPointsTests: XCTestCase {
         XCTAssertEqual(known.nativeBPM, 96, "a known tempo is kept whatever the song's")
     }
 
+    /// The tempo becomes the warp command whenever it is not a guess the clip leaves unfollowed:
+    /// a following clip given a new tempo; a clip that does not follow, whose stored tempo was
+    /// changed while it followed for a moment; and a clip with none stored, whose song-tempo guess
+    /// was typed over before Follow went off again. Only the guess left alone is dropped.
+    func testATempoThatIsNotAnUntouchedGuessIsStored() throws {
+        var s = try song()
+        try Command.setClipWarp(s.loop, nativeBPM: 100, followsTempo: true).apply(to: &s.project)
+        var clip = try XCTUnwrap(s.project.clip(s.loop))
+        var points = try XCTUnwrap(LoopPoints(clip))
+        points.setNativeBPM(96)
+        XCTAssertEqual(points.commands(for: clip), [.setClipWarp(s.loop, nativeBPM: 96, followsTempo: true)], "following")
+
+        try Command.setClipWarp(s.loop, nativeBPM: 90, followsTempo: false).apply(to: &s.project)
+        clip = try XCTUnwrap(s.project.clip(s.loop))
+        points = try XCTUnwrap(LoopPoints(clip))
+        points.setFollowsTempo(true, songBPM: 120)
+        XCTAssertEqual(points.nativeBPM, 90, "the stored tempo, no guess")
+        points.setNativeBPM(100)
+        points.setFollowsTempo(false, songBPM: 120)
+        XCTAssertEqual(points.commands(for: clip), [.setClipWarp(s.loop, nativeBPM: 100, followsTempo: false)],
+                       "not following, a stored tempo changed")
+
+        let fresh = try song()
+        let plain = try XCTUnwrap(fresh.project.clip(fresh.loop))
+        XCTAssertNil(plain.audio?.nativeBPM)
+        var typed = try XCTUnwrap(LoopPoints(plain))
+        typed.setFollowsTempo(true, songBPM: 120)
+        typed.setNativeBPM(100)
+        typed.setFollowsTempo(false, songBPM: 120)
+        XCTAssertEqual(typed.commands(for: plain), [.setClipWarp(plain.id, nativeBPM: 100, followsTempo: false)],
+                       "the typed tempo is kept for switching back on")
+        var left = try XCTUnwrap(LoopPoints(plain))
+        left.setFollowsTempo(true, songBPM: 120)
+        left.setFollowsTempo(false, songBPM: 120)
+        XCTAssertEqual(left.commands(for: plain), [], "the guess left alone is not")
+    }
+
     /// A stored tempo the clip cannot follow is shown as none and the clip as not following, as
     /// the engine plays it; Done leaves the song alone until a tempo is chosen.
     func testAStoredTempoTheClipCannotFollowIsShownAsNone() throws {

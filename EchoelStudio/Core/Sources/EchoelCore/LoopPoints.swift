@@ -21,6 +21,9 @@ public struct LoopPoints: Equatable, Sendable {
     /// after the start: a start dragged toward the file's end and back gives the part its length
     /// again instead of keeping what the end left of it.
     private var asked: Int
+    /// The tempo is the song's, taken when Follow Song Tempo was turned on with none known, and
+    /// none has been typed since: a guess, which is not stored while the clip does not follow.
+    private var guessed = false
 
     /// The points `clip` has; nil for a note clip.
     public init?(_ clip: Clip) {
@@ -62,19 +65,25 @@ public struct LoopPoints: Equatable, Sendable {
         guard bpm.isFinite else { return }
         let range = AudioRegion.nativeBPMRange
         nativeBPM = Swift.min(Swift.max(bpm, range.lowerBound), range.upperBound)
+        guessed = false
     }
 
     /// Follows the song's tempo or plays the file at its own speed. Turned on with no tempo
     /// known, the file is taken to have been played at `songBPM`, so nothing moves until one of
     /// the two tempos does.
     public mutating func setFollowsTempo(_ on: Bool, songBPM: Double) {
-        if on, nativeBPM == nil { setNativeBPM(songBPM.isFinite ? songBPM : Tempo.defaultBPM) }
+        if on, nativeBPM == nil {
+            setNativeBPM(songBPM.isFinite ? songBPM : Tempo.defaultBPM)
+            guessed = true
+        }
         followsTempo = on && nativeBPM != nil
     }
 
-    /// The commands that give `clip` these points; empty when it has them or is a note clip. A
-    /// tempo the clip does not follow and the song did not hold changes nothing that plays, so
-    /// Follow Song Tempo turned on and off again stores nothing and makes no undo step.
+    /// The commands that give `clip` these points; empty when it has them or is a note clip. The
+    /// tempo is stored when the clip follows, or its following changes, or it differs from the
+    /// stored one; but a guessed tempo the clip does not follow changes nothing that plays, so
+    /// Follow Song Tempo turned on and off again stores nothing and makes no undo step, while a
+    /// tempo typed in between is kept for switching back on.
     public func commands(for clip: Clip) -> [Command] {
         guard let audio = clip.audio else { return [] }
         var steps: [Command] = []
@@ -83,7 +92,7 @@ public struct LoopPoints: Equatable, Sendable {
         }
         if clip.length != length { steps.append(.setClipLength(clip.id, length: length)) }
         let follows = followsTempo != (audio.warpBPM != nil)
-        if let nativeBPM, follows || (nativeBPM != audio.nativeBPM && (followsTempo || audio.nativeBPM != nil)) {
+        if let nativeBPM, follows || (nativeBPM != audio.nativeBPM && (followsTempo || !guessed)) {
             steps.append(.setClipWarp(clip.id, nativeBPM: nativeBPM, followsTempo: followsTempo))
         }
         return steps
