@@ -1542,6 +1542,7 @@ final class DocumentController {
     /// (`PluginHost.restoreLiveUnits`), their settings stored in the song first, since they load
     /// with them. Nothing happens when the export made no units or ran at the live rate, or when the
     /// settings could not be stored: a unit loaded without them would lose what the musician set.
+    /// For the same reason a single unit whose settings could not be read stays as it is.
     private func restoreLive(_ plugins: PluginHost, afterOfflineAt rate: Double) {
         defer { plugins.offlineUnitsDone() }
         guard plugins.madeOfflineUnits, let live = plugins.liveSampleRate, live != rate else { return }

@@ -767,10 +767,15 @@ final class PluginHost {
     /// live unit prepares last, at the live rate. Our own effects keep their rate per instance and
     /// stay. The caller stores the live units' settings in `project` first: each unit loads with
     /// them, at once, rather than with the settings the engine last published and then again.
+    /// A unit whose settings that capture could not read (`captureResults`) stays as it is: loaded
+    /// again it would come back with the song's older settings or none, and a plugin that may play
+    /// at the wrong rate is the smaller loss than what the musician set.
     func restoreLiveUnits(afterOfflineAt offlineRate: Double, project: Project) {
         defer { madeOfflineUnits = false }
         guard madeOfflineUnits, let live = liveSampleRate, live != offlineRate else { return }
-        let others = loaded.filter { $0.value.component.manufacturer != Self.ownManufacturer }
+        let others = loaded.filter {
+            $0.value.component.manufacturer != Self.ownManufacturer && captureResults[$0.key]?.wasRead == true
+        }
         guard !others.isEmpty else { return }
         for (slot, entry) in others {
             if let observer = entry.observer { entry.unit.parameterTree?.removeParameterObserver(observer) }

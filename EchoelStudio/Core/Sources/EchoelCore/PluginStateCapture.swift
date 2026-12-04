@@ -10,6 +10,16 @@ public enum PluginStateCapture: Equatable, Sendable {
     case unchanged
     case changed(Data)
 
+    /// Whether the unit's settings were read. Only then can the unit be loaded again without
+    /// losing what the musician set: every other outcome leaves the song with older settings or
+    /// none, and a unit loaded from them would come back with those.
+    public var wasRead: Bool {
+        switch self {
+        case .unchanged, .changed: true
+        case .unavailable, .notSerializable, .tooLarge: false
+        }
+    }
+
     /// Reads settings only from the component the document currently names. During a
     /// replacement fade the host can still hold the previous unit in the same slot.
     /// Nil settings mean unavailable; an empty dictionary is a valid state.
