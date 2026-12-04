@@ -18,8 +18,8 @@ struct FieldMeterView: View {
     @State private var listener = FieldMeterListener()
 
     var body: some View {
-        ForegroundTimeline(.animation(minimumInterval: reduceMotion ? 1.0 / 15 : 1.0 / 30)) { context in
-            let reading = listener.reading(from: engine, at: context.date, easing: reduceMotion)
+        ForegroundTimeline(.animation(minimumInterval: reduceMotion ? 1.0 / 15 : 1.0 / 30)) { date in
+            let reading = listener.reading(from: engine, at: date, easing: reduceMotion)
             VStack(spacing: Theme.Space.xs) {
                 Canvas { canvas, size in
                     switch meter {
