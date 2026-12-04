@@ -68,14 +68,15 @@ extension StandardEffectPanel {
     }
 
     /// The preset generator: a new sound a random step from this one (`EffectVariation`), one undo
-    /// step. The effect's levels, its solo and listen switches and the song's key stay as they are.
+    /// step. Only numbers move; the effect's levels, its solo and listen switches, the song's key,
+    /// its choices and its switches stay as they are.
     var varyButton: some View {
         Button("Vary") {
             engine.plugins.vary(effect, in: .insert(insert), into: store)
         }
         .buttonStyle(ToolButtonStyle())
         .disabled(!engine.plugins.isLoaded(.insert(insert)))
-        .accessibilityHint("Moves this effect's sound a random step. Levels, solos and the key stay. Undo puts it back.")
+        .accessibilityHint("Moves the numbers of this effect's sound a random step. Levels, solos, the key, choices and switches stay.")
     }
 
     /// Where a parameter of this insert is automated and learned.

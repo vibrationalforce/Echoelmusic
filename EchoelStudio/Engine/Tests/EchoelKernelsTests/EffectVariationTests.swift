@@ -2,8 +2,8 @@ import EchoelCore
 import XCTest
 @testable import EchoelKernels
 
-/// The effects' Vary (`EffectVariation`): a seeded step inside each value's range that leaves an
-/// effect's levels, its listening switches and the song's frame alone.
+/// The effects' Vary (`EffectVariation`): a seeded step inside each number's range that leaves an
+/// effect's levels, its listening switches, the song's frame, its choices and switches alone.
 final class EffectVariationTests: XCTestCase {
     private func defaults(_ effect: StandardEffect) -> (rows: [EffectParameter], values: [Float]) {
         let rows = EffectKernel.parameters(for: effect)
@@ -23,8 +23,8 @@ final class EffectVariationTests: XCTestCase {
         }
     }
 
-    /// Every value stays in its range, a named choice on a whole index, and a number moves at
-    /// most the amount along its travel.
+    /// Every value stays in its range, a number moves at most the amount along its travel and a
+    /// gain at most half of it, and a named choice or a switch keeps its value.
     func testEveryValueStaysInItsRangeAndMovesAtMostTheAmount() {
         for effect in StandardEffect.allCases {
             let (rows, values) = defaults(effect)
@@ -35,26 +35,27 @@ final class EffectVariationTests: XCTestCase {
                     XCTAssertTrue(row.range.contains(after), name)
                     switch row.unit {
                     case .choice, .boolean:
-                        XCTAssertEqual(after, after.rounded(), name)
+                        XCTAssertEqual(after, before, name)
                     case .seconds, .hertz, .decibels, .ratio, .amount:
                         let step = abs(EffectVariation.curve(of: after, row) - EffectVariation.curve(of: before, row))
-                        XCTAssertLessThanOrEqual(step, 0.3 + 1e-5, name)
+                        XCTAssertLessThanOrEqual(step, (row.unit == .decibels ? 0.15 : 0.3) + 1e-5, name)
                     }
                 }
             }
         }
     }
 
-    /// At the largest amount, from every seed tried, what is not part of the sound stays exactly
-    /// as it was, even where it sits away from its default.
-    func testLevelsListeningSwitchesAndTheFrameNeverMove() {
+    /// At the largest amount, from every seed tried, what is not a number of the sound stays
+    /// exactly as it was, even where it sits away from its default: levels, listening switches,
+    /// the frame, choices and switches.
+    func testWhatIsNotANumberOfTheSoundNeverMoves() {
         for effect in StandardEffect.allCases {
             let rows = EffectKernel.parameters(for: effect)
             // Away from the defaults: a third of the way along each range.
             let values = rows.map { $0.range.lowerBound + ($0.range.upperBound - $0.range.lowerBound) / 3 }
             for seed in UInt64(0)..<40 {
                 let varied = EffectVariation.vary(rows, values: values, amount: 1, seed: seed)
-                for (index, row) in rows.enumerated() where EffectVariation.role(of: row) != .sound {
+                for (index, row) in rows.enumerated() where !EffectVariation.moves(row) {
                     XCTAssertEqual(varied[index], values[index], "\(effect.rawValue).\(row.identifier) seed \(seed)")
                 }
             }
@@ -73,7 +74,7 @@ final class EffectVariationTests: XCTestCase {
         XCTAssertEqual(kept, Self.kept)
     }
 
-    /// Nothing moves at amount 0 or at an amount that is not a number, and an amount past 1 is 1.
+    /// Nothing moves at amount 0 or at an amount that is not finite, and an amount past 1 is 1.
     /// A value that is missing or not a number reads as the default, one past the range as its
     /// end, and an extra one is not read.
     func testNoAmountMovesNothingAndBadValuesReadAsTheDefault() {
@@ -82,6 +83,7 @@ final class EffectVariationTests: XCTestCase {
         XCTAssertEqual(EffectVariation.vary(rows, values: values, amount: 0, seed: 3), values)
         XCTAssertEqual(EffectVariation.vary(rows, values: values, amount: .nan, seed: 3), values)
         XCTAssertEqual(EffectVariation.vary(rows, values: values, amount: -1, seed: 3), values)
+        XCTAssertEqual(EffectVariation.vary(rows, values: values, amount: .infinity, seed: 3), values)
         let deepmaster = EffectKernel.parameters(for: .deepmaster)
         XCTAssertEqual(EffectVariation.vary(deepmaster, values: deepmaster.map(\.defaultValue), amount: 5, seed: 3),
                        EffectVariation.vary(deepmaster, values: deepmaster.map(\.defaultValue), amount: 1, seed: 3),
@@ -98,7 +100,7 @@ final class EffectVariationTests: XCTestCase {
     }
 
     /// A frequency moves along its logarithmic travel: from the top of the EQ's low band (1 kHz,
-    /// range 30 Hz … 1 kHz) a quarter of the travel down is about 417 Hz. A linear step of a
+    /// range 30 Hz … 1 kHz) a quarter of the travel down is about 416 Hz. A linear step of a
     /// quarter could not reach below 757 Hz.
     func testAFrequencyMovesAlongItsLogarithmicTravel() throws {
         let rows = EffectKernel.parameters(for: .equalizer)
@@ -110,41 +112,33 @@ final class EffectVariationTests: XCTestCase {
         let lowest = try XCTUnwrap(reached.min())
         XCTAssertLessThan(lowest, 600, "a step along the logarithmic travel")
         XCTAssertGreaterThanOrEqual(lowest, 1_000 * powf(30 / 1_000, 0.25) * 0.999)
-        // A decibel value moves along its linear travel: the EQ's low gain, −18 … 18, by at most 9 dB.
+        // A gain moves along its linear travel, half as far: the EQ's low gain, −18 … 18, by at
+        // most 4.5 dB.
         let gain = try XCTUnwrap(rows.firstIndex { $0.identifier == "lowGain" })
         let gains = (UInt64(0)..<64).map { EffectVariation.vary(rows, values: values, amount: 0.25, seed: $0)[gain] }
-        XCTAssertLessThanOrEqual(gains.map(abs).max() ?? 99, 9 + 1e-4)
-        XCTAssertGreaterThan(gains.map(abs).max() ?? 0, 6, "the steps reach most of the way")
+        XCTAssertLessThanOrEqual(gains.map(abs).max() ?? 99, 4.5 + 1e-4)
+        XCTAssertGreaterThan(gains.map(abs).max() ?? 0, 3, "the steps reach most of the way")
     }
 
-    /// A switch flips and a named choice changes with a chance of half the amount, and a changed
-    /// choice is always another one.
-    func testSwitchesAndChoicesChangeWithAChanceOfHalfTheAmount() throws {
-        let rows = EffectKernel.parameters(for: .delay)
-        let pingPong = try XCTUnwrap(rows.firstIndex { $0.identifier == "pingPong" })
-        let reverb = EffectKernel.parameters(for: .reverb)
-        let mode = try XCTUnwrap(reverb.firstIndex { $0.identifier == "mode" })
-        XCTAssertGreaterThan(reverb[mode].choices.count, 2)
-        for (amount, low, high) in [(Float(1), 0.4, 0.6), (Float(0.2), 0.05, 0.15)] {
-            var flips = 0, changes = 0
-            let seeds = UInt64(0)..<1_000
-            for seed in seeds {
-                let delay = EffectVariation.vary(rows, values: rows.map(\.defaultValue), amount: amount, seed: seed)
-                if delay[pingPong] != rows[pingPong].defaultValue { flips += 1 }
-                let room = EffectVariation.vary(reverb, values: reverb.map(\.defaultValue), amount: amount, seed: seed)
-                if room[mode] != reverb[mode].defaultValue { changes += 1 }
-            }
-            for (count, what) in [(flips, "flips"), (changes, "changes")] {
-                let share = Double(count) / Double(seeds.count)
-                XCTAssertGreaterThan(share, low, "\(what) at amount \(amount)")
-                XCTAssertLessThan(share, high, "\(what) at amount \(amount)")
+    /// A time and a ratio move along their logarithmic travel as a frequency does: from the top of
+    /// every such range, a quarter step reaches below where a linear quarter could, and never past
+    /// the logarithmic quarter.
+    func testATimeAndARatioMoveAlongTheirLogarithmicTravel() {
+        var checked: Set<String> = []
+        for effect in StandardEffect.allCases {
+            let rows = EffectKernel.parameters(for: effect)
+            for (index, row) in rows.enumerated() where EffectVariation.moves(row) && EffectVariation.isLogarithmic(row) {
+                let low = row.range.lowerBound, high = row.range.upperBound
+                var values = rows.map(\.defaultValue)
+                values[index] = high
+                let lowest = (UInt64(0)..<64).map { EffectVariation.vary(rows, values: values, amount: 0.25, seed: $0)[index] }.min() ?? high
+                let name = "\(effect.rawValue).\(row.identifier)"
+                XCTAssertLessThan(lowest, high - 0.25 * (high - low), name)
+                XCTAssertGreaterThanOrEqual(lowest, high * powf(low / high, 0.25) * 0.999, name)
+                checked.insert("\(row.unit)")
             }
         }
-        // Every choice is reached from the default, and the default only by not changing.
-        let reached = Set((UInt64(0)..<400).map {
-            EffectVariation.vary(reverb, values: reverb.map(\.defaultValue), amount: 1, seed: $0)[mode]
-        })
-        XCTAssertEqual(reached, Set(reverb[mode].choices.indices.map(Float.init)))
+        XCTAssertEqual(checked, ["seconds", "hertz", "ratio"], "every logarithmic unit is checked")
     }
 
     private static let kept: [String] = [
@@ -152,9 +146,11 @@ final class EffectVariationTests: XCTestCase {
         "pitchCorrection.key", "pitchCorrection.scale", "pitchCorrection.tuning", "pitchCorrection.reference",
         "transientDesigner.output", "midSide.midGain", "midSide.sideGain", "multibandCompressor.makeup",
         "multibandClipper.inputGain", "multibandClipper.ceiling", "deEsser.listen", "squish.output",
-        "deepmaster.input", "deepmaster.tapeAutoGain", "deepmaster.muMakeup", "deepmaster.bandAutoGain",
+        "deepmaster.input", "deepmaster.consoleDrive", "deepmaster.tapeAutoGain", "deepmaster.glueMakeup",
+        "deepmaster.muMakeup", "deepmaster.bandAutoGain",
         "deepmaster.subSolo", "deepmaster.bassSolo", "deepmaster.lowMidsSolo", "deepmaster.bodySolo",
         "deepmaster.presenceBandSolo", "deepmaster.airBandSolo", "deepmaster.ceiling", "deepmaster.output",
+        "deepmaster.push", "deepmaster.vinyl", "deepmaster.discTrim",
         "envelopeFollower.gain", "harmonics.output", "whirltool.freeze", "tubeStage.input", "tubeStage.output",
         "busCompressor.makeup", "tubeEQ.output", "valveCompressor.makeup", "consoleChannel.output",
     ]
