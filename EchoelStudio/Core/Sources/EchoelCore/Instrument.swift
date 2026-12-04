@@ -317,6 +317,16 @@ public struct SynthParameter: Sendable, Equatable {
     /// The clap's model, after the snare's: index 0 is the clap as it always sounded.
     public static let drumsClapModel = SynthParameter("drums.clapModel", "Clap", .choice, 0...1, 0, .stepped,
                                                       choices: ["Noise", "Hands"])
+    /// What note 37, the General MIDI side stick, plays, after the clap's model: index 0 the clap
+    /// as it always did, so a song that has always heard a clap there still does; index 1 the rim.
+    public static let drumsSideStick = SynthParameter("drums.sideStick", "Note 37", .choice, 0...1, 0, .stepped,
+                                                      choices: ["Clap", "Rim"])
+    /// The rim's tune, decay and level, after the side stick's row and under the keys the other
+    /// pieces' rows have (`drums.<piece>.tune`); not in `drumPieces`, whose rows sit before the
+    /// models and whose order is the plugin's addresses.
+    public static let drumsRimTune = SynthParameter("drums.rim.tune", "Rim Tune", .amount, -24...24, 0, .linear)
+    public static let drumsRimDecay = SynthParameter("drums.rim.decay", "Rim Decay", .amount, 0.1...4, 1, .exponential)
+    public static let drumsRimLevel = SynthParameter("drums.rim.level", "Rim Level", .amount, 0...1, 1, .linear)
     public static let samplerRoot = SynthParameter("sampler.root", "Root key", .amount, 0...127, 60, .stepped)
     public static let samplerAttack = SynthParameter("sampler.attack", "Attack", .seconds, 0.001...2, 0.001, .exponential)
     public static let samplerRelease = SynthParameter("sampler.release", "Release", .seconds, 0.01...5, 0.15, .exponential)
@@ -367,7 +377,7 @@ extension InstrumentDevice {
         switch self {
         case .synth: SynthParameter.all
         case .drums: [.drumsLevel, .drumsKickGlide, .drumsHatModel, .drumsTomModel] + SynthParameter.drumsPieceRows
-            + [.drumsKickModel, .drumsSnareModel, .drumsClapModel]
+            + [.drumsKickModel, .drumsSnareModel, .drumsClapModel, .drumsSideStick, .drumsRimTune, .drumsRimDecay, .drumsRimLevel]
         case .sampler: [.samplerRoot, .samplerAttack, .samplerRelease, .samplerLevel, .samplerMode]
         case .plugin, .unrecognized: []
         }

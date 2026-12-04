@@ -3,7 +3,7 @@ import EchoelDSP
 import XCTest
 @testable import EchoelKernels
 
-/// Every one of the kit's eight pieces hears its own tune, decay and level rows through the
+/// Every one of the kit's nine pieces hears its own tune, decay and level rows through the
 /// kernel, sample for sample as the kit set directly. `testTheSoundRowsReachTheKitAndClamp`
 /// hears only the kick; this one would catch a row that lands on the wrong piece. The pieces are
 /// matched to their rows by an explicit table here, not by the order the kernel uses.
@@ -12,6 +12,7 @@ final class DrumKernelPieceRowsTests: XCTestCase {
     private static let pieces: [(key: String, piece: DrumKit.Piece, note: UInt8)] = [
         ("kick", .kick, 36), ("snare", .snare, 38), ("clap", .clap, 39), ("lowTom", .lowTom, 41),
         ("highTom", .highTom, 48), ("closedHat", .closedHat, 42), ("openHat", .openHat, 46), ("crash", .crash, 49),
+        ("rim", .rim, 37),
     ]
 
     func testEveryPiecesRowsReachThatPieceAsTheKitSetDirectly() {
@@ -19,6 +20,9 @@ final class DrumKernelPieceRowsTests: XCTestCase {
         func address(_ key: String) -> Int { rows.firstIndex { $0.key.rawValue == key } ?? -1 }
         let kernel = DrumKernel(sampleRate: 48_000, maximumFrames: 4_096, level: 1)
         var kit = DrumKit(sampleRate: 48_000)
+        // Note 37 plays the rim only where the side stick's row says so.
+        kernel.setParameter(address(SynthParameter.drumsSideStick.key.rawValue), 1)
+        kit.setSideStick(.rim)
         for (index, entry) in Self.pieces.enumerated() {
             // Distinct values for every piece, each inside its row's range (tune −24…24,
             // decay 0.1…4, level 0…1), so a swapped row changes the sound.
@@ -41,8 +45,26 @@ final class DrumKernelPieceRowsTests: XCTestCase {
         direct.withUnsafeMutableBufferPointer { (buffer: inout UnsafeMutableBufferPointer<Float>) in
             kit.render(into: buffer)
         }
-        XCTAssertEqual(render(kernel, frames: 4_800), direct, "all eight pieces play their own rows")
+        XCTAssertEqual(render(kernel, frames: 4_800), direct, "all nine pieces play their own rows")
         XCTAssertGreaterThan(direct.map { abs($0) }.max() ?? 0, 0, "the reference is not silence")
+    }
+
+    /// At its defaults the kernel plays the clap on note 37, as it always did; the side stick's
+    /// row puts the rim there, and back.
+    func testNote37IsTheClapUntilTheSideStickRowSaysRim() {
+        let rows = InstrumentDevice.drums.parameters
+        let sideStick = rows.firstIndex { $0.key == SynthParameter.drumsSideStick.key } ?? -1
+        XCTAssertGreaterThan(sideStick, 0)
+        func hit(_ note: UInt8, sideStick value: Float?) -> [Float] {
+            let kernel = DrumKernel(sampleRate: 48_000, maximumFrames: 4_096, level: 1)
+            if let value { kernel.setParameter(sideStick, value) }
+            kernel.receive(status: 0x90, note, 120)
+            return render(kernel, frames: 2_400)
+        }
+        XCTAssertEqual(hit(37, sideStick: nil), hit(39, sideStick: nil), "the clap, sample for sample")
+        XCTAssertNotEqual(hit(37, sideStick: 1), hit(39, sideStick: nil), "the rim")
+        XCTAssertEqual(hit(39, sideStick: 1), hit(39, sideStick: nil), "39 stays the clap")
+        XCTAssertEqual(hit(37, sideStick: 0), hit(39, sideStick: nil), "and back")
     }
 
     private func render(_ kernel: DrumKernel, frames: Int) -> [Float] {
