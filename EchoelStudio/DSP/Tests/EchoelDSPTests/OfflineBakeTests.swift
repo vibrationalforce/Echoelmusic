@@ -135,5 +135,93 @@ final class OfflineBakeTests: XCTestCase {
         let input = OfflineBake.Audio(left: sine(hertz: 447.7, seconds: 1))
         XCTAssertNil(OfflineBake.pitchCorrected(input, sampleRate: rate, settings: .init(), isCancelled: { true }))
         XCTAssertNil(OfflineBake.texture(input, sampleRate: rate, settings: .init(), isCancelled: { true }))
+        let move = OfflineBake.NoteMove(start: 0, length: 24_000, cents: 300)
+        XCTAssertNil(OfflineBake.notesMoved(input, sampleRate: rate, moves: [move], isCancelled: { true }))
+    }
+
+    // MARK: - Moved notes
+
+    /// Two notes of a held 220 Hz tone moved, a fifth up and a fourth down: each sounds at its new
+    /// pitch, and before, between and after them the tone keeps its own.
+    func testAMovedNoteSoundsAtItsNewPitchAndTheRestKeepsItsOwn() throws {
+        let input = sine(hertz: 220, seconds: 3)
+        let moves = [OfflineBake.NoteMove(start: Int(0.5 * rate), length: Int(0.7 * rate), cents: 700),
+                     OfflineBake.NoteMove(start: Int(1.8 * rate), length: Int(0.7 * rate), cents: -500)]
+        let output = try XCTUnwrap(OfflineBake.notesMoved(.init(left: input), sampleRate: rate, moves: moves))
+        XCTAssertEqual(output.frameCount, input.count)
+        XCTAssertNil(output.right)
+        let fifth = try XCTUnwrap(measuredHertz(output.left, in: Int(0.6 * rate)..<Int(1.1 * rate)))
+        XCTAssertEqual(cents(fifth, from: 220), 700, accuracy: 5, "the first note a fifth up")
+        let fourth = try XCTUnwrap(measuredHertz(output.left, in: Int(1.9 * rate)..<Int(2.4 * rate)))
+        XCTAssertEqual(cents(fourth, from: 220), -500, accuracy: 5, "the second a fourth down")
+        for (name, range) in [("before", 0.1..<0.45), ("between", 1.3..<1.75), ("after", 2.55..<2.95)] {
+            let hertz = try XCTUnwrap(measuredHertz(output.left, in: Int(range.lowerBound * rate)..<Int(range.upperBound * rate)))
+            XCTAssertEqual(cents(hertz, from: 220), 0, accuracy: 5, "\(name): the tone's own pitch")
+        }
+    }
+
+    /// The edges of a move glide: the pitch passes the halfway point on the edge itself, and
+    /// a straight line takes it there from `moveGlideSeconds` / 2 before to as long after.
+    /// Overlapping moves add; a move past the stretch is held to it, and its cents to an octave.
+    func testAMovesEdgeIsAGlideCentredOnIt() throws {
+        let curve = try XCTUnwrap(OfflineBake.moveCurve([.init(start: 10_000, length: 10_000, cents: 200)],
+                                                        count: 30_000, sampleRate: rate))
+        let half = Int((OfflineBake.moveGlideSeconds * rate / 2).rounded())
+        XCTAssertEqual(curve[10_000 - half - 1], 0, "still at its own pitch before the glide")
+        XCTAssertEqual(curve[10_000], 2 * Double(half + 1) / Double(2 * half + 1), accuracy: 1e-9, "half way on the edge")
+        XCTAssertEqual(curve[10_000 + half], 2, accuracy: 1e-9, "the whole move after the glide")
+        XCTAssertEqual(curve[10_000 - half / 2] * 2, curve[10_000 - half / 2 - 1] + curve[10_000 - half / 2 + 1],
+                       accuracy: 1e-9, "a straight line")
+        XCTAssertEqual(curve[20_000 - 1], 1 + 1 / Double(2 * half + 1), accuracy: 1e-9, "and down again, half way on its end")
+        XCTAssertEqual(curve[20_000 + half], 0, accuracy: 1e-9)
+
+        let overlapping = try XCTUnwrap(OfflineBake.moveCurve([.init(start: 0, length: 20_000, cents: 100),
+                                                               .init(start: 5_000, length: 10_000, cents: -300)],
+                                                              count: 20_000, sampleRate: rate))
+        XCTAssertEqual(overlapping[10_000], -2, accuracy: 1e-9, "overlapping moves add")
+        XCTAssertEqual(overlapping[0], 1, accuracy: 1e-9, "a move from the first frame is whole there")
+        XCTAssertEqual(overlapping[19_999], 1, accuracy: 1e-9, "and to the last frame")
+
+        let wild = try XCTUnwrap(OfflineBake.moveCurve([.init(start: -5_000, length: 10_000, cents: 5_000),
+                                                        .init(start: 15_000, length: .max, cents: -3_000)],
+                                                       count: 20_000, sampleRate: rate))
+        XCTAssertEqual(wild[0], 12, accuracy: 1e-9, "held to an octave up, from the stretch's first frame")
+        XCTAssertEqual(wild[19_999], -12, accuracy: 1e-9, "an octave down, a length past the stretch held to its end")
+    }
+
+    /// A move of no frames, of 0 cents, not a number or wholly outside the stretch moves nothing,
+    /// and without a move the output is the input itself, every non-number read as silence.
+    func testNoMoveLeavesTheOriginal() throws {
+        var input = sine(hertz: 447.7, seconds: 1)
+        let right = sine(hertz: 300, seconds: 1)
+        input[100] = .nan
+        let none: [OfflineBake.NoteMove] = [.init(start: 0, length: 0, cents: 300), .init(start: 0, length: 10_000, cents: 0),
+                                            .init(start: 0, length: 10_000, cents: .nan),
+                                            .init(start: 48_000, length: 10_000, cents: 300),
+                                            .init(start: -20_000, length: 10_000, cents: 300)]
+        XCTAssertNil(OfflineBake.moveCurve(none, count: input.count, sampleRate: rate))
+        for moves in [[], none] {
+            let output = try XCTUnwrap(OfflineBake.notesMoved(.init(left: input, right: right), sampleRate: rate, moves: moves))
+            var expected = input
+            expected[100] = 0
+            XCTAssertEqual(output.left, expected)
+            XCTAssertEqual(output.right, right)
+        }
+    }
+
+    /// A moved held tone never clicks, at its edges or inside: no two neighbouring samples lie
+    /// further apart than in a steady tone at the highest pitch it reaches, here an octave up.
+    /// Switching from the original to the moved voice at once, without the glide, steps about
+    /// eight times that far.
+    func testAMovedNoteNeverClicks() throws {
+        let input = sine(hertz: 220, seconds: 2)
+        let moves = [OfflineBake.NoteMove(start: Int(0.5 * rate), length: Int(0.5 * rate), cents: 1_200),
+                     OfflineBake.NoteMove(start: Int(1.0 * rate), length: Int(0.5 * rate), cents: -700)]
+        let output = try XCTUnwrap(OfflineBake.notesMoved(.init(left: input, right: input), sampleRate: rate, moves: moves))
+        let steady = 0.5 * 2 * Double.pi * 440 / rate
+        let largest = zip(output.left, output.left.dropFirst()).reduce(0.0) { Swift.max($0, Double(Swift.abs($1.1 - $1.0))) }
+        XCTAssertLessThan(largest, 1.1 * steady)
+        XCTAssertEqual(output.left, output.right, "both sides move alike")
+        XCTAssertTrue(output.left.allSatisfy(\.isFinite))
     }
 }

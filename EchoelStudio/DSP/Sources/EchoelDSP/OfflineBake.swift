@@ -17,6 +17,9 @@ import Foundation
 ///   formants move with the pitch: this is not formant-preserving, and the correction never
 ///   exceeds `PitchCorrector.reach` semitones. The splice head's delay is taken back out, so the
 ///   result lines up with the original frame for frame.
+/// · **Moved notes** (the pitch editor) drive the same splice head by moves the editor stores
+///   instead of a target the key gives: each moved note sounds its cents higher or lower, the
+///   pitch gliding over `moveGlideSeconds` at its edges, and the rest of the stretch keeps its own.
 /// · **Granular texture** is `Granulator` fully wet over the stretch, the grains reading around
 ///   the moment they play: the read position is set back by exactly what the output is set back
 ///   by, so the texture stays where its material was. The same input, settings and seed give the
@@ -121,6 +124,116 @@ public enum OfflineBake {
             if outRight != nil { outRight?[reading] = oR.isFinite ? oR : 0 }
         }
         return Audio(left: outLeft, right: outRight)
+    }
+
+    // MARK: - Moved notes
+
+    /// One note the pitch editor moves: frames `start ..< start + length` of the stretch, moved by
+    /// `cents`. Outside every move the stretch keeps its pitch.
+    public struct NoteMove: Equatable, Sendable {
+        public var start: Int
+        public var length: Int
+        public var cents: Double
+
+        public init(start: Int, length: Int, cents: Double) {
+            self.start = start
+            self.length = length
+            self.cents = cents
+        }
+    }
+
+    /// How far a note moves at most, in cents: an octave either way, the farthest the splice head
+    /// moves a voice without overtaking its input during a cross-fade.
+    public static let moveReach = 1_200.0
+    /// The span a move's edge is spread over, in seconds, centred on the edge: the pitch glides
+    /// into a moved note and out of it instead of jumping on the frame a note was heard to start.
+    public static let moveGlideSeconds = 0.02
+
+    /// `audio` with each of `moves` sounding `cents` higher or lower over its frames and the rest
+    /// at its own pitch, through the pitch correction's splice head: the period the tracker hears
+    /// keeps every splice in phase, and the head's delay is taken back out, so the result lines up
+    /// with the original frame for frame. Like the correction it moves the formants with the
+    /// pitch. A move's cents are held to `moveReach` and its frames to the stretch; one that is
+    /// not a number, of no frames or of 0 cents moves nothing. Overlapping moves add. Without a
+    /// move left it is the input itself, every value that is not a number read as silence.
+    public static func notesMoved(_ audio: Audio, sampleRate: Double, moves: [NoteMove],
+                                  isCancelled: () -> Bool = { false }) -> Audio? {
+        let rate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
+        let count = audio.frameCount
+        let left = audio.left.map(Self.finite)
+        let right = audio.right.map { $0.map(Self.finite) }
+        let clean = Audio(left: left, right: right)
+        guard let shifts = moveCurve(moves, count: count, sampleRate: rate) else { return clean }
+        // Only the period matters here: where each analysis falls and the cycle it heard.
+        guard let frames = analyse(left: left, right: right, sampleRate: rate, settings: PitchCorrector.Settings(),
+                                   isCancelled: isCancelled) else { return nil }
+
+        let history = StereoHistory(seconds: 0.08, sampleRate: rate)
+        var head = SpliceHead(sampleRate: rate)
+        let lead = Int((SpliceHead.delaySeconds * rate).rounded())
+        var outLeft = [Float](repeating: 0, count: count)
+        var outRight: [Float]? = right == nil ? nil : [Float](repeating: 0, count: count)
+        var frame = -1
+        for i in 0..<(count + lead) {
+            if i % cancelStride == 0, isCancelled() { return nil }
+            // The head reads about `lead` frames behind what it is given: the move it plays now
+            // belongs to that frame of the input.
+            let reading = i - lead
+            while frame + 1 < frames.count, frames[frame + 1].time <= reading { frame += 1 }
+            let period = frame >= 0 ? frames[frame].period : 0
+            let semitones = reading >= 0 && reading < count ? shifts[reading] : 0
+            let l = i < count ? left[i] : 0
+            let r = i < count ? (right?[i] ?? l) : 0
+            history.push(l, r)
+            head.advance(ratio: Foundation.pow(2, semitones / 12), period: period)
+            let (oL, oR) = head.read(history)
+            guard reading >= 0 else { continue }
+            outLeft[reading] = oL.isFinite ? oL : 0
+            if outRight != nil { outRight?[reading] = oR.isFinite ? oR : 0 }
+        }
+        return Audio(left: outLeft, right: outRight)
+    }
+
+    /// The move in semitones at every frame of a stretch of `count` frames: each move's cents,
+    /// held to `moveReach`, over its frames held to the stretch, summed where moves overlap, then
+    /// averaged over `moveGlideSeconds` around each frame, so every edge becomes a straight glide
+    /// centred on it. Nil when no move is left, so the stretch stays as it is.
+    static func moveCurve(_ moves: [NoteMove], count: Int, sampleRate rate: Double) -> [Double]? {
+        guard count > 0 else { return nil }
+        var steps = [Double](repeating: 0, count: count + 1)
+        var moved = false
+        for move in moves {
+            guard move.cents.isFinite, move.cents != 0, move.length > 0 else { continue }
+            let (end, overflow) = move.start.addingReportingOverflow(move.length)
+            let first = Swift.max(0, move.start), last = overflow ? count : Swift.min(count, end)
+            guard last > first else { continue }
+            let semitones = Swift.min(Swift.max(move.cents, -moveReach), moveReach) / 100
+            steps[first] += semitones
+            steps[last] -= semitones
+            moved = true
+        }
+        guard moved else { return nil }
+        var level = 0.0
+        var curve = [Double](repeating: 0, count: count)
+        for i in 0..<count {
+            level += steps[i]
+            curve[i] = level
+        }
+        // A centred running mean over an odd width: running sums, the stretch's ends counted as
+        // holding their value, so a move up to an end stays whole there.
+        let half = Swift.max(0, Int((moveGlideSeconds * rate / 2).rounded()))
+        guard half > 0 else { return curve }
+        var sums = [Double](repeating: 0, count: count + 1)
+        for i in 0..<count { sums[i + 1] = sums[i] + curve[i] }
+        func sum(upTo index: Int) -> Double {
+            if index <= 0 { return Double(index) * curve[0] }
+            if index > count { return sums[count] + Double(index - count) * curve[count - 1] }
+            return sums[index]
+        }
+        let width = Double(2 * half + 1)
+        var glided = [Double](repeating: 0, count: count)
+        for i in 0..<count { glided[i] = (sum(upTo: i + half + 1) - sum(upTo: i - half)) / width }
+        return glided
     }
 
     /// One analysis: where its window's middle falls (a frame of the input), the period it heard
