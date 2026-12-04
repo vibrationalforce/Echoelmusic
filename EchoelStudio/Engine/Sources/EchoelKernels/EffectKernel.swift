@@ -122,6 +122,11 @@ public final class EffectKernel: @unchecked Sendable {
     private var hostTold = false
     private var hostBeat = 0.0
     private var hostPlaying = true
+    /// The beat the host told last while it played; not a number before it tells one and after
+    /// any call while it is stopped.
+    private var heardBeat = Double.nan
+    /// The frames of the block `process` was called with, which a glide renders in pieces.
+    private var blockFrames = 0
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -299,12 +304,16 @@ public final class EffectKernel: @unchecked Sendable {
     /// block's first frame, the tempo, and whether the transport moves. Every effect but the Duck
     /// and Whirltool ignores it. Whirltool takes it with the block's first frames: its curve and
     /// its half-speed slices go to the host's place when playback starts or jumps, and its curve
-    /// stands while a host that follows the transport is stopped.
+    /// stands while a host that follows the transport is stopped. A host that says it plays while
+    /// its beat stands (one with no transport state) tells no place: the curve runs on by
+    /// itself, as the Duck's cycle does, until the beat moves again.
     public func follow(beat: Double, tempo: Double, isPlaying: Bool) {
         duck?.follow(beat: beat, tempo: tempo, isPlaying: isPlaying)
         guard whirltool != nil else { return }
         follow(tempo: tempo)
-        hostBeat = beat
+        let stands = isPlaying && beat == heardBeat
+        heardBeat = isPlaying ? beat : .nan
+        hostBeat = stands ? .nan : beat
         hostPlaying = isPlaying
         hostTold = true
     }
@@ -448,6 +457,7 @@ public final class EffectKernel: @unchecked Sendable {
 
     /// Render thread: processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
+        blockFrames = frames
         let current = revision.load(ordering: .acquiring)
         if current != applied {
             applied = current
@@ -572,7 +582,9 @@ public final class EffectKernel: @unchecked Sendable {
             if hostTold {
                 hostTold = false
                 whirltool.transportRunning = hostPlaying
-                whirltool.followTransport(playing: hostPlaying, beat: hostBeat, frames: frames)
+                // The whole block: the host tells its place once a block, and a glide renders the
+                // block in pieces.
+                whirltool.followTransport(playing: hostPlaying, beat: hostBeat, frames: blockFrames)
             }
             whirltool.process(left: left, right: right, frames: frames)
         }

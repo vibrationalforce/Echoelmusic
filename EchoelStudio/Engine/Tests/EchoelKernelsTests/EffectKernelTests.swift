@@ -627,6 +627,44 @@ final class EffectKernelTests: XCTestCase {
                        "a host that tells nothing: the curve runs from its start at 120 BPM")
     }
 
+    /// A host that says it plays while its beat stands (one with no transport state) tells no
+    /// place: the curve runs on as after the first block, and goes to the host's place again when
+    /// the beat moves. (It went back to the standing beat before every block: a curve that never
+    /// got further than one block.)
+    func testWhirltoolRunsOnWhileAPlayingHostsBeatStands() {
+        let tone: [Float] = (0..<12_288).map { (index: Int) -> Float in
+            let t = Double(index) / 48_000
+            return Float(0.3 * sin(2 * Double.pi * 220 * t) + 0.3 * sin(2 * Double.pi * 2_600 * t))
+        }
+        // The beat the host tells before each block of 512 frames; nil: it tells nothing.
+        func played(_ beat: (Int) -> Double?) -> [Float] {
+            let kernel = EffectKernel(effect: .whirltool, sampleRate: rate)
+            kernel.setParameter(5, 3) // curve depth, octaves
+            kernel.setParameter(6, 0) // no envelope: only the curve moves the cutoff
+            kernel.setParameter(13, 0) // no echo
+            kernel.setParameter(15, 1) // all wet
+            var left = tone, right = tone
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    guard let lp = l.baseAddress, let rp = r.baseAddress else { return }
+                    for block in 0..<(l.count / 512) {
+                        if let told = beat(block) { kernel.follow(beat: told, tempo: 120, isPlaying: true) }
+                        kernel.process(left: lp + block * 512, right: rp + block * 512, frames: 512)
+                    }
+                }
+            }
+            return left
+        }
+        func distance(_ a: [Float], _ b: [Float]) -> Float { zip(a, b).map { abs($0 - $1) }.max() ?? 0 }
+        let runningOn = played { $0 == 0 ? 0 : nil }
+        XCTAssertEqual(played { _ in 0 }, runningOn, "a beat that stands: the curve runs on from it")
+        // From the 13th block on the beat moves, from half a beat in: the curve goes there.
+        let movedOn = played { $0 < 12 ? 0 : 0.5 + Double($0 - 12) * 512 * 120 / 60 / 48_000 }
+        XCTAssertEqual(Array(movedOn.prefix(12 * 512)), Array(runningOn.prefix(12 * 512)))
+        XCTAssertGreaterThan(distance(Array(movedOn.suffix(12 * 512)), Array(runningOn.suffix(12 * 512))), 0.05,
+                             "a beat that moves again is followed again")
+    }
+
     /// Whirltool rings on after its input: the echo until its feedback has fallen, the chamber,
     /// and without end with a frozen loop or a medium's noise.
     func testWhirltoolReportsHowLongItRingsOn() {
