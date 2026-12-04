@@ -171,17 +171,23 @@ public enum NoteTiming {
 }
 
 /// A small seeded generator (SplitMix64): the same seed, the same numbers, on every platform.
-struct SplitMix64 {
+/// Public for the effects' Vary (`EffectVariation`), which draws from it too.
+public struct SplitMix64: Sendable {
     private var state: UInt64
 
-    init(seed: UInt64) { state = seed }
+    public init(seed: UInt64) { state = seed }
 
-    mutating func next() -> UInt64 {
+    public mutating func next() -> UInt64 {
         state &+= 0x9E37_79B9_7F4A_7C15
         var z = state
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
+    }
+
+    /// A number in 0 ..< 1 from the top 53 bits, which a `Double` holds exactly.
+    public mutating func unit() -> Double {
+        Double(next() >> 11) / 9_007_199_254_740_992
     }
 
     /// A whole number in -bound…bound; 0 for a bound of 0.
