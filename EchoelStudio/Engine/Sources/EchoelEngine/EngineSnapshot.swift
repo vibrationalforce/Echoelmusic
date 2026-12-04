@@ -436,7 +436,9 @@ public struct EngineSnapshot: Sendable {
                     // (a new clip, a new tempo) it is a loop of no frames: silent, but the session
                     // keeps it, so a launched clip stays launched on its beat and sounds from the
                     // snapshot that brings the stretch. A missing loop would read as a deleted clip
-                    // and stop it. A clip with nothing to stretch has no key, and no loop.
+                    // and stop it. A clip with nothing to stretch (its part past the end of the
+                    // file as loaded) has no key, and no loop. One whose stretch cannot be made at
+                    // all, longer than `RegionWarp.maximumFrames`, waits silent like one not in yet.
                     guard let key = RegionWarp.key(of: region, in: clipSong, buffer: buffer) else { return nil }
                     guard let stretched = warped[key], stretched.frameCount > 0 else {
                         return AudioLoop(clip: clip.id, buffer: buffer, offset: 0, length: 0, step: 1, loopLength: clip.length)

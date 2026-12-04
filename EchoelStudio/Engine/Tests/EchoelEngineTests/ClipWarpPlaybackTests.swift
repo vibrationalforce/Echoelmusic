@@ -239,6 +239,32 @@ final class ClipWarpPlaybackTests: XCTestCase {
         XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steady, "and rises without a step")
     }
 
+    /// A following clip whose part starts past the end of its file as loaded (a file shorter on
+    /// disk than when it was measured) has nothing to stretch: no key, no stretch to wait for and
+    /// no loop, as for the same clip not following, so its launch does not show it playing silent.
+    func testAFollowingClipPastTheLoadedFileHasNoLoop() throws {
+        var project = Project(tempo: 60)
+        let track = TrackID(), follows = ClipID(), plain = ClipID()
+        let buffer = try toneThenRest()
+        let media = MediaFile(name: "Tone", path: "Media/tone.wav", frameCount: 2 * buffer.frameCount, sampleRate: rate)
+        try Command.addTrack(id: track, name: "Audio", kind: .audio, index: nil).apply(to: &project)
+        try Command.addMedia(media).apply(to: &project)
+        let part = ClipAudio(media: media.id, offset: buffer.frameCount, length: 24_000)
+        try Command.createAudioClip(track: track, id: follows, name: "Follows", length: MusicalTime.ticksPerQuarter,
+                                    audio: part).apply(to: &project)
+        try Command.setClipWarp(follows, nativeBPM: 120, followsTempo: true).apply(to: &project)
+        try Command.createAudioClip(track: track, id: plain, name: "Plain", length: MusicalTime.ticksPerQuarter,
+                                    audio: part).apply(to: &project)
+        let samples = [media.id: buffer]
+        XCTAssertTrue(RegionWarp.pending(in: project, samples: samples).isEmpty, "nothing to stretch")
+        var slots = SlotAssigner(capacity: 16)
+        slots.update(for: project)
+        let snapshot = EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
+                                      sampleRate: rate, generation: 1, samples: samples, warped: [:])
+        let lane = try XCTUnwrap(snapshot.audioLanes.first { $0.track == track })
+        XCTAssertTrue(lane.loops.isEmpty, "neither clip has a loop: \(lane.loops.map(\.clip))")
+    }
+
     /// The clip's stretch is made for the song's opening tempo, whatever changes later, so its key
     /// is the key of the same clip in a song that never changes tempo; an export, which plays no
     /// session clip, does not make it.

@@ -46,8 +46,9 @@ public enum RegionWarp {
         region.warpBPM != nil || region.playedTransposeCents != 0
     }
 
-    /// The key of a warped or transposed region, nil for one that plays its file as it is or whose
-    /// file is not loaded.
+    /// The key of a warped or transposed region, nil for one that plays its file as it is, whose
+    /// file is not loaded, or whose part starts past the end of the file as loaded (`render`
+    /// makes nothing for it).
     public static func key(of region: AudioRegion, in project: Project, buffer: SampleBuffer) -> Key? {
         let cents = region.playedTransposeCents
         guard region.warpBPM != nil else {
@@ -56,7 +57,7 @@ public enum RegionWarp {
             return Key(media: region.media, offset: region.offset, length: Swift.min(region.length, buffer.frameCount - region.offset),
                        nativeBPM: 0, fileRate: buffer.sampleRate, tempo: .fileSpeed, mode: .tones, cents: cents)
         }
-        guard let native = region.warpBPM, region.offset >= 0, region.length > 0,
+        guard let native = region.warpBPM, region.offset >= 0, region.length > 0, region.offset < buffer.frameCount,
               buffer.sampleRate > 0, buffer.sampleRate.isFinite,
               let stop = project.position(of: region, atFileFrames: Double(region.length)) else { return nil }
         let map = project.tempoMap
