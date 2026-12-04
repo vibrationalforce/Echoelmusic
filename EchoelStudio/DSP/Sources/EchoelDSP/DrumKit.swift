@@ -51,23 +51,63 @@ public struct DrumKit: Sendable {
     /// The toms' sound: a sine with a pitch drop (as always), or a struck membrane — six modal
     /// resonators at the circular membrane's mode ratios, the higher modes dying sooner.
     public enum TomModel: Int, Sendable { case sine, modal }
+    /// The kick's sound: a sine with a pitch drop and a breath of noise (as always), or a sine
+    /// whose pitch falls in two stages — a knock of a few milliseconds over the body's dive — and
+    /// that goes through a soft curve while it is loud, so the hit is dense and the tail a sine.
+    public enum KickModel: Int, Sendable { case sine, punch }
+    /// The snare's sound: a sine under a band of noise (as always), or a shell — two modes of the
+    /// head that start high and fall back, a short snap of band noise and the wires over it,
+    /// each with a length of its own.
+    public enum SnareModel: Int, Sendable { case noise, shell }
+    /// The clap's sound: three bursts of band noise and their tail (as always), or hands that do
+    /// not land together — two bursts, the strike, a short dark ring under it and air over it
+    /// (`HitVoice` playing `HitSound.clap`).
+    public enum ClapModel: Int, Sendable { case noise, hands }
 
     private var voices: [DrumVoice]
+    /// The hands' clap is a voice of its own beside the eight; a noise clap that still rings
+    /// when the model changes finishes there.
+    private var hands: HitVoice
+    private var clapHands = false
     private let sampleRate: Float
 
     public init(sampleRate: Float = 48_000) {
         let rate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
         self.sampleRate = rate
         voices = Piece.allCases.map { DrumVoice(piece: $0, sampleRate: rate) }
+        hands = HitVoice(sampleRate: rate)
     }
 
-    public var activeVoiceCount: Int { voices.reduce(0) { $0 + ($1.isActive ? 1 : 0) } }
+    public var activeVoiceCount: Int { voices.reduce(hands.isActive ? 1 : 0) { $0 + ($1.isActive ? 1 : 0) } }
 
     public mutating func noteOn(pitch: UInt8, velocity: UInt8) {
         guard velocity > 0, let piece = Piece.forPitch(pitch) else { return }
         // A closed hat cuts the open one off, as on every drum machine.
         if piece == .closedHat { voices[Piece.openHat.rawValue].choke() }
+        if piece == .clap, clapHands {
+            hands.trigger(Self.handsSound(voices[piece.rawValue].sound), velocity: velocity)
+            return
+        }
         voices[piece.rawValue].trigger(velocity: velocity)
+    }
+
+    /// How loud the hands' clap is against the hit voice's own level: all of it, which puts it
+    /// beside the noise clap at the piece's own tune. The hit voice levels its band and the
+    /// noise clap does not, so tuned up the hands are the quieter of the two and tuned down the
+    /// louder.
+    static var handsLevel: Float { 1 }
+
+    /// The hands' clap as the piece's sound sets it: tune moves the band, decay the strike and
+    /// the ring under it, level the level.
+    static func handsSound(_ sound: PieceSound) -> HitSound {
+        var hit = HitSound.clap
+        if sound.tune != 0 { hit.band *= exp2f(sound.tune / 12) }
+        if sound.decay != 1 {
+            hit.snap *= sound.decay
+            hit.tail *= sound.decay
+        }
+        hit.level = handsLevel * sound.level
+        return hit
     }
 
     /// The piece's tune, decay and level from its next hit on: a ringing hit keeps its sound, so
@@ -82,6 +122,21 @@ public struct DrumKit: Sendable {
     /// sine, 4 the long dive of an 808 kick. From the next hit on; render-safe.
     public mutating func setKickGlide(_ amount: Float) {
         voices[Piece.kick.rawValue].glide = amount.isFinite ? Swift.min(Swift.max(amount, 0), 4) : 1
+    }
+
+    /// The kick's model from its next hit on. Render-safe.
+    public mutating func setKickModel(_ model: KickModel) {
+        voices[Piece.kick.rawValue].punch = model == .punch
+    }
+
+    /// The clap's model from its next hit on. Render-safe.
+    public mutating func setClapModel(_ model: ClapModel) {
+        clapHands = model == .hands
+    }
+
+    /// The snare's model from its next hit on. Render-safe.
+    public mutating func setSnareModel(_ model: SnareModel) {
+        voices[Piece.snare.rawValue].shell = model == .shell
     }
 
     /// Both hats' model from their next hit on. Render-safe.
@@ -104,6 +159,7 @@ public struct DrumKit: Sendable {
 
     public mutating func reset() {
         for i in voices.indices { voices[i].silence() }
+        hands.silence()
     }
 
     /// Adds every sounding piece into `buffer`; the caller clears it first.
@@ -114,6 +170,7 @@ public struct DrumKit: Sendable {
                 all[i].render(into: buffer)
             }
         }
+        hands.render(into: buffer)
     }
 }
 
@@ -122,14 +179,19 @@ struct DrumVoice: Sendable {
     private let sampleRate: Float
 
     private(set) var isActive = false
-    /// What the next hit plays: tune, decay and level, the kick's glide, the hats' and toms' model.
+    /// What the next hit plays: tune, decay and level, the kick's glide and model, the snare's,
+    /// the hats' and the toms' model.
     var sound = DrumKit.PieceSound()
     var glide: Float = 1
+    var punch = false
+    var shell = false
     var metal = false
     var modal = false
     /// The tune as a frequency ratio, taken at the hit.
     private var ratio: Float = 1
     /// The model the sounding hit plays; a change waits for the next hit.
+    private var playsPunch = false
+    private var playsShell = false
     private var playsMetal = false
     private var playsModal = false
     /// The metal hat's six square oscillators (lanes 0 … 5) and the membrane's six modes.
@@ -145,6 +207,23 @@ struct DrumVoice: Sendable {
     /// Pitch sweep for kick and toms: `sweep` decays toward 0 and adds to the base frequency.
     private var sweep: Float = 0
     private var sweepDecay: Float = 1
+    /// The punch kick's first stage: a second sweep, higher and gone in a few milliseconds.
+    private var knock: Float = 0
+    private var knockDecay: Float = 1
+    /// The shell snare: the upper mode's phase, what each part still has of the hit's level
+    /// (`amp` falls under all of them, so each is a share that falls further), and the wires'
+    /// way in and their high-pass.
+    private var upperPhase: Float = 0
+    private var lowLeft: Float = 1
+    private var lowFall: Float = 1
+    private var upperLeft: Float = 1
+    private var upperFall: Float = 1
+    private var snapLeft: Float = 1
+    private var snapFall: Float = 1
+    private var wireRise: Float = 0
+    private var wireStep: Float = 1
+    private var wireLow: Float = 0
+    private var wirePole: Float = 1
     private var phase: Float = 0
     private var elapsed: Int = 0
     private var noise: UInt32 = 0x9E37_79B9
@@ -214,12 +293,57 @@ struct DrumVoice: Sendable {
     static let membraneRatios = SIMD8<Float>(1, 1.593, 2.136, 2.296, 2.653, 2.917, 0, 0)
     static let membraneLevels = SIMD8<Float>(1, 0.55, 0.4, 0.3, 0.2, 0.15, 0, 0)
 
+    /// The punch kick. Its pitch falls in two stages, each an exponential on top of the kit's
+    /// kick frequency and each scaled by the glide: the dive of the body, 90 Hz falling by a
+    /// factor of e in 60 ms, and the knock above it, 400 Hz gone in 6 ms. With the glide at 1 a
+    /// hit starts near 540 Hz, is at 126 Hz after 20 ms and at 81 Hz after 60 ms.
+    static var punchDiveHz: Float { 90 }
+    static var punchDiveSeconds: Float { 0.06 }
+    static var punchKnockHz: Float { 400 }
+    static var punchKnockSeconds: Float { 0.006 }
+    /// How hard the punch kick's sine is pushed into its curve at the top of a hit, and the factor
+    /// that puts the loudest sample back at 1: the drive over tanh(drive). The push falls with the
+    /// hit, so the curve bends the first cycles and leaves the tail alone; the tail is that factor
+    /// louder than the sine kick's, which is the weight of this model. The factor is rounded
+    /// down, so the loudest sample stays at or under 1.
+    static var punchDrive: Float { 1.2 }
+    static var punchLevel: Float { 1.439_44 }
+
+    /// The shell snare. The head has two modes, the kit's snare frequency and the circular
+    /// membrane's second mode above it (1.593), half as loud. Both start a quarter higher and
+    /// fall back by a factor of e in 15 ms, as a skin does that was struck hard. Each part has
+    /// its length as a share of the piece's own: the low mode 0.7, the upper 0.4, the snap of
+    /// band noise 0.25; the wires, noise above 3 kHz that comes in over a millisecond, last the
+    /// whole of it.
+    static var shellBend: Float { 0.25 }
+    static var shellBendSeconds: Float { 0.015 }
+    static var shellUpperRatio: Float { 1.593 }
+    static var shellUpperLevel: Float { 0.5 }
+    static var shellLowShare: Float { 0.7 }
+    static var shellUpperShare: Float { 0.4 }
+    static var shellSnapShare: Float { 0.25 }
+    static var shellWireHz: Float { 3_000 }
+    static var shellWireSeconds: Float { 0.001 }
+    /// How loud the head, the snap and the wires are in the hit: together as loud as the noise
+    /// snare, and under full level in a roll at any tune.
+    static var shellHeadLevel: Float { 0.385 }
+    static var shellSnapLevel: Float { 0.49 }
+    static var shellWireLevel: Float { 0.21 }
+
+    /// The fall per sample that, on top of `amp` falling in `seconds`, makes a part last `share`
+    /// of that time.
+    private static func shareFall(_ share: Float, seconds: Float, sampleRate: Float) -> Float {
+        coefficient(seconds: seconds * share / (1 - share), sampleRate: sampleRate)
+    }
+
     mutating func trigger(velocity: UInt8) {
         carry = isActive ? lastOutput : 0
         let v = Float(velocity) / 127
         // The level factor 1 leaves the gain exactly as it always was.
         gain = sound.level == 1 ? v * v : v * v * sound.level
         ratio = sound.tune == 0 ? 1 : exp2f(sound.tune / 12)
+        playsPunch = punch && piece == .kick
+        playsShell = shell && piece == .snare
         playsMetal = metal && (piece == .closedHat || piece == .openHat)
         playsModal = modal && (piece == .lowTom || piece == .highTom)
         amp = 1
@@ -227,6 +351,28 @@ struct DrumVoice: Sendable {
         ampDecay = Self.coefficient(seconds: seconds, sampleRate: sampleRate)
         sweep = piece == .kick && glide != 1 ? sweepHz * glide : sweepHz
         sweepDecay = Self.coefficient(seconds: piece == .kick ? 0.03 : 0.05, sampleRate: sampleRate)
+        if playsPunch {
+            sweep = Self.punchDiveHz * glide
+            sweepDecay = Self.coefficient(seconds: Self.punchDiveSeconds, sampleRate: sampleRate)
+            knock = Self.punchKnockHz * glide
+            knockDecay = Self.coefficient(seconds: Self.punchKnockSeconds, sampleRate: sampleRate)
+        }
+        if playsShell {
+            // Here the sweep is a share of the frequency, not hertz.
+            sweep = Self.shellBend
+            sweepDecay = Self.coefficient(seconds: Self.shellBendSeconds, sampleRate: sampleRate)
+            upperPhase = 0
+            lowLeft = 1
+            upperLeft = 1
+            snapLeft = 1
+            lowFall = Self.shareFall(Self.shellLowShare, seconds: seconds, sampleRate: sampleRate)
+            upperFall = Self.shareFall(Self.shellUpperShare, seconds: seconds, sampleRate: sampleRate)
+            snapFall = Self.shareFall(Self.shellSnapShare, seconds: seconds, sampleRate: sampleRate)
+            wireRise = 0
+            wireStep = 1 - Self.coefficient(seconds: Self.shellWireSeconds, sampleRate: sampleRate)
+            wireLow = 0
+            wirePole = 1 - expf(-2 * Float.pi * Swift.min(Self.shellWireHz * ratio, 0.45 * sampleRate) / sampleRate)
+        }
         phase = 0
         elapsed = 0
         filter.reset()
@@ -296,6 +442,34 @@ struct DrumVoice: Sendable {
                 let y = modeA1 * modeY1 + modeA2 * modeY2
                 modeY2 = modeY1
                 modeY1 = y
+            case .kick where playsPunch:
+                phase += (baseHz + sweep + knock) * ratio / sampleRate
+                if phase >= 1 { phase -= 1 }
+                // The voice is silenced before `amp` falls under its floor, so the push is never 0.
+                let push = Self.punchDrive * amp
+                sample = Self.punchLevel * tanhf(push * sinf(twoPi * phase)) / push
+                sweep *= sweepDecay
+                if sweep < 1e-20 { sweep = 0 }
+                knock *= knockDecay
+                if knock < 1e-20 { knock = 0 }
+            case .snare where playsShell:
+                let hz = baseHz * ratio * (1 + sweep)
+                phase += hz / sampleRate
+                if phase >= 1 { phase -= 1 }
+                upperPhase += hz * Self.shellUpperRatio / sampleRate
+                if upperPhase >= 1 { upperPhase -= 1 }
+                let white = nextNoise()
+                wireLow += wirePole * (white - wireLow)
+                wireRise += wireStep * (1 - wireRise)
+                let head = sinf(twoPi * phase) * lowLeft + Self.shellUpperLevel * sinf(twoPi * upperPhase) * upperLeft
+                let snap = filter.process(white) * snapLeft
+                let wires = (white - wireLow) * wireRise
+                sample = Self.shellHeadLevel * head + Self.shellSnapLevel * snap + Self.shellWireLevel * wires
+                sweep *= sweepDecay
+                if sweep < 1e-20 { sweep = 0 }
+                lowLeft *= lowFall
+                upperLeft *= upperFall
+                snapLeft *= snapFall
             case .kick, .lowTom, .highTom:
                 let hz = ratio == 1 ? baseHz + sweep : (baseHz + sweep) * ratio
                 phase += hz / sampleRate

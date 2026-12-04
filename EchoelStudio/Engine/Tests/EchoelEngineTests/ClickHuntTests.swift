@@ -537,10 +537,15 @@ final class ClickHuntTests: XCTestCase {
             notes.append(Note(pitch: step % 8 == 6 ? 46 : 42, velocity: 80, start: at, length: sixteenth))
             if step % 2 == 1 { notes.append(Note(pitch: 45, velocity: 70, start: at, length: sixteenth)) }
         }
-        let song = try instrumentSong(notes, device: .drums)
-        let core = core()
-        publish(song.project, to: core)
-        core.play()
-        assertNoClicks(render(core, frames: 3 * 96_000), "kit")
+        for model in [0.0, 1] {
+            var song = try instrumentSong(notes, device: .drums)
+            for key in ["drums.kickModel", "drums.snareModel"] {
+                try Command.setInstrumentParameter(song.track, key: key, value: model).apply(to: &song.project)
+            }
+            let core = core()
+            publish(song.project, to: core)
+            core.play()
+            assertNoClicks(render(core, frames: 3 * 96_000), "kit, models \(model)")
+        }
     }
 }

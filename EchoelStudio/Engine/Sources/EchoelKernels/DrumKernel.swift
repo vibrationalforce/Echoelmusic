@@ -35,6 +35,9 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
     private let glideAddress: Int
     private let hatAddress: Int
     private let tomAddress: Int
+    private let kickAddress: Int
+    private let snareAddress: Int
+    private let clapAddress: Int
     /// Per piece (kit order): tune, decay, level.
     private let pieceAddresses: UnsafeMutablePointer<SIMD4<Int32>>
     /// How many pieces the kit has, counted once in `init`: the render thread walks the pieces by
@@ -77,6 +80,9 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
         glideAddress = address(SynthParameter.drumsKickGlide.key.rawValue)
         hatAddress = address(SynthParameter.drumsHatModel.key.rawValue)
         tomAddress = address(SynthParameter.drumsTomModel.key.rawValue)
+        kickAddress = address(SynthParameter.drumsKickModel.key.rawValue)
+        snareAddress = address(SynthParameter.drumsSnareModel.key.rawValue)
+        clapAddress = address(SynthParameter.drumsClapModel.key.rawValue)
         pieceCount = DrumKit.Piece.allCases.count
         pieceAddresses = .allocate(capacity: pieceCount)
         pieceAddresses.initialize(repeating: SIMD4(repeating: -1), count: pieceCount)
@@ -133,6 +139,9 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
         kit.setKickGlide(value(Int32(glideAddress), 1))
         kit.setHatModel(value(Int32(hatAddress), 0).rounded() == 1 ? .metal : .noise)
         kit.setTomModel(value(Int32(tomAddress), 0).rounded() == 1 ? .modal : .sine)
+        kit.setKickModel(value(Int32(kickAddress), 0).rounded() == 1 ? .punch : .sine)
+        kit.setSnareModel(value(Int32(snareAddress), 0).rounded() == 1 ? .shell : .noise)
+        kit.setClapModel(value(Int32(clapAddress), 0).rounded() == 1 ? .hands : .noise)
     }
 
     // MARK: - Render thread
