@@ -165,6 +165,11 @@ final class ClipWarpPlaybackTests: XCTestCase {
             engine.play()
         }
 
+        /// Stops the clip, on the launch quantum's boundary.
+        func stop() throws {
+            engine.launch(slot: try XCTUnwrap(slots.slots[stage.track]), .stop)
+        }
+
         /// The left side of the next `frames`, rendered in blocks of 256.
         func render(_ frames: Int) -> [Float] {
             var left = [Float](repeating: 0, count: frames), right = [Float](repeating: 0, count: frames)
@@ -275,6 +280,26 @@ final class ClipWarpPlaybackTests: XCTestCase {
             let out = live.render(4_096)
             XCTAssertLessThan(abs(out[0]), 0.1 * steadyStep, "\(name): it starts from silence")
             XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steadyStep, "\(name): and rises without a step")
+        }
+    }
+
+    /// A stop that falls due while an arriving clip still rises: the clip falls from the level it
+    /// had reached, not from full. Due on the chunk's first frame, it is barely heard; due a few
+    /// frames in (a launch quantum of one tick puts it on the next tick), it falls without a step.
+    func testAStopDueWhileTheArrivalRisesFallsFromWhereItGot() throws {
+        let s = try stage(tempo: 60)
+        for early in [24_000, 24_037] {
+            let live = try Live(s, rate: rate)
+            live.publish(s.project, [:])
+            try live.launch()
+            XCTAssertEqual(peak(live.render(early)), 0, "\(early): silent while the stretch is made")
+            live.engine.setLaunchQuantum(1)
+            live.publish(s.project, RegionWarp.prepare(s.project, samples: s.samples, clips: true))
+            try live.stop()
+            let out = live.render(2_048)
+            XCTAssertLessThan(largestStep([0] + out[0..<512]), 1.25 * steadyStep, "\(early): no step")
+            XCTAssertLessThan(peak(out), 0.15 * 0.5 * centre, "\(early): never near the tone's level")
+            XCTAssertEqual(peak(out[512...]), 0, "\(early): stopped")
         }
     }
 

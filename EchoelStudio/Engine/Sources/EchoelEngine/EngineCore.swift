@@ -2872,10 +2872,14 @@ public final class EngineCore: @unchecked Sendable {
                     fireAudio(lane)
                     let next = sessions[lane.slot]
                     if next.overrides != state.overrides || next.clip != state.clip {
+                        // A switch inside a fade-in: what played up to it was still rising, and falls
+                        // from the level it reached, not from full.
+                        let reached = fadeStart <= until && until < fadeEnd
+                            ? Float(until - fadeStart + 1) / Float(fadeEnd - fadeStart + 1) : 1
                         fadeStart = until
                         fadeEnd = Swift.min(until + Int(Self.regionFadeFrames), frames)
                         addAudio(lane, index: index, state: state, from: fadeStart, to: fadeEnd, snapshot, fadeIn: 0..<0,
-                                 fadeOut: fadeStart..<fadeEnd)
+                                 fadeOut: fadeStart..<fadeEnd, level: reached)
                     }
                 }
                 from = until
@@ -2936,11 +2940,11 @@ public final class EngineCore: @unchecked Sendable {
         return false
     }
 
-    /// With `played`, a launched clip is read from the loop it played before this chunk's snapshot
-    /// (`playedLoop`).
+    /// `fadeOut` falls from `level`, where a fade-in it cuts short had got to. With `played`, a
+    /// launched clip is read from the loop it played before this chunk's snapshot (`playedLoop`).
     private func addAudio(_ lane: EngineSnapshot.AudioLane, index: Int, state: SessionSlot, from: Int, to: Int,
                           _ snapshot: EngineSnapshot, fadeIn: Range<Int>, fadeOut: Range<Int>?,
-                          played: Bool = false) {
+                          level: Float = 1, played: Bool = false) {
         guard to > from else { return }
         segmentLeft.update(repeating: 0, count: Self.maximumFrames)
         segmentRight.update(repeating: 0, count: Self.maximumFrames)
@@ -2990,7 +2994,7 @@ public final class EngineCore: @unchecked Sendable {
         for i in from..<to {
             var gain: Float = 1
             if fadeIn.contains(i) { gain = Float(i - fadeIn.lowerBound + 1) / Float(fadeIn.count + 1) }
-            if let fadeOut { gain = 1 - Float(i - fadeOut.lowerBound + 1) / Float(fadeOut.count + 1) }
+            if let fadeOut { gain = level * (1 - Float(i - fadeOut.lowerBound + 1) / Float(fadeOut.count + 1)) }
             audioLeft[i] += segmentLeft[i] * gain
             audioRight[i] += segmentRight[i] * gain
         }
