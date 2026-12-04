@@ -362,7 +362,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// and one line; the delay repeats until its feedback has fallen by 60 dB; the chorus, flanger
     /// (with its feedback), phaser and tape for their longest line; the granulator as far back as a
     /// grain reads, plus a grain; the pitch correction and the harmonizer their heads' reach; the
-    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring. Every other effect stops with its input: 0. Never more
+    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring; the Tube Stage, behind its
+    /// oversampling's wait, until its DC blocker has given back a clipped sound's offset. Every
+    /// other effect stops with its input: 0. Never more
     /// than `longestTailSeconds`, never negative, never NaN.
     public var tailSeconds: Double {
         func held(_ address: Int) -> Double { Double(parameter(address)) }
@@ -413,19 +415,31 @@ public final class EffectKernel: @unchecked Sendable {
             // A frozen loop and a medium's noise sound on without an input. Otherwise the dotted
             // echo until its feedback has fallen by 60 dB, the chamber (its longest, the cistern,
             // about 8 s) and, at half speed, the two beats a slice plays for; the pitch voices
-            // read 90 ms back.
+            // read 90 ms back. Before them the filter rings on at its cutoff, the longer the lower
+            // that stands: the curve and the envelope carry it down by their depths at most, and
+            // nothing carries it below 20 Hz.
             let frozen = held(22) >= 0.5
             let hisses = held(18).rounded() != 0 && held(20) > 0 && held(27) > 0
             let beat = 60 / Swift.min(Swift.max(tempo, 20), 500)
             let echo = held(13) > 0 ? 0.75 * beat * (1 + Self.repeatsUntilSilent(feedback: held(14))) : 0
             let chamber = held(21) > 0 ? Self.whirltoolChamberSeconds : 0
             let slices = held(17) >= 0.5 ? 2 * beat : 0
-            tail = frozen || hisses ? Self.longestTailSeconds : 0.09 + slices + Swift.max(echo, chamber)
+            let lowest = Swift.max(20, held(0) * Foundation.pow(2, -(Swift.abs(held(5)) + Swift.abs(held(6)))))
+            let ring = Self.ringSeconds(resonance: held(1), hertz: lowest)
+            tail = frozen || hisses ? Self.longestTailSeconds
+                : Swift.min(0.09 + ring + slices + Swift.max(echo, chamber), Self.longestTailSeconds)
         default:
             tail = 0
         }
         guard tail.isFinite else { return 0 }
         return Swift.min(Swift.max(tail, 0), Self.longestTailSeconds)
+    }
+
+    /// How long a two-pole filter of quality `resonance` rings on at `hertz` until it has fallen by
+    /// 60 dB. Its ring falls as exp(−π·f·t/Q), so that takes ln(1000)·Q/(π·f) seconds.
+    static func ringSeconds(resonance: Double, hertz: Double) -> Double {
+        guard resonance.isFinite, hertz.isFinite, resonance > 0, hertz > 0 else { return 0 }
+        return 2.198_8 * resonance / hertz
     }
 
     /// How many times a loop with `feedback` goes round before it has fallen by 60 dB; 0 without
