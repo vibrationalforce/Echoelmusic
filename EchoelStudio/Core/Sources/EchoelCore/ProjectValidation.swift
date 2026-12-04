@@ -112,6 +112,11 @@ extension Project {
                         throw Self.invalid("clips", "an audio clip sits on an audio track and has no notes")
                     }
                     try validate(audio)
+                    // A clip's native tempo has a region's range (`setClipWarp`), and a song that
+                    // holds one outside it is refused as one with such a region is.
+                    if let bpm = audio.nativeBPM, !(bpm.isFinite && AudioRegion.nativeBPMRange.contains(bpm)) {
+                        throw Self.invalid("clips", "a clip's native tempo is outside \(AudioRegion.nativeBPMRange) BPM")
+                    }
                 }
             }
             // Placement ids are unique within a track, as `placeClip` keeps them.

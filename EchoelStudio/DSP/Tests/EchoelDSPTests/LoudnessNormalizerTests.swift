@@ -53,10 +53,13 @@ final class LoudnessNormalizerTests: XCTestCase {
         return LoudnessNormalizer.Measurement(meter)
     }
 
-    /// The search and the pass that writes, as an export runs them.
-    private func normalize(_ mix: Mix, to target: Double, block: Int = 4_096) throws
+    /// The search and the pass that writes, as an export runs them. `measured` is the mix's own
+    /// reading where the test already took it: `measure` reads the same samples the same way, so
+    /// the search gets the same input without a pass of its own.
+    private func normalize(_ mix: Mix, to target: Double, measured: LoudnessNormalizer.Measurement? = nil,
+                           block: Int = 4_096) throws
         -> (settings: LoudnessNormalizer.Settings, after: LoudnessNormalizer.Measurement, out: Mix) {
-        let settings = try LoudnessNormalizer.settings(target: target, ceiling: ceiling, measured: measure(mix),
+        let settings = try LoudnessNormalizer.settings(target: target, ceiling: ceiling, measured: measured ?? measure(mix),
                                                        sampleRate: rate, replay: mix.replay(block: block))
         var out = Mix(left: [], right: [])
         let after = try LoudnessNormalizer.apply(settings, sampleRate: rate, replay: mix.replay(block: block)) { l, r, count in
@@ -71,8 +74,9 @@ final class LoudnessNormalizerTests: XCTestCase {
     func testAQuietMixReachesEachTargetByGainAlone() throws {
         let tone = sine(dBFS: -30)
         let quiet = mix(seconds: 3) { index in (tone(index), tone(index)) }
+        let measured = measure(quiet)
         for target in [-14.0, -16, -23] {
-            let result = try normalize(quiet, to: target)
+            let result = try normalize(quiet, to: target, measured: measured)
             XCTAssertNil(result.settings.limiterCeiling, "\(target) LUFS")
             XCTAssertEqual(result.after.integrated, target, accuracy: 0.5, "\(target) LUFS")
             XCTAssertLessThanOrEqual(result.after.truePeak, ceiling, "\(target) LUFS")
@@ -92,7 +96,7 @@ final class LoudnessNormalizerTests: XCTestCase {
         let before = measure(peaky)
         XCTAssertGreaterThan(before.truePeak, -1, "the clicks reach the ceiling before any gain")
         for target in [-14.0, -16] {
-            let result = try normalize(peaky, to: target)
+            let result = try normalize(peaky, to: target, measured: before)
             XCTAssertNotNil(result.settings.limiterCeiling, "\(target) LUFS: the gain alone would pass the ceiling")
             XCTAssertEqual(result.after.integrated, target, accuracy: 0.5, "\(target) LUFS")
             XCTAssertLessThanOrEqual(result.after.truePeak, ceiling, "\(target) LUFS")
@@ -110,7 +114,7 @@ final class LoudnessNormalizerTests: XCTestCase {
             return (value, value)
         }
         let before = measure(clicks)
-        let result = try normalize(clicks, to: -14)
+        let result = try normalize(clicks, to: -14, measured: before)
         XCTAssertLessThanOrEqual(result.after.truePeak, ceiling)
         XCTAssertLessThan(result.after.integrated, -14.5, "the target is out of reach, and the reading shows it")
         XCTAssertGreaterThan(result.after.integrated, before.integrated + (ceiling - before.truePeak) + 1,

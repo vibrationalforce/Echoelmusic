@@ -315,7 +315,7 @@ struct SoundPanel: View {
     /// armed and the song plays lands in its lane instead of being overridden by it.
     private enum ChoiceStyle { case segmented, menu }
 
-    /// A row of choices with its name above it. The kit has five such rows and three of them
+    /// A row of choices with its name above it. The kit has six such rows and three of them
     /// begin with "Noise": without the name only the second word told them apart. The row
     /// itself already carries the name for VoiceOver.
     private func namedChoice(_ parameter: InstrumentParameter) -> some View {

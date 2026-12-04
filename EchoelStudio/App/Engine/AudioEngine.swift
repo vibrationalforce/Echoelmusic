@@ -1977,9 +1977,9 @@ final class AudioEngine {
         applyLoop()
     }
 
-    /// The stretches the song's warped regions need that are ready, starting the ones that are not:
-    /// each is made in a detached task, and the song is sent again when it is in. Until then the
-    /// region is silent — never heard at the wrong speed. Stretches no region needs any more go,
+    /// The stretches the song's warped regions and tempo-following clips need that are ready,
+    /// starting the ones that are not: each is made in a detached task, and the song is sent again
+    /// when it is in. Until then the region or clip is silent — never heard at the wrong speed. Stretches no region needs any more go,
     /// and the ones still being made for them are cancelled: each typed Transpose value is a new
     /// key, and without this every earlier one would keep rendering beside the newest.
     private func stretches(for project: Project) -> [RegionWarp.Key: SampleBuffer] {
@@ -1988,8 +1988,7 @@ final class AudioEngine {
         warped = warped.filter { needed.contains($0.key) }
         for (key, task) in warping where !needed.contains(key) { task.cancel() }
         warping = warping.filter { needed.contains($0.key) }
-        for (key, region, buffer) in pending where warped[key] == nil && warping[key] == nil {
-            let song = project
+        for (key, region, buffer, song) in pending where warped[key] == nil && warping[key] == nil {
             warping[key] = Task.detached(priority: .userInitiated) { [weak self] in
                 let stretched = RegionWarp.render(region, in: song, buffer: buffer, isCancelled: { Task.isCancelled })
                 await self?.storeStretch(stretched, for: key)
