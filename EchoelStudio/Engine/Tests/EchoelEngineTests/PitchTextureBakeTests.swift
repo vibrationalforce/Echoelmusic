@@ -68,4 +68,34 @@ final class PitchTextureBakeTests: XCTestCase {
         let size = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
         XCTAssertGreaterThanOrEqual(size, first.frameCount * 2 * 4, "two channels of 32-bit float")
     }
+
+    /// The pitch editor's notes are frames of the original: the render, handed the stretch from
+    /// the bake's first frame, moves each at its place in it, after the correction toward the key.
+    /// At strength 0 only the moves sound, and the rest of the stretch keeps its pitch.
+    func testMovedNotesSoundAtTheirPlaceInTheOriginal() throws {
+        let offset = 24_000
+        let original = tone(220, seconds: 3)
+        let stretch = OfflineBake.Audio(left: Array(original[offset...]))
+        let note = RegionBaking.NoteMove(start: offset + 48_000, length: 24_000, cents: 700)
+        let moving = RegionBaking(source: MediaID(), sourceOffset: offset,
+                                  pitchCorrection: .init(strength: 0, notes: [note]))
+        let output = try XCTUnwrap(PitchTextureBake.render(stretch, sampleRate: rate, bake: moving, context: MusicalContext()))
+        XCTAssertEqual(output.frameCount, stretch.frameCount)
+        XCTAssertEqual(output, OfflineBake.notesMoved(stretch, sampleRate: rate,
+                                                      moves: [.init(start: 48_000, length: 24_000, cents: 700)]))
+        let fifth = 220 * pow(2, 700.0 / 1_200)
+        XCTAssertEqual(hertz(output.left, from: 52_000, to: 68_000), fifth, accuracy: fifth * 0.003, "the note, a fifth up")
+        XCTAssertEqual(hertz(output.left, from: 8_000, to: 40_000), 220, accuracy: 220 * 0.003, "before it, its own pitch")
+        XCTAssertEqual(hertz(output.left, from: 80_000, to: 100_000), 220, accuracy: 220 * 0.003, "and after it")
+
+        // With the correction toward the key, the moves come after it.
+        let both = RegionBaking(source: MediaID(), sourceOffset: offset, pitchCorrection: .init(strength: 1, notes: [note]))
+        let corrected = try XCTUnwrap(PitchTextureBake.render(stretch, sampleRate: rate, bake: both, context: MusicalContext()))
+        let tunedOnly = try XCTUnwrap(PitchTextureBake.render(stretch, sampleRate: rate,
+                                                              bake: RegionBaking(source: MediaID(), sourceOffset: offset,
+                                                                                 pitchCorrection: .init(strength: 1)),
+                                                              context: MusicalContext()))
+        XCTAssertEqual(corrected, OfflineBake.notesMoved(tunedOnly, sampleRate: rate,
+                                                         moves: [.init(start: 48_000, length: 24_000, cents: 700)]))
+    }
 }
