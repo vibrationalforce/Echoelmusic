@@ -59,7 +59,7 @@ public final class EffectKernel: @unchecked Sendable {
     /// The song's key (`SongKey.packed`), which the harmonizer's key-following styles sing in. Any
     /// thread writes it (`follow(key:)`); the render thread picks it up with the parameters. Until
     /// a host tells it — another app has no song key — it is C, with no scale: major on C.
-    private let keyBits = Atomic<UInt64>(SongKey().packed)
+    private let keyBits = Atomic<UInt64>(0)
     /// The song's tempo in BPM as a `Float` bit pattern, which Squish's echo grid counts in. Any
     /// thread writes it (`follow(tempo:)`); the render thread reads it at each block. 120 until told.
     private let tempoBits = Atomic<UInt32>(Float(120).bitPattern)
@@ -203,7 +203,7 @@ public final class EffectKernel: @unchecked Sendable {
         tubeEQ = effect == .tubeEQ ? TubeEQ(sampleRate: self.sampleRate) : nil
         valveCompressor = effect == .valveCompressor ? ValveCompressor(sampleRate: self.sampleRate) : nil
         consoleChannel = effect == .consoleChannel ? ConsoleChannel(sampleRate: self.sampleRate) : nil
-        scaleMasks = effect == .pitchCorrection
+        scaleMasks = effect == .pitchCorrection || effect == .harmonizer
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
         applySettings()
@@ -303,7 +303,13 @@ public final class EffectKernel: @unchecked Sendable {
     public var followsTempo: Bool { squish != nil }
 
     /// The key the effect plays in now.
-    public var key: SongKey { SongKey(packed: keyBits.load(ordering: .relaxed)) }
+    public var key: SongKey { receivedKey ?? SongKey() }
+
+    /// Nil until the host supplies a key. Zero cannot encode a valid concert pitch.
+    public var receivedKey: SongKey? {
+        let bits = keyBits.load(ordering: .relaxed)
+        return bits == 0 ? nil : SongKey(packed: bits)
+    }
 
     /// The envelope follower's level after the last block, 0 … 1, for the engine to move other
     /// values with; nil for every other effect. Any thread reads it.
@@ -784,8 +790,18 @@ public final class EffectKernel: @unchecked Sendable {
                 HarmonyInterval(index: parameter(address)).semitones.map { Double($0) }
             }
             let style = HarmonyStyle(index: parameter(5))
+            let received = receivedKey
+            let frame: SongKey
+            if parameter(6) < 0.5, let received {
+                frame = received
+            } else {
+                let root = Int(parameter(7).rounded())
+                let mask = UInt32(scaleMasks[Int(parameter(8).rounded())])
+                let rotated = UInt16(((mask << root) | (mask >> (12 - root))) & 0x0FFF)
+                frame = SongKey(root: root, scale: rotated, concertPitch: received?.concertPitch ?? 440)
+            }
             let s = Harmonizer.Settings(first: shift(0), second: shift(1), third: shift(2), level: value(3),
-                                        spread: value(4), voicing: Self.voicing(style, in: key))
+                                        spread: value(4), voicing: Self.voicing(style, in: frame))
             if s != harmonizer.settings { harmonizer.settings = s }
         case .granular, .granularFreeze:
             guard let granulator else { return }
@@ -1195,6 +1211,10 @@ public final class EffectKernel: @unchecked Sendable {
             add("spread", "Spread", 0...1, 0.5, .amount)
             // Appended (VOX): an insert saved before it has no value here and plays Free, as it did.
             choose("style", "Style", HarmonyStyle.allCases.map(\.title), HarmonyStyle.free.rawValue)
+            choose(HarmonyKeyParameter.keySource.rawValue, "Key Source", HarmonyKeySource.allCases.map(\.title), 0)
+            choose(HarmonyKeyParameter.key.rawValue, "Key", MusicalContext.rootNames, 0)
+            choose(HarmonyKeyParameter.scale.rawValue, "Scale", Scale.allCases.map(\.title),
+                   Scale.allCases.firstIndex(of: .major) ?? 0)
         case .granular, .granularFreeze:
             add("size", "Grain Size", 0.01...0.5, 0.08, .seconds)
             add("density", "Density", 0...1, 0.5, .amount)

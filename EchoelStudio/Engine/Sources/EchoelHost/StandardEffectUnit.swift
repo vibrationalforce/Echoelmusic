@@ -356,7 +356,7 @@ public final class StandardEffectUnit: AUAudioUnit {
         try super.allocateRenderResources()
         let old = render.kernel
         render.kernel = EffectKernel(effect: effect, sampleRate: format.sampleRate, values: old.allValues)
-        render.kernel.follow(key: old.key)
+        if let key = old.receivedKey { render.kernel.follow(key: key) }
         render.kernel.follow(tempo: old.tempo)
         render.bypassLine = LatencyLine(frames: Int((render.kernel.latencySeconds * format.sampleRate).rounded()))
         render.maximumFrames = Int(maximumFramesToRender)

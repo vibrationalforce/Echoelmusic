@@ -35,9 +35,9 @@ struct StandardEffectPanel: View {
             if effect == .compressor || effect == .squish, case .track(let track) = owner {
                 KeyInputField(track: track, insert: insert)
             }
-            if effect == .pitchCorrection { songKeyButton }
+            if effect == .pitchCorrection || effect == .harmonizer { songKeyButton }
             if effect == .harmonizer, let style = shownParameters.first, style.identifier == "style" {
-                HarmonyStyleNote(address: insertAddress(of: style), parameter: style)
+                HarmonyStyleNote(address: insertAddress(of: style), parameter: style, insert: insert)
             }
             Button {
                 guard engine.plugins.store(into: store, only: .insert(insert), title: "Plugin Settings") else { return }
@@ -116,24 +116,24 @@ extension StandardEffectPanel {
                     .strokeBorder(Theme.Color.borderStrong, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Sets key, scale, tone system and concert A from the song.")
+        .disabled(!engine.plugins.isLoaded(.insert(insert)))
+        .accessibilityHint(effect == .harmonizer ? "Follows the song’s key." : "Copies the song’s tuning and key.")
     }
 
     private func useSongKey(_ context: MusicalContext) {
         let wanted: [String: Float] = [
-            "key": Float(context.root),
+            "keySource": 0, "key": Float(context.root),
             "scale": Float(Scale.allCases.firstIndex(of: context.scale) ?? 0),
             "tuning": Float(TuningSystem.library.firstIndex { $0.id == context.tuning } ?? 0),
             "reference": Float(context.concertPitch),
         ]
-        for parameter in EffectKernel.parameters(for: .pitchCorrection) {
-            guard let value = wanted[parameter.identifier] else { continue }
+        let moves: [(ParameterAddress, Double)] = EffectKernel.parameters(for: effect).compactMap { parameter in
+            guard let value = wanted[parameter.identifier] else { return nil }
             let low = parameter.range.lowerBound, high = parameter.range.upperBound
             let position = high > low ? Swift.min(Swift.max((value - low) / (high - low), 0), 1) : 0
-            let address = ParameterAddress(owner, .plugin(PluginParameter(.insert(insert),
-                                                                          address: UInt64(parameter.address))))
-            writer.set(address, normalized: Double(position), gesture: false)
+            return (insertAddress(of: parameter), Double(position))
         }
+        writer.setGroup(moves, in: .insert(insert), title: "Use Song Key")
     }
 }
 
@@ -371,6 +371,7 @@ private struct HarmonyStyleNote: View {
     @Environment(ProjectStore.self) private var store
     let address: ParameterAddress
     let parameter: EffectParameter
+    let insert: InsertID
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
@@ -386,7 +387,8 @@ private struct HarmonyStyleNote: View {
 
     private func sentences(for style: HarmonyStyle, in context: MusicalContext) -> String {
         var text = style.summary
-        if style.followsKey {
+        let source = ParameterAddress(address.owner, .plugin(PluginParameter(.insert(insert), address: 6)))
+        if style.followsKey, (engine.plugins.position(of: source) ?? 0) < 0.5 {
             if context.scale == .chromatic, MusicalContext.rootNames.indices.contains(context.root) {
                 text += " The song sets no scale, so the voices sing in \(MusicalContext.rootNames[context.root]) Major."
             } else {
