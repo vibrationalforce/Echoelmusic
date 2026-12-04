@@ -186,6 +186,10 @@ public struct SelfTest: Sendable {
         case .squish: "squish"
         case .deepmaster: "deepmaster"
         case .duck: "duck"
+        case .envelopeFollower: "envelopeFollower"
+        case .harmonics: "harmonics"
+        case .whirltool: "whirltool"
+        case .tubeStage: "tubeStage"
         }
     }
 

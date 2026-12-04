@@ -268,6 +268,11 @@ public struct EngineSnapshot: Sendable {
     /// One of those routes reads the song position (`lfo.1`), so the value moves while the song
     /// plays and is set again on the automation grid, live and in an export alike.
     public let clocksPatches: Bool
+    /// Whether an enabled route reads the song's Envelope Follower (`envelope.1`) and the song has
+    /// one: then the engine renders in pieces that end on the song's grid of
+    /// `EngineCore.followerSegment` frames (longer only where a piece carries a fade), so the level
+    /// is read at the same points live and in an export.
+    public let readsFollower: Bool
     /// The song's lanes on parameters of loaded, playing units. A lane on a unit that is not
     /// loaded, bypassed, or does not have that parameter (another version) does nothing.
     public let unitAutomation: [UnitAutomation]
@@ -325,17 +330,23 @@ public struct EngineSnapshot: Sendable {
             return (output, MixerStrip())
         }
         let automation = Dictionary(project.automation.map { ($0.target, $0) }, uniquingKeysWith: { first, _ in first })
+        /// The song's Envelope Follower, which `envelope.1` reads: the first one playing, tracks in
+        /// their order, then the master.
+        let follower = project.tracks.lazy.flatMap { inserts($0.id) }
+            .first { !$0.isBypassed && $0.modulationLevel != nil }
+            ?? masterChain.first { !$0.isBypassed && $0.modulationLevel != nil }
+        readsFollower = follower != nil && project.modRoutes.contains { $0.enabled && $0.source == .envelope1 }
         var masterMix = MasterMix(strip: master, volume: automation[.masterVolume], pan: automation[.masterPan])
-        masterMix.volumeRoutes = MixModulation(.masterVolume, in: project, inputs: modulation)
-        masterMix.panRoutes = MixModulation(.masterPan, in: project, inputs: modulation)
+        masterMix.volumeRoutes = MixModulation(.masterVolume, in: project, inputs: modulation, follower: follower)
+        masterMix.panRoutes = MixModulation(.masterPan, in: project, inputs: modulation, follower: follower)
         let masterMoves = masterMix.moves
         /// Nil when nothing moves the track's gains, so the render thread keeps the fixed ones.
         /// A route moves them as a lane does; an offline render passes no inputs, so only a route on
         /// the song clock (`lfo.1`) does there.
         let moving = { (track: Track, throughMaster: Bool) -> MovingMix? in
             let volume = automation[.volume(track.id)], pan = automation[.pan(track.id)]
-            let volumeRoutes = MixModulation(.volume(track.id), in: project, inputs: modulation)
-            let panRoutes = MixModulation(.pan(track.id), in: project, inputs: modulation)
+            let volumeRoutes = MixModulation(.volume(track.id), in: project, inputs: modulation, follower: follower)
+            let panRoutes = MixModulation(.pan(track.id), in: project, inputs: modulation, follower: follower)
             guard volume != nil || pan != nil || volumeRoutes != nil || panRoutes != nil || (throughMaster && masterMoves)
             else { return nil }
             var mix = MovingMix(strip: track.mixer, volume: volume, pan: pan, master: throughMaster ? masterMix : nil)
@@ -367,7 +378,7 @@ public struct EngineSnapshot: Sendable {
                 guard let bus = busOf[send.target], audible || soloedReturns.contains(send.target) else { return nil }
                 let level = Self.linear(send.levelDB)
                 let lane = automation[.send(track.id, to: send.target)]
-                let routes = MixModulation(.send(track.id, to: send.target), in: project, inputs: modulation)
+                let routes = MixModulation(.send(track.id, to: send.target), in: project, inputs: modulation, follower: follower)
                 let pre = moving(track, false)
                 guard level > 0 || lane != nil || routes != nil else { return nil }
                 var movingSend: MovingSend?
@@ -418,7 +429,7 @@ public struct EngineSnapshot: Sendable {
                 let address = ParameterAddress(.track(track.id), parameter.key)
                 let lane = automation[address].map { PatchAutomation(parameter, lane: $0) }
                 if let lane { patchLanes.append(lane) }
-                if let routes = MixModulation(address, in: project, inputs: modulation) {
+                if let routes = MixModulation(address, in: project, inputs: modulation, follower: follower) {
                     patchRoutes.append(PatchModulation(index: PatchAutomation.index(of: parameter), lane: lane, routes: routes))
                 }
             }

@@ -710,6 +710,16 @@ final class PluginHost {
         loaded[slot]?.unit as? StandardEffectUnit
     }
 
+    /// The level of the song's Envelope Follower now, as the engine reads it for `envelope.1`: the
+    /// first one that plays, tracks in their order, then the master; nil while none is loaded.
+    func followerLevel(in project: Project) -> Double? {
+        let inserts = project.tracks.flatMap(\.inserts) + project.masterInserts
+        for insert in inserts where !insert.isBypassed {
+            if let level = standardEffect(.insert(insert.id))?.modulationLevel { return level }
+        }
+        return nil
+    }
+
     func automatableParameters(_ slot: Slot) -> [PluginParameterInfo] {
         guard let unit = loaded[slot]?.unit else { return [] }
         return (unit.parameterTree?.allParameters ?? []).compactMap { parameter in

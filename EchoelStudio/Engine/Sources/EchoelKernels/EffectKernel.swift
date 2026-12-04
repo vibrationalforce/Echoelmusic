@@ -54,6 +54,8 @@ public final class EffectKernel: @unchecked Sendable {
     private let revision = Atomic<UInt64>(0)
     private var applied: UInt64 = .max
     private let reductionBits = Atomic<UInt32>(0)
+    /// The envelope follower's level (`Float` bits), written by the render thread after each block.
+    private let levelBits = Atomic<UInt32>(0)
     /// The song's key (`SongKey.packed`), which the harmonizer's key-following styles sing in. Any
     /// thread writes it (`follow(key:)`); the render thread picks it up with the parameters. Until
     /// a host tells it — another app has no song key — it is C, with no scale: major on C.
@@ -112,6 +114,20 @@ public final class EffectKernel: @unchecked Sendable {
     private let squish: Squish?
     private let deepmaster: Deepmaster?
     private let duck: Duck?
+    private let envelopeFollower: EnvelopeFollower?
+    private let harmonics: Harmonics?
+    private let whirltool: Whirltool?
+    private let tubeStage: TubeStage?
+    /// Render thread: where the host said its song is before this block, until the block has
+    /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
+    private var hostTold = false
+    private var hostBeat = 0.0
+    private var hostPlaying = true
+    /// The beat the host told last while it played; not a number before it tells one and after
+    /// any call while it is stopped.
+    private var heardBeat = Double.nan
+    /// The frames of the block `process` was called with, which a glide renders in pieces.
+    private var blockFrames = 0
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -169,6 +185,10 @@ public final class EffectKernel: @unchecked Sendable {
         squish = effect == .squish ? Squish(sampleRate: self.sampleRate) : nil
         deepmaster = effect == .deepmaster ? Deepmaster(sampleRate: self.sampleRate) : nil
         duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
+        envelopeFollower = effect == .envelopeFollower ? EnvelopeFollower(sampleRate: self.sampleRate) : nil
+        harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
+        whirltool = effect == .whirltool ? Whirltool(sampleRate: self.sampleRate) : nil
+        tubeStage = effect == .tubeStage ? TubeStage(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -271,21 +291,40 @@ public final class EffectKernel: @unchecked Sendable {
     /// The key the effect plays in now.
     public var key: SongKey { SongKey(packed: keyBits.load(ordering: .relaxed)) }
 
+    /// The envelope follower's level after the last block, 0 … 1, for the engine to move other
+    /// values with; nil for every other effect. Any thread reads it.
+    public var followerLevel: Double? {
+        guard effect == .envelopeFollower else { return nil }
+        return Double(Float(bitPattern: levelBits.load(ordering: .relaxed)))
+    }
+
     /// Whether the effect keeps time with the host's beat (`follow(beat:tempo:isPlaying:)`): the
-    /// Duck. A unit asks its host where the song is only for such an effect.
-    public var keepsTime: Bool { effect == .duck }
+    /// Duck and Whirltool. A unit asks its host where the song is only for such an effect.
+    public var keepsTime: Bool { effect == .duck || effect == .whirltool }
 
     /// Render thread, before a block: where the host's song is — the beat (in quarter notes) at the
     /// block's first frame, the tempo, and whether the transport moves. Every effect but the Duck
-    /// ignores it.
+    /// and Whirltool ignores it. Whirltool takes it with the block's first frames: its curve and
+    /// its half-speed slices go to the host's place when playback starts or jumps, and its curve
+    /// stands while a host that follows the transport is stopped. A host that says it plays while
+    /// its beat stands (one with no transport state) tells no place: the curve runs on by
+    /// itself, as the Duck's cycle does, until the beat moves again.
     public func follow(beat: Double, tempo: Double, isPlaying: Bool) {
         duck?.follow(beat: beat, tempo: tempo, isPlaying: isPlaying)
+        guard whirltool != nil else { return }
+        follow(tempo: tempo)
+        let stands = isPlaying && beat == heardBeat
+        heardBeat = isPlaying ? beat : .nan
+        hostBeat = stands ? .nan : beat
+        hostPlaying = isPlaying
+        hostTold = true
     }
 
     /// How far the output sits behind the input, in seconds: the pitch correction's delay, the
     /// multiband clipper's oversampling and look-ahead (`MultibandClipper.latencySamples`) and the
     /// tape's line, read 6 ms behind with no dry path (`Tape.baseSeconds`; its wow sways around
-    /// that point), Deepmaster's limiter window and oversampling filters (`Deepmaster.latency`);
+    /// that point), Deepmaster's limiter window and oversampling filters (`Deepmaster.latency`),
+    /// the tube stage's oversampling filters (`TubeStage.latencySamples`);
     /// 0 for every other effect (the harmonizer's voices lag, its dry sound does not).
     public var latencySeconds: Double {
         switch effect {
@@ -293,6 +332,7 @@ public final class EffectKernel: @unchecked Sendable {
         case .multibandClipper: Double(MultibandClipper.latencySamples) / sampleRate
         case .tape: Tape.baseSeconds
         case .deepmaster: Double(deepmaster?.latency ?? 0) / sampleRate
+        case .tubeStage: Double(TubeStage.latencySamples) / sampleRate
         default: 0
         }
     }
@@ -300,6 +340,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// The longest tail a kernel reports: a 2 s delay at feedback 0.95 would ring for minutes, and a
     /// host that waits that long after the input stops has a sound that is long inaudible.
     public static let longestTailSeconds = 30.0
+    /// How long Whirltool's chamber rings at most: the cistern returns 0.91 of a pass of up to
+    /// 107 ms, so it falls by 60 dB in 73 passes.
+    static let whirltoolChamberSeconds = 8.0
 
     /// How long the output goes on after the input stops, in seconds (what an Audio Unit reports as
     /// its `tailTime`), from the values set now. Any thread: it reads the parameters' atomics and
@@ -307,7 +350,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// and one line; the delay repeats until its feedback has fallen by 60 dB; the chorus, flanger
     /// (with its feedback), phaser and tape for their longest line; the granulator as far back as a
     /// grain reads, plus a grain; the pitch correction and the harmonizer their heads' reach; the
-    /// multiband clipper and Deepmaster their look-ahead. Every other effect stops with its input: 0. Never more
+    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring; the Tube Stage, behind its
+    /// oversampling's wait, until its DC blocker has given back a clipped sound's offset. Every
+    /// other effect stops with its input: 0. Never more
     /// than `longestTailSeconds`, never negative, never NaN.
     public var tailSeconds: Double {
         func held(_ address: Int) -> Double { Double(parameter(address)) }
@@ -337,6 +382,10 @@ public final class EffectKernel: @unchecked Sendable {
             tail = Harmonizer.tailSeconds
         case .multibandClipper, .deepmaster:
             tail = latencySeconds
+        case .tubeStage:
+            tail = latencySeconds + TubeStage.tailSeconds
+        case .harmonics:
+            tail = Harmonics.tailSeconds
         case .squish:
             // The room rings for its decay; the echo, on the grid, until its feedback has fallen by 60 dB;
             // the Foundation resonator for Ring, the time it takes to fall by 60 dB, wash or not.
@@ -344,11 +393,35 @@ public final class EffectKernel: @unchecked Sendable {
             let echo = 60 / Swift.max(tempo, 20) * grid * (1 + Self.repeatsUntilSilent(feedback: held(20)))
             let room = held(14) > 0 ? Swift.max(held(15), echo) : 0
             tail = Swift.max(room, held(12) > 0 ? held(11) : 0)
+        case .whirltool:
+            // A frozen loop and a medium's noise sound on without an input. Otherwise the dotted
+            // echo until its feedback has fallen by 60 dB, the chamber (its longest, the cistern,
+            // about 8 s) and, at half speed, the two beats a slice plays for; the pitch voices
+            // read 90 ms back. Before them the filter rings on at its cutoff, the longer the lower
+            // that stands: the curve and the envelope carry it down by their depths at most, and
+            // nothing carries it below 20 Hz.
+            let frozen = held(22) >= 0.5
+            let hisses = held(18).rounded() != 0 && held(20) > 0 && held(27) > 0
+            let beat = 60 / Swift.min(Swift.max(tempo, 20), 500)
+            let echo = held(13) > 0 ? 0.75 * beat * (1 + Self.repeatsUntilSilent(feedback: held(14))) : 0
+            let chamber = held(21) > 0 ? Self.whirltoolChamberSeconds : 0
+            let slices = held(17) >= 0.5 ? 2 * beat : 0
+            let lowest = Swift.max(20, held(0) * Foundation.pow(2, -(Swift.abs(held(5)) + Swift.abs(held(6)))))
+            let ring = Self.ringSeconds(resonance: held(1), hertz: lowest)
+            tail = frozen || hisses ? Self.longestTailSeconds
+                : Swift.min(0.09 + ring + slices + Swift.max(echo, chamber), Self.longestTailSeconds)
         default:
             tail = 0
         }
         guard tail.isFinite else { return 0 }
         return Swift.min(Swift.max(tail, 0), Self.longestTailSeconds)
+    }
+
+    /// How long a two-pole filter of quality `resonance` rings on at `hertz` until it has fallen by
+    /// 60 dB. Its ring falls as exp(−π·f·t/Q), so that takes ln(1000)·Q/(π·f) seconds.
+    static func ringSeconds(resonance: Double, hertz: Double) -> Double {
+        guard resonance.isFinite, hertz.isFinite, resonance > 0, hertz > 0 else { return 0 }
+        return 2.198_8 * resonance / hertz
     }
 
     /// How many times a loop with `feedback` goes round before it has fallen by 60 dB; 0 without
@@ -396,10 +469,16 @@ public final class EffectKernel: @unchecked Sendable {
         squish?.reset()
         deepmaster?.reset()
         duck?.reset()
+        envelopeFollower?.reset()
+        harmonics?.reset()
+        whirltool?.reset()
+        tubeStage?.reset()
+        if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
     /// Render thread: processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
+        blockFrames = frames
         let current = revision.load(ordering: .acquiring)
         if current != applied {
             applied = current
@@ -513,6 +592,23 @@ public final class EffectKernel: @unchecked Sendable {
             deepmaster.process(left: left, right: right, frames: frames)
             reductionBits.store(Float(deepmaster.reduction).bitPattern, ordering: .relaxed)
         case .duck: duck?.process(left: left, right: right, frames: frames)
+        case .envelopeFollower:
+            guard let envelopeFollower else { return }
+            envelopeFollower.process(left: left, right: right, frames: frames)
+            levelBits.store(Float(envelopeFollower.level).bitPattern, ordering: .relaxed)
+        case .harmonics: harmonics?.process(left: left, right: right, frames: frames)
+        case .whirltool:
+            guard let whirltool else { return }
+            whirltool.tempo = Double(Float(bitPattern: tempoBits.load(ordering: .relaxed)))
+            if hostTold {
+                hostTold = false
+                whirltool.transportRunning = hostPlaying
+                // The whole block: the host tells its place once a block, and a glide renders the
+                // block in pieces.
+                whirltool.followTransport(playing: hostPlaying, beat: hostBeat, frames: blockFrames)
+            }
+            whirltool.process(left: left, right: right, frames: frames)
+        case .tubeStage: tubeStage?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -809,6 +905,56 @@ public final class EffectKernel: @unchecked Sendable {
             let s = Duck.Settings(rate: Int(value(0).rounded()), depth: value(1), attack: value(2), release: value(3),
                                   curve: value(4), offset: value(5))
             if s != duck.settings { duck.settings = s }
+        case .envelopeFollower:
+            guard let envelopeFollower else { return }
+            let s = EnvelopeFollower.Settings(attack: value(0), release: value(1), gain: value(2), floor: value(3))
+            if s != envelopeFollower.settings { envelopeFollower.settings = s }
+        case .harmonics:
+            guard let harmonics else { return }
+            let s = Harmonics.Settings(evenDrive: value(0), evenFrequency: value(1), evenLevel: value(2), oddDrive: value(3),
+                                       oddFrequency: value(4), oddLevel: value(5), channels: Int(value(6).rounded()),
+                                       output: value(7))
+            if s != harmonics.settings { harmonics.settings = s }
+        case .whirltool:
+            guard let whirltool else { return }
+            // Built as a whole value: a field changed in place on the unit allocates (`Whirltool`).
+            var s = Whirltool.Settings()
+            s.cutoff = value(0)
+            s.resonance = value(1)
+            s.filter = Int(value(2).rounded())
+            s.curve = Int(value(3).rounded())
+            s.cycle = Int(value(4).rounded())
+            s.curveDepth = value(5)
+            s.envelopeDepth = value(6)
+            s.attack = value(7) * 1_000
+            s.release = value(8) * 1_000
+            // No MIDI reaches an effect: the cutoff stays where the note 60 leaves it.
+            s.midiTracking = 0
+            s.voiceA = value(9)
+            s.voiceB = value(10)
+            s.harmony = value(11)
+            s.drive = value(12)
+            s.echo = value(13)
+            s.feedback = value(14)
+            s.mix = value(15)
+            s.motionMode = Int(value(16).rounded())
+            s.halfSpeed = value(17) >= 0.5
+            s.medium = Int(value(18).rounded())
+            s.motionEffect = Int(value(19).rounded())
+            s.texture = value(20)
+            s.stoneRoom = value(21)
+            s.freeze = value(22) >= 0.5
+            s.voicing = Int(value(23).rounded())
+            s.architecture = Int(value(24).rounded())
+            s.wow = value(25) * 100
+            s.flutter = value(26) * 100
+            s.noise = value(27) * 100
+            if s != whirltool.settings { whirltool.settings = s }
+        case .tubeStage:
+            guard let tubeStage else { return }
+            let s = TubeStage.Settings(type: Int(value(0).rounded()), input: value(1), bias: value(2), tone: value(3),
+                                       mix: value(4), output: value(5))
+            if s != tubeStage.settings { tubeStage.settings = s }
         }
     }
 
@@ -1159,6 +1305,60 @@ public final class EffectKernel: @unchecked Sendable {
             add("release", "Release", 0.05...1, 0.5, .amount)
             add("curve", "Curve", 0...1, 0.5, .amount)
             add("offset", "Offset", 0...1, 0, .amount)
+        case .envelopeFollower:
+            add("attack", "Attack", 0.0001...0.5, 0.005, .seconds)
+            add("release", "Release", 0.005...3, 0.15, .seconds)
+            add("gain", "Gain", -24...24, 0, .decibels)
+            add("floor", "Floor", -90...(-6), -48, .decibels)
+        case .harmonics:
+            add("evenDrive", "2nd Drive", 0...1, 0.5, .amount)
+            add("evenFrequency", "2nd Frequency", 20...8_000, 150, .hertz)
+            add("evenLevel", "2nd Level", 0...1, 0.4, .amount)
+            add("oddDrive", "3rd Drive", 0...1, 0.4, .amount)
+            add("oddFrequency", "3rd Frequency", 20...8_000, 1_000, .hertz)
+            add("oddLevel", "3rd Level", 0...1, 0.2, .amount)
+            choose("channels", "Channels", Harmonics.channelNames, 0)
+            add("output", "Output", -12...12, 0, .decibels)
+        case .whirltool:
+            // The desktop plug-in's order. Left out until there is a way to play them: MIDI
+            // Tracking and the motion mode "MIDI retrigger" (no MIDI reaches an effect), and the
+            // curve "Draw" with its 32 points (it wants a curve editor, not 32 fields). Each is the
+            // last of its list there, so it can be added at the end here.
+            add("cutoff", "Cutoff", 30...16_000, 2_200, .hertz)
+            add("resonance", "Resonance", 0.5...9, 0.8, .ratio)
+            choose("filter", "Filter", Whirltool.Settings.filterNames, 0)
+            choose("curve", "Curve", Array(Whirltool.Settings.curveNames.prefix(5)), 0)
+            choose("cycle", "Cycle", Whirltool.Settings.cycleNames, 3)
+            add("curveDepth", "Curve Depth", -5...5, 1, .amount)
+            add("envelopeDepth", "Envelope Depth", -5...5, 1, .amount)
+            add("attack", "Attack", 0.001...0.3, 0.008, .seconds)
+            add("release", "Release", 0.01...2, 0.16, .seconds)
+            add("voiceA", "Voice A", -24...24, 7, .amount)
+            add("voiceB", "Voice B", -24...24, 12, .amount)
+            add("harmony", "Harmony", 0...1, 0.25, .amount)
+            add("drive", "Drive", 0...24, 1, .decibels)
+            add("echo", "Echo", 0...1, 0.15, .amount)
+            add("feedback", "Echo Feedback", 0...0.85, 0.4, .amount)
+            add("mix", "Mix", 0...1, 0.7, .amount)
+            choose("motionMode", "Motion", Array(Whirltool.Settings.motionModeNames.prefix(2)), 0)
+            add("halfSpeed", "Half Speed", 0...1, 0, .boolean)
+            choose("medium", "Medium", Whirltool.Settings.mediumNames, 0)
+            choose("motionEffect", "Modulation", Whirltool.Settings.motionEffectNames, 0)
+            add("texture", "Texture", 0...1, 0.65, .amount)
+            add("stoneRoom", "Stone Chamber", 0...1, 0, .amount)
+            add("freeze", "Freeze", 0...1, 0, .boolean)
+            choose("voicing", "Harmony Mode", Whirltool.Settings.voicingNames, 0)
+            choose("architecture", "Chamber", Whirltool.Settings.architectureNames, 0)
+            add("wow", "Wow", 0...1.5, 1, .amount)
+            add("flutter", "Flutter", 0...1.5, 1, .amount)
+            add("noise", "Noise", 0...1.5, 1, .amount)
+        case .tubeStage:
+            choose("type", "Valve", TubeStage.typeNames, 0)
+            add("input", "Input", -12...36, 6, .decibels)
+            add("bias", "Bias", -1...1, 0, .amount)
+            add("tone", "Tone", 1_000...20_000, 20_000, .hertz)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
         }
         return list
     }
