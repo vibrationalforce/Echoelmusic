@@ -17,6 +17,7 @@ struct StandardEffectPanel: View {
     let owner: ParameterAddress.Owner
     let insert: InsertID
     let effect: StandardEffect
+    @State private var randomizeError: String?
     /// The narrowest column, as on the Sound page: it grows with the text, so the fields go to one
     /// column at large sizes instead of cutting their words (W18, M10).
     @ScaledMetric(relativeTo: .body) private var columnWidth: CGFloat = 150
@@ -38,6 +39,17 @@ struct StandardEffectPanel: View {
             if effect == .harmonizer, let style = shownParameters.first, style.identifier == "style" {
                 HarmonyStyleNote(address: insertAddress(of: style), parameter: style)
             }
+            Button {
+                guard engine.plugins.store(into: store, only: .insert(insert), title: "Plugin Settings") else { return }
+                do {
+                    try StandardEffectSettings.randomize(insert, owner: owner, in: store, seed: UInt64.random(in: .min ... .max))
+                    randomizeError = nil
+                } catch {
+                    randomizeError = error.localizedDescription
+                }
+            } label: { Label("Randomize", systemImage: "dice") }
+            .disabled(!engine.plugins.isLoaded(.insert(insert)))
+            if let randomizeError { Text(randomizeError).font(Theme.Font.caption) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
                       alignment: .leading, spacing: Theme.Space.s) {
                 ForEach(shownParameters, id: \.address) { parameter in
