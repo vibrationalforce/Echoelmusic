@@ -872,36 +872,52 @@ final class EffectKernelTests: XCTestCase {
     }
 
     /// A host's ramp runs over its frames exactly where the kernel says it can: a number moves in a
-    /// straight line — a tenth of the way after a tenth of a one-second ramp — and a named choice,
-    /// a switch and the delay's time (which glides itself) take the end value at once.
+    /// straight line — a tenth of the way after a tenth of a ramp of a tenth of a second — and a
+    /// named choice, a switch and the delay's time (which glides itself) take the end value at
+    /// once. Each parameter has a kernel of its own, and they run side by side (`sideBySide`).
     func testAHostsRampRunsOverItsFramesExactlyWhereTheKernelCanRamp() {
-        let silence = [Float](repeating: 0, count: 256)
-        let tenth = [Float](repeating: 0, count: 4_800)
+        var all: [(effect: StandardEffect, parameter: EffectParameter)] = []
         for effect in StandardEffect.allCases {
-            for p in EffectKernel.parameters(for: effect) {
-                let kernel = EffectKernel(effect: effect, sampleRate: rate)
-                _ = process(kernel, silence)
-                let start = kernel.playingValue(p.address)
-                let end = p.defaultValue - p.range.lowerBound > p.range.upperBound - p.defaultValue
-                    ? p.range.lowerBound : p.range.upperBound
-                kernel.rampParameter(p.address, to: end, frames: 48_000)
-                XCTAssertEqual(kernel.parameter(p.address), end, "\(effect) \(p.identifier) is set to its end")
-                _ = process(kernel, tenth)
-                let now = kernel.playingValue(p.address)
-                let label = "\(effect) \(p.identifier)"
-                if EffectKernel.canRamp(effect, p.address) {
-                    XCTAssertEqual(now, start + (end - start) * 0.1, accuracy: abs(end - start) * 1e-3, label)
-                } else {
-                    XCTAssertEqual(now, end, label)
-                }
-                if p.unit == .choice || p.unit == .boolean {
-                    XCTAssertFalse(EffectKernel.canRamp(effect, p.address), "\(label) never ramps")
-                }
-            }
+            for parameter in EffectKernel.parameters(for: effect) { all.append((effect, parameter)) }
         }
+        let ramped = all
+        // The test case is only read by the work: the rate.
+        let test = Apart(value: self)
+        let wrong = sideBySide(ramped.count) { index -> [String] in
+            test.value.rampGoesWrong(ramped[index].effect, ramped[index].parameter)
+        }.flatMap { $0 }
+        XCTAssertEqual(wrong, [], wrong.joined(separator: "\n"))
         XCTAssertFalse(EffectKernel.canRamp(.delay, 0), "the delay's time glides itself")
         XCTAssertTrue(EffectKernel.canRamp(.reverb, 1))
         XCTAssertFalse(EffectKernel.canRamp(.reverb, 99))
+    }
+
+    /// What a ramp of `p` over 4,800 frames does that it should not, 480 frames in, as text —
+    /// empty when it runs as the test above says.
+    private func rampGoesWrong(_ effect: StandardEffect, _ p: EffectParameter) -> [String] {
+        var wrong: [String] = []
+        let label = "\(effect) \(p.identifier)"
+        let kernel = EffectKernel(effect: effect, sampleRate: rate)
+        _ = process(kernel, [Float](repeating: 0, count: 256))
+        let start = kernel.playingValue(p.address)
+        let end = p.defaultValue - p.range.lowerBound > p.range.upperBound - p.defaultValue
+            ? p.range.lowerBound : p.range.upperBound
+        kernel.rampParameter(p.address, to: end, frames: 4_800)
+        if kernel.parameter(p.address) != end { wrong.append("\(label) is not set to its end") }
+        _ = process(kernel, [Float](repeating: 0, count: 480))
+        let now = kernel.playingValue(p.address)
+        if EffectKernel.canRamp(effect, p.address) {
+            let tenth = start + (end - start) * 0.1
+            if !(abs(now - tenth) <= abs(end - start) * 1e-3) {
+                wrong.append("\(label) is at \(now), not a tenth of the way at \(tenth)")
+            }
+        } else if now != end {
+            wrong.append("\(label) is at \(now), not at its end \(end)")
+        }
+        if p.unit == .choice || p.unit == .boolean, EffectKernel.canRamp(effect, p.address) {
+            wrong.append("\(label) ramps, and a choice or a switch never does")
+        }
+        return wrong
     }
 
     /// A ramp shorter than a glide is stretched to one, so a host's 32-frame step still glides; a
