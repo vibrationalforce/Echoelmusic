@@ -8,9 +8,12 @@ import XCTest
 final class EffectKernelPresetTests: XCTestCase {
     private let rate = 48_000.0
 
-    func testSquishOffersTheDesktopProgramsAndNoOtherEffectAnyYet() {
+    func testSquishAndDeepmasterOfferTheDesktopPresetsAndNoOtherEffectAnyYet() {
         XCTAssertEqual(EffectKernelPreset.factory(for: .squish).map(\.name), Squish.presets.map(\.name))
-        let others = StandardEffect.allCases.filter { $0 != .squish && !EffectKernelPreset.factory(for: $0).isEmpty }
+        XCTAssertEqual(EffectKernelPreset.factory(for: .deepmaster).map(\.name), Deepmaster.presets.map(\.name))
+        let others = StandardEffect.allCases.filter {
+            $0 != .squish && $0 != .deepmaster && !EffectKernelPreset.factory(for: $0).isEmpty
+        }
         XCTAssertEqual(others, [])
     }
 
@@ -21,14 +24,53 @@ final class EffectKernelPresetTests: XCTestCase {
         XCTAssertEqual(Set(EffectKernelPreset.values(of: Squish.Settings()).keys), identifiers)
     }
 
-    func testEveryValueIsInsideItsRangeAndInitIsTheDefaults() {
-        let rows = EffectKernel.parameters(for: .squish)
-        let presets = EffectKernelPreset.factory(for: .squish)
-        XCTAssertEqual(presets.first?.values, rows.map(\.defaultValue), "Init is the kernel's defaults")
-        for preset in presets {
-            XCTAssertEqual(preset.values.count, rows.count, preset.name)
-            for (row, value) in zip(rows, preset.values) {
-                XCTAssertTrue(row.range.contains(value), "\(preset.name): \(row.identifier) \(value)")
+    /// Deepmaster's table has a value for every address, from the kernel's mapping read backwards:
+    /// a kernel given a value at every address applies settings whose table is those values again.
+    /// Seven rounds, each switch on or off by one bit of its address and each number at a place of
+    /// its own, so two addresses swapped or a number in the wrong unit comes back different.
+    func testDeepmastersTableIsTheKernelsMappingBackwards() throws {
+        let rows = EffectKernel.parameters(for: .deepmaster)
+        XCTAssertEqual(EffectKernelPreset.values(of: Deepmaster.Settings()).count, rows.count)
+        for round in 0..<7 {
+            let sent = rows.map { row -> Float in
+                let span = row.range.upperBound - row.range.lowerBound
+                switch row.unit {
+                case .boolean: return Float((row.address >> round) & 1)
+                case .choice: return Float((row.address + round) % (Int(span) + 1))
+                default:
+                    let place = Float((row.address * 37 + round * 13) % 101) / 100
+                    return row.range.lowerBound + span * (0.1 + 0.8 * place)
+                }
+            }
+            let kernel = EffectKernel(effect: .deepmaster, sampleRate: rate)
+            for (address, value) in sent.enumerated() { kernel.setParameter(address, value) }
+            var left = [Float](repeating: 0, count: 64), right = left
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    guard let lp = l.baseAddress, let rp = r.baseAddress else { return }
+                    kernel.process(left: lp, right: rp, frames: 64)
+                }
+            }
+            let back = EffectKernelPreset.values(of: try XCTUnwrap(kernel.deepmaster).settings)
+            XCTAssertEqual(back.count, rows.count)
+            for (row, (value, read)) in zip(rows, zip(sent, back)) {
+                XCTAssertEqual(read, value, accuracy: 1e-5 * Swift.max(1, Swift.abs(value)),
+                               "round \(round): \(row.identifier)")
+            }
+        }
+    }
+
+    func testEveryValueIsInsideItsRangeAndTheFirstIsTheDefaults() {
+        for effect in [StandardEffect.squish, .deepmaster] {
+            let rows = EffectKernel.parameters(for: effect)
+            let presets = EffectKernelPreset.factory(for: effect)
+            XCTAssertEqual(presets.first?.values, rows.map(\.defaultValue),
+                           "\(effect): the first is the kernel's defaults")
+            for preset in presets {
+                XCTAssertEqual(preset.values.count, rows.count, preset.name)
+                for (row, value) in zip(rows, preset.values) {
+                    XCTAssertTrue(row.range.contains(value), "\(preset.name): \(row.identifier) \(value)")
+                }
             }
         }
     }
@@ -70,6 +112,48 @@ final class EffectKernelPresetTests: XCTestCase {
         }
         for (preset, apart) in zip(presets, worst) {
             XCTAssertLessThan(apart, 1e-3, "\(preset.name) plays as its program")
+        }
+    }
+
+    /// A kernel set to a Deepmaster preset plays the preset: the same stereo program through the
+    /// kernel and through Deepmaster with the preset's settings comes out the same, within the
+    /// Float precision of the kernel's values.
+    func testAKernelSetToADeepmasterPresetSoundsAsThePreset() {
+        let frames = 12_000
+        let program = (0..<frames).map { (n: Int) -> (Float, Float) in
+            let t = Double(n) / rate, kick = Double(n % 6_000) / rate
+            let hit = Foundation.exp(-kick * 22) * Foundation.sin(2 * Double.pi * 52 * kick) * 0.8
+            return (Float(hit + 0.3 * Foundation.sin(2 * Double.pi * 220 * t)),
+                    Float(0.9 * hit + 0.25 * Foundation.sin(2 * Double.pi * 3_300 * t)))
+        }
+        let presets = EffectKernelPreset.factory(for: .deepmaster)
+        let worst = sideBySide(presets.count) { index -> Float in
+            let kernel = EffectKernel(effect: .deepmaster, sampleRate: 48_000)
+            for (address, value) in presets[index].values.enumerated() { kernel.setParameter(address, value) }
+            let master = Deepmaster(sampleRate: 48_000, settings: Deepmaster.presets[index].settings)
+            var a = program.map(\.0), b = program.map(\.1), c = a, d = b
+            a.withUnsafeMutableBufferPointer { l in
+                b.withUnsafeMutableBufferPointer { r in
+                    guard let lp = l.baseAddress, let rp = r.baseAddress else { return }
+                    var start = 0
+                    while start < frames {
+                        let n = Swift.min(256, frames - start)
+                        kernel.process(left: lp + start, right: rp + start, frames: n)
+                        start += n
+                    }
+                }
+            }
+            c.withUnsafeMutableBufferPointer { l in
+                d.withUnsafeMutableBufferPointer { r in
+                    guard let lp = l.baseAddress, let rp = r.baseAddress else { return }
+                    master.process(left: lp, right: rp, frames: frames)
+                }
+            }
+            let left = zip(a, c).reduce(Float(0)) { Swift.max($0, Swift.abs($1.0 - $1.1)) }
+            return zip(b, d).reduce(left) { Swift.max($0, Swift.abs($1.0 - $1.1)) }
+        }
+        for (preset, apart) in zip(presets, worst) {
+            XCTAssertLessThan(apart, 1e-3, "\(preset.name) plays as the preset")
         }
     }
 }

@@ -112,7 +112,8 @@ public final class EffectKernel: @unchecked Sendable {
     private let multibandClipper: MultibandClipper?
     private let deEsser: DeEsser?
     private let squish: Squish?
-    private let deepmaster: Deepmaster?
+    /// Internal, not private: the preset tests read the settings the kernel gave it.
+    let deepmaster: Deepmaster?
     private let duck: Duck?
     private let envelopeFollower: EnvelopeFollower?
     private let harmonics: Harmonics?
