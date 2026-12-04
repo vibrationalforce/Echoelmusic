@@ -463,7 +463,8 @@ public enum AgentTools {
                                                  "envelopefollower": .envelopeFollower, "envelope": .envelopeFollower,
                                                  "follower": .envelopeFollower, "envfollower": .envelopeFollower,
                                                  "harmonics": .harmonics, "exciter": .harmonics, "harmonicgenerator": .harmonics,
-                                                 "overtones": .harmonics, "character": .harmonics]
+                                                 "overtones": .harmonics, "character": .harmonics,
+                                                 "whirltool": .whirltool, "whirl": .whirltool, "motionfilter": .whirltool, "movingfilter": .whirltool]
         guard let effect = aliases[key] else {
             throw AgentError.invalid("There is no effect \"\(name)\". Effects: \(StandardEffect.allCases.map(\.title).joined(separator: ", ")).")
         }

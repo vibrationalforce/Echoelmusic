@@ -116,6 +116,12 @@ public final class EffectKernel: @unchecked Sendable {
     private let duck: Duck?
     private let envelopeFollower: EnvelopeFollower?
     private let harmonics: Harmonics?
+    private let whirltool: Whirltool?
+    /// Render thread: where the host said its song is before this block, until the block has
+    /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
+    private var hostTold = false
+    private var hostBeat = 0.0
+    private var hostPlaying = true
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -175,6 +181,7 @@ public final class EffectKernel: @unchecked Sendable {
         duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
         envelopeFollower = effect == .envelopeFollower ? EnvelopeFollower(sampleRate: self.sampleRate) : nil
         harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
+        whirltool = effect == .whirltool ? Whirltool(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -285,14 +292,21 @@ public final class EffectKernel: @unchecked Sendable {
     }
 
     /// Whether the effect keeps time with the host's beat (`follow(beat:tempo:isPlaying:)`): the
-    /// Duck. A unit asks its host where the song is only for such an effect.
-    public var keepsTime: Bool { effect == .duck }
+    /// Duck and Whirltool. A unit asks its host where the song is only for such an effect.
+    public var keepsTime: Bool { effect == .duck || effect == .whirltool }
 
     /// Render thread, before a block: where the host's song is — the beat (in quarter notes) at the
     /// block's first frame, the tempo, and whether the transport moves. Every effect but the Duck
-    /// ignores it.
+    /// and Whirltool ignores it. Whirltool takes it with the block's first frames: its curve and
+    /// its half-speed slices go to the host's place when playback starts or jumps, and its curve
+    /// stands while a host that follows the transport is stopped.
     public func follow(beat: Double, tempo: Double, isPlaying: Bool) {
         duck?.follow(beat: beat, tempo: tempo, isPlaying: isPlaying)
+        guard whirltool != nil else { return }
+        follow(tempo: tempo)
+        hostBeat = beat
+        hostPlaying = isPlaying
+        hostTold = true
     }
 
     /// How far the output sits behind the input, in seconds: the pitch correction's delay, the
@@ -313,6 +327,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// The longest tail a kernel reports: a 2 s delay at feedback 0.95 would ring for minutes, and a
     /// host that waits that long after the input stops has a sound that is long inaudible.
     public static let longestTailSeconds = 30.0
+    /// How long Whirltool's chamber rings at most: the cistern returns 0.91 of a pass of up to
+    /// 107 ms, so it falls by 60 dB in 73 passes.
+    static let whirltoolChamberSeconds = 8.0
 
     /// How long the output goes on after the input stops, in seconds (what an Audio Unit reports as
     /// its `tailTime`), from the values set now. Any thread: it reads the parameters' atomics and
@@ -357,6 +374,18 @@ public final class EffectKernel: @unchecked Sendable {
             let echo = 60 / Swift.max(tempo, 20) * grid * (1 + Self.repeatsUntilSilent(feedback: held(20)))
             let room = held(14) > 0 ? Swift.max(held(15), echo) : 0
             tail = Swift.max(room, held(12) > 0 ? held(11) : 0)
+        case .whirltool:
+            // A frozen loop and a medium's noise sound on without an input. Otherwise the dotted
+            // echo until its feedback has fallen by 60 dB, the chamber (its longest, the cistern,
+            // about 8 s) and, at half speed, the two beats a slice plays for; the pitch voices
+            // read 90 ms back.
+            let frozen = held(22) >= 0.5
+            let hisses = held(18).rounded() != 0 && held(20) > 0 && held(27) > 0
+            let beat = 60 / Swift.min(Swift.max(tempo, 20), 500)
+            let echo = held(13) > 0 ? 0.75 * beat * (1 + Self.repeatsUntilSilent(feedback: held(14))) : 0
+            let chamber = held(21) > 0 ? Self.whirltoolChamberSeconds : 0
+            let slices = held(17) >= 0.5 ? 2 * beat : 0
+            tail = frozen || hisses ? Self.longestTailSeconds : 0.09 + slices + Swift.max(echo, chamber)
         default:
             tail = 0
         }
@@ -411,6 +440,7 @@ public final class EffectKernel: @unchecked Sendable {
         duck?.reset()
         envelopeFollower?.reset()
         harmonics?.reset()
+        whirltool?.reset()
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
@@ -534,6 +564,15 @@ public final class EffectKernel: @unchecked Sendable {
             envelopeFollower.process(left: left, right: right, frames: frames)
             levelBits.store(Float(envelopeFollower.level).bitPattern, ordering: .relaxed)
         case .harmonics: harmonics?.process(left: left, right: right, frames: frames)
+        case .whirltool:
+            guard let whirltool else { return }
+            whirltool.tempo = Double(Float(bitPattern: tempoBits.load(ordering: .relaxed)))
+            if hostTold {
+                hostTold = false
+                whirltool.transportRunning = hostPlaying
+                whirltool.followTransport(playing: hostPlaying, beat: hostBeat, frames: frames)
+            }
+            whirltool.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -840,6 +879,41 @@ public final class EffectKernel: @unchecked Sendable {
                                        oddFrequency: value(4), oddLevel: value(5), channels: Int(value(6).rounded()),
                                        output: value(7))
             if s != harmonics.settings { harmonics.settings = s }
+        case .whirltool:
+            guard let whirltool else { return }
+            // Built as a whole value: a field changed in place on the unit allocates (`Whirltool`).
+            var s = Whirltool.Settings()
+            s.cutoff = value(0)
+            s.resonance = value(1)
+            s.filter = Int(value(2).rounded())
+            s.curve = Int(value(3).rounded())
+            s.cycle = Int(value(4).rounded())
+            s.curveDepth = value(5)
+            s.envelopeDepth = value(6)
+            s.attack = value(7) * 1_000
+            s.release = value(8) * 1_000
+            // No MIDI reaches an effect: the cutoff stays where the note 60 leaves it.
+            s.midiTracking = 0
+            s.voiceA = value(9)
+            s.voiceB = value(10)
+            s.harmony = value(11)
+            s.drive = value(12)
+            s.echo = value(13)
+            s.feedback = value(14)
+            s.mix = value(15)
+            s.motionMode = Int(value(16).rounded())
+            s.halfSpeed = value(17) >= 0.5
+            s.medium = Int(value(18).rounded())
+            s.motionEffect = Int(value(19).rounded())
+            s.texture = value(20)
+            s.stoneRoom = value(21)
+            s.freeze = value(22) >= 0.5
+            s.voicing = Int(value(23).rounded())
+            s.architecture = Int(value(24).rounded())
+            s.wow = value(25) * 100
+            s.flutter = value(26) * 100
+            s.noise = value(27) * 100
+            if s != whirltool.settings { whirltool.settings = s }
         }
     }
 
@@ -1204,6 +1278,39 @@ public final class EffectKernel: @unchecked Sendable {
             add("oddLevel", "3rd Level", 0...1, 0.2, .amount)
             choose("channels", "Channels", Harmonics.channelNames, 0)
             add("output", "Output", -12...12, 0, .decibels)
+        case .whirltool:
+            // The desktop plug-in's order. Left out until there is a way to play them: MIDI
+            // Tracking and the motion mode "MIDI retrigger" (no MIDI reaches an effect), and the
+            // curve "Draw" with its 32 points (it wants a curve editor, not 32 fields). Each is the
+            // last of its list there, so it can be added at the end here.
+            add("cutoff", "Cutoff", 30...16_000, 2_200, .hertz)
+            add("resonance", "Resonance", 0.5...9, 0.8, .ratio)
+            choose("filter", "Filter", Whirltool.Settings.filterNames, 0)
+            choose("curve", "Curve", Array(Whirltool.Settings.curveNames.prefix(5)), 0)
+            choose("cycle", "Cycle", Whirltool.Settings.cycleNames, 3)
+            add("curveDepth", "Curve Depth", -5...5, 1, .amount)
+            add("envelopeDepth", "Envelope Depth", -5...5, 1, .amount)
+            add("attack", "Attack", 0.001...0.3, 0.008, .seconds)
+            add("release", "Release", 0.01...2, 0.16, .seconds)
+            add("voiceA", "Voice A", -24...24, 7, .amount)
+            add("voiceB", "Voice B", -24...24, 12, .amount)
+            add("harmony", "Harmony", 0...1, 0.25, .amount)
+            add("drive", "Drive", 0...24, 1, .decibels)
+            add("echo", "Echo", 0...1, 0.15, .amount)
+            add("feedback", "Echo Feedback", 0...0.85, 0.4, .amount)
+            add("mix", "Mix", 0...1, 0.7, .amount)
+            choose("motionMode", "Motion", Array(Whirltool.Settings.motionModeNames.prefix(2)), 0)
+            add("halfSpeed", "Half Speed", 0...1, 0, .boolean)
+            choose("medium", "Medium", Whirltool.Settings.mediumNames, 0)
+            choose("motionEffect", "Modulation", Whirltool.Settings.motionEffectNames, 0)
+            add("texture", "Texture", 0...1, 0.65, .amount)
+            add("stoneRoom", "Stone Chamber", 0...1, 0, .amount)
+            add("freeze", "Freeze", 0...1, 0, .boolean)
+            choose("voicing", "Harmony Mode", Whirltool.Settings.voicingNames, 0)
+            choose("architecture", "Chamber", Whirltool.Settings.architectureNames, 0)
+            add("wow", "Wow", 0...1.5, 1, .amount)
+            add("flutter", "Flutter", 0...1.5, 1, .amount)
+            add("noise", "Noise", 0...1.5, 1, .amount)
         }
         return list
     }

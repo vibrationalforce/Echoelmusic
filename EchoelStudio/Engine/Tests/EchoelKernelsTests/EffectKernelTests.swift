@@ -72,6 +72,10 @@ final class EffectKernelTests: XCTestCase {
             .duck: ["rate", "depth", "attack", "release", "curve", "offset"],
             .envelopeFollower: ["attack", "release", "gain", "floor"],
             .harmonics: ["evenDrive", "evenFrequency", "evenLevel", "oddDrive", "oddFrequency", "oddLevel", "channels", "output"],
+            .whirltool: ["cutoff", "resonance", "filter", "curve", "cycle", "curveDepth", "envelopeDepth", "attack",
+                         "release", "voiceA", "voiceB", "harmony", "drive", "echo", "feedback", "mix", "motionMode",
+                         "halfSpeed", "medium", "motionEffect", "texture", "stoneRoom", "freeze", "voicing",
+                         "architecture", "wow", "flutter", "noise"],
         ]
         for (effect, identifiers) in expected {
             XCTAssertEqual(EffectKernel.parameters(for: effect).map(\.identifier), identifiers, effect.rawValue)
@@ -114,7 +118,8 @@ final class EffectKernelTests: XCTestCase {
                                                       (.dynamicEQ, 7, -18), (.multibandClipper, 0, 24),
                                                       (.deEsser, 3, 1), (.squish, 13, 18),
                                                       (.deepmaster, 0, 18), (.duck, 1, 0),
-                                                      (.harmonics, 2, 1)]
+                                                      (.harmonics, 2, 1),
+                                                      (.whirltool, 0, 400)]
         for (effect, address, value) in turned {
             let plain = process(EffectKernel(effect: effect, sampleRate: rate), tone)
             let kernel = EffectKernel(effect: effect, sampleRate: rate)
@@ -136,7 +141,7 @@ final class EffectKernelTests: XCTestCase {
         let parameters = EffectKernel.parameters(for: .duck)
         XCTAssertEqual(parameters[0].unit, .choice)
         XCTAssertEqual(parameters[0].choices, Duck.rateNames)
-        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).keepsTime }, [.duck])
+        XCTAssertEqual(StandardEffect.allCases.filter { EffectKernel(effect: $0, sampleRate: rate).keepsTime }, [.duck, .whirltool])
         let kernel = EffectKernel(effect: .duck, sampleRate: rate)
         kernel.follow(beat: 0, tempo: 120, isPlaying: true)
         let out = process(kernel, [Float](repeating: 1, count: 48_000))
@@ -531,6 +536,122 @@ final class EffectKernelTests: XCTestCase {
         let played = process(kernel, tone)
         XCTAssertEqual(played, left)
         XCTAssertGreaterThan(left.reduce(0) { $0 + $1 * $1 }, 1, "the chain plays")
+    }
+
+    /// Whirltool's controls reach the unit in the unit's own units (seconds become milliseconds,
+    /// shares become percent), so the kernel plays what a `Whirltool` with the same settings plays,
+    /// sample for sample.
+    func testWhirltoolHandsItsControlsToTheUnitInTheUnitsUnits() {
+        let turned: [(String, Float)] = [("cutoff", 900), ("resonance", 3), ("filter", 1), ("curve", 4), ("cycle", 2),
+                                         ("curveDepth", 2), ("attack", 0.02), ("release", 0.4), ("voiceA", -5),
+                                         ("harmony", 0.5), ("drive", 9), ("echo", 0.5), ("feedback", 0.6), ("mix", 1),
+                                         ("halfSpeed", 1), ("medium", 2), ("motionEffect", 1), ("texture", 0.8),
+                                         ("stoneRoom", 0.4), ("voicing", 3), ("architecture", 2), ("wow", 1.5),
+                                         ("flutter", 0.5), ("noise", 0.25)]
+        let kernel = EffectKernel(effect: .whirltool, sampleRate: rate)
+        for (identifier, value) in turned {
+            guard let address = kernel.parameters.firstIndex(where: { $0.identifier == identifier }) else {
+                return XCTFail("no parameter \(identifier)")
+            }
+            kernel.setParameter(address, value)
+        }
+        // The kernel holds every value as a Float; the expected unit gets the same.
+        func held(_ value: Double) -> Double { Double(Float(value)) }
+        var settings = Whirltool.Settings()
+        settings.cutoff = 900
+        settings.resonance = 3
+        settings.filter = 1
+        settings.curve = 4
+        settings.cycle = 2
+        settings.curveDepth = 2
+        settings.attack = held(0.02) * 1_000
+        settings.release = held(0.4) * 1_000
+        settings.midiTracking = 0
+        settings.voiceA = -5
+        settings.harmony = 0.5
+        settings.drive = 9
+        settings.echo = 0.5
+        settings.feedback = held(0.6)
+        settings.mix = 1
+        settings.halfSpeed = true
+        settings.medium = 2
+        settings.motionEffect = 1
+        settings.texture = held(0.8)
+        settings.stoneRoom = held(0.4)
+        settings.voicing = 3
+        settings.architecture = 2
+        settings.wow = 150
+        settings.flutter = 50
+        settings.noise = 25
+        let unit = Whirltool(sampleRate: rate, settings: settings)
+        let tone: [Float] = (0..<9_600).map { (index: Int) -> Float in
+            let t = Double(index) / 48_000
+            return Float(0.5 * sin(2 * Double.pi * 90 * t) + 0.2 * sin(2 * Double.pi * 3_100 * t))
+        }
+        var left = tone, right = tone
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                guard let lb = l.baseAddress, let rb = r.baseAddress else { return }
+                unit.process(left: lb, right: rb, frames: l.count)
+            }
+        }
+        XCTAssertEqual(process(kernel, tone), left)
+        XCTAssertGreaterThan(left.reduce(0) { $0 + $1 * $1 }, 1, "the unit plays")
+        XCTAssertEqual(EffectKernel.parameters(for: .whirltool).first { $0.identifier == "medium" }?.choices,
+                       ["Direct", "Tape", "Video tape", "Vinyl playback"])
+    }
+
+    /// Whirltool keeps time with the host: its curve starts where the host's song is, and in a
+    /// host that is stopped the curve stands, so the filter does not move.
+    func testWhirltoolTakesTheHostsBeatAndStandsWithAStoppedHost() {
+        let tone: [Float] = (0..<12_000).map { (index: Int) -> Float in
+            let t = Double(index) / 48_000
+            return Float(0.3 * sin(2 * Double.pi * 220 * t) + 0.3 * sin(2 * Double.pi * 2_600 * t))
+        }
+        func played(beat: Double, isPlaying: Bool, followed: Bool = true) -> [Float] {
+            let kernel = EffectKernel(effect: .whirltool, sampleRate: rate)
+            kernel.setParameter(5, 3) // curve depth, octaves
+            kernel.setParameter(6, 0) // no envelope: only the curve moves the cutoff
+            kernel.setParameter(13, 0) // no echo
+            kernel.setParameter(15, 1) // all wet
+            if followed { kernel.follow(beat: beat, tempo: 120, isPlaying: isPlaying) }
+            return process(kernel, tone)
+        }
+        func distance(_ a: [Float], _ b: [Float]) -> Float { zip(a, b).map { abs($0 - $1) }.max() ?? 0 }
+        let fromTheStart = played(beat: 0, isPlaying: true)
+        XCTAssertGreaterThan(distance(fromTheStart, played(beat: 0.5, isPlaying: true)), 0.05,
+                             "half a beat in, the curve is half a cycle on")
+        XCTAssertEqual(played(beat: 1, isPlaying: true), fromTheStart, "a whole cycle on, it is where it started")
+        XCTAssertGreaterThan(distance(fromTheStart, played(beat: 0, isPlaying: false)), 0.05, "stopped, the curve stands")
+        XCTAssertEqual(played(beat: 0, isPlaying: true, followed: false), fromTheStart,
+                       "a host that tells nothing: the curve runs from its start at 120 BPM")
+    }
+
+    /// Whirltool rings on after its input: the echo until its feedback has fallen, the chamber,
+    /// and without end with a frozen loop or a medium's noise.
+    func testWhirltoolReportsHowLongItRingsOn() {
+        let kernel = EffectKernel(effect: .whirltool, sampleRate: rate)
+        func set(_ identifier: String, _ value: Float) {
+            guard let address = kernel.parameters.firstIndex(where: { $0.identifier == identifier }) else {
+                return XCTFail("no parameter \(identifier)")
+            }
+            kernel.setParameter(address, value)
+        }
+        // The defaults: echo 0.15 with feedback 0.4 at 120 BPM: a dotted eighth, nine times.
+        XCTAssertEqual(kernel.tailSeconds, 0.09 + 0.375 * 9, accuracy: 0.001)
+        set("echo", 0)
+        XCTAssertEqual(kernel.tailSeconds, 0.09, accuracy: 0.001)
+        set("stoneRoom", 0.5)
+        XCTAssertEqual(kernel.tailSeconds, 8.09, accuracy: 0.001)
+        set("halfSpeed", 1)
+        XCTAssertEqual(kernel.tailSeconds, 9.09, accuracy: 0.001)
+        set("freeze", 1)
+        XCTAssertEqual(kernel.tailSeconds, EffectKernel.longestTailSeconds)
+        set("freeze", 0)
+        set("medium", 1)
+        XCTAssertEqual(kernel.tailSeconds, EffectKernel.longestTailSeconds, "a medium's noise sounds without an input")
+        set("noise", 0)
+        XCTAssertEqual(kernel.tailSeconds, 9.09, accuracy: 0.001)
     }
 
     /// Deepmaster reports its chain's delay, so a host lines the track up and the bypass waits as

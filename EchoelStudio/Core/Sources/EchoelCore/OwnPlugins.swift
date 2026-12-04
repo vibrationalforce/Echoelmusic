@@ -100,7 +100,7 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
     // A new effect goes at the end: a saved insert names its component, never this order.
     case equalizer, compressor, delay, reverb, chorus, phaser, flanger, limiter, saturation, tremolo, bitcrusher, tape, stereoWidth, ringModulator, frequencyShifter,
         pitchCorrection, harmonizer, granular, formantFilter, transientDesigner, midSide, multibandCompressor,
-        dynamicEQ, multibandClipper, deEsser, squish, deepmaster, duck, envelopeFollower, harmonics
+        dynamicEQ, multibandClipper, deEsser, squish, deepmaster, duck, envelopeFollower, harmonics, whirltool
 
     public var id: String { rawValue }
 
@@ -156,6 +156,7 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
         case .duck: ("Duck", "Dck", .dynamics)
         case .envelopeFollower: ("Envelope Follower", "Env", .modulation)
         case .harmonics: ("Harmonics", "Hmc", .colour)
+        case .whirltool: ("Whirltool", "Whl", .modulation)
         }
     }
 
