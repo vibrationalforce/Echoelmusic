@@ -55,8 +55,7 @@ public enum EffectVariation {
         let amount = amount.isFinite ? Swift.min(Swift.max(amount, 0), 1) : 0
         var random = SplitMix64(seed: seed)
         return parameters.enumerated().map { index, parameter in
-            let given = index < values.count && values[index].isFinite ? values[index] : parameter.defaultValue
-            let current = clamped(given, parameter.range)
+            let current = read(values, at: index, parameter)
             let draw = Float(random.unit())
             let pick = random.next()
             guard amount > 0, role(of: parameter) == .sound else { return current }
@@ -74,6 +73,17 @@ public enum EffectVariation {
                 return value(atCurve: Swift.min(Swift.max(moved, 0), 1), parameter)
             }
         }
+    }
+
+    /// `values` as the effect would play them: one per parameter, inside its range, a missing
+    /// value or one that is not a number read as the default. Builds an array.
+    public static func sanitized(_ parameters: [EffectParameter], values: [Float]) -> [Float] {
+        parameters.indices.map { read(values, at: $0, parameters[$0]) }
+    }
+
+    private static func read(_ values: [Float], at index: Int, _ parameter: EffectParameter) -> Float {
+        let given = index < values.count && values[index].isFinite ? values[index] : parameter.defaultValue
+        return clamped(given, parameter.range)
     }
 
     /// Whether `parameter` moves along its logarithmic travel.
