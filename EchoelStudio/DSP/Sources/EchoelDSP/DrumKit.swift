@@ -337,8 +337,9 @@ struct DrumVoice: Sendable {
     /// higher than a single hit, and how high depends on the click's noise, which differs from
     /// hit to hit: what follows is a measurement of the kit's own noise, not a bound. Hits 50 ms
     /// apart at decay 4, every whole tune, at 44.1, 48 and 96 kHz, peaked at 0.87 over 8 hits,
-    /// 0.90 over 60 and 0.95 over 400 (2026-12-04, loudest at 44.1 kHz near tune 20; a probe
-    /// test rolling the kit as `DrumKitRimTests` does, which itself tries 8 hits a roll).
+    /// 0.90 over 60 and 0.95 over 400 (2026-12-04, all three at 44.1 kHz, the first two at tune
+    /// 23 and the third at tune 19; a probe test rolling the kit as `DrumKitRimTests` does, which
+    /// itself tries 8 hits a roll).
     static var rimModeLevel: Float { 0.42 }
     static var rimClickLevel: Float { 0.36 }
 

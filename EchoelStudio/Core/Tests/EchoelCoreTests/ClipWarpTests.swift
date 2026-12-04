@@ -92,9 +92,6 @@ final class ClipWarpTests: XCTestCase {
         XCTAssertTrue(text.contains("followsTempo"))
     }
 
-    /// A clip's audio as a song stores it, read back on its own: without the keys (every song
-    /// before them), with them, and with a tempo no clip may follow, which the clip alone ignores.
-    /// A song that holds one is refused when it opens (the next test).
     /// A song whose clip holds a native tempo out of range is refused when it opens, whether the
     /// clip follows it or not, as one whose region does; one in range opens and keeps it.
     func testASongHoldingAClipTempoOutOfRangeIsRefused() throws {
@@ -118,6 +115,9 @@ final class ClipWarpTests: XCTestCase {
         }
     }
 
+    /// A clip's audio as a song stores it, read back on its own: without the keys (every song
+    /// before them), with them, and with a tempo no clip may follow, which the clip alone ignores.
+    /// A song that holds one is refused when it opens (the previous test).
     func testAStoredClipReadsItsTempoAndIgnoresOneItCannotUse() throws {
         let media = file.id.description
         func read(_ extra: String) throws -> ClipAudio {
