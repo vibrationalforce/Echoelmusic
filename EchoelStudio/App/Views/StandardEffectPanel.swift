@@ -39,7 +39,7 @@ struct StandardEffectPanel: View {
                 } catch {
                     randomizeError = error.localizedDescription
                 }
-            } label: { Label("Zufall", systemImage: "dice") }
+            } label: { Label("Randomize", systemImage: "dice") }
             .disabled(!engine.plugins.isLoaded(.insert(insert)))
             if let randomizeError { Text(randomizeError).font(Theme.Font.caption) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
