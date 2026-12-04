@@ -109,6 +109,12 @@ final class TubeEQTests: XCTestCase {
         }
     }
 
+    func testOutputSetsTheLevel() {
+        let plain = run(TubeEQ(sampleRate: rate, settings: .init(drive: 0)), sine(1_000))
+        let lower = run(TubeEQ(sampleRate: rate, settings: .init(drive: 0, output: -12)), sine(1_000))
+        XCTAssertEqual(decibels(amplitude(lower, at: 1_000)), decibels(amplitude(plain, at: 1_000)) - 12, accuracy: 0.05)
+    }
+
     func testTheLatencyIsTheSameWithAndWithoutTheValve() {
         for valve in [0.0, 1] {
             var click = [Float](repeating: 0, count: 2_048)
@@ -159,6 +165,9 @@ final class TubeEQTests: XCTestCase {
         // What was in the bands when the bad sample came is gone with it.
         let after = Array(out[(4_002 + late)..<(4_002 + late + 4)])
         XCTAssertTrue(after.allSatisfy { Swift.abs($0) < 2 }, "no burst")
+        // In blocks of any length the same comes out: the valve hears what came before the bad
+        // sample before it is emptied.
+        XCTAssertEqual(run(TubeEQ(sampleRate: rate, settings: .init(lowBoost: 12, highBoost: 12, drive: 12)), input, block: 37), out)
     }
 
     func testSettingsOutsideTheirRangesAreHeld() {

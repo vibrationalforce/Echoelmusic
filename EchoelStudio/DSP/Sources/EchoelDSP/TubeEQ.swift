@@ -154,12 +154,17 @@ public final class TubeEQ: @unchecked Sendable {
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
         guard frames > 0 else { return }
         let rightSide = sections + Self.bands
+        var start = 0
         for index in 0..<frames {
             let inLeft = left[index], inRight = right[index]
             guard inLeft.isFinite, inRight.isFinite else {
+                // What came before the bad sample goes through the valve first: emptied before
+                // that, the valve would lose the sound it still holds from the last block.
+                if index > start { stage.process(left: left + start, right: right + start, frames: index - start) }
                 reset()
                 left[index] = 0
                 right[index] = 0
+                start = index + 1
                 continue
             }
             // Held to a thousand times full scale, as the valve holds it: 12 dB of boost on top
@@ -174,6 +179,6 @@ public final class TubeEQ: @unchecked Sendable {
             if Swift.abs(sections[index].z1) < 1e-30 { sections[index].z1 = 0 }
             if Swift.abs(sections[index].z2) < 1e-30 { sections[index].z2 = 0 }
         }
-        stage.process(left: left, right: right, frames: frames)
+        if frames > start { stage.process(left: left + start, right: right + start, frames: frames - start) }
     }
 }
