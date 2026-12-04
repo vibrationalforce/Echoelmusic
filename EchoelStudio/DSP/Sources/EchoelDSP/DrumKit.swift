@@ -92,9 +92,11 @@ public struct DrumKit: Sendable {
     }
 
     /// How loud the hands' clap is against the hit voice's own level: all of it, which puts it
-    /// beside the noise clap at the piece's own tune. The hit voice levels its band and the
-    /// noise clap does not, so tuned up the hands are the quieter of the two and tuned down the
-    /// louder.
+    /// beside the noise clap at the piece's own tune at 44.1 and 48 kHz (measured over the first
+    /// 100 ms: 0.87 of it). The hit voice levels its band and the noise clap does not, so tuned
+    /// up the hands are the quieter of the two and tuned down the louder; and the noise clap's
+    /// band loses level as the rate rises, so at 96 kHz the hands are about 1.5 times as loud.
+    /// At 192 kHz and above a hard roll can put a single hit of the hands a little over 1.
     static var handsLevel: Float { 1 }
 
     /// The hands' clap as the piece's sound sets it: tune moves the band, decay the strike and
@@ -325,7 +327,9 @@ struct DrumVoice: Sendable {
     static var shellWireHz: Float { 3_000 }
     static var shellWireSeconds: Float { 0.001 }
     /// How loud the head, the snap and the wires are in the hit: together as loud as the noise
-    /// snare, and under full level in a roll at any tune.
+    /// snare at 48 kHz, and in a roll of hits 50 ms apart at decay 1 under full level at any tune.
+    /// Faster rolls or a longer decay can put single hits a little over 1, as they do the noise
+    /// snare's.
     static var shellHeadLevel: Float { 0.385 }
     static var shellSnapLevel: Float { 0.49 }
     static var shellWireLevel: Float { 0.21 }

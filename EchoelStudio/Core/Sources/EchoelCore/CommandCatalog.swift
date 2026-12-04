@@ -47,7 +47,7 @@ extension Command {
         case setVolume, setPan, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
         case mapMIDI, unmapMIDI, setAutomation
         case setModRoute, removeModRoute
-        case createClip, createAudioClip, deleteClip, renameClip, setClipLength
+        case createClip, createAudioClip, deleteClip, renameClip, setClipLength, setClipAudio
         case addNotes, updateNotes, removeNotes, setControls
         case placeClip, movePlacement, removePlacement
         case placeAudio, moveRegion, trimRegion, removeRegion
@@ -131,6 +131,7 @@ extension Command {
         case .deleteClip: .deleteClip
         case .renameClip: .renameClip
         case .setClipLength: .setClipLength
+        case .setClipAudio: .setClipAudio
         case .addNotes: .addNotes
         case .updateNotes: .updateNotes
         case .removeNotes: .removeNotes
@@ -490,6 +491,12 @@ public enum CommandCatalog {
             return CommandSpec(name: "clip.length", title: "Change Clip Length",
                                summary: "Sets a clip's loop length in ticks.",
                                parameters: [P("clip", .clipID, "The clip."), P("length", .ticks, "New length in ticks.")])
+        case .setClipAudio:
+            return CommandSpec(name: "clip.audio", title: "Change Loop Points",
+                               summary: "Sets which part of its file an audio clip plays in each pass of its loop.",
+                               parameters: [P("clip", .clipID, "An audio clip."),
+                                            P("offset", .integer, "First frame of the file that plays."),
+                                            P("frames", .integer, "How many frames of the file play.")])
         case .addNotes:
             return CommandSpec(name: "notes.add", title: "Add Notes",
                                summary: "Adds notes to a MIDI clip.",
