@@ -185,8 +185,20 @@ final class StoredNamesTests: XCTestCase {
         // position — so a standard effect's id is never changed; a new effect adds its own at the end.
         XCTAssertEqual(StandardEffect.allCases.map(\.component.subtype),
                        ["eEQ5", "eCmp", "eDly", "eRvb", "eCho", "ePhs", "eFlg", "eLim", "eSat", "eTrm", "eBit", "eTap",
-                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eBus", "eTEq", "eVCp", "eCon"].map(PluginComponent.code),
+                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr", "eBus", "eTEq", "eVCp", "eCon"].map(PluginComponent.code),
                        "never change a standard effect's id; a new effect goes at the end")
+    }
+
+    func testGranularFreezeReopensByItsStoredComponent() throws {
+        let effect = try XCTUnwrap(StandardEffect(rawValue: "granularFreeze"))
+        XCTAssertEqual(effect.extensionComponent.subtype, PluginComponent.code("xGFr"))
+        XCTAssertEqual(StandardEffect(extensionComponent: effect.extensionComponent), effect)
+        var song = Project()
+        try Command.addMasterInsert(id: InsertID(), plugin: effect.component, index: nil).apply(to: &song)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let component = try XCTUnwrap(reopened.masterInserts.first?.plugin)
+        XCTAssertEqual(component.displayName, "Granular Freeze")
+        XCTAssertEqual(StandardEffect(component: component), effect)
     }
 
     /// A track stores the name of the preset it was loaded from, and the Sound page shows it. Only

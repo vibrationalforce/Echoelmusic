@@ -465,6 +465,7 @@ public enum AgentTools {
                                                  "harmonics": .harmonics, "exciter": .harmonics, "harmonicgenerator": .harmonics,
                                                  "overtones": .harmonics, "character": .harmonics,
                                                  "whirltool": .whirltool, "whirl": .whirltool, "motionfilter": .whirltool, "movingfilter": .whirltool,
+                                                 "granularfreeze": .granularFreeze,
                                                  "tubestage": .tubeStage, "tube": .tubeStage, "valve": .tubeStage, "triode": .tubeStage, "pentode": .tubeStage,
                                                  "buscompressor": .busCompressor, "bus": .busCompressor, "buscomp": .busCompressor, "glue": .busCompressor,
                                                  "tubeeq": .tubeEQ, "passiveeq": .tubeEQ, "valveeq": .tubeEQ,
