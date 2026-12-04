@@ -83,7 +83,9 @@ public struct LoopPoints: Equatable, Sendable {
     /// Hundredths of a quarter note in ticks, at least one.
     public static func ticks(hundredthBeats: Int) -> Tick {
         let value = (Double(hundredthBeats) * Double(MusicalTime.ticksPerQuarter) / 100).rounded()
+        // Both ends before the conversion: `Tick(_:)` traps on a value below `Tick.min`.
+        guard value >= 1 else { return 1 }
         guard value < Double(MusicalTime.maximumTick) else { return MusicalTime.maximumTick }
-        return Swift.max(Tick(value), 1)
+        return Tick(value)
     }
 }

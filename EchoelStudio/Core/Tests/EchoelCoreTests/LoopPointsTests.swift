@@ -164,6 +164,7 @@ final class LoopPointsTests: XCTestCase {
         XCTAssertEqual(LoopPoints.ticks(hundredthBeats: 300), 2_880)
         XCTAssertEqual(LoopPoints.ticks(hundredthBeats: 25), 240, "a sixteenth")
         XCTAssertEqual(LoopPoints.ticks(hundredthBeats: 0), 1, "a loop is at least one tick")
+        XCTAssertEqual(LoopPoints.ticks(hundredthBeats: Int.min), 1, "however far below zero")
         XCTAssertEqual(LoopPoints.ticks(hundredthBeats: Int.max), MusicalTime.maximumTick)
         for rate in [0, -1, Double.nan, Double.infinity] {
             XCTAssertEqual(LoopPoints.milliseconds(24_000, rate: rate), 0)
