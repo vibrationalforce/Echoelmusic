@@ -51,6 +51,21 @@ final class FieldHapticsTests: XCTestCase {
         XCTAssertNil(session.last)
     }
 
+    @MainActor func testExpressionShapesOnlyARealBeatWithinThePlayersLimit() async {
+        let sink = HapticSink(), session = FieldHaptics(output: sink)
+        let meter = MeterMap(signature: TimeSignature(7, 8))
+        let beat = MusicalTime.ticksPerQuarter / 2
+        session.arm()
+        let strengths: [Double?] = [nil, .nan, -.infinity, -1, 0, 0.5, 1, 2]
+        for (index, value) in strengths.enumerated() {
+            session.observe(tick: Tick(index) * beat, meter: meter, uptime: Double(index), strength: value)
+        }
+        XCTAssertEqual(sink.pulses.map(\.position.beat), [6, 7, 1])
+        XCTAssertEqual(sink.pulses.map(\.intensity), [0.3 * 0.55 * 0.5, 0.3 * 0.55, 0.3])
+        session.observe(tick: 7 * beat + 1, meter: meter, uptime: 8, strength: 1)
+        XCTAssertEqual(sink.pulses.count, 3)
+    }
+
     @MainActor func testLimitsBadClockSkippedBeatsAndRestart() async {
         let sink = HapticSink(), session = FieldHaptics(output: sink)
         let meter = MeterMap(signature: .common), quarter = MusicalTime.ticksPerQuarter

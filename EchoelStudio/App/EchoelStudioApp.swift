@@ -16,7 +16,6 @@ struct EchoelStudioApp: App {
     @State private var midi: MIDIInput
     @State private var writer: ParameterWriter
     @State private var launchpad: LaunchpadController
-    @State private var agent: AgentSession
     /// The A/B comparisons of the open song's devices, for the session only (PRO-W1).
     @State private var comparisons = DeviceABStore()
     /// The chest strap and the rear camera, off until the musician chooses one in the Song menu
@@ -79,7 +78,6 @@ struct EchoelStudioApp: App {
         let midi = MIDIInput(router: engine.live, store: store, engine: engine, writer: writer)
         _midi = State(initialValue: midi)
         _launchpad = State(initialValue: LaunchpadController(store: store, engine: engine, midi: midi))
-        _agent = State(initialValue: AgentSession(store: store))
         // Not a property default: that would run before `beginApp()` (review 008).
         _plugins = State(initialValue: StoreController())
         // A new sample rate reloads every plugin: their settings since the last save go into the
@@ -116,7 +114,6 @@ struct EchoelStudioApp: App {
                 .environment(plugins)
                 .environment(midi)
                 .environment(writer)
-                .environment(agent)
                 .environment(comparisons)
                 .environment(strap)
                 .environment(camera)

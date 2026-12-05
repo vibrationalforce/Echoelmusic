@@ -25,7 +25,7 @@ enum StudioSheet: Identifiable, Hashable {
     case masterEffects
     /// Echoel's own Audio Units, to buy for other apps.
     case store
-    /// The assistant: change the song by asking.
+    /// Local MIDI phrase continuation, composition plans and song tools.
     case agent
     /// What Echoel is, what this build holds, and what happens to the musician's data.
     case about
@@ -91,7 +91,7 @@ enum StudioSheet: Identifiable, Hashable {
 final class StudioRouter {
     var sheet: StudioSheet?
     /// A finished export or share that found another sheet open. It waits for that one to close
-    /// instead of taking the slot from it — an assistant's typed request, an editor in use, a
+    /// instead of taking the slot from it — a pending song-tool preview, an editor in use, a
     /// file picker (audit 2026-10-23).
     @ObservationIgnored private var waitingShare: URL?
 
