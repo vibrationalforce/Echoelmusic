@@ -179,7 +179,7 @@ struct TrackRow: View {
         .disabled(recording.isRecording)
         .accessibilityLabel("Play \(track.name) on the keys")
         .accessibilityAddTraits(isLive ? .isSelected : [])
-        .accessibilityHint(recording.isRecording ? "Locked while a take records." : "Also selects this track for MIDI input.")
+        .accessibilityHint(recording.isRecording ? "Locked while a take records." : "A connected MIDI keyboard also plays this instrument.")
     }
 
     private var index: Int? { store.project.trackIndex(track.id) }
