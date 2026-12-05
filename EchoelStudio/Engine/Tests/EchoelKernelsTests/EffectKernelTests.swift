@@ -388,9 +388,9 @@ final class EffectKernelTests: XCTestCase {
 
     /// The style is the effect's last parameter, a named choice that starts at Free: an insert saved
     /// before it existed keeps its addresses and plays as it did.
-    func testTheHarmonizersStyleIsItsLastParameterAndStartsFree() {
+    func testHarmonizerKeepsStoredAddressesAndDefaults() {
         let kernel = EffectKernel(effect: .harmonizer, sampleRate: rate)
-        XCTAssertEqual(kernel.parameters.map(\.identifier), ["voice1", "voice2", "voice3", "level", "spread", "style"])
+        XCTAssertEqual(kernel.parameters.map(\.identifier), ["voice1", "voice2", "voice3", "level", "spread", "style", "keySource", "key", "scale"])
         let style = kernel.parameters[5]
         XCTAssertEqual(style.unit, .choice)
         XCTAssertEqual(style.choices, HarmonyStyle.allCases.map(\.title))
@@ -424,6 +424,38 @@ final class EffectKernelTests: XCTestCase {
     }
 
     /// The ison sings the key's root below the voice: D under an A in D Dorian.
+    func testOwnKeyAndHostFallbackRenderTheSelectedScale() throws {
+        let input = voiceTone(329.63)
+        for scale in [Scale.major, .minor] {
+            let frame = SongKey(MusicalContext(root: 4, scale: scale))
+            let expected = try harmonizer(.diatonicThirds)
+            expected.follow(key: frame)
+            let reference = voices(expected, input)
+            for received in [false, true] {
+                let local = try harmonizer(.diatonicThirds)
+                if received { local.follow(key: SongKey()); local.setParameter(6, 1) }
+                local.setParameter(7, 4)
+                local.setParameter(8, Float(try XCTUnwrap(Scale.allCases.firstIndex(of: scale))))
+                let output = voices(local, input)
+                XCTAssertEqual(output.left, reference.left)
+                XCTAssertEqual(output.right, reference.right)
+            }
+        }
+    }
+
+    func testLegacySixParametersFollowSongRegardlessOfLocalPitch() {
+        let old: [Float] = [12, 0, 0, 1, 1, Float(HarmonyStyle.diatonicThirds.rawValue)]
+        let before = EffectKernel(effect: .harmonizer, sampleRate: rate, values: old)
+        let after = EffectKernel(effect: .harmonizer, sampleRate: rate, values: old + [0, 8, 2])
+        let frame = SongKey(MusicalContext(root: 2, scale: .dorian))
+        before.follow(key: frame)
+        after.follow(key: frame)
+        let input = voiceTone(330)
+        let a = voices(before, input), b = voices(after, input)
+        XCTAssertEqual(a.left, b.left)
+        XCTAssertEqual(a.right, b.right)
+    }
+
     func testTheIsonSingsTheKeysRoot() throws {
         let kernel = try harmonizer(.ison)
         kernel.follow(key: SongKey(MusicalContext(root: 2, scale: .dorian)))
