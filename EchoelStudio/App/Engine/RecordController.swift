@@ -281,12 +281,16 @@ final class RecordController {
 
     /// Ends a running MIDI take at once and commits it. Synchronous, so it reads the rate and the
     /// position of the core the take was played on.
-    private func endMIDITake() {
+    func endMIDITake() {
         guard case .midi(let track, let start, let latency) = takePhase else { return }
         takePhase = .none
         isLoopRecording = false
         let events = engine.live.stopCapture()
-        commitMIDI(events, from: start, loop: engine.endLoopCapture(), latency: latency, onto: track)
+        let loop = engine.endLoopCapture()
+        // The graph is stopped during a rate change. Its count-in may still be waiting for
+        // the first downbeat, in which case even keys touched during the clicks are discarded.
+        guard !engine.countsIn else { return }
+        commitMIDI(events, from: start, loop: loop, latency: latency, onto: track)
     }
 
     /// The notes of a MIDI take as one new clip on `track`, placed on the bar it began in —

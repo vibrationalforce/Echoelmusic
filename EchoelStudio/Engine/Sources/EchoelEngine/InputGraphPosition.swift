@@ -10,7 +10,9 @@ public struct InputGraphPosition: Sendable {
     public init(core: EngineCore, playing: Bool) {
         sample = core.positionSample
         rate = core.sampleRate
-        self.playing = playing
+        // A count-in belongs to the old recording. A replacement core must stay at the cue
+        // if the take ended before its downbeat.
+        self.playing = playing && !core.countsIn
     }
 
     public func restore(on core: EngineCore) {
