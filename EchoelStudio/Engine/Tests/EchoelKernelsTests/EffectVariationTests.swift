@@ -144,6 +144,7 @@ final class EffectVariationTests: XCTestCase {
     private static let kept: [String] = [
         "compressor.makeup", "limiter.gain", "limiter.ceiling",
         "pitchCorrection.key", "pitchCorrection.scale", "pitchCorrection.tuning", "pitchCorrection.reference",
+        "harmonizer.key", "harmonizer.scale",
         "transientDesigner.output", "midSide.midGain", "midSide.sideGain", "multibandCompressor.makeup",
         "multibandClipper.inputGain", "multibandClipper.ceiling", "deEsser.listen", "squish.output",
         "deepmaster.input", "deepmaster.consoleDrive", "deepmaster.tapeAutoGain", "deepmaster.glueMakeup",
@@ -152,6 +153,7 @@ final class EffectVariationTests: XCTestCase {
         "deepmaster.presenceBandSolo", "deepmaster.airBandSolo", "deepmaster.ceiling", "deepmaster.output",
         "deepmaster.push", "deepmaster.vinyl", "deepmaster.discTrim",
         "envelopeFollower.gain", "harmonics.output", "whirltool.freeze", "tubeStage.input", "tubeStage.output",
+        "granularFreeze.freeze",
         "busCompressor.makeup", "tubeEQ.output", "valveCompressor.makeup", "consoleChannel.output",
         "multibandLimiter.ceiling",
     ]
