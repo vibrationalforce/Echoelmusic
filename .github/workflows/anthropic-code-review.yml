@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       focus:
-        description: Engineering question about these excerpts
+        description: Public engineering question about these public excerpts
         required: true
         type: string
 
@@ -28,8 +28,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts/anthropic_code_review.py
+          sparse-checkout: |
+            /.github/scripts/anthropic_code_review.py
+            /.github/scripts/test_anthropic_code_review.py
           sparse-checkout-cone-mode: false
+      - name: Check request handling offline
+        run: python3 -I -m unittest discover -s .github/scripts -p test_anthropic_code_review.py
       - name: Read public excerpts at the requested revision
         env:
           REVIEW_REVISION: ${{ inputs.revision }}

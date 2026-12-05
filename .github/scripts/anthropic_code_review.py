@@ -1,5 +1,6 @@
 """Review bounded excerpts of public EchoelStudio Swift code in a manual workflow."""
 
+from http.client import HTTPSConnection
 import json
 import os
 from pathlib import Path
@@ -59,13 +60,17 @@ def review(payload):
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         raise ValueError("Missing ANTHROPIC_API_KEY.")
-    request = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages", data=payload,
-        headers={"Content-Type": "application/json", "anthropic-version": "2026-10-21",
-                 "x-api-key": key},
-    )
-    with urllib.request.urlopen(request, timeout=100) as response:
+    connection = HTTPSConnection("api.anthropic.com", timeout=100)
+    try:
+        connection.request("POST", "/v1/messages", body=payload,
+                           headers={"Content-Type": "application/json",
+                                    "anthropic-version": "2026-10-21", "x-api-key": key})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError(f"Anthropic returned HTTP {response.status}.")
         result = json.load(response)
+    finally:
+        connection.close()
     usage = result["usage"]
     print(f"model={result['model']} input_tokens={usage['input_tokens']} "
           f"output_tokens={usage['output_tokens']} stop_reason={result['stop_reason']}")
