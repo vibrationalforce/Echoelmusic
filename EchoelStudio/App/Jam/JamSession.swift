@@ -52,7 +52,7 @@ final class JamSession {
     private(set) var problem: String?
     /// The problem when iOS refused the Local Network: only Settings can allow it again.
     static let localNetworkRefused =
-        "Echoelmusic cannot reach phones nearby. Allow Local Network for Echoelmusic in Settings, Privacy & Security, then try again."
+        "Echoelmusic cannot reach nearby devices. Allow Local Network for Echoelmusic in Settings, Privacy & Security, then try again."
     /// The problem is one Settings can solve (the page offers Open Settings with it).
     var problemNeedsSettings: Bool { problem == Self.localNetworkRefused }
 
@@ -92,8 +92,7 @@ final class JamSession {
         self.midi = midi
     }
 
-    /// This phone's name for the others. iOS gives an app "iPhone" unless it holds a special
-    /// entitlement; `JamPeer.labels` tells two of them apart.
+    /// The device name shown to other players. `JamPeer.labels` tells identical names apart.
     private var myName: String {
         let name = UIDevice.current.name
         return name.isEmpty ? JamPeer.fallbackName : name
@@ -195,7 +194,7 @@ final class JamSession {
 
     private func joinFailed(_ host: JamPeer) {
         role = .looking
-        problem = "\(host.name) did not let this phone in. Try again, or ask whether the jam is still open."
+        problem = "Couldn't join the jam hosted by \(host.name). Try again, or ask whether the jam is still open."
     }
 
     // MARK: - What the link says
@@ -215,7 +214,7 @@ final class JamSession {
         case .newer:
             guard role != .hosting else { return }
             leave()
-            problem = "This jam runs a newer Echoelmusic. Update Echoelmusic on this phone to join it."
+            problem = "This jam runs a newer version of Echoelmusic. Update Echoelmusic on this device to join it."
         case .waiting(let peers):
             let shown = role == .hosting ? peers : []
             if waiting != shown { waiting = shown }
