@@ -23,6 +23,48 @@ final class RenderLoadTests: XCTestCase {
         XCTAssertEqual(load.take(), RenderLoad.Reading(), "a reading starts the next window")
     }
 
+    /// Readings taken one after the other and merged are the window one reading over all of them
+    /// gives: every count, the larger peak, and a gap that falls in either part. The screen takes
+    /// a reading each second; the log writes the merged ten.
+    func testWindowsTakenInTurnMergeIntoTheOneTheyCover() {
+        let budget = 256 / rate
+        let frames = 256
+        let silence = UnsafeMutablePointer<Float>.allocate(capacity: frames)
+        let channels = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1)
+        defer {
+            silence.deallocate()
+            channels.deallocate()
+        }
+        silence.update(repeating: 0, count: frames)
+        channels[0] = silence
+        // Shares of the budget and sample times: one overrun in the first part, a lost block and
+        // the larger peak in the second.
+        let calls: [(share: Double, sampleTime: Double)] = [(0.4, 0), (1.2, 256), (0.6, 512),
+                                                            (1.6, 1_024), (0.8, 1_280)]
+        let inTurn = RenderLoad(), once = RenderLoad()
+        var readings: [RenderLoad.Reading] = []
+        for (index, call) in calls.enumerated() {
+            for load in [inTurn, once] {
+                load.record(seconds: budget * call.share, frames: frames, sampleRate: rate, sampleTime: call.sampleTime)
+                load.recordOutput(channels, count: 1, frames: frames, playing: index.isMultiple(of: 2))
+            }
+            if index == 1 || index == 3 { readings.append(inTurn.take()) }
+        }
+        readings.append(inTurn.take())
+        let whole = once.take()
+        XCTAssertEqual(whole.callbacks, 5)
+        XCTAssertEqual(whole.overBudget, 2)
+        XCTAssertEqual(whole.discontinuities, 1)
+        XCTAssertEqual(whole.silent, 3)
+        XCTAssertEqual(whole.peak, 1.6, accuracy: 0.002)
+        XCTAssertNotEqual(readings[0], whole, "the first part alone is not the whole")
+        XCTAssertEqual(readings.reduce(RenderLoad.Reading()) { $0.merging($1) }, whole)
+        XCTAssertEqual(whole.merging(RenderLoad.Reading()), whole, "an empty window adds nothing")
+        XCTAssertEqual(readings[0].peak, 1.2, accuracy: 0.002)
+        XCTAssertEqual(readings[0].merging(readings[1]).peak, whole.peak, "the larger peak")
+        XCTAssertEqual(readings[1].merging(readings[0]).peak, whole.peak, "in either order")
+    }
+
     func testAGapOrARepeatInTheSampleTimeIsCounted() {
         let load = RenderLoad()
         load.record(seconds: 0, frames: 256, sampleRate: rate, sampleTime: 0)

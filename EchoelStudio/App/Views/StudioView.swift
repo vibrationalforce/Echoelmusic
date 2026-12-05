@@ -12,6 +12,7 @@ struct StudioView: View {
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(MIDIInput.self) private var midi
+    @Environment(RecordController.self) private var recording
 
     /// The Connections module (wave W4), the app's one: this window reports its phase to it, and
     /// the rig is let go only when the last window leaves the foreground (Q2).
@@ -155,6 +156,8 @@ struct StudioView: View {
                     .zIndex(1)
             }
         }
+        // VoiceOver's Magic Tap, a two-finger double tap wherever the focus is, does what Play does.
+        .accessibilityAction(.magicTap) { PlayStopKey.press(engine: engine, recording: recording, jam: jam) }
         .sheet(item: $router.sheet, onDismiss: { router.sheetClosed() }) { sheet in
             sheetContent(sheet)
         }
@@ -206,6 +209,7 @@ struct StudioView: View {
                 // Return, comma and period: the locate keys, which have no button of their own.
                 .background { LocateKeys() }
             ListeningNote()
+            RenderLoadLine()
             Divider().overlay(Theme.Color.border)
             ZStack(alignment: .bottomTrailing) {
                 surfaceView
@@ -615,15 +619,7 @@ struct TransportBar: View {
     private func deck(stretches: Bool) -> some View {
         BarGroup {
             Button {
-                if engine.isStalled {
-                    engine.restartAudio()
-                } else if countsIn {
-                    jam?.cancelPendingStart()
-                } else if engine.isPlaying {
-                    Task { await recording.stopTransport() }
-                } else if jam?.playOnTheNextBar() != true {
-                    engine.play()
-                }
+                PlayStopKey.press(engine: engine, recording: recording, jam: jam)
             } label: {
                 Image(systemName: engine.isStalled ? "arrow.clockwise" : engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
             }
@@ -1121,6 +1117,69 @@ private struct ListeningNote: View {
     }
 }
 
+/// The render load under the transport while Show Render Load is on (Song menu › Play and Sync):
+/// each second of play, the largest share of its time one buffer used, how many buffers ran late
+/// and how often the sample time jumped (`RenderLoad`), and the route's buffer and output latency.
+/// A lower bound on the work: the engine's own render, not the mixer and the system after it. In
+/// the warning colour when a buffer ran late or the samples jumped. Its own leaf, the one view
+/// that reads the load, which changes once a second (Law 6).
+private struct RenderLoadLine: View {
+    nonisolated static let shownKey = "transport.renderLoad.shown"
+    @AppStorage(RenderLoadLine.shownKey) private var shown = false
+    @Environment(AudioEngine.self) private var engine
+
+    var body: some View {
+        if shown {
+            let words = Self.words(for: engine.isPlaying ? engine.loadShown : nil, playing: engine.isPlaying)
+            // Two lines kept whatever a second holds, so a late buffer or a gap never moves what
+            // lies below the line.
+            Text(words.text)
+                .lineLimit(2, reservesSpace: true)
+                .font(Theme.Font.caption.monospacedDigit())
+                .foregroundStyle(words.trouble ? Theme.Color.warning : Theme.Color.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.vertical, Theme.Space.xxs)
+                .accessibilityElement()
+                .accessibilityLabel("Render Load")
+                .accessibilityValue(words.spoken)
+        }
+    }
+
+    /// The line written and spoken, and whether it warns. Stopped, it shows no reading, even the
+    /// one the engine keeps until its watch sees the stop.
+    private static func words(for second: AudioEngine.LoadShown?, playing: Bool) -> (text: String, spoken: String,
+                                                                                    trouble: Bool) {
+        guard let second else {
+            return playing
+                ? ("Render load: measuring the first second", "Measuring the first second", false)
+                : ("Render load: play the song to measure it", "Play the song to measure it", false)
+        }
+        let reading = second.reading
+        guard reading.callbacks > 0 else {
+            return ("Render load: nothing rendered in the last second", "Nothing rendered in the last second", true)
+        }
+        let peak = NumberText.percent(reading.peak * 100)
+        var text = ["Peak \(peak)"]
+        var spoken = ["Peak \(peak)"]
+        if reading.overBudget > 0 {
+            text.append("\(reading.overBudget) late")
+            spoken.append(reading.overBudget == 1 ? "1 buffer late" : "\(reading.overBudget) buffers late")
+        }
+        if reading.discontinuities > 0 {
+            text.append(reading.discontinuities == 1 ? "1 gap" : "\(reading.discontinuities) gaps")
+            spoken.append(reading.discontinuities == 1 ? "1 gap in the samples" : "\(reading.discontinuities) gaps in the samples")
+        }
+        let buffer = NumberText.string(second.bufferSeconds * 1_000, decimals: 1)
+        let output = NumberText.string(second.outputSeconds * 1_000, decimals: 1)
+        text.append("Buffer \(buffer) ms")
+        text.append("Output \(output) ms")
+        spoken.append("buffer \(buffer) milliseconds")
+        spoken.append("output latency \(output) milliseconds")
+        return (text.joined(separator: " · "), spoken.joined(separator: ", "), reading.isTroubled)
+    }
+}
+
 /// The jam under the transport while there is one: hosting, following, or the host lost — in the
 /// warning colour, with the tempo this phone plays on at. Its own leaf, the one view here that
 /// reads the jam's phase, which changes only when the jam does (Law 6).
@@ -1375,6 +1434,9 @@ struct SongMenu: View {
     /// Whether the place of a touch on a screen key sets its loudness (`PlayKeysView`); kept on
     /// this device. The default is the keys' own.
     @AppStorage(PlayKeysView.touchLoudnessKey) private var touchLoudness = true
+    /// Whether the render load shows under the transport (`RenderLoadLine`); kept on this device,
+    /// off at first.
+    @AppStorage(RenderLoadLine.shownKey) private var showsRenderLoad = false
 
     nonisolated static let wavLoudnessKey = "export.wav.loudness"
 
@@ -1384,7 +1446,7 @@ struct SongMenu: View {
             // exports wait under More Formats and every MIDI entry under Connect › MIDI (simplify
             // audit 2026-11-27, SIMP-4 and SIMP-5). Counted then, one per control at a section's own
             // level: 28 entries, 30 while the export wait reason and the assistant show (41 and 44
-            // before).
+            // before). Later entries, Show Render Load among them, are not in that count.
             Section("Song") {
                 Menu("New Song", systemImage: "plus") {
                     ForEach(StarterProject.allCases, id: \.self) { starter in
@@ -1494,6 +1556,10 @@ struct SongMenu: View {
                 // Wireless headphones play later than they report: tap along once on the speaker
                 // and once on them (week 50).
                 Button("Headphone Offset…", systemImage: "ear") { router.sheet = .outputOffset }
+                // How hard the engine works and how late the route plays, under the transport.
+                Toggle(isOn: $showsRenderLoad) {
+                    Label("Show Render Load", systemImage: "speedometer")
+                }
                 // Flow from the song itself, next to the other things a tempo can follow — before,
                 // only the Instrument page could turn it on (hidden-features audit 2026-11-20, #3).
                 if let flow {
@@ -2058,6 +2124,27 @@ private struct LocateKeys: View {
             engine.locate(to: marker)
         default:
             engine.locate(to: ShortcutMap.locate(action, from: from, meter: engine.playedMeterMap(of: project)))
+        }
+    }
+}
+
+/// What the transport's Play key does, in one place for the key and for VoiceOver's Magic Tap:
+/// restart audio that stalled, call off a jam start that waits for its bar line, stop (a running
+/// take ends with the song), or play, on the jam's next bar line where this phone hosts one.
+/// Nothing while audio could not start, when the key is dimmed.
+@MainActor
+enum PlayStopKey {
+    static func press(engine: AudioEngine, recording: RecordController, jam: JamSession?) {
+        if engine.isStalled {
+            engine.restartAudio()
+        } else if !engine.isRunning {
+            return
+        } else if jam?.startIsPending == true {
+            jam?.cancelPendingStart()
+        } else if engine.isPlaying {
+            Task { await recording.stopTransport() }
+        } else if jam?.playOnTheNextBar() != true {
+            engine.play()
         }
     }
 }

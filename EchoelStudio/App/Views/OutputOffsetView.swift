@@ -248,7 +248,8 @@ private struct OutputOffsetCurrentSection: View {
 }
 
 /// The surface to tap on: a touch counts when it comes down, not when it lifts. Its own leaf, so
-/// a tap redraws only the count.
+/// a tap redraws only the count. VoiceOver passes a touch straight through without speaking, so
+/// speech never lands between the click and the tap.
 private struct OutputOffsetTapPad: View {
     @Environment(AudioEngine.self) private var engine
     let run: OutputOffsetRun
@@ -277,6 +278,6 @@ private struct OutputOffsetTapPad: View {
             .accessibilityElement()
             .accessibilityLabel("Tap pad")
             .accessibilityValue("\(run.taps.count) taps")
-            .accessibilityAddTraits(.allowsDirectInteraction)
+            .accessibilityDirectTouch(options: .silentOnTouch)
     }
 }

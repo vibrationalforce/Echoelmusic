@@ -63,6 +63,64 @@ public enum NoteSelection {
         return copies
     }
 
+    /// The notes `ticks` later (earlier when negative), each keeping its pitch, length and
+    /// velocity; nil when any would start before the clip, or, moving later, end past its end
+    /// (playback cuts a note there, and the editor's own fields keep a note inside), or when there
+    /// is nothing to move. A note that already ends past the clip can still move earlier. The
+    /// editor's arrow keys move by the magnet's step.
+    public static func moved(_ notes: [Note], by ticks: Tick, in clip: Clip) -> [Note]? {
+        guard !notes.isEmpty, ticks != 0 else { return nil }
+        var moved: [Note] = []
+        moved.reserveCapacity(notes.count)
+        for note in notes {
+            let (start, overflow) = note.start.addingReportingOverflow(ticks)
+            // Moving later, the end rule keeps the start inside the clip too; moving earlier, it
+            // stays inside because it was.
+            guard !overflow, start >= 0 else { return nil }
+            guard ticks < 0 || start <= clip.length - note.length else { return nil }
+            var shifted = note
+            shifted.start = start
+            moved.append(shifted)
+        }
+        return moved
+    }
+
+    /// The notes `ticks` longer (shorter when negative), each keeping its start; nil when any would
+    /// be left with no length, or, lengthening, end past the clip's end, or when there is nothing
+    /// to change. A note that already ends past the clip can still be shortened.
+    public static func lengthened(_ notes: [Note], by ticks: Tick, in clip: Clip) -> [Note]? {
+        guard !notes.isEmpty, ticks != 0 else { return nil }
+        var changed: [Note] = []
+        changed.reserveCapacity(notes.count)
+        for note in notes {
+            let (length, overflow) = note.length.addingReportingOverflow(ticks)
+            guard !overflow, length > 0, length <= MusicalTime.maximumTick else { return nil }
+            guard ticks < 0 || length <= clip.length - note.start else { return nil }
+            var resized = note
+            resized.length = length
+            changed.append(resized)
+        }
+        return changed
+    }
+
+    /// Copies of copied notes for `clip`, each a new note from `newID`. Into the clip they were
+    /// copied from they land right after themselves, as `duplicated` places them; into another
+    /// clip at the same places, in time order, each length kept inside the clip. Nil when any would
+    /// start at or past the clip's end, or when there is nothing to paste.
+    public static func pasted(_ notes: [Note], from source: ClipID, in clip: Clip,
+                              newID: () -> NoteID = { NoteID() }) -> [Note]? {
+        guard source != clip.id else { return duplicated(notes, in: clip, newID: newID) }
+        guard !notes.isEmpty else { return nil }
+        var copies: [Note] = []
+        copies.reserveCapacity(notes.count)
+        for note in notes.sorted(by: { ($0.start, $0.pitch) < ($1.start, $1.pitch) }) {
+            guard note.start >= 0, note.start < clip.length else { return nil }
+            copies.append(Note(id: newID(), pitch: note.pitch, velocity: note.velocity, start: note.start,
+                               length: Swift.min(note.length, clip.length - note.start)))
+        }
+        return copies
+    }
+
     /// Each note lengthened or shortened to end where the next later start among the chosen notes
     /// begins; notes that start together end together. The last ones keep their length. Only the
     /// notes whose length changes are returned; nil when none would.
