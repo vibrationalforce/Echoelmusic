@@ -53,6 +53,7 @@ struct TrackRow: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
     @Environment(StudioRouter.self) private var router
     /// The least room the name keeps beside the buttons — about a dozen letters, "Instrument 1" —
     /// growing with the text. Beside four buttons a 375 pt phone left it about 45 pt, a few letters
@@ -170,13 +171,15 @@ struct TrackRow: View {
     private var liveButton: some View {
         let isLive = engine.liveTrackID(in: store.project) == track.id
         return Button {
-            engine.setLiveTrack(track.id)
+            Task { await recording.chooseLiveInstrument(track.id) }
         } label: {
             Image(systemName: "pianokeys")
         }
         .buttonStyle(ToolButtonStyle(isActive: isLive))
-        .accessibilityLabel("Play \(track.name) from MIDI")
-        .accessibilityValue(isLive ? "On" : "Off")
+        .disabled(recording.isRecording)
+        .accessibilityLabel("Play \(track.name) on the keys")
+        .accessibilityAddTraits(isLive ? .isSelected : [])
+        .accessibilityHint(recording.isRecording ? "Locked while a take records." : "Also selects this track for MIDI input.")
     }
 
     private var index: Int? { store.project.trackIndex(track.id) }
