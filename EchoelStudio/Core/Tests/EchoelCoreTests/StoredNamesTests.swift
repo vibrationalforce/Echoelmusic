@@ -185,7 +185,7 @@ final class StoredNamesTests: XCTestCase {
         // position — so a standard effect's id is never changed; a new effect adds its own at the end.
         XCTAssertEqual(StandardEffect.allCases.map(\.component.subtype),
                        ["eEQ5", "eCmp", "eDly", "eRvb", "eCho", "ePhs", "eFlg", "eLim", "eSat", "eTrm", "eBit", "eTap",
-                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr"].map(PluginComponent.code),
+                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr", "eMbL"].map(PluginComponent.code),
                        "never change a standard effect's id; a new effect goes at the end")
     }
 
@@ -198,6 +198,18 @@ final class StoredNamesTests: XCTestCase {
         let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
         let component = try XCTUnwrap(reopened.masterInserts.first?.plugin)
         XCTAssertEqual(component.displayName, "Granular Freeze")
+        XCTAssertEqual(StandardEffect(component: component), effect)
+    }
+
+    func testMultibandLimiterReopensByItsStoredComponent() throws {
+        let effect = try XCTUnwrap(StandardEffect(rawValue: "multibandLimiter"))
+        XCTAssertEqual(effect.extensionComponent.subtype, PluginComponent.code("xMbL"))
+        XCTAssertEqual(StandardEffect(extensionComponent: effect.extensionComponent), effect)
+        var song = Project()
+        try Command.addMasterInsert(id: InsertID(), plugin: effect.component, index: nil).apply(to: &song)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let component = try XCTUnwrap(reopened.masterInserts.first?.plugin)
+        XCTAssertEqual(component.displayName, "Multiband Limiter")
         XCTAssertEqual(StandardEffect(component: component), effect)
     }
 
