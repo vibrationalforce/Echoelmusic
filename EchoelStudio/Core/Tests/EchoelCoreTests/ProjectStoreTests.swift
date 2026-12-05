@@ -77,6 +77,28 @@ final class ProjectStoreTests: XCTestCase {
         }
     }
 
+    func testCapturingAnInstrumentAfterAnEditPreservesItsUndoAndRedo() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(), track = TrackID()
+            let component = PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("Mini"),
+                                            manufacturer: PluginComponent.code("Acme"), name: "Mini", manufacturerName: "Acme")
+            try store.perform(.addTrack(id: track, name: "Keys", kind: .instrument, index: nil))
+            try store.perform(.setInstrumentPlugin(track, component))
+            try store.absorb([.setPluginState(track, Data([1]))])
+            try store.perform([.setPluginState(track, Data([2]))], title: "Instrument Preset")
+            let count = store.undoStack.count
+            try store.absorb([.setPluginState(track, Data([3]))])
+            XCTAssertEqual(store.undoStack.count, count)
+            store.undo()
+            XCTAssertEqual(store.project.track(track)?.instrument.pluginState, Data([1]))
+            try store.absorb([.setPluginState(track, Data([4]))])
+            store.redo()
+            XCTAssertEqual(store.project.track(track)?.instrument.pluginState, Data([3]))
+            store.undo()
+            XCTAssertEqual(store.project.track(track)?.instrument.pluginState, Data([4]))
+        }
+    }
+
     func testAbsorbedStateIsNoStepKeepsRedoAndSurvivesUndo() async throws {
         try await MainActor.run {
             let store = ProjectStore()
