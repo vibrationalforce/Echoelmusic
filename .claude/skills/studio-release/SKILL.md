@@ -4,14 +4,15 @@ Der am häufigsten wiederholte Ablauf dieses Repos (sechs Uploads am 31.10./01.1
 damit er nicht jedes Mal aus dem Gedächtnis gebaut wird. Gesetz dazu: `EchoelStudio/CLAUDE.md`
 („Shipping to TestFlight") und `echoelmusic-intern/docs/dev/FOUNDER_INBOX.md` Regeln 1–3.
 
-## Vorher — drei Ja, sonst kein Build
+## Vorher — zwei Ja, sonst kein Build
 
 1. **Rhythmus:** CLAUDE.md „Build-Rhythmus" erlaubt diesen Build (dort auch die Ausnahmen außer der
    Reihe; Entscheide in `echoelmusic-intern/decisions.csv`).
 2. **Grün:** der Kopf von `origin/main` hat einen grünen „Echoel Studio"-Lauf, oder der Release-Lauf
    selbst ist der erste gemeinsame Test (dann erst nach seinem Grün etwas versprechen).
-3. **Gerät:** höchstens drei gebaute Scheiben warten auf ein Geräte-Urteil (WIP 3). Liegen mehr
-   ungeprüfte Builds vor, zuerst die Geräte-Session, nicht der nächste Build.
+Die frühere dritte Bedingung (höchstens drei Builds ohne Geräte-Urteil, WIP 3) gilt seit GM87 (2)
+nicht mehr, im Auftrag entschieden am 2026-12-02 (`docs/dev/FOUNDER_INBOX.md` §0d in
+`echoelmusic-intern`). An ihre Stelle treten die freie Aufnahme und höchstens drei Fragen je Build.
 
 **Der Kauf der Instrumente:** `PluginUnlock.isOnSale` (`EchoelStudio/Plugins/Shared/PluginUnlock.swift`)
 ist `false`, solange das Produkt nicht im Verkauf ist — dann sperrt nichts und die Plugins-Seite
@@ -26,8 +27,10 @@ und dieser nie ohne. Vor jedem Release messen: `grep -n 'isOnSale =' EchoelStudi
   hier ist geräteverifiziert, und die Datei sagt das.
 - Mitgeschleppte Zeilen prüfen, bevor sie weiterwandern: die F17-Zeile behauptete fünf Builds lang
   „still not requested", obwohl die Berechtigung seit `a14e1960a` drin war.
-- **Genau fünf Geräte-Prüfungen**, je eine Handlung und ein Ja/Nein; Familien zusammenfassen; eine
-  Geschmacksfrage des Founders darf die fünfte sein.
+- **Eine freie Aufnahme und höchstens drei Geräte-Fragen** (GM87 (2), im Auftrag entschieden am 2026-12-02,
+  `docs/dev/FOUNDER_INBOX.md` §0d in `echoelmusic-intern`; bis dahin galten genau fünf). Gefragt wird nur, was keine
+  Maschine beantworten kann: Ohr, Hand, Bluetooth, fremde AUv3. Jede Frage nennt eine Handlung und hat die Antwort Ja oder
+  Nein. Was ein Test entscheiden kann, geht an Tests und steht unter „Checked without a device“.
 - Die Datei ist eine Testliste, KEINE Quelle für Behauptungen nach außen (`ContentPipeline/CLAIMS.md`).
 
 ## Schneiden

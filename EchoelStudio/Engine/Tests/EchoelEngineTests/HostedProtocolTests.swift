@@ -255,6 +255,54 @@ final class HostedProtocolTests: XCTestCase {
         XCTAssertEqual(allOff.last, 96_000, "the launch ends what sounds at the bar, after the note just ahead of it")
     }
 
+    /// Device check 2 of build 10095, its Session half, with the plugin simulated: a one-bar clip
+    /// with a chord on beat one and a key held up to the bar line, launched on the Session page and
+    /// left running for five passes. On every bar the plugin hears the held key let go before the
+    /// chord strikes, on the bar's own frame and without a channel-wide panic. The stop ends what
+    /// sounds, and nothing strikes again while the song stands.
+    func testASessionLoopStrikesItsOpeningChordOnEveryBarAndTheStopSilencesThePlugin() throws {
+        let bar = MusicalTime.ticksPerBar(.common)
+        var project = Project(tempo: 120)
+        let track = TrackID(), loop = ClipID()
+        let plugin = PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("Pure"),
+                                     manufacturer: PluginComponent.code("Test"), name: "Pure", manufacturerName: "Test")
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+        try Command.setInstrumentPlugin(track, plugin).apply(to: &project)
+        try Command.createClip(track: track, id: loop, name: "L", length: bar).apply(to: &project)
+        let chord = [60, 64, 67].map { Note(pitch: $0, velocity: 100, start: 0, length: 480) }
+        let held = Note(pitch: 60, velocity: 90, start: bar - 480, length: 480)
+        try Command.addNotes(loop, chord + [held]).apply(to: &project)
+        // Nothing is placed in the arrangement: every note comes from the launched clip.
+        let unit = ConstantInstrument(level: 0, sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        _ = render(core, frames: 128)
+        core.launch(slot: 0, .launch(loop))
+        _ = render(core, frames: 128)
+        core.play()
+        _ = render(core, frames: 4 * 96_000 + 512, block: 511)
+        for pass in 0...4 {
+            let downbeat = Int64(256 + pass * 96_000)
+            let due = unit.heard.filter { $0.frame == downbeat }
+            let label = "pass \(pass + 1)"
+            XCTAssertEqual(due.filter { $0.status == 0x90 }.map(\.data).sorted(), [60, 64, 67], label)
+            XCTAssertFalse(due.contains { $0.status == 0xB0 && $0.data == 123 }, label)
+            if pass > 0 {
+                let letGo = try XCTUnwrap(due.firstIndex { $0.status == 0x80 && $0.data == 60 }, label)
+                let strike = try XCTUnwrap(due.firstIndex { $0.status == 0x90 && $0.data == 60 }, label)
+                XCTAssertLessThan(letGo, strike, label)
+            }
+        }
+        // Four whole passes of four keys, then the chord of the fifth.
+        XCTAssertEqual(unit.heard.filter { $0.status == 0x90 }.count, 4 * 4 + 3)
+
+        let standing = unit.heard.count
+        core.stop()
+        _ = render(core, frames: 96_000 + 1_024, block: 512)
+        let afterStop = unit.heard.dropFirst(standing)
+        XCTAssertTrue(afterStop.contains { $0.status == 0xB0 && $0.data == 123 }, "the stop ends what sounds")
+        XCTAssertFalse(afterStop.contains { $0.status == 0x90 }, "nothing strikes while the song stands")
+    }
+
     func testInsertsProcessTheInstrumentsBusInTheirOrder() throws {
         let (project, track) = try pluginSong()
         let gain = Float(0.5).squareRoot()   // centre pan at 0 dB

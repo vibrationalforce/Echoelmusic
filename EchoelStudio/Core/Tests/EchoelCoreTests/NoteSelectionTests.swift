@@ -66,6 +66,70 @@ final class NoteSelectionTests: XCTestCase {
         XCTAssertEqual(store.project.clip(made.id), current)
     }
 
+    /// Device check 3 of build 10095 in the musician's order: lasso three notes, drag their
+    /// velocity, repeat each note, undo twice. The first undo takes the repeat back, the second the
+    /// whole drag, so every velocity and length returns; the note outside the lasso never changes.
+    func testLassoVelocityRepeatAndTwoUndosRestoreTheChosenNotesAndLeaveTheOtherAlone() async throws {
+        try await MainActor.run {
+            let chosen = [Note(pitch: 60, velocity: 40, start: 0, length: 480),
+                          Note(pitch: 62, velocity: 75, start: 480, length: 240),
+                          Note(pitch: 65, velocity: 110, start: 960, length: 360)]
+            let other = Note(pitch: 72, velocity: 88, start: 480, length: 480)
+            var project = Project()
+            let track = TrackID(), phraseID = ClipID()
+            try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+            try Command.createClip(track: track, id: phraseID, name: "Phrase",
+                                   length: MusicalTime.ticksPerBar(.common)).apply(to: &project)
+            try Command.addNotes(phraseID, chosen + [other]).apply(to: &project)
+            let store = ProjectStore(project: project)
+            let phrase = try XCTUnwrap(project.clip(phraseID))
+
+            // A loop on a roll of ten ticks per point and one row per semitone, high notes on top.
+            var lasso = NoteLasso()
+            for point in [NoteLasso.Point(x: -4, y: 17), NoteLasso.Point(x: 140, y: 17),
+                          NoteLasso.Point(x: 140, y: 27), NoteLasso.Point(x: -4, y: 27)] {
+                lasso.append(point)
+            }
+            let ids = try XCTUnwrap(lasso.selection(in: phrase.notes) { note in
+                NoteLasso.Bounds(x: Double(note.start) / 10, y: Double(84 - note.pitch),
+                                 width: Double(note.length) / 10, height: 1)
+            })
+            XCTAssertEqual(ids, Set(chosen.map(\.id)))
+
+            for value in [90, 64, 127] {   // one drag of the Velocity field
+                let current = try XCTUnwrap(store.project.clip(phraseID))
+                let edit = try XCTUnwrap(NoteSelection.velocity(value, ids: ids, in: current))
+                try store.perform(edit, coalescingKey: "notes.velocity.\(phraseID)")
+            }
+            store.endGesture()
+            let dragged = store.project
+            let draggedPhrase = try XCTUnwrap(dragged.clip(phraseID))
+            XCTAssertEqual(draggedPhrase.notes.filter { ids.contains($0.id) }.map(\.velocity), [127, 127, 127])
+            XCTAssertEqual(draggedPhrase.notes.first { $0.id == other.id }, other)
+
+            let picked = draggedPhrase.notes.filter { ids.contains($0.id) }
+            let repeatEach = try XCTUnwrap(NoteSelection.repeated(picked, count: 4, in: draggedPhrase))
+            try store.perform(repeatEach, title: "Repeat Notes")
+            let repeated = try XCTUnwrap(store.project.clip(phraseID)).notes
+            XCTAssertEqual(repeated.count, 3 * 4 + 1)
+            for note in chosen {
+                let hits = repeated.filter { $0.pitch == note.pitch }
+                XCTAssertEqual(hits.map(\.length), Array(repeating: note.length / 4, count: 4), "pitch \(note.pitch)")
+                XCTAssertTrue(hits.allSatisfy { $0.velocity == 127 }, "pitch \(note.pitch)")
+            }
+            XCTAssertEqual(repeated.first { $0.id == other.id }, other)
+
+            store.undo()
+            XCTAssertEqual(store.project, dragged, "the first undo takes the repeat back")
+            store.undo()
+            XCTAssertEqual(store.project, project, "the second restores every velocity and length")
+            XCTAssertFalse(store.canUndo)
+            let restored = try XCTUnwrap(store.project.clip(phraseID)).notes
+            XCTAssertEqual(restored.count, chosen.count + 1)
+            for note in chosen + [other] { XCTAssertTrue(restored.contains(note), "pitch \(note.pitch)") }
+        }
+    }
+
     func testTransposingMovesEveryNoteOrNone() throws {
         let notes = [Note(pitch: 60, start: 0, length: quarter), Note(pitch: 64, velocity: 90, start: quarter, length: quarter)]
         let up = try XCTUnwrap(NoteSelection.transposed(notes, by: 12))
