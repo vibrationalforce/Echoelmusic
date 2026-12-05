@@ -14,7 +14,7 @@ struct JamView: View {
             List {
                 content
                 EchoelSection {
-                    NoteText("Only timing travels between the phones: the host's tempo, time signature, Play and Stop and where its bars begin, and each phone's name. No audio, no song, no body values. The phones talk to each other directly over Wi-Fi or Bluetooth, encrypted; no router and no internet are needed.")
+                    NoteText("The jam shares device names and the host's tempo, time signature, Play and Stop, and where each bar begins. It sends no audio, songs or body values. Devices connect directly over Wi-Fi or Bluetooth. The connection is encrypted and works without a router or internet access.")
                 }
             }
             .echoelList()
@@ -30,7 +30,7 @@ struct JamView: View {
             if let said = Self.spoken(from: old, to: new, problem: jam.problem) { Theme.Accessibility.announce(said) }
         }
         .onChange(of: jam.waiting.count) { old, new in
-            if new > old { Theme.Accessibility.announce(Announcement("A phone asks to join the jam.", priority: .normal)) }
+            if new > old { Theme.Accessibility.announce(Announcement("Someone is asking to join the jam.", priority: .normal)) }
         }
         .onChange(of: jam.problem) { _, problem in
             if let problem { Theme.Accessibility.announce(Announcement(problem, priority: .urgent)) }
@@ -63,13 +63,13 @@ struct JamView: View {
 
     @ViewBuilder private var offSections: some View {
         EchoelSection {
-            ParagraphText("Play together on phones in the same room. The host sets the tempo, the time signature, Play and Stop; everyone else comes in on the host's next bar and stays in step.")
+            ParagraphText("Play together on iPhones and iPads in the same room. The host sets the tempo and time signature and controls Play and Stop. Everyone else comes in on the host's next bar.")
             Button("Host a Jam") { jam.host() }
                 .buttonStyle(EchoelRowButtonStyle())
-                .accessibilityHint("Lets phones nearby join and follow this one.")
+                .accessibilityHint("Lets nearby players ask to join your jam.")
             Button("Join a Jam") { jam.look() }
                 .buttonStyle(EchoelRowButtonStyle())
-                .accessibilityHint("Looks for a jam hosted on a phone nearby.")
+                .accessibilityHint("Looks for a jam hosted nearby.")
         }
         problemSection
     }
@@ -78,7 +78,7 @@ struct JamView: View {
 
     @ViewBuilder private var hostingSections: some View {
         EchoelSection("Hosting") {
-            ParagraphText("Phones nearby ask to join from Song menu, Jam, Join a Jam; you let each one in. They play your tempo, time signature, Play and Stop. When you press Play, everyone starts together on the next bar; a phone that joins while you play comes in on your next bar.")
+            ParagraphText("Nearby players can ask to join from Song menu, Jam, Join a Jam. You choose who joins. When you press Play, everyone starts together on the next bar. Anyone who joins while you play comes in on your next bar.")
         }
         askingSection
         playersSection
@@ -93,7 +93,7 @@ struct JamView: View {
     @ViewBuilder private var askingSection: some View {
         if !jam.waiting.isEmpty {
             let labels = JamPeer.labels(jam.waiting.map(\.name))
-            EchoelSection("Asking to Join", footer: "Only let in phones you know are in the room.") {
+            EchoelSection("Asking to Join", footer: "Only let in devices you recognize in the room.") {
                 ForEach(Array(jam.waiting.enumerated()), id: \.element.id) { index, peer in
                     askingRow(peer, label: index < labels.count ? labels[index] : peer.name)
                 }
