@@ -1247,7 +1247,7 @@ final class DocumentController {
             .appendingPathComponent("Stems " + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         exportProgress = "Measuring the song…"
-        let measuring = await plugins.offlineUnits(for: project, sampleRate: rate)
+        let measuring = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
         guard exportedSong == songsOpened else { return exportStopped(songName) }
         // The mix's length as the stems sum to it: without the master's inserts.
         let measured: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
@@ -1264,7 +1264,7 @@ final class DocumentController {
                 try files.createDirectory(at: folder, withIntermediateDirectories: true)
                 try files.createDirectory(at: scratch, withIntermediateDirectories: true)
                 let length = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
-                                                  effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }) { _, _, _ in }
+                                                  effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }, masterEffects: measuring.preMaster) { _, _, _ in }
                     .frameCount
                 // The ring-out can carry the mix past the limit where the song alone fit.
                 guard length <= limit else { throw WAVWriter.WriteError.tooLong }
@@ -1287,7 +1287,7 @@ final class DocumentController {
             var truePeaks: [Double] = []
             for (index, stem) in stems.enumerated() {
                 exportProgress = "Exporting stem \(index + 1) of \(stems.count)…"
-                let offline = await plugins.offlineUnits(for: project, sampleRate: rate)
+                let offline = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
                 guard exportedSong == songsOpened else { break }
                 for plugin in offline.missing where !missing.contains(plugin) { missing.append(plugin) }
                 let source = scratch.appendingPathComponent("\(index)").appendingPathExtension("wav")
@@ -1398,14 +1398,14 @@ final class DocumentController {
         let scratch = exports.appendingPathComponent("ADM " + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         exportProgress = "Measuring the song…"
-        let measuring = await plugins.offlineUnits(for: project, sampleRate: rate)
+        let measuring = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
         guard exportedSong == songsOpened else { return exportStopped(songName) }
         // The mix's length as its channels sum to it: without the master's inserts.
         let measured: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
             Result {
                 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
                 return OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
-                                            effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }) { _, _, _ in }
+                                            effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }, masterEffects: measuring.preMaster) { _, _, _ in }
                     .frameCount
             }
         }.value
@@ -1420,7 +1420,7 @@ final class DocumentController {
             let files = plan.parts.indices.map { scratch.appendingPathComponent("part-\($0).f32") }
             for (index, part) in plan.parts.enumerated() {
                 exportProgress = "Rendering \(index + 1) of \(plan.parts.count)…"
-                let offline = await plugins.offlineUnits(for: project, sampleRate: rate)
+                let offline = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
                 guard exportedSong == songsOpened else { break }
                 for plugin in offline.missing where !missing.contains(plugin) { missing.append(plugin) }
                 let file = files[index]
@@ -1428,7 +1428,7 @@ final class DocumentController {
                     Result {
                         try ADMExport.renderPart(part, of: plan, frameCount: length, sampleRate: rate, samples: buffers,
                                                  units: offline.units,
-                                                 effects: offline.chains.mapValues { $0 as [any HostedProcessor] }, to: file)
+                                                 effects: offline.chains.mapValues { $0 as [any HostedProcessor] }, preMaster: offline.preMaster, to: file)
                         guard offline.renderFailures == 0 else { throw PluginRenderFailed() }
                     }
                 }.value
@@ -1577,7 +1577,7 @@ final class DocumentController {
         var meter = LoudnessMeter(sampleRate: sampleRate)
         _ = try OfflineRender.render(project, sampleRate: sampleRate, samples: samples, units: offline.units,
                                      effects: offline.chains.mapValues { $0 as [any HostedProcessor] },
-                                     isolating: track, frameCount: frameCount) { left, right, count in
+                                     masterEffects: offline.preMaster, isolating: track, frameCount: frameCount) { left, right, count in
             try writer.append(left: left, right: right, count: count)
             meter.process(left: left, right: right, count: count)
         }

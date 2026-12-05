@@ -97,13 +97,13 @@ public enum ADMExport {
     public static func renderPart(_ part: Plan.Part, of plan: Plan, frameCount: Int, sampleRate: Double,
                                   samples: [MediaID: SampleBuffer] = [:],
                                   units: [TrackID: any HostedInstrument] = [:],
-                                  effects: [TrackID: [any HostedProcessor]] = [:], to url: URL) throws {
+                                  effects: [TrackID: [any HostedProcessor]] = [:], preMaster: [any HostedProcessor] = [], to url: URL) throws {
         _ = FileManager.default.createFile(atPath: url.path, contents: nil)
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
         var bytes: [UInt8] = []
         _ = try OfflineRender.render(plan.project(for: part), sampleRate: sampleRate, samples: samples, units: units,
-                                     effects: effects, isolating: part.track, frameCount: frameCount) { left, right, count in
+                                     effects: effects, masterEffects: preMaster, isolating: part.track, frameCount: frameCount) { left, right, count in
             let size = count * 8
             if bytes.count != size { bytes = [UInt8](repeating: 0, count: size) }
             bytes.withUnsafeMutableBufferPointer { out in

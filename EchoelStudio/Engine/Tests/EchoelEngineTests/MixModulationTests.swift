@@ -9,6 +9,7 @@ private final class LevelInsert: HostedProcessor, @unchecked Sendable {
     let isBypassed: Bool
     let insert: InsertID? = nil
     let parameterRanges: [UInt64: ClosedRange<Float>] = [:]
+    var measures = false
     var level: Double?
     init(sampleRate: Double, level: Double?, isBypassed: Bool = false) {
         self.sampleRate = sampleRate
@@ -17,7 +18,11 @@ private final class LevelInsert: HostedProcessor, @unchecked Sendable {
     }
     var modulationLevel: Double? { level }
     func schedule(address: UInt64, value: Float, offset: Int, ramp: Int) {}
-    func process(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>) {}
+    func process(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>) {
+        if measures {
+            for index in 0..<frames { level = max(level ?? 0, Double(abs(left[index]))) }
+        }
+    }
 }
 
 /// A route moves a track's or the master's fader and pan as a lane does (W2 E2/E3): exactly the
@@ -84,6 +89,34 @@ final class MixModulationTests: XCTestCase {
         XCTAssertTrue(picked.lanes.first?.mix?.master?.volumeRoutes?.follower === first, "the Keys track comes first, its second insert reads")
         let onlyMaster = snapshot(project, inputs: nil, masterEffects: [master])
         XCTAssertTrue(onlyMaster.lanes.first?.mix?.master?.volumeRoutes?.follower === master, "with no track's follower, the master's")
+    }
+
+    func testCapacityDropsInaudibleFollowerAndFallsBackToMaster() throws {
+        let (project, keys) = try song { _ in [ModulationRoute(source: .envelope1, target: .masterVolume, depth: -1)] }
+        let track = LevelInsert(sampleRate: rate, level: 1), master = LevelInsert(sampleRate: rate, level: 0.1)
+        let full = snapshot(project, inputs: nil, effects: [keys: [track]], masterEffects: [master])
+        XCTAssertTrue(full.limited(toSlots: 0).selectedFollower === master)
+        XCTAssertTrue(full.selectedFollower === track)
+        XCTAssertFalse(snapshot(project, inputs: nil, effects: [keys: [track]]).limited(toSlots: 0).readsFollower)
+    }
+
+    func testOfflineMasterSidechainPreservesSamplesOfTheIsolatedPart() throws {
+        var (project, keys) = try song { _ in [ModulationRoute(source: .envelope1, target: .masterVolume, depth: -1)] }
+        let clip = ClipID()
+        try Command.createClip(track: keys, id: clip, name: "Note", length: 3840).apply(to: &project)
+        try Command.addNotes(clip, [Note(pitch: 60, start: 0, length: 960)]).apply(to: &project)
+        try Command.placeClip(track: keys, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+        let meter = LevelInsert(sampleRate: rate, level: 0)
+        meter.measures = true
+        let sidechain = try XCTUnwrap(OfflineMasterFollower(project: project, sampleRate: rate, samples: [:],
+                                                            units: [:], effects: [:], master: [meter]))
+        var a = [Float](repeating: 0.3, count: 100), b = [Float](repeating: -0.5, count: 100)
+        a.withUnsafeMutableBufferPointer { l in b.withUnsafeMutableBufferPointer { r in
+            if let x = l.baseAddress, let y = r.baseAddress { for _ in 0..<48 { sidechain.process(frames: 100, left: x, right: y) } }
+        } }
+        XCTAssertEqual(a, Array(repeating: 0.3, count: 100))
+        XCTAssertEqual(b, Array(repeating: -0.5, count: 100))
+        XCTAssertGreaterThan(sidechain.modulationLevel ?? 0, 0.001)
     }
 
     func testAnAbsentSourceLeavesTheFaderWhereItIs() throws {
