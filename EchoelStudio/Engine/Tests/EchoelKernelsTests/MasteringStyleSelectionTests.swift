@@ -3,6 +3,22 @@ import EchoelKernels
 import XCTest
 
 final class MasteringStyleSelectionTests: XCTestCase {
+    func testUntitledCaptureAfterChangingStylePreservesWarmOnUndo() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let id = try MasteringStyle.warm.apply(in: store)
+            _ = try MasteringStyle.clear.apply(in: store, insert: id)
+            let count = store.undoStack.count
+            let edited = try XCTUnwrap(StandardEffectSettings.state(["ceiling": -3], for: .deepmaster))
+            try store.absorb([.setMasterInsertState(id, edited)])
+            XCTAssertEqual(store.undoStack.count, count)
+            store.undo()
+            XCTAssertEqual(store.project.masterInserts.first?.state, MasteringStyle.warm.state)
+            store.redo()
+            XCTAssertEqual(store.project.masterInserts.first?.state, edited)
+        }
+    }
+
     func testChoosingAStyleAddsOrUpdatesOnlyItsInsertInOneStep() async throws {
         try await MainActor.run {
             let store = ProjectStore(), unrelated = InsertID()
