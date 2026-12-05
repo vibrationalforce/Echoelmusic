@@ -35,6 +35,7 @@ final class JamTests: XCTestCase {
             JamMessage(pong: JamPong(id: 7, guestSentAt: 1.25, hostReceivedAt: 9.5, hostSentAt: 9.75)),
             JamMessage(state: Self.playing),
             JamMessage(roster: ["iPhone", "iPad"]),
+            JamMessage.supportsCues,
             JamMessage.leave,
         ]
         for message in messages {
@@ -43,6 +44,37 @@ final class JamTests: XCTestCase {
         }
         let written = Data(#"{"version":1,"kind":"state","state":{"tempo":100.25,"signature":{"numerator":4,"denominator":4},"isPlaying":true,"anchorTick":3840,"anchorTime":12.5}}"#.utf8)
         XCTAssertEqual(JamMessage.decode(written), .message(JamMessage(state: Self.playing)))
+    }
+
+    func testSharedDirectionsAreFixedMusicalChoices() throws {
+        for cue in JamCue.allCases {
+            let message = JamMessage(cue: cue)
+            let data = try XCTUnwrap(message.encoded())
+            XCTAssertEqual(JamMessage.decode(data), .message(message))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(Set(json.keys), ["kind", "version", "cue"])
+            XCTAssertEqual(json["cue"] as? String, cue.rawValue)
+        }
+        for invalid in [#"{"version":1,"kind":"cue"}"#,
+                        #"{"version":1,"kind":"cue","cue":"write arbitrary text"}"#] {
+            XCTAssertEqual(JamMessage.decode(Data(invalid.utf8)), .unreadable)
+        }
+    }
+
+    func testOnlyAdmittedPlayersCanRelayACueAndGuestsOnlyDisplayTheHostsWord() {
+        let host = JamPeer(linkName: "Host")
+        let first = JamPeer(linkName: "Player1")
+        let second = JamPeer(linkName: "Player2")
+        let stranger = JamPeer(linkName: "Another session")
+        let ensemble = JamCueEndpoint.host(guests: [first, second])
+        let guest = JamCueEndpoint.guest(host: host)
+        XCTAssertEqual(guest.delivery(from: nil), .sendToHost(host))
+        XCTAssertEqual(ensemble.delivery(from: first), .displayAndBroadcast)
+        XCTAssertEqual(ensemble.delivery(from: nil), .displayAndBroadcast)
+        XCTAssertEqual(guest.delivery(from: host), .display)
+        XCTAssertNil(guest.delivery(from: second))
+        XCTAssertNil(ensemble.delivery(from: stranger))
+        XCTAssertNil(JamCueEndpoint.host(guests: []).delivery(from: nil))
     }
 
     func testANewerVersionIsRefusedWholeAndNoiseIsNotRead() {

@@ -71,11 +71,42 @@ public struct JamPong: Codable, Equatable, Sendable {
     }
 }
 
+/// A direction a musician selects for the ensemble. The receiver displays the choice.
+public enum JamCue: String, CaseIterable, Codable, Hashable, Sendable {
+    case makeSpace, hold, build
+}
+
+/// Only the host publishes the ensemble's current direction. A nil sender is a local button press.
+public enum JamCueEndpoint: Sendable {
+    case host(guests: Set<JamPeer>)
+    case guest(host: JamPeer)
+
+    public enum Delivery: Equatable, Sendable {
+        case sendToHost(JamPeer)
+        case displayAndBroadcast
+        case display
+    }
+
+    public func delivery(from sender: JamPeer?) -> Delivery? {
+        switch self {
+        case .host(let guests):
+            guard !guests.isEmpty else { return nil }
+            if let sender, !guests.contains(sender) { return nil }
+            return .displayAndBroadcast
+        case .guest(let host):
+            guard let sender else { return .sendToHost(host) }
+            return sender == host ? .display : nil
+        }
+    }
+}
+
 /// One message on the jam's link, with the version it was written in. Flat on purpose: the kind
 /// says which one field is set, and a message whose field is missing is not read at all.
 public struct JamMessage: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case ping, pong, state, roster, leave
+        // An optional display-only message. Older v1 receivers ignore unknown kinds.
+        case cue, supportsCues
     }
 
     public let version: Int
@@ -85,21 +116,26 @@ public struct JamMessage: Codable, Equatable, Sendable {
     public let state: JamState?
     /// Everyone in the jam by name, the host first.
     public let roster: [String]?
+    public let cue: JamCue?
 
     private init(kind: Kind, ping: JamPing? = nil, pong: JamPong? = nil, state: JamState? = nil,
-                 roster: [String]? = nil) {
+                 roster: [String]? = nil, cue: JamCue? = nil) {
         self.version = JamProtocol.version
         self.kind = kind
         self.ping = ping
         self.pong = pong
         self.state = state
         self.roster = roster
+        self.cue = cue
     }
 
+    public init(cue: JamCue) { self.init(kind: .cue, cue: cue) }
     public init(ping: JamPing) { self.init(kind: .ping, ping: ping) }
     public init(pong: JamPong) { self.init(kind: .pong, pong: pong) }
     public init(state: JamState) { self.init(kind: .state, state: state) }
     public init(roster: [String]) { self.init(kind: .roster, roster: roster) }
+
+    public static let supportsCues = JamMessage(kind: .supportsCues)
 
     /// The host ends the jam, or a guest leaves it.
     public static let leave = JamMessage(kind: .leave)
@@ -139,7 +175,8 @@ public struct JamMessage: Codable, Equatable, Sendable {
         case .pong: pong != nil
         case .state: state != nil
         case .roster: roster != nil
-        case .leave: true
+        case .cue: cue != nil
+        case .leave, .supportsCues: true
         }
     }
 }
