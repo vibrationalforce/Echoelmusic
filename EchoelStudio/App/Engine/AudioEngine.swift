@@ -882,19 +882,6 @@ final class AudioEngine {
     /// Opens the input for recording, asking for microphone permission first. False when it is
     /// denied or the interface cannot be used; playback keeps running either way.
     func openInput() async -> Bool {
-        await openInput(keepingPosition: false)
-    }
-
-    /// The same, for a song already paused where it is (a pause from outside) with no take
-    /// running: the song stays at its position instead of going back to the start, and the pause
-    /// is not announced a second time. False, and nothing opened, when the song plays again by
-    /// the time the permission answer comes (third night review, 2026-10-23: the input opened
-    /// after a call or a followed clock's Stop rewound the song to bar 1).
-    func openInputKeepingPosition() async -> Bool {
-        await openInput(keepingPosition: true)
-    }
-
-    private func openInput(keepingPosition: Bool) async -> Bool {
         // Suspended in the background: the graph stays down, and iOS does not let an app start
         // recording from there. An input that was open comes back at the return (`wake`); a closed
         // one stays closed until it is asked for in front.
@@ -912,26 +899,11 @@ final class AudioEngine {
             return false
         }
         microphoneDenied = false
-        if keepingPosition {
-            // The answer can take a moment: the song may play again, or the input be open by now,
-            // or a call or the background may have taken the audio — then it waits for its return
-            // (`onAudioBack`) instead of raising the session under them (fourth night review).
-            guard !isPlaying, canOpenInputNow || isInputOpen else { return false }
-            if isInputOpen {
-                wantsInput = true
-                return true
-            }
-            pause()
-        } else {
-            // Opening the input stops the song: a running take ends here, once it is certain the
-            // input opens — its input capture at once, its file through the controller — instead of
-            // recording on over a stopped, rewound transport and a rebuilt graph.
-            endTakeFromOutside()
-            onPausedFromOutside?()
-            stop()
-        }
+        // A permission sheet may have outlived a route, a call or another request that opened the input.
+        if isInputOpen { return true }
+        guard canOpenInputNow else { return false }
         wantsInput = true
-        configure(input: true)
+        configure(input: true, preservingTransport: true)
         if let project { publish(project) }
         // Refused now: nothing is armed, so nothing asks for it again.
         wantsInput = isInputOpen
@@ -947,20 +919,20 @@ final class AudioEngine {
             return
         }
         guard isInputOpen else { return }
-        stop()
-        configure(input: false)
+        configure(input: false, preservingTransport: true)
         if let project { publish(project) }
     }
 
     /// Builds the graph from scratch for playback, or playback plus input. A take recording until
     /// here ends first, with what it captured (`endTakeBeforeRebuild`).
-    private func configure(input: Bool) {
+    private func configure(input: Bool, preservingTransport: Bool = false, original: InputGraphPosition? = nil) {
         outputBreaks &+= 1
         retryTask?.cancel()
         retryTask = nil
         endTakeBeforeRebuild()
         step("engine: stop for configure", [("input", input ? 1 : 0)])
         engine.stop()
+        let inputPosition = original ?? (preservingTransport ? core.map { InputGraphPosition(core: $0, playing: isPlaying) } : nil)
         isRunning = false
         isInputOpen = false
         if let sinkNode {
@@ -1058,7 +1030,7 @@ final class AudioEngine {
                 // R6). A take ended at the top of this rebuild, and the song paused with it.
                 var resumeTick: Tick?
                 if let old = core {
-                    if isPlaying {
+                    if isPlaying, inputPosition == nil {
                         pauseFromOutside("The song stopped: the audio interface changed its sample rate. Press Play to go on.")
                     }
                     if let fresh = beforeRateChange?() { project = fresh }
@@ -1066,7 +1038,7 @@ final class AudioEngine {
                         TimeConversion(tempoMap: playing($0).tempoMap, sampleRate: old.sampleRate).tick(atSample: old.positionSample)
                     }
                 }
-                defer { if let resumeTick { seek(toTick: resumeTick) } }
+                defer { if inputPosition == nil, let resumeTick { seek(toTick: resumeTick) } }
                 current = EngineCore(sampleRate: sampleRate, preview: preview)
                 current.setClickEnabled(clickEnabled)
                 current.setClickLevel(ClickLevel.gain(decibels: clickLevelDB))
@@ -1079,9 +1051,10 @@ final class AudioEngine {
                 core = current
                 slots = SlotAssigner(capacity: current.slotCapacity)
                 heard = nil                  // a new core plays nothing yet, so nothing to fade
-                isPlaying = false
+                isPlaying = inputPosition?.playing ?? false
                 runningCountIn = nil
                 if let project { publish(project) }
+                inputPosition?.restore(on: current)
             }
 
             current.load.restart()
@@ -1169,7 +1142,7 @@ final class AudioEngine {
                 // A take that ran into this rebuild ended at its top, and the song paused with it:
                 // the line says so, since an error hides the pause notice.
                 let wasRecording = take != nil
-                configure(input: false)
+                configure(input: false, preservingTransport: preservingTransport, original: inputPosition)
                 guard isRunning else { return }
                 lastError = "The audio input could not be opened." + reason
                     + (wasRecording ? " The take ended and keeps what it recorded." : " Playback goes on without it.")

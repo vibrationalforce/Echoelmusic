@@ -318,6 +318,10 @@ struct InputMenu: View {
                     }
                 }
             }
+            if engine.isInputOpen {
+                Button("Close Audio Input") { recording.closeInput() }
+                    .disabled(recording.isRecording || recording.isCommitting)
+            }
             Section("Monitor") {
                 ForEach(MonitorMode.allCases, id: \.self) { mode in
                     Button { Task { await recording.setMonitor(mode, on: track.id) } } label: {

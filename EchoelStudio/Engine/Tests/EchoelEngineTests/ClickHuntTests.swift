@@ -218,6 +218,46 @@ final class ClickHuntTests: XCTestCase {
         assertNoClicks(out, "seek while playing", detector: smooth)
     }
 
+    func testOpeningInputRestoresRunningPositionAtTheNewSampleRate() throws {
+        let song = try instrumentSong([Note(pitch: 60, start: 0, length: 1920)]).project
+        let old = core()
+        publish(song, to: old)
+        old.play()
+        _ = render(old, frames: 12347)
+        let position = InputGraphPosition(core: old, playing: true)
+        for newRate in [rate, rate * 2] {
+            let new = EngineCore(sampleRate: newRate)
+            var slots = SlotAssigner(capacity: new.slotCapacity)
+            slots.update(for: song)
+            new.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: slots.slots,
+                                       sampleRate: newRate, generation: 1))
+            position.restore(on: new)
+            _ = render(new, frames: 64)
+            XCTAssertEqual(new.positionSample, Int64((12347 * newRate / rate).rounded()) + 64)
+        }
+    }
+
+    func testRearmingAnOpenInputKeepsThePlayingCoreSampleContinuous() throws {
+        var (song, keys) = try instrumentSong([Note(pitch: 60, start: 0, length: 1920)])
+        let input = TrackID()
+        try Command.addTrack(id: input, name: "Input", kind: .audio, index: nil).apply(to: &song)
+        let armed = core(), reference = core()
+        var slots = SlotAssigner(capacity: armed.slotCapacity)
+        slots.update(for: song)
+        func snapshot(_ revision: UInt64, monitor: Bool) -> EngineSnapshot {
+            EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: slots.slots, sampleRate: rate,
+                           generation: revision, revisions: [keys: 1], monitoring: monitor ? [input: 0] : [:])
+        }
+        for engine in [armed, reference] { engine.publish(snapshot(1, monitor: false)); engine.play() }
+        for revision in 2...7 {
+            armed.publish(snapshot(UInt64(revision), monitor: revision.isMultiple(of: 2)))
+            let a = render(armed, frames: 1003), b = render(reference, frames: 1003)
+            XCTAssertEqual(a.left, b.left)
+            XCTAssertEqual(a.right, b.right)
+            XCTAssertEqual(armed.positionSample, reference.positionSample)
+        }
+    }
+
     func testPauseAndPlayAgainInsideARegionDoNotClick() throws {
         let song = try audioSong(try sineBuffer(seconds: 4, stereo: false))
         let core = core()
