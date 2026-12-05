@@ -73,6 +73,23 @@ final class LearnGuideTests: XCTestCase {
         }
     }
 
+    func testStartingPlayingTogetherAndLightingLeadToTheirSongMenuControls() throws {
+        let start = try XCTUnwrap(LearnGuide.search("new song").first { $0.id == "firstTrack" })
+        XCTAssertEqual(start.paths.first?.map(\.title), ["Song menu", "Song", "New Song"])
+
+        let jam = try XCTUnwrap(LearnGuide.search("play together").first { $0.id == "jam" })
+        XCTAssertEqual(jam.paths.first?.map(\.title), ["Song menu", "Connect", "Jam…"])
+
+        let light = try XCTUnwrap(LearnGuide.search("light show").first { $0.id == "light" })
+        XCTAssertEqual(light.paths.first?.map(\.title), ["Song menu", "Connect", "Light Show…"])
+        XCTAssertTrue(light.paths.contains([.songMenu, .connectSection, .connections, .fixturesAndCues]))
+
+        let compose = try guideChapter("keyAndStyle")
+        for path in compose.paths {
+            XCTAssertEqual(path.prefix(2).map(\.title), ["Song menu", "Compose"])
+        }
+    }
+
     func testEveryPathStartsWhereTheMusicianCanStart() {
         for chapter in LearnGuide.chapters {
             for path in chapter.paths {
