@@ -1,0 +1,42 @@
+name: Review public Studio excerpts with Claude
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit SHA in Echoelmusic
+        required: true
+        type: string
+      excerpts:
+        description: Up to six comma-separated EchoelStudio Swift paths with inclusive line ranges (path.swift:10-45)
+        required: true
+        type: string
+      focus:
+        description: Engineering question about these excerpts
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    if: github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/anthropic_code_review.py
+          sparse-checkout-cone-mode: false
+      - name: Read public excerpts at the requested revision
+        env:
+          REVIEW_REVISION: ${{ inputs.revision }}
+          REVIEW_EXCERPTS: ${{ inputs.excerpts }}
+          REVIEW_FOCUS: ${{ inputs.focus }}
+        run: python3 -I .github/scripts/anthropic_code_review.py prepare
+      - name: Ask Claude once
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 -I .github/scripts/anthropic_code_review.py review
