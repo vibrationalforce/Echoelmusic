@@ -93,7 +93,7 @@ private struct HostedParameterField: View {
     private static let travel: CGFloat = 240
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             field(position: engine.plugins.position(of: address))
         }
     }
@@ -186,7 +186,7 @@ private struct HostedChoiceField: View {
                 }
             }
         } label: {
-            TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+            ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
                 let choice = currentChoice(after: picks)
                 HostedFieldFace(title: row.name, value: choice ?? "–", place: nil)
                     .accessibilityValue(choice ?? "Not loaded")

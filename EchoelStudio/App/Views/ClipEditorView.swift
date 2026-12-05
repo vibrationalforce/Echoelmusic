@@ -288,7 +288,7 @@ struct ClipPlayheadLine: View {
     var body: some View {
         let playing = engine.isPlaying
         let project = store.project
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !playing)) { _ in
+        ForegroundTimeline(.animation(minimumInterval: 1.0 / 30.0, paused: !playing)) { _ in
             if playing, let at = Arranging.position(inClip: clip, of: project, atSongTick: engine.heardTick(in: project)) {
                 Rectangle()
                     .fill(Theme.Color.accent)
