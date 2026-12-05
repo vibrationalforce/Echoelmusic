@@ -49,11 +49,22 @@ struct ModulateMenu: View {
 
     var body: some View {
         let project = store.project
+        let generation = store.documentGeneration
         let routable = targets(in: project)
         let routes = project.modRoutes.filter { routable.contains($0.target) }
         let measuring = strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
         Menu("Modulate", systemImage: "waveform.path.ecg") {
             Text(Self.measuringLine(measuring, sourceOn: strap.isOn || camera.isOn || health.isOn || phoneMotion.isOn))
+            if case .track(let id) = owner, phoneMotion.isOn, phoneMotion.status != .unavailable,
+               let track = project.track(id), track.kind != .video,
+               !project.hasModulationRoute(from: .motionTiltX, to: .pan(id)) {
+                Button("Pan with Phone Tilt") {
+                    guard generation == store.documentGeneration, phoneMotion.isOn,
+                          let route = store.project.newTiltPanRoute(on: id) else { return }
+                    documents.attempt([.setModRoute(route)], title: "Pan with Phone Tilt")
+                }
+                .accessibilityHint("Tilt left or right to move the track in stereo. A flat phone keeps its current pan.")
+            }
             ForEach(routable, id: \.self) { target in
                 if let descriptor = project.descriptor(for: target) {
                     Menu(descriptor.title) {
@@ -62,11 +73,13 @@ struct ModulateMenu: View {
                             // A pair already routed is checked and adds nothing: a second tap used to
                             // add a second route and quietly double the depth (audit A3 #9). Its row
                             // in Arrange sets the depth.
-                            if project.modRoutes.contains(where: { $0.source == source && $0.target == target }) {
+                            if project.hasModulationRoute(from: source, to: target) {
                                 Button { } label: { Label(label, systemImage: "checkmark") }
-                                    .accessibilityHint("Already routed; its depth is in the row under the track.")
+                                    .accessibilityHint("This source is already routed to this control.")
                             } else {
                                 Button(label) {
+                                    guard generation == store.documentGeneration,
+                                          !store.project.hasModulationRoute(from: source, to: target) else { return }
                                     documents.attempt([.setModRoute(ModulationRoute(source: source, target: target, depth: 0.25))],
                                                       title: "Modulate")
                                 }

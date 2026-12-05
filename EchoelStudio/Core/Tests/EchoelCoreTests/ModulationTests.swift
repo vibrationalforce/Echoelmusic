@@ -230,6 +230,51 @@ final class ModulationTests: XCTestCase {
         XCTAssertFalse(song.modRoutes.contains { $0.id == route.id })
     }
 
+    func testTiltPanIsCenteredAndAddsOneUndoableRoute() async throws {
+        try await MainActor.run {
+            var song = Project()
+            let track = TrackID()
+            try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &song)
+            let store = ProjectStore(project: song)
+            let route = try XCTUnwrap(song.newTiltPanRoute(on: track))
+            try store.perform(.setModRoute(route))
+            XCTAssertNil(store.project.newTiltPanRoute(on: track))
+            XCTAssertEqual(store.project.modRoutes, [route])
+            XCTAssertEqual(store.undoStack.count, 1)
+            for (reading, expected): (Double?, Double) in [(nil, 0.6), (0.5, 0.6), (0, 0.35), (1, 0.85)] {
+                let sources: [ModulationSource: Double] = reading.map { [.motionTiltX: $0] } ?? [:]
+                let value = try Modulation.value(of: .pan(track), base: 0.6, routes: store.project.modRoutes,
+                                                 sources: sources, targets: [.pan(track)])
+                XCTAssertEqual(value, expected, accuracy: 1e-12)
+            }
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(store.project)).modRoutes, [route])
+            store.undo()
+            XCTAssertEqual(store.project, song)
+        }
+    }
+
+    func testTiltPanKeepsAnExistingPairIncludingANewerCurve() throws {
+        var song = Project()
+        let track = TrackID(), other = TrackID(), video = TrackID()
+        try Command.addTrack(id: track, name: "Bass", kind: .audio, index: nil).apply(to: &song)
+        try Command.addTrack(id: other, name: "Keys", kind: .instrument, index: nil).apply(to: &song)
+        try Command.addTrack(id: video, name: "Picture", kind: .video, index: nil).apply(to: &song)
+        let custom = ModulationRoute(source: .motionTiltX, target: .pan(track), depth: -0.75,
+                                     curve: .square, polarity: .unipolar, enabled: false)
+        try Command.setModRoute(custom).apply(to: &song)
+        XCTAssertNil(song.newTiltPanRoute(on: track))
+        XCTAssertEqual(song.modRoutes, [custom])
+        XCTAssertNotNil(song.newTiltPanRoute(on: other))
+        XCTAssertNil(song.newTiltPanRoute(on: video))
+        XCTAssertNil(song.newTiltPanRoute(on: TrackID()))
+
+        let text = try XCTUnwrap(String(data: ProjectCodec.encode(song), encoding: .utf8))
+        let newer = try ProjectCodec.decode(Data(text.replacingOccurrences(of: "\"square\"", with: "\"futureCurve\"").utf8))
+        XCTAssertEqual(newer.keptRouteCount, 1)
+        XCTAssertNil(newer.newTiltPanRoute(on: track))
+        XCTAssertNotNil(newer.newTiltPanRoute(on: other))
+    }
+
     /// The limit counts every route, disabled ones too: one more refuses the list.
     func testTheRouteLimitCountsDisabledRoutes() throws {
         let pan = try address("master/mixer.pan")
