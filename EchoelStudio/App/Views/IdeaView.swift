@@ -29,10 +29,14 @@ private struct IdeaPage: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @Environment(DocumentController.self) private var documents
+    @Environment(RecordController.self) private var recording
+    @Environment(\.scenePhase) private var scenePhase
     /// Which idea is shown; Another counts it up.
     @State private var seed: UInt64 = 0
     @State private var bars = 4
     @State private var bass = true
+    @State private var interferencePulse = false
+    @ScaledMetric(relativeTo: .body) private var pulseWidth: CGFloat = 88
     /// The track the idea goes to; nil follows the track the keys play.
     @State private var picked: TrackID?
     /// Whether the idea shown was added, for the line under the button.
@@ -47,7 +51,7 @@ private struct IdeaPage: View {
         }
         let target = playable.first { $0.id == picked } ?? FieldGridView.keysTrack(in: project, engine: engine) ?? playable.first
         let sketch = IdeaEngine.propose(IdeaEngine.Request(context: project.context, meter: project.timeSignature,
-                                                           bars: bars, seed: seed, bass: bass))
+                                                           bars: bars, seed: seed, bass: bass, interferencePulse: interferencePulse))
         List {
             EchoelSection("Idea \(seed &+ 1)", footer: "A proposal in the song's key, one chord a bar. A seed picks among the chords the key holds; no model runs here. The key, the tempo and the sound stay yours.") {
                 chords(of: sketch)
@@ -59,6 +63,10 @@ private struct IdeaPage: View {
                 .pickerStyle(.menu)
                 Toggle("Bass Line", isOn: $bass)
                     .frame(minHeight: Theme.Size.touch)
+                Toggle("Interference Pulse", isOn: $interferencePulse)
+                    .frame(minHeight: Theme.Size.touch)
+                    .accessibilityHint("Repeats each chord four times per bar with accents from two simulated qubits.")
+                if !sketch.firstBarPulses.isEmpty { pulsePreview(sketch.firstBarPulses, on: target) }
             }
             EchoelSection("Track", footer: "Add to Track writes the idea as a new clip after the track's last one. Listen, and one Undo takes it back.") {
                 destination(playable, target: target, sketch: sketch, in: project)
@@ -68,6 +76,32 @@ private struct IdeaPage: View {
         .onChange(of: seed) { added = false }
         .onChange(of: bars) { added = false }
         .onChange(of: bass) { added = false }
+        .onChange(of: interferencePulse) { added = false }
+        .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }
+        .onDisappear { engine.stopAudition() }
+    }
+
+    private func pulsePreview(_ notes: [IdeaEngine.Sketch], on target: Track?) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            NoteText("Two simulated qubits shape four chord strikes per bar. Tap a first-bar MIDI velocity to hear its accent on one chord tone.")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: pulseWidth))], alignment: .leading) {
+                ForEach(notes.indices, id: \.self) { index in
+                    let note = notes[index]
+                    Button {
+                        if let target, !recording.isRecording {
+                            engine.audition(track: target.id, pitch: note.pitch, velocity: note.velocity)
+                        }
+                    } label: {
+                        Text(String(note.velocity))
+                            .frame(maxWidth: .infinity, minHeight: Theme.Size.touch)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Pulse \(index + 1), velocity \(note.velocity)")
+                    .disabled(target == nil || recording.isRecording)
+                }
+            }
+        }
     }
 
     @ViewBuilder private func chords(of sketch: IdeaEngine.Proposal) -> some View {

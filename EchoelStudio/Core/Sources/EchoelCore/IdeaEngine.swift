@@ -32,13 +32,17 @@ public enum IdeaEngine {
         public var seed: UInt64
         /// Whether a bass line plays under the chords.
         public var bass: Bool
+        /// Four chord strikes per bar, accented by a simulated two-qubit circuit.
+        public var interferencePulse: Bool
 
-        public init(context: MusicalContext, meter: TimeSignature, bars: Int = 4, seed: UInt64 = 0, bass: Bool = false) {
+        public init(context: MusicalContext, meter: TimeSignature, bars: Int = 4, seed: UInt64 = 0, bass: Bool = false,
+                    interferencePulse: Bool = false) {
             self.context = context
             self.meter = meter
             self.bars = bars
             self.seed = seed
             self.bass = bass
+            self.interferencePulse = interferencePulse
         }
     }
 
@@ -77,6 +81,8 @@ public enum IdeaEngine {
         /// The idea's length in ticks: its bars in the request's meter.
         public let length: Tick
         public let remarks: [Remark]
+        /// One chord note from each of the first bar’s four strikes, to audition its accents.
+        public let firstBarPulses: [Sketch]
 
         public var isEmpty: Bool { notes.isEmpty }
 
@@ -111,22 +117,29 @@ public enum IdeaEngine {
         let bars = Swift.min(Swift.max(request.bars, 1), maximumBars)
         let barTicks = MusicalTime.ticksPerBar(request.meter)
         guard request.context.scale != .chromatic else {
-            return Proposal(chords: [], notes: [], length: 0, remarks: [.noKey])
+            return Proposal(chords: [], notes: [], length: 0, remarks: [.noKey], firstBarPulses: [])
         }
         let own = ChordSuggest.candidates(in: request.context).filter { !$0.borrowed }
         guard own.count >= 2, barTicks > 0 else {
-            return Proposal(chords: [], notes: [], length: 0, remarks: [.tooFewChords])
+            return Proposal(chords: [], notes: [], length: 0, remarks: [.tooFewChords], firstBarPulses: [])
         }
         var chords: [ChordSuggest.Chord] = []
         var notes: [Sketch] = []
         var sounding: [Int] = []
+        var firstBarPulses: [Sketch] = []
         for bar in 0..<bars {
             let ranked = ChordSuggest.ranked(after: chords.last, sounding: sounding, in: request.context).filter { !$0.borrowed }
             guard let chord = pick(bar: bar, of: bars, from: ranked, own: own, after: chords.last, seed: request.seed) else { break }
             let start = Tick(bar) * barTicks
             let voiced = ChordSuggest.voicing(of: chord, after: sounding)
-            for pitch in voiced {
-                notes.append(Sketch(pitch: pitch, velocity: chordVelocity, start: start, length: barTicks))
+            let velocities = request.interferencePulse ? InterferencePulse.velocities(seed: request.seed, bar: bar) : [chordVelocity]
+            let slot = barTicks / Tick(velocities.count)
+            let length = request.interferencePulse ? max(1, slot * 3 / 4) : barTicks
+            for (index, velocity) in velocities.enumerated() {
+                let onset = start + Tick(index) * slot
+                let strike = voiced.map { Sketch(pitch: $0, velocity: velocity, start: onset, length: length) }
+                notes.append(contentsOf: strike)
+                if request.interferencePulse, bar == 0, let note = strike.first { firstBarPulses.append(note) }
             }
             if request.bass {
                 notes.append(contentsOf: bassLine(under: chord, from: start, barTicks: barTicks, meter: request.meter, seed: request.seed))
@@ -134,7 +147,8 @@ public enum IdeaEngine {
             chords.append(chord)
             sounding = voiced
         }
-        return Proposal(chords: chords, notes: notes, length: Tick(chords.count) * barTicks, remarks: [])
+        return Proposal(chords: chords, notes: notes, length: Tick(chords.count) * barTicks, remarks: [],
+                        firstBarPulses: firstBarPulses)
     }
 
     /// The chord of one bar: the tonic's first, a turn back on the last bar of four or more, else

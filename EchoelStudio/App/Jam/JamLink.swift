@@ -51,7 +51,7 @@ final class JamLink: NSObject, @unchecked Sendable {
     }
 
     /// A session holds eight phones, this one included.
-    static let maximumGuests = 7
+    static let maximumGuests = JamProtocol.maximumPlayers - 1
     /// How long a host has to let this phone in — long enough to read a name and tap Let In.
     static let joinTimeout: TimeInterval = 30
 
@@ -132,8 +132,9 @@ final class JamLink: NSObject, @unchecked Sendable {
 
     /// Sends to everyone connected: the host's guests, or a guest's host. A ping goes unreliably —
     /// a lost one is worth nothing a moment later; the rest reliably and in order.
-    func send(_ message: JamMessage, reliably: Bool) {
-        let peers = session.connectedPeers
+    func send(_ message: JamMessage, reliably: Bool, to recipient: JamPeer? = nil) {
+        let connected = session.connectedPeers
+        let peers = recipient.map { peer in connected.filter { $0.displayName == peer.id } } ?? connected
         guard !peers.isEmpty, let data = message.encoded() else { return }
         try? session.send(data, toPeers: peers, with: reliably ? .reliable : .unreliable)
     }
