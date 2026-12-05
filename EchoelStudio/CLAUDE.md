@@ -132,7 +132,7 @@ where `EchoelHost` is not declared at all; it measures and does not block the me
 **Shipping to TestFlight:** bump `EchoelStudio/RELEASE` and push —
 `.github/workflows/studio-testflight.yml` archives, signs (App Store Connect API key, automatic
 signing), checks that `EchoelPlugins.appex` is inside and uploads build `10000 + run number` of
-version 11.0.0. Only bump it on a commit whose `Echoel Studio` run is green. The earlier app's
+the version in `project.yml` (`MARKETING_VERSION`, 1.0 since 2026-12-04; 11.0.0 up to build 10098). Only bump it on a commit whose `Echoel Studio` run is green. The earlier app's
 `.deploy/release` trigger is frozen, so the two never alternate on the same record.
 
 Since 2026-10-20 `EchoelStudio/**` starts the auto-merge, and the `Echoel Studio` run
