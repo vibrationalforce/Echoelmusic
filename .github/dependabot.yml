@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Haelt die per SHA gepinnten Actions aktuell (Dependabot aktualisiert SHA und Kommentar).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
