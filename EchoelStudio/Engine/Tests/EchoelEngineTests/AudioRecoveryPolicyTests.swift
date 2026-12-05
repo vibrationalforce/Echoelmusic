@@ -20,4 +20,19 @@ final class AudioRecoveryPolicyTests: XCTestCase {
         XCTAssertEqual(policy.failures, 0)
         XCTAssertEqual(policy.failed(), AudioRecoveryPolicy.settle)
     }
+
+    func testDeniedBackgroundStartWaitsUntilForeground() {
+        var policy = AudioRecoveryPolicy()
+        XCTAssertFalse(policy.deferIfStartDenied(inBackground: false, startDenied: true))
+        XCTAssertFalse(policy.deferIfStartDenied(inBackground: true, startDenied: false))
+        XCTAssertFalse(policy.waitingForForeground)
+        XCTAssertTrue(policy.deferIfStartDenied(inBackground: true, startDenied: true))
+        XCTAssertTrue(policy.waitingForForeground)
+        XCTAssertNil(policy.failed())
+        XCTAssertEqual(policy.failures, 0)
+
+        policy.reset()
+        XCTAssertFalse(policy.waitingForForeground)
+        XCTAssertEqual(policy.failed(), AudioRecoveryPolicy.settle)
+    }
 }
