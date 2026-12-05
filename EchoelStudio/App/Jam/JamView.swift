@@ -13,8 +13,11 @@ struct JamView: View {
         NavigationStack {
             List {
                 content
+                if jam.canShareCue {
+                    EchoelSection("Musical direction") { JamCueControls() }
+                }
                 EchoelSection {
-                    NoteText("Only timing travels between the phones: the host's tempo, time signature, Play and Stop and where its bars begin, and each phone's name. No audio, no song, no body values. The phones talk to each other directly over Wi-Fi or Bluetooth, encrypted; no router and no internet are needed.")
+                    NoteText("Nearby devices share their names, the host’s timing and any musical direction a player chooses to send. Audio, songs and body readings stay out of the Jam messages. The connection uses encrypted local Wi-Fi or Bluetooth.")
                 }
             }
             .echoelList()
@@ -183,6 +186,33 @@ struct JamView: View {
                 NoteText(problem, tone: .problem)
                 if jam.problemNeedsSettings { OpenSettingsButton() }
             }
+        }
+    }
+}
+
+/// A player can propose a direction from the Jam page or while watching the Field.
+struct JamCueControls: View {
+    @Environment(JamSession.self) private var jam: JamSession?
+
+    var body: some View {
+        if let jam, jam.canShareCue {
+            if let cue = jam.groupCue {
+                Text("Group cue: \(title(for: cue))")
+            }
+            Menu("Send a cue") {
+                ForEach(JamCue.allCases, id: \.self) { cue in
+                    Button(title(for: cue)) { jam.share(cue) }
+                }
+            }
+            .accessibilityHint("Shares a musical direction with Jam members on a version that supports cues.")
+        }
+    }
+
+    private func title(for cue: JamCue) -> String {
+        switch cue {
+        case .makeSpace: "Make space"
+        case .hold: "Hold this groove"
+        case .build: "Build up"
         }
     }
 }
