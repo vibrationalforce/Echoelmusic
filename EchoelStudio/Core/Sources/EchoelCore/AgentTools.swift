@@ -57,11 +57,13 @@ public enum AgentError: Error, Equatable, Sendable, CustomStringConvertible {
     public var description: String {
         switch self {
         case let .unknownTrack(name, known):
-            "There is no track \"\(name)\". Tracks: \(known.isEmpty ? "none" : known.joined(separator: ", "))."
+            let names = known.map(AgentTools.songString)
+            return "There is no track \(AgentTools.songString(name)). Tracks: \(names.isEmpty ? "none" : names.joined(separator: ", "))."
         case let .ambiguousTrack(name, matches):
-            "\"\(name)\" matches several tracks: \(matches.joined(separator: ", ")). Use the full name or the number."
-        case let .wrongTrack(name, reason): "Track \"\(name)\" \(reason)."
-        case let .invalid(reason): reason
+            let names = matches.map(AgentTools.songString).joined(separator: ", ")
+            return "\(AgentTools.songString(name)) matches several tracks: \(names). Use the full name or the number."
+        case let .wrongTrack(name, reason): return "Track \(AgentTools.songString(name)) \(reason)."
+        case let .invalid(reason): return reason
         }
     }
 }
@@ -263,7 +265,7 @@ public enum AgentTools {
         case let .automate(reference, name, fromBar, toBar, from, to, curve):
             let address = try parameter(name, on: reference, in: project)
             guard let descriptor = project.descriptor(for: address) else {
-                throw AgentError.invalid("\"\(name)\" cannot be automated on \(reference).")
+                throw AgentError.invalid("\(songString(name)) cannot be automated on \(songString(reference)).")
             }
             let meter = project.meterMap
             let lastBar = Int(meter.bar(at: MusicalTime.maximumTick))
@@ -296,7 +298,7 @@ public enum AgentTools {
         case let .setParameter(reference, name, value):
             let address = try parameter(name, on: reference, in: project)
             guard let descriptor = project.descriptor(for: address) else {
-                throw AgentError.invalid("\"\(name)\" cannot be set on \(reference).")
+                throw AgentError.invalid("\(songString(name)) cannot be set on \(songString(reference)).")
             }
             let range = descriptor.range
             // A fader's floor is silence: "as quiet as it goes" may come as any large negative number.
@@ -305,7 +307,7 @@ public enum AgentTools {
                 throw AgentError.invalid("\(descriptor.title) goes from \(format(range.lowerBound)) to \(format(range.upperBound)), not \(format(value)).")
             }
             guard let command = Command.setParameter(address, to: wanted) else {
-                throw AgentError.invalid("\"\(name)\" cannot be set on \(reference).")
+                throw AgentError.invalid("\(songString(name)) cannot be set on \(songString(reference)).")
             }
             return [command]
 
@@ -413,7 +415,7 @@ public enum AgentTools {
             return ParameterAddress(.track(target.id), row.key)
         }
         let names = ["volume", "pan"] + rows.map { $0.title.lowercased() }
-        throw AgentError.invalid("Track \"\(target.name)\" has no parameter \"\(name)\". It has: \(names.joined(separator: ", ")).")
+        throw AgentError.invalid("Track \(songString(target.name)) has no parameter \(songString(name)). It has: \(names.joined(separator: ", ")).")
     }
 
     /// A standard effect by its title or a common word for it.
@@ -524,8 +526,10 @@ public enum AgentTools {
         "<song_data>\n\(describe(project))\n</song_data>"
     }
 
-    private static func songString(_ text: String) -> String {
-        guard let data = try? JSONEncoder().encode(text) else { return "\"\"" }
+    fileprivate static func songString(_ text: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard let data = try? encoder.encode(text) else { return "\"\"" }
         // JSON permits literal angle brackets and these Unicode line breaks inside a string.
         // Escaping them too keeps names on one line and the block markers unique.
         return String(decoding: data, as: UTF8.self)
