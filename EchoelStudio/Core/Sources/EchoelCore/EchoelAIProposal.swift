@@ -79,8 +79,9 @@ public struct EchoelAIRequest {
                 allowsMaster: tool == .mix || tool == .parameter || tool == .automate)
         }
         let preview = try tool.preview(entries, in: store)
-        let destructive = tool == .removeTrack || tool == .removeEffect || tool == .percussion
-            || tool == .automate || (tool == .notes && entries[.replace] == "on")
+        let destructive = preview.removesNotes || tool == .removeTrack || tool == .removeEffect
+            || tool == .percussion || tool == .automate
+            || (tool == .notes && entries[.replace]?.trimmingCharacters(in: .whitespacesAndNewlines) == "on")
         return Prepared(preview: preview, requiresDestructiveConfirmation: destructive)
     }
 }

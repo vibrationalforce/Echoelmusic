@@ -41,6 +41,14 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
     public struct Preview {
         public let detail: String
         public let changesSong: Bool
+        /// True when applying this checked plan removes existing notes.
+        var removesNotes: Bool {
+            commands.contains { command in
+                guard case let .removeNotes(_, notes) = command else { return false }
+                return !notes.isEmpty
+            }
+        }
+
         private let commands: [Command]
         private let title: String
         private weak var source: ProjectStore?
