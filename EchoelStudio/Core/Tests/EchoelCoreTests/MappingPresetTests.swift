@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import EchoelCore
 
@@ -49,6 +50,37 @@ final class MappingPresetTests: XCTestCase {
         }
         XCTAssertThrowsError(try MappingPreset.motionXY.plan(in: project, track: id))
         XCTAssertEqual(project.modRoutes, [route])
+    }
+
+    func testFutureCurveOnSecondXYRouteProtectsWholePreset() async throws {
+        try await MainActor.run {
+            var project = Project()
+            let id = TrackID()
+            try Command.addTrack(id: id, name: "Lead", kind: .instrument, index: nil).apply(to: &project)
+            let cutoff = ParameterAddress(.track(id), SynthParameter.cutoff.key)
+            let route = ModulationRoute(source: .motionTiltY, target: cutoff, depth: 0.3)
+            try Command.setModRoute(route).apply(to: &project)
+
+            let data = try ProjectCodec.encode(project)
+            var document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let routes = try XCTUnwrap(document["modRoutes"] as? [[String: Any]])
+            XCTAssertEqual(routes.count, 1)
+            var futureRoute = try XCTUnwrap(routes.first)
+            futureRoute["curve"] = "futureCurve"
+            document["modRoutes"] = [futureRoute]
+            let future = try JSONSerialization.data(withJSONObject: document)
+            let store = ProjectStore(project: try ProjectCodec.decode(future))
+            let before = try ProjectCodec.encode(store.project)
+            XCTAssertTrue(store.project.modRoutes.isEmpty)
+            XCTAssertEqual(store.project.keptRouteCount, 1)
+            XCTAssertNoThrow(try MappingPreset.tiltPan.plan(in: store.project, track: id))
+
+            XCTAssertThrowsError(try MappingPreset.motionXY.preview(in: store, track: id)) {
+                XCTAssertEqual($0 as? MappingPreset.Failure, .existingPair)
+            }
+            XCTAssertFalse(store.canUndo)
+            XCTAssertEqual(try ProjectCodec.encode(store.project), before)
+        }
     }
 
     func testPreviewApplyAndUndoAreAtomic() async throws {
