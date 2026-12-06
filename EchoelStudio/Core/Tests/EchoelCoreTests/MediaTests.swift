@@ -48,7 +48,10 @@ final class MediaTests: XCTestCase {
         for rate in [1e-300, 0.5, 999, 768_001, 1e300] {
             XCTAssertThrowsError(try Command.addMedia(file(rate: rate)).apply(to: &p), "\(rate)")
         }
-        XCTAssertThrowsError(try Command.addMedia(file(frames: MediaFile.maximumFrameCount + 1)).apply(to: &p))
+        let (tooManyFrames, overflow) = MediaFile.maximumFrameCount.addingReportingOverflow(1)
+        if !overflow {
+            XCTAssertThrowsError(try Command.addMedia(file(frames: tooManyFrames)).apply(to: &p))
+        }
         XCTAssertEqual(p, before)
         XCTAssertNoThrow(try Command.addMedia(file(path: "Media/sub/x.wav")).apply(to: &p))
     }
@@ -139,6 +142,35 @@ final class MediaTests: XCTestCase {
 
     /// A file is judged where it will be: placed, it plays and ranks before the files nothing
     /// plays, so a song full of leftovers still takes it (second night review, 2026-10-23).
+    func testFrameLimitFitsTheDeviceAndRejectsLongerVideo() {
+        let limit = Int(clamping: Int64(66_355_200_000))
+        XCTAssertEqual(MediaFile.maximumFrameCount, limit)
+        XCTAssertTrue(file(frames: limit).hasUsableFormat)
+        XCTAssertEqual(MediaFile.videoLength(seconds: Double(limit) / MediaFile.videoTimeBase), limit)
+        XCTAssertNil(MediaFile.videoLength(seconds: (Double(limit) + 1) / MediaFile.videoTimeBase))
+    }
+
+    func testStereoCostOverA32BitBudgetSkipsOnlyTheOversizedFile() throws {
+        var (p, _) = try project()
+        let large = file(frames: 268_435_456)
+        let small = file(path: "Media/small.wav", frames: 1)
+        try Command.addMedia(large).apply(to: &p)
+        try Command.addMedia(small).apply(to: &p)
+
+        // The stereo file needs exactly one byte more than the largest 32-bit budget.
+        let cost = Int64(Int32.max) + 1
+        XCTAssertEqual(Project.decodedBytes(large, channels: 2), Int(clamping: cost))
+        let channels = [large.id: 2]
+        let plan = p.mediaLoadPlan(budget: Int(Int32.max), channels: channels)
+        XCTAssertEqual(plan.skipped.map(\.id), [large.id])
+        XCTAssertEqual(plan.load.map(\.id), [small.id])
+        if let exactBudget = Int(exactly: cost) {
+            let exactPlan = p.mediaLoadPlan(budget: exactBudget, channels: channels)
+            XCTAssertEqual(exactPlan.load.map(\.id), [large.id])
+            XCTAssertEqual(exactPlan.skipped.map(\.id), [small.id])
+        }
+    }
+
     func testAPlacedFileRanksBeforeTheLeftovers() throws {
         var p = Project()
         let audio = TrackID()

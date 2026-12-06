@@ -1,0 +1,60 @@
+name: Apple package portability probe
+
+# Experimental branch only. No signing, release or distribution.
+on:
+  push:
+    branches:
+      - codex/apple-platform-probe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-platform-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Shared libraries (${{ matrix.platform }})
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macOS, visionOS, tvOS, watchOS]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '26.2'
+      - name: Identify SDKs and toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          swift --version
+      - name: Compile Core, DSP, kernels and Engine for target SDK
+        working-directory: EchoelStudio/Engine
+        env:
+          TARGET_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -scheme EchoelEngine \
+            -destination "generic/platform=$TARGET_PLATFORM" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee ../../apple-engine.log | tail -60
+      - name: Compile native macOS Audio Unit host
+        if: matrix.platform == 'macOS'
+        working-directory: EchoelStudio/Engine
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -scheme EchoelHost \
+            -destination 'generic/platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee ../../apple-host.log | tail -60
+      - name: Report build errors
+        if: failure()
+        run: |
+          grep -n 'error:' apple-engine.log apple-host.log | head -80 || true
