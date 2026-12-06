@@ -307,7 +307,7 @@ private struct LaunchCountdownLabel: View {
     var body: some View {
         // Read outside the timeline: a stop redraws it.
         let playing = engine.isPlaying
-        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
             if playing, let text = countdown() {
                 Text(text)
                     .font(Theme.Font.caption.monospacedDigit())

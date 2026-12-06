@@ -4,6 +4,7 @@ import SwiftUI
 /// A factory preset is a proposed song edit, not a sensor permission or connection.
 struct MappingPresetView: View {
     @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(HealthHeartRate.self) private var health
@@ -15,13 +16,9 @@ struct MappingPresetView: View {
     @State private var feedback: String?
 
     private var available: Set<ModulationSource> {
-        var sources = strap.measuring.union(camera.measuring).union(health.measuring).union(motion.measuring)
-        sources.formUnion([.lfo1, .weave1])
-        let inserts = store.project.tracks.flatMap(\.inserts) + store.project.masterInserts
-        if inserts.contains(where: { StandardEffect(component: $0.plugin) == .envelopeFollower }) {
-            sources.insert(.envelope1)
-        }
-        return sources
+        let measuring = strap.measuring.union(camera.measuring).union(health.measuring).union(motion.measuring)
+        _ = engine.plugins.revision
+        return MappingPreset.availableSources(measuring: measuring, followerLevel: engine.plugins.followerLevel(in: store.project))
     }
 
     private var choices: [MappingPreset] {

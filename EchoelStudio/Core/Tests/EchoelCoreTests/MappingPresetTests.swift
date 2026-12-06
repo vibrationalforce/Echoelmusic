@@ -39,6 +39,27 @@ final class MappingPresetTests: XCTestCase {
         XCTAssertThrowsError(try MappingPreset.motionXY.plan(in: project, track: id))
     }
 
+    func testEnvelopeFilterSuggestionNeedsALoadedActiveFollowerEvenWhenItIsSilent() throws {
+        var project = Project()
+        let id = TrackID()
+        try Command.addTrack(id: id, name: "Lead", kind: .instrument, index: nil).apply(to: &project)
+        // Both song-clock presets already exist. The envelope is the only remaining candidate.
+        for preset in [MappingPreset.lfoPan, .weaveFilter] {
+            for spec in try preset.plan(in: project, track: id) {
+                try Command.setModRoute(ModulationRoute(source: spec.source, target: spec.target,
+                                                        depth: spec.depth)).apply(to: &project)
+            }
+        }
+        func suggestion(at level: Double?) -> MappingPreset? {
+            let sources = MappingPreset.availableSources(measuring: [], followerLevel: level)
+            return MappingPreset.suggested(in: project, track: id, available: sources)
+        }
+        XCTAssertNil(suggestion(at: nil))
+        XCTAssertEqual(suggestion(at: 0), .envelopeFilter)
+        XCTAssertEqual(MappingPreset.availableSources(measuring: [.heartRate], followerLevel: nil),
+                       [.heartRate, .lfo1, .weave1])
+    }
+
     func testExistingDisabledRouteCannotBeOverwritten() throws {
         var project = Project()
         let id = TrackID()

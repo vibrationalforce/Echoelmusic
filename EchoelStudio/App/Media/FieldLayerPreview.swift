@@ -27,6 +27,8 @@ struct FieldLayerPicture: UIViewRepresentable {
 
     func makeCoordinator() -> FieldLayerPreview { FieldLayerPreview() }
 
+    @Environment(\.scenePhase) private var phase
+
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView()
         let preview = context.coordinator
@@ -44,7 +46,7 @@ struct FieldLayerPicture: UIViewRepresentable {
         view.colorPixelFormat = .bgra8Unorm_srgb
         view.framebufferOnly = true
         view.preferredFramesPerSecond = FieldLayerPreview.framesPerSecond
-        view.isPaused = preview.pass == nil
+        view.isPaused = phase == .background || preview.pass == nil
         view.enableSetNeedsDisplay = false
         view.isOpaque = true
         // The preview sizes its drawable itself, capped (see `FieldLayerPreview.settleDrawable`).
@@ -54,6 +56,7 @@ struct FieldLayerPicture: UIViewRepresentable {
     }
 
     func updateUIView(_ view: MTKView, context: Context) {
+        view.isPaused = phase == .background || context.coordinator.pass == nil
         // References and cold settings only; the playhead, the meter and the frames are read in
         // the draw loop.
         let preview = context.coordinator

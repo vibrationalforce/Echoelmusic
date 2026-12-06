@@ -31,6 +31,12 @@ final class StreamingController {
     private(set) var reports: [UUID: StreamPublisher.Report] = [:]
 
     @ObservationIgnored private let publisher = StreamPublisher()
+    @ObservationIgnored var picturesPaused = false {
+        didSet {
+            if picturesPaused { picture?.pauseFrames() }
+            else { picture?.resumeFrames() }
+        }
+    }
     @ObservationIgnored private var picture: FieldStreamSource?
     @ObservationIgnored private var sound: MasterAudioTap?
     @ObservationIgnored private weak var engine: AudioEngine?
@@ -130,6 +136,7 @@ final class StreamingController {
         self.engine = engine
         engine.setStreamTap(sound)
         picture.start(formats: plan.enabledFormats)
+        if picturesPaused { picture.pauseFrames() }
         let publisher = publisher
         await publisher.setOnUpdate { [weak self] id, report in
             Task { @MainActor in self?.received(id, report) }

@@ -15,6 +15,10 @@ public struct AudioRecoveryPolicy: Equatable, Sendable {
 
     public init() {}
 
+    public static func needsAudio(playing: Bool, recording: Bool, monitoring: Bool, following: Bool) -> Bool {
+        playing || recording || monitoring || following
+    }
+
     /// Once the system refuses a background playback start, wait for the foreground instead of
     /// spending retries on a start the system has just denied.
     public mutating func deferIfStartDenied(inBackground: Bool, startDenied: Bool) -> Bool {
@@ -37,5 +41,36 @@ public struct AudioRecoveryPolicy: Equatable, Sendable {
     public mutating func reset() {
         failures = 0
         waitingForForeground = false
+    }
+}
+
+/// Only ordinary playback can be resumed once after an interruption.
+public struct InterruptionPlayback: Sendable {
+    private var requested = false
+
+    public init() {}
+    public mutating func began(playing: Bool, recording: Bool) { requested = playing && !recording }
+    public mutating func ended(shouldResume: Bool) -> Bool {
+        defer { requested = false }
+        return requested && shouldResume
+    }
+}
+
+/// Only idle suspension defers input. Playback can wake in the background without reopening it.
+public struct IdleInputRestoration: Sendable {
+    private var document: Int?
+
+    public init() {}
+    public var waiting: Bool { document != nil }
+
+    public mutating func suspended(document: Int) {
+        if self.document == nil { self.document = document }
+    }
+
+    /// nil means no input was deferred. A document change invalidates its previous input.
+    public mutating func foreground(document: Int, microphoneGranted: Bool) -> Bool? {
+        guard let previous = self.document else { return nil }
+        self.document = nil
+        return previous == document && microphoneGranted
     }
 }

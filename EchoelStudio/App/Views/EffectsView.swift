@@ -13,6 +13,7 @@ struct EffectsView: View {
     let owner: ParameterAddress.Owner
 
     @State private var selected: InsertID?
+    @State private var styleError: String?
 
     var body: some View {
         let inserts = chainInserts
@@ -27,6 +28,7 @@ struct EffectsView: View {
                             vocalChainMenu(track: track)
                         }
                         if owner == .master {
+                            masteringStyles(inserts)
                             // A push, not a sheet: the page lives inside this one (Law 7).
                             NavigationLink("Mix Analysis…") { MixAnalysisView() }
                                 .buttonStyle(ToolButtonStyle())
@@ -68,6 +70,24 @@ struct EffectsView: View {
         case .master: store.project.masterInserts
         case .project: nil
         }
+    }
+
+    @ViewBuilder private func masteringStyles(_ inserts: [Insert]) -> some View {
+        let mastering = inserts.filter { StandardEffect(component: $0.plugin) == .deepmaster }
+        let target = mastering.first { $0.id == selected } ?? mastering.first
+        Menu("Mastering Style") {
+            ForEach(MasteringStyle.allCases, id: \.self) { style in
+                Button(style.rawValue) {
+                    if let target, !engine.plugins.store(into: store, only: .insert(target.id), title: "Plugin Settings") { return }
+                    do {
+                        selected = try style.apply(in: store, insert: target?.id)
+                        styleError = nil
+                    } catch { styleError = error.localizedDescription }
+                }
+            }
+        }
+        .disabled(target == nil && inserts.count >= Insert.maximumPerTrack)
+        if let styleError { Text(styleError).font(Theme.Font.caption) }
     }
 
     private var title: String {

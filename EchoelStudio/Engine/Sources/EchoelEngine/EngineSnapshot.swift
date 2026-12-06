@@ -39,7 +39,7 @@ public struct EngineSnapshot: Sendable {
         public let inserts: [any HostedProcessor]
         /// Those of `inserts` that hear another track (`KeyTap`).
         public var keyed: [KeyTap] = []
-        public let sends: [SendTap]
+        public internal(set) var sends: [SendTap]
         /// First interface channel of the pair the lane plays on, or −1 for the master mix.
         public let output: Int
         /// The track's clips as loops, for the session.
@@ -49,7 +49,7 @@ public struct EngineSnapshot: Sendable {
         public let eventsRevision: UInt64
         /// Set when automation moves the lane's level or pan (or the master's): the gains above
         /// are then only the value at the playhead.
-        public let mix: MovingMix?
+        public internal(set) var mix: MovingMix?
         /// Values of the track's built-in instrument that the song automates.
         public let patchLanes: [PatchAutomation]
         /// Values of the track's built-in instrument that routes move (W2).
@@ -64,7 +64,7 @@ public struct EngineSnapshot: Sendable {
     public struct PatchModulation: Sendable {
         public let index: Int
         public let lane: PatchAutomation?
-        public let routes: MixModulation
+        public internal(set) var routes: MixModulation
     }
 
     /// A value of a built-in instrument and its lane, compiled for the render thread.
@@ -132,7 +132,7 @@ public struct EngineSnapshot: Sendable {
         public let volume: AutomationLane?
         public let pan: AutomationLane?
         /// Nil when the lane skips the master (its own output pair, or a send's pre-master tap).
-        public let master: MasterMix?
+        public internal(set) var master: MasterMix?
         /// Routes on the track's volume and pan (W2), nil without one.
         public var volumeRoutes: MixModulation? = nil
         public var panRoutes: MixModulation? = nil
@@ -157,7 +157,7 @@ public struct EngineSnapshot: Sendable {
 
     /// A send whose level, or whose track's level, moves — by a lane, by routes (W2), or both.
     public struct MovingSend: GainCurve {
-        public let mix: MovingMix
+        public internal(set) var mix: MovingMix
         public let levelDB: Double
         public let level: AutomationLane?
         /// Routes on the send's level; the lane's value, or the stored one, is their base.
@@ -176,7 +176,7 @@ public struct EngineSnapshot: Sendable {
         public let bus: Int
         public let gainLeft: Float
         public let gainRight: Float
-        public let moving: MovingSend?
+        public internal(set) var moving: MovingSend?
     }
 
     /// An insert that hears another track (`Insert.keyInput`): the effect, and the slot of the
@@ -198,7 +198,7 @@ public struct EngineSnapshot: Sendable {
         public let gainRight: Float
         public let inserts: [any HostedProcessor]
         public let output: Int
-        public let mix: MovingMix?
+        public internal(set) var mix: MovingMix?
     }
 
     /// An audio track: its regions, each resolved to the buffer it plays and to output samples.
@@ -215,9 +215,9 @@ public struct EngineSnapshot: Sendable {
         public let inserts: [any HostedProcessor]
         /// Those of `inserts` that hear another track (`KeyTap`).
         public var keyed: [KeyTap] = []
-        public let sends: [SendTap]
+        public internal(set) var sends: [SendTap]
         public let output: Int
-        public let mix: MovingMix?
+        public internal(set) var mix: MovingMix?
         /// The interface input the lane plays through its strip, or −1.
         public let monitor: Int
         /// The right side's input when the lane monitors a stereo pair, −1 when it monitors one
@@ -287,7 +287,9 @@ public struct EngineSnapshot: Sendable {
     /// one: then the engine renders in pieces that end on the song's grid of
     /// `EngineCore.followerSegment` frames (longer only where a piece carries a fade), so the level
     /// is read at the same points live and in an export.
-    public let readsFollower: Bool
+    public private(set) var readsFollower: Bool
+    public private(set) var selectedFollower: (any HostedProcessor)?
+    private let followerTracks: [(track: TrackID, unit: any HostedProcessor)]
     /// The song's lanes on parameters of loaded, playing units. A lane on a unit that is not
     /// loaded, bypassed, or does not have that parameter (another version) does nothing.
     public let unitAutomation: [UnitAutomation]
@@ -347,9 +349,13 @@ public struct EngineSnapshot: Sendable {
         let automation = Dictionary(project.automation.map { ($0.target, $0) }, uniquingKeysWith: { first, _ in first })
         /// The song's Envelope Follower, which `envelope.1` reads: the first one playing, tracks in
         /// their order, then the master.
-        let follower = project.tracks.lazy.flatMap { inserts($0.id) }
-            .first { !$0.isBypassed && $0.modulationLevel != nil }
-            ?? masterChain.first { !$0.isBypassed && $0.modulationLevel != nil }
+        followerTracks = project.tracks.compactMap { track in
+            guard track.kind == .audio || track.kind == .returnTrack || (track.kind == .instrument && slots[track.id] != nil),
+                  let unit = inserts(track.id).first(where: { !$0.isBypassed && $0.modulationLevel != nil }) else { return nil }
+            return (track.id, unit)
+        }
+        let follower = followerTracks.first?.unit ?? masterChain.first { !$0.isBypassed && $0.modulationLevel != nil }
+        selectedFollower = follower
         readsFollower = follower != nil && project.modRoutes.contains { $0.enabled && $0.source == .envelope1 }
         var masterMix = MasterMix(strip: master, volume: automation[.masterVolume], pan: automation[.masterPan])
         masterMix.volumeRoutes = MixModulation(.masterVolume, in: project, inputs: modulation, follower: follower)
@@ -545,6 +551,27 @@ public struct EngineSnapshot: Sendable {
         for index in copy.lanes.indices { copy.lanes[index].keyed.removeAll { $0.slot < 0 || $0.slot >= capacity } }
         for index in copy.audioLanes.indices { copy.audioLanes[index].keyed.removeAll { $0.slot < 0 || $0.slot >= capacity } }
         copy.returns.removeAll { $0.bus < 0 || $0.bus >= returnCapacity }
+        if let previous = selectedFollower, !followerTracks.isEmpty {
+            let present = Set(copy.lanes.map(\.track) + copy.audioLanes.map(\.track) + copy.returns.map(\.track))
+            let next = followerTracks.first { present.contains($0.track) }?.unit
+                ?? masterEffects.first { !$0.isBypassed && $0.modulationLevel != nil }
+            if previous !== next {
+                copy.selectedFollower = next
+                copy.readsFollower = readsFollower && next != nil
+                for index in copy.lanes.indices {
+                    copy.lanes[index].mix?.useFollower(next)
+                    for route in copy.lanes[index].patchRoutes.indices {
+                        copy.lanes[index].patchRoutes[route].routes.follower = next
+                    }
+                    copy.lanes[index].sends.useFollower(next)
+                }
+                for index in copy.audioLanes.indices {
+                    copy.audioLanes[index].mix?.useFollower(next)
+                    copy.audioLanes[index].sends.useFollower(next)
+                }
+                for index in copy.returns.indices { copy.returns[index].mix?.useFollower(next) }
+            }
+        }
         copy.compensation = Self.compensate(lanes: copy.lanes, audioLanes: copy.audioLanes, returns: copy.returns,
                                             master: copy.masterEffects, feeds: copy.feeds)
         return copy
@@ -748,4 +775,22 @@ public struct EventRevisions: Sendable {
 public protocol GainCurve: Sendable {
     /// The gains at a fractional tick.
     func gains(at position: Double) -> (Float, Float)
+}
+
+private extension EngineSnapshot.MovingMix {
+    mutating func useFollower(_ source: (any HostedProcessor)?) {
+        volumeRoutes?.follower = source
+        panRoutes?.follower = source
+        master?.volumeRoutes?.follower = source
+        master?.panRoutes?.follower = source
+    }
+}
+
+private extension Array where Element == EngineSnapshot.SendTap {
+    mutating func useFollower(_ source: (any HostedProcessor)?) {
+        for index in indices {
+            self[index].moving?.mix.useFollower(source)
+            self[index].moving?.levelRoutes?.follower = source
+        }
+    }
 }

@@ -499,6 +499,7 @@ struct VideoWindow: View {
     @Environment(DocumentController.self) private var documents
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
     @State private var monitor = VideoMonitor()
     @AppStorage(VideoExportView.fieldBlendKey) private var fieldBlend = FieldLayer.Blend.off
     @AppStorage(VideoExportView.fieldOpacityKey) private var fieldOpacity = FieldLayer().opacityPercent
@@ -532,7 +533,11 @@ struct VideoWindow: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).stroke(Theme.Color.border, lineWidth: 1))
         .onAppear {
             monitor.deliversFrames = layer.isVisible
-            monitor.start(store: store, engine: engine, documents: documents)
+            if phase != .background { monitor.start(store: store, engine: engine, documents: documents) }
+        }
+        .onChange(of: phase) { _, next in
+            if next == .background { monitor.stop() }
+            else if next == .active { monitor.start(store: store, engine: engine, documents: documents) }
         }
         .onDisappear { monitor.stop() }
         .onChange(of: layer.isVisible) { _, visible in monitor.deliversFrames = visible }

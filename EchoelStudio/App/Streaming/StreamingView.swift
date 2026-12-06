@@ -152,8 +152,8 @@ struct StreamLiveReadout: View {
 
     var body: some View {
         if let started = streaming.startedAt {
-            TimelineView(.periodic(from: started, by: 1)) { context in
-                ValueRow("On Air", value: Self.duration(context.date.timeIntervalSince(started)))
+            ForegroundTimeline(.periodic(from: started, by: 1)) { date in
+                ValueRow("On Air", value: Self.duration(date.timeIntervalSince(started)))
             }
         } else {
             ValueRow("On Air", value: streaming.lifecycle.phase == .stopping ? "Stopping" : "Connecting")
@@ -306,8 +306,8 @@ struct StreamLiveBadge: View {
                 Circle().fill(Theme.Color.record).frame(width: 8, height: 8)
                     .accessibilityHidden(true)
                 if let started = streaming.startedAt {
-                    TimelineView(.periodic(from: started, by: 1)) { context in
-                        Text("Live " + StreamLiveReadout.duration(context.date.timeIntervalSince(started)))
+                    ForegroundTimeline(.periodic(from: started, by: 1)) { date in
+                        Text("Live " + StreamLiveReadout.duration(date.timeIntervalSince(started)))
                     }
                 } else {
                     Text(streaming.lifecycle.phase == .stopping ? "Stopping" : "Connecting")

@@ -39,6 +39,8 @@ struct MetalFieldView: UIViewRepresentable {
 
     func makeCoordinator() -> MetalFieldRenderer { MetalFieldRenderer() }
 
+    @Environment(\.scenePhase) private var phase
+
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView()
         if let device = MTLCreateSystemDefaultDevice() {
@@ -52,7 +54,7 @@ struct MetalFieldView: UIViewRepresentable {
         // Nothing reads the texture back: the fast path, permanently.
         view.framebufferOnly = true
         view.preferredFramesPerSecond = FieldDetail.frameRate
-        view.isPaused = false
+        view.isPaused = phase == .background
         view.enableSetNeedsDisplay = false
         view.isOpaque = true
         // The renderer sizes the drawable itself, once a size has settled (see `settleDrawable`).
@@ -67,6 +69,7 @@ struct MetalFieldView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: MTKView, context: Context) {
+        view.isPaused = phase == .background
         // Only references and cold settings cross here. The live values are read in `draw(in:)`,
         // so this representable and its parents are never rebuilt by the playhead or the body.
         let renderer = context.coordinator

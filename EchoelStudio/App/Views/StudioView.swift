@@ -176,6 +176,7 @@ struct StudioView: View {
             StudioIntentBridge.shared.share = { [weak router = self.router] url in router?.share(url) }
             engine.setSamples(documents.samples)
             engine.update(store.project)
+            streaming.picturesPaused = scenePhase == .background
             connections.scene(sceneID, is: ScenePresence.Phase(scenePhase))
             jam.attach(engine: engine, store: store, midi: midi)
             flow.attach(engine: engine, store: store, strap: strap, camera: camera, midi: midi, jam: jam,
@@ -195,7 +196,10 @@ struct StudioView: View {
             engine.setLoopRegion(nil)
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
-        .onChange(of: scenePhase) { _, phase in connections.scene(sceneID, is: ScenePresence.Phase(phase)) }
+        .onChange(of: scenePhase) { _, phase in
+            streaming.picturesPaused = phase == .background
+            connections.scene(sceneID, is: ScenePresence.Phase(phase))
+        }
         .onDisappear { connections.sceneLeft(sceneID) }
     }
 
@@ -965,7 +969,7 @@ private struct PositionReadout: View {
         let project = store.project
         let writing = recording.isRecording
         let width = numerals == .large ? largeWidth : cellWidth
-        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !playing)) { _ in
+        ForegroundTimeline(.animation(minimumInterval: 1.0 / 15.0, paused: !playing)) { _ in
             let position = TimelineGeometry.position(atPosition: playing ? engine.heardTick(in: project) : resting,
                                                      meter: engine.playedMeterMap(of: project))
             Button { backToStart() } label: {
@@ -1058,7 +1062,7 @@ private struct CountInLine: View {
 
     var body: some View {
         if engine.runningCountIn != nil {
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
                 let left = engine.countInBeatsLeft
                 if left > 0 {
                     Text("Count-in \(left)")
@@ -1080,7 +1084,7 @@ private struct LoopRecordLine: View {
 
     var body: some View {
         if recording.isLoopRecording {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            ForegroundTimeline(.periodic(from: .now, by: 0.25)) { _ in
                 Text("Loop Record · take \(recording.loopTakeNumber)")
                     .font(Theme.Font.label)
                     .foregroundStyle(Theme.Color.record)

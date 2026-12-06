@@ -264,7 +264,7 @@ private struct PluginHealthRow: View {
     let slot: PluginHost.Slot
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1)) { _ in
             let host = engine.plugins
             let refused = host.renderFailures(in: slot)
             let reloadable = !host.holdsPlugins && (host.problems[slot] != nil || refused > 0)
