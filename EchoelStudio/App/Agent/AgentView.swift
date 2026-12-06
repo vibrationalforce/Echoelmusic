@@ -8,6 +8,15 @@ struct AgentView: View {
     var body: some View {
         NavigationStack {
             List {
+                #if canImport(FoundationModels)
+                if #available(iOS 26.0, *) {
+                    Section {
+                        NavigationLink("Ask EchoelAI") { EchoelAILanguageView() }
+                    } footer: {
+                        Text("Propose a song change with the on-device language model and review it before applying.")
+                    }
+                }
+                #endif
                 Section {
                     NavigationLink("Continue a MIDI Phrase") { PhraseContinuationView() }
                 } footer: {
