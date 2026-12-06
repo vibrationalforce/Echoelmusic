@@ -23,7 +23,7 @@ struct EchoelAILanguageView: View {
 
     var body: some View {
         Form {
-            Section("On-device assistant") {
+            Section {
                 if available {
                     TextField("Describe one change to the song", text: $request, axis: .vertical)
                         .disabled(work != nil)
@@ -37,6 +37,8 @@ struct EchoelAILanguageView: View {
                 } else {
                     Text("The language model is unavailable on this device. Use Song Tools or Composition Plan instead.")
                 }
+            } header: {
+                Text("On-device assistant")
             } footer: {
                 Text("One proposed operation at a time. Song metadata stays on this device. No change happens until you apply the preview.")
             }
