@@ -95,7 +95,7 @@ struct ModulationLiveMeter: View {
     let route: ModulationRoute
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
             let reading = currentReading()
             let added = Modulation.contribution(of: reading, depth: route.depth, curve: route.curve,
                                                 polarity: route.polarity)

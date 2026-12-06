@@ -14,7 +14,7 @@ public struct EffectKernelPreset: Sendable, Equatable {
         self.values = values
     }
 
-    /// The effect's starting sounds, in their order; none for an effect that offers none yet.
+    /// The effect's starting sounds, in the order a host can save.
     /// Squish offers the desktop plug-in's twelve programs (`Squish.presets`), Deepmaster its seven
     /// factory presets (`Deepmaster.presets`). Every address has a value, and one a program leaves
     /// alone holds the effect's default: choosing a preset replaces the whole sound, as the desktop
@@ -37,7 +37,14 @@ public struct EffectKernelPreset: Sendable, Equatable {
                 })
             }
         default:
-            return []
+            let rows = EffectKernel.parameters(for: effect)
+            let defaults = rows.map(\.defaultValue)
+            let initial = EffectKernelPreset(name: EffectFactorySlot.initial.name(for: effect), values: defaults)
+            guard let change = effect.factoryVariation,
+                  let row = rows.first(where: { $0.identifier == change.identifier }) else { return [initial] }
+            var variation = defaults
+            variation[row.address] = change.value
+            return [initial, EffectKernelPreset(name: change.name, values: variation)]
         }
     }
 

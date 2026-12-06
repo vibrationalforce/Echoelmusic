@@ -19,7 +19,7 @@ final class EffectPresetsTests: XCTestCase {
         let squish = try unit(.squish)
         XCTAssertEqual(squish.factoryPresets?.map(\.name), presets.map(\.name))
         XCTAssertEqual(squish.currentPreset?.name, "Init", "a new unit plays the defaults, the first preset")
-        XCTAssertNil(try unit(.equalizer).factoryPresets, "an effect without presets lists none")
+        XCTAssertEqual(try unit(.equalizer).factoryPresets?.map(\.name), ["Initial", "Low Cut"])
     }
 
     /// A number in the list is its factory preset; a user preset's (negative) and one past the

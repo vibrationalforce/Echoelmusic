@@ -57,11 +57,13 @@ public enum AgentError: Error, Equatable, Sendable, CustomStringConvertible {
     public var description: String {
         switch self {
         case let .unknownTrack(name, known):
-            "There is no track \"\(name)\". Tracks: \(known.isEmpty ? "none" : known.joined(separator: ", "))."
+            let names = known.map(AgentTools.songString)
+            return "There is no track \(AgentTools.songString(name)). Tracks: \(names.isEmpty ? "none" : names.joined(separator: ", "))."
         case let .ambiguousTrack(name, matches):
-            "\"\(name)\" matches several tracks: \(matches.joined(separator: ", ")). Use the full name or the number."
-        case let .wrongTrack(name, reason): "Track \"\(name)\" \(reason)."
-        case let .invalid(reason): reason
+            let names = matches.map(AgentTools.songString).joined(separator: ", ")
+            return "\(AgentTools.songString(name)) matches several tracks: \(names). Use the full name or the number."
+        case let .wrongTrack(name, reason): return "Track \(AgentTools.songString(name)) \(reason)."
+        case let .invalid(reason): return reason
         }
     }
 }
@@ -263,7 +265,7 @@ public enum AgentTools {
         case let .automate(reference, name, fromBar, toBar, from, to, curve):
             let address = try parameter(name, on: reference, in: project)
             guard let descriptor = project.descriptor(for: address) else {
-                throw AgentError.invalid("\"\(name)\" cannot be automated on \(reference).")
+                throw AgentError.invalid("\(songString(name)) cannot be automated on \(songString(reference)).")
             }
             let meter = project.meterMap
             let lastBar = Int(meter.bar(at: MusicalTime.maximumTick))
@@ -296,7 +298,7 @@ public enum AgentTools {
         case let .setParameter(reference, name, value):
             let address = try parameter(name, on: reference, in: project)
             guard let descriptor = project.descriptor(for: address) else {
-                throw AgentError.invalid("\"\(name)\" cannot be set on \(reference).")
+                throw AgentError.invalid("\(songString(name)) cannot be set on \(songString(reference)).")
             }
             let range = descriptor.range
             // A fader's floor is silence: "as quiet as it goes" may come as any large negative number.
@@ -305,7 +307,7 @@ public enum AgentTools {
                 throw AgentError.invalid("\(descriptor.title) goes from \(format(range.lowerBound)) to \(format(range.upperBound)), not \(format(value)).")
             }
             guard let command = Command.setParameter(address, to: wanted) else {
-                throw AgentError.invalid("\"\(name)\" cannot be set on \(reference).")
+                throw AgentError.invalid("\(songString(name)) cannot be set on \(songString(reference)).")
             }
             return [command]
 
@@ -413,7 +415,7 @@ public enum AgentTools {
             return ParameterAddress(.track(target.id), row.key)
         }
         let names = ["volume", "pan"] + rows.map { $0.title.lowercased() }
-        throw AgentError.invalid("Track \"\(target.name)\" has no parameter \"\(name)\". It has: \(names.joined(separator: ", ")).")
+        throw AgentError.invalid("Track \(songString(target.name)) has no parameter \(songString(name)). It has: \(names.joined(separator: ", ")).")
     }
 
     /// A standard effect by its title or a common word for it.
@@ -488,18 +490,18 @@ public enum AgentTools {
     public static func describe(_ project: Project) -> String {
         let meter = project.meterMap
         let key = project.context.scale == .chromatic ? "no key (chromatic)" : "key \(project.context.title)"
-        var lines = ["Song \"\(project.name)\": \(tempoText(project.tempo)) BPM, \(project.timeSignature.numerator)/\(project.timeSignature.denominator), \(key)."]
+        var lines = ["Song \(songString(project.name)): \(tempoText(project.tempo)) BPM, \(project.timeSignature.numerator)/\(project.timeSignature.denominator), \(key)."]
         if !meter.isConstant {
             let changes = meter.segments.dropFirst().map { "bar \($0.startBar + 1) \($0.signature.numerator)/\($0.signature.denominator)" }
             lines.append("Time signature changes: " + changes.joined(separator: ", ") + ".")
         }
         if project.tracks.isEmpty { lines.append("No tracks yet.") }
         for (index, track) in project.tracks.enumerated() {
-            var parts = ["\(index + 1). \(track.name)"]
+            var parts = ["\(index + 1). \(songString(track.name))"]
             switch track.kind {
             case .instrument:
                 switch track.instrument.device {
-                case .synth: parts.append("synth, sound \(track.instrument.preset)")
+                case .synth: parts.append("synth, sound \(songString(track.instrument.preset))")
                 case .drums: parts.append("drums")
                 case .sampler: parts.append("sampler")
                 case .plugin: parts.append("plugin instrument")
@@ -510,13 +512,12 @@ public enum AgentTools {
             case .video: parts.append("video")
             }
             let bars = clipRanges(of: track, meter: meter)
-            if !bars.isEmpty {
-                let listed = bars.prefix(describedRanges).joined(separator: ", ")
-                let more = bars.count - describedRanges
-                parts.append("clips at " + listed + (more > 0 ? " and \(more) more" : ""))
+            if !bars.listed.isEmpty {
+                let listed = bars.listed.joined(separator: ", ")
+                parts.append("clips at " + listed + (bars.omitted > 0 ? " and \(bars.omitted) more" : ""))
             }
             if !track.regions.isEmpty { parts.append("\(track.regions.count) \(track.kind == .video ? "video" : "audio") regions") }
-            let effects = track.inserts.map { StandardEffect(component: $0.plugin)?.title ?? $0.plugin.name }
+            let effects = track.inserts.map { songString(StandardEffect(component: $0.plugin)?.title ?? $0.plugin.name) }
             if !effects.isEmpty { parts.append("effects " + effects.joined(separator: " → ")) }
             if track.mixer.isMuted { parts.append("muted") }
             if track.mixer.isSoloed { parts.append("soloed") }
@@ -526,15 +527,36 @@ public enum AgentTools {
         return lines.joined(separator: "\n")
     }
 
+    /// Only this wrapper writes literal song-data tags into the model's prompt.
+    public static func songDataBlock(_ project: Project) -> String {
+        "<song_data>\n\(describe(project))\n</song_data>"
+    }
+
+    fileprivate static func songString(_ text: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard let data = try? encoder.encode(text) else { return "\"\"" }
+        // JSON permits literal angle brackets and these Unicode line breaks inside a string.
+        // Escaping them too keeps names on one line and the block markers unique.
+        return String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "<", with: #"\u003C"#)
+            .replacingOccurrences(of: ">", with: #"\u003E"#)
+            .replacingOccurrences(of: "\u{85}", with: #"\u0085"#)
+            .replacingOccurrences(of: "\u{2028}", with: #"\u2028"#)
+            .replacingOccurrences(of: "\u{2029}", with: #"\u2029"#)
+    }
+
     /// The bars where a track's clips play, one entry per run of the same clip back to back:
     /// "bar 3", "bars 1–4", "bars 1–65 (one 1-bar clip, 65 times)".
     /// A repeated clip is named by its length: in bars when it is whole bars, else in beats — a
     /// 4/4 bar in a 3/4 song is four beats, not "1 bar" (review 2026-10-23).
-    private static func clipRanges(of track: Track, meter: MeterMap) -> [String] {
+    private static func clipRanges(of track: Track, meter: MeterMap) -> (listed: [String], omitted: Int) {
         var ranges: [String] = []
-        var run: (clip: ClipID, length: Tick, start: Tick, end: Tick, count: Int)?
+        var omitted = 0
+        var run: (clip: ClipID, name: String, length: Tick, start: Tick, end: Tick, count: Int)?
         func close() {
             guard let open = run else { return }
+            guard ranges.count < describedRanges else { omitted += 1; return }
             let first = meter.bar(at: open.start) + 1, last = meter.bar(at: open.end - 1) + 1
             let bar = meter.ticksPerBar(at: open.start), beat = meter.ticksPerBeat(at: open.start)
             var text = first == last ? "bar \(first)" : "bars \(first)–\(last)"
@@ -544,21 +566,22 @@ public enum AgentTools {
                     : "\(format(Double(open.length) / Double(Swift.max(beat, 1))))-beat"
                 text += " (one \(size) clip, \(open.count) times)"
             }
-            ranges.append(text)
+            ranges.append("\(text) \(songString(open.name))")
         }
         for placement in track.placements.sorted(by: { $0.start < $1.start }) {
             guard let clip = track.clips.first(where: { $0.id == placement.clip }) else { continue }
             let length = Swift.max(clip.length, 1)
             if let open = run, open.clip == clip.id, open.end == placement.start {
-                run = (clip: open.clip, length: open.length, start: open.start, end: placement.start + length,
-                       count: open.count + 1)
+                run?.end = placement.start + length
+                run?.count += 1
             } else {
                 close()
-                run = (clip: clip.id, length: length, start: placement.start, end: placement.start + length, count: 1)
+                run = (clip: clip.id, name: clip.name, length: length, start: placement.start,
+                       end: placement.start + length, count: 1)
             }
         }
         close()
-        return ranges
+        return (ranges, omitted)
     }
 
     // MARK: - Names

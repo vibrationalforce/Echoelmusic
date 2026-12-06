@@ -145,6 +145,54 @@ final class SessionQuarterQuantumTests: XCTestCase {
         }
     }
 
+    func testBeatOneTriadRetriggersAtFourWrapsAndStopsInArrangeAndSession() throws {
+        for launched in [false, true] {
+            var (project, clip) = try song()  // already has middle C on beat one
+            let track = try XCTUnwrap(project.tracks.first?.id)
+            let otherVoices = [64, 67].map { Note(pitch: $0, start: 0, length: 240) }
+            try Command.addNotes(clip, otherVoices).apply(to: &project)
+            if !launched {
+                try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+            }
+            let core = engine(for: project)
+            _ = render(core, frames: 256)
+            core.setNoteOut(slot: 0)
+            if launched {
+                // With no arrangement placement or transport loop, only the Session clip can repeat.
+                core.launch(slot: 0, .launch(clip))
+                _ = render(core, frames: 256)
+            } else {
+                core.setLoop(0..<bar)
+            }
+            core.play()
+            let barFrames = 96_000
+            let lead = 37  // each wrap lands inside a render call
+            for pass in 0...4 {
+                let offset = pass == 0 ? 0 : lead
+                let block = render(core, frames: 256)
+                let events = Array(sequence(state: core.noteOut) { $0.pop() })
+                let attacks = events.filter { $0.status == 0x90 && $0.data2 > 0 }
+                let context = "\(launched ? "Session" : "Arrange"), pass \(pass + 1)"
+                XCTAssertEqual(attacks.map(\.data1).sorted(), [60, 64, 67], context)
+                XCTAssertTrue(attacks.allSatisfy { Int($0.frame) == offset }, context)
+                XCTAssertTrue(block.prefix(offset).allSatisfy { abs($0) < 1e-6 }, context)
+                XCTAssertTrue(block.dropFirst(offset).contains { abs($0) > 0.001 }, context)
+                if pass < 4 {
+                    let rest = render(core, frames: barFrames - (block.count - offset) - lead)
+                    XCTAssertTrue(rest.suffix(512).allSatisfy { abs($0) < 1e-6 }, context)
+                }
+            }
+
+            // Stop during the final chord. Allow the synth's release, then check past the
+            // next downbeat as well, so an accidentally running clip cannot pass in its rest.
+            core.stop()
+            let stopped = render(core, frames: barFrames + 4_096)
+            XCTAssertTrue(stopped.dropFirst(barFrames / 4).allSatisfy { abs($0) < 1e-6 })
+            let afterStop = Array(sequence(state: core.noteOut) { $0.pop() })
+            XCTAssertFalse(afterStop.contains { $0.status == 0x90 && $0.data2 > 0 })
+        }
+    }
+
     func testOpeningTriadRendersAudioAfterEveryWrap() throws {
         let s = try song()
         var project = s.project

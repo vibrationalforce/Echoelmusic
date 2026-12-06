@@ -8,13 +8,9 @@ import XCTest
 final class EffectKernelPresetTests: XCTestCase {
     private let rate = 48_000.0
 
-    func testSquishAndDeepmasterOfferTheDesktopPresetsAndNoOtherEffectAnyYet() {
+    func testSquishAndDeepmasterPreserveTheirDesktopPresetNumbers() {
         XCTAssertEqual(EffectKernelPreset.factory(for: .squish).map(\.name), Squish.presets.map(\.name))
         XCTAssertEqual(EffectKernelPreset.factory(for: .deepmaster).map(\.name), Deepmaster.presets.map(\.name))
-        let others = StandardEffect.allCases.filter {
-            $0 != .squish && $0 != .deepmaster && !EffectKernelPreset.factory(for: $0).isEmpty
-        }
-        XCTAssertEqual(others, [])
     }
 
     /// The program table names every one of Squish's parameters, so no address falls back to its

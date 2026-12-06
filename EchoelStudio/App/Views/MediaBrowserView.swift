@@ -441,7 +441,7 @@ private struct ListenButton: View {
 
     var body: some View {
         if let take {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            ForegroundTimeline(.periodic(from: .now, by: 0.25)) { _ in
                 button(playing: player.isPlaying(take))
             }
         } else {

@@ -286,6 +286,12 @@ public final class StandardEffectUnit: AUAudioUnit {
                 selectedPreset = nil
                 return
             }
+            if newValue.number < 0 {
+                guard let saved = try? presetState(for: newValue) else { return }
+                fullState = saved
+                selectedPreset = newValue
+                return
+            }
             guard let listed = EffectPresets.factory(newValue.number, in: presets), let tree else { return }
             EffectPresets.apply(listed, to: tree)
             selectedPreset = newValue

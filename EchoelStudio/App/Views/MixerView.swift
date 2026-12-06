@@ -194,7 +194,7 @@ struct PeakMeter: View {
     static let ceiling: Float = 6
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 30)) { _ in
             let level = engine.meterLevel(track)
             HStack(spacing: Theme.Space.xxs) {
                 bar(level.left)
@@ -317,6 +317,10 @@ struct InputMenu: View {
                         }
                     }
                 }
+            }
+            if engine.isInputOpen {
+                Button("Close Audio Input") { recording.closeInput() }
+                    .disabled(recording.isRecording || recording.isCommitting)
             }
             Section("Monitor") {
                 ForEach(MonitorMode.allCases, id: \.self) { mode in

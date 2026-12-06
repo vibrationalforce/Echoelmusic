@@ -478,24 +478,27 @@ final class ConnectionsController {
         let elapsed = Swift.min(lastTick.map { Self.seconds(now - $0) } ?? Self.seconds(Self.tickInterval),
                                 Self.longestLightStep)
         lastTick = now
-        // In the background with the song standing — or a transport left set over an engine that
-        // stopped — the app may be suspended at any moment and stop sending: the lights are left
-        // dark, and stay so until the song plays again. OSC and ADM-OSC go on meanwhile.
-        let parked = inBackground && !(engine.isPlaying && engine.isRunning)
+        // Park lighting as soon as every studio window is in the background. Enabled OSC and
+        // ADM-OSC connections can carry transport while the audio remains active.
+        let parked = inBackground
         if parked {
             letGo(now: now)
+            if !enabled.contains(.osc) && !enabled.contains(.admOSC) { return }
         } else if leftDark {
             comeBack()
         }
 
         let project = store.project
-        let playhead = engine.playheadTick(in: project)
-        let master = engine.meterLevel(nil)
+        // The lights and the beat phase follow what the speaker plays, not the render: on Bluetooth
+        // headphones that is about a quarter of a second later (`AudioEngine.heardTick(in:)`).
+        let heard = engine.heardTick(in: project)
+        let playhead = MusicalTime.integer(Swift.max(0, heard).rounded(.down))
+        let master = engine.heardMasterLevel()
         let level = Double(Swift.max(master.left, master.right)).squareRoot()
         let body = bodyReading()
         // The body reaches a frame only shared AND from a source that may leave the device.
         let bodyMayLeave = consent.sharesBody && (body.map { BioEgressPolicy.allowsEgress($0.source) } ?? false)
-        let frame = FieldFrame.at(tick: Double(playhead), meter: engine.playedMeterMap(of: project), context: project.context,
+        let frame = FieldFrame.at(tick: heard, meter: engine.playedMeterMap(of: project), context: project.context,
                                   level: level, pulse: nil, hrv: nil,
                                   coherence: bodyMayLeave ? body?.coherence : nil, isPlaying: engine.isPlaying)
 
@@ -613,11 +616,10 @@ final class ConnectionsController {
         if away { enterBackground() } else { enterForeground() }
     }
 
-    /// The app went to the background: its last window left the foreground. Audio may run on
-    /// there; the lights follow the song while it plays and are left dark when it stands (`tick`).
+    /// The last studio window left the foreground. Park the lights immediately.
     private func enterBackground() {
         inBackground = true
-        if let engine, !(engine.isPlaying && engine.isRunning) { letGo() }
+        letGo()
     }
 
     private func enterForeground() {

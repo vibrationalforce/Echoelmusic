@@ -4,7 +4,7 @@ import Foundation
 import Observation
 
 /// Arming and recording. One audio track is armed at a time; arming opens the input,
-/// disarming closes it. Record starts a take on the armed track (and the song, if it is not
+/// disarming releases its monitoring selection. Record starts a take on the armed track (and the song, if it is not
 /// playing); stopping turns the take into a region in one undo step. Arm state belongs to the
 /// session, not to the song, so it is not saved.
 @MainActor
@@ -56,10 +56,13 @@ final class RecordController {
     /// a pause and an edit can all ask at once, and each would rebuild the graph again.
     @ObservationIgnored private var openingForSong = false
 
+    @ObservationIgnored private var inputRequests = AudioInputRequests()
+
     init(engine: AudioEngine, documents: DocumentController, store: ProjectStore) {
         self.engine = engine
         self.documents = documents
         self.store = store
+        engine.documentGeneration = { [weak store] in store?.documentGeneration ?? 0 }
         // A call, lost headphones, a rebuilt graph (a route change, a new rate, a reset) or a
         // followed clock's Stop pause the song: a take ends with it and keeps what it captured,
         // instead of resuming out of time after the pause (R10). The engine stopped the take's
@@ -94,44 +97,38 @@ final class RecordController {
     /// Arms `track`, or disarms it when it is the armed one. An instrument track records what is
     /// played on MIDI and plays it live; it needs no audio input.
     func toggleArm(_ track: TrackID) async {
+        let request = inputRequests.chooseArm(track, document: store.documentGeneration)
         if isRecording {
             let asked = armedTrack
             await stopRecording()
             // Another toggle ran while the take was ending (a second deletion, say): this one
             // was asked of an arm state that is gone, and acting on it would re-arm a deleted
             // track and reopen the input.
-            guard armedTrack == asked else { return }
+            guard armedTrack == asked, inputRequests.isCurrent(request, document: store.documentGeneration) else { return }
         }
-        // An armed track that is gone (deleted, or another song opened) counts as audio: its kind
-        // cannot be read any more, and closing an input nothing else wants is always right. Read
-        // from the project alone, it left the microphone open, and every recovery reopened it.
+        // A deleted audio arm also releases its monitoring selection.
         let wasAudio = armedTrack.map { store.project.track($0)?.kind ?? .audio } == .audio
         if armedTrack == track {
             armedTrack = nil
             engine.setArmedTrack(nil)
-            if wasAudio, !monitorsAlways { engine.closeInput() }
             return
         }
         if store.project.track(track)?.kind == .instrument {
             if wasAudio {
                 engine.setArmedTrack(nil)
-                if !monitorsAlways { engine.closeInput() }
             }
             armedTrack = track
             engine.setLiveTrack(track)
             return
         }
-        let generation = store.documentGeneration
-        guard await engine.openInput() else { return }
-        guard store.documentGeneration == generation, store.project.track(track) != nil else {
-            // Another song opened during the microphone question: the track asked for is not in
-            // it, and the input opened for it is asked again for the song that is (fifth night
-            // review, 2026-10-23).
-            await inputFollowsSong()
-            return
-        }
+        guard await engine.openInput(while: { !self.isRecording && self.stillNeeds(request) }),
+              !isRecording, stillNeeds(request) else { return }
         armedTrack = track
         engine.setArmedTrack(track)
+    }
+
+    private func stillNeeds(_ request: AudioInputRequests.Request) -> Bool {
+        inputRequests.stillNeeds(request, in: store.project, document: store.documentGeneration)
     }
 
     /// Whether Record can start: an armed instrument track, or an armed audio track with the input open.
@@ -149,18 +146,16 @@ final class RecordController {
         store.project.tracks.contains { $0.kind == .audio && $0.monitor == .input }
     }
 
-    /// When an audio track hears its input. `in` opens the input now; leaving the last `in`
-    /// closes it again unless a track is armed. Only on this choice — never on any edit, because
-    /// opening the input reconfigures the session and stops the song.
+    /// Always-on monitoring requests the input immediately. Once the input is open, monitor and
+    /// arm changes reuse it until the musician explicitly closes it or the app suspends the graph.
     func setMonitor(_ mode: MonitorMode, on track: TrackID) async {
         do { try store.perform(.setMonitor(track, mode)) } catch { return }
         if monitorsAlways {
             let generation = store.documentGeneration
-            _ = await engine.openInput()
+            let request = inputRequests.monitoring(document: generation)
+            _ = await engine.openInput(while: { self.stillNeeds(request) })
             // Another song opened during the microphone question: the input follows that one.
             if store.documentGeneration != generation { await inputFollowsSong() }
-        } else if armedTrack == nil, !isRecording {
-            engine.closeInput()
         }
     }
 
@@ -287,12 +282,16 @@ final class RecordController {
 
     /// Ends a running MIDI take at once and commits it. Synchronous, so it reads the rate and the
     /// position of the core the take was played on.
-    private func endMIDITake() {
+    func endMIDITake() {
         guard case .midi(let track, let start, let latency) = takePhase else { return }
         takePhase = .none
         isLoopRecording = false
         let events = engine.live.stopCapture()
-        commitMIDI(events, from: start, loop: engine.endLoopCapture(), latency: latency, onto: track)
+        let loop = engine.endLoopCapture()
+        // The graph is stopped during a rate change. Its count-in may still be waiting for
+        // the first downbeat, in which case even keys touched during the clicks are discarded.
+        guard !engine.countsIn else { return }
+        commitMIDI(events, from: start, loop: loop, latency: latency, onto: track)
     }
 
     /// The notes of a MIDI take as one new clip on `track`, placed on the bar it began in —
@@ -343,31 +342,17 @@ final class RecordController {
         await inputFollowsSong()
     }
 
-    /// A pause from outside — a followed clock's Stop, a call, lost headphones, a rate change — is a
-    /// stop too: a song that monitors always and was opened while playing opens its input here, as
-    /// it does at the transport's Stop (second night review, 2026-10-23: only the on-screen Stop
-    /// did). It only ever opens, never closes: the same callback runs while an arm opens the input,
-    /// before the arm is recorded. The song stays where the pause left it — Play or a clock's
-    /// Continue goes on from there — and opening waits while a call or a lost audio system holds
-    /// the session: the song stays unseen, so the next Stop or edit opens it once the audio is back.
-    /// It counts as seen only when the input really opened (third night review, 2026-10-23: it
-    /// rewound to bar 1, and a call marked the song seen and then failed, leaving it deaf) — or
-    /// when it was tried with the audio running and refused: no permission, an input at another
-    /// rate. Tried again at every pause, each locate of a followed clock would stop and restart
-    /// the audio (fourth night review, 2026-10-23). A song that waits for the audio — a call, the
-    /// background — is opened by its return (`AudioEngine.onAudioBack`), and by every Stop and
-    /// edit (`inputFollowsSong`), here too.
-    /// One at a time: a second ask while the first waits for the microphone answer is the same ask
-    /// (fifth night review, 2026-10-23: the launch alone asked twice, and a refusal rebuilt the
-    /// graph twice over).
+    /// One permission request per document. A refused input waits for the next document or
+    /// an explicit request. An interrupted or background session waits for the audio to return.
     private func inputOpensForUnseenSong() async {
-        guard !openingForSong, !engine.isPlaying, !isRecording, monitorsAlways,
+        guard !openingForSong, !isRecording, monitorsAlways,
               store.documentGeneration != seenGeneration, engine.canOpenInputNow else { return }
         let generation = store.documentGeneration
         var opened = engine.isInputOpen
         if !opened {
             openingForSong = true
-            opened = await engine.openInputKeepingPosition()
+            let request = inputRequests.monitoring(document: generation)
+            opened = await engine.openInput(while: { self.stillNeeds(request) })
             openingForSong = false
         }
         guard store.documentGeneration == generation else {
@@ -377,20 +362,14 @@ final class RecordController {
             await inputFollowsSong()
             return
         }
-        guard opened || (engine.canOpenInputNow && !engine.isPlaying) else { return }
+        guard opened || engine.canOpenInputNow else { return }
         seenGeneration = generation
     }
 
-    /// The input is open while something wants it: an armed audio track, a take, a track that
-    /// monitors always. A song opened, an undo or a deleted track can change that without going
-    /// through `setMonitor`: the microphone stayed live for a song that uses none, and a song
-    /// that monitors always opened deaf (audit 2026-10-23). Run on every song change. Never while
-    /// playing: opening or closing reconfigures the session and stops the song, so it waits for
-    /// Stop. It opens only for an opened song, never on an ordinary edit (`setMonitor`).
+    /// A newly opened song can request monitoring during playback. Ordinary edits and disarming
+    /// leave the shared input alone.
     func inputFollowsSong() async {
-        guard !engine.isPlaying, !isRecording else { return }
-        // Read only past the wait: a song opened while playing is still news at Stop, or a song
-        // that monitors always stays deaf after it (review 2026-10-23).
+        guard !isRecording else { return }
         let opened = store.documentGeneration != seenGeneration
         if monitorsAlways {
             // Where the song stands — after a call it is paused, and an edit must not send it to
@@ -400,10 +379,17 @@ final class RecordController {
             return
         }
         seenGeneration = store.documentGeneration
-        // Also while suspended in the background: an input that would reopen at the return is
-        // closed for a song that no longer wants it.
-        guard engine.holdsInput else { return }
-        if let armed = armedTrack, store.project.track(armed)?.kind == .audio { return }
+    }
+
+    /// The musician explicitly releases the shared microphone input. A take must finish first.
+    func closeInput() {
+        guard !isRecording, !isCommitting else { return }
+        inputRequests.closeInput()
+        if let track = armedTrack, store.project.track(track)?.kind == .audio {
+            armedTrack = nil
+            engine.setArmedTrack(nil)
+        }
+        seenGeneration = store.documentGeneration
         engine.closeInput()
     }
 

@@ -28,6 +28,13 @@ public enum MappingPreset: String, CaseIterable, Sendable {
         case missingTrack, unsupportedTarget, existingPair, capacity
     }
 
+    /// The song clock is always available. A loaded, active Envelope Follower can measure silence.
+    public static func availableSources(measuring: Set<ModulationSource>, followerLevel: Double?) -> Set<ModulationSource> {
+        var sources = measuring.union([.lfo1, .weave1])
+        if followerLevel != nil { sources.insert(.envelope1) }
+        return sources
+    }
+
     /// The stable order of factory cases is the ranking. Inputs are explicitly measured or
     /// song-generated. The same project and source set always yield the same recommendation.
     public static func suggested(in project: Project, track: TrackID,
