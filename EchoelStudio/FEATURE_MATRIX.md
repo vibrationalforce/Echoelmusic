@@ -1,6 +1,6 @@
 # Echoelmusic Studio — feature and acceptance matrix
 
-Audit: 2026-12-06. Technical register, not Store or website copy. Separate the frozen 10.79 app, current Studio, open candidates and delivered builds. Main at audit: 071d3f86. Integrated #558: 8451887b. EchoelAI #559: 7eb6daa3. Mapping #560: 5284602c. Last confirmed processed device baseline used in #558: 11.0.0 (10098). Candidate marketing version: 1.0; distribution of this candidate is not confirmed.
+Audit: 2026-12-06. Technical register, not Store or website copy. Separate the frozen 10.79 app, current Studio, open candidates and delivered builds. Main at audit: 071d3f86. Integrated #558: 8451887b. EchoelAI #559: 7eb6daa3. Mapping #560: 5284602c; iOS Section fix: 4524d047. Last confirmed processed device baseline used in #558: 11.0.0 (10098). Candidate marketing version: 1.0; distribution of this candidate is not confirmed.
 
 Evidence: S = Studio source; C = candidate PR; H = historical implementation; P = planned. Source and compile evidence are not device, host or distribution evidence. Verify current PR heads and checks before integration.
 
@@ -31,7 +31,7 @@ Evidence: S = Studio source; C = candidate PR; H = historical implementation; P 
 | Lyrics/subtitles and sample slicing | S/H | actual reachability |
 | ModulationRoute, 64 route limit | S | deterministic accumulation, source loss |
 | Phone Motion and smoothing | S | actual sensors, stale sample recovery |
-| 12 mapping presets and suggestions | C #560 | five new behavior cases, UI, source loss |
+| 12 mapping presets and suggestions | C #560, five Linux regression tests passed on 5284602c | device UI and interruption or loss of a live source |
 | Stereo tilt XY | C #555 #560 | neutral, no overwritten routes |
 | Spatial joystick, azimuth/elevation | P | real registered spatial object destinations |
 | Shake percussion/freeze events | P | hysteresis, timestamps, debounce, one trigger |
@@ -49,7 +49,7 @@ Evidence: S = Studio source; C = candidate PR; H = historical implementation; P 
 | NDI, Dante/AES67, HAP, VTX, XR | H/P | real specialist SDK/protocol, no stub claims |
 | Phrase continuation and composition planner | C #558 | editable phrase, device preview |
 | 16 rule-based Song Tools | C #558 | preview/apply/discard and no-op |
-| Optional on-device language proposals | C #559 | actual model, wire and Core tests |
+| Optional on-device language proposals | C #559, eleven wire and four Core regression tests passed with #560 on 5284602c | device availability, model output, preview and undo |
 | Atomic multi-action language plans | P | ordered preview and one transaction |
 | Typed intent and prompt boundaries | C #545 #559 | malicious metadata and actual model |
 | Optional MLX inference | C #468/P | availability, memory, latency, license |
@@ -75,7 +75,7 @@ Evidence: S = Studio source; C = candidate PR; H = historical implementation; P 
 | iPad app on Apple silicon Mac | P | App Store Connect availability and installed host tests |
 | visionOS 2+ libraries | C, SDK probe | native target, spatial controls, performance/signing |
 | tvOS 18+ libraries | C, SDK probe | display/controller role, remote input and audio |
-| watchOS 11+ libraries | C, SDK probe | companion session transport, battery and native target |
+| watchOS 11+ libraries | C, first Xcode SDK build found a 32-bit media frame limit overflow; fix submitted | repeat SDK build, native companion, session transport and battery |
 | AirPods/headphone motion | H/P | real tracking, routing and latency |
 | AirPlay/external displays | S/P | actual audio/video route; no HomePod app claim |
 | CarPlay | P/restricted | no creative interaction while driving |
@@ -84,12 +84,18 @@ Evidence: S = Studio source; C = candidate PR; H = historical implementation; P 
 
 The experimental workflow compiles EchoelEngine and its Core/DSP/kernel dependencies for macOS, visionOS, tvOS and watchOS, plus the macOS EchoelHost. It does NOT generate, sign, launch or distribute new apps for these platforms. Missing SDKs and build errors remain failures. Existing iOS app and AUv3 builds remain in studio.yml.
 
+## Verification record
+
+- The [Linux pull-request job for #560](https://github.com/vibrationalforce/Echoelmusic/actions/runs/47675931016/job/146165615328) exercised 1,880 Core, 832 DSP and 800 Engine tests at the original candidate head `5284602c`. All 20 new regression cases passed. The full run recorded one skipped test and zero failures.
+- The [initial Apple simulator build](https://github.com/vibrationalforce/Echoelmusic/actions/runs/47675629136/job/146164637674) failed on the SwiftUI Section initializer. #560 head `4524d047` corrects the header and footer. Its [Apple build](https://github.com/vibrationalforce/Echoelmusic/actions/runs/47677483437) and [Linux PR tests](https://github.com/vibrationalforce/Echoelmusic/actions/runs/47677488248) had not yet finished at this checkpoint. The [secret scan](https://github.com/vibrationalforce/Echoelmusic/actions/runs/47677488216) passed.
+- The [initial watchOS SDK build](https://github.com/vibrationalforce/Echoelmusic/actions/runs/47676760276/job/146168230543) found that the one-day media frame limit overflowed a 32-bit Int. The correction keeps the existing limit on 64-bit platforms, bounds stored frame counts to the local Int width and compares decoded byte costs to the available budget in 64 bits. Boundary tests cover the frame limit and a stereo file one byte over a 32-bit budget. A new SDK build must verify the correction.
+
 ## Masterplan and gates
 
 | Order | Work package | Exit criterion |
 |---|---|---|
 | P0 | Consolidate #558–#560 | Exact-head Apple/Linux checks, review preview/undo and route safety |
-| P0 | TestFlight 1.0 | One release marker, gated signing, Apple processing; device acceptance remains separate |
+| P0 | TestFlight 1.0 | Verify Apple CI for the release commit. The current signing lane revokes team development certificates; resolve signing before triggering the upload. Record the build number and App Store Connect processing state VALID, then collect device acceptance. |
 | P0 | RT-1 #447 / RT-2 #477 | Evidence map and render deadline measurements |
 | P1 | Portable Apple libraries | Per-SDK results; no native app claim |
 | P1 | Native macOS app and AUv3 | Platform adapters, host tests, signing |
