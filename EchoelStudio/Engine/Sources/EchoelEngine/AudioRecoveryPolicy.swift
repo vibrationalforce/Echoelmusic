@@ -68,9 +68,9 @@ public struct IdleInputRestoration: Sendable {
     }
 
     /// nil means no input was deferred. A document change invalidates its previous input.
-    public mutating func foreground(document: Int) -> Bool? {
+    public mutating func foreground(document: Int, microphoneGranted: Bool) -> Bool? {
         guard let previous = self.document else { return nil }
         self.document = nil
-        return previous == document
+        return previous == document && microphoneGranted
     }
 }

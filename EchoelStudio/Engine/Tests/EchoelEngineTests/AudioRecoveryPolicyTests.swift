@@ -8,12 +8,15 @@ final class AudioRecoveryPolicyTests: XCTestCase {
         input.suspended(document: 1)
         XCTAssertTrue(input.waiting)
         input.suspended(document: 2)
-        XCTAssertEqual(input.foreground(document: 2), false)
+        XCTAssertEqual(input.foreground(document: 2, microphoneGranted: true), false)
         XCTAssertFalse(input.waiting)
-        XCTAssertNil(input.foreground(document: 2))
+        XCTAssertNil(input.foreground(document: 2, microphoneGranted: true))
         input.suspended(document: 3)
-        XCTAssertEqual(input.foreground(document: 3), true)
-        XCTAssertNil(input.foreground(document: 3))
+        XCTAssertEqual(input.foreground(document: 3, microphoneGranted: true), true)
+        XCTAssertNil(input.foreground(document: 3, microphoneGranted: true))
+        input.suspended(document: 4)
+        XCTAssertEqual(input.foreground(document: 4, microphoneGranted: false), false)
+        XCTAssertFalse(input.waiting)
     }
 
     func testAFailedStartIsTriedAgainAFewTimesEachWaitLonger() {

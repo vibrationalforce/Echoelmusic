@@ -945,7 +945,8 @@ final class AudioEngine {
         let stayedUp = isUp
         isInBackground = false
         if recovery.waitingForForeground { recovery.reset() }
-        if let restore = idleInput.foreground(document: documentGeneration()) {
+        if let restore = idleInput.foreground(document: documentGeneration(),
+                                              microphoneGranted: AVAudioApplication.shared.recordPermission == .granted) {
             wantsInput = restore
             if suspendedInput != nil {
                 suspendedInput = restore
