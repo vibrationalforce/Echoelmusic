@@ -66,6 +66,8 @@ mkdir -p "$container/Documents"
 printf '%s\n' "$run_id" > "$container/Documents/watch-transport-request.txt"
 echo "Seeded Watch run $run_id in $container/Documents"
 phone_output=$(xcrun simctl launch --terminate-running-process "$phone" "$phone_bundle" -studio.watch.remote.enabled YES)
+# A system-initiated launch after installation can leave an earlier test-only receipt.
+rm -f "$container/Documents/watch-transport-receipt.json" "$container/Documents/watch-transport-progress.json"
 watch_output=$(xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --verify-watch-transport "$run_id")
 echo "$phone_output"
 echo "$watch_output"
