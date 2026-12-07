@@ -15,6 +15,7 @@ import Synchronization
         let replayOffsetsFrames: [Int64]
         let maximumTimingErrorFrames: Int64
         let midi1ReceiverPackets: Int
+        let stopCleanupMessages: Int
     }
 
     private struct Received: Sendable {
@@ -123,11 +124,39 @@ import Synchronization
         guard let start = played.first?.time, start > 0 else { throw CocoaError(.fileReadCorruptFile) }
         let replay = played.map { Int64(((Double($0.time) - Double(start)) / ticksPerFrame).rounded()) }
         let error = zip(replay, captured).map { abs($0 - $1) }.max() ?? .max
-        try check(error <= 1, "Receiver timing differs by \\(error) frames")
+        try check(error <= 1, "Receiver timing differs by \(error) frames")
+
+        // A musician stopping a long audition releases the pedals and notes on each
+        // group/channel that has played. Observe the messages at the independent sink.
+        var held = MIDI2Performance()
+        let strikes: [UInt32] = [0x4592_3c00, 0x4797_3c00]
+        for strike in strikes {
+            held.receive(source: 1, frame: 0, first: strike, second: 0x8000_0000)
+        }
+        guard let heldFile = try held.file(until: 480_000) else { throw CocoaError(.fileReadCorruptFile) }
+        let heldURL = root.appendingPathComponent("held.midi2")
+        try heldFile.write(to: heldURL)
+        received.withLock { $0.removeAll() }
+        engine.mpe.auditionOriginal(heldURL, on: destination, format: .midi2)
+        for _ in 0..<250 where received.withLock({ $0.count }) < strikes.count {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        try check(received.withLock { $0.map(\.first) } == strikes, "Held notes did not reach the receiver")
+        engine.mpe.stopOriginal()
+        let cleanup: [UInt32] = [0x45b2_4000, 0x45b2_4200, 0x45b2_4500, 0x45b2_7b00, 0x45b2_7900,
+                                 0x47b7_4000, 0x47b7_4200, 0x47b7_4500, 0x47b7_7b00, 0x47b7_7900]
+        for _ in 0..<250 where received.withLock({ $0.count }) < strikes.count + cleanup.count {
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        let stopped = received.withLock { $0 }
+        let resets = stopped.dropFirst(strikes.count)
+        guard let lastStrike = stopped.prefix(strikes.count).last else { throw CocoaError(.fileReadCorruptFile) }
+        try check(resets.map(\.first) == cleanup && resets.allSatisfy { $0.second == 0 && $0.time > lastStrike.time },
+                  "Stop did not release both held lanes after their strikes")
         let midi1Count = downconverted.withLock { $0 }
         try check(midi1Count == 0, "Secondary MIDI 1 receiver got data")
         return Receipt(capturedEvents: sequence.events.count, replayedEvents: played.count, groups: [5,7],
                        inputOffsetsFrames: captured, replayOffsetsFrames: replay, maximumTimingErrorFrames: error,
-                       midi1ReceiverPackets: midi1Count)
+                       midi1ReceiverPackets: midi1Count, stopCleanupMessages: resets.count)
     }
 }

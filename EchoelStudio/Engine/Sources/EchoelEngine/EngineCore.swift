@@ -80,8 +80,12 @@ public final class EngineCore: @unchecked Sendable {
     private let anchorFrames = Atomic<Int64>(0)
     private let anchorTick = Atomic<UInt64>(0)
     private let anchorSamplesPerTick = Atomic<UInt64>(0)
-    /// Controller → render: notes played live, each packed as slot · status · data1 · data2.
-    private let live = EventRing()
+    /// Both native and byte events use one fixed-size FIFO so a bend cannot overtake its note.
+    private enum LiveEvent: Sendable {
+        case midi(slot: Int, status: UInt8, pitch: UInt8, value: UInt8, owner: UInt64)
+        case bend(slot: Int, pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool)
+    }
+    private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0))
     /// Controller → render: a live event did not fit into `live` and was lost. It may have been
     /// a key's release, so the render thread then ends everything sounding (`playLiveEvents`).
     private let liveDropped = Atomic<Bool>(false)
@@ -798,9 +802,20 @@ public final class EngineCore: @unchecked Sendable {
     /// 120/123 silence or release, the synth reads 1 and 64, a plugin gets every one, and
     /// channel pressure, poly pressure and program changes too.
     public func playLive(slot: Int, status: UInt8, _ data1: UInt8, _ data2: UInt8) {
+        playLive(slot: slot, status: status, data1, data2, noteOwner: 0)
+    }
+
+    public func playLive(slot: Int, status: UInt8, _ data1: UInt8, _ data2: UInt8, noteOwner: UInt64) {
         guard slot >= 0, slot < slotCapacity, slot <= 0xFF else { return }
-        let packed = UInt32(slot) << 24 | UInt32(status) << 16 | UInt32(data1 & 0x7F) << 8 | UInt32(data2 & 0x7F)
-        if !live.push(packed) { liveDropped.store(true, ordering: .releasing) }
+        let event = LiveEvent.midi(slot: slot, status: status, pitch: data1 & 0x7F, value: data2 & 0x7F, owner: noteOwner)
+        if !live.push(event) { liveDropped.store(true, ordering: .releasing) }
+    }
+
+    /// Same serialized producer as `playLive`. Dropping a bend does not strand a note.
+    public func bendLiveNote(slot: Int, pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool = false) {
+        guard slot >= 0, slot < slotCapacity, slot <= 0xFF, pitch < 128, owner != 0 else { return }
+        let event = LiveEvent.bend(slot: slot, pitch: pitch, owner: owner, value: value, detach: detach)
+        if !live.push(event, reserving: detach ? 0 : 1), detach { liveDropped.store(true, ordering: .releasing) }
     }
 
     /// The playhead in samples, for a small leaf view — never for a view body that hosts menus.
@@ -1945,9 +1960,11 @@ public final class EngineCore: @unchecked Sendable {
 
     private func playLiveEvents() {
         while let event = live.pop() {
-            let slot = Int(event >> 24)
-            let status = UInt8((event >> 16) & 0xFF), pitch = UInt8((event >> 8) & 0x7F), value = UInt8(event & 0x7F)
-            guard slot < slotCapacity else { continue }
+            if case let .bend(slot, pitch, owner, value, detach) = event {
+                kernel(slot, deviceIndices[slot])?.bendLiveNote(pitch: pitch, owner: owner, value: value, detach: detach)
+                continue
+            }
+            guard case let .midi(slot, status, pitch, value, owner) = event else { continue }
             let kind = status & 0xF0
             let released = kind == 0x80 || (kind == 0x90 && value == 0)
             // A key that reached the instrument itself before its track began to arpeggiate: its
@@ -1982,7 +1999,7 @@ public final class EngineCore: @unchecked Sendable {
             // Only a key that really reaches the instrument: an arpeggiated one went into the phrase.
             if kind == 0x90 && value > 0 { soundingNotes.liveDown(slot, pitch) }
             guard devices[slot] == .plugin else {
-                playLive(slot, kind: kind, pitch, value)
+                playLive(slot, kind: kind, pitch, value, owner: owner)
                 continue
             }
             guard let unit = current?.snapshot.lanes.first(where: { $0.slot == slot })?.unit else { continue }
@@ -2003,9 +2020,9 @@ public final class EngineCore: @unchecked Sendable {
     /// A note or controller played live, to a slot's built-in device, as bytes; a note-on at
     /// velocity 0 is a note-off. The kernel decides what it hears: the synth every controller and
     /// the wheel, the sampler all notes off (123) and all sound off (120), the kit only 120.
-    private func playLive(_ slot: Int, kind: UInt8, _ pitch: UInt8, _ value: UInt8) {
+    private func playLive(_ slot: Int, kind: UInt8, _ pitch: UInt8, _ value: UInt8, owner: UInt64) {
         guard let builtIn = kernel(slot, deviceIndices[slot]) else { return }
-        if kind == 0x90 && value > 0 { builtIn.receive(status: 0x90, pitch, value) }
+        if kind == 0x90 && value > 0 { builtIn.liveNoteOn(pitch: pitch, velocity: value, owner: owner) }
         if kind == 0x80 || (kind == 0x90 && value == 0) { builtIn.receive(status: 0x80, pitch, 0) }
         if kind == 0xE0 || kind == 0xB0 { builtIn.receive(status: kind, pitch, value) }
     }

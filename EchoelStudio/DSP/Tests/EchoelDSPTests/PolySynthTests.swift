@@ -212,6 +212,30 @@ final class PolySynthTests: XCTestCase {
         XCTAssertEqual(cycles.reduce(0, +) / Float(cycles.count), temperament.frequency(of: 64), accuracy: 0.3)
     }
 
+    func testNativePerNoteBendDetachesAndCannotFollowAReassignedVoice() {
+        var patch = SynthPatch(waveform: .sine, cutoff: 18_000, filterEnvelopeAmount: 0)
+        patch.ampEnvelope = .init(attack: 0.001, decay: 0.01, sustain: 1, release: 0.05)
+        var synth = PolySynth(patch: patch, voiceCount: 1, sampleRate: rate)
+        func frequency() -> Float {
+            _ = render(&synth, seconds: 0.1)
+            let cycles = cycleFrequencies(render(&synth, seconds: 0.12))
+            return cycles.reduce(0, +) / Float(cycles.count)
+        }
+        synth.noteOn(pitch: 69, velocity: 127, owner: 11)
+        synth.bendNote(pitch: 69, owner: 11, value: 0)
+        XCTAssertEqual(frequency(), 391.995, accuracy: 0.2)
+        synth.bendNote(pitch: 69, owner: 11, value: .max, detach: true)
+        synth.bendNote(pitch: 69, owner: 11, value: .max)
+        XCTAssertEqual(frequency(), 391.995, accuracy: 0.2, "detach freezes the last bend")
+        synth.noteOn(pitch: 69, velocity: 127, owner: 22)
+        synth.bendNote(pitch: 69, owner: 11, value: 0)
+        XCTAssertEqual(frequency(), 440, accuracy: 0.2, "a restrike starts centered under the new owner")
+        synth.bendNote(pitch: 69, owner: 22, value: .max)
+        synth.noteOn(pitch: 81, velocity: 127)
+        synth.bendNote(pitch: 81, owner: 22, value: 0)
+        XCTAssertEqual(frequency(), 880, accuracy: 0.2, "a stolen legacy voice has no native owner")
+    }
+
     func testTheWheelBendsTwoSemitonesEachWayAndRestsInTune() {
         var synth = sineSynth()
         synth.noteOn(pitch: 69, velocity: 127)

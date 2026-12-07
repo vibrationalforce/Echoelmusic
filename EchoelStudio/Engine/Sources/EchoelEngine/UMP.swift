@@ -276,6 +276,22 @@ public enum UMP {
             }
         }
 
+        /// An unpartitioned live slot cannot turn a note gesture into a channel-wide action.
+        /// This also keeps note controllers away from scene buttons and parameter learn.
+        public var liveMIDI1: [Channel1]? {
+            switch kind {
+            case .perNotePitchBend, .perNoteController: return nil
+            default: return midi1
+            }
+        }
+
+        /// Tag of the physical key, before any scale lock. CoreMIDI connection tags in Studio
+        /// use up to 42 bits. The low marker distinguishes even the untagged source's first
+        /// key from the zero used by MIDI 1 and sequenced notes.
+        public func liveNoteOwner(source: UInt64, key: UInt8) -> UInt64 {
+            source << 16 | UInt64(group) << 12 | UInt64(channel) << 8 | UInt64(key & 127) << 1 | 1
+        }
+
         /// A note-on or note-off whose attribute (pitch 7.9, articulation …) the engine cannot hear.
         public var hasUnheardAttribute: Bool {
             switch kind {

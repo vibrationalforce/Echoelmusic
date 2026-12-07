@@ -130,6 +130,39 @@ final class UMPTests: XCTestCase {
         XCTAssertFalse(Message(channel: 0, .noteOn(note: 60, velocity: 1, attributeType: 0, attribute: 0)).hasUnheardAttribute)
     }
 
+    func testNoteGesturesNeverBecomeGlobalLiveControllersOrBends() {
+        for key: UInt8 in [60, 67] {
+            for index: UInt8 in [1, 64, 74, 120, 121, 123] {
+                let gesture = Message(channel: 3, .perNoteController(note: key, registered: true, index: index, value: .max))
+                XCTAssertNil(gesture.liveMIDI1)
+                XCTAssertEqual(Message(channel: 3, .controlChange(index: index, value: .max)).liveMIDI1,
+                               [UMP.Channel1(0xB3, index, 127)])
+            }
+            XCTAssertNil(Message(channel: 3, .perNotePitchBend(note: key, value: 0)).liveMIDI1)
+            XCTAssertEqual(Message(channel: 3, .polyPressure(note: key, value: .max)).liveMIDI1,
+                           [UMP.Channel1(0xA3, key, 127)])
+        }
+        XCTAssertEqual(Message(channel: 3, .pitchBend(value: 0)).liveMIDI1, [UMP.Channel1(0xE3, 0, 0)])
+    }
+
+    func testNoteOwnershipSeparatesPhysicalSourceGroupChannelAndKey() {
+        var owners = Set<UInt64>()
+        for source: UInt64 in [0, 1 << 40 | 45, 1 << 41 | 45] {
+            for group: UInt8 in [0, 15] {
+                for channel: UInt8 in [0, 15] {
+                    for key: UInt8 in [0, 127] {
+                        let strike = Message(group: group, channel: channel, .noteOn(note: key, velocity: .max, attributeType: 0, attribute: 0))
+                        let bend = Message(group: group, channel: channel, .perNotePitchBend(note: key, value: .max))
+                        let owner = strike.liveNoteOwner(source: source, key: key)
+                        XCTAssertNotEqual(owner, 0)
+                        XCTAssertTrue(owners.insert(owner).inserted)
+                        XCTAssertEqual(owner, bend.liveNoteOwner(source: source, key: key))
+                    }
+                }
+            }
+        }
+    }
+
     func testALearnedControllerKeepsItsFullResolution() {
         let value = Message(channel: 0, .controlChange(index: 7, value: 0x8000_0000)).normalizedControl ?? -1
         XCTAssertEqual(value, Double(0x8000_0000) / Double(UInt32.max), accuracy: 1e-12)

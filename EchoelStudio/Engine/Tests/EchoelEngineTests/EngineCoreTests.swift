@@ -449,6 +449,38 @@ final class EngineCoreTests: XCTestCase {
         XCTAssertNil(firstSound(render(engine, frames: 1_024).left), "a slot that does not exist plays nothing")
     }
 
+    func testANativeLiveBendMovesOnlyItsAddressedVoiceInTheRenderedChord() throws {
+        var tune = try song([[]])
+        for (parameter, value): (SynthParameter, Double) in [(.waveform, 0), (.cutoff, 18_000), (.filterAmount, 0)] {
+            try Command.setInstrumentParameter(tune.tracks[0], key: parameter.key.rawValue, value: value).apply(to: &tune.project)
+        }
+        let engine = core()
+        publish(tune.project, to: engine)
+        engine.playLive(slot: 0, status: 0x90, 69, 100, noteOwner: 11)
+        engine.playLive(slot: 0, status: 0x90, 81, 100, noteOwner: 22)
+        engine.bendLiveNote(slot: 0, pitch: 81, owner: 11, value: 0)
+        engine.bendLiveNote(slot: 0, pitch: 69, owner: 11, value: .max)
+        _ = render(engine, frames: 24_000)
+        let samples = render(engine, frames: 24_000).left
+        func amplitude(at frequency: Double) -> Double {
+            var real = 0.0, imaginary = 0.0
+            let increment = 2 * .pi * frequency / rate
+            for (i, sample) in samples.enumerated() {
+                let phase = increment * Double(i)
+                real += Double(sample) * cos(phase)
+                imaginary += Double(sample) * sin(phase)
+            }
+            return 2 * hypot(real, imaginary) / Double(samples.count)
+        }
+        let shifted = amplitude(at: 493.8833)
+        let unchanged = amplitude(at: 880)
+        XCTAssertGreaterThan(shifted, 0.005)
+        XCTAssertGreaterThan(unchanged, 0.005)
+        XCTAssertLessThan(amplitude(at: 440), shifted * 0.03, "the first key moved")
+        XCTAssertLessThan(amplitude(at: 783.9909), unchanged * 0.03, "the wrong owner cannot lower the second key")
+        XCTAssertLessThan(amplitude(at: 987.7666), unchanged * 0.03, "this was not a channel-wide bend")
+    }
+
     /// A live event the ring had no room for may have been a key's release: then everything
     /// sounding ends, so the key is not left hanging.
     func testAKeyWhoseReleaseWasLostInAFullRingDoesNotHang() throws {

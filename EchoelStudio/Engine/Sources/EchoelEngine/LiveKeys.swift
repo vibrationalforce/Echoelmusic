@@ -76,11 +76,24 @@ public struct LiveKeys: Sendable {
 
     /// By source × channel × key: the slot a held key sounds in, -1 while it is up, and the pitch
     /// it sounds. Allocated once, here; nothing on the MIDI thread grows them.
-    private var slots = [Int16](repeating: -1, count: LiveKeys.previewIndex + 1)
-    private var pitches = [UInt8](repeating: 0, count: LiveKeys.previewIndex + 1)
+    private var slots = [Int16](repeating: -1, count: LiveKeys.nativeStart + LiveKeys.nativeCapacity)
+    private var pitches = [UInt8](repeating: 0, count: LiveKeys.nativeStart + LiveKeys.nativeCapacity)
 
     // A separate holder for the editor. It cannot collide with a MIDI port or an on-screen key.
     private static let previewIndex = sourceCapacity * 16 * 128
+
+    // Native groups and endpoints have their own holders even when two strikes retrigger
+    // the same sounding pitch. Only held keys occupy this preallocated controller-thread pool.
+    private static let nativeStart = previewIndex + 1
+    static let nativeCapacity = 1_024
+    private var nativeOwners = [UInt64](repeating: 0, count: LiveKeys.nativeCapacity)
+
+    private func nativeIndex(_ owner: UInt64) -> Int? {
+        for i in nativeOwners.indices where nativeOwners[i] == owner && slots[Self.nativeStart + i] >= 0 {
+            return Self.nativeStart + i
+        }
+        return nil
+    }
 
     public mutating func preview(pitch: UInt8, velocity: UInt8, slot: Int) -> Output {
         guard pitch < 128, velocity > 0, velocity < 128, slot >= 0, slot <= Int(Int16.max) else { return Output() }
@@ -141,9 +154,19 @@ public struct LiveKeys: Sendable {
     }
 
     /// A key of `source` went down on `channel`, to sound in `slot`. Velocity 0 is a release.
-    public mutating func press(source: UInt8, channel: UInt8, key: UInt8, velocity: UInt8, slot: Int) -> Output {
-        guard velocity & 0x7F > 0 else { return release(source: source, channel: channel, key: key) }
-        let channel = channel & 0x0F, index = Self.index(source, channel, key)
+    public mutating func press(source: UInt8, channel: UInt8, key: UInt8, velocity: UInt8, slot: Int, owner: UInt64 = 0) -> Output {
+        guard velocity & 0x7F > 0 else { return release(source: source, channel: channel, key: key, owner: owner) }
+        let channel = channel & 0x0F
+        let index: Int
+        if owner == 0 {
+            index = Self.index(source, channel, key)
+        } else if let held = nativeIndex(owner) {
+            index = held
+        } else {
+            guard let free = nativeOwners.indices.first(where: { slots[Self.nativeStart + $0] < 0 }) else { return Output() }
+            nativeOwners[free] = owner
+            index = Self.nativeStart + free
+        }
         return press(at: index, channel: channel, pitch: sounding(key & 0x7F), velocity: velocity, slot: slot)
     }
 
@@ -164,7 +187,11 @@ public struct LiveKeys: Sendable {
     }
 
     /// A key of `source` came up on `channel`.
-    public mutating func release(source: UInt8, channel: UInt8, key: UInt8) -> Output {
+    public mutating func release(source: UInt8, channel: UInt8, key: UInt8, owner: UInt64 = 0) -> Output {
+        if owner != 0 {
+            guard let index = nativeIndex(owner) else { return Output() }
+            return release(at: index, channel: channel & 0x0F)
+        }
         let channel = channel & 0x0F
         return release(at: Self.index(source, channel, key), channel: channel)
     }
@@ -176,6 +203,15 @@ public struct LiveKeys: Sendable {
         let base = Self.index(source, 0, 0)
         for index in base..<(base + 16 * 128) where slots[index] >= 0 {
             return release(at: index, channel: UInt8((index - base) / 128))
+        }
+        return nil
+    }
+
+    /// Release one physical endpoint's MIDI 2 holders across all groups. The packed owner
+    /// is made by UMP.Message.liveNoteOwner before the scale lock maps its key.
+    public mutating func releaseNext(nativeSource: UInt64) -> Output? {
+        for i in nativeOwners.indices where slots[Self.nativeStart + i] >= 0 && nativeOwners[i] >> 16 == nativeSource {
+            return release(at: Self.nativeStart + i, channel: UInt8((nativeOwners[i] >> 8) & 15))
         }
         return nil
     }
@@ -195,8 +231,14 @@ public struct LiveKeys: Sendable {
     /// Where a held key's poly pressure belongs: the slot its press went to and the pitch the press
     /// latched, so under a key lock the pressure reaches the note the key sounds, whatever the key
     /// maps to now. Nil while the key is up.
-    public func held(source: UInt8, channel: UInt8, key: UInt8) -> (slot: Int, pitch: UInt8)? {
-        let index = Self.index(source, channel & 0x0F, key)
+    public func held(source: UInt8, channel: UInt8, key: UInt8, owner: UInt64 = 0) -> (slot: Int, pitch: UInt8)? {
+        let index: Int
+        if owner == 0 {
+            index = Self.index(source, channel & 0x0F, key)
+        } else {
+            guard let held = nativeIndex(owner) else { return nil }
+            index = held
+        }
         guard slots[index] >= 0 else { return nil }
         return (Int(slots[index]), pitches[index])
     }

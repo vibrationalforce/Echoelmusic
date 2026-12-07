@@ -2090,7 +2090,11 @@ final class AudioEngine {
         let project = playing(song)
         slots.update(for: project)
         session.retain(Set(slots.slots.keys))
-        live.set(core: core, slot: liveSlot(in: project), lock: liveLock(in: project))
+        let directSynthSlots = project.tracks.compactMap { track -> Int? in
+            guard track.kind == .instrument, track.instrument.device == .synth, track.playingArpeggio == nil else { return nil }
+            return slots.slots[track.id]
+        }
+        live.set(core: core, slot: liveSlot(in: project), lock: liveLock(in: project), directSynthSlots: Set(directSynthSlots))
         mpe.setSlot(liveSlot(in: project))
         plugins.sync(project, sampleRate: core.sampleRate)
         generation += 1

@@ -85,6 +85,11 @@ public struct SynthVoice: Sendable {
     var ampEnvelope: Envelope
     var filterEnvelope: Envelope
     private var increment: Float = 0
+    /// A native live note owns this strike until release, slide, retrigger or voice stealing.
+    fileprivate var noteOwner: UInt64 = 0
+    private var noteBend: Float = 1
+    fileprivate var noteBendTarget: Float = 1
+    private let noteBendPole: Float
     /// While a slide glides: the increment it goes to (`slide(…)`), in octaves, and how far it
     /// moves each sample. `glideOctaves` is where it is.
     private var glideOctaves: Float = 0
@@ -140,6 +145,7 @@ public struct SynthVoice: Sendable {
         character = Self.clampedCharacter(patch.character)
         source = EngineSource(sampleRate: sampleRate)
         self.sampleRate = sampleRate
+        noteBendPole = Self.pole(PolySynth.bendGlide, sampleRate)
         onsetCoefficient = 1 - expf(-2 * .pi * 420 / sampleRate)
         onsetFadePerSample = 1 / Swift.max(1, 0.012 * sampleRate)
         cutoffPole = Self.pole(Self.cutoffGlide, sampleRate)
@@ -239,6 +245,12 @@ public struct SynthVoice: Sendable {
         accented = Self.isAccented(velocity, patch: patch)
     }
 
+    fileprivate mutating func assignNoteOwner(_ owner: UInt64) {
+        noteOwner = owner
+        noteBend = 1
+        noteBendTarget = 1
+    }
+
     /// The key is up but the pedal holds the note.
     mutating func pedal() {
         isHeld = false
@@ -313,7 +325,11 @@ public struct SynthVoice: Sendable {
                 }
                 increment = exp2f(glideOctaves)
             }
-            let bend = pitch?[i - first] ?? ratio
+            if noteBend != noteBendTarget {
+                let next = noteBendTarget + (noteBend - noteBendTarget) * noteBendPole
+                noteBend = (next == noteBend || abs(next - noteBendTarget) < 1e-7) ? noteBendTarget : next
+            }
+            let bend = (pitch?[i - first] ?? ratio) * noteBend
             let tone = source.next(patch.engine, character: character, main: &oscillator, dt: increment * bend, table: table)
             let shaped = usesLadder ? ladder.process(tone) : filter.process(tone)
             var sample = shaped * ampEnvelope.next()
@@ -435,9 +451,14 @@ public struct PolySynth: Sendable {
     }
 
     public mutating func noteOn(pitch: UInt8, velocity: UInt8) {
+        noteOn(pitch: pitch, velocity: velocity, owner: 0)
+    }
+
+    public mutating func noteOn(pitch: UInt8, velocity: UInt8, owner: UInt64) {
         guard pitch <= 127 else { return }
         guard velocity > 0 else { noteOff(pitch: pitch); return }
         if let held = slideVoice(for: pitch) {
+            voices[held].assignNoteOwner(owner)
             voices[held].slide(to: pitch, velocity: velocity, order: nextOrder, sampleRate: sampleRate, patch: patch,
                                temperament: temperament)
             nextOrder &+= 1
@@ -456,6 +477,7 @@ public struct PolySynth: Sendable {
             vibrato = vibratoGoal
             vibratoPhase = 0
         }
+        voices[index].assignNoteOwner(owner)
         voices[index].start(pitch: pitch, velocity: velocity, order: nextOrder, sampleRate: sampleRate, patch: patch,
                             temperament: temperament)
         nextOrder &+= 1
@@ -477,6 +499,20 @@ public struct PolySynth: Sendable {
     public mutating func noteOff(pitch: UInt8) {
         for i in voices.indices where voices[i].isHeld && voices[i].pitch == pitch {
             if isSustaining { voices[i].pedal() } else { voices[i].release() }
+        }
+    }
+
+    /// Native MIDI 2.0 per-note pitch bend. The built-in synth uses its two-semitone range.
+    /// Validate the original address even when multiple physical keys map to one sounding pitch.
+    public mutating func bendNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool = false) {
+        guard owner != 0 else { return }
+        for i in voices.indices where voices[i].isHeld && voices[i].pitch == pitch && voices[i].noteOwner == owner {
+            if detach {
+                voices[i].noteOwner = 0
+                return
+            }
+            let centered = Float(Int64(value) - 0x8000_0000) / 2_147_483_648
+            voices[i].noteBendTarget = exp2f(centered * Self.bendRange / 12)
         }
     }
 
