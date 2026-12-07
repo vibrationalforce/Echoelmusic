@@ -107,9 +107,7 @@ public enum ADMBWF {
 
     public static func blocks(position: SpatialPosition, lanes: [SpatialAxis: AutomationLane],
                               panLane: AutomationLane? = nil, tempoMap: TempoMap, duration: Int64) -> [Block] {
-        let total = max(0, duration)
-        func at(_ units: Int64) -> SpatialPosition {
-            let tick = tempoMap.position(atSeconds: Double(units) / Double(unitsPerSecond))
+        func at(_ tick: Double) -> SpatialPosition {
             if let pan = panLane?.value(atPosition: tick) { return .from(pan: pan) }
             var output = position
             for (axis, lane) in lanes {
@@ -117,24 +115,42 @@ public enum ADMBWF {
             }
             return output
         }
+        guard (panLane?.points.count ?? 0) > 1 || lanes.values.contains(where: { $0.points.count > 1 }) else {
+            let p = at(0)
+            return [Block(start: 0, duration: max(0, duration), azimuth: Float(p.azimuth),
+                          elevation: Float(p.elevation), distance: Float(p.distance))]
+        }
+        var breakpoints = Set<Tick>()
+        for lane in lanes.values { breakpoints.formUnion(lane.points.map(\.tick)) }
+        if let panLane { breakpoints.formUnion(panLane.points.map(\.tick)) }
+        return blocks(tempoMap: tempoMap, duration: duration, breakpoints: breakpoints, positionAt: at)
+    }
+
+    /// Sample an offline object path at the 20 ms grid and its authored knots. A recorded run starts
+    /// and ends abruptly: sample either side of its edges at the ADM file's 10 µs resolution.
+    public static func blocks(tempoMap: TempoMap, duration: Int64, breakpoints: Set<Tick>,
+                              runEdges: Set<Tick> = [], positionAt: (Double) -> SpatialPosition) -> [Block] {
         func block(_ start: Int64, _ end: Int64, _ p: SpatialPosition, jumps: Bool = false) -> Block {
-            Block(start: start, duration: end-start, azimuth: Float(p.azimuth), elevation: Float(p.elevation),
+            Block(start: start, duration: end - start, azimuth: Float(p.azimuth), elevation: Float(p.elevation),
                   distance: Float(p.distance), jumps: jumps)
         }
-        guard total > 1, (panLane?.points.count ?? 0) > 1 || lanes.values.contains(where: { $0.points.count > 1 }) else {
-            return [block(0, total, at(0))]
-        }
-        // All authored 3D breakpoints count, including turns within one 20 ms sampling interval.
-        var times = Set(stride(from: gridUnits, to: total, by: Int(gridUnits)))
-        for lane in lanes.values {
-            for point in lane.points {
-                let unit = tempoMap.seconds(at: point.tick) * Double(unitsPerSecond)
-                if unit >= 1 && unit < Double(total) { times.insert(Int64(unit.rounded())) }
+        guard duration > 1 else { return [block(0, max(0, duration), positionAt(0))] }
+        var times = Set(stride(from: gridUnits, to: duration, by: Int(gridUnits)))
+        for tick in breakpoints {
+            let units = tempoMap.seconds(at: tick) * Double(unitsPerSecond)
+            guard let time = Int64(exactly: units.rounded()), time >= 0, time <= duration else { continue }
+            if time > 1 && time < duration { times.insert(time) }
+            if runEdges.contains(tick) {
+                if time > 2 { times.insert(time - 1) }
+                if time > 0 && time < duration - 1 { times.insert(time + 1) }
             }
         }
-        times.insert(1); times.insert(total)
+        times.insert(1)
+        times.insert(duration)
         let ticks = times.sorted()
-        let values = ticks.map { at($0 == 1 ? 0 : $0) }
+        let values = ticks.map { unit in
+            positionAt(tempoMap.position(atSeconds: Double(unit == 1 ? 0 : unit) / Double(unitsPerSecond)))
+        }
         var blocks = [block(0, 1, values[0], jumps: true)]
         var anchor = 0
         while anchor < ticks.count - 1 {

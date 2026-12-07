@@ -108,6 +108,67 @@ final class RecordedMotionExportTests: XCTestCase {
         }
     }
 
+    func testADMFilePlacesRecordedPanAtTheSameTimeAsTheStereoRender() throws {
+        var (song, track, media) = try Self.fixture()
+        try Command.setPan(.track(track), pan: 0.25).apply(to: &song)
+        // A 60-tick run crosses a 20 ms ADM grid line. The second run is entirely between grid lines.
+        let motion = BodyTake(source: .motionTiltX, runs: [
+            .init(points: [.init(tick: 107, value: 0), .init(tick: 167, value: 0)]),
+            .init(points: [.init(tick: 260, value: 1), .init(tick: 265, value: 1)])
+        ])
+        try Command.setBodyTake(motion).apply(to: &song)
+        let signal = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0.25, count: Self.length),
+                                                sampleRate: Self.rate))
+        let samples = [media: signal]
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("motion.wav")
+        let layout = try XCTUnwrap(ADMExport.export(song, title: "Motion", samples: samples,
+                                                    scratch: folder.appendingPathComponent("parts"), to: file))
+        let blocks = try XCTUnwrap(layout.objects.first?.blocks)
+        let riff = try XCTUnwrap(RIFFChunks(Data(contentsOf: file)))
+        XCTAssertEqual(riff.chunk("axml"), ADMBWF.axml(layout))
+
+        // ADM interpolates from the preceding block's endpoint to the current endpoint.
+        func azimuth(at units: Int64) throws -> Float {
+            let i = try XCTUnwrap(blocks.firstIndex { units >= $0.start && units < $0.start + $0.duration })
+            let block = blocks[i]
+            guard i > 0, !block.jumps else { return block.azimuth }
+            let previous = blocks[i - 1].azimuth
+            return previous + (block.azimuth - previous) * Float(units - block.start) / Float(block.duration)
+        }
+        let rendered = OfflineRender.render(song, sampleRate: Self.rate, samples: samples, frameCount: Self.length)
+        for (tick, expected) in [(70, -22.5), (140, 90.0), (200, -22.5), (262, -90.0), (320, -22.5)] {
+            let seconds = song.tempoMap.seconds(at: Tick(tick))
+            let time = Int64((seconds * Double(ADMBWF.unitsPerSecond)).rounded())
+            XCTAssertEqual(try azimuth(at: time), Float(expected), accuracy: ADMBWF.toleranceDegrees,
+                           "saved position at tick \(tick)")
+            // The stereo gain grid interpolates over 64 samples. Compare the long held poses.
+            if tick != 262 {
+                let frame = Int((seconds * Self.rate).rounded())
+                let angle = atan2(Double(rendered.right[frame]), Double(rendered.left[frame]))
+                let audibleAzimuth = 90 - 360 * angle / .pi
+                XCTAssertEqual(Double(try azimuth(at: time)), audibleAzimuth, accuracy: 0.51)
+            }
+        }
+        for tick in [107, 167, 260, 265] {
+            let time = Int64((song.tempoMap.seconds(at: Tick(tick)) * Double(ADMBWF.unitsPerSecond)).rounded())
+            let starts = tick == 107 || tick == 260
+            let inside = try azimuth(at: time + (starts ? 2 : -2))
+            let outside = try azimuth(at: time + (starts ? -2 : 2))
+            XCTAssertEqual(inside, tick < 200 ? 90 : -90, accuracy: ADMBWF.toleranceDegrees)
+            XCTAssertEqual(outside, -22.5, accuracy: ADMBWF.toleranceDegrees)
+        }
+
+        var muted = motion
+        muted.enabled = false
+        try Command.setBodyTake(muted).apply(to: &song)
+        let disabled = try XCTUnwrap(ADMExport.plan(for: song, samples: samples))
+        let base = ADMExport.layout(disabled, title: "Motion", frameCount: Self.length, sampleRate: Self.rate)
+        XCTAssertEqual(base.objects.first?.blocks.map(\.azimuth), [-22.5])
+    }
+
     func testOnlyExplicitOfflineSnapshotsReadRecordedMotionAndDisabledTakesStayNeutral() throws {
         var (song, track, _) = try Self.fixture()
         try Command.setBodyTake(Self.take()).apply(to: &song)

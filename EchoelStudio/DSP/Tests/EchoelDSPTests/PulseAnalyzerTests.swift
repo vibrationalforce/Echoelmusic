@@ -123,6 +123,25 @@ final class PulseAnalyzerTests: XCTestCase {
         XCTAssertFalse(analyzer.isDetecting)
     }
 
+    func testPollingWithoutFramesCannotRenewTheLastTrustedMeasurement() throws {
+        var analyzer = PulseAnalyzer()
+        analyzer.start()
+        let end = feed(fingerFrames(pulseHz: 1.1, rate: 15, seconds: 30), into: &analyzer, rate: 15)
+        let measured = try XCTUnwrap(analyzer.trustedMeasurementTime(at: end))
+        XCTAssertLessThan(measured, end)
+        XCTAssertEqual(analyzer.trustedMeasurementTime(at: measured + 2.99), measured)
+        XCTAssertNil(analyzer.trustedMeasurementTime(at: measured + 3.001))
+        XCTAssertNil(analyzer.trustedMeasurementTime(at: measured - 0.001))
+        let restart = end + 4
+        analyzer.process(red: 0.45, green: 0.15, blue: 0.1, at: restart)
+        XCTAssertEqual(analyzer.estimatedBPM, 0, "one frame after a gap cannot reuse the old window")
+        XCTAssertNil(analyzer.trustedMeasurementTime(at: restart))
+        let recovered = feed(fingerFrames(pulseHz: 1.5, rate: 15, seconds: 30), into: &analyzer,
+                             rate: 15, from: restart + 1 / 15.0)
+        XCTAssertNotNil(analyzer.trustedMeasurementTime(at: recovered))
+        XCTAssertEqual(analyzer.estimatedBPM, 90, accuracy: 5)
+    }
+
     // MARK: - Letting go
 
     func testALiftedFingerClearsTheRate() {
