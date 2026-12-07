@@ -38,6 +38,10 @@ final class StageMonitorLink: NSObject, MCSessionDelegate, @unchecked Sendable {
     private let output: AsyncStream<Event>.Continuation
     private let role: Role
     fileprivate let socket: MCSession
+    #if ECHOEL_STAGE_LINK_TEST
+    /// Available only to the tvOS integration test that exchanges local discovery data.
+    var testSession: MCSession { socket }
+    #endif
     private let lock = NSLock()
     private var peer: MCPeerID?
     private var closed = false

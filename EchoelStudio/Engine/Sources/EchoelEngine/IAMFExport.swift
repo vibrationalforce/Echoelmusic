@@ -35,39 +35,9 @@ public enum IAMFExport {
         let reader: FileHandle
         let track: Track
         let bed: Bool
-        let spatial: ObjectPath?
+        let spatial: SpatialObjectPath?
         let pan: AutomationLane?
         let routes: MixModulation?
-    }
-
-    private struct ObjectPath {
-        let position: SpatialPosition
-        let azimuth: AutomationLane?
-        let elevation: AutomationLane?
-        let distance: AutomationLane?
-
-        init?(track: Track, song: Project) {
-            guard let object = track.spatialObject else { return nil }
-            position = object.position
-            func lane(_ axis: SpatialAxis) -> AutomationLane? {
-                song.automation(for: .init(.track(track.id), axis.key))
-            }
-            azimuth = lane(.azimuth)
-            elevation = lane(.elevation)
-            distance = lane(.distance)
-        }
-
-        var isAutomated: Bool { azimuth != nil || elevation != nil || distance != nil }
-
-        func encode(at tick: Double, into gains: inout [Float]) {
-            let az = azimuth?.value(atPosition: tick) ?? position.azimuth
-            let el = elevation?.value(atPosition: tick) ?? position.elevation
-            let radius = Float(distance?.value(atPosition: tick) ?? position.distance)
-            Ambisonics.encode(azimuthDegrees: Float(az), elevationDegrees: Float(el), order: 1, into: &gains)
-            // Interpolate from the listener centre (W only) to a plane wave at the speaker ring.
-            // Radius is the object's normalised ADM coordinate, not a distance in metres.
-            for channel in 1...3 { gains[channel] *= radius }
-        }
     }
 
     private static func writeSoundfield(_ plan: ADMExport.Plan, files: [URL], frameCount: Int,
@@ -77,7 +47,7 @@ public enum IAMFExport {
             guard let track = plan.song.track(part.track) else { throw ExportError.invalidScene }
             let target = ParameterAddress.pan(track.id)
             return Source(reader: try FileHandle(forReadingFrom: file), track: track, bed: part.role == .bed,
-                          spatial: ObjectPath(track: track, song: plan.song),
+                          spatial: SpatialObjectPath(track: track, automation: plan.song.automation(for:)),
                           pan: plan.song.automation.first { $0.target == target },
                           routes: MixModulation(target, in: plan.song, inputs: nil, follower: nil, recordings: recordings))
         }
@@ -248,5 +218,15 @@ public enum IAMFExport {
         // One loudspeaker layout, sound system A. Loudness and digital peak are patched at finish.
         mix += [1, 128, 0, 0, 0, 0, 0]
         return sequence + codec + scene + obu(type: 2, payload: mix)
+    }
+}
+
+private extension SpatialObjectPath {
+    func encode(at tick: Double, into gains: inout [Float]) {
+        let pose = value(at: tick)
+        Ambisonics.encode(azimuthDegrees: Float(pose.azimuth), elevationDegrees: Float(pose.elevation), order: 1, into: &gains)
+        // ADM radius scales the directional components from the listener centre to the speaker ring.
+        let radius = Float(pose.distance)
+        for channel in 1...3 { gains[channel] *= radius }
     }
 }

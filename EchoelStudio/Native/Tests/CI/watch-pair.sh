@@ -12,7 +12,11 @@ sim=EchoelStudio/Native/Tests/CI/simulator.py
 phone=$(python3 "$sim" iOS iPhone --create)
 watch=$(python3 "$sim" watchOS 'Apple Watch' --create)
 pair=$(xcrun simctl pair "$watch" "$phone")
-xcrun simctl pair_activate "$pair"
+# simctl pair already activates a newly-created pair on current Xcode.
+if ! activation=$(xcrun simctl pair_activate "$pair" 2>&1); then
+  echo "$activation"
+  [[ "$activation" == *"This pair is already active."* ]] || exit 1
+fi
 xcrun simctl boot "$phone" || true
 xcrun simctl boot "$watch" || true
 xcrun simctl list pairs
@@ -22,7 +26,7 @@ derived="$RUNNER_TEMP/watch-pair"
 common=(-project "$project" -derivedDataPath "$derived" -configuration Debug CODE_SIGNING_ALLOWED=NO)
 xcodebuild build "${common[@]}" -scheme EchoelWatch -destination 'generic/platform=watchOS' \
   2>&1 | tee "$RUNNER_TEMP/watch-device.log" | tail -40
-xcodebuild build "${common[@]}" -scheme EchoelStudio -destination "id=$phone" \
+xcodebuild build "${common[@]}" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -scheme EchoelStudio -destination "id=$phone" \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) WATCH_TRANSPORT_ACCEPTANCE' \
   2>&1 | tee "$RUNNER_TEMP/watch-pair.log" | tail -60
 app="$derived/Build/Products/Debug-iphonesimulator/Echoel.app"

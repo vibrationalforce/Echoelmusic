@@ -38,9 +38,14 @@ PY
 )
 simulator=$(xcrun simctl create "Echoelmusic Media Acceptance" "$device" "$runtime")
 xcrun simctl boot "$simulator"
-xcodebuild build -project "$work/Studio/EchoelStudio.xcodeproj" -scheme EchoelStudio \
-  -destination "id=$simulator" -configuration Debug -derivedDataPath "$work/build" \
-  SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) ECHOEL_MEDIA_ACCEPTANCE' CODE_SIGNING_ALLOWED=NO | tee "$work/xcode.log" | tail -45
+if ! xcodebuild build -jobs 2 -project "$work/Studio/EchoelStudio.xcodeproj" -scheme EchoelStudio \
+  -destination "id=$simulator" -configuration Debug -derivedDataPath "$work/build" -resultBundlePath "$work/media.xcresult" \
+  ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
+  SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) ECHOEL_MEDIA_ACCEPTANCE' CODE_SIGNING_ALLOWED=NO \
+  2>&1 | tee "$work/xcode.log" | tail -45; then
+  bash "$studio/Support/CI/build-issues.sh" "$work/xcode.log" "$work/media.xcresult"
+  exit 1
+fi
 app=$(find "$work/build/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
 test -n "$app"
 # Match Studio's own simulator smoke: the unsigned AU extension is exercised by the separate AU job.

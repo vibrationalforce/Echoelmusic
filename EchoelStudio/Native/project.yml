@@ -122,6 +122,8 @@ targets:
     platform: tvOS
     sources:
       - Tests/StageMoviePlaybackTests.swift
+      - Tests/StageLinkRoundTripTests.swift
+      - ../App/Connections/StageMonitorLink.swift
       - TV/StageMovieView.swift
       - path: Tests/Resources/StageReference.mp4
         buildPhase: resources
@@ -132,6 +134,7 @@ targets:
         PRODUCT_NAME: EchoelTVPlaybackTests
         PRODUCT_MODULE_NAME: EchoelTVPlaybackTests
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.tv-playback-tests
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ECHOEL_STAGE_LINK_TEST"
         GENERATE_INFOPLIST_FILE: YES
 
   EchoelVisionEditingTests:

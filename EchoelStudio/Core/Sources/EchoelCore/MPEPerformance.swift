@@ -85,11 +85,17 @@ public struct MPEPerformance: Sendable {
     }
 
     public struct Message: Equatable, Sendable {
+        /// Start of the original MIDI channel message, after its variable-length delta.
+        let statusOffset: Int
         public let tick: Int
         public let status: UInt8
         public let first: UInt8
         public let second: UInt8
         public var seconds: Double { Double(tick) / 1_920 }
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            (lhs.tick, lhs.status, lhs.first, lhs.second) == (rhs.tick, rhs.status, rhs.first, rhs.second)
+        }
     }
 
     /// Read only the bounded single-track MIDI subset the recorder writes. A received song
@@ -115,6 +121,7 @@ public struct MPEPerformance: Sendable {
             }
             tick += delta
             guard tick <= 0x0fff_ffff, i < bytes.count else { throw invalid }
+            let statusOffset = i
             let status = bytes[i]
             i += 1
             if status == 0xff {
@@ -133,7 +140,7 @@ public struct MPEPerformance: Sendable {
                 i += 1
             }
             guard first < 128, second < 128 else { throw invalid }
-            events.append(Message(tick: tick, status: status, first: first, second: second))
+            events.append(Message(statusOffset: statusOffset, tick: tick, status: status, first: first, second: second))
         }
         throw invalid
     }

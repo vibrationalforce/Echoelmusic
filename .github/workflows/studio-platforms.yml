@@ -81,7 +81,7 @@ jobs:
           xcodegen generate --spec EchoelStudio/Native/project.yml
           xcodebuild build -project EchoelStudio/Native/EchoelNative.xcodeproj -scheme EchoelMac \
             -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/native" \
-            -configuration Debug CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/mac-app.log" | tail -60
+            -configuration Debug ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/mac-app.log" | tail -60
       - name: Render a reference through the built Mac application
         run: |
           set -euo pipefail
@@ -95,7 +95,7 @@ jobs:
           set -euo pipefail
           xcodebuild test -project EchoelStudio/Native/EchoelNative.xcodeproj -scheme EchoelNativeDocuments \
             -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/native" \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/mac-documents.log" | tail -65
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/mac-documents.log" | tail -65
       - name: Report build errors
         if: failure()
         run: grep -n 'error:' "$RUNNER_TEMP"/mac-*.log | head -80 || true

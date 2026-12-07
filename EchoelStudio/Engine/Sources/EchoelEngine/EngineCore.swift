@@ -279,8 +279,8 @@ public final class EngineCore: @unchecked Sendable {
     public static let outputCeilingDB = -1.0
     /// Headphone Spatial monitoring (Recovery 5): every instrument and audio track that plays into
     /// the master pair is heard as a sound object around the listener (`HeadphoneSpatializer`), at
-    /// the place its pan names — the place ADM-OSC sends for it (`ADMObject.track`) — instead of
-    /// through the pan law. Off until the app's switch, or an export that asks for it, turns it on.
+    /// its authored ADM position (including automation), or the pan's position on the horizon
+    /// when no object was authored. The app or an explicit headphone export enables the monitor.
     /// Return tracks and tracks on their own output pair stay stereo; the sends carry the dry
     /// signal as always.
     private let spatialFlag = Atomic<Bool>(false)
@@ -2315,7 +2315,7 @@ public final class EngineCore: @unchecked Sendable {
             waitIn(CompensationLines.at(lines.instrumentDirect, index),
                    CompensationLines.at(lines.instrumentDirectSwitches, index), frames: frames, left: l, right: r)
             mix(l, r, into: left, right, frames: frames, curve: lane.mix, fixed: (lane.gainLeft, lane.gainRight),
-                memory: memory(point: lane.slot), meter: lane.slot, spatial: left == outputs[0] ? lane.slot : -1)
+                memory: memory(point: lane.slot), meter: lane.slot, spatial: left == outputs[0] ? lane.slot : -1, object: lane.object)
             (mixFrom, mixTo) = held
             l.update(repeating: 0, count: frames)
             r.update(repeating: 0, count: frames)
@@ -2470,10 +2470,11 @@ public final class EngineCore: @unchecked Sendable {
     private func mix<Curve: RecordedGainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
                                        into left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>,
                                        frames: Int, curve: Curve?, fixed: (Float, Float),
-                                       memory: UnsafeMutablePointer<Float>?, meter: Int = -1, spatial: Int = -1) {
+                                       memory: UnsafeMutablePointer<Float>?, meter: Int = -1, spatial: Int = -1,
+                                       object: SpatialObjectPath? = nil) {
         if spatial >= 0, spatial < sendingPoints, spatialOn || spatialMix[spatial] > 0 {
             mixSpatial(sourceLeft, sourceRight, into: left, right, frames: frames, curve: curve, fixed: fixed,
-                       memory: memory, meter: meter, point: spatial)
+                       memory: memory, meter: meter, point: spatial, object: object)
             return
         }
         var previous: (Float, Float)?
@@ -2515,32 +2516,31 @@ public final class EngineCore: @unchecked Sendable {
     }
 
     /// `mix` for a point heard through its spatializer (Headphone Spatial): the same gains, the
-    /// same 64-frame segments and the same memory, but the pan becomes the object's place — the
-    /// source is placed by its spatializer and joins both sides at the gains' constant-power
-    /// level — and while the switch moves, the stereo and the spatial signal crossfade.
+    /// same 64-frame segments and the same memory. The spatializer places the source at its authored
+    /// pose or its pan on the horizon. While the switch moves the ordinary and spatial mixes crossfade.
     private func mixSpatial<Curve: RecordedGainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
                                               into left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>,
                                               frames: Int, curve: Curve?, fixed: (Float, Float),
-                                              memory: UnsafeMutablePointer<Float>?, meter: Int, point: Int) {
+                                              memory: UnsafeMutablePointer<Float>?, meter: Int, point: Int, object: SpatialObjectPath?) {
         // Heard from nothing: what the line held from the last time on is not heard again.
         if spatialMix[point] == 0 { spatializers[point].reset() }
         var previous: (Float, Float)?
         if let memory, memory[0].isFinite, memory[1].isFinite { previous = (memory[0], memory[1]) }
         let startGains = previous
         var last = fixed
-        if let curve, mixFrom != mixTo {
-            // The same grid and the same ramp as `mix`. The spatializer is placed once per segment,
-            // so a segment split at a buffer's edge places it once more on the way: close to an
-            // export, not exact (the stereo path is).
-            let line = gridGains(at: 0, frames: frames, curve: curve)
+        // The song-time grid advances even when only the object moves and all gains are fixed.
+        if mixFrom != mixTo, curve != nil || object?.isAutomated == true {
+            let line = curve.map { gridGains(at: 0, frames: frames, curve: $0) } ?? fixed
             let held = Self.offGrid(from: previous, to: line)
             var from = previous ?? line
             var start = 0
             while start < frames {
                 let end = segmentEnd(from: start, frames: frames, ramping: held != nil)
-                let to = Self.ramped(gridGains(at: end, frames: frames, curve: curve), from: held, at: end)
+                let gains = curve.map { gridGains(at: end, frames: frames, curve: $0) } ?? fixed
+                let to = Self.ramped(gains, from: held, at: end)
                 addSpatial(sourceLeft + start, sourceRight + start, into: left + start, right + start,
-                           frames: end - start, from: from, to: to, point: point)
+                           frames: end - start, from: from, to: to, point: point,
+                           pose: object.map { headphonePose($0, frame: start) })
                 from = to
                 start = end
             }
@@ -2548,7 +2548,7 @@ public final class EngineCore: @unchecked Sendable {
         } else {
             let target = curve?.gains(at: mixFrom) ?? fixed
             addSpatial(sourceLeft, sourceRight, into: left, right, frames: frames, from: previous ?? target, to: target,
-                       point: point)
+                       point: point, pose: object?.value(at: mixFrom))
             last = target
         }
         if let memory {
@@ -2563,15 +2563,29 @@ public final class EngineCore: @unchecked Sendable {
         }
     }
 
-    /// One segment of `mixSpatial`: the object placed where the end gains' pan puts it, added at
+    /// Hold the authored position from the most recent song-grid sample across device callbacks.
+    /// A loop starts its own interval. The transport's tempo map includes ramps and tempo changes.
+    private func headphonePose(_ path: SpatialObjectPath, frame: Int) -> SpatialPosition {
+        guard path.isAutomated, let time = current?.snapshot.time else { return path.value(at: mixFrom) }
+        let sample = mixSample + Int64(frame)
+        var grid = sample - sample % Int64(Self.gainSegment)
+        if let loop = mixLoop, sample >= loop.start, sample <= loop.end { grid = Swift.max(grid, loop.start) }
+        return path.value(at: time.position(atSample: grid))
+    }
+
+    /// One segment of `mixSpatial`: the object placed at its authored pose or the gains' pan, added at
     /// their level, crossfaded with the stereo mix while `spatialMix` moves.
     private func addSpatial(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
                             into left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>,
-                            frames: Int, from: (Float, Float), to: (Float, Float), point: Int) {
+                            frames: Int, from: (Float, Float), to: (Float, Float), point: Int, pose: SpatialPosition?) {
         guard frames > 0 else { return }
         let unit = spatializers[point]
-        // Silent gains say nothing about the place; the object stays where it was.
-        if to.0 != 0 || to.1 != 0 {
+        if let pose {
+            // The document's radius is normalized to the speaker ring. Within radius 1 this
+            // headphone model uses unity distance gain and clear air, like its reference position.
+            unit.setPosition(.init(azimuth: pose.azimuth, elevation: pose.elevation, distance: pose.distance))
+        } else if to.0 != 0 || to.1 != 0 {
+            // With no object, only non-silent gains supply a pan position.
             unit.setPosition(.pan(Self.pan(of: to)))
         } else if from.0 != 0 || from.1 != 0 {
             unit.setPosition(.pan(Self.pan(of: from)))
@@ -2933,7 +2947,7 @@ public final class EngineCore: @unchecked Sendable {
             waitIn(direct, directSwitch, frames: frames, left: audioLeft, right: audioRight)
             mix(audioLeft, audioRight, into: left, right, frames: frames, curve: lane.mix,
                 fixed: (lane.gainLeft, lane.gainRight), memory: memory(point: point), meter: point,
-                spatial: left == outputs[0] ? point : -1)
+                spatial: left == outputs[0] ? point : -1, object: lane.object)
             (mixFrom, mixTo) = held
         }
     }

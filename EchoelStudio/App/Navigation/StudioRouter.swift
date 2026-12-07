@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// What the studio can present. One `.sheet(item:)` serves every case — the presentation
 /// chain never grows (the legacy app's black screen came from a growing chain).
 enum StudioSheet: Identifiable, Hashable {
+    case mpePoints(TrackID, ClipID)
     case clipEditor(TrackID)
     /// One clip of a track, as the session or a placement in the arrangement opens it.
     case clip(TrackID, ClipID)

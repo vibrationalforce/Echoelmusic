@@ -270,6 +270,7 @@ struct StudioView: View {
 
     @ViewBuilder private func sheetContent(_ sheet: StudioSheet) -> some View {
         switch sheet {
+        case let .mpePoints(track, clip): MPEPointEditor(track: track, clip: clip)
         case .clipEditor(let track): ClipEditorView(trackID: track)
         case let .clip(track, clip): ClipEditorView(trackID: track, clipID: clip)
         case .share(let url): ShareSheet(url: url).ignoresSafeArea()
@@ -1436,7 +1437,6 @@ struct TempoField: View {
 
 /// The song's name, and the menu to start or open another. Songs save themselves.
 struct SongMenu: View {
-    @Environment(WatchTransportController.self) private var watchTransport
     @Environment(FlowController.self) private var flow: FlowController?
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -1515,11 +1515,7 @@ struct SongMenu: View {
                 BodySourceMenu()
                 Button(StudioPlace.lightShowMenu.title, systemImage: "light.max") { router.sheet = .lightShow }
                 Button(StudioPlace.connections.title, systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }
-                Menu("Apple Watch Remote", systemImage: "applewatch") {
-                    Toggle("Allow Play and Stop", isOn: Binding(get: { watchTransport.enabled }, set: watchTransport.setEnabled))
-                        .accessibilityIdentifier("watch.remote.enabled")
-                    Text(watchTransport.connection)
-                }
+                WatchRemoteMenu()
                 midiMenu
                 Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
             }
@@ -2010,7 +2006,8 @@ struct SongMenu: View {
                     Menu(track.name) {
                         ForEach(clips) { clip in
                             Menu(clip.name) {
-                                Button("Share Original MIDI…") {
+                                Button("Edit Recorded Expression…") { router.sheet = .mpePoints(track.id, clip.id) }
+                                Button("Share Recorded MIDI…") {
                                     if let url = documents.exportOriginalMPE(clip) { router.share(url) }
                                 }
                                 ForEach(engine.mpe.destinations) { destination in

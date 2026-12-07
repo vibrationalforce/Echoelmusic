@@ -9,6 +9,7 @@ import Foundation
 /// copied — so a fader move publishes a new snapshot without recompiling any notes.
 public struct EngineSnapshot: Sendable {
     public struct Lane: Sendable {
+        let object: SpatialObjectPath?
         public let track: TrackID
         public let slot: Int
         public let events: [PlaybackPlan.NoteEvent]
@@ -210,6 +211,7 @@ public struct EngineSnapshot: Sendable {
 
     /// An audio track: its regions, each resolved to the buffer it plays and to output samples.
     public struct AudioLane: Sendable {
+        let object: SpatialObjectPath?
         public let track: TrackID
         /// The session slot the track's clips launch in, or −1 without one.
         public internal(set) var slot: Int
@@ -468,7 +470,8 @@ public struct EngineSnapshot: Sendable {
                                  step: buffer.sampleRate / sampleRate, loopLength: clip.length)
             }
             let chain = inserts(track.id)
-            return AudioLane(track: track.id, slot: slots[track.id] ?? -1, loops: loops,
+            return AudioLane(object: SpatialObjectPath(track: track) { automation[$0] },
+                             track: track.id, slot: slots[track.id] ?? -1, loops: loops,
                              gainLeft: left, gainRight: right, regions: regions,
                              inserts: chain, keyed: keyed(track, chain), sends: sends(track, audible), output: output,
                              mix: outward ? moving(track, output < 0) : nil,
@@ -499,7 +502,9 @@ public struct EngineSnapshot: Sendable {
                 device.parameters.map { (parameter: InstrumentParameter) -> Float in Float(track.instrument.value(parameter)) }
             }
             let device = track.instrument.device
-            var lane = Lane(track: events.track, slot: slot, events: events.events, heldNotes: events.heldNotes, gainLeft: left, gainRight: right,
+            var lane = Lane(object: SpatialObjectPath(track: track) { automation[$0] },
+                        track: events.track, slot: slot, events: events.events, heldNotes: events.heldNotes,
+                        gainLeft: left, gainRight: right,
                         values: values, device: device,
                         builtInIndex: InstrumentDevice.builtIn.firstIndex(of: device) ?? -1,
                         sample: track.instrument.device == .sampler ? track.instrument.sample.flatMap { samples[$0] } : nil,

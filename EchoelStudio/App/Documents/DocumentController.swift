@@ -1843,6 +1843,19 @@ final class DocumentController {
         }
     }
 
+    func saveMPEVariation(_ edit: MPEPointEdit, voice: Int, point: Int, value: Int, track: TrackID,
+                          source: Clip, sourceURL: URL) throws {
+        guard saveNow(), let package = currentURL, originalMPEFile(source.id) == sourceURL else {
+            throw MPEPointEdit.SaveError.changed
+        }
+        let id = try edit.saveVariation(voiceID: voice, pointID: point, value: value, track: track, source: source,
+                                        in: package, store: store)
+        mpeClips.insert(id)
+        if !saveNow() {
+            lastError = "The MPE variation is in the open song. Save the song again to keep the change."
+        }
+    }
+
     func originalMPEFile(_ clip: ClipID) -> URL? {
         guard store.project.tracks.contains(where: { $0.clips.contains { $0.id == clip } }),
               let package = currentURL, let url = MPEPerformance.url(for: clip, in: package),

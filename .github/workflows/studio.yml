@@ -232,11 +232,12 @@ jobs:
       - name: Build for iOS Simulator
         run: |
           set -o pipefail
-          xcodebuild build \
+          xcodebuild build -jobs 2 \
             -project EchoelStudio/EchoelStudio.xcodeproj \
             -scheme EchoelStudio \
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
+            -resultBundlePath "$RUNNER_TEMP/studio-simulator.xcresult" \
             -derivedDataPath build/sim \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee app-sim.log | tail -30
@@ -309,10 +310,12 @@ jobs:
             -scheme EchoelStudio \
             -destination 'generic/platform=iOS' \
             -configuration Release \
+            -resultBundlePath "$RUNNER_TEMP/studio-device.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee app-device.log | tail -30
 
       - name: Print errors on failure
         if: failure()
         run: |
-          grep -n "error:" app-sim.log app-device.log | head -80 || true
+          bash EchoelStudio/Support/CI/build-issues.sh app-sim.log "$RUNNER_TEMP/studio-simulator.xcresult"
+          bash EchoelStudio/Support/CI/build-issues.sh app-device.log "$RUNNER_TEMP/studio-device.xcresult"
