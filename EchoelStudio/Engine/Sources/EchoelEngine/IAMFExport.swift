@@ -7,7 +7,7 @@ public enum IAMFExport {
     public enum ExportError: Error { case incompleteStem, invalidScene, fileCreation }
 
     /// The ADM export has already rendered the instrument/effect instances once per stem.
-    /// Objects use their authored pan in the scene. Stereo beds occupy the front pair at ±30°.
+    /// Objects follow their authored spatial path or legacy pan. Stereo beds occupy the front pair at ±30°.
     /// Returns the single gain applied to all four components to avoid integer clipping.
     @discardableResult
     public static func assemble(_ plan: ADMExport.Plan, title: String, partFiles: [URL],
@@ -34,17 +34,50 @@ public enum IAMFExport {
         let reader: FileHandle
         let track: Track
         let bed: Bool
+        let spatial: ObjectPath?
         let pan: AutomationLane?
         let routes: MixModulation?
     }
 
+    private struct ObjectPath {
+        let position: SpatialPosition
+        let azimuth: AutomationLane?
+        let elevation: AutomationLane?
+        let distance: AutomationLane?
+
+        init?(track: Track, song: Project) {
+            guard let object = track.spatialObject else { return nil }
+            position = object.position
+            func lane(_ axis: SpatialAxis) -> AutomationLane? {
+                song.automation(for: .init(.track(track.id), axis.key))
+            }
+            azimuth = lane(.azimuth)
+            elevation = lane(.elevation)
+            distance = lane(.distance)
+        }
+
+        var isAutomated: Bool { azimuth != nil || elevation != nil || distance != nil }
+
+        func encode(at tick: Double, into gains: inout [Float]) {
+            let az = azimuth?.value(atPosition: tick) ?? position.azimuth
+            let el = elevation?.value(atPosition: tick) ?? position.elevation
+            let radius = Float(distance?.value(atPosition: tick) ?? position.distance)
+            Ambisonics.encode(azimuthDegrees: Float(az), elevationDegrees: Float(el), order: 1, into: &gains)
+            // Interpolate from the listener centre (W only) to a plane wave at the speaker ring.
+            // Radius is the object's normalised ADM coordinate, not a distance in metres.
+            for channel in 1...3 { gains[channel] *= radius }
+        }
+    }
+
     private static func writeSoundfield(_ plan: ADMExport.Plan, files: [URL], frameCount: Int, to file: URL) throws -> Float {
+        let recordings = MixModulation.Recordings(plan.song)
         let sources = try zip(plan.parts, files).map { part, file -> Source in
             guard let track = plan.song.track(part.track) else { throw ExportError.invalidScene }
             let target = ParameterAddress.pan(track.id)
             return Source(reader: try FileHandle(forReadingFrom: file), track: track, bed: part.role == .bed,
+                          spatial: ObjectPath(track: track, song: plan.song),
                           pan: plan.song.automation.first { $0.target == target },
-                          routes: MixModulation(target, in: plan.song, inputs: nil))
+                          routes: MixModulation(target, in: plan.song, inputs: nil, follower: nil, recordings: recordings))
         }
         defer { for source in sources { try? source.reader.close() } }
         let output = try newFile(file)
@@ -59,6 +92,7 @@ public enum IAMFExport {
             for source in sources {
                 let bytes = try read(source.reader, count: count * 8)
                 var gains = Ambisonics.gains(azimuthDegrees: ADMBWF.azimuth(pan: source.track.mixer.pan), elevationDegrees: 0, order: 1)
+                source.spatial?.encode(at: 0, into: &gains)
                 bytes.withUnsafeBytes { raw in
                     for i in 0..<count {
                         let l = float(raw, at: i * 8), r = float(raw, at: i * 8 + 4)
@@ -68,7 +102,11 @@ public enum IAMFExport {
                             field[row + 1] += (l - r) * bed[1]
                             field[row + 3] += (l + r) * bed[3]
                         } else {
-                            if source.pan != nil || source.routes != nil {
+                            if let path = source.spatial {
+                                if path.isAutomated {
+                                    path.encode(at: clock.position(atSample: Int64(offset + i)), into: &gains)
+                                }
+                            } else if source.pan != nil || source.routes != nil {
                                 let t = clock.position(atSample: Int64(offset + i))
                                 let base = source.pan?.value(atPosition: t) ?? source.track.mixer.pan
                                 let moved = source.routes?.value(base, at: t) ?? base

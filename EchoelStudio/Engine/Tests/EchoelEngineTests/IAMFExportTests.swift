@@ -130,6 +130,73 @@ final class IAMFExportTests: XCTestCase {
         }
     }
 
+    private func directionPackets(_ edit: (inout Project, TrackID) throws -> Void) throws -> [Frame] {
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        let count = 2_100
+        let (source, stems) = try fixture(count, directory: work)
+        var song = source.song
+        let id = song.tracks[0].id
+        try edit(&song, id)
+        let media = try XCTUnwrap(song.media.first)
+        let sample = try XCTUnwrap(SampleBuffer(samples: [0.25], sampleRate: 48_000))
+        let plan = try XCTUnwrap(ADMExport.plan(for: song, samples: [media.id: sample]))
+        let littleEndian = [UInt32](repeating: Float(0.25).bitPattern.littleEndian, count: 2 * count)
+        try littleEndian.withUnsafeBytes { try Data($0).write(to: stems[0]) }
+        let file = work.appendingPathComponent("Object.iamf")
+        try IAMFExport.assemble(plan, title: "Object", partFiles: stems, frameCount: count, to: file)
+        return try frames(Data(contentsOf: file))
+    }
+
+    private func assertDirection(_ axes: [Double], at frame: Int, in packets: [Frame],
+                                 file: StaticString = #filePath, line: UInt = #line) throws {
+        func code(_ channel: Int) throws -> Double {
+            let packet = try XCTUnwrap(packets.filter { $0.channel == channel }.dropFirst(frame / 960).first)
+            let start = (frame % 960) * 3
+            let value = Int(packet.payload[start]) | Int(packet.payload[start + 1]) << 8 | Int(packet.payload[start + 2]) << 16
+            return Double((value ^ 0x800000) - 0x800000)
+        }
+        let w = try code(0)
+        XCTAssertEqual(w, 2_965_821, accuracy: 1, file: file, line: line)
+        for (axis, gain) in axes.enumerated() {
+            XCTAssertEqual(try code(axis + 1), w * gain, accuracy: 1, file: file, line: line)
+        }
+    }
+
+    func testAuthoredDirectionsAndRadiusSurviveAcrossIAMFPacketBoundaries() throws {
+        let packets = try directionPackets { song, track in
+            let high = SpatialPosition(azimuth: 0, elevation: 90, distance: 0.5)
+            let back = SpatialPosition(azimuth: 180, elevation: 0, distance: 1)
+            let centre = SpatialPosition(azimuth: 90, elevation: 0, distance: 0)
+            try Command.setSpatialPosition(track: track, position: high).apply(to: &song)
+            for (tick, position) in [(Tick(40), back), (Tick(80), centre)] {
+                for command in song.spatialCommands(track: track, position: position, at: tick) {
+                    try command.apply(to: &song)
+                }
+            }
+        }
+        try assertDirection([0, 0.5, 0], at: 0, in: packets)
+        try assertDirection([0, 0, -1], at: 1_000, in: packets)
+        try assertDirection([0, 0, 0], at: 2_000, in: packets)
+    }
+
+    func testRecordedMotionOnLegacyPanPreservesTheNeutralGap() throws {
+        let packets = try directionPackets { song, track in
+            song.tracks[0].mixer.pan = 0
+            let route = ModulationRoute(source: .motionTiltX, target: .pan(track), depth: 1, polarity: .bipolar)
+            try Command.setModRoute(route).apply(to: &song)
+            let take = BodyTake(source: .motionTiltX, enabled: true, runs: [
+                .init(points: [.init(tick: 0, value: 0), .init(tick: 20, value: 0)]),
+                .init(points: [.init(tick: 60, value: 1), .init(tick: 80, value: 1)])
+            ])
+            try Command.setBodyTake(take).apply(to: &song)
+        }
+        try assertDirection([1, 0, 0], at: 250, in: packets)
+        try assertDirection([0, 0, 1], at: 1_000, in: packets)
+        try assertDirection([-1, 0, 0], at: 1_750, in: packets)
+    }
+
     func testIncompleteStemLeavesNoDeliverableAndExistingDeliverySurvives() throws {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
