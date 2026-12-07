@@ -191,12 +191,17 @@ struct StudioView: View {
         }
         // Another song: Play starts and Stop returns at its bar 1, not at the last song's cue.
         .onChange(of: store.documentGeneration) {
+            engine.mpe.stopOriginal()
             engine.forgetCue()
             // A drawn loop belongs to the song it was drawn on.
             engine.setLoopRegion(nil)
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
+        .onChange(of: engine.isPlaying) { _, playing in
+            if playing { engine.mpe.stopOriginal() }
+        }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background { engine.mpe.stopOriginal() }
             streaming.picturesPaused = phase == .background
             connections.scene(sceneID, is: ScenePresence.Phase(phase))
         }
@@ -1900,6 +1905,7 @@ struct SongMenu: View {
             // One external clock at a time: while a jam's host sets the pace, this waits.
             .disabled(jam?.followsJam == true)
             mpeMenu
+            mpeRecordingMenu
             midi2Menu
             Toggle(isOn: Binding(get: { midi.networkEnabled }, set: { midi.setNetwork($0) })) {
                 Label("Network MIDI", systemImage: "network")
@@ -1961,6 +1967,42 @@ struct SongMenu: View {
             Divider()
             Text("The other device or app must support MIDI 2.0.")
             MIDI2UnheardLine()
+        }
+    }
+
+    private var mpeRecordingMenu: some View {
+        Menu("MPE Recording", systemImage: "pianokeys") {
+            Toggle(isOn: Binding(get: { recording.keepsMPEPerformance }, set: { recording.keepsMPEPerformance = $0 })) {
+                Text("Keep Original MPE File")
+                Text("Alongside the editable take, from the first controller played on channels 2–16")
+            }
+            .disabled(recording.isRecording)
+            if engine.mpe.isAuditioningOriginal {
+                Button("Stop MPE Audition") { engine.mpe.stopOriginal() }
+            }
+            ForEach(store.project.tracks) { track in
+                let clips = track.clips.filter { documents.mpeClips.contains($0.id) }
+                if !clips.isEmpty {
+                    Menu(track.name) {
+                        ForEach(clips) { clip in
+                            Menu(clip.name) {
+                                Button("Share Original MIDI…") {
+                                    if let url = documents.exportOriginalMPE(clip) { router.share(url) }
+                                }
+                                ForEach(engine.mpe.destinations) { destination in
+                                    Button("Audition on \(destination.name)") {
+                                        if let url = documents.originalMPEFile(clip.id) {
+                                            engine.mpe.auditionOriginal(url, on: destination)
+                                        }
+                                    }
+                                    .disabled(engine.isPlaying || recording.isRecording)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let error = engine.mpe.lastError { Text(error) }
         }
     }
 

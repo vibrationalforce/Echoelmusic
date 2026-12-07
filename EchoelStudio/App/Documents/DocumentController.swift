@@ -16,6 +16,7 @@ import UIKit
 @Observable
 final class DocumentController {
     private(set) var currentURL: URL?
+    private(set) var mpeClips: Set<ClipID> = []
     private(set) var songs: [ProjectLibrary.Entry] = []
     private(set) var lastError: String?
     /// The open song has changes that could not be written. Its own line, which only a write
@@ -554,6 +555,7 @@ final class DocumentController {
         fileName.opened(named: project.name)
         moveSettled()
         currentURL = library.newURL(for: project.name)
+        mpeClips = []
         anotherSongOpened()
         savedProject = writing ? nil : project
         isUnwritten = !writing
@@ -625,6 +627,7 @@ final class DocumentController {
                 if ProjectLibrary.isBetweenStem(url.deletingPathExtension().lastPathComponent) { fileName.stranded() }
             }
             currentURL = url
+            mpeClips = MPEPerformance.savedClips(in: project, package: url)
             if another { anotherSongOpened() }
             packageIdentity = ProjectLibrary.identity(of: url)
             // A song read from the copy one save back is not what is on disk: nothing counts as
@@ -1822,6 +1825,48 @@ final class DocumentController {
             log.error("share copy failed — \(error.localizedDescription, privacy: .private)")
             lastExportIsNews = false
             lastError = "Could not prepare \(songName) for sharing. Try again."
+            return nil
+        }
+    }
+
+    func keepMPEPerformance(_ performance: MPEPerformance, clip: ClipID, frames: Int64) {
+        do {
+            guard let data = try performance.file(from: 0, until: frames, sampleRate: 48_000) else { return }
+            guard saveNow(), let package = currentURL else {
+                lastError = "Recorded the editable notes. Could not save the original MPE performance."
+                return
+            }
+            try MPEPerformance.save(data, for: clip, in: package)
+            mpeClips.insert(clip)
+        } catch {
+            lastError = "Recorded the editable notes. Could not save the original MPE performance."
+        }
+    }
+
+    func originalMPEFile(_ clip: ClipID) -> URL? {
+        guard store.project.tracks.contains(where: { $0.clips.contains { $0.id == clip } }),
+              let package = currentURL, let url = MPEPerformance.url(for: clip, in: package),
+              FileManager.default.fileExists(atPath: url.path) else {
+            lastError = "The original MPE performance is missing from this song."
+            return nil
+        }
+        return url
+    }
+
+    func exportOriginalMPE(_ clip: Clip) -> URL? {
+        guard let source = originalMPEFile(clip.id) else { return nil }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+        let name = ProjectLibrary.safeFileName(for: openSongName + " " + clip.name + " MPE")
+        let target = folder.appendingPathComponent(name).appendingPathExtension("mid")
+        do {
+            let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            guard let size, size <= MPEPerformance.maximumBytes else { throw CocoaError(.fileReadTooLarge) }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(contentsOf: source).write(to: target, options: .atomic)
+            lastError = nil
+            return target
+        } catch {
+            lastError = "Could not export the original MPE performance."
             return nil
         }
     }

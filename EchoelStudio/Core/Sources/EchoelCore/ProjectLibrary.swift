@@ -105,6 +105,16 @@ public struct ProjectLibrary: Sendable {
                 try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try files.copyItem(at: source, to: destination)
             }
+            if let package {
+                for clip in MPEPerformance.savedClips(in: project, package: package) {
+                    guard let source = MPEPerformance.url(for: clip, in: package),
+                          let destination = MPEPerformance.url(for: clip, in: target) else {
+                        throw CocoaError(.fileReadInvalidFileName)
+                    }
+                    try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try files.copyItem(at: source, to: destination)
+                }
+            }
             return missing
         } catch {
             try? files.removeItem(at: target)

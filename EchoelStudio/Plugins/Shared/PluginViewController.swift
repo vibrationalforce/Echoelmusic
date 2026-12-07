@@ -1,7 +1,13 @@
 import CoreAudioKit
 import EchoelCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+private typealias PluginHostingController = NSHostingController<PluginControlsView>
+#else
 import UIKit
+private typealias PluginHostingController = UIHostingController<PluginControlsView>
+#endif
 
 /// A unit the Echoel extension makes, and its lock. One purchase unlocks the instruments; the
 /// effects are free (`needsPurchase` false) and never play as a demo. Until that purchase is on
@@ -24,7 +30,7 @@ extension EchoelPluginUnit {
 /// to make each unit.
 class PluginViewController: AUViewController, AUAudioUnitFactory {
     private var audioUnit: (any EchoelPluginUnit)?
-    private var hosting: UIHostingController<PluginControlsView>?
+    private var hosting: PluginHostingController?
     /// The controls on screen, so a license found after they appeared can lift their demo text.
     private var model: PluginControlsModel?
 
@@ -65,7 +71,12 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
     override func viewDidLoad() {
         super.viewDidLoad()
         // The Studio's ground (`EchoelBrand`), so the host frames the same black the controls sit on.
+        #if os(macOS)
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor(EchoelBrand.Color.background).cgColor
+        #else
         view.backgroundColor = UIColor(EchoelBrand.Color.background)
+        #endif
         preferredContentSize = CGSize(width: 420, height: 480)
         if let audioUnit { show(audioUnit) }
     }
@@ -83,7 +94,9 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
 
     private func show(_ unit: any EchoelPluginUnit) {
         if let hosting {
+            #if !os(macOS)
             hosting.willMove(toParent: nil)
+            #endif
             hosting.view.removeFromSuperview()
             hosting.removeFromParent()
         }
@@ -102,15 +115,23 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
         } else {
             model = PluginControlsModel(tree: tree, title: unit.title, isUnlocked: unit.isUnlocked, help: unit.help)
         }
-        let controller = UIHostingController(rootView: PluginControlsView(
+        let controller = PluginHostingController(rootView: PluginControlsView(
             model: model, maximumSampleSeconds: InstrumentAudioUnit.maximumSampleSeconds,
             maximumSampleFrames: InstrumentAudioUnit.maximumSampleFrames))
+        #if !os(macOS)
         controller.view.backgroundColor = .clear
+        #endif
         addChild(controller)
         controller.view.frame = view.bounds
+        #if os(macOS)
+        controller.view.autoresizingMask = [.width, .height]
+        #else
         controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        #endif
         view.addSubview(controller.view)
+        #if !os(macOS)
         controller.didMove(toParent: self)
+        #endif
         hosting = controller
         self.model = model
     }

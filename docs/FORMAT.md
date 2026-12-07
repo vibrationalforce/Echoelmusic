@@ -325,6 +325,15 @@ stored for a link — the shared clip id is the link. Echoel's Make Unique write
 under a new id and points one placement at it. An export (MIDI, DAWproject) writes each placement
 as a copy of its own.
 
+An opt-in original MPE performance lives at `Media/MPE/<clip UUID>.mid` in the song package.
+The ID names the first retained clip of the take, including a take recorded over several loop passes.
+The original uses Standard MIDI File format 0, 960 PPQ and a fixed 120 BPM timebase.
+It preserves MIDI 1.0 member channels, note release velocity, bend, pressure and controllers
+from the selected input. Audition follows the recorded elapsed time. Editing the arrangement
+changes its ordinary notes and controls. The original remains available for sharing and playback
+on an MPE destination. A clean song copy includes originals for clips present in the document.
+No field in `project.json` is required.
+
 **Note:** `{id, pitch, velocity, start, length}`, start relative to the clip.
 
 **Control change:** `{id, kind, start, value}` where `kind` is `{"pitchBend": {}}` or

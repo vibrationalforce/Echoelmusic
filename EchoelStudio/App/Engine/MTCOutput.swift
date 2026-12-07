@@ -55,6 +55,14 @@ final class MTCOutput {
         chosen = Set(stored.map { MIDIUniqueID(truncatingIfNeeded: $0) })
     }
 
+    /// A remote app can publish the same display name. Only our own virtual source would form
+    /// a feedback loop, so the chase identifies it by its CoreMIDI unique ID.
+    var virtualSourceID: MIDIUniqueID? {
+        var id: MIDIUniqueID = 0
+        guard source != 0, MIDIObjectGetIntegerProperty(source, kMIDIPropertyUniqueID, &id) == noErr else { return nil }
+        return id
+    }
+
     /// The label of the song's first sample.
     var start: Timecode { Timecode(hours: startHour, minutes: 0, seconds: 0, frames: 0) }
 

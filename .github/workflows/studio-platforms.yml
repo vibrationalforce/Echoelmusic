@@ -58,3 +58,38 @@ jobs:
       - name: Report build errors
         if: failure()
         run: grep -n 'error:' "$RUNNER_TEMP"/Echoel*.log | head -80 || true
+
+  mac-app:
+    name: Native Mac app and AUv3 (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Generate and build the Mac app with its Audio Units
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          xcodegen generate --spec EchoelStudio/Native/project.yml
+          xcodebuild build -project EchoelStudio/Native/EchoelNative.xcodeproj -scheme EchoelMac \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/native" \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/mac-app.log" | tail -60
+      - name: Render a reference through the built Mac application
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/native/Build/Products/Debug/Echoelmusic.app"
+          extension="$app/Contents/PlugIns/EchoelMacPlugins.appex/Contents"
+          test -x "$extension/MacOS/EchoelMacPlugins"
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:AudioComponents:0:subtype' "$extension/Info.plist" | grep -Fx eSyn
+          python3 EchoelStudio/Native/Tests/check_mac_mix.py "$app/Contents/MacOS/Echoelmusic"
+      - name: Report build errors
+        if: failure()
+        run: grep -n 'error:' "$RUNNER_TEMP/mac-app.log" | head -80 || true

@@ -225,6 +225,51 @@ final class MIDITimecodeTests: XCTestCase {
         }
     }
 
+    func testChangingMTCSourceCannotJoinFragmentsOrDrainThePreviousPort() throws {
+        let start = Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0)
+        let frame = MTCFullFrame(timecode: Timecode(hours: 1, minutes: 0, seconds: 10, frames: 0), rate: .fps25)
+        let words = frame.universalPackets
+        let old = MTCInbox(), fresh = MTCInbox()
+        var receiver = MTCChaseReceiver(start: start)
+        receiver.select(old)
+        XCTAssertFalse(old.postSysEx(words.0, words.1, at: 10))
+        receiver.select(fresh)
+        XCTAssertFalse(fresh.postSysEx(words.2, words.3, at: 11), "a suffix on the new port owns no prefix")
+        XCTAssertTrue(old.postSysEx(words.2, words.3, at: 12))
+        XCTAssertNil(receiver.next(from: old, start: start, seconds: Double.init))
+        XCTAssertNil(receiver.next(from: fresh, start: start, seconds: Double.init))
+        XCTAssertFalse(fresh.postSysEx(words.0, words.1, at: 13))
+        XCTAssertTrue(fresh.postSysEx(words.2, words.3, at: 14))
+        let locate = try XCTUnwrap(receiver.next(from: fresh, start: start, seconds: Double.init))
+        XCTAssertEqual(locate.hostTime, 14)
+        XCTAssertEqual(locate.action, .locate(seconds: 10))
+        receiver.select(nil)
+        _ = fresh.post(.init(hostTime: 15, data: 0, fullFrame: frame))
+        XCTAssertNil(receiver.next(from: fresh, start: start, seconds: Double.init))
+    }
+
+    func testReconnectedChaseNeedsItsOwnQuarterFrameSeriesAndTimesOutOnce() throws {
+        let start = Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0)
+        var receiver = MTCChaseReceiver(start: start)
+        let old = MTCInbox(), fresh = MTCInbox()
+        let parts = quarterFrames(fromFrame: 90_250, quarters: 16)
+        func post(_ index: Int, _ inbox: MTCInbox) {
+            _ = inbox.post(.init(hostTime: UInt64(index + 1), data: parts[index].0, fullFrame: nil))
+        }
+        receiver.select(old)
+        for index in 0..<7 { post(index, old) }
+        XCTAssertNil(receiver.next(from: old, start: start, seconds: { Double($0) / 100 }))
+        receiver.select(fresh)
+        post(7, fresh)
+        XCTAssertNil(receiver.next(from: fresh, start: start, seconds: { Double($0) / 100 }))
+        for index in 8..<16 { post(index, fresh) }
+        let arrived = try XCTUnwrap(receiver.next(from: fresh, start: start, seconds: { Double($0) / 100 }))
+        guard case .follow = arrived.action else { return XCTFail("fresh complete series starts the new clock") }
+        XCTAssertEqual(arrived.hostTime, 16)
+        XCTAssertEqual(receiver.check(at: 1), .stop)
+        XCTAssertNil(receiver.check(at: 2))
+    }
+
     func testTheChaseLocatesAtAFullFrame() {
         var chase = MTCChase(start: Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0))
         let frame = MTCFullFrame(timecode: Timecode(hours: 1, minutes: 0, seconds: 10, frames: 0), rate: .fps25)

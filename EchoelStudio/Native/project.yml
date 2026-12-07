@@ -1,0 +1,69 @@
+# Unsigned workstation targets. The iOS release project stays independent.
+name: EchoelNative
+options:
+  deploymentTarget:
+    macOS: '15.0'
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGNING_ALLOWED: NO
+    MARKETING_VERSION: '1.0'
+    CURRENT_PROJECT_VERSION: 1
+packages:
+  EchoelCore:
+    path: ../Core
+  EchoelDSP:
+    path: ../DSP
+  EchoelEngine:
+    path: ../Engine
+
+targets:
+  EchoelMac:
+    type: application
+    platform: macOS
+    sources:
+      - Mac
+      - ../App/Media/AudioFileImport.swift
+      - ../Plugins/Shared/NumberText.swift
+      - path: ../Support/App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EchoelCore
+      - package: EchoelDSP
+      - package: EchoelEngine
+      - package: EchoelEngine
+        product: EchoelHost
+      - target: EchoelMacPlugins
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app
+        PRODUCT_NAME: Echoelmusic
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Mac-Info.plist
+  EchoelMacPlugins:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: ../Plugins/AUv3
+        excludes: [Info.plist]
+      - ../Plugins/Shared
+      - path: ../App/Design/Fonts
+        buildPhase: resources
+      - path: ../Support/Plugins/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EchoelCore
+      - package: EchoelDSP
+      - package: EchoelEngine
+        product: EchoelKernels
+      - package: EchoelEngine
+        product: EchoelHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.auv3
+        INFOPLIST_FILE: ../Plugins/AUv3/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES

@@ -10,6 +10,8 @@ import Observation
 @MainActor
 @Observable
 final class RecordController {
+    /// Opt-in original MIDI file alongside the editable notes, local to this recording session.
+    var keepsMPEPerformance = false
     private(set) var armedTrack: TrackID?
     private(set) var secondAudioTrack: TrackID?
 
@@ -208,7 +210,7 @@ final class RecordController {
         guard engine.canPlay() else { return }
         if store.project.track(track)?.kind == .instrument {
             let start = engine.beginLoopCapture()
-            engine.live.startCapture()
+            engine.live.startCapture(keepingMPE: keepsMPEPerformance)
             takePhase = .midi(track: track, start: start, latency: engine.outputLatencySamples)
             beginLoopStatus()
             // Notes played during a count-in land on its downbeat: the playhead waits there.
@@ -334,7 +336,7 @@ final class RecordController {
         // The graph is stopped during a rate change. Its count-in may still be waiting for
         // the first downbeat, in which case even keys touched during the clicks are discarded.
         guard !engine.countsIn else { return }
-        commitMIDI(events, from: start, loop: loop, latency: latency, onto: track)
+        commitMIDI(events.events, original: events.performance, from: start, loop: loop, latency: latency, onto: track)
     }
 
     /// The notes of a MIDI take as one new clip on `track`, placed on the bar it began in —
@@ -342,7 +344,7 @@ final class RecordController {
     /// song looped while the take recorded, each pass of the loop is a clip of its own, folded
     /// with the ones before it so the newest sounds — the whole loop record still one undo step,
     /// as one take always was (Loop record, `LoopRecording`).
-    private func commitMIDI(_ captured: [LiveRouter.Captured], from start: LoopRecording.Moment,
+    private func commitMIDI(_ captured: [LiveRouter.Captured], original: (take: MPEPerformance, frames: Int64)?, from start: LoopRecording.Moment,
                             loop: (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment),
                             latency: Int64, onto track: TrackID) {
         guard let rate = engine.sampleRate, let held = store.project.track(track) else { return }
@@ -363,8 +365,13 @@ final class RecordController {
         let number = Names.number(after: "Take", taken: held.clips.map(\.name))
         // A take over earlier ones joins them as a lane of their take folder and sounds over its
         // span (Recovery 4); the earlier takes stay, to be comped. Over nothing it stays a clip.
-        try? store.perform(LoopRecording.midiCommands(passes, track: track, firstNumber: number),
-                           title: passes.count > 1 ? "Loop Record MIDI" : "Record MIDI")
+        let commands = LoopRecording.midiCommands(passes, track: track, firstNumber: number)
+        let title = passes.count > 1 ? "Loop Record MIDI" : "Record MIDI"
+        guard documents.attempt(commands, title: title) else { return }
+        // One continuous original spans every pass. Associate it with the first retained clip.
+        if let original, case let .createClip(_, id, _, _) = commands.first {
+            documents.keepMPEPerformance(original.take, clip: id, frames: original.frames)
+        }
     }
 
     /// The transport's Stop: ends a take first, so the take never outlives the song playing.
