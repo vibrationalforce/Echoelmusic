@@ -68,6 +68,13 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
         return unit
     }
 
+    #if os(macOS)
+    // AppKit otherwise tries to load a nib named after the principal class.
+    override func loadView() {
+        view = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 480))
+    }
+    #endif
+
     override func viewDidLoad() {
         super.viewDidLoad()
         // The Studio's ground (`EchoelBrand`), so the host frames the same black the controls sit on.

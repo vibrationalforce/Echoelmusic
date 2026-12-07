@@ -140,7 +140,7 @@ final class VideoPlanTests: XCTestCase {
 
     func testEveryShapeHasItsFrameAndAPictureFillsOrFitsWithoutLosingItsFile() throws {
         XCTAssertEqual(VideoExportPlan.Shape.allCases.map { "\($0.width)x\($0.height)" },
-                       ["1080x1920", "1920x1080", "1080x1080", "1080x1350"])
+                       ["1080x1920", "1920x1080", "1080x1080", "1080x1350", "1920x960"])
         let fill = try XCTUnwrap(VideoExportPlan.placement(sourceWidth: 1_920, sourceHeight: 1_080, targetWidth: 1_080,
                                                            targetHeight: 1_920, fit: .fill))
         XCTAssertEqual(fill.scale, 1_920.0 / 1_080.0, accuracy: 1e-9)

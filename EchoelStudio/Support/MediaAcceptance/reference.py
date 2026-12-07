@@ -1,0 +1,273 @@
+"""Independent FFmpeg readback of files produced by Studio's Apple exporters."""
+import array
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+
+WIDTH, HEIGHT, SIZE, FRAMES = 240, 160, 240, 60
+CUES = (12, 36)
+LEFT, RIGHT = (65, 185, 69), (235, 174, 65)
+# Twenty-four patches give the analyzer dark, gray and colored material, below the clipping rail.
+PATCHES = [(32 + col * 14 + row * 8, 30 + row * 23 + col * 7, 26 + ((col + row) % 6) * 16)
+           for row in range(4) for col in range(6)]
+
+
+def run(*args, data=None):
+    return subprocess.run(args, input=data, stdout=subprocess.PIPE, check=True).stdout
+
+
+def ff(*args, data=None):
+    return run('ffmpeg', '-nostdin', '-v', 'error', '-y', *map(str, args), data=data)
+
+
+def checked(condition, why):
+    if not condition:
+        raise ValueError(why)
+
+
+def prepare(root):
+    for name, brighter in [('source', False), ('target', True)]:
+        row_bytes = []
+        for row in range(4):
+            strip = bytearray()
+            for patch in PATCHES[row * 6:row * 6 + 6]:
+                color = bytes(round(channel * 1.27 + 6) if brighter else channel for channel in patch)
+                strip.extend(color * 40)
+            row_bytes.append(bytes(strip) * 40)
+        normal = b''.join(row_bytes)
+        on = bytearray(normal)
+        for y in range(32):
+            start = y * WIDTH * 3
+            on[start:start + 40 * 3] = bytes([220, 220, 220]) * 40
+        data = b''.join(on if any(c <= i < c + 3 for c in CUES) else normal for i in range(FRAMES))
+        ff('-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', f'{WIDTH}x{HEIGHT}', '-framerate', 30,
+           '-i', 'pipe:0', '-an', '-vf', 'scale=out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264',
+           '-crf', 12, '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-colorspace', 'bt709',
+           root / (name + '.mp4'), data=data)
+    # Each yaw marker spans a quadrant centered on its own meridian. Distinct poles and
+    # background bands prevent an accidental chart, reflection or 90° rotation from passing.
+    row = bytes((50, 40, 100)) * 40 + bytes(LEFT) * 80 + bytes((40, 90, 200)) * 80 + bytes(RIGHT) * 80 + bytes((50, 40, 100)) * 40
+    panorama = bytes([226, 226, 226]) * (320 * 20) + row * 120 + bytes([22, 24, 25]) * (320 * 20)
+    ff('-f', 'rawvideo', '-pixel_format', 'rgb24', '-video_size', '320x160', '-framerate', 30,
+       '-i', 'pipe:0', '-an', '-vf', 'scale=out_color_matrix=bt709,format=yuv420p', '-c:v', 'libx264',
+       '-crf', 12, '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-colorspace', 'bt709',
+       root / 'panorama.mp4', data=panorama * FRAMES)
+
+
+def metadata(path):
+    return json.loads(run('ffprobe', '-v', 'error', '-count_frames', '-show_streams', '-of', 'json', str(path)))['streams']
+
+
+def rgb(path, size=SIZE):
+    return ff('-i', path, '-map', '0:v:0', '-vf', f'scale={size}:{size}', '-fps_mode', 'passthrough',
+              '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1')
+
+
+def color(movie, frame, x, y):
+    # Average an interior neighborhood, away from the chroma reconstruction at patch boundaries.
+    channels = [0, 0, 0]
+    for dy in range(-1, 2):
+        for dx in range(-1, 2):
+            pos = ((frame * SIZE + y + dy) * SIZE + x + dx) * 3
+            for c in range(3):
+                channels[c] += movie[pos + c]
+    return tuple(value / 9 for value in channels)
+
+
+def patch_values(movie):
+    return [color(movie, 24, 20 + c * 40, 60 + r * 40) for r in range(4) for c in range(6)]
+
+
+def clamp(n):
+    return max(0.0, min(1.0, n))
+
+
+def grade(rgb_value, g):
+    x = [c / 255 for c in rgb_value]
+    exposure, temperature, tint = (g[k] for k in ['exposure', 'temperature', 'tint'])
+    def linear(c):
+        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+    def encoded(c):
+        return 12.92 * c if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055
+    gains = [exposure + temperature + tint / 2, exposure - tint, exposure - temperature + tint / 2]
+    x = [encoded(min(1, linear(c) * 2 ** gain)) for c, gain in zip(x, gains)]
+    x = [clamp(.46 + (c - .46) * g['contrast']) for c in x]
+    def luma(values):
+        return sum(c * w for c, w in zip(values, (.2126, .7152, .0722)))
+    light = luma(x)
+    x = [clamp(light + (c - light) * g['saturation']) for c in x]
+    light = luma(x)
+    base, power = max(0, light + g['lift'] * (1 - light)), 1 / g['gamma']
+    curve = base ** power if base >= 1 / 128 else base * (1 / 128) ** (power - 1)
+    return [255 * clamp(c + g['gain'] * curve - light) for c in x]
+
+
+def differences(a, b):
+    return [abs(c - d) for first, second in zip(a, b) for c, d in zip(first, second)]
+
+
+def check_chart(root, receipt):
+    source = root / 'neutral.mp4'
+    neutral_pixels = rgb(source)
+    base = patch_values(neutral_pixels)
+    geometry = differences(base, PATCHES)
+    checked(max(geometry) <= 12, f'chart fit, orientation or neutral color differs: maximum {max(geometry):.2f}')
+    checked(max(color(neutral_pixels, 24, 120, y)[c] for y in (12, 228) for c in range(3)) <= 5,
+            '3:2 chart must have black letterbox bars in square output')
+    restored = differences(base, patch_values(rgb(root / 'restored.mp4')))
+    checked(max(restored) <= 3, f'undo did not restore chart: {max(restored):.2f}')
+    out = {'neutral_max_code_error': max(geometry), 'undo_max_code_error': max(restored)}
+    for name, settings in receipt['grades'].items():
+        observed = patch_values(rgb(root / (name + '.mp4')))
+        expected = [grade(value, settings) for value in base]
+        error = differences(observed, expected)
+        checked(statistics.median(differences(base, observed)) >= 4, name + ' did not change the decoded chart')
+        checked(statistics.median(error) <= 8 and max(error) <= 18,
+                f'{name}: median {statistics.median(error):.2f}, maximum {max(error):.2f} RGB code error')
+        out[name] = {'median_code_error': statistics.median(error), 'maximum_code_error': max(error)}
+    return neutral_pixels, out
+
+
+def check_av(path, codec, baseline=None):
+    streams = metadata(path)
+    video = next(x for x in streams if x['codec_type'] == 'video')
+    audio = next(x for x in streams if x['codec_type'] == 'audio')
+    checked((video['codec_name'], video['width'], video['height']) == (codec, 1080, 1080), f'{path.name}: wrong format')
+    checked(int(video['nb_read_frames']) == FRAMES and video['avg_frame_rate'] == '30/1' and
+            abs(float(video['duration']) - 2) < .001, f'{path.name}: wrong frame count, duration or speed')
+    checked(audio['codec_name'] == 'aac' and int(audio['sample_rate']) == 48000 and audio['channels'] == 2,
+            f'{path.name}: wrong audio format')
+    pixels = rgb(path)
+    checked(len(pixels) == FRAMES * SIZE * SIZE * 3, 'unexpected decoded size')
+    if baseline is not None:
+        mean_change = statistics.mean(abs(pixels[i] - baseline[i]) for i in range(0, len(pixels), 251))
+        checked(mean_change > 2.0, f'{path.name}: Field-on matches Field-off ({mean_change:.2f})')
+    signal = array.array('f'); signal.frombytes(ff('-i', path, '-map', '0:a:0', '-ac', 1, '-ar', 48000,
+                                                   '-f', 'f32le', 'pipe:1'))
+    pts = json.loads(run('ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_frames', '-show_entries',
+                         'frame=best_effort_timestamp_time', '-of', 'json', str(path)))['frames']
+    times = [float(f['best_effort_timestamp_time']) for f in pts]
+    checked(len(times) == FRAMES, 'missing presentation timestamps')
+    brightness = [statistics.mean(color(pixels, i, 20, 56)) for i in range(FRAMES)]
+    thresholds = [(brightness[i - 2] + brightness[i + 1]) / 2 for i in CUES]
+    offsets = []
+    for i, threshold in zip(CUES, thresholds):
+        checked(brightness[i + 1] - brightness[i - 2] > 55, f'{path.name}: cue {i} missing')
+        onset = next(j for j in range(i - 3, i + 4) if brightness[j] >= threshold)
+        start = max(0, int((times[onset] - .16) * 48000))
+        end = min(len(signal), int((times[onset] + .16) * 48000))
+        peak = max(abs(x) for x in signal[start:end]); checked(peak > .05, 'missing audio cue')
+        first = next(j for j in range(start, end) if abs(signal[j]) >= .20 * peak)
+        audio_time = float(audio.get('start_time', 0)) + first / 48000
+        offsets.append(round((audio_time - times[onset]) * 1000, 3))
+        checked(onset == i and abs(audio_time - times[onset]) < 1 / 30, f'{path.name}: AV cue {i} offset {offsets[-1]} ms')
+    return {'frames': len(times), 'size': [video['width'], video['height']], 'video': codec,
+            'audio': audio['codec_name'], 'cue_av_offsets_ms': offsets}
+
+
+def check_alpha(root, codec):
+    movie = root / 'field-alpha.mov'
+    streams = metadata(movie)
+    checked(len(streams) == 1 and streams[0]['codec_type'] == 'video', 'Field MOV should be a silent layer')
+    stream = streams[0]
+    checked(int(stream['nb_read_frames']) == FRAMES and stream['avg_frame_rate'] == '30/1' and
+            (stream['width'], stream['height']) == (320, 240) and abs(float(stream['start_time'])) < .001 and
+            abs(float(stream['duration']) - 2) < .001,
+            'alpha MOV time origin, dimensions or frame count differ from song')
+    checked(stream['codec_name'] == ('prores' if codec == 'ProRes 4444' else 'hevc'), 'wrong alpha codec')
+    data = ff('-i', movie, '-map', '0:v:0', '-fps_mode', 'passthrough', '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1')
+    size = 320 * 240 * 4
+    checked(len(data) == FRAMES * size, 'wrong decoded alpha frame size')
+    errors, alpha_errors, movement = [], [], []
+    for frame in (2, 12, 24, 36, 58):
+        ref = (root / f'opaque-{frame}.bgra').read_bytes(); checked(len(ref) == size, 'missing Metal reference')
+        decoded = data[frame * size:(frame + 1) * size]
+        alpha = decoded[3::4]
+        checked(max(alpha) - min(alpha) >= 16 and min(alpha) < 245, 'decoder returned opaque or constant alpha')
+        movement.append(statistics.mean(alpha))
+        for i in range(0, size, 4 * 13):
+            r, g, b, a = decoded[i:i + 4]; raw_b, raw_g, raw_r = ref[i:i + 3]
+            reference_alpha = max(raw_r, raw_g, raw_b)
+            alpha_errors.append(abs(a - reference_alpha))
+            for under in [(0, 0, 0), (180, 40, 115)]:
+                for c, raw, back in zip((r, g, b), (raw_r, raw_g, raw_b), under):
+                    errors.append(abs((c * a + back * (255 - a)) / 255 - (raw + back * (255 - reference_alpha) / 255)))
+    errors.sort(); alpha_errors.sort()
+    ep95, ap95 = errors[int(.95 * len(errors))], alpha_errors[int(.95 * len(alpha_errors))]
+    checked(ep95 <= 12 and ap95 <= 8, f'wrong alpha or alpha convention: composite p95 {ep95:.1f}, alpha p95 {ap95:.1f}')
+    return {'codec': codec, 'frames': FRAMES, 'alpha_p95_code_error': ap95, 'composite_p95_code_error': ep95,
+            'mean_alpha_at_frames_2_12_24_36_58': movement}
+
+
+def check_sphere(root):
+    path = root / 'sphere.mp4'
+    checked(not (root / 'invalid-sphere.mp4').exists(), 'rejected 3:2 source left an output file')
+    streams = metadata(path)
+    video = next(s for s in streams if s['codec_type'] == 'video')
+    audio = next(s for s in streams if s['codec_type'] == 'audio')
+    checked((video['codec_name'], video['width'], video['height'], int(video['nb_read_frames'])) ==
+            ('h264', 1920, 960, FRAMES) and video['avg_frame_rate'] == '30/1', 'spherical format differs')
+    checked(audio['codec_name'] == 'aac' and audio['channels'] == 2 and int(audio['sample_rate']) == 48000,
+            'spherical movie lost its stereo mix')
+    sphere = next((s for s in video.get('side_data_list', []) if s['side_data_type'] == 'Spherical Mapping'), {})
+    checked(sphere.get('projection') == 'equirectangular' and all(sphere.get(k) == 0 for k in ('yaw', 'pitch', 'roll')),
+            'missing or unexpected spherical projection or pose')
+    views = {}
+    for yaw, pitch, expected in [(-90, 0, LEFT), (90, 0, RIGHT), (0, 86, (226, 226, 226)), (0, -86, (22, 24, 25))]:
+        view = f'v360=e:flat:yaw={yaw}:pitch={pitch}:h_fov=40:v_fov=35:w=32:h=32'
+        pixels = ff('-i', path, '-map', '0:v:0', '-frames:v', 1, '-vf', view, '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1')
+        center = (16 * 32 + 16) * 3
+        observed = list(pixels[center:center + 3])
+        checked(len(observed) == 3 and max(abs(a - b) for a, b in zip(observed, expected)) <= 12,
+                f'spherical yaw {yaw}, pitch {pitch}: decoded {observed} expected {expected}')
+        views[f'yaw {yaw}, pitch {pitch}'] = observed
+    return {'size': [video['width'], video['height']], 'frames': FRAMES, 'projection': sphere['projection'],
+            'headings_rgb': views}
+
+
+def verify(root):
+    receipt = json.loads((root / 'done.json').read_text())
+    failures = dict(receipt.get('errors', {}))
+    if receipt.get('error'):
+        failures['producer'] = receipt['error']
+    result = {}
+
+    def measure(name, check):
+        try:
+            result[name] = check()
+        except (ValueError, FileNotFoundError, subprocess.CalledProcessError, KeyError, StopIteration, IndexError) as error:
+            failures[name] = str(error) or 'missing expected stream or frame'
+
+    def color_variants():
+        checked(set(receipt['grades']) == {'exposure', 'auto', 'matched'}, 'missing graded output')
+        return check_chart(root, receipt)[1]
+
+    measure('AV03', color_variants)
+    measure('neutral_H264', lambda: check_av(root / 'neutral.mp4', 'h264'))
+    measure('Q19', lambda: check_sphere(root))
+    if receipt['metal']:
+        for kind in ('h264', 'hevc'):
+            measure('AV04_' + kind, lambda: check_av(root / f'field-{kind}.mp4', kind, rgb(root / 'neutral.mp4')))
+    else:
+        result['AV04'] = 'UNAVAILABLE: this Simulator exposes no Metal device'
+    if receipt.get('alphaCodec'):
+        measure('AV05', lambda: check_alpha(root, receipt['alphaCodec']))
+    else:
+        result['AV05'] = 'UNAVAILABLE: no Metal device or supported Apple alpha output'
+    for row, value in result.items():
+        if isinstance(value, str): print('::warning::' + row + ' ' + value, flush=True)
+    report = json.dumps({'measurements': result, 'errors': failures}, indent=2)
+    print(report, flush=True)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+            summary.write('### Studio media readback\n\n```json\n' + report + '\n```\n')
+    checked(not failures, 'one or more Apple media cases failed')
+    return result
+
+
+if __name__ == '__main__':
+    operation, directory = sys.argv[1:]
+    {'prepare': prepare, 'verify': verify}[operation](Path(directory))

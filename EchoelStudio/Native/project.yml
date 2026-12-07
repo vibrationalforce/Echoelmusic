@@ -41,6 +41,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app
         PRODUCT_NAME: Echoelmusic
+        PRODUCT_MODULE_NAME: EchoelMac
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Mac-Info.plist
   EchoelMacPlugins:
@@ -64,6 +65,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.auv3
+        PRODUCT_NAME: EchoelMacPlugins
+        PRODUCT_MODULE_NAME: EchoelMacPlugins
         INFOPLIST_FILE: ../Plugins/AUv3/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES

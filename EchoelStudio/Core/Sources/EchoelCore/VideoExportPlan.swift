@@ -19,11 +19,13 @@ public enum VideoExportPlan {
         case square
         /// 4:5, 1080 × 1350 — the tallest a feed post shows.
         case portrait
+        /// A full monoscopic sphere from prestitched equirectangular footage.
+        case spherical
 
         public var width: Int {
             switch self {
             case .vertical, .square, .portrait: 1_080
-            case .landscape: 1_920
+            case .landscape, .spherical: 1_920
             }
         }
 
@@ -33,6 +35,7 @@ public enum VideoExportPlan {
             case .landscape: 1_080
             case .square: 1_080
             case .portrait: 1_350
+            case .spherical: 960
             }
         }
 
@@ -42,6 +45,7 @@ public enum VideoExportPlan {
             case .landscape: "16:9"
             case .square: "1:1"
             case .portrait: "4:5"
+            case .spherical: "360°"
             }
         }
     }

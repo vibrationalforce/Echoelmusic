@@ -1,0 +1,50 @@
+#!/bin/bash
+# Unsigned, disposable Simulator only. The temporary app replaces its startup with the probe;
+# every exporter, shader and package is built from the current Studio sources and specification.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+studio=$(cd "$here/../.." && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/echoel-media-XXXXXX")
+simulator=''
+cleanup() {
+  if [[ -n "$simulator" ]]; then xcrun simctl delete "$simulator" || true; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+for tool in xcodegen xcodebuild xcrun ffmpeg ffprobe python3 rsync; do command -v "$tool" >/dev/null; done
+mkdir -p "$work/Studio"
+rsync -a --exclude '.build' --exclude '*.xcodeproj' "$studio/" "$work/Studio/"
+cp "$here/Probe.swift" "$work/Studio/App/EchoelStudioApp.swift"
+xcodegen generate --spec "$work/Studio/project.yml" --project "$work/Studio"
+xcrun simctl list --json > "$work/sims.json"
+read -r device runtime < <(python3 - "$work/sims.json" <<'PY'
+import sys,json
+s=json.load(open(sys.argv[1])); r=max((r for r in s['runtimes'] if r['isAvailable'] and '.iOS-' in r['identifier']),key=lambda r:tuple(map(int,r['version'].split('.'))))
+# Choose a device the selected runtime explicitly supports, with the same model as Studio smoke when possible.
+phones=[d for d in s['devices'][r['identifier']] if d['isAvailable'] and d['name'].startswith('iPhone')]
+d=next((d for d in phones if d['name']=='iPhone 17 Pro'),phones[0]);print(d['deviceTypeIdentifier'],r['identifier'])
+PY
+)
+simulator=$(xcrun simctl create "Echoelmusic Media Acceptance" "$device" "$runtime")
+xcrun simctl boot "$simulator"
+xcodebuild build -project "$work/Studio/EchoelStudio.xcodeproj" -scheme EchoelStudio \
+  -destination "id=$simulator" -configuration Debug -derivedDataPath "$work/build" \
+  CODE_SIGNING_ALLOWED=NO | tee "$work/xcode.log" | tail -45
+app=$(find "$work/build/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
+test -n "$app"
+# Match Studio's own simulator smoke: the unsigned AU extension is exercised by the separate AU job.
+mkdir -p "$work/Smoke/Echoel.app"
+rsync -a --exclude PlugIns "$app/" "$work/Smoke/Echoel.app/"
+xcrun simctl bootstatus "$simulator" -b
+bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+xcrun simctl install "$simulator" "$work/Smoke/Echoel.app"
+container=$(xcrun simctl get_app_container "$simulator" "$bundle" data)
+run=$(uuidgen)
+ref="$container/tmp/$run"
+mkdir -p "$ref"
+python3 "$here/reference.py" prepare "$ref"
+SIMCTL_CHILD_ECHOEL_MEDIA_RUN="$run" xcrun simctl launch "$simulator" "$bundle"
+for ((n=0; n<360; n++)); do [[ ! -f "$ref/done.json" ]] || break; sleep 2; done
+if [[ ! -f "$ref/done.json" ]]; then echo 'Media probe did not finish within 12 minutes' >&2; exit 1; fi
+cat "$ref/done.json"
+python3 "$here/reference.py" verify "$ref"

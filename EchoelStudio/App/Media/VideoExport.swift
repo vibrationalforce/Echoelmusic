@@ -45,6 +45,7 @@ enum VideoExport {
 
     enum ExportError: LocalizedError {
         case noPicture
+        case needsStitchedPanorama
         case unreadableMix
         case cannotEncode
         case noFieldLayer
@@ -55,6 +56,7 @@ enum VideoExport {
 
         var errorDescription: String? {
             switch self {
+            case .needsStitchedPanorama: "360° export needs stitched 2:1 equirectangular footage in every video region."
             case .noPicture: "There is no video in that stretch of the song. Choose bars that hold a video region."
             case .unreadableMix: "The mix could not be read back for the video. Export again."
             case .cannotEncode: "This device cannot encode the video in that format. Choose H.264."
@@ -155,13 +157,23 @@ enum VideoExport {
             cursor = end
         }
         for segment in segments {
-            guard let fileURL = files[segment.media] else { continue }
+            guard let fileURL = files[segment.media] else {
+                if options.shape == .spherical { throw ExportError.unreadablePicture }
+                continue
+            }
             let asset = AVURLAsset(url: fileURL)
             guard let source = try? await asset.loadTracks(withMediaType: .video).first,
                   let loaded = try? await source.load(.naturalSize, .preferredTransform, .timeRange) else {
+                if options.shape == .spherical { throw ExportError.unreadablePicture }
                 continue
             }
             let (natural, transform, available) = loaded
+            if options.shape == .spherical {
+                let upright = CGRect(origin: .zero, size: natural).applying(transform).standardized
+                guard upright.height > 0, abs(upright.width - 2 * upright.height) < 0.5 else {
+                    throw ExportError.needsStitchedPanorama
+                }
+            }
             let from = moment(segment.fileSeconds)
             let end = CMTimeMinimum(CMTimeRangeGetEnd(available), CMTimeAdd(from, moment(segment.duration)))
             guard CMTimeCompare(end, from) > 0 else { continue }
@@ -250,10 +262,11 @@ enum VideoExport {
         let preset = options.codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
         guard let session = AVAssetExportSession(asset: composition, presetName: preset) else { throw ExportError.cannotEncode }
         session.videoComposition = video
-        session.shouldOptimizeForNetworkUse = true
+        session.shouldOptimizeForNetworkUse = options.shape != .spherical
         try? FileManager.default.removeItem(at: url)
         do {
             try await session.export(to: url, as: .mp4)
+            if options.shape == .spherical { try SphericalVideoMetadata.markNewExport(at: url) }
         } catch {
             try? FileManager.default.removeItem(at: url)
             // A frame the GPU could not draw stops the whole export: most often the app was left
