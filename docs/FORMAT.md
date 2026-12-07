@@ -1,4 +1,4 @@
-# The Echoel song format (format 5)
+# The Echoel song format (formats 5 and 6)
 
 A song is a folder ending in `.echoel` — a package of the type `com.echoelmusic.song`, which the
 Files app shows as one file and opens in Echoel:
@@ -21,12 +21,11 @@ that would be larger fails, and the song on disk stays as it was.
 
 ## Versioning
 
-- `formatVersion` (integer) is required. This document describes **5**. A reader of format 5
-  opens every format-4, format-3, format-2 and format-1 file too; the differences are at the end
-  ("Format 4", "Format 3", "Format 2", "Format 1").
+- `formatVersion` (integer) is required. This document describes **5 and 6**. The current reader opens formats 1 through 6.
+  Format 6 protects authored spatial objects. A song without one is saved as format 5.
 - A file with a **newer** number is refused rather than opened with parts missing; a number below
   1 is refused as damaged.
-- An older file is read into today's shape, so saving it writes today's number.
+- Saving selects the version required by the song. Undoing the first 3D placement or removing the last one returns it to format 5.
 - Where this document says what an earlier format-4 build does with a field added inside format 4
   (ignores it, opens the song without it), it speaks of files a format-4 build wrote. A song saved
   as format 5 opens in no format-4 build: each refuses it as newer by its `formatVersion`, before it
@@ -193,6 +192,16 @@ sound before profiles), 1 Metallic, 2 Hollow, 3 Bell, 4 Flat, 5 Bowed, 6 Brass, 
 9 Double Reed — absent 0; a new profile goes at the end. Which partials each profile weights how is
 the player's; the index is stored, so a song plays the same profile in every build.
 
+An audio or instrument track may carry `spatialObject` with a one-based `number` and
+`position` (`azimuth` in −180…180 degrees, positive left, `elevation` in −90…90 degrees
+and normalized `distance` in 0…1). The number stays with the track UUID across reorders.
+The three optional automation lanes use the existing track address and point format with
+keys `object.azimuth`, `object.elevation` and `object.distance`. ADM-OSC and the exported
+ADM BWF use the same authored coordinates. An ADM BWF object ID uses the hexadecimal value
+0x1001 plus the assigned number. Absent an authored position, the stereo pan supplies the
+azimuth with zero elevation and unit distance as in earlier songs. Songs with an authored object are written as format 6, so earlier native readers
+refuse them before editing. Removing the last object, including through Undo, restores format 5.
+
 **Plugin component:** `{type, subtype, manufacturer, name, manufacturerName}` — an Audio Unit by
 the three codes the system finds it by, each the four ASCII characters as one big-endian integer
 (`aufx` = 1635083896), plus the names shown while it is not installed. `type` says what it is:
@@ -208,6 +217,11 @@ any other effect plays as without one, and so does the Compressor while the engi
 key from that track (today it takes one from instrument tracks, for effects on instrument and
 audio tracks). Without the field the effect hears itself. A build from before reads the song
 without the field and writes it back without it: the setting is lost there, nothing else.
+The Studio track insert `aufx/eIR1/Echo` saves a property list with `impulseMedia`, the UUID of
+a mono or stereo audio file in the same song package. It convolves each stereo channel with
+the corresponding IR channel when exporting or baking a region. A mono IR processes both sides
+independently. The first version accepts responses up to one second and 192,000 source frames.
+Playback of the original track is dry through this insert. A baked region plays the printed tail.
 For Echoel's own standard effects the state is a property list that may carry, since 2026-11-04,
 `echoel.values`: an array of `[identifier, number]` pairs in parameter order (the identifiers of
 `EffectKernel.parameters`, never renamed). The master suggestion writes only these; a state with

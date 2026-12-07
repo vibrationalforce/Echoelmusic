@@ -1039,7 +1039,7 @@ final class FormatGoldenTests: XCTestCase {
                        ["body.motion.tiltX", "body.motion.tiltY", "body.motion.rotation", "body.motion.energy"])
         // The names were added inside format 4 and needed no number of their own; the song is saved
         // in today's format, as every older song is.
-        XCTAssertEqual(root["formatVersion"] as? Int, Project.currentFormatVersion)
+        XCTAssertEqual(root["formatVersion"] as? Int, Project.baselineFormatVersion)
     }
 
     /// F08 and F09: format 3 without routes, and an older file that carries some, are refused.
@@ -1079,7 +1079,7 @@ final class FormatGoldenTests: XCTestCase {
 
     func testAFormatOneFileKeepsItsControllersAndLanes() throws {
         let project = try ProjectCodec.decode(formatOneAddresses)
-        XCTAssertEqual(project.formatVersion, Project.currentFormatVersion, "an older file is read into today's shape")
+        XCTAssertEqual(project.formatVersion, Project.baselineFormatVersion, "an older file is read into today's shape")
         XCTAssertEqual(project.midiMappings.map(\.target), [.masterVolume, ParameterAddress(.track(pad), SynthParameter.cutoff.key)])
         XCTAssertEqual(project.midiMappings.map(\.control), [MIDIControl(channel: 0, number: 7), MIDIControl(channel: 0, number: 74)])
         XCTAssertEqual(project.automation.map(\.target), [.volume(pad), .send(pad, to: room), .masterPan])
@@ -1098,7 +1098,7 @@ final class FormatGoldenTests: XCTestCase {
         struct Saved: Decodable { let formatVersion: Int; let midiMappings: [Target]; let automation: [Target] }
         let data = try ProjectCodec.encode(ProjectCodec.decode(formatOneAddresses))
         let saved = try JSONDecoder().decode(Saved.self, from: data)
-        XCTAssertEqual(saved.formatVersion, Project.currentFormatVersion)
+        XCTAssertEqual(saved.formatVersion, Project.baselineFormatVersion)
         XCTAssertEqual(saved.midiMappings.map(\.target),
                        ["master/mixer.volume", "track/7A000000-0000-4000-8000-000000000004/synth.cutoff"])
         XCTAssertEqual(saved.automation.map(\.target), [
@@ -1756,7 +1756,7 @@ final class FormatGoldenTests: XCTestCase {
             XCTAssertEqual(project.keptBodyTakeCount, 0)
             let root = try XCTUnwrap(JSONSerialization.jsonObject(with: ProjectCodec.encode(project)) as? [String: Any])
             XCTAssertNil(root["bodyTakes"], "a song without a take writes no key")
-            XCTAssertEqual(root["formatVersion"] as? Int, Project.currentFormatVersion, "it is saved in today's format")
+            XCTAssertEqual(root["formatVersion"] as? Int, Project.baselineFormatVersion, "it is saved in today's format")
         }
         for data in formatFourFiles {
             let text = String(decoding: data, as: UTF8.self)

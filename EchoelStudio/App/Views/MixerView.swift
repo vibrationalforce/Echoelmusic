@@ -92,6 +92,11 @@ struct ChannelStrip: View {
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             if let track {
+                if (track.kind == .instrument || track.kind == .audio) && track.output == nil {
+                    Button("3D Object") { router.sheet = .spatialObject(track.id) }
+                        .buttonStyle(ToolButtonStyle(isActive: track.spatialObject != nil))
+                        .accessibilityLabel("Spatial object for " + track.name)
+                }
                 let active = track.inserts.filter { !$0.isBypassed }.count
                 Button(track.inserts.isEmpty ? "Effects" : "Effects \(active)/\(track.inserts.count)") {
                     router.sheet = .effects(track.id)

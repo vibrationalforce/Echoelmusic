@@ -83,7 +83,16 @@ public enum ADMExport {
         let duration = ADMBWF.duration(frames: frameCount, sampleRate: sampleRate)
         let tempoMap = PlaybackPlan(compiling: plan.song).tempoMap
         let objects = plan.objects.map { part -> ADMBWF.Object in
-            let pan = plan.song.track(part.track)?.mixer.pan ?? 0
+            let track = plan.song.track(part.track)
+            if let object = track?.spatialObject {
+                var lanes: [SpatialAxis: AutomationLane] = [:]
+                for axis in SpatialAxis.allCases {
+                    lanes[axis] = plan.song.automation(for: .init(.track(part.track), axis.key))
+                }
+                let blocks = ADMBWF.blocks(position: object.position, lanes: lanes, tempoMap: tempoMap, duration: duration)
+                return ADMBWF.Object(name: part.name, blocks: blocks, number: object.number)
+            }
+            let pan = track?.mixer.pan ?? 0
             let blocks = ADMBWF.blocks(pan: pan, lane: plan.song.automation(for: .pan(part.track)),
                                        tempoMap: tempoMap, duration: duration)
             return ADMBWF.Object(name: part.name, blocks: blocks)

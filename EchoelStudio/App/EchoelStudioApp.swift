@@ -45,6 +45,7 @@ struct EchoelStudioApp: App {
         CrashReports.shared.start()
         // The standard effects load like any Audio Unit once they are registered in this process.
         StandardEffectUnit.register()
+        StudioVocoderUnit.register()
         let store = ProjectStore(project: .starter())
         let engine = AudioEngine()
         let documents = DocumentController(store: store)

@@ -8,10 +8,15 @@ public struct Project: Codable, Equatable, Sendable {
     /// 3 (2026-10-28): `modRoutes`, required; an older file opens with none (wave W2).
     /// 4 (2026-10-29): video tracks and video media files; an older file has neither (wave W7).
     /// 5 (2026-11-27): `bodyTakes`, optional; an older file opens with none (body recording BR-2).
-    public static let currentFormatVersion = 5
+    /// 6: a track can carry an authored 3D object. Older writers would discard the object.
+    public static let currentFormatVersion = 6
+    /// Songs without spatial objects remain editable on format-5 builds.
+    public static let baselineFormatVersion = 5
+    private static func version(for tracks: [Track]) -> Int {
+        tracks.contains { $0.spatialObject != nil } ? currentFormatVersion : baselineFormatVersion
+    }
 
-    /// Always `currentFormatVersion` in memory: an older file is read into today's shape, so the
-    /// next save writes today's number over today's shape and never an old number over it.
+    /// The reader version required by the current contents, including after undo or track removal.
     public private(set) var formatVersion: Int
     public var name: String
     /// The tempo from tick 0 until the first change.
@@ -52,7 +57,9 @@ public struct Project: Codable, Equatable, Sendable {
     private var storedSubtitles: [SubtitleCue]?
     /// Key, scale, tone system, concert pitch and swing — the frame the musician sets.
     public var context: MusicalContext
-    public var tracks: [Track]
+    public var tracks: [Track] {
+        didSet { formatVersion = Self.version(for: tracks) }
+    }
     public var scenes: [Scene]
     public var master: MixerStrip
     /// Effects on the master mix, in order, after the master fader — where a final limiter goes.
@@ -109,7 +116,7 @@ public struct Project: Codable, Equatable, Sendable {
         timeSignatureChanges: [TimeSignatureChange] = [],
         markers: [Marker] = []
     ) {
-        self.formatVersion = Self.currentFormatVersion
+        self.formatVersion = Self.version(for: tracks)
         self.name = name
         self.tempo = tempo
         self.tempoChanges = tempoChanges
@@ -147,7 +154,7 @@ public struct Project: Codable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .formatVersion, in: c,
                                                    debugDescription: "format \(stored) is not 1…\(Self.currentFormatVersion)")
         }
-        formatVersion = Self.currentFormatVersion
+        formatVersion = Self.baselineFormatVersion
         name = try c.decode(String.self, forKey: .name)
         tempo = try c.decode(Double.self, forKey: .tempo)
         tempoChanges = try c.decodeIfPresent([TempoChange].self, forKey: .tempoChanges) ?? []
@@ -161,6 +168,10 @@ public struct Project: Codable, Equatable, Sendable {
         let subtitles = try c.decodeIfPresent([SubtitleCue].self, forKey: .storedSubtitles) ?? []
         storedSubtitles = subtitles.isEmpty ? nil : subtitles
         tracks = try c.decode([Track].self, forKey: .tracks)
+        formatVersion = Self.version(for: tracks)
+        if stored < 6 && formatVersion == 6 {
+            throw DecodingError.dataCorruptedError(forKey: .tracks, in: c, debugDescription: "format 6 protects authored spatial objects")
+        }
         scenes = try c.decode([Scene].self, forKey: .scenes)
         master = try c.decode(MixerStrip.self, forKey: .master)
         media = try c.decodeIfPresent([MediaFile].self, forKey: .media) ?? []
@@ -273,6 +284,7 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     public var kind: TrackKind
     /// Index into the UI palette; the document stores the choice, not a colour value.
     public var colorIndex: Int
+    public internal(set) var spatialObject: SpatialObject?
     public var mixer: MixerStrip
     /// The clips this track owns. Arrangement placements and session slots refer to them.
     public var clips: [Clip]
@@ -381,7 +393,7 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
         case arpeggio
         case monitorName = "monitor"
         case storedTakeGroups = "takeGroups"
-        case inputChannels, midiFileChannel
+        case inputChannels, midiFileChannel, spatialObject
     }
 
     /// Fields added after format 1 shipped decode with their default when absent.
@@ -405,6 +417,7 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
         sends = try c.decodeIfPresent([Send].self, forKey: .sends) ?? []
         output = try c.decodeIfPresent(Int.self, forKey: .output)
         input = try c.decodeIfPresent(Int.self, forKey: .input)
+        spatialObject = try c.decodeIfPresent(SpatialObject.self, forKey: .spatialObject)
         midiFileChannel = try c.decodeIfPresent(UInt8.self, forKey: .midiFileChannel)
         inputChannels = try c.decodeIfPresent(Int.self, forKey: .inputChannels)
         monitorName = try c.decodeIfPresent(String.self, forKey: .monitorName) ?? MonitorMode.auto.rawValue

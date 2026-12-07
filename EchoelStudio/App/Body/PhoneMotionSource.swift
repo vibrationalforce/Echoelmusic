@@ -60,6 +60,10 @@ final class PhoneMotionSource {
         processor?.pointing.withLock { $0.position(at: ProcessInfo.processInfo.systemUptime) }
     }
 
+    func objectPosition(keeping position: SpatialPosition) -> (UUID, SpatialPosition)? {
+        processor?.pointing.withLock { $0.objectPosition(at: ProcessInfo.processInfo.systemUptime, keeping: position) }
+    }
+
     private func refreshPointing() {
         let status = processor?.pointing.withLock { $0.status(at: ProcessInfo.processInfo.systemUptime) }
             ?? PointingCalibration.Status()
@@ -138,7 +142,7 @@ final class PhoneMotionSource {
             if result.reachedLimit {
                 takeMessage = "Motion saved up to the song’s point limit."
             } else {
-                takeMessage = result.channels == 0 ? "No motion was captured." : "Motion saved in this song."
+                takeMessage = result.channels == 0 ? "No motion was captured." : "Motion saved. Enabled takes follow their routes in audio exports."
             }
         } catch {
             takeMessage = "Motion could not be saved: " + error.localizedDescription

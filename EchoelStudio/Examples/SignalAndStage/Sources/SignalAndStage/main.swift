@@ -16,8 +16,12 @@ let sacn = E131Packet.packet(universe: 2, sequence: 1, cid: Array(0..<16), chann
 let osc = OSCPacket.message(address: "/show/level", floats: [0.5])
 precondition(Array(dmx.suffix(4)) == levels)
 precondition(Array(sacn[E131Packet.firstSlotOffset..<(E131Packet.firstSlotOffset + 4)]) == levels)
-print("BPM \(sample.beatsPerMinute), RR \(sample.rrIntervalsMilliseconds) ms")
-print("ArtDMX \(dmx.count) bytes, E1.31 \(sacn.count) bytes, OSC \(osc.count) bytes")
+let report = """
+BPM \(sample.beatsPerMinute), RR \(sample.rrIntervalsMilliseconds) ms
+ArtDMX \(dmx.count) bytes, E1.31 \(sacn.count) bytes, OSC \(osc.count) bytes
+"""
+
+try FileHandle.standardOutput.write(contentsOf: Data((report + "\n").utf8))
 
 if let path = CommandLine.arguments.dropFirst().first {
     let directory = URL(fileURLWithPath: path, isDirectory: true)

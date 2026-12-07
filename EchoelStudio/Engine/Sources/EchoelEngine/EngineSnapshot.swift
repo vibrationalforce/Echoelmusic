@@ -127,7 +127,7 @@ public struct EngineSnapshot: Sendable {
     }
 
     /// A track's gains that move with automation. Pure, render-safe.
-    public struct MovingMix: GainCurve {
+    public struct MovingMix: RecordedGainCurve {
         public let strip: MixerStrip
         public let volume: AutomationLane?
         public let pan: AutomationLane?
@@ -136,6 +136,11 @@ public struct EngineSnapshot: Sendable {
         /// Routes on the track's volume and pan (W2), nil without one.
         public var volumeRoutes: MixModulation? = nil
         public var panRoutes: MixModulation? = nil
+
+        var usesRecordedTime: Bool {
+            volumeRoutes?.usesRecordedTime == true || panRoutes?.usesRecordedTime == true
+                || master?.volumeRoutes?.usesRecordedTime == true || master?.panRoutes?.usesRecordedTime == true
+        }
 
         public func gains(at position: Double) -> (Float, Float) {
             var track = strip
@@ -156,12 +161,14 @@ public struct EngineSnapshot: Sendable {
     }
 
     /// A send whose level, or whose track's level, moves — by a lane, by routes (W2), or both.
-    public struct MovingSend: GainCurve {
+    public struct MovingSend: RecordedGainCurve {
         public internal(set) var mix: MovingMix
         public let levelDB: Double
         public let level: AutomationLane?
         /// Routes on the send's level; the lane's value, or the stored one, is their base.
         public var levelRoutes: MixModulation? = nil
+
+        var usesRecordedTime: Bool { levelRoutes?.usesRecordedTime == true || mix.usesRecordedTime }
 
         public func gains(at position: Double) -> (Float, Float) {
             let (left, right) = mix.gains(at: position)
@@ -254,6 +261,7 @@ public struct EngineSnapshot: Sendable {
     /// Rises with every published snapshot; the render thread re-seeks when it changes.
     public let generation: UInt64
     public let time: TimeConversion
+    let rendersRecordedMotion: Bool
     /// The first bar's time signature.
     public let timeSignature: TimeSignature
     /// Every bar's: where the click accents, a launch waits for, a host's downbeat falls.
@@ -325,7 +333,7 @@ public struct EngineSnapshot: Sendable {
                 revisions: [TrackID: UInt64] = [:], monitoring: [TrackID: Int] = [:],
                 monitoringRight: [TrackID: Int] = [:],
                 masterEffects: [any HostedProcessor] = [], isolating: TrackID? = nil,
-                modulation: ModulationInputs? = nil, warped: [RegionWarp.Key: SampleBuffer] = [:],
+                modulation: ModulationInputs? = nil, renderRecordedMotion: Bool = false, warped: [RegionWarp.Key: SampleBuffer] = [:],
                 wavetables: [WavetableSource: WavetableBank] = [:]) {
         /// Whether a track's own output reaches the mix in this render.
         let heard = { (track: TrackID) in isolating == nil || isolating == track }
@@ -358,16 +366,18 @@ public struct EngineSnapshot: Sendable {
         selectedFollower = follower
         readsFollower = follower != nil && project.modRoutes.contains { $0.enabled && $0.source == .envelope1 }
         var masterMix = MasterMix(strip: master, volume: automation[.masterVolume], pan: automation[.masterPan])
-        masterMix.volumeRoutes = MixModulation(.masterVolume, in: project, inputs: modulation, follower: follower)
-        masterMix.panRoutes = MixModulation(.masterPan, in: project, inputs: modulation, follower: follower)
+        let recordings = MixModulation.Recordings(renderRecordedMotion ? project : nil)
+        rendersRecordedMotion = !recordings.takes.isEmpty
+        masterMix.volumeRoutes = MixModulation(.masterVolume, in: project, inputs: modulation, follower: follower, recordings: recordings)
+        masterMix.panRoutes = MixModulation(.masterPan, in: project, inputs: modulation, follower: follower, recordings: recordings)
         let masterMoves = masterMix.moves
         /// Nil when nothing moves the track's gains, so the render thread keeps the fixed ones.
         /// A route moves them as a lane does; an offline render passes no inputs, so only a route on
         /// the song clock (`lfo.1`) does there.
         let moving = { (track: Track, throughMaster: Bool) -> MovingMix? in
             let volume = automation[.volume(track.id)], pan = automation[.pan(track.id)]
-            let volumeRoutes = MixModulation(.volume(track.id), in: project, inputs: modulation, follower: follower)
-            let panRoutes = MixModulation(.pan(track.id), in: project, inputs: modulation, follower: follower)
+            let volumeRoutes = MixModulation(.volume(track.id), in: project, inputs: modulation, follower: follower, recordings: recordings)
+            let panRoutes = MixModulation(.pan(track.id), in: project, inputs: modulation, follower: follower, recordings: recordings)
             guard volume != nil || pan != nil || volumeRoutes != nil || panRoutes != nil || (throughMaster && masterMoves)
             else { return nil }
             var mix = MovingMix(strip: track.mixer, volume: volume, pan: pan, master: throughMaster ? masterMix : nil)
@@ -399,7 +409,7 @@ public struct EngineSnapshot: Sendable {
                 guard let bus = busOf[send.target], audible || soloedReturns.contains(send.target) else { return nil }
                 let level = Self.linear(send.levelDB)
                 let lane = automation[.send(track.id, to: send.target)]
-                let routes = MixModulation(.send(track.id, to: send.target), in: project, inputs: modulation, follower: follower)
+                let routes = MixModulation(.send(track.id, to: send.target), in: project, inputs: modulation, follower: follower, recordings: recordings)
                 let pre = moving(track, false)
                 guard level > 0 || lane != nil || routes != nil else { return nil }
                 var movingSend: MovingSend?
@@ -479,7 +489,7 @@ public struct EngineSnapshot: Sendable {
                 let address = ParameterAddress(.track(track.id), parameter.key)
                 let lane = automation[address].map { PatchAutomation(parameter, lane: $0) }
                 if let lane { patchLanes.append(lane) }
-                if let routes = MixModulation(address, in: project, inputs: modulation, follower: follower) {
+                if let routes = MixModulation(address, in: project, inputs: modulation, follower: follower, recordings: recordings) {
                     patchRoutes.append(PatchModulation(index: PatchAutomation.index(of: parameter), lane: lane, routes: routes))
                 }
             }
@@ -775,6 +785,11 @@ public struct EventRevisions: Sendable {
 public protocol GainCurve: Sendable {
     /// The gains at a fractional tick.
     func gains(at position: Double) -> (Float, Float)
+}
+
+/// A recorded take must consult the absolute grid sample so its run boundaries agree at every buffer size.
+protocol RecordedGainCurve: GainCurve {
+    var usesRecordedTime: Bool { get }
 }
 
 private extension EngineSnapshot.MovingMix {

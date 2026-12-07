@@ -29,12 +29,16 @@ public enum ADMBWF {
         public let duration: Int64
         /// Degrees, positive to the left (ADM and ADM-OSC).
         public let azimuth: Float
+        public let elevation: Float
+        public let distance: Float
         public let jumps: Bool
 
-        public init(start: Int64, duration: Int64, azimuth: Float, jumps: Bool = false) {
+        public init(start: Int64, duration: Int64, azimuth: Float, elevation: Float = 0, distance: Float = 1, jumps: Bool = false) {
             self.start = start
             self.duration = duration
             self.azimuth = azimuth
+            self.elevation = elevation
+            self.distance = distance
             self.jumps = jumps
         }
     }
@@ -45,7 +49,10 @@ public enum ADMBWF {
         /// In time order, each starting where the one before ends, together the whole file.
         public let blocks: [Block]
 
-        public init(name: String, blocks: [Block]) {
+        public let number: Int?
+
+        public init(name: String, blocks: [Block], number: Int? = nil) {
+            self.number = number.flatMap { (1...0xeffe).contains($0) ? $0 : nil }
             self.name = name
             self.blocks = blocks
         }
@@ -95,57 +102,67 @@ public enum ADMBWF {
     /// whole file; otherwise the automation looked at every `gridUnits`, a block for each stretch
     /// a straight line follows within `toleranceDegrees`.
     public static func blocks(pan: Double, lane: AutomationLane?, tempoMap: TempoMap, duration: Int64) -> [Block] {
-        let total = Swift.max(0, duration)
-        guard let lane, lane.points.count > 1, total > 1 else {
-            let value = lane?.points.first?.value ?? pan
-            return [Block(start: 0, duration: total, azimuth: azimuth(pan: value))]
+        blocks(position: .from(pan: pan), lanes: [:], panLane: lane, tempoMap: tempoMap, duration: duration)
+    }
+
+    public static func blocks(position: SpatialPosition, lanes: [SpatialAxis: AutomationLane],
+                              panLane: AutomationLane? = nil, tempoMap: TempoMap, duration: Int64) -> [Block] {
+        let total = max(0, duration)
+        func at(_ units: Int64) -> SpatialPosition {
+            let tick = tempoMap.position(atSeconds: Double(units) / Double(unitsPerSecond))
+            if let pan = panLane?.value(atPosition: tick) { return .from(pan: pan) }
+            var output = position
+            for (axis, lane) in lanes {
+                if let value = lane.value(atPosition: tick) { output[keyPath: axis.field] = value }
+            }
+            return output
         }
-        let seconds = { (units: Int64) -> Double in Double(units) / Double(unitsPerSecond) }
-        let at = { (units: Int64) -> Float in
-            azimuth(pan: lane.value(atPosition: tempoMap.position(atSeconds: seconds(units))) ?? pan)
+        func block(_ start: Int64, _ end: Int64, _ p: SpatialPosition, jumps: Bool = false) -> Block {
+            Block(start: start, duration: end-start, azimuth: Float(p.azimuth), elevation: Float(p.elevation),
+                  distance: Float(p.distance), jumps: jumps)
         }
-        // A first block of one unit holds the start, so the next line leaves from the right place.
-        var blocks = [Block(start: 0, duration: 1, azimuth: at(0), jumps: true)]
-        var times: [Int64] = [1]
-        var values: [Float] = [at(0)]
-        var grid = gridUnits
-        while grid < total {
-            times.append(grid)
-            values.append(at(grid))
-            grid += gridUnits
+        guard total > 1, (panLane?.points.count ?? 0) > 1 || lanes.values.contains(where: { $0.points.count > 1 }) else {
+            return [block(0, total, at(0))]
         }
-        times.append(total)
-        values.append(at(total))
-        // Greedy: the block from `anchor` grows while every look inside it lies on its line.
+        // All authored 3D breakpoints count, including turns within one 20 ms sampling interval.
+        var times = Set(stride(from: gridUnits, to: total, by: Int(gridUnits)))
+        for lane in lanes.values {
+            for point in lane.points {
+                let unit = tempoMap.seconds(at: point.tick) * Double(unitsPerSecond)
+                if unit >= 1 && unit < Double(total) { times.insert(Int64(unit.rounded())) }
+            }
+        }
+        times.insert(1); times.insert(total)
+        let ticks = times.sorted()
+        let values = ticks.map { at($0 == 1 ? 0 : $0) }
+        var blocks = [block(0, 1, values[0], jumps: true)]
         var anchor = 0
-        while anchor < times.count - 1 {
+        while anchor < ticks.count - 1 {
             var last = anchor + 1
             var still = values[last] == values[anchor]
-            while last + 1 < times.count {
-                let candidate = last + 1
-                let staysStill = still && values[candidate] == values[anchor]
-                guard staysStill || fits(anchor: anchor, end: candidate, times: times, values: values) else { break }
+            while last + 1 < ticks.count {
+                let next = last + 1
+                let staysStill = still && values[next] == values[anchor]
+                guard staysStill || fits(anchor: anchor, end: next, times: ticks, values: values) else { break }
                 still = staysStill
-                last = candidate
+                last = next
             }
-            blocks.append(Block(start: times[anchor], duration: times[last] - times[anchor], azimuth: values[last]))
+            blocks.append(block(ticks[anchor], ticks[last], values[last]))
             anchor = last
         }
         return blocks
     }
 
-    /// Whether the straight line from `anchor` to `end` passes within the tolerance of every look
-    /// between them — checked only up to `longestCheckedBlock` steps, so the work per block stays
-    /// bounded (a stretch that holds still is extended without this check).
-    static func fits(anchor: Int, end: Int, times: [Int64], values: [Float]) -> Bool {
-        guard end - anchor <= longestCheckedBlock, end - anchor > 1 else { return end - anchor == 1 }
-        let from = values[anchor], to = values[end]
-        let span = Double(times[end] - times[anchor])
-        guard span > 0 else { return false }
+    private static func fits(anchor: Int, end: Int, times: [Int64], values: [SpatialPosition]) -> Bool {
+        guard end - anchor <= longestCheckedBlock else { return false }
+        let a = values[anchor], b = values[end]
+        let span = Double(times[end]-times[anchor])
         for index in (anchor + 1)..<end {
-            let t = Double(times[index] - times[anchor]) / span
-            let line = Double(from) + (Double(to) - Double(from)) * t
-            if Swift.abs(line - Double(values[index])) > Double(toleranceDegrees) { return false }
+            let t = Double(times[index]-times[anchor])/span
+            let v = values[index]
+            if abs(a.azimuth + (b.azimuth-a.azimuth)*t - v.azimuth) > Double(toleranceDegrees) ||
+                abs(a.elevation + (b.elevation-a.elevation)*t - v.elevation) > Double(toleranceDegrees) ||
+                abs(a.distance + (b.distance-a.distance)*t - v.distance) > 0.001 { return false }
         }
         return true
     }
@@ -239,7 +256,15 @@ public enum ADMBWF {
         x += "    <audioProgramme audioProgrammeID=\"APR_1001\" audioProgrammeName=\"\(escape(layout.title))\" start=\"00:00:00.00000\" end=\"\(end)\">\n"
         x += "     <audioContentIDRef>ACO_1001</audioContentIDRef>\n    </audioProgramme>\n"
         x += "    <audioContent audioContentID=\"ACO_1001\" audioContentName=\"\(escape(layout.title))\">\n"
-        let objectIDs = (layout.hasBed ? ["AO_1001"] : []) + layout.objects.indices.map { "AO_" + hex(0x1002 + $0, 4) }
+        var claimed = Set<Int>()
+        let reserved = Set(layout.objects.compactMap(\.number))
+        var next = 1
+        let objectIDs = (layout.hasBed ? ["AO_1001"] : []) + layout.objects.map { object -> String in
+            if let number = object.number, claimed.insert(number).inserted { return "AO_" + hex(0x1001 + number, 4) }
+            while reserved.contains(next) { next += 1 }
+            defer { next += 1 }
+            return "AO_" + hex(0x1001 + next, 4)
+        }
         for id in objectIDs { x += "     <audioObjectIDRef>\(id)</audioObjectIDRef>\n" }
         x += "    </audioContent>\n"
         let table = channelTable(layout)
@@ -279,7 +304,7 @@ public enum ADMBWF {
             for (number, block) in object.blocks.enumerated() {
                 x += "     <audioBlockFormat audioBlockFormatID=\"AB_\(channel.dropFirst(3))_\(hex(number + 1, 8))\" rtime=\"\(timecode(block.start))\" duration=\"\(timecode(block.duration))\">\n"
                 if block.jumps { x += "      <jumpPosition interpolationLength=\"0\">1</jumpPosition>\n" }
-                x += position(azimuth: block.azimuth, indent: "      ")
+                x += position(azimuth: block.azimuth, elevation: block.elevation, distance: block.distance, indent: "      ")
                 x += "     </audioBlockFormat>\n"
             }
             x += "    </audioChannelFormat>\n"
@@ -304,10 +329,10 @@ public enum ADMBWF {
         return x
     }
 
-    static func position(azimuth: Float, indent: String) -> String {
+    static func position(azimuth: Float, elevation: Float = 0, distance: Float = 1, indent: String) -> String {
         indent + "<position coordinate=\"azimuth\">\(decimal(azimuth))</position>\n"
-            + indent + "<position coordinate=\"elevation\">0.0</position>\n"
-            + indent + "<position coordinate=\"distance\">1.0</position>\n"
+            + indent + "<position coordinate=\"elevation\">\(decimal(elevation))</position>\n"
+            + indent + "<position coordinate=\"distance\">\(decimal(distance))</position>\n"
     }
 
     /// Degrees with up to three decimals, written the same on every platform.

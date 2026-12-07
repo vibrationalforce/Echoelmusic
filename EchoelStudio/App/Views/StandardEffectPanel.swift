@@ -141,16 +141,24 @@ extension StandardEffectPanel {
 /// Compressor's or Squish's (`EffectKernel.hearsKey`): none, or an instrument track of the song.
 /// Shown on instrument and audio tracks, where the engine hands a key. A pick is one undo step;
 /// the song is read in this leaf, not in the panel.
-private struct KeyInputField: View {
+struct KeyInputField: View {
     @Environment(ProjectStore.self) private var store
     let track: TrackID
     let insert: InsertID
+    var isCarrier = false
 
     var body: some View {
         let project = store.project
         if let owner = project.track(track), owner.kind == .instrument || owner.kind == .audio {
             let key = owner.inserts.first { $0.id == insert }?.keyInput?.track
             let name = key.flatMap { project.track($0)?.name } ?? "None"
+            if isCarrier {
+                LabeledContent("Voice", value: owner.name)
+                if key == nil {
+                    Text("Select an instrument as the carrier. With no carrier assigned, the voice passes through.")
+                        .font(Theme.Font.caption)
+                }
+            }
             Menu {
                 Button { pick(nil) } label: {
                     if key == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
@@ -162,7 +170,7 @@ private struct KeyInputField: View {
                 }
             } label: {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text("Key Input")
+                    Text(isCarrier ? "Synth Carrier" : "Key Input")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
                         .lineLimit(1)
@@ -177,14 +185,42 @@ private struct KeyInputField: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium)
                     .strokeBorder(Theme.Color.borderStrong, lineWidth: 1))
             }
-            .accessibilityLabel("Key Input")
+            .accessibilityLabel(isCarrier ? "Synth Carrier" : "Key Input")
             .accessibilityValue(name)
-            .accessibilityHint("The compressor follows this track's level in place of its own.")
+            .accessibilityHint(isCarrier ? "Uses this instrument to carry the voice." : "The compressor follows this track's level in place of its own.")
         }
     }
 
     private func pick(_ key: TrackID?) {
         try? store.perform(.setInsertKeyInput(track: track, insert, key: key))
+    }
+}
+
+/// A named AU choice. The writer captures the pre-edit state, moves the live AU and creates
+/// one undo step, or writes the normalized choice to its automation lane during a write pass.
+struct VocoderReleaseField: View {
+    @Environment(AudioEngine.self) private var engine
+    @Environment(ParameterWriter.self) private var writer
+    let insert: InsertID
+
+    var body: some View {
+        let slot = PluginHost.Slot.insert(insert)
+        if let address = engine.plugins.parameterAddress(StudioVocoder.releaseAddress, in: slot) {
+            Menu {
+                ForEach(StudioVocoder.Release.allCases, id: \.rawValue) { value in
+                    Button(value.title) {
+                        writer.setGroup([(address, Double(value.rawValue) / 2)], in: slot, title: "Vocoder Release")
+                    }
+                }
+            } label: {
+                ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
+                    let position = engine.plugins.position(of: address) ?? 0
+                    LabeledContent("Articulation Release", value: StudioVocoder.Release(value: Float(position * 2)).title)
+                }
+            }
+            .disabled(!engine.plugins.isLoaded(slot))
+            .midiLearnable(address, title: "Vocoder Release")
+        }
     }
 }
 

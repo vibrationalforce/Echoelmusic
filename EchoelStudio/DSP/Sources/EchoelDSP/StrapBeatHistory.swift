@@ -22,9 +22,15 @@ public struct StrapBeatHistory: Sendable {
         estimator.reset()
     }
 
+    /// Pulse-only packets cannot refresh the independent interval deadline.
+    public func hasFreshIntervals(at now: Double) -> Bool {
+        guard let last = lastIntervalTime else { return false }
+        return now.isFinite && now >= last && now - last <= maximumAge
+    }
+
     public mutating func age(to now: Double) {
-        guard let last = lastIntervalTime else { return }
-        guard now.isFinite, now >= last, now - last <= maximumAge else {
+        guard lastIntervalTime != nil else { return }
+        guard hasFreshIntervals(at: now) else {
             reset()
             return
         }

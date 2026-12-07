@@ -196,6 +196,8 @@ public struct SelfTest: Sendable {
         case .valveCompressor: "valveCompressor"
         case .consoleChannel: "consoleChannel"
         case .multibandLimiter: "multibandLimiter"
+        case .liveEQ: "liveEQ"
+        case .deepmasterLive: "deepmasterLive"
         }
     }
 

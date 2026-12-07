@@ -227,7 +227,10 @@ extension Project {
         let tables: [MediaID] = tracks.compactMap { (track: Track) -> MediaID? in
             track.kind == .instrument ? track.instrument.heardWavetable : nil
         }
-        return played + samples + tables
+        let impulses = tracks.flatMap { track in
+            track.inserts.filter { !$0.isBypassed }.compactMap(ConvolutionInsert.media(of:))
+        }
+        return played + samples + tables + impulses
     }
 
     /// Of the decoded files in `loaded`, the ones nothing in the song plays — a sample kept for a

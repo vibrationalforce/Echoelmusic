@@ -11,12 +11,29 @@ struct ZDFStage: Sendable {
     private var ic1: Float = 0
     private var ic2: Float = 0
 
+    /// For a stationary cutoff these factors can be reused by both cascaded stages and
+    /// across samples. A gliding cutoff prepares a new value from the current g.
+    struct Coefficients: Sendable {
+        let a1: Float
+        let a2: Float
+        let a3: Float
+
+        init(g: Float, k: Float) {
+            a1 = 1 / (1 + g * (g + k))
+            a2 = g * a1
+            a3 = g * a2
+        }
+    }
+
     /// Lowpass, bandpass (unnormalised: its peak is `1/k`) and highpass of one sample.
     @inline(__always)
     mutating func process(_ input: Float, g: Float, k: Float) -> (low: Float, band: Float, high: Float) {
-        let a1 = 1 / (1 + g * (g + k))
-        let a2 = g * a1
-        let a3 = g * a2
+        process(input, coefficients: Coefficients(g: g, k: k), k: k)
+    }
+
+    @inline(__always)
+    mutating func process(_ input: Float, coefficients: Coefficients, k: Float) -> (low: Float, band: Float, high: Float) {
+        let a1 = coefficients.a1, a2 = coefficients.a2, a3 = coefficients.a3
         let v3 = input - ic2
         let v1 = a1 * ic1 + a2 * v3
         let v2 = ic2 + a2 * ic1 + a3 * v3

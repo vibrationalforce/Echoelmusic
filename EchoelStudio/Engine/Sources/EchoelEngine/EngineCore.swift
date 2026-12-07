@@ -2412,7 +2412,7 @@ public final class EngineCore: @unchecked Sendable {
     /// between two of them (the master's balance) does not depend on where the device's buffers
     /// fall. Inside the song loop its two ends are points too, and the grid goes no further: no
     /// line aims at a place before the loop's start or after its end, which the loop never plays.
-    private func gridGains<Curve: GainCurve>(at offset: Int, frames: Int, curve: Curve) -> (Float, Float) {
+    private func gridGains<Curve: RecordedGainCurve>(at offset: Int, frames: Int, curve: Curve) -> (Float, Float) {
         let step = Int64(Self.gainSegment)
         let sample = mixSample + Int64(offset)
         var below = (sample >= 0 ? sample : sample - step + 1) / step * step
@@ -2421,9 +2421,12 @@ public final class EngineCore: @unchecked Sendable {
             below = Swift.max(below, loop.start)
             above = Swift.min(above, loop.end)
         }
-        let atBelow = curve.gains(at: tick(at: Int(below - mixSample), of: frames))
+        // A body take can end abruptly at a tick. Evaluate its grid samples on the real tempo
+        // map, including ramps, independently of the boundaries of the current audio buffer.
+        let recordedClock = current?.snapshot.rendersRecordedMotion == true && curve.usesRecordedTime ? current?.snapshot.time : nil
+        let atBelow = curve.gains(at: recordedClock?.position(atSample: below) ?? tick(at: Int(below - mixSample), of: frames))
         guard sample != below, above > below else { return atBelow }
-        let atAbove = curve.gains(at: tick(at: Int(above - mixSample), of: frames))
+        let atAbove = curve.gains(at: recordedClock?.position(atSample: above) ?? tick(at: Int(above - mixSample), of: frames))
         guard sample != above else { return atAbove }
         let t = Float(sample - below) / Float(above - below)
         return (atBelow.0 + (atAbove.0 - atBelow.0) * t, atBelow.1 + (atAbove.1 - atBelow.1) * t)
@@ -2464,7 +2467,7 @@ public final class EngineCore: @unchecked Sendable {
     /// where `memory` ended the last chunk; a lane's gains follow the song's 64-frame grid
     /// (`gridGains`), and gains held off it are crossfaded in over 64 frames (`offGrid`), so a curve is
     /// followed and nothing steps. `memory` then holds the end.
-    private func mix<Curve: GainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
+    private func mix<Curve: RecordedGainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
                                        into left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>,
                                        frames: Int, curve: Curve?, fixed: (Float, Float),
                                        memory: UnsafeMutablePointer<Float>?, meter: Int = -1, spatial: Int = -1) {
@@ -2515,7 +2518,7 @@ public final class EngineCore: @unchecked Sendable {
     /// same 64-frame segments and the same memory, but the pan becomes the object's place — the
     /// source is placed by its spatializer and joins both sides at the gains' constant-power
     /// level — and while the switch moves, the stereo and the spatial signal crossfade.
-    private func mixSpatial<Curve: GainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
+    private func mixSpatial<Curve: RecordedGainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
                                               into left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>,
                                               frames: Int, curve: Curve?, fixed: (Float, Float),
                                               memory: UnsafeMutablePointer<Float>?, meter: Int, point: Int) {

@@ -533,6 +533,15 @@ final class DocumentController {
         startSong(writing: true, from: starter)
     }
 
+    /// Save a reviewed portable take as a separate song before switching documents. A refusal
+    /// to leave the current song keeps the new package in the user's library.
+    func importEarlierTake(_ take: LegacySharedTake) async throws {
+        let destination = library
+        let url = try await Task.detached(priority: .userInitiated) { try take.save(in: destination) }.value
+        refresh()
+        _ = open(url)
+    }
+
     /// A new song from a starter. `writing: false` keeps it off the disk until its first edit:
     /// the starter the launch opens in place of a song must not become the newest song over the
     /// user's — after a false alarm the next healthy launch would open it instead (R8). A first
@@ -1651,10 +1660,12 @@ final class DocumentController {
             media += track.clips.filter { placed.contains($0.id) }.compactMap { $0.audio?.media }
             if track.instrument.device == .sampler, let sample = track.instrument.sample { media.append(sample) }
             if let table = track.instrument.heardWavetable { media.append(table) }
+            media += track.inserts.filter { !$0.isBypassed }.compactMap(ConvolutionInsert.media(of:))
             return media
         })
         var unheard = UnheardAudio()
-        for file in project.media where played.contains(file.id) && buffers[file.id] == nil {
+        let missingResponses = OfflineRender.unavailableImpulseResponses(in: project, samples: buffers)
+        for file in project.media where played.contains(file.id) && (buffers[file.id] == nil || missingResponses.contains(file.id)) {
             switch notLoaded[file.id] {
             case .overBudget: unheard.unfit.append(file.name)
             case .noFreeMemory: unheard.noFreeMemory.append(file.name)
@@ -2156,6 +2167,16 @@ final class DocumentController {
         dropBufferUnlessHeld(imported.file.id)
     }
 
+    /// The IR is copied into the portable package and placed on the track in one undo step.
+    func importConvolution(_ source: URL, onto track: TrackID) async {
+        let insert = InsertID()
+        guard let imported = await importMedia(source, impulse: true, placing: { file, _ in
+            ConvolutionInsert.commands(file: file, on: track, id: insert)
+        }) else { return }
+        perform(imported.commands, title: "Import Convolution IR")
+        dropBufferUnlessHeld(imported.file.id)
+    }
+
     /// Copies an audio file into the song and cuts the synth's wavetable from it — the track's
     /// synth on its Wavetable engine — one undo step.
     func importWavetable(_ source: URL, onto track: TrackID) async {
@@ -2432,7 +2453,7 @@ final class DocumentController {
     /// open — or when another song was opened meanwhile. With `hearingTempoIn` (quarter notes in a
     /// bar), the decoded file is also listened to for its tempo off the main thread, and `placing`
     /// gets what was heard (nil: no steady pulse, or not asked).
-    private func importMedia(_ source: URL, hearingTempoIn beatsPerBar: Double? = nil,
+    private func importMedia(_ source: URL, impulse: Bool = false, hearingTempoIn beatsPerBar: Double? = nil,
                              placing: (MediaFile, DetectedTempo?) -> [Command]) async
         -> (file: MediaFile, commands: [Command])? {
         starterKeepsItsOwnPackage()
@@ -2459,7 +2480,7 @@ final class DocumentController {
             // A file picked outside the app is readable only inside this scope.
             let scoped = source.startAccessingSecurityScopedResource()
             defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-            let decoded = Result { try AudioFileImport.importFile(source, into: package, id: id) }
+            let decoded = Result { try AudioFileImport.importFile(source, into: package, id: id, impulse: impulse) }
             guard let beatsPerBar, let imported = try? decoded.get() else { return (decoded, nil) }
             return (decoded, TempoDetector.detect(imported.buffer, beatsPerBar: beatsPerBar))
         }.value
@@ -2545,6 +2566,10 @@ final class DocumentController {
             return
         }
         guard let cut = RegionBake.project(project, track: trackID, region: regionID) else { return }
+        if let missing = OfflineRender.unavailableImpulseResponses(in: cut, samples: buffers).first {
+            lastError = "Nothing was baked: " + (cut.mediaFile(missing)?.name ?? "an audio file") + " is unavailable."
+            return
+        }
         let rate = file.sampleRate
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let offline = await plugins.offlineUnits(for: cut, sampleRate: rate)

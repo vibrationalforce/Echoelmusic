@@ -327,7 +327,7 @@ final class PluginHost {
             if track.kind == .instrument, track.instrument.device == .plugin, let plugin = track.instrument.plugin {
                 wanted[.instrument(track.id)] = Wanted(component: plugin, state: track.instrument.pluginState)
             }
-            for insert in track.inserts {
+            for insert in track.inserts where insert.plugin != ConvolutionInsert.component {
                 wanted[.insert(insert.id)] = Wanted(component: insert.plugin, state: insert.state)
             }
         }
@@ -766,7 +766,7 @@ final class PluginHost {
                 }
             }
             var chain: [HostedEffect] = []
-            for insert in track.inserts where !insert.isBypassed {
+            for insert in track.inserts where !insert.isBypassed && insert.plugin != ConvolutionInsert.component {
                 if let made = await Self.instantiate(insert.plugin, isEffect: true, sampleRate: sampleRate, state: insert.state) {
                     chain.append(Self.effect(made.unit, insert: insert.id, sampleRate: sampleRate, clock: made.clock))
                 } else {
@@ -855,7 +855,7 @@ final class PluginHost {
                                      make: { .setPluginState(track.id, $0) }) {
                 commands.append(command)
             }
-            for insert in track.inserts {
+            for insert in track.inserts where insert.plugin != ConvolutionInsert.component {
                 if let command = capture(.insert(insert.id), expected: insert.plugin, stored: insert.state, only: only,
                                          make: { .setInsertState(track: track.id, insert.id, $0) }) {
                     commands.append(command)

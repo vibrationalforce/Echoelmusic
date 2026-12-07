@@ -153,9 +153,12 @@ function parseSong(pkg) {
   const bom = raw.startsWith("\uFEFF") ? "\uFEFF" : "";
   const text = raw.slice(bom.length);
   const doc = JSON.parse(text);
-  if (!doc || !Number.isInteger(doc.formatVersion) || doc.formatVersion < 1 || doc.formatVersion > 5 ||
+  if (!doc || !Number.isInteger(doc.formatVersion) || doc.formatVersion < 1 || doc.formatVersion > 6 ||
       !Array.isArray(doc.tracks) || typeof doc.name !== "string" || !Number.isFinite(doc.tempo)) {
-    throw Error("This editor supports Studio song formats 1–5 with a name, tempo and tracks.");
+    throw Error("This editor supports Studio song formats 1–6 with a name, tempo and tracks.");
+  }
+  if (doc.formatVersion < 6 && doc.tracks.some(track => track?.spatialObject != null)) {
+    throw Error("A song with authored 3D objects must use Studio format 6.");
   }
   const ids = new Set();
   const paths = [["name"], ["tempo"]];

@@ -77,6 +77,8 @@ final class StoredNamesTests: XCTestCase {
             "tubeEQ": "Low Shelf Lift",
             "valveCompressor": "Light Compression",
             "consoleChannel": "Low Cut",
+            "liveEQ": "Bass Lift",
+            "deepmasterLive": "Live Headroom",
         ]
         for effect in StandardEffect.allCases where effect != .squish && effect != .deepmaster {
             XCTAssertEqual(EffectFactorySlot.initial.name(for: effect), "Initial")
@@ -245,7 +247,7 @@ final class StoredNamesTests: XCTestCase {
         // position — so a standard effect's id is never changed; a new effect adds its own at the end.
         XCTAssertEqual(StandardEffect.allCases.map(\.component.subtype),
                        ["eEQ5", "eCmp", "eDly", "eRvb", "eCho", "ePhs", "eFlg", "eLim", "eSat", "eTrm", "eBit", "eTap",
-                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr", "eBus", "eTEq", "eVCp", "eCon", "eMbL"].map(PluginComponent.code),
+                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr", "eBus", "eTEq", "eVCp", "eCon", "eMbL", "eLEQ", "eDpL"].map(PluginComponent.code),
                        "never change a standard effect's id; a new effect goes at the end")
     }
 

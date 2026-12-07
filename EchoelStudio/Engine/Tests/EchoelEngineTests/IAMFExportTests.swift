@@ -78,6 +78,18 @@ final class IAMFExportTests: XCTestCase {
                 XCTAssertTrue(stream.dropLast().allSatisfy { $0.trimEnd == 0 })
                 if channel >= 2 { XCTAssertTrue(stream.allSatisfy { $0.payload.allSatisfy { $0 == 0 } }) }
             }
+            // "Correct length" also requires the audible tail of W to be present before the padding.
+            let stem = try Data(contentsOf: XCTUnwrap(stems.first))
+            let expectedW: [UInt8] = stem.withUnsafeBytes { raw in
+                (0..<length).flatMap { i -> [UInt8] in
+                    let l = Float(bitPattern: UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 8 * i, as: UInt32.self)))
+                    let r = Float(bitPattern: UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 8 * i + 4, as: UInt32.self)))
+                    let code = WAVFile.integer((l + r) * Float(0.5.squareRoot()), bits: 24)
+                    return (0..<3).map { UInt8(truncatingIfNeeded: code >> (8 * $0)) }
+                }
+            }
+            let decodedW = packets.filter { $0.channel == 0 }.flatMap { $0.payload.dropLast(3 * $0.trimEnd) }
+            XCTAssertEqual(decodedW, expectedW)
             let second = work.appendingPathComponent("repeat-\(length).iamf")
             try IAMFExport.assemble(plan, title: "Left 🎛", partFiles: stems, frameCount: length, to: second)
             XCTAssertEqual(try Data(contentsOf: second), first)

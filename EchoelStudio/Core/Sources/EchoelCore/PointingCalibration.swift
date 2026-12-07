@@ -112,6 +112,19 @@ public struct PointingCalibration: Sendable {
         return Position(reference: reference, right: max(-1, min(1, right)), up: max(-1, min(1, up)))
     }
 
+    /// The complete measured direction around the neutral basis. At a pole the azimuth
+    /// is undefined, so keep the user's preceding azimuth. IMU observations never set distance.
+    public mutating func objectPosition(at now: Double, keeping authored: SpatialPosition) -> (UUID, SpatialPosition)? {
+        guard let current = measured(at: now), let neutral, let reference else { return nil }
+        let n = neutral.ray, p = current.ray, h = neutral.horizontal
+        let forward = p.x * n.x + p.y * n.y + p.z * n.z
+        let right = (p.x * n.y - p.y * n.x) / h
+        let up = p.z * h - n.z * (p.x * n.x + p.y * n.y) / h
+        let azimuth = hypot(right, forward) > 1e-8 ? -atan2(right, forward) * 180 / .pi : authored.azimuth
+        return (reference, SpatialPosition(azimuth: azimuth, elevation: asin(max(-1, min(1, up))) * 180 / .pi,
+                                           distance: authored.distance))
+    }
+
     private mutating func measured(at now: Double) -> PointingDirection? {
         guard let timestamp, now.isFinite, (0...PhoneMotion.maximumGapSeconds).contains(now - timestamp) else {
             forgetNeutral()

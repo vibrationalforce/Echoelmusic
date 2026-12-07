@@ -2,6 +2,16 @@ import XCTest
 @testable import EchoelDSP
 
 final class StrapBeatHistoryTests: XCTestCase {
+    func testIntervalReadDeadlineIsIndependentOfSubsequentRatePackets() throws {
+        var history = StrapBeatHistory(maximumAgeSeconds: 3)
+        history.receive(try XCTUnwrap(HeartRateMeasurement([0x16, 72, 0, 3])), at: 1)
+        history.receive(try XCTUnwrap(HeartRateMeasurement([6, 72])), at: 3.5)
+        XCTAssertTrue(history.hasFreshIntervals(at: 4))
+        XCTAssertFalse(history.hasFreshIntervals(at: 4.001))
+        XCTAssertFalse(history.hasFreshIntervals(at: 0.5))
+        XCTAssertFalse(history.hasFreshIntervals(at: .nan))
+    }
+
     func testBPMOnlyNotificationsDoNotRenewOlderBeatIntervals() throws {
         let pair: [UInt8] = [0x10, 0x03, 0x30, 0x03]
         let intervals = Array(repeating: pair, count: 8).flatMap { $0 }

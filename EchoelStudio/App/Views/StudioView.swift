@@ -264,6 +264,7 @@ struct StudioView: View {
         case .clipEditor(let track): ClipEditorView(trackID: track)
         case let .clip(track, clip): ClipEditorView(trackID: track, clipID: clip)
         case .share(let url): ShareSheet(url: url).ignoresSafeArea()
+        case .spatialObject(let track): SpatialObjectView(track: track)
         case .effects(let track): EffectsView(owner: .track(track))
         case .masterEffects: EffectsView(owner: .master)
         case .store: StoreView()
@@ -319,6 +320,7 @@ struct StudioView: View {
                 engine.chooseClickSound(url)
             }, cancel: { router.sheet = nil })
             .ignoresSafeArea()
+        case .importEarlierTake: EarlierTakeImportView()
         case .importMIDI:
             AudioFilePicker(pick: { url in
                 router.sheet = nil
@@ -1492,6 +1494,7 @@ struct SongMenu: View {
                 // Every sound, video and picture the device holds for Echoel, to hear and place (Recovery 7).
                 Button("Browser…", systemImage: "square.grid.2x2") { router.sheet = .browser }
                 // A Standard MIDI File as new instrument tracks; an empty song takes its tempo and meter.
+                Button("Import 10.79 Take…", systemImage: "music.note.list") { router.sheet = .importEarlierTake }
                 Button("Import MIDI…", systemImage: "square.and.arrow.down") { router.sheet = .importMIDI }
                 // The song's subtitles, from Transcribe on a part's hold menu, to edit (SUBS).
                 Button("Subtitles…", systemImage: "captions.bubble") { router.sheet = .subtitles }

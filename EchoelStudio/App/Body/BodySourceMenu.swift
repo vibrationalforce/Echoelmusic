@@ -25,6 +25,7 @@ struct BodySourceMenu: View {
     @Environment(HealthHeartRate.self) private var health
     @Environment(PhoneMotionSource.self) private var phoneMotion
     @Environment(ProjectStore.self) private var store
+    @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
 
     var body: some View {
@@ -100,6 +101,22 @@ struct BodySourceMenu: View {
             } else if phoneMotion.isOn {
                 Button("Record Phone Motion in Song") { phoneMotion.beginMotionTake(in: store, engine: engine) }
                     .disabled(phoneMotion.status != .measuring || !engine.isPlaying)
+            }
+            let motionTakes = store.project.bodyTakes.filter { PhoneMotion.sources.contains($0.source) }
+            if !motionTakes.isEmpty {
+                let included = motionTakes.contains { $0.enabled }
+                let document = store.documentGeneration
+                Button(included ? "Exclude Recorded Motion from Exports" : "Include Recorded Motion in Exports") {
+                    guard document == store.documentGeneration else { return }
+                    let edits: [Command] = store.project.bodyTakes.compactMap { take in
+                        guard PhoneMotion.sources.contains(take.source), take.enabled == included else { return nil }
+                        var updated = take
+                        updated.enabled = !included
+                        return .setBodyTake(updated)
+                    }
+                    _ = documents.attempt(edits, title: "Recorded Motion in Exports")
+                }
+                .disabled(phoneMotion.isRecording)
             }
             if let message = phoneMotion.takeMessage { Text(message) }
         }

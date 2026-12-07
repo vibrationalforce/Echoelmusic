@@ -167,7 +167,7 @@ final class VideoTrackTests: XCTestCase {
         XCTAssertEqual(try ProjectCodec.decode(data), p)
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         // Video arrived with format 4; a song is saved in today's format.
-        XCTAssertEqual(root["formatVersion"] as? Int, Project.currentFormatVersion)
+        XCTAssertEqual(root["formatVersion"] as? Int, Project.baselineFormatVersion)
         let media = try XCTUnwrap(root["media"] as? [[String: Any]])
         XCTAssertEqual(media.first?["kind"] as? String, "video")
         XCTAssertEqual(Set(try XCTUnwrap(media.last).keys), ["id", "name", "path", "frameCount", "sampleRate"],

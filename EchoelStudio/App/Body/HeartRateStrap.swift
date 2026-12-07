@@ -73,6 +73,18 @@ final class HeartRateStrap: NSObject {
 
     var isOn: Bool { status != .off }
 
+    /// The strap owns these values. Another producer's writes to the shared modulation bus
+    /// cannot enter its OSC batch. Both deadlines are checked when the connection reads them.
+    var connectionReading: BodyEgressReading? {
+        let now = nowMilliseconds
+        guard isOn, pulse.source == .ble, pulse.freshValue(at: now) != nil,
+              let beatsPerMinute else { return nil }
+        let intervalsAreFresh = beatHistory.hasFreshIntervals(at: Double(now) / 1_000)
+        let hrv = intervalsAreFresh && beatHistory.readings.hrv != nil ? gliding[.hrv] : nil
+        let coherence = intervalsAreFresh && beatHistory.readings.coherence != nil ? gliding[.coherence] : nil
+        return BodyEgressReading(source: .ble, beatsPerMinute: Double(beatsPerMinute), hrv: hrv, coherence: coherence)
+    }
+
     /// The musician turned the strap on.
     func start() {
         guard !isOn else { return }

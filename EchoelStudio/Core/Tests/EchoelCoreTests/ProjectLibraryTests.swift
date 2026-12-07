@@ -120,7 +120,7 @@ final class ProjectLibraryTests: XCTestCase {
         try Command.setTempo(bpm: 128).apply(to: &project)
         try library.write(project, to: url)
         let document = url.appendingPathComponent(ProjectLibrary.documentName)
-        let today = "\"formatVersion\" : \(Project.currentFormatVersion)"
+        let today = "\"formatVersion\" : \(Project.baselineFormatVersion)"
         let json = try XCTUnwrap(String(data: Data(contentsOf: document), encoding: .utf8))
         XCTAssertTrue(json.contains(today), "the encoder's spacing changed; the replacement would not land")
         try Data(json.replacingOccurrences(of: today, with: "\"formatVersion\" : 99").utf8).write(to: document)

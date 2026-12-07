@@ -85,6 +85,8 @@ public enum Command: Codable, Equatable, Sendable {
     // Mixer
     case setVolume(MixerTarget, db: Double)
     case setPan(MixerTarget, pan: Double)
+    case setSpatialPosition(track: TrackID, position: SpatialPosition?)
+    case setSpatialAxis(track: TrackID, axis: SpatialAxis, value: Double)
     case setMute(TrackID, Bool)
     case setSolo(TrackID, Bool)
     /// Sets a track's send into a return track; nil removes the send.
@@ -815,6 +817,14 @@ extension Command {
             if let state, state.count > PluginComponent.maximumStateBytes {
                 throw CommandError.invalidValue(parameter: "state", reason: "larger than \(PluginComponent.maximumStateBytes) bytes")
             }
+            if project.tracks[t].inserts[i].plugin == ConvolutionInsert.component {
+                var updated = project.tracks[t].inserts[i]
+                updated.state = state
+                guard let media = ConvolutionInsert.media(of: updated), let file = project.mediaFile(media),
+                      ConvolutionInsert.accepts(file) else {
+                    throw CommandError.invalidValue(parameter: "state", reason: "requires an audio impulse response of up to one second")
+                }
+            }
             project.tracks[t].inserts[i].state = state
 
         case let .setInsertKeyInput(trackID, id, key):
@@ -826,6 +836,9 @@ extension Command {
             guard !project.hasInsert(id) else { throw CommandError.duplicateID(id.description) }
             guard plugin.role == .effect else {
                 throw CommandError.invalidValue(parameter: "plugin", reason: "must be an effect (type aufx)")
+            }
+            guard plugin != ConvolutionInsert.component else {
+                throw CommandError.invalidValue(parameter: "master", reason: "render impulse responses belong to a track")
             }
             guard project.storedMasterInserts.count < Insert.maximumPerTrack else {
                 throw CommandError.invalidValue(parameter: "master", reason: "has \(Insert.maximumPerTrack) inserts already")
@@ -880,6 +893,10 @@ extension Command {
             project.media.remove(at: m)
             // Nothing may point at a file the song no longer has.
             for t in project.tracks.indices {
+                let trackID = project.tracks[t].id
+                for insert in project.tracks[t].inserts where ConvolutionInsert.media(of: insert) == id {
+                    try Command.removeInsert(track: trackID, insert.id).apply(to: &project)
+                }
                 if project.tracks[t].instrument.sample == id {
                     project.tracks[t].instrument.sample = nil
                     project.tracks[t].instrument.slices = nil
@@ -900,6 +917,31 @@ extension Command {
                 throw CommandError.invalidValue(parameter: "db", reason: "must be within \(MixerStrip.volumeRange)")
             }
             try project.withMixer(target) { $0.volumeDB = db }
+
+        case let .setSpatialAxis(id, axis, value):
+            guard var position = project.track(id)?.spatialObject?.position else {
+                throw CommandError.invalidValue(parameter: "position", reason: "place the spatial object first")
+            }
+            position[keyPath: axis.field] = value
+            try Command.setSpatialPosition(track: id, position: position).apply(to: &project)
+
+        case let .setSpatialPosition(id, position):
+            let index = try project.requireTrack(id)
+            let track = project.tracks[index]
+            guard track.kind == .audio || track.kind == .instrument else {
+                throw CommandError.invalidValue(parameter: "track", reason: "spatial objects use an audio or instrument track")
+            }
+            if let position {
+                guard position.isValid, let number = project.spatialNumbers[id], (1...0xeffe).contains(number) else {
+                    throw CommandError.invalidValue(parameter: "position", reason: "outside the ADM polar coordinate range")
+                }
+                project.tracks[index].spatialObject = SpatialObject(number: number, position: position)
+            } else {
+                project.tracks[index].spatialObject = nil
+                project.automation.removeAll { $0.target.owner == .track(id) && SpatialAxis(key: $0.target.key) != nil }
+                project.midiMappings.removeAll { $0.target.owner == .track(id) && SpatialAxis(key: $0.target.key) != nil }
+                project.modRoutes.removeAll { $0.target.owner == .track(id) && SpatialAxis(key: $0.target.key) != nil }
+            }
 
         case let .setPan(target, pan):
             guard pan.isFinite, MixerStrip.panRange.contains(pan) else {

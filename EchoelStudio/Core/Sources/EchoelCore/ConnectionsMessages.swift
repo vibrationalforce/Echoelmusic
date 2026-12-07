@@ -119,7 +119,8 @@ public enum ConnectionsOSC {
 }
 
 /// ADM-OSC (github.com/immersive-audio-live/ADM-OSC): every track of the song as one audio
-/// object, object `n` = track `n` in song order, 1-based. Its position is the track's pan on the
+/// object. An explicitly placed object keeps its number and three saved coordinates. Otherwise
+/// the first free number in song order and the track's stereo pan supply its position on the
 /// horizontal circle at the reference distance — what a stereo pan means in a room — sent as the
 /// packed `/aed` the standard's minimum implementation requires of a sender (and lets a receiver
 /// ignore the single leaves); its gain is the track's live level. Nothing of the body is in it:
@@ -156,16 +157,25 @@ public struct ADMObject: Equatable, Sendable {
     /// The objects for one ADM-OSC update, in song order at the fractional tick heard on the output.
     public static func tracks(in project: Project, atPosition position: Double,
                               level: (TrackID) -> Double) -> [ADMObject] {
-        var panLanes: [TrackID: AutomationLane] = [:]
-        for lane in project.automation where lane.target.key == .pan {
-            // Like Project.automation(for:), take the first lane if a document repeats an address.
-            if case .track(let id) = lane.target.owner, panLanes[id] == nil {
-                panLanes[id] = lane
-            }
+        let numbers = project.spatialNumbers
+        var lanes: [ParameterAddress: AutomationLane] = [:]
+        for lane in project.automation where lane.target.key == .pan || SpatialAxis(key: lane.target.key) != nil {
+            if lanes[lane.target] == nil { lanes[lane.target] = lane }
         }
         return project.tracks.enumerated().map { offset, track in
-            let pan = panLanes[track.id]?.value(atPosition: position) ?? track.mixer.pan
-            return ADMObject.track(index: offset + 1, pan: pan, level: level(track.id))
+            let number = numbers[track.id] ?? offset + 1
+            let gain = level(track.id)
+            guard var pose = track.spatialObject?.position else {
+                let pan = lanes[.pan(track.id)]?.value(atPosition: position) ?? track.mixer.pan
+                return ADMObject.track(index: number, pan: pan, level: gain)
+            }
+            for axis in SpatialAxis.allCases {
+                if let value = lanes[.init(.track(track.id), axis.key)]?.value(atPosition: position) {
+                    pose[keyPath: axis.field] = value
+                }
+            }
+            return ADMObject(index: number, azimuth: Float(pose.azimuth), elevation: Float(pose.elevation),
+                             distance: Float(pose.distance), gain: Float(gain))
         }
     }
 
