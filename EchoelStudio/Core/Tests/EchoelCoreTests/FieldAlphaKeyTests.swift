@@ -42,4 +42,25 @@ final class FieldAlphaKeyTests: XCTestCase {
         short.withUnsafeMutableBytes { FieldAlphaKey.keyBGRA($0, width: 2, height: 1, bytesPerRow: 8) }
         XCTAssertEqual(short, [10, 20, 30, 40])
     }
+
+    func testIncompleteOrUnrepresentableLayoutsLeaveTheWholeFrameUnchanged() {
+        let input: [UInt8] = [80, 40, 10, 255, 120, 60, 30, 255, 0]
+        for (width, height, stride) in [(1, 3, 4), (1, 2, Int.max), (Int.max, 1, 4), (1, Int.max, 8), (1, 1, 0)] {
+            var pixels = input
+            let accepted = pixels.withUnsafeMutableBytes {
+                FieldAlphaKey.keyBGRA($0, width: width, height: height, bytesPerRow: stride)
+            }
+            XCTAssertFalse(accepted)
+            XCTAssertEqual(pixels, input)
+        }
+        var lastRowWithoutPadding: [UInt8] = [80, 40, 10, 0, 123, 123, 123, 123, 120, 60, 30, 0]
+        let accepted = lastRowWithoutPadding.withUnsafeMutableBytes {
+            FieldAlphaKey.keyBGRA($0, width: 1, height: 2, bytesPerRow: 8)
+        }
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(lastRowWithoutPadding[3], 80)
+        XCTAssertEqual(lastRowWithoutPadding[11], 120)
+        XCTAssertEqual(Array(lastRowWithoutPadding[4..<8]), [123, 123, 123, 123])
+    }
+
 }

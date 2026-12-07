@@ -78,6 +78,9 @@ private struct IdeaPage: View {
                         }
                     }
                     if let kickClip {
+                        if !sketch.isEmpty {
+                            kickPreview(sketch.firstBarKicks, meter: project.timeSignature, target: target)
+                        }
                         NoteText("Follows the timing and accents of MIDI kick 36 in “\(kickClip.name)”. The clip repeats from the start of the idea.")
                     }
                 }
@@ -100,6 +103,28 @@ private struct IdeaPage: View {
         .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }
         .onDisappear { engine.stopAudition() }
+    }
+
+    private func kickPreview(_ hits: [IdeaEngine.Sketch], meter: TimeSignature, target: Track?) -> some View {
+        let page = Array(hits.prefix(16))
+        let beatTicks = Double(MusicalTime.ticksPerBeat(meter))
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            NoteText("Bass hits in bar one: \(hits.count). Tap a beat to audition its accent.")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: pulseWidth))], alignment: .leading) {
+                ForEach(page.indices, id: \.self) { index in
+                    let hit = page[index]
+                    let beat = NumberText.string(1 + Double(hit.start) / beatTicks, decimalsUpTo: 3)
+                    Button("Beat " + beat) {
+                        if let target, !recording.isRecording {
+                            engine.audition(track: target.id, pitch: hit.pitch, velocity: hit.velocity)
+                        }
+                    }
+                    .accessibilityLabel("Beat \(beat), MIDI note \(hit.pitch), velocity \(hit.velocity)")
+                    .disabled(target == nil || recording.isRecording)
+                }
+            }
+            if hits.count > page.count { NoteText("Showing the first \(page.count) hits.") }
+        }
     }
 
     private func pulsePreview(_ notes: [IdeaEngine.Sketch], on target: Track?) -> some View {

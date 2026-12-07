@@ -111,6 +111,7 @@ final class IdeaEngineTests: XCTestCase {
             let bass = sketch.notes.filter { $0.pitch < 48 }
             XCTAssertEqual(bass.map(\.start), [0, late, bar, bar + late])
             XCTAssertEqual(bass.map(\.velocity), [120, 90, 120, 90])
+            XCTAssertEqual(sketch.firstBarKicks, Array(bass.prefix(2)))
             input.kickClip = Clip(name: "Offbeat kick", length: bar, notes: [
                 Note(pitch: 36, start: bar / 4, length: 80)])
             let alternate = IdeaEngine.propose(input)

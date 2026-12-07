@@ -3,8 +3,8 @@ import Foundation
 /// Factory mappings use only destinations already consumed by Studio's modulation engine.
 /// They never start a sensor, change a base value, enable a connection, or write new song keys.
 public enum MappingPreset: String, CaseIterable, Sendable {
-    case tiltPan = "Tilt Pan"
     case motionXY = "Tilt XY: Pan and Filter"
+    case tiltPan = "Tilt Pan"
     case tiltFilter = "Tilt Filter"
     case turnPan = "Turn Pan"
     case movementFilter = "Movement Filter"
@@ -12,9 +12,9 @@ public enum MappingPreset: String, CaseIterable, Sendable {
     case heartFilter = "Heart Rate Filter"
     case hrvFilter = "HRV Filter"
     case coherencePan = "Coherence Pan"
+    case envelopeFilter = "Envelope Filter"
     case lfoPan = "Bar LFO Pan"
     case weaveFilter = "Bar Weave Filter"
-    case envelopeFilter = "Envelope Filter"
 
     public struct RouteSpec: Equatable, Sendable {
         public let source: ModulationSource
@@ -35,8 +35,8 @@ public enum MappingPreset: String, CaseIterable, Sendable {
         return sources
     }
 
-    /// The stable order of factory cases is the ranking. Inputs are explicitly measured or
-    /// song-generated. The same project and source set always yield the same recommendation.
+    /// Case order ranks the compatible presets. Both tilt axes precede a single axis, and
+    /// measured sources precede the song clock, which is always available.
     public static func suggested(in project: Project, track: TrackID,
                                  available: Set<ModulationSource>) -> MappingPreset? {
         allCases.first { preset in

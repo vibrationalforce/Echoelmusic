@@ -89,6 +89,8 @@ public enum IdeaEngine {
         public let remarks: [Remark]
         /// One chord note from each of the first bar’s four strikes, to audition its accents.
         public let firstBarPulses: [Sketch]
+        /// Bass strikes from the selected kick loop in bar one, with the exact MIDI onset and accent.
+        public fileprivate(set) var firstBarKicks: [Sketch] = []
 
         public var isEmpty: Bool { notes.isEmpty }
 
@@ -163,6 +165,7 @@ public enum IdeaEngine {
         var notes: [Sketch] = []
         var sounding: [Int] = []
         var firstBarPulses: [Sketch] = []
+        var firstBarKicks: [Sketch] = []
         for bar in 0..<bars {
             let ranked = ChordSuggest.ranked(after: chords.last, sounding: sounding, in: request.context).filter { !$0.borrowed }
             guard let chord = pick(bar: bar, of: bars, from: ranked, own: own, after: chords.last, seed: request.seed) else { break }
@@ -183,7 +186,9 @@ public enum IdeaEngine {
                 for (index, hit) in hits.enumerated() {
                     let next = index + 1 < hits.count ? hits[index + 1].tick : start + barTicks
                     let duration = min(next - hit.tick, MusicalTime.ticksPerQuarter)
-                    notes.append(Sketch(pitch: low, velocity: hit.velocity, start: hit.tick, length: duration))
+                    let bass = Sketch(pitch: low, velocity: hit.velocity, start: hit.tick, length: duration)
+                    notes.append(bass)
+                    if bar == 0 { firstBarKicks.append(bass) }
                 }
             } else if request.bass {
                 notes.append(contentsOf: bassLine(under: chord, from: start, barTicks: barTicks, meter: request.meter, seed: request.seed))
@@ -192,7 +197,7 @@ public enum IdeaEngine {
             sounding = voiced
         }
         return Proposal(chords: chords, notes: notes, length: Tick(chords.count) * barTicks, remarks: [],
-                        firstBarPulses: firstBarPulses)
+                        firstBarPulses: firstBarPulses, firstBarKicks: firstBarKicks)
     }
 
     /// The chord of one bar: the tonic's first, a turn back on the last bar of four or more, else

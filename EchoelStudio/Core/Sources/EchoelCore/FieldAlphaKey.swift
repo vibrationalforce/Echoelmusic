@@ -22,12 +22,13 @@ public enum FieldAlphaKey {
 
     /// Keys every pixel of a BGRA image in place: `height` rows of `width` pixels, each row
     /// `bytesPerRow` apart. Rows or sizes that do not fit the buffer are left as they are.
-    public static func keyBGRA(_ bytes: UnsafeMutableRawBufferPointer, width: Int, height: Int, bytesPerRow: Int) {
-        guard width > 0, height > 0, bytesPerRow >= width * 4 else { return }
-        guard let base = bytes.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+    @discardableResult
+    public static func keyBGRA(_ bytes: UnsafeMutableRawBufferPointer, width: Int, height: Int, bytesPerRow: Int) -> Bool {
+        guard width > 0, height > 0, width <= bytesPerRow / 4,
+              bytes.count >= width * 4, height - 1 <= (bytes.count - width * 4) / bytesPerRow,
+              let base = bytes.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return false }
         for row in 0..<height {
             let start = row * bytesPerRow
-            guard start + width * 4 <= bytes.count else { return }
             var pixel = base + start
             for _ in 0..<width {
                 let keyed = key(b: pixel[0], g: pixel[1], r: pixel[2])
@@ -38,6 +39,7 @@ public enum FieldAlphaKey {
                 pixel += 4
             }
         }
+        return true
     }
 
     /// The pixel a straight-alpha layer gives laid over `under` — what an editor's "over"
