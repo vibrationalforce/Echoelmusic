@@ -130,7 +130,7 @@ final class IAMFExportTests: XCTestCase {
         }
     }
 
-    private func directionPackets(_ edit: (inout Project, TrackID) throws -> Void) throws -> [Frame] {
+    private func directionPackets(rotation: FirstOrderRotation = .identity, _ edit: (inout Project, TrackID) throws -> Void) throws -> [Frame] {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
@@ -145,7 +145,7 @@ final class IAMFExportTests: XCTestCase {
         let littleEndian = [UInt32](repeating: Float(0.25).bitPattern.littleEndian, count: 2 * count)
         try littleEndian.withUnsafeBytes { try Data($0).write(to: stems[0]) }
         let file = work.appendingPathComponent("Object.iamf")
-        try IAMFExport.assemble(plan, title: "Object", partFiles: stems, frameCount: count, to: file)
+        try IAMFExport.assemble(plan, title: "Object", partFiles: stems, frameCount: count, rotation: rotation, to: file)
         return try frames(Data(contentsOf: file))
     }
 
@@ -195,6 +195,50 @@ final class IAMFExportTests: XCTestCase {
         try assertDirection([1, 0, 0], at: 250, in: packets)
         try assertDirection([0, 0, 1], at: 1_000, in: packets)
         try assertDirection([-1, 0, 0], at: 1_750, in: packets)
+    }
+
+    func testWholeFieldRollThenPitchThenYawPreservesTheOmnidirectionalChannel() throws {
+        // Start left. Roll lifts it overhead, pitch turns it to the back, yaw sends it right.
+        let turn = FirstOrderRotation(yawDegrees: 90, pitchDegrees: 90, rollDegrees: 90)
+        let packets = try directionPackets(rotation: turn) { song, track in
+            try Command.setSpatialPosition(track: track, position: .init(azimuth: 90, elevation: 0, distance: 0.75)).apply(to: &song)
+        }
+        for frame in [0, 959, 960, 2_099] {
+            try assertDirection([-0.75, 0, 0], at: frame, in: packets)
+        }
+    }
+
+    func testMixedBedAndObjectAreRotatedBeforeTheirCommonPeakGain() throws {
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        let (original, stems) = try fixture(1, directory: work)
+        var song = original.song
+        song.tracks[0].mixer.pan = 0
+        var bed = Track(name: "Bed", kind: .audio, regions: song.tracks[0].regions)
+        bed.output = 2
+        song.tracks.append(bed)
+        let media = try XCTUnwrap(song.media.first)
+        let sample = try XCTUnwrap(SampleBuffer(samples: [0.5], sampleRate: 48_000))
+        let plan = try XCTUnwrap(ADMExport.plan(for: song, samples: [media.id: sample]))
+        let files = [try XCTUnwrap(stems.first), work.appendingPathComponent("bed.f32")]
+        for (part, file) in zip(plan.parts, files) {
+            let channels: [Float] = part.role == .bed ? [0.9, -0.9] : [0.9 / sqrtf(2), 0.9 / sqrtf(2)]
+            try channels.map { $0.bitPattern.littleEndian }.withUnsafeBytes { try Data($0).write(to: file) }
+        }
+        let identityFile = work.appendingPathComponent("identity.iamf")
+        XCTAssertEqual(try IAMFExport.assemble(plan, title: "Mix", partFiles: files, frameCount: 1, to: identityFile), 1)
+        let file = work.appendingPathComponent("rotated.iamf")
+        let turn = FirstOrderRotation(yawDegrees: 45, pitchDegrees: 0, rollDegrees: 0)
+        let gain = try IAMFExport.assemble(plan, title: "Mix", partFiles: files, frameCount: 1, rotation: turn, to: file)
+        XCTAssertEqual(gain, 1 / (0.9 * sqrtf(2)), accuracy: 1e-6)
+        let packets = try frames(Data(contentsOf: file))
+        let expected = [1 / sqrt(2.0), 1, 0, 0] // W, Y, Z, X after peak scaling.
+        for (axis, level) in expected.enumerated() {
+            let data = try XCTUnwrap(packets.first { $0.channel == axis }).payload
+            let word = Int(data[0]) | Int(data[1]) << 8 | Int(data[2]) << 16
+            XCTAssertEqual(Double((word ^ 0x800000) - 0x800000), level * 8_388_607, accuracy: 2)
+        }
     }
 
     func testIncompleteStemLeavesNoDeliverableAndExistingDeliverySurvives() throws {

@@ -314,6 +314,7 @@ struct StudioView: View {
             .ignoresSafeArea()
         case .cameraTake(let track): CameraTakeView(track: track)
         case .exportVideo: VideoExportView()
+        case .exportIAMF: IAMFExportView()
         case .clickSound:
             AudioFilePicker(pick: { url in
                 router.sheet = nil
@@ -1655,6 +1656,10 @@ struct SongMenu: View {
             .disabled(documents.isExporting || !store.project.arrangementHasSound)
             ForEach(DocumentController.ImmersiveFormat.allCases, id: \.self) { format in
                 Button(format.menuTitle, systemImage: "dot.radiowaves.left.and.right") {
+                    if format == .iamf {
+                        router.sheet = .exportIAMF
+                        return
+                    }
                     Task {
                         let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
                         if let url = await documents.exportImmersive(format, plugins: engine.plugins) {

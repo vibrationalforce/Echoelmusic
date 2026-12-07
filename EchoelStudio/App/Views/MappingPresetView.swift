@@ -13,6 +13,7 @@ struct MappingPresetView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let track: TrackID
     @State private var preview: CreativeSongTool.Preview?
+    @State private var recordedPan: AutomationLane?
     @State private var pointingReference: UUID?
     @State private var feedback: String?
 
@@ -66,6 +67,13 @@ struct MappingPresetView: View {
                         Button("Turn On Phone Motion") { motion.start() }
                     }
                 }
+                if store.project.bodyTakes.contains(where: { PhoneMotion.sources.contains($0.source) }) {
+                    Section("Recorded Phone Motion") {
+                        Button("Preview as Track Pan Automation") { proposeRecordedPan() }
+                            .disabled(motion.isRecording)
+                        Text("Use one linear phone-motion route on stereo pan. An existing pan lane or 3D object path is protected.")
+                    }
+                }
                 Section("Factory Presets") {
                     ForEach(choices, id: \.self) { preset in
                         Button(preset.rawValue) { propose(preset) }
@@ -74,6 +82,7 @@ struct MappingPresetView: View {
                 }
                 if let preview {
                     Section("Preview") {
+                        if let recordedPan { RecordedPanCurve(lane: recordedPan) }
                         Text(preview.detail)
                         Button("Apply") {
                             if let pointingReference, motion.pointingPosition()?.reference != pointingReference {
@@ -83,11 +92,12 @@ struct MappingPresetView: View {
                             }
                             do {
                                 try preview.apply(to: store)
-                                tell("Mapping applied.")
+                                tell(recordedPan == nil ? "Mapping applied." : "Pan automation applied.")
                             } catch { tell("The song changed. Create a new preview.") }
                             self.preview = nil
                             pointingReference = nil
                         }
+                        .disabled(recordedPan != nil && motion.isRecording)
                         Button("Discard") { self.preview = nil; pointingReference = nil }
                     }
                 }
@@ -118,7 +128,23 @@ struct MappingPresetView: View {
         }
     }
 
+    private func proposeRecordedPan() {
+        pointingReference = nil
+        do {
+            let result = try RecordedPanAutomation.preview(in: store, track: track)
+            preview = result.edit
+            recordedPan = result.lane
+            feedback = nil
+            if voiceOver { AccessibilityNotification.Announcement(result.edit.detail).post() }
+        } catch {
+            preview = nil
+            recordedPan = nil
+            tell(error.localizedDescription)
+        }
+    }
+
     private func proposePointing() {
+        recordedPan = nil
         guard let measured = motion.pointingPosition() else {
             discardPointingPreview()
             tell("Pointing stopped. Set neutral again when measurements return.")
@@ -138,6 +164,7 @@ struct MappingPresetView: View {
     }
 
     private func propose(_ preset: MappingPreset) {
+        recordedPan = nil
         pointingReference = nil
         do {
             let result = try preset.preview(in: store, track: track)
@@ -153,5 +180,31 @@ struct MappingPresetView: View {
     private func tell(_ message: String) {
         feedback = message
         if voiceOver { AccessibilityNotification.Announcement(message).post() }
+    }
+}
+
+/// Pan from left (bottom) to right (top) over the recorded span. The accompanying preview describes the range for VoiceOver.
+private struct RecordedPanCurve: View {
+    let lane: AutomationLane
+
+    var body: some View {
+        Canvas { context, size in
+            guard let first = lane.points.first, let last = lane.points.last, last.tick > first.tick else { return }
+            let span = Double(last.tick - first.tick)
+            var centre = Path()
+            centre.move(to: CGPoint(x: 0, y: size.height / 2))
+            centre.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+            context.stroke(centre, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            var curve = Path()
+            for (index, point) in lane.points.enumerated() {
+                let x = CGFloat(Double(point.tick - first.tick) / span) * size.width
+                let y = CGFloat((1 - point.value) / 2) * (size.height - 2) + 1
+                let location = CGPoint(x: x, y: y)
+                if index == 0 { curve.move(to: location) } else { curve.addLine(to: location) }
+            }
+            context.stroke(curve, with: .color(.accentColor), lineWidth: 2)
+        }
+        .frame(height: 72)
+        .accessibilityHidden(true)
     }
 }

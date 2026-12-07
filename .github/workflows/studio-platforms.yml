@@ -1,0 +1,60 @@
+name: Studio Apple platforms
+
+on:
+  pull_request:
+    paths:
+      - 'EchoelStudio/**'
+      - '.github/workflows/studio-platforms.yml'
+      - '.github/actions/setup-xcodegen/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-platforms-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Shared libraries (${{ matrix.platform }})
+    runs-on: macos-26
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macOS, sdk: macosx }
+          - { platform: watchOS, sdk: watchos }
+          - { platform: tvOS, sdk: appletvos }
+          - { platform: visionOS, sdk: xros }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - name: Build Core, DSP, kernels and Engine for the target SDK
+        working-directory: EchoelStudio/Engine
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET_SDK: ${{ matrix.sdk }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          xcodebuild -version
+          xcrun --sdk "$TARGET_SDK" --show-sdk-version
+          schemes=(EchoelEngine)
+          if [[ "$PLATFORM" == macOS ]]; then
+            schemes+=(EchoelHost)
+          fi
+          for scheme in "${schemes[@]}"; do
+            xcodebuild build -scheme "$scheme" -destination "generic/platform=$PLATFORM" \
+              -derivedDataPath "$RUNNER_TEMP/packages" CODE_SIGNING_ALLOWED=NO \
+              2>&1 | tee "$RUNNER_TEMP/$scheme.log" | tail -50
+          done
+      - name: Report build errors
+        if: failure()
+        run: grep -n 'error:' "$RUNNER_TEMP"/Echoel*.log | head -80 || true

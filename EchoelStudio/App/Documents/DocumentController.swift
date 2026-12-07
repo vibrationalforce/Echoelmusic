@@ -1377,7 +1377,8 @@ final class DocumentController {
 
     /// The same 48 kHz pre-master stems supply the discrete ADM objects and the IAMF soundfield.
     /// Each pass gets fresh plugin instances. Only a complete file is handed to the Share sheet.
-    func exportImmersive(_ format: ImmersiveFormat, plugins: PluginHost) async -> URL? {
+    func exportImmersive(_ format: ImmersiveFormat, plugins: PluginHost,
+                         rotation: FirstOrderRotation = .identity) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
         defer {
@@ -1460,7 +1461,8 @@ final class DocumentController {
                             try ADMExport.assemble(plan, layout: layout, partFiles: files, frameCount: length, to: url)
                             return 1
                         case .iamf:
-                            return try IAMFExport.assemble(plan, title: songName, partFiles: files, frameCount: length, to: url)
+                            return try IAMFExport.assemble(plan, title: songName, partFiles: files, frameCount: length,
+                                                           rotation: rotation, to: url)
                         }
                     }
                 }.value

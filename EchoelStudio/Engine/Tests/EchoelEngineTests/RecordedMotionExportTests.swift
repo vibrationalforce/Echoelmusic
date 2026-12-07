@@ -108,6 +108,15 @@ final class RecordedMotionExportTests: XCTestCase {
         }
     }
 
+    /// The independent receiver interpolates from the preceding ADM block's endpoint.
+    private func azimuth(in blocks: [ADMBWF.Block], at units: Int64) throws -> Float {
+        let i = try XCTUnwrap(blocks.firstIndex { units >= $0.start && units < $0.start + $0.duration })
+        let block = blocks[i]
+        guard i > 0, !block.jumps else { return block.azimuth }
+        let previous = blocks[i - 1].azimuth
+        return previous + (block.azimuth - previous) * Float(units - block.start) / Float(block.duration)
+    }
+
     func testADMFilePlacesRecordedPanAtTheSameTimeAsTheStereoRender() throws {
         var (song, track, media) = try Self.fixture()
         try Command.setPan(.track(track), pan: 0.25).apply(to: &song)
@@ -130,33 +139,25 @@ final class RecordedMotionExportTests: XCTestCase {
         let riff = try XCTUnwrap(RIFFChunks(Data(contentsOf: file)))
         XCTAssertEqual(riff.chunk("axml"), ADMBWF.axml(layout))
 
-        // ADM interpolates from the preceding block's endpoint to the current endpoint.
-        func azimuth(at units: Int64) throws -> Float {
-            let i = try XCTUnwrap(blocks.firstIndex { units >= $0.start && units < $0.start + $0.duration })
-            let block = blocks[i]
-            guard i > 0, !block.jumps else { return block.azimuth }
-            let previous = blocks[i - 1].azimuth
-            return previous + (block.azimuth - previous) * Float(units - block.start) / Float(block.duration)
-        }
         let rendered = OfflineRender.render(song, sampleRate: Self.rate, samples: samples, frameCount: Self.length)
         for (tick, expected) in [(70, -22.5), (140, 90.0), (200, -22.5), (262, -90.0), (320, -22.5)] {
             let seconds = song.tempoMap.seconds(at: Tick(tick))
             let time = Int64((seconds * Double(ADMBWF.unitsPerSecond)).rounded())
-            XCTAssertEqual(try azimuth(at: time), Float(expected), accuracy: ADMBWF.toleranceDegrees,
+            XCTAssertEqual(try azimuth(in: blocks, at: time), Float(expected), accuracy: ADMBWF.toleranceDegrees,
                            "saved position at tick \(tick)")
             // The stereo gain grid interpolates over 64 samples. Compare the long held poses.
             if tick != 262 {
                 let frame = Int((seconds * Self.rate).rounded())
                 let angle = atan2(Double(rendered.right[frame]), Double(rendered.left[frame]))
                 let audibleAzimuth = 90 - 360 * angle / .pi
-                XCTAssertEqual(Double(try azimuth(at: time)), audibleAzimuth, accuracy: 0.51)
+                XCTAssertEqual(Double(try azimuth(in: blocks, at: time)), audibleAzimuth, accuracy: 0.51)
             }
         }
         for tick in [107, 167, 260, 265] {
             let time = Int64((song.tempoMap.seconds(at: Tick(tick)) * Double(ADMBWF.unitsPerSecond)).rounded())
             let starts = tick == 107 || tick == 260
-            let inside = try azimuth(at: time + (starts ? 2 : -2))
-            let outside = try azimuth(at: time + (starts ? -2 : 2))
+            let inside = try azimuth(in: blocks, at: time + (starts ? 2 : -2))
+            let outside = try azimuth(in: blocks, at: time + (starts ? -2 : 2))
             XCTAssertEqual(inside, tick < 200 ? 90 : -90, accuracy: ADMBWF.toleranceDegrees)
             XCTAssertEqual(outside, -22.5, accuracy: ADMBWF.toleranceDegrees)
         }
@@ -167,6 +168,70 @@ final class RecordedMotionExportTests: XCTestCase {
         let disabled = try XCTUnwrap(ADMExport.plan(for: song, samples: samples))
         let base = ADMExport.layout(disabled, title: "Motion", frameCount: Self.length, sampleRate: Self.rate)
         XCTAssertEqual(base.objects.first?.blocks.map(\.azimuth), [-22.5])
+    }
+
+    func testPrintedPanIsHeardLiveAndMatchesOfflineAndADMOSCWithTheSensorStillActive() async throws {
+        var (song, track, media) = try Self.fixture()
+        // Avoid the extremes: a mistakenly doubled route must change the observed pan.
+        let original = try XCTUnwrap(song.modRoutes.first)
+        var route = original
+        route.depth = 0.25
+        try Command.setModRoute(route).apply(to: &song)
+        try Command.setBodyTake(Self.take()).apply(to: &song)
+        let source = song
+        let printed = try await MainActor.run {
+            let store = ProjectStore(project: source)
+            try RecordedPanAutomation.preview(in: store, track: track).edit.apply(to: store)
+            return try ProjectCodec.decode(ProjectCodec.encode(store.project))
+        }
+        let signal = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0.25, count: Self.length),
+                                                sampleRate: Self.rate))
+        let samples = [media: signal]
+        let offline = OfflineRender.render(printed, sampleRate: Self.rate, samples: samples, frameCount: Self.length)
+        let inputs = ModulationInputs()
+        inputs.set(.motionTiltX, 1)
+        let core = EngineCore(sampleRate: Self.rate)
+        var slots = SlotAssigner(capacity: core.slotCapacity)
+        slots.update(for: printed)
+        // This is the ordinary live snapshot. It has a contradictory live sensor, no recorded replay option.
+        core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: printed), project: printed, slots: slots.slots,
+                                    sampleRate: Self.rate, generation: 1, samples: samples, modulation: inputs))
+        core.play()
+        var left = [Float](repeating: 0, count: Self.length)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                guard let l = l.baseAddress, let r = r.baseAddress else { return }
+                for start in stride(from: 0, to: Self.length, by: 128) {
+                    core.render(frameCount: min(128, Self.length - start), left: l + start, right: r + start)
+                }
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("printed.wav")
+        let adm = try XCTUnwrap(ADMExport.export(printed, title: "Printed", samples: samples,
+                                                 scratch: folder.appendingPathComponent("parts"), to: file))
+        let blocks = try XCTUnwrap(adm.objects.first?.blocks)
+        let riff = try XCTUnwrap(RIFFChunks(Data(contentsOf: file)))
+        XCTAssertEqual(riff.chunk("axml"), ADMBWF.axml(adm))
+        for (tick, pan) in [(80, -0.5), (240, 0.0), (400, 0.5), (650, 0.0)] {
+            let frame = Int((printed.tempoMap.seconds(at: Tick(tick)) * Self.rate).rounded())
+            XCTAssertGreaterThan(left[frame] + right[frame], 0.1)
+            let heard = atan2(Double(right[frame]), Double(left[frame])) * 4 / .pi - 1
+            XCTAssertEqual(heard, pan, accuracy: 1e-5)
+            XCTAssertEqual(left[frame], offline.left[frame], accuracy: 1e-7)
+            XCTAssertEqual(right[frame], offline.right[frame], accuracy: 1e-7)
+            let position = try XCTUnwrap(ADMObject.tracks(in: printed, atPosition: Double(tick)) { _ in 1 }.first)
+            XCTAssertEqual(position.positionMessage, OSCMessage("/adm/obj/1/aed", [Float(-90 * pan), 0, 1]))
+            let packet = position.positionMessage.encoded
+            let bits = packet.suffix(12).prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+            let fromWire = Float(bitPattern: bits)
+            let units = Int64((printed.tempoMap.seconds(at: Tick(tick)) * Double(ADMBWF.unitsPerSecond)).rounded())
+            XCTAssertEqual(fromWire, Float(-90 * heard), accuracy: 1e-4)
+            XCTAssertEqual(try azimuth(in: blocks, at: units), fromWire, accuracy: ADMBWF.toleranceDegrees)
+        }
     }
 
     func testOnlyExplicitOfflineSnapshotsReadRecordedMotionAndDisabledTakesStayNeutral() throws {

@@ -8,10 +8,11 @@ public enum IAMFExport {
 
     /// The ADM export has already rendered the instrument/effect instances once per stem.
     /// Objects follow their authored spatial path or legacy pan. Stereo beds occupy the front pair at ±30°.
+    /// Rotation turns the complete scene before its peak and delivery loudness are measured.
     /// Returns the single gain applied to all four components to avoid integer clipping.
     @discardableResult
     public static func assemble(_ plan: ADMExport.Plan, title: String, partFiles: [URL],
-                                frameCount: Int, to url: URL) throws -> Float {
+                                frameCount: Int, rotation: FirstOrderRotation = .identity, to url: URL) throws -> Float {
         guard frameCount > 0, !plan.parts.isEmpty, plan.parts.count == partFiles.count else {
             throw ExportError.invalidScene
         }
@@ -21,7 +22,7 @@ public enum IAMFExport {
         defer { try? fm.removeItem(at: work) }
         let floats = work.appendingPathComponent("scene.f32")
         let candidate = work.appendingPathComponent("scene.iamf")
-        let peak = try writeSoundfield(plan, files: partFiles, frameCount: frameCount, to: floats)
+        let peak = try writeSoundfield(plan, files: partFiles, frameCount: frameCount, rotation: rotation, to: floats)
         let gain: Float = peak > 1 ? 1 / peak : 1
         try writeStream(from: floats, frameCount: frameCount, gain: gain, title: title, to: candidate)
         try fm.moveItem(at: candidate, to: url)
@@ -69,7 +70,8 @@ public enum IAMFExport {
         }
     }
 
-    private static func writeSoundfield(_ plan: ADMExport.Plan, files: [URL], frameCount: Int, to file: URL) throws -> Float {
+    private static func writeSoundfield(_ plan: ADMExport.Plan, files: [URL], frameCount: Int,
+                                        rotation: FirstOrderRotation, to file: URL) throws -> Float {
         let recordings = MixModulation.Recordings(plan.song)
         let sources = try zip(plan.parts, files).map { part, file -> Source in
             guard let track = plan.song.track(part.track) else { throw ExportError.invalidScene }
@@ -117,6 +119,15 @@ public enum IAMFExport {
                             for c in 0..<4 { field[row + c] += mono * gains[c] }
                         }
                     }
+                }
+            }
+            if rotation != .identity {
+                for row in stride(from: 0, to: field.count, by: 4) {
+                    // ACN/SN3D W is omnidirectional. Only the summed Y, Z and X channels turn.
+                    let turned = rotation.rotate(y: field[row + 1], z: field[row + 2], x: field[row + 3])
+                    field[row + 1] = turned.y
+                    field[row + 2] = turned.z
+                    field[row + 3] = turned.x
                 }
             }
             for sample in field {
