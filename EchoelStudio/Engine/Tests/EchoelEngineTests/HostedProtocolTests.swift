@@ -81,10 +81,15 @@ final class HostedProtocolTests: XCTestCase {
             }
             func draw(_ rendering: EngineCore) {
                 let finished = DispatchSemaphore(value: 0)
-                Thread.detachNewThread {
-                    var left = [Float](repeating: 0, count: 512)
-                    var right = left
-                    rendering.render(frameCount: left.count, left: &left, right: &right)
+                // The worker releases its borrow before signalling. Its closure may outlive the wait.
+                Thread.detachNewThread { [weak rendering] in
+                    if let rendering {
+                        var left = [Float](repeating: 0, count: 512)
+                        var right = left
+                        rendering.render(frameCount: left.count, left: &left, right: &right)
+                    } else {
+                        XCTFail("the publisher must own the engine until the draw completes")
+                    }
                     finished.signal()
                 }
                 XCTAssertEqual(finished.wait(timeout: .now() + 5), .success)
