@@ -61,6 +61,16 @@ def metadata(path):
     return json.loads(run('ffprobe', '-v', 'error', '-count_frames', '-show_streams', '-of', 'json', str(path)))['streams']
 
 
+def audio_format(audio):
+    # The exporter promises AAC with the song mix. Apple's export preset chooses its encoded
+    # sample rate. Measure that rate so picture/audio offsets are in the encoded stream's clock.
+    info = {'codec': audio['codec_name'], 'channels': audio['channels'], 'sample_rate_hz': int(audio['sample_rate']),
+            'stream_start_seconds': float(audio.get('start_time', 0))}
+    checked(info['codec'] == 'aac' and info['channels'] == 2 and info['sample_rate_hz'] > 0,
+            f'expected stereo AAC, observed {info}')
+    return info
+
+
 def rgb(path, size=SIZE):
     return ff('-i', path, '-map', '0:v:0', '-vf', f'scale={size}:{size}', '-fps_mode', 'passthrough',
               '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1')
@@ -138,34 +148,40 @@ def check_av(path, codec, baseline=None):
     checked((video['codec_name'], video['width'], video['height']) == (codec, 1080, 1080), f'{path.name}: wrong format')
     checked(int(video['nb_read_frames']) == FRAMES and video['avg_frame_rate'] == '30/1' and
             abs(float(video['duration']) - 2) < .001, f'{path.name}: wrong frame count, duration or speed')
-    checked(audio['codec_name'] == 'aac' and int(audio['sample_rate']) == 48000 and audio['channels'] == 2,
-            f'{path.name}: wrong audio format')
+    audio_info = audio_format(audio)
     pixels = rgb(path)
     checked(len(pixels) == FRAMES * SIZE * SIZE * 3, 'unexpected decoded size')
     if baseline is not None:
         mean_change = statistics.mean(abs(pixels[i] - baseline[i]) for i in range(0, len(pixels), 251))
         checked(mean_change > 2.0, f'{path.name}: Field-on matches Field-off ({mean_change:.2f})')
-    signal = array.array('f'); signal.frombytes(ff('-i', path, '-map', '0:a:0', '-ac', 1, '-ar', 48000,
-                                                   '-f', 'f32le', 'pipe:1'))
+    signal = array.array('f')
+    signal.frombytes(ff('-i', path, '-map', '0:a:0', '-f', 'f32le', 'pipe:1'))
+    channels = [signal[::2], signal[1::2]]
+    rate = audio_info['sample_rate_hz']
+    audio_start = audio_info['stream_start_seconds']
     pts = json.loads(run('ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_frames', '-show_entries',
                          'frame=best_effort_timestamp_time', '-of', 'json', str(path)))['frames']
     times = [float(f['best_effort_timestamp_time']) for f in pts]
     checked(len(times) == FRAMES, 'missing presentation timestamps')
     brightness = [statistics.mean(color(pixels, i, 20, 56)) for i in range(FRAMES)]
     thresholds = [(brightness[i - 2] + brightness[i + 1]) / 2 for i in CUES]
-    offsets = []
-    for i, threshold in zip(CUES, thresholds):
+    offsets, leakage = [], []
+    for channel, (i, threshold) in enumerate(zip(CUES, thresholds)):
         checked(brightness[i + 1] - brightness[i - 2] > 55, f'{path.name}: cue {i} missing')
         onset = next(j for j in range(i - 3, i + 4) if brightness[j] >= threshold)
-        start = max(0, int((times[onset] - .16) * 48000))
-        end = min(len(signal), int((times[onset] + .16) * 48000))
-        peak = max(abs(x) for x in signal[start:end]); checked(peak > .05, 'missing audio cue')
-        first = next(j for j in range(start, end) if abs(signal[j]) >= .20 * peak)
-        audio_time = float(audio.get('start_time', 0)) + first / 48000
+        start = max(0, int((times[onset] - audio_start - .16) * rate))
+        end = min(len(channels[channel]), int((times[onset] - audio_start + .16) * rate))
+        peak = max(abs(x) for x in channels[channel][start:end])
+        checked(peak > .05, f'{path.name}: missing cue on channel {channel + 1}')
+        other = max(abs(x) for x in channels[1 - channel][start:end])
+        leakage.append(round(other / peak, 4))
+        checked(other < .15 * peak, f'{path.name}: cue {i} lost its stereo position (opposite/expected {other / peak:.3f})')
+        first = next(j for j in range(start, end) if abs(channels[channel][j]) >= .20 * peak)
+        audio_time = audio_start + first / rate
         offsets.append(round((audio_time - times[onset]) * 1000, 3))
         checked(onset == i and abs(audio_time - times[onset]) < 1 / 30, f'{path.name}: AV cue {i} offset {offsets[-1]} ms')
     return {'frames': len(times), 'size': [video['width'], video['height']], 'video': codec,
-            'audio': audio['codec_name'], 'cue_av_offsets_ms': offsets}
+            'audio': audio_info, 'cue_av_offsets_ms': offsets, 'opposite_channel_peak_fraction': leakage}
 
 
 def check_alpha(root, codec):
@@ -207,11 +223,8 @@ def check_sphere(root):
     checked(not (root / 'invalid-sphere.mp4').exists(), 'rejected 3:2 source left an output file')
     streams = metadata(path)
     video = next(s for s in streams if s['codec_type'] == 'video')
-    audio = next(s for s in streams if s['codec_type'] == 'audio')
     checked((video['codec_name'], video['width'], video['height'], int(video['nb_read_frames'])) ==
             ('h264', 1920, 960, FRAMES) and video['avg_frame_rate'] == '30/1', 'spherical format differs')
-    checked(audio['codec_name'] == 'aac' and audio['channels'] == 2 and int(audio['sample_rate']) == 48000,
-            'spherical movie lost its stereo mix')
     sphere = next((s for s in video.get('side_data_list', []) if s['side_data_type'] == 'Spherical Mapping'), {})
     checked(sphere.get('projection') == 'equirectangular' and all(sphere.get(k) == 0 for k in ('yaw', 'pitch', 'roll')),
             'missing or unexpected spherical projection or pose')
@@ -249,9 +262,20 @@ def verify(root):
         checked(set(receipt['grades']) == {'exposure', 'auto', 'matched'}, 'missing graded output')
         return check_chart(root, receipt)[1]
 
+    def observed(path):
+        keys = ('codec_type', 'codec_name', 'channels', 'sample_rate', 'start_time', 'duration',
+                'width', 'height', 'avg_frame_rate', 'nb_read_frames', 'side_data_list')
+        return [{k: s[k] for k in keys if k in s} for s in metadata(path)]
+
+    for name in ('neutral.mp4', 'field-h264.mp4', 'field-hevc.mp4', 'sphere.mp4', 'field-alpha.mov'):
+        path = root / name
+        if path.is_file():
+            measure(name + '_streams', lambda: observed(path))
+            print(name, json.dumps(result.get(name + '_streams')), flush=True)
     measure('AV03', color_variants)
     measure('neutral_H264', lambda: check_av(root / 'neutral.mp4', 'h264'))
     measure('Q19', lambda: check_sphere(root))
+    measure('Q19_audio', lambda: audio_format(next(s for s in metadata(root / 'sphere.mp4') if s['codec_type'] == 'audio')))
     if receipt['metal']:
         for kind in ('h264', 'hevc'):
             measure('AV04_' + kind, lambda: check_av(root / f'field-{kind}.mp4', kind, rgb(root / 'neutral.mp4')))
@@ -262,7 +286,8 @@ def verify(root):
     else:
         result['AV05'] = 'UNAVAILABLE: no Metal device or supported Apple alpha output'
     for row, value in result.items():
-        if isinstance(value, str): print('::warning::' + row + ' ' + value, flush=True)
+        if isinstance(value, str) and value.startswith('UNAVAILABLE'):
+            print('::warning::' + row + ' ' + value, flush=True)
     report = json.dumps({'measurements': result, 'errors': failures}, indent=2)
     print(report, flush=True)
     if os.environ.get('GITHUB_STEP_SUMMARY'):

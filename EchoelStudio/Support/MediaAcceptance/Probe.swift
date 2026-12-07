@@ -87,14 +87,16 @@ import SwiftUI
         let sound = Track(name: "Cues", kind: .audio, regions: [.init(media: audio.id, start: 0, length: length)])
         let song = Project(name: "Apple codec reference", tempo: 120, tracks: [picture, sound], media: [video, audio])
         let store = ProjectStore(project: song)
-        var clicks = [Float](repeating: 0, count: length)
+        var left = [Float](repeating: 0, count: length), right = left
         for frame in [12, 36] {
             for i in 0..<480 {
                 let t = Double(i) / 480
-                clicks[frame * 1_600 + i] = Float(0.7 * sin(t * 2 * .pi * 10) * sin(t * .pi))
+                let click = Float(0.7 * sin(t * 2 * .pi * 10) * sin(t * .pi))
+                if frame == 12 { left[frame * 1_600 + i] = click }
+                else { right[frame * 1_600 + i] = click }
             }
         }
-        guard let sample = SampleBuffer(samples: clicks, sampleRate: rate) else { throw CocoaError(.fileWriteUnknown) }
+        guard let sample = SampleBuffer(left: left, right: right, sampleRate: rate) else { throw CocoaError(.fileWriteUnknown) }
         let mix = OfflineRender.render(song, sampleRate: rate, samples: [audio.id: sample], frameCount: length)
         let wav = root.appendingPathComponent("song.wav")
         try WAVFile.data(left: mix.left, right: mix.right, sampleRate: rate).write(to: wav)
