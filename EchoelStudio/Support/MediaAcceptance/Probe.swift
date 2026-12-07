@@ -25,6 +25,7 @@ import SwiftUI
     struct Receipt: Codable {
         var grades: [String: ColorGrade] = [:]
         var projectorHandover = false
+        var streamStopVerified = false
         var metal = false
         var alphaCodecs: [String] = []
         var alphaCodec: String?
@@ -36,6 +37,8 @@ import SwiftUI
         guard let id = ProcessInfo.processInfo.environment["ECHOEL_MEDIA_RUN"], UUID(uuidString: id) != nil else { return }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
         var receipt = Receipt()
+        do { try await StreamStopAcceptance.run(); receipt.streamStopVerified = true }
+        catch { receipt.errors["AV10-stop"] = error.localizedDescription }
         do {
             receipt.projectorHandover = checkProjectorHandover()
             guard receipt.projectorHandover else {

@@ -37,7 +37,8 @@ struct StreamingView: View {
             if streaming.isOn {
                 StreamLiveReadout()
                 Button(role: .destructive) {
-                    Task { await streaming.stop() }
+                    let attempt = streaming.lifecycle.attempt
+                    Task { await streaming.stop(attempt: attempt) }
                 } label: {
                     Label("Stop Stream", systemImage: "stop.fill")
                 }

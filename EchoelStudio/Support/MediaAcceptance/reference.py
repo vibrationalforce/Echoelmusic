@@ -234,6 +234,10 @@ def verify(root):
     if receipt.get('error'):
         failures['producer'] = receipt['error']
     result = {}
+    if receipt.get('streamStopVerified'):
+        result['AV10_stop'] = 'Interrupted retry cancelled, retired publisher refused reuse, late drops isolated, replacement closed.'
+    else:
+        failures.setdefault('AV10-stop', 'Publisher lifetime check did not complete.')
 
     def measure(name, check):
         try:

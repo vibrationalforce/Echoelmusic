@@ -99,8 +99,8 @@ public struct MPEPerformance: Sendable {
         let header: [UInt8] = [77,84,104,100,0,0,0,6,0,0,0,1,3,192,77,84,114,107]
         guard (33...maximumBytes).contains(data.count), data.prefix(18).elementsEqual(header) else { throw invalid }
         let bytes = Array(data)
-        let length = bytes[18..<22].reduce(0) { $0 * 256 + Int($1) }
-        guard length == bytes.count - 22, bytes[22..<29].elementsEqual([0,255,81,3,7,161,32]) else { throw invalid }
+        let length = bytes[18..<22].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        guard length == UInt32(bytes.count - 22), bytes[22..<29].elementsEqual([0,255,81,3,7,161,32]) else { throw invalid }
         var i = 29, tick = 0
         var events: [Message] = []
         while i < bytes.count {

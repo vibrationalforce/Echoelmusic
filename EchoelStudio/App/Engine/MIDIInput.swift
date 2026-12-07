@@ -40,10 +40,12 @@ final class LiveRouter: Sendable {
     private let capture = Mutex<[Captured]?>(nil)
     private struct OriginalTake: Sendable {
         var captured = MPEPerformance()
+        let preferredSource: UInt64?
         let origin = mach_absolute_time()
         let framesPerHostTick: Double
 
-        init() {
+        init(preferredSource: UInt64?) {
+            self.preferredSource = preferredSource
             var base = mach_timebase_info_data_t()
             mach_timebase_info(&base)
             framesPerHostTick = 48_000e-9 * Double(max(base.numer, 1)) / Double(max(base.denom, 1))
@@ -53,12 +55,15 @@ final class LiveRouter: Sendable {
         }
     }
     private let performance = Mutex<OriginalTake?>(nil)
+    let originalThru = MPELiveThru()
 
     /// The original keeps the wire channels, even when learn consumes a gesture or two
     /// physical devices share one of LiveKeys' seven inexpensive monitor slots.
-    func recordOriginal(source: UInt64, time: UInt64, status: UInt8, _ first: UInt8, _ second: UInt8) {
+    func recordOriginal(source: UInt64, time: UInt64, group: UInt8, status: UInt8, _ first: UInt8, _ second: UInt8) {
+        if group == 0 { originalThru.receive(source: source, status: status, first, second) }
         performance.withLock { take in
             guard let frame = take?.frame(at: time == 0 ? mach_absolute_time() : time) else { return }
+            if let preferred = take?.preferredSource, preferred != source || group != 0 { return }
             take?.captured.receive(source: source, frame: frame, status: status, first, second)
         }
     }
@@ -101,7 +106,7 @@ final class LiveRouter: Sendable {
     func startCapture(keepingMPE: Bool) {
         target.withLock { _ in
             capture.withLock { $0 = [] }
-            performance.withLock { $0 = keepingMPE ? OriginalTake() : nil }
+            performance.withLock { $0 = keepingMPE ? OriginalTake(preferredSource: originalThru.source) : nil }
         }
     }
 
@@ -414,6 +419,7 @@ final class MIDIInput {
 
     private(set) var sourceNames: [String] = []
     private(set) var sources: [Source] = []
+    private(set) var mpeInputs: [MPEHardwareEndpoint] = []
     /// The source whose MIDI clock drives tempo and transport; kept on this device.
     private(set) var followedSource: MIDIUniqueID?
     /// The tempo the followed clock runs at, once known.
@@ -542,6 +548,19 @@ final class MIDIInput {
     /// The sources that are grid controllers; their messages go to `onGridPress` only.
     func setGridSources(_ ids: Set<MIDIUniqueID>) {
         gridInbox.setTags(Set(ids.map(Self.tag)))
+        if let pair = engine.mpe.livePair, ids.contains(pair.input.id) { engine.mpe.stopLiveThru() }
+    }
+
+    func canMonitor(_ input: MPEHardwareEndpoint) -> Bool {
+        !midi2Enabled && !gridInbox.isGrid(Self.tag(input.id)) && mpeInputs.contains(input)
+    }
+
+    /// Identifies the existing Network MIDI port without enabling it or opening a connection.
+    static var networkDestinationEndpoint: MIDIEndpointRef { MIDINetworkSession.default().destinationEndpoint() }
+
+    func monitor(_ input: MPEHardwareEndpoint, on output: MPEHardwareEndpoint) {
+        guard canMonitor(input), let tag = originalSources[input.endpoint] else { return }
+        engine.mpe.monitor(input, source: tag, on: output, thru: router.originalThru)
     }
 
     private func drainGrid() {
@@ -776,6 +795,7 @@ final class MIDIInput {
     /// every source reconnected. The keys held on the old port end first, so nothing hangs.
     func setMIDI2(_ on: Bool) {
         guard on != midi2Enabled else { return }
+        engine.mpe.stopLiveThru()
         midi2Enabled = on
         UserDefaults.standard.set(on, forKey: Self.midi2Key)
         unheardInbox.reset()
@@ -939,10 +959,11 @@ final class MIDIInput {
     private func connectSources() {
         var names: [String] = []
         var found: [Source] = []
+        var hardware: [MPEHardwareEndpoint] = []
         var seen: Set<MIDIEndpointRef> = []
         for index in 0..<MIDIGetNumberOfSources() {
             let source = MIDIGetSource(index)
-            guard source != 0 else { continue }
+            guard source != 0, !engine.mpe.ownsVirtualSource(source) else { continue }
             seen.insert(source)
             var id: MIDIUniqueID = 0
             let hasID = MIDIObjectGetIntegerProperty(source, kMIDIPropertyUniqueID, &id) == noErr
@@ -958,6 +979,8 @@ final class MIDIInput {
                 ? (name?.takeRetainedValue() as String?) : nil
             if let title { names.append(title) }
             if hasID { found.append(Source(id: id, name: title ?? "MIDI In")) }
+            if hasID, connected[source] != nil, source != MIDINetworkSession.default().sourceEndpoint(),
+               let input = MPEHardwareEndpoint(source, id: id, name: title ?? "MIDI In") { hardware.append(input) }
         }
         // A source that went away ends the keys it held, so nothing it pressed hangs.
         for (source, number) in connected where !seen.contains(source) {
@@ -969,6 +992,8 @@ final class MIDIInput {
         for source in sources where !present.contains(source.id) { sceneInbox.disconnect(source.id) }
         sourceNames = names
         sources = found
+        mpeInputs = hardware
+        if let pair = engine.mpe.livePair, !hardware.contains(pair.input) { engine.mpe.stopLiveThru() }
         applyClockSource()
     }
 
@@ -1021,12 +1046,16 @@ final class MIDIInput {
             // All Sound Off, Reset All Controllers and All Notes Off are never learned.
             if status & 0xF0 == 0xB0, data1 != 120, data1 != 121, data1 != 123 {
                 let control = MIDIControl(channel: status & 0x0F, number: data1)
-                if let endpoint, !inbox.learningParameters {
+                if let endpoint {
                     let button = SceneMIDIButtons.Button(source: endpoint, control: control)
-                    let result = sceneButtons.post(button, normalized: normalized)
-                    if result.consumed {
-                        if result.schedule { drain = true }
-                        return
+                    if inbox.learningParameters {
+                        sceneButtons.followParameterLearn(button, normalized: normalized)
+                    } else {
+                        let result = sceneButtons.post(button, normalized: normalized)
+                        if result.consumed {
+                            if result.schedule { drain = true }
+                            return
+                        }
                     }
                 }
                 if inbox.post(control, normalized: normalized) { drain = true }
@@ -1056,7 +1085,8 @@ final class MIDIInput {
                     }
                 } else if type == 0x2 {
                     let status = UInt8((word >> 16) & 0xFF), data1 = UInt8((word >> 8) & 0x7F), data2 = UInt8(word & 0x7F)
-                    router.recordOriginal(source: originalSource, time: packet.pointee.timeStamp, status: status, data1, data2)
+                    router.recordOriginal(source: originalSource, time: packet.pointee.timeStamp,
+                                          group: UInt8((word >> 24) & 15), status: status, data1, data2)
                     play(status, data1, data2, normalized: Double(data2) / 127)
                 } else if type == 0x4, i + 1 < words.count, let message = UMP.Message(word, words[i + 1]) {
                     // MIDI 2.0 channel voice (the UMP switch): scaled to what the engine knows,

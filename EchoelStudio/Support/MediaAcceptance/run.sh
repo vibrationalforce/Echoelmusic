@@ -40,7 +40,7 @@ simulator=$(xcrun simctl create "Echoelmusic Media Acceptance" "$device" "$runti
 xcrun simctl boot "$simulator"
 xcodebuild build -project "$work/Studio/EchoelStudio.xcodeproj" -scheme EchoelStudio \
   -destination "id=$simulator" -configuration Debug -derivedDataPath "$work/build" \
-  CODE_SIGNING_ALLOWED=NO | tee "$work/xcode.log" | tail -45
+  SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) ECHOEL_MEDIA_ACCEPTANCE' CODE_SIGNING_ALLOWED=NO | tee "$work/xcode.log" | tail -45
 app=$(find "$work/build/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
 test -n "$app"
 # Match Studio's own simulator smoke: the unsigned AU extension is exercised by the separate AU job.

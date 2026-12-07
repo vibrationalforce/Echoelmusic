@@ -54,6 +54,10 @@ final class SceneMIDIInbox: Sendable {
 
     var bindings: [SceneMIDIButtons.Binding] { state.withLock { $0.buttons.bindings } }
 
+    func followParameterLearn(_ button: SceneMIDIButtons.Button, normalized value: Double) {
+        state.withLock { $0.buttons.followParameterLearn(button, normalized: value) }
+    }
+
     func post(_ button: SceneMIDIButtons.Button, normalized value: Double) -> (consumed: Bool, schedule: Bool) {
         state.withLock {
             switch $0.buttons.receive(button, normalized: value) {

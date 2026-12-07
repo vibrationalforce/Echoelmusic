@@ -192,6 +192,7 @@ struct StudioView: View {
         // Another song: Play starts and Stop returns at its bar 1, not at the last song's cue.
         .onChange(of: store.documentGeneration) {
             engine.mpe.stopOriginal()
+            engine.mpe.stopLiveThru()
             engine.forgetCue()
             // A drawn loop belongs to the song it was drawn on.
             engine.setLoopRegion(nil)
@@ -201,7 +202,10 @@ struct StudioView: View {
             if playing { engine.mpe.stopOriginal() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { engine.mpe.stopOriginal() }
+            if phase == .background {
+                engine.mpe.stopOriginal()
+                engine.mpe.stopLiveThru()
+            }
             streaming.picturesPaused = phase == .background
             connections.scene(sceneID, is: ScenePresence.Phase(phase))
         }
@@ -1972,9 +1976,23 @@ struct SongMenu: View {
 
     private var mpeRecordingMenu: some View {
         Menu("MPE Recording", systemImage: "pianokeys") {
+            Menu("Live MIDI Thru", systemImage: "cable.connector") {
+                if let pair = engine.mpe.livePair {
+                    Text("\(pair.input.name) to \(pair.output.name)")
+                    Button("Stop Live Thru") { engine.mpe.stopLiveThru() }
+                }
+                Text("Choose a MIDI 1.0 controller and a separate hardware output. Turn off MPE Out for that output first.")
+                ForEach(midi.mpeInputs.filter { midi.canMonitor($0) }) { input in
+                    Menu(input.name) {
+                        ForEach(engine.mpe.liveOutputs.filter { engine.mpe.canMonitor(input, on: $0) }) { output in
+                            Button(output.name) { midi.monitor(input, on: output) }
+                        }
+                    }
+                }
+            }
             Toggle(isOn: Binding(get: { recording.keepsMPEPerformance }, set: { recording.keepsMPEPerformance = $0 })) {
                 Text("Keep Original MPE File")
-                Text("Alongside the editable take, from the first controller played on channels 2–16")
+                Text("Uses the monitored controller at Record, or the first controller played on channels 2–16")
             }
             .disabled(recording.isRecording)
             if engine.mpe.isAuditioningOriginal {

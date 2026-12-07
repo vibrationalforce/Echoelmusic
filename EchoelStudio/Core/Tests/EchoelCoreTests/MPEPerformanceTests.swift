@@ -3,6 +3,14 @@ import XCTest
 @testable import EchoelCore
 
 final class MPEPerformanceTests: XCTestCase {
+    func testAnOversizedUnsignedTrackLengthIsRejectedOnNarrowAndWideTargets() throws {
+        var capture = MPEPerformance()
+        capture.receive(source: 1, frame: 0, status: 0x91, 60, 100)
+        var file = try XCTUnwrap(capture.file(from: 0, until: 10, sampleRate: 48_000))
+        file.replaceSubrange(18..<22, with: [255, 255, 255, 255])
+        XCTAssertThrowsError(try MPEPerformance.messages(in: file))
+    }
+
     func testIndependentUnisonMembersHoldTheirBendPressureSlideAndRelease() throws {
         var capture = MPEPerformance()
         capture.receive(source: 2, frame: 0, status: 0xe1, 1, 64)

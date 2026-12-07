@@ -529,6 +529,7 @@ final class AudioEngine {
                 guard let self else { return }
                 switch type {
                 case .began:
+                    self.mpe.stopLiveThru()
                     let wasPlaying = self.isPlaying
                     let wasRecording = self.take != nil || self.hasRecordingIntent?() == true
                     self.outputBreaks &+= 1
@@ -1815,6 +1816,7 @@ final class AudioEngine {
 
     /// Stops the core and rests at `target`; at bar 1 the core's own stop rewinds it.
     private func halt(at target: Tick) {
+        mpe.stopLiveThru()
         inputPosition?.pause()
         interrupted = InterruptionPlayback()
         if target > 0, let core, project != nil {

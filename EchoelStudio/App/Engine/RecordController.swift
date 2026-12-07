@@ -259,6 +259,7 @@ final class RecordController {
     /// transport's Stop does not wait for that.
     private func takeEnds() async -> EndedTake? {
         guard isRecording else { return nil }
+        engine.mpe.stopLiveThru()
         // Record or Stop pressed while the count-in still clicks: nothing was recorded, and the
         // song does not start.
         if engine.countsIn {

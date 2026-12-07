@@ -9,9 +9,14 @@ public struct SceneMIDIButtons: Sendable {
             self.control = control
         }
 
-        // Sustain, pedal releases and channel-mode messages must always reach the instrument.
+        // Preserve pedal releases, bank selection and RPN/NRPN messages, including MPE zone
+        // setup and bend ranges, when a device sends its configuration during button learn.
         var canBind: Bool {
-            control.isValid && control.number < 120 && !(64...69).contains(control.number)
+            guard control.isValid else { return false }
+            switch control.number {
+            case 0, 6, 32, 38, 64...69, 96...101, 120...127: return false
+            default: return true
+            }
         }
     }
 
@@ -68,9 +73,16 @@ public struct SceneMIDIButtons: Sendable {
         held = held.filter { $0.source != source }
     }
 
+    /// Parameter learn owns the event. Keep the physical switch state so holding it across a
+    /// learn-mode change neither launches a scene twice nor swallows the next real press.
+    public mutating func followParameterLearn(_ button: Button, normalized value: Double) {
+        guard routes[button] != nil, (0...1).contains(value) else { return }
+        if value >= 0.5 { held.insert(button) } else { held.remove(button) }
+    }
+
     /// A momentary CC button presses at 64/127 and rearms below that threshold.
     public mutating func receive(_ button: Button, normalized value: Double) -> Event {
-        guard value.isFinite, button.canBind, !reserved.contains(button.control) else { return .pass }
+        guard (0...1).contains(value), button.canBind, !reserved.contains(button.control) else { return .pass }
         let pressed = value >= 0.5
         if let scene = learning {
             guard pressed else {

@@ -25,12 +25,28 @@ final class SceneMIDIButtonsTests: XCTestCase {
         XCTAssertEqual(buttons.receive(pad, normalized: 1), .launch(first))
     }
 
+    func testReleasingOrHoldingThroughParameterLearnKeepsTheNextSceneEdgeCorrect() {
+        let pad = button()
+        var buttons = SceneMIDIButtons()
+        buttons.project(scenes: [first], parameterControls: [])
+        buttons.learn(first)
+        XCTAssertEqual(buttons.receive(pad, normalized: 1), .bound)
+        buttons.followParameterLearn(pad, normalized: 0)
+        XCTAssertEqual(buttons.receive(pad, normalized: 1), .launch(first))
+        XCTAssertEqual(buttons.receive(pad, normalized: 0), .consumed)
+        buttons.followParameterLearn(pad, normalized: 1)
+        XCTAssertEqual(buttons.receive(pad, normalized: 1), .consumed)
+        XCTAssertEqual(buttons.receive(pad, normalized: 0), .consumed)
+        XCTAssertEqual(buttons.receive(pad, normalized: 1), .launch(first))
+    }
+
     func testSongMappingsPedalsAndChannelModeHavePriority() {
         var buttons = SceneMIDIButtons()
         let pad = button()
         buttons.project(scenes: [first], parameterControls: [pad.control])
         buttons.learn(first)
-        for input in [pad] + Array(64...69).map({ button(cc: $0) }) + Array(120...127).map({ button(cc: $0) }) {
+        let reserved: [UInt8] = [0, 6, 32, 38] + Array(64...69) + Array(96...101) + Array(120...127)
+        for input in [pad] + reserved.map({ button(cc: $0) }) {
             XCTAssertEqual(buttons.receive(input, normalized: 1), .pass)
         }
         XCTAssertEqual(buttons.learning, first)
