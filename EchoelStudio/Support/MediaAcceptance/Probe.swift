@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreVideo
 import EchoelCore
+import EchoelDSP
 import EchoelEngine
 import Foundation
 import Metal
@@ -11,7 +12,7 @@ import SwiftUI
 @main struct MediaAcceptanceApp: App {
     @State private var started = false
 
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup {
             Text("Media export acceptance").task {
                 guard !started else { return }
@@ -23,6 +24,7 @@ import SwiftUI
 
     struct Receipt: Codable {
         var grades: [String: ColorGrade] = [:]
+        var projectorHandover = false
         var metal = false
         var alphaCodecs: [String] = []
         var alphaCodec: String?
@@ -35,9 +37,39 @@ import SwiftUI
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
         var receipt = Receipt()
         do {
+            receipt.projectorHandover = checkProjectorHandover()
+            guard receipt.projectorHandover else {
+                throw NSError(domain: "MediaAcceptance.ProjectorHandover", code: 1)
+            }
             try await export(in: root, receipt: &receipt)
         } catch { receipt.error = error.localizedDescription }
         try? JSONEncoder().encode(receipt).write(to: root.appendingPathComponent("done.json"), options: .atomic)
+    }
+
+    /// One external renderer during crossover; a delayed old disconnect must leave its successor visible.
+    @MainActor private static func checkProjectorHandover() -> Bool {
+        let stage = ExternalFieldStage.shared
+        let a = UUID(), b = UUID(), c = UUID()
+        let saved = stage.cornerPin
+        var count = 0
+        defer {
+            for id in [a, b, c] { stage.disconnected(id) }
+            stage.cornerPin = saved
+        }
+        stage.connected(a, width: 1920, height: 1080) {}
+        stage.connected(b, width: 1920, height: 1080) { count += 1 }
+        stage.disconnected(a)
+        guard stage.activeOutput == b else { return false }
+        var pin = saved
+        pin.topLeft = .init(horizontal: saved.topLeft.horizontal == 0 ? 0.1 : 0)
+        let previous = count
+        stage.cornerPin = pin
+        guard count == previous + 1 else { return false }
+        stage.connected(c, width: 640, height: 480) {}
+        stage.disconnected(c)
+        guard stage.activeOutput == b, count == previous + 2 else { return false }
+        stage.disconnected(b)
+        return !stage.isConnected
     }
 
     @MainActor private static func export(in root: URL, receipt: inout Receipt) async throws {

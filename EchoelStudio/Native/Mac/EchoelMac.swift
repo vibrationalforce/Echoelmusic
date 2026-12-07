@@ -26,7 +26,7 @@ import UniformTypeIdentifiers
 }
 
 private struct MacStudioApp: App {
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         Window("Echoelmusic", id: "song") { MacMixView() }
     }
 }

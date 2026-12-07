@@ -14,7 +14,18 @@ trap cleanup EXIT
 for tool in xcodegen xcodebuild xcrun ffmpeg ffprobe python3 rsync; do command -v "$tool" >/dev/null; done
 mkdir -p "$work/Studio"
 rsync -a --exclude '.build' --exclude '*.xcodeproj' "$studio/" "$work/Studio/"
-cp "$here/Probe.swift" "$work/Studio/App/EchoelStudioApp.swift"
+# Keep Project.starter and every other declaration in the shipping app's source file.
+# Only the entry-point attribute moves to the probe in this temporary target.
+python3 - "$work/Studio/App/EchoelStudioApp.swift" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+source = p.read_text()
+if source.count('\n@main\n') != 1:
+    raise SystemExit('expected one Studio app entry-point attribute')
+p.write_text(source.replace('\n@main\n', '\n', 1))
+PY
+cp "$here/Probe.swift" "$work/Studio/App/MediaAcceptanceApp.swift"
 xcodegen generate --spec "$work/Studio/project.yml" --project "$work/Studio"
 xcrun simctl list --json > "$work/sims.json"
 read -r device runtime < <(python3 - "$work/sims.json" <<'PY'
