@@ -49,6 +49,9 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
 
     private func refresh() {
         guard enabled, let session else { gate.invalidate(); connection = "Off"; return }
+        #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+        if session.activationState == .activated && session.isPaired { writeSimulatorReadiness() }
+        #endif
         if session.activationState != .activated { connection = "Connecting to the paired watch…" }
         else if !session.isPaired { connection = "Pair an Apple Watch with this iPhone." }
         else if !session.isWatchAppInstalled { connection = "Install Echoelmusic on the paired watch." }
@@ -57,13 +60,32 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
         gate.invalidate()
     }
 
+    #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+    /// The test runner starts the Watch's timed commands only after Studio has started its
+    /// engine and this iPhone session has activated on the paired simulator.
+    private func writeSimulatorReadiness() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--watch-transport-run"),
+              arguments.indices.contains(index + 1), let run = UUID(uuidString: arguments[index + 1]) else { return }
+        do {
+            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            try Data(run.uuidString.utf8).write(to: documents.appendingPathComponent("watch-transport-phone-ready.txt"),
+                                                options: .atomic)
+        } catch {
+            FileHandle.standardError.write(Data("Watch acceptance could not record iPhone readiness: \(error)\n".utf8))
+        }
+    }
+    #endif
+
     private var running: Bool { engine.isPlaying || engine.countsIn || recording.isRecording }
 
-    private func receive(_ data: Data) async -> Data {
+    private func receive(_ data: Data, from sender: ObjectIdentifier) async -> Data {
         guard let request = WatchTransportWire.decode(WatchTransportRequest.self, data) else { return Data() }
         checkDocument()
-        let available = session?.activationState == .activated && session?.isPaired == true
-            && session?.isWatchAppInstalled == true && session?.isReachable == true
+        // The delegate has already received a direct message from the companion. The iPhone's
+        // reachability and installation reports govern initiating transfers in the other direction.
+        let available = session.map { ObjectIdentifier($0) == sender && $0.activationState == .activated && $0.isPaired } ?? false
         switch gate.begin(request, enabled: enabled, available: available, playing: running, now: Date().timeIntervalSince1970) {
         case .reply(let reply): return WatchTransportWire.encode(reply)
         case .apply(let play):
@@ -80,7 +102,8 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessageData data: Data, replyHandler: @escaping (Data) -> Void) {
         let responder = WatchTransportResponder(send: replyHandler)
-        Task { @MainActor [weak self] in responder.send(await self?.receive(data) ?? Data()) }
+        let sender = ObjectIdentifier(session)
+        Task { @MainActor [weak self] in responder.send(await self?.receive(data, from: sender) ?? Data()) }
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {

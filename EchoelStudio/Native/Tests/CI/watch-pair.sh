@@ -65,13 +65,26 @@ run_id=$(uuidgen)
 mkdir -p "$container/Documents"
 printf '%s\n' "$run_id" > "$container/Documents/watch-transport-request.txt"
 echo "Seeded Watch run $run_id in $container/Documents"
-phone_output=$(xcrun simctl launch --terminate-running-process "$phone" "$phone_bundle" -studio.watch.remote.enabled YES)
+phone_container=$(xcrun simctl get_app_container "$phone" "$phone_bundle" data)
+ready="$phone_container/Documents/watch-transport-phone-ready.txt"
+phone_output=$(xcrun simctl launch --terminate-running-process "$phone" "$phone_bundle" \
+  -studio.watch.remote.enabled YES --watch-transport-run "$run_id")
+echo "$phone_output"
+phone_pid=${phone_output##*: }
+for ((i=0; i<150; i++)); do
+  if [[ -s "$ready" && "$(cat "$ready")" == "$run_id" ]]; then break; fi
+  if ! kill -0 "$phone_pid" 2>/dev/null; then break; fi
+  sleep 2
+done
+if [[ ! -s "$ready" || "$(cat "$ready")" != "$run_id" ]]; then
+  echo "::error::Studio failed to activate its paired Watch session for run $run_id."
+  exit 1
+fi
+echo "iPhone confirmed its active paired session for run $run_id."
 # A system-initiated launch after installation can leave an earlier test-only receipt.
 rm -f "$container/Documents/watch-transport-receipt.json" "$container/Documents/watch-transport-progress.json"
 watch_output=$(xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --verify-watch-transport "$run_id")
-echo "$phone_output"
 echo "$watch_output"
-phone_pid=${phone_output##*: }
 watch_pid=${watch_output##*: }
 running_container=$(xcrun simctl get_app_container "$watch" "$watch_bundle" data)
 if [[ "$container" != "$running_container" ]]; then

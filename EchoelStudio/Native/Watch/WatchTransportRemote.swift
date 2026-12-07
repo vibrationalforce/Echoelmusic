@@ -69,9 +69,11 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             guard !Task.isCancelled, let self, self.pending == request.id else { return }
             self.clearConnection("No reply from the iPhone.")
         }
-        session.sendMessageData(WatchTransportWire.encode(request), replyHandler: { [weak self] data in
+        // WatchConnectivity calls both handlers on its own queue. In a main-actor method an
+        // unannotated closure inherits isolation and traps before it can hop to the actor.
+        session.sendMessageData(WatchTransportWire.encode(request), replyHandler: { @Sendable [weak self] data in
             Task { @MainActor in self?.received(data, for: request) }
-        }, errorHandler: { [weak self] _ in
+        }, errorHandler: { @Sendable [weak self] _ in
             Task { @MainActor in
                 guard let self, self.pending == request.id else { return }
                 self.clearConnection("Could not reach the iPhone. Check Apple Watch Remote in Song → Connect.")
