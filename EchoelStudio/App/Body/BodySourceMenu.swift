@@ -1,3 +1,4 @@
+import EchoelCore
 import SwiftUI
 
 /// The body-source chooser in the Song menu (wave W1): Off, the chest strap, the rear camera, or
@@ -23,6 +24,8 @@ struct BodySourceMenu: View {
     @Environment(CameraPulseSource.self) private var camera
     @Environment(HealthHeartRate.self) private var health
     @Environment(PhoneMotionSource.self) private var phoneMotion
+    @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
 
     var body: some View {
         Menu("Body Source", systemImage: "heart") {
@@ -77,6 +80,28 @@ struct BodySourceMenu: View {
                        caption: phoneMotion.status == .unavailable ? "This device has no motion sensors."
                            : "Tilt, turning and movement of this device, beside the pulse source.")
             }
+            if phoneMotion.isOn {
+                let kits = store.project.tracks.filter { $0.kind == .instrument && $0.instrument.device == .drums }
+                if !kits.isEmpty || phoneMotion.shakeTrack != nil {
+                    Menu("Shake to Play Kick") {
+                        Button { phoneMotion.selectShakeTrack(nil, in: store, on: engine) } label: {
+                            choice("Off", chosen: phoneMotion.shakeTrack == nil)
+                        }
+                        ForEach(kits) { kit in
+                            Button { phoneMotion.selectShakeTrack(kit.id, in: store, on: engine) } label: {
+                                choice(kit.name, chosen: phoneMotion.shakeTrack == kit.id)
+                            }
+                        }
+                    }
+                }
+            }
+            if phoneMotion.isRecording {
+                Button("Finish Motion Recording") { phoneMotion.finishMotionTake() }
+            } else if phoneMotion.isOn {
+                Button("Record Phone Motion in Song") { phoneMotion.beginMotionTake(in: store, engine: engine) }
+                    .disabled(phoneMotion.status != .measuring || !engine.isPlaying)
+            }
+            if let message = phoneMotion.takeMessage { Text(message) }
         }
     }
 

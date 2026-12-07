@@ -49,7 +49,7 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
             }
         }
 
-        private let commands: [Command]
+        let commands: [Command]
         private let title: String
         private weak var source: ProjectStore?
         private let generation: Int

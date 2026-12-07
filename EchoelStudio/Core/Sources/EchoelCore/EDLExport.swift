@@ -60,6 +60,8 @@ public enum EDLExport {
         public let recordOut: Int
         /// The region follows the song's tempo (warp), so its source plays at another speed.
         public let followsTempo: Bool
+        /// Source frames played per second for a retimed event (the CMX M2 speed).
+        public let motionSpeed: Double?
     }
 
     /// Where the song's first frame lands on the record side: one hour, the editors' convention.
@@ -93,10 +95,19 @@ public enum EDLExport {
                       let recordOut = frames(map.seconds(at: stop)),
                       let sourceIn = frames(Double(region.offset) / file.sampleRate),
                       recordOut > recordIn else { continue }
+                let length = recordOut - recordIn
+                let sourceLength: Int
+                if region.warpBPM != nil {
+                    guard let warped = frames(Double(region.length) / file.sampleRate) else { continue }
+                    sourceLength = Swift.max(1, warped)
+                } else {
+                    sourceLength = length
+                }
                 let event = Event(number: 0, channel: channel, media: file.id, clipName: file.name,
-                                  sourceIn: sourceIn, sourceOut: sourceIn + recordOut - recordIn,
+                                  sourceIn: sourceIn, sourceOut: sourceIn + sourceLength,
                                   recordIn: start + recordIn, recordOut: start + recordOut,
-                                  followsTempo: region.warpBPM != nil)
+                                  followsTempo: region.warpBPM != nil,
+                                  motionSpeed: sourceLength == length ? nil : rate.actual * Double(sourceLength) / Double(length))
                 unordered.append((trackIndex, event))
             }
         }
@@ -110,7 +121,7 @@ public enum EDLExport {
             let e = item.event
             return Event(number: index + 1, channel: e.channel, media: e.media, clipName: e.clipName,
                          sourceIn: e.sourceIn, sourceOut: e.sourceOut, recordIn: e.recordIn, recordOut: e.recordOut,
-                         followsTempo: e.followsTempo)
+                         followsTempo: e.followsTempo, motionSpeed: e.motionSpeed)
         }
     }
 
@@ -137,7 +148,15 @@ public enum EDLExport {
                 + [event.sourceIn, event.sourceOut, event.recordIn, event.recordOut]
                     .map { timecode($0, rate: rate) }.joined(separator: " "))
             lines.append("* FROM CLIP NAME: \(clean(event.clipName, fallback: "Clip"))")
-            if let file = fileNames[event.media] { lines.append("* SOURCE FILE: \(clean(file, fallback: "Clip"))") }
+            if let file = fileNames[event.media] {
+                let name = clean(file, fallback: "Clip")
+                lines.append("* SOURCE FILE: \(name)")
+                lines.append("* FROM FILE: \(name)")
+            }
+            if let speed = event.motionSpeed {
+                let fps = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), speed)
+                lines.append("M2   AX       \(fps)       \(timecode(event.sourceIn, rate: rate))")
+            }
             if event.followsTempo { lines.append("* ECHOEL: follows the song tempo; the source plays at another speed") }
             lines.append("")
         }

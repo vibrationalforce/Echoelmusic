@@ -2,8 +2,9 @@ import EchoelCore
 import EchoelDSP
 import Foundation
 
-/// The region bake's sound (W3): a stretch of the original file through pitch correction toward
-/// the song's key, a granular texture, or both in that order (`RegionBaking`, `OfflineBake`).
+/// The region bake's sound (W3): a stretch of the original file through pitch correction — toward
+/// the song's key, then the notes the pitch editor moved — a granular texture, or both in that
+/// order (`RegionBaking`, `OfflineBake`).
 /// Pure and off the render thread — the app runs it in a detached task and writes the frames as a
 /// new file of the song. Nothing live reaches it: the key, the scale and the tone system are the
 /// song's at the region's start, never a body source, so two bakes of the same settings give the
@@ -43,7 +44,9 @@ public enum PitchTextureBake {
         }
     }
 
-    /// `audio` with the bake's edits, correction first. Nil when cancelled or when `bake` holds no edit.
+    /// `audio`, the original from `bake.sourceOffset` on (`excerpt`), with the bake's edits:
+    /// correction toward the key, then the moved notes (frames of the original, so each moves at
+    /// its place in this stretch), then the texture. Nil when cancelled or when `bake` holds no edit.
     public static func render(_ audio: OfflineBake.Audio, sampleRate: Double, bake: RegionBaking, context: MusicalContext,
                               isCancelled: () -> Bool = { false }) -> OfflineBake.Audio? {
         guard bake.pitchCorrection != nil || bake.texture != nil else { return nil }
@@ -53,6 +56,15 @@ public enum PitchTextureBake {
                                                          settings: correctorSettings(for: context, correction),
                                                          isCancelled: isCancelled) else { return nil }
             sound = tuned
+            if let notes = correction.notes, !notes.isEmpty {
+                // Both are 0 or more, so the difference cannot overflow.
+                let moves = notes.map {
+                    OfflineBake.NoteMove(start: $0.start - bake.sourceOffset, length: $0.length, cents: $0.cents)
+                }
+                guard let moved = OfflineBake.notesMoved(sound, sampleRate: sampleRate, moves: moves,
+                                                         isCancelled: isCancelled) else { return nil }
+                sound = moved
+            }
         }
         if let texture = bake.texture {
             let settings = OfflineBake.Texture(size: texture.size, density: texture.density, scatter: texture.scatter,

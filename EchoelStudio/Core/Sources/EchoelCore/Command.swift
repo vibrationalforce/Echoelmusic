@@ -44,7 +44,7 @@ public enum Command: Codable, Equatable, Sendable {
     case removeCuePlacement(at: Tick)
 
     // Tracks
-    case addTrack(id: TrackID, name: String, kind: TrackKind, index: Int?)
+    case addTrack(id: TrackID, name: String, kind: TrackKind, index: Int?, midiFileChannel: UInt8? = nil)
     case removeTrack(TrackID)
     case renameTrack(TrackID, name: String)
     case moveTrack(TrackID, toIndex: Int)
@@ -571,14 +571,16 @@ extension Command {
             }
             project.markers.removeAll { $0.tick == tick }
 
-        case let .addTrack(id, name, kind, index):
+        case let .addTrack(id, name, kind, index, midiFileChannel):
             guard project.trackIndex(id) == nil else { throw CommandError.duplicateID(id.description) }
             guard project.canAddTrack(kind) else {
                 throw CommandError.invalidValue(parameter: "kind",
                                                 reason: "a song holds at most \(Track.limit(for: kind)) tracks of this kind")
             }
-            let track = Track(id: id, name: try Names.validated(name, parameter: "name"), kind: kind,
+            try Self.validateMIDIFileChannel(midiFileChannel, for: kind)
+            var track = Track(id: id, name: try Names.validated(name, parameter: "name"), kind: kind,
                               colorIndex: Palette.colorIndexForNewTrack(in: project))
+            track.midiFileChannel = midiFileChannel
             let at = index ?? project.tracks.count
             guard (0...project.tracks.count).contains(at) else {
                 throw CommandError.invalidValue(parameter: "index", reason: "must be within 0…\(project.tracks.count)")
@@ -1427,6 +1429,9 @@ extension Command {
                 throw CommandError.invalidValue(parameter: "bake", reason: "a region is baked from the file it was made from")
             }
             guard let source = project.mediaFile(bake.source), source.kind == .audio else { throw CommandError.unknownMedia(bake.source) }
+            guard bake.pitchCorrection?.notesEnd(within: source.frameCount) ?? true else {
+                throw CommandError.invalidValue(parameter: "bake", reason: "a moved note ends past its original")
+            }
             guard file.kind == .audio, file.sampleRate == source.sampleRate else {
                 throw CommandError.invalidValue(parameter: "media", reason: "a baked file is audio at its original's rate")
             }
@@ -1568,6 +1573,12 @@ extension Command {
     static func validateMarkerTick(_ tick: Tick) throws {
         guard tick >= 0, tick <= MusicalTime.maximumTick else {
             throw CommandError.invalidValue(parameter: "tick", reason: "must be within 0…\(MusicalTime.maximumTick) ticks")
+        }
+    }
+
+    static func validateMIDIFileChannel(_ channel: UInt8?, for kind: TrackKind) throws {
+        if let channel, channel >= 16 || kind != .instrument {
+            throw CommandError.invalidValue(parameter: "midiFileChannel", reason: "only an instrument track has a MIDI file channel 0…15")
         }
     }
 

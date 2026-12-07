@@ -1,7 +1,5 @@
 import AVFoundation
 import EchoelCore
-import Observation
-import QuartzCore
 import SwiftUI
 import UIKit
 
@@ -11,34 +9,12 @@ import UIKit
 /// the clock says the file should be and holds, slews (±3 %) or seeks (`VideoPlan.correction`).
 /// A video's own sound is never played. Not observable: nothing in a view body reads it (Law 6).
 ///
-/// The picture is a person's own footage, and footage can strobe. While the window shows, every
-/// new frame is measured small and counted (`VideoFlashWatch`, over `VideoFlashLimit`); the gain it
-/// answers is handed to the picture's leaf through `flashGate`, so a strobing passage is shown
-/// dimmed instead of flashing. The live stream and the export do not come through here.
-///
-/// **How far that reaches.** The player's layer shows its frames by itself; the look and the dim
-/// both run on the main actor. The look therefore asks for the frame that is due a little ahead
-/// (`measureLeadSeconds`), so the gain is on its way before that frame is on the glass. While the
-/// main thread is held — a layout pass, a save — frames go by unseen and the dim waits: there the
-/// limit fails open. Whether the lead is enough, and how long such holds are, only a device shows.
+/// The player supplies decoded frames to the active view. Only a measured frame and its own
+/// gain can reach that view, so a blocked main actor leaves the previous picture on screen.
 @MainActor
 final class VideoMonitor {
     let player = AVPlayer()
     nonisolated static let tickMilliseconds = 100
-    /// How often the shown frame is looked at for the flash limit while it can change: shorter
-    /// than a frame of any film a phone plays, so each one is seen while the main thread is free.
-    nonisolated static let measureMilliseconds = 8
-    /// How far ahead of the display the look asks for a frame, in seconds: two refreshes of a
-    /// 60 Hz screen. The gain a frame decides reaches the picture a refresh or two after the look;
-    /// asked for the frame on the glass now, the dim landed after the frame that completed the
-    /// count, and a fast strobe showed a transition or two more than the limit allows.
-    nonisolated static let measureLeadSeconds = 2.0 / 60
-    /// From one look's time to the next the look walks in steps of this, 1/240 s: shorter than a
-    /// frame of any film a phone plays, so no frame in between is passed over.
-    nonisolated static let walkStep = CMTime(value: 1, timescale: 240)
-    /// Further apart than this, two looks' times are a seek, a loop or another place in the film,
-    /// not a stretch to walk: a quarter second, sixty steps at most.
-    nonisolated static let longestWalkSeconds = 0.25
     /// A seek while playing aims this far ahead, so it lands about where the clock is when it ends.
     nonisolated static let seekLeadSeconds = 0.1
 
@@ -46,33 +22,9 @@ final class VideoMonitor {
     private var loaded: (media: MediaID, url: URL)?
     private var seeking = false
 
-    /// The gain the shown picture may have, for the one leaf that draws it.
-    let flashGate = VideoFlashGate()
-    /// The loaded file's frames at `VideoFlashCells.pixelsPerSide`, only for measuring.
-    private var measuring: AVPlayerItemVideoOutput?
-    private var measureLoop: Task<Void, Never>?
-    /// The look chose the long pause last: nothing could change when it went to sleep.
-    private var measureRests = false
-    /// The film's time the last look asked for; no number before the first look at a file.
-    private var askedItemTime = CMTime.invalid
-    private var flashWatch = VideoFlashWatch()
-
-    /// Hands the loaded file's frames to a picture the app draws itself — the Field layer's preview
-    /// (W15) — while true. Off, nothing is decoded beyond what the player's own layer shows.
-    var deliversFrames = false {
-        didSet {
-            guard deliversFrames != oldValue else { return }
-            // The Field is drawn with the footage now, or no longer: the flash limit counts the
-            // footage's colors only while it is (`VideoFlashWatch.isBlended`).
-            flashWatch.isBlended = deliversFrames
-            detachOutput()
-            if let item = player.currentItem { attachOutput(to: item) }
-        }
-    }
-    /// The frames of the loaded file while `deliversFrames` is on.
-    private(set) var output: AVPlayerItemVideoOutput?
+    let frames = CheckedVideoFrames()
     /// How the loaded file stands — its own orientation, which a frame of it does not carry — so a
-    /// picture drawn from its frames turns them upright as the player's layer does. While the colour
+    /// picture drawn from its frames turns them upright. While the colour
     /// correction draws the frames they arrive upright already, and nothing more is turned.
     var orientation: CGAffineTransform { grading == .attached ? .identity : fileOrientation }
     private var fileOrientation: CGAffineTransform = .identity
@@ -101,55 +53,14 @@ final class VideoMonitor {
                 try? await Task.sleep(for: .milliseconds(VideoMonitor.tickMilliseconds))
             }
         }
-        startMeasuring()
-    }
-
-    /// The look at the shown frame, from now on. It sleeps the short interval while a frame can
-    /// change or the picture is dimmed, and the tick's while nothing can (`measurePause`).
-    private func startMeasuring() {
-        measureLoop?.cancel()
-        measureRests = false
-        measureLoop = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                self.measureShownFrame()
-                let pause = self.measurePause
-                self.measureRests = pause != VideoMonitor.measureMilliseconds
-                try? await Task.sleep(for: .milliseconds(pause))
-            }
-        }
-    }
-
-    /// How long the look sleeps before the next one. A frame can change while a file is loaded
-    /// and the film plays or a seek is on its way, with the app on screen; then, and while the
-    /// picture is dimmed, the look is the short one. A film standing still, a gap and the app
-    /// playing in the background woke the main thread 125 times a second for nothing.
-    private var measurePause: Int {
-        let canChange = measuring != nil && (player.rate != 0 || seeking)
-            && UIApplication.shared.applicationState != .background
-        return canChange || flashWatch.gain < 1 ? Self.measureMilliseconds : Self.tickMilliseconds
-    }
-
-    /// The film may move from now on: a look that rests starts afresh, so it does not sleep
-    /// through the first frames. Called where the player is set going or sent to another place —
-    /// on every tick while the song plays, so it asks first whether a fresh look would be the
-    /// short one. Without that, a look resting because the app is in the background was torn
-    /// down and started again ten times a second.
-    private func wakeMeasuring() {
-        guard measureRests, measureLoop != nil, measurePause == Self.measureMilliseconds else { return }
-        startMeasuring()
     }
 
     func stop() {
         loop?.cancel()
         loop = nil
-        measureLoop?.cancel()
-        measureLoop = nil
-        measureRests = false
         grading = .off
         player.pause()
-        detachOutput()
-        detachMeasuring()
+        frames.detach()
         player.replaceCurrentItem(with: nil)
         loaded = nil
         seeking = false
@@ -170,11 +81,7 @@ final class VideoMonitor {
         }
         if loaded?.media != shot.media || loaded?.url != url {
             loaded = (shot.media, url)
-            detachOutput()
-            detachMeasuring()
             let item = AVPlayerItem(url: url)
-            attachOutput(to: item)
-            attachMeasuring(to: item)
             player.replaceCurrentItem(with: item)
             grading = .off
             loadOrientation(of: url)
@@ -198,7 +105,6 @@ final class VideoMonitor {
         case .seek(let seconds):
             seek(to: seconds, playing: true)
         }
-        wakeMeasuring()
     }
 
     private func seek(to seconds: Double, playing: Bool) {
@@ -211,7 +117,6 @@ final class VideoMonitor {
             Task { @MainActor [weak self] in self?.seeking = false }
         }
         if playing { player.rate = 1 }
-        wakeMeasuring()
     }
 
     private func blank() {
@@ -220,106 +125,8 @@ final class VideoMonitor {
         seeking = false
         grading = .off
         player.pause()
-        detachOutput()
-        detachMeasuring()
+        frames.detach()
         player.replaceCurrentItem(with: nil)
-    }
-
-    // MARK: - The flash limit for the shown picture
-
-    private static var measuringAttributes: [String: any Sendable] {
-        [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-         kCVPixelBufferWidthKey as String: VideoFlashCells.pixelsPerSide,
-         kCVPixelBufferHeightKey as String: VideoFlashCells.pixelsPerSide]
-    }
-
-    private func attachMeasuring(to item: AVPlayerItem) {
-        let made = AVPlayerItemVideoOutput(pixelBufferAttributes: Self.measuringAttributes)
-        item.add(made)
-        measuring = made
-        askedItemTime = .invalid
-    }
-
-    private func detachMeasuring() {
-        if let measuring, let item = player.currentItem, item.outputs.contains(measuring) { item.remove(measuring) }
-        measuring = nil
-        askedItemTime = .invalid
-    }
-
-    /// One look at what is shown now, on the display's clock: a new frame is measured and counted,
-    /// a held one lets time pass and a lowered gain climb back (`VideoFlashWatch`). A frame that
-    /// cannot be read changes nothing. With no file loaded — a gap on the video track, the playhead
-    /// before the first part — time passes too: the look used to return here, so a dimmed picture
-    /// and the note in the bar stood as they were for as long as the gap lasted.
-    private func measureShownFrame() {
-        let now = CACurrentMediaTime()
-        guard let output = measuring else {
-            flashGate.update(flashWatch.hold(at: now))
-            return
-        }
-        // The frame due a little ahead, counted at the time of the look: every frame is asked for
-        // earlier by the same lead, so the times between them stay what they are. A frame the
-        // output does not hold yet is found by a later look. Standing still, ahead is the same frame.
-        let target = output.itemTime(forHostTime: now + Self.measureLeadSeconds)
-        // From the time the last look asked for up to this one, step by step: when the film
-        // starts to move the asked time jumps ahead by the lead, and after a held main thread by
-        // more. Asked for the last time alone, the frames in between were shown and never counted.
-        let steps = walkSteps(to: target)
-        var decided: Double?
-        for index in 0...steps {
-            var asked = target
-            if index < steps {
-                asked = CMTimeAdd(askedItemTime, CMTimeMultiply(Self.walkStep, multiplier: Int32(index + 1)))
-            }
-            if output.hasNewPixelBuffer(forItemTime: asked),
-               let pixel = output.copyPixelBuffer(forItemTime: asked, itemTimeForDisplay: nil) {
-                decided = show(pixel, at: now)
-            }
-        }
-        askedItemTime = target
-        flashGate.update(decided ?? flashWatch.hold(at: now))
-    }
-
-    /// How many steps lie between the time the last look asked for and `target`, not counting
-    /// `target` itself. None when this is the first look at a file, the film stands, or the time
-    /// went back or far ahead — a seek, a loop: then only `target` is asked for.
-    private func walkSteps(to target: CMTime) -> Int {
-        guard askedItemTime.isNumeric, target.isNumeric else { return 0 }
-        let ahead = CMTimeGetSeconds(CMTimeSubtract(target, askedItemTime))
-        let stepSeconds = CMTimeGetSeconds(Self.walkStep)
-        guard ahead.isFinite, ahead > stepSeconds, ahead <= Self.longestWalkSeconds else { return 0 }
-        return Int((ahead / stepSeconds).rounded(.up)) - 1
-    }
-
-    /// Hands a frame's bytes to the watch and answers the gain.
-    private func show(_ pixel: CVPixelBuffer, at time: Double) -> Double {
-        guard CVPixelBufferLockBaseAddress(pixel, .readOnly) == kCVReturnSuccess else { return flashWatch.gain }
-        defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(pixel) else { return flashWatch.gain }
-        let height = CVPixelBufferGetHeight(pixel)
-        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixel)
-        let bytes = UnsafeRawBufferPointer(start: base, count: bytesPerRow * height)
-        return flashWatch.show(bgra: bytes, width: CVPixelBufferGetWidth(pixel), height: height,
-                               bytesPerRow: bytesPerRow, at: time)
-    }
-
-    // MARK: - Frames for the Field layer's preview (W15)
-
-    private static var frameAttributes: [String: any Sendable] {
-        [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-         kCVPixelBufferMetalCompatibilityKey as String: true]
-    }
-
-    private func attachOutput(to item: AVPlayerItem) {
-        guard deliversFrames else { return }
-        let made = AVPlayerItemVideoOutput(pixelBufferAttributes: Self.frameAttributes)
-        item.add(made)
-        output = made
-    }
-
-    private func detachOutput() {
-        if let output, let item = player.currentItem, item.outputs.contains(output) { item.remove(output) }
-        output = nil
     }
 
     /// Reads the file's orientation off the main thread; a file loaded meanwhile keeps its own.
@@ -401,48 +208,11 @@ final class VideoMonitor {
         return composition
     }
 
-    nonisolated private static func preferredTransform(of url: URL) async -> CGAffineTransform {
+    nonisolated static func preferredTransform(of url: URL) async -> CGAffineTransform {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .video).first,
               let transform = try? await track.load(.preferredTransform) else { return .identity }
         return transform
-    }
-}
-
-/// The gain the shown footage may have (`VideoFlashLimit`), for the picture's leaf: 1 while
-/// nothing flashes, near 0 while something does, climbing back afterwards. Observed, and written
-/// only when it moves, so a quiet film draws nothing again.
-@MainActor
-@Observable
-final class VideoFlashGate {
-    private(set) var gain = 1.0
-    /// The picture is held back now: said in the window's bar, so a dark picture has a reason.
-    private(set) var isLimiting = false
-
-    func update(_ next: Double) {
-        guard next.isFinite else { return }
-        if next != gain { gain = next }
-        let limiting = next < 1
-        if limiting != isLimiting { isLimiting = limiting }
-    }
-}
-
-/// The footage's picture behind its flash limit: on black, as bright as the limit allows. The one
-/// view that reads the moving gain (Law 6).
-private struct FlashLimitedPicture<Content: View>: View {
-    let gate: VideoFlashGate
-    let content: Content
-
-    init(gate: VideoFlashGate, @ViewBuilder content: () -> Content) {
-        self.gate = gate
-        self.content = content()
-    }
-
-    var body: some View {
-        ZStack {
-            Color.black
-            content.opacity(gate.gain)
-        }
     }
 }
 
@@ -459,29 +229,6 @@ private struct FlashLimitNote: View {
                 .minimumScaleFactor(0.7)
                 .accessibilityLabel("The picture flashes and is dimmed")
         }
-    }
-}
-
-/// A view whose layer is the player's picture.
-private final class PlayerLayerView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
-}
-
-/// The picture of an `AVPlayer`, fitted whole into its frame on black.
-struct PlayerPicture: UIViewRepresentable {
-    let player: AVPlayer
-
-    func makeUIView(context: Context) -> UIView {
-        let view = PlayerLayerView()
-        view.backgroundColor = .black
-        view.playerLayer?.videoGravity = .resizeAspect
-        view.playerLayer?.player = player
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {
-        (view as? PlayerLayerView)?.playerLayer?.player = player
     }
 }
 
@@ -516,7 +263,7 @@ struct VideoWindow: View {
                 Image(systemName: "film")
                     .frame(width: Theme.Size.touch, height: Theme.Size.touch)
                     .accessibilityHidden(true)
-                FlashLimitNote(gate: monitor.flashGate)
+                FlashLimitNote(gate: monitor.frames.flashGate)
                 Spacer(minLength: 0)
                 Button(action: close) { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
@@ -532,7 +279,6 @@ struct VideoWindow: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).stroke(Theme.Color.border, lineWidth: 1))
         .onAppear {
-            monitor.deliversFrames = layer.isVisible
             if phase != .background { monitor.start(store: store, engine: engine, documents: documents) }
         }
         .onChange(of: phase) { _, next in
@@ -540,20 +286,13 @@ struct VideoWindow: View {
             else if next == .active { monitor.start(store: store, engine: engine, documents: documents) }
         }
         .onDisappear { monitor.stop() }
-        .onChange(of: layer.isVisible) { _, visible in monitor.deliversFrames = visible }
     }
 
-    /// The player's own picture, and over it — while the layer shows — the picture with the Field,
-    /// drawn by the export's pass. Should that pass not build, it stands aside and the plain
-    /// picture shows.
-    private var picture: some View {
-        FlashLimitedPicture(gate: monitor.flashGate) {
-            ZStack {
-                PlayerPicture(player: monitor.player)
-                if layer.isVisible {
-                    FieldLayerPicture(monitor: monitor, layer: layer, reduceMotion: reduceMotion)
-                }
-            }
+    @ViewBuilder private var picture: some View {
+        if layer.isVisible {
+            FieldLayerPicture(monitor: monitor, layer: layer, reduceMotion: reduceMotion)
+        } else {
+            CheckedPlayerPicture(monitor: monitor)
         }
     }
 

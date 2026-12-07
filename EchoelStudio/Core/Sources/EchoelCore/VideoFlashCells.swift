@@ -44,8 +44,8 @@ public struct VideoFlashCells: Sendable {
         let side = VideoFlashLimit.cellsPerSide
         guard width >= side, height >= side, width <= 16_384, height <= 16_384,
               bytesPerRow >= width * Self.bytesPerPixel else { return false }
-        let needed = (height - 1) * bytesPerRow + width * Self.bytesPerPixel
-        guard bytes.count >= needed else { return false }
+        let activeRow = width * Self.bytesPerPixel
+        guard bytes.count >= activeRow, height - 1 <= (bytes.count - activeRow) / bytesPerRow else { return false }
         let levels = Self.linearLevels
         for row in 0..<side {
             let top = row * height / side
@@ -128,10 +128,23 @@ public struct VideoFlashWatch: Sendable {
     @discardableResult
     public mutating func show(bgra bytes: UnsafeRawBufferPointer, width: Int, height: Int, bytesPerRow: Int,
                               at time: Double) -> Double {
-        guard cells.measure(bgra: bytes, width: width, height: height, bytesPerRow: bytesPerRow) else { return limit.gain }
+        measuredGain(bgra: bytes, width: width, height: height, bytesPerRow: bytesPerRow, at: time) ?? limit.gain
+    }
+
+    fileprivate mutating func measuredGain(bgra bytes: UnsafeRawBufferPointer, width: Int, height: Int,
+                                            bytesPerRow: Int, at time: Double) -> Double? {
+        guard cells.measure(bgra: bytes, width: width, height: height, bytesPerRow: bytesPerRow) else { return nil }
         hasMeasured = true
         return limit.next(time: time, frame: cells, blended: isBlended)
     }
+
+    fileprivate mutating func showBlack(at time: Double) {
+        cells = Self.black
+        hasMeasured = true
+        limit.next(time: time, frame: cells, blended: isBlended)
+    }
+
+    private static let black = VideoFlashCells()
 
     /// No new frame at `time`: the last one is still on screen, or nothing is. Answers the gain.
     @discardableResult
@@ -142,5 +155,44 @@ public struct VideoFlashWatch: Sendable {
             return limit.gain
         }
         return limit.next(time: time, frame: cells, blended: isBlended)
+    }
+}
+
+/// The last picture permitted on the monitor, together with its display gain. A decoder can
+/// advance independently; only a successful measurement replaces the picture the view can read.
+public struct VideoFramePresentation<Picture> {
+    public private(set) var picture: Picture?
+    private var watch = VideoFlashWatch()
+    private var showingBlack = false
+
+    public init() {}
+
+    public var gain: Double { watch.gain }
+
+    @discardableResult
+    public mutating func present(_ candidate: Picture, measuring bytes: UnsafeRawBufferPointer,
+                                 width: Int, height: Int, bytesPerRow: Int, blended: Bool, at time: Double) -> Bool {
+        watch.isBlended = blended
+        guard watch.measuredGain(bgra: bytes, width: width, height: height, bytesPerRow: bytesPerRow,
+                                 at: time) != nil else { return false }
+        picture = candidate
+        showingBlack = false
+        return true
+    }
+
+    public mutating func hold(blended: Bool, at time: Double) {
+        watch.isBlended = blended
+        if picture == nil && !showingBlack {
+            watch.showBlack(at: time)
+            showingBlack = true
+        } else {
+            watch.hold(at: time)
+        }
+    }
+
+    /// A change of file or a gap drops the previous frame. The first draw of a gap counts the
+    /// transition to black. A cut directly to another measured picture preserves the history.
+    public mutating func discardPicture() {
+        picture = nil
     }
 }

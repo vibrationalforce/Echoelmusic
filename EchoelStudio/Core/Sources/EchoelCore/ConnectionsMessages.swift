@@ -153,6 +153,22 @@ public struct ADMObject: Equatable, Sendable {
                          gain: Float(level.isFinite ? level : 0))
     }
 
+    /// The objects for one ADM-OSC update, in song order at the fractional tick heard on the output.
+    public static func tracks(in project: Project, atPosition position: Double,
+                              level: (TrackID) -> Double) -> [ADMObject] {
+        var panLanes: [TrackID: AutomationLane] = [:]
+        for lane in project.automation where lane.target.key == .pan {
+            // Like Project.automation(for:), take the first lane if a document repeats an address.
+            if case .track(let id) = lane.target.owner, panLanes[id] == nil {
+                panLanes[id] = lane
+            }
+        }
+        return project.tracks.enumerated().map { offset, track in
+            let pan = panLanes[track.id]?.value(atPosition: position) ?? track.mixer.pan
+            return ADMObject.track(index: offset + 1, pan: pan, level: level(track.id))
+        }
+    }
+
     public var prefix: String { "/adm/obj/\(index)" }
 
     /// The complete position as one packed message, so a renderer never draws an object half-way

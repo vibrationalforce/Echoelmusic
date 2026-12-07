@@ -299,6 +299,8 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
     /// stereo pair on the audio interface — channel 2 is outputs 3/4. Such a track skips the
     /// master fader; its sends still reach the returns.
     public var output: Int?
+    /// Source channel of an imported MIDI-file track (0…15). Native tracks use the exporter’s default allocation.
+    public internal(set) var midiFileChannel: UInt8?
     /// The interface input an audio track records from, 0-based; nil is the first. A channel the
     /// interface lacks is kept, and the track records the first until it is back.
     public var input: Int?
@@ -379,7 +381,7 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
         case arpeggio
         case monitorName = "monitor"
         case storedTakeGroups = "takeGroups"
-        case inputChannels
+        case inputChannels, midiFileChannel
     }
 
     /// Fields added after format 1 shipped decode with their default when absent.
@@ -403,6 +405,7 @@ public struct Track: Codable, Equatable, Sendable, Identifiable {
         sends = try c.decodeIfPresent([Send].self, forKey: .sends) ?? []
         output = try c.decodeIfPresent(Int.self, forKey: .output)
         input = try c.decodeIfPresent(Int.self, forKey: .input)
+        midiFileChannel = try c.decodeIfPresent(UInt8.self, forKey: .midiFileChannel)
         inputChannels = try c.decodeIfPresent(Int.self, forKey: .inputChannels)
         monitorName = try c.decodeIfPresent(String.self, forKey: .monitorName) ?? MonitorMode.auto.rawValue
         arpeggio = try c.decodeIfPresent(Arpeggio.self, forKey: .arpeggio)

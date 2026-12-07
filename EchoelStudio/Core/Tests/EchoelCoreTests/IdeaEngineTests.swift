@@ -95,6 +95,52 @@ final class IdeaEngineTests: XCTestCase {
         }
     }
 
+    func testRecordedKickTimingAndAccentsDriveEditableBassWithOneUndo() async throws {
+        try await MainActor.run {
+            let bar = MusicalTime.ticksPerBar(TimeSignature(4, 4))
+            let late: Tick = bar / 2 + 37
+            let kicks = Clip(name: "Late kick", length: bar, notes: [
+                Note(pitch: 36, velocity: 120, start: 0, length: 80),
+                Note(pitch: 36, velocity: 90, start: late, length: 80),
+                Note(pitch: 36, velocity: 75, start: late, length: 80),
+                Note(pitch: 38, velocity: 127, start: bar / 4, length: 80)])
+            let context = MusicalContext(root: 2, scale: .minor, swing: 0.4)
+            var input = IdeaEngine.Request(context: context, meter: TimeSignature(4, 4), bars: 2, seed: 42,
+                                            bass: true, kickClip: kicks)
+            let sketch = IdeaEngine.propose(input)
+            let bass = sketch.notes.filter { $0.pitch < 48 }
+            XCTAssertEqual(bass.map(\.start), [0, late, bar, bar + late])
+            XCTAssertEqual(bass.map(\.velocity), [120, 90, 120, 90])
+            input.kickClip = Clip(name: "Offbeat kick", length: bar, notes: [
+                Note(pitch: 36, start: bar / 4, length: 80)])
+            let alternate = IdeaEngine.propose(input)
+            XCTAssertEqual(alternate.chords, sketch.chords)
+            XCTAssertEqual(alternate.notes.filter { $0.pitch < 48 }.map(\.start), [bar / 4, bar + bar / 4])
+
+            let store = ProjectStore()
+            let id = TrackID()
+            try store.perform(.addTrack(id: id, name: "Bass", kind: .instrument, index: nil))
+            let before = store.project
+            try store.perform(sketch.commands(on: id, in: before), title: "Idea")
+            let clip = try XCTUnwrap(store.project.track(id)?.clips.first)
+            XCTAssertEqual(clip.notes.filter { $0.pitch < 48 }.map(\.start), [0, late, bar, bar + late])
+            store.undo()
+            XCTAssertEqual(store.project, before)
+        }
+    }
+
+    func testKickPatternHandlesSilenceBoundariesAndDenseLoops() {
+        var input = IdeaEngine.Request(context: MusicalContext(root: 0, scale: .major), meter: TimeSignature(4, 4),
+                                       bars: 2, bass: true, kickClip: Clip(name: "Empty", length: 0))
+        XCTAssertEqual(IdeaEngine.propose(input).remarks, [.noKick])
+        input.kickClip = Clip(name: "Too dense", length: 1, notes: [Note(pitch: 36, start: 0, length: 1)])
+        XCTAssertEqual(IdeaEngine.propose(input).remarks, [.kickTooDense])
+        input.kickClip = Clip(name: "Long", length: Tick.max, notes: [Note(pitch: 36, start: 1, length: 1)])
+        XCTAssertEqual(IdeaEngine.propose(input).notes.filter { $0.pitch < 48 }.map(\.start), [1])
+        input.bass = false
+        XCTAssertTrue(IdeaEngine.propose(input).notes.allSatisfy { $0.pitch >= 48 })
+    }
+
     func testASongWithoutAKeyGetsNoNotesAndSaysWhy() {
         let idea = IdeaEngine.propose(request(0, .chromatic))
         XCTAssertTrue(idea.isEmpty)

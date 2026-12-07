@@ -65,6 +65,58 @@ private final class AffineEffect: HostedProcessor, @unchecked Sendable {
 final class HostedProtocolTests: XCTestCase {
     private let rate = 48_000.0
 
+    /// Pinned lifetime of a hosted object owned only by a snapshot. Exercise the pending, playing
+    /// and acknowledged states on separate publisher and renderer threads. This also checks that
+    /// shutting down a quiescent core releases its last retained generation.
+    func testSnapshotOwnedInstrumentRetiresOnThePublisherAfterRenderAcknowledges() throws {
+        let (project, track) = try pluginSong()
+        for rate in [44_100.0, 96_000.0] {
+            var core: EngineCore? = EngineCore(sampleRate: rate)
+            var slots = SlotAssigner(capacity: try XCTUnwrap(core).slotCapacity)
+            slots.update(for: project)
+            func publish(_ unit: ConstantInstrument?, generation: UInt64) {
+                let units: [TrackID: any HostedInstrument] = unit.map { [track: $0] } ?? [:]
+                core?.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project,
+                    slots: slots.slots, sampleRate: rate, generation: generation, units: units))
+            }
+            func draw(_ rendering: EngineCore) {
+                let finished = DispatchSemaphore(value: 0)
+                Thread.detachNewThread {
+                    var left = [Float](repeating: 0, count: 512)
+                    var right = left
+                    rendering.render(frameCount: left.count, left: &left, right: &right)
+                    finished.signal()
+                }
+                XCTAssertEqual(finished.wait(timeout: .now() + 5), .success)
+            }
+
+            var unit: ConstantInstrument? = ConstantInstrument(level: 0, sampleRate: rate)
+            weak var skipped = unit
+            publish(unit, generation: 1)
+            unit = nil
+            XCTAssertNotNil(skipped)
+            unit = ConstantInstrument(level: 0, sampleRate: rate)
+            weak var playing = unit
+            publish(unit, generation: 2)
+            unit = nil
+            XCTAssertNil(skipped, "the publisher immediately withdraws a snapshot never taken")
+            draw(try XCTUnwrap(core))
+            publish(nil, generation: 3)
+            XCTAssertNotNil(playing, "the old snapshot can still be read")
+            draw(try XCTUnwrap(core))
+            XCTAssertNotNil(playing, "acknowledgement on the render thread must not free the unit")
+            unit = ConstantInstrument(level: 0, sampleRate: rate)
+            weak var last = unit
+            publish(unit, generation: 4)
+            unit = nil
+            XCTAssertNil(playing, "the next publication reclaims the retired generation")
+            draw(try XCTUnwrap(core))
+            XCTAssertNotNil(last)
+            core = nil
+            XCTAssertNil(last, "a quiescent core gives up the last generation at teardown")
+        }
+    }
+
     /// The clip ended long before the wrap. A hosted synth has no keys to retire and needs no
     /// channel-wide panic when the next pass begins, even inside a split hardware buffer.
     func testPluginReceivesNoWrapPanicAfterThePreviousNoteAlreadyEnded() throws {

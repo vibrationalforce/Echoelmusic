@@ -35,6 +35,7 @@ private struct IdeaPage: View {
     @State private var seed: UInt64 = 0
     @State private var bars = 4
     @State private var bass = true
+    @State private var kickClipID: ClipID?
     @State private var interferencePulse = false
     @ScaledMetric(relativeTo: .body) private var pulseWidth: CGFloat = 88
     /// The track the idea goes to; nil follows the track the keys play.
@@ -50,8 +51,12 @@ private struct IdeaPage: View {
             track.kind == .instrument && PlaySurface.surface(for: track.instrument) == .keys
         }
         let target = playable.first { $0.id == picked } ?? FieldGridView.keysTrack(in: project, engine: engine) ?? playable.first
+        let drums = project.tracks.filter { $0.kind == .instrument && $0.instrument.device == .drums }
+        let kickClip = kickClipID.flatMap { id in drums.lazy.compactMap { track in
+            track.clips.first { $0.id == id }
+        }.first }
         let sketch = IdeaEngine.propose(IdeaEngine.Request(context: project.context, meter: project.timeSignature,
-                                                           bars: bars, seed: seed, bass: bass, interferencePulse: interferencePulse))
+                                                           bars: bars, seed: seed, bass: bass, interferencePulse: interferencePulse, kickClip: kickClip))
         List {
             EchoelSection("Idea \(seed &+ 1)", footer: "A proposal in the song's key, one chord a bar. A seed picks among the chords the key holds; no model runs here. The key, the tempo and the sound stay yours.") {
                 chords(of: sketch)
@@ -63,6 +68,19 @@ private struct IdeaPage: View {
                 .pickerStyle(.menu)
                 Toggle("Bass Line", isOn: $bass)
                     .frame(minHeight: Theme.Size.touch)
+                if bass, !drums.allSatisfy({ $0.clips.isEmpty }) {
+                    Picker("Bass rhythm", selection: $kickClipID) {
+                        Text("Seeded rhythm").tag(nil as ClipID?)
+                        ForEach(drums) { track in
+                            ForEach(track.clips) { clip in
+                                Text(track.name + " · " + clip.name).tag(Optional(clip.id))
+                            }
+                        }
+                    }
+                    if let kickClip {
+                        NoteText("Follows the timing and accents of MIDI kick 36 in “\(kickClip.name)”. The clip repeats from the start of the idea.")
+                    }
+                }
                 Toggle("Interference Pulse", isOn: $interferencePulse)
                     .frame(minHeight: Theme.Size.touch)
                     .accessibilityHint("Repeats each chord four times per bar with accents from two simulated qubits.")
@@ -76,6 +94,8 @@ private struct IdeaPage: View {
         .onChange(of: seed) { added = false }
         .onChange(of: bars) { added = false }
         .onChange(of: bass) { added = false }
+        .onChange(of: kickClipID) { added = false }
+        .onChange(of: kickClip?.id) { _, id in if id == nil { kickClipID = nil } }
         .onChange(of: interferencePulse) { added = false }
         .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }

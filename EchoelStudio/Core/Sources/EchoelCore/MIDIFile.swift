@@ -19,15 +19,19 @@ public enum MIDIFile {
         append16(UInt16(Swift.min(instrumentTracks.count + 1, Int(UInt16.max))), to: &out)
         append16(division, to: &out)
         chunk(conductor(project), to: &out)
+        let reserved = Set(instrumentTracks.compactMap(\.midiFileChannel))
+        let melodicChannels = (UInt8(0)...15).filter { $0 != 9 }
+        let free = melodicChannels.filter { !reserved.contains($0) }
+        let automatic = free.isEmpty ? melodicChannels : free
         var melodic = 0
         for track in instrumentTracks.prefix(Int(UInt16.max) - 1) {
-            // General MIDI: drums play on channel 10; the others take 1–16 in turn around it.
             let channel: UInt8
-            if track.instrument.device == .drums {
+            if let original = track.midiFileChannel {
+                channel = original
+            } else if track.instrument.device == .drums {
                 channel = 9
             } else {
-                let next = melodic % 15
-                channel = UInt8(next < 9 ? next : next + 1)
+                channel = automatic[melodic % automatic.count]
                 melodic += 1
             }
             chunk(events(of: track, channel: channel), to: &out)

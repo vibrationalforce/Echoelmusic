@@ -51,6 +51,29 @@ final class PhoneMotionSource {
     }()
     @ObservationIgnored private var processor: PhoneMotionProcessor?
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    private var take: MotionTake?
+    private(set) var takeMessage: String?
+    private(set) var shakeTrack: TrackID?
+    @ObservationIgnored private var playShake: ((TrackID) -> Void)?
+    @ObservationIgnored private var shakeEnabledSince = 0.0
+
+    func selectShakeTrack(_ track: TrackID?, in store: ProjectStore, on engine: AudioEngine) {
+        shakeTrack = track
+        shakeEnabledSince = ProcessInfo.processInfo.systemUptime
+        playShake = nil
+        guard track != nil else { return }
+        let generation = store.documentGeneration
+        playShake = { [weak self, weak store, weak engine] id in
+            guard let store, store.documentGeneration == generation,
+                  store.project.track(id)?.instrument.device == .drums else {
+                self?.shakeTrack = nil
+                self?.playShake = nil
+                return
+            }
+            engine?.audition(track: id, pitch: 36, velocity: 100)
+        }
+    }
+    @ObservationIgnored private var takeTimer: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: "com.echoelmusic.studio", category: "body")
     @ObservationIgnored private let started = ContinuousClock.now
     /// Phone Motion's life in the diagnostics log (BR-8): on, lost, measured again, off. Fixed words
@@ -58,6 +81,95 @@ final class PhoneMotionSource {
     @ObservationIgnored private var lifecycle = BodySourceLog(.motion)
 
     var isOn: Bool { status != .off }
+    var isRecording: Bool { take != nil }
+
+    /// Only the four Phone Motion channels are saved, after this explicit choice.
+    func beginMotionTake(in store: ProjectStore, engine: AudioEngine) {
+        guard take == nil, status == .measuring, engine.isPlaying else { return }
+        takeMessage = nil
+        take = MotionTake(store: store, engine: engine)
+        sampleMotionTake()
+        takeTimer = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(17))
+                guard !Task.isCancelled, let self, self.take != nil else { return }
+                self.sampleMotionTake()
+            }
+        }
+    }
+
+    func finishMotionTake() {
+        guard let take else { return }
+        self.take = nil
+        takeTimer?.cancel()
+        takeTimer = nil
+        guard take.store.documentGeneration == take.generation else {
+            takeMessage = "Motion recording ended when the song changed."
+            return
+        }
+        do {
+            let result = try take.recording.commit(to: take.store)
+            if result.reachedLimit {
+                takeMessage = "Motion saved up to the song’s point limit."
+            } else {
+                takeMessage = result.channels == 0 ? "No motion was captured." : "Motion saved in this song."
+            }
+        } catch {
+            takeMessage = "Motion could not be saved: " + error.localizedDescription
+        }
+    }
+
+    private func sampleMotionTake() {
+        guard let take else { return }
+        let engine = take.engine
+        guard engine.isPlaying, take.generation == take.store.documentGeneration else {
+            finishMotionTake()
+            return
+        }
+        let host = mach_absolute_time()
+        guard let heard = engine.heardPosition(atHostTime: host), heard.tick >= 0,
+              let rate = engine.sampleRate else {
+            take.interrupted = true
+            return
+        }
+        let time = engine.hostSeconds(host)
+        let speed = rate / heard.samplesPerTick
+        let wraps = engine.loopWrapCount
+        if let last = take.last {
+            let elapsed = time - last.time
+            let travelled = heard.tick - last.tick
+            // A locate, lost render anchor or delayed poll must not draw a line over unvisited time.
+            if take.interrupted || elapsed > PhoneMotion.maximumGapSeconds {
+                take.recording.jump(from: last.tick, to: heard.tick)
+            } else if travelled < -1, wraps != last.wraps, let loop = engine.activeLoop,
+                      loop.contains(MusicalTime.integer(heard.tick.rounded(.down))) {
+                take.recording.jump(from: Double(loop.upperBound - 1), to: Double(loop.lowerBound))
+            } else if travelled < -1 || travelled > (elapsed + 0.05) * max(speed, last.speed) {
+                take.recording.jump(from: last.tick, to: heard.tick)
+            }
+        }
+        take.interrupted = false
+        take.last = (heard.tick, time, speed, wraps)
+        take.recording.record(at: heard.tick) { source in
+            status == .measuring ? output?.shareableValue(source) : nil
+        }
+    }
+
+    @MainActor
+    private final class MotionTake {
+        let store: ProjectStore
+        let engine: AudioEngine
+        let generation: Int
+        var recording = PhoneMotionRecording()
+        var last: (tick: Double, time: Double, speed: Double, wraps: Int64)?
+        var interrupted = false
+
+        init(store: ProjectStore, engine: AudioEngine) {
+            self.store = store
+            self.engine = engine
+            generation = store.documentGeneration
+        }
+    }
 
     /// The musician turned Phone Motion on.
     func start() {
@@ -68,7 +180,14 @@ final class PhoneMotionSource {
             log.notice("motion: no device motion on this device")
             return
         }
-        let processor = PhoneMotionProcessor(output: output)
+        let processor = PhoneMotionProcessor(output: output) { [weak self] sampleTime in
+            Task { @MainActor [weak self] in
+                guard let self, let track = self.shakeTrack, sampleTime >= self.shakeEnabledSince else { return }
+                let age = ProcessInfo.processInfo.systemUptime - sampleTime
+                guard (0...0.15).contains(age) else { return }
+                self.playShake?(track)
+            }
+        }
         self.processor = processor
         status = .waiting
         motion.deviceMotionUpdateInterval = Self.sampleInterval
@@ -92,6 +211,9 @@ final class PhoneMotionSource {
     /// The musician turned it off, or chose Off: the sensor stops and the four values are gone.
     func stop() {
         guard isOn else { return }
+        finishMotionTake()
+        shakeTrack = nil
+        playShake = nil
         noteLifecycle(lifecycle.stop(at: nowMilliseconds))
         ticker?.cancel()
         ticker = nil
@@ -145,12 +267,15 @@ final class PhoneMotionSource {
 final class PhoneMotionProcessor: @unchecked Sendable {
     private let output: ModulationInputs?
     private var motion = PhoneMotion()
+    private var shake = ShakeTrigger()
+    private let onShake: @Sendable (Double) -> Void
     private let run = Atomic<UInt64>(1)
     private let samples = Atomic<UInt64>(0)
     /// Measured on this device, like the camera and the strap.
     private let mayLeaveDevice = BioEgressPolicy.allowsEgress(.motion)
 
-    init(output: ModulationInputs?) {
+    init(output: ModulationInputs?, onShake: @escaping @Sendable (Double) -> Void) {
+        self.onShake = onShake
         self.output = output
     }
 
@@ -166,6 +291,7 @@ final class PhoneMotionProcessor: @unchecked Sendable {
     func take(_ reading: PhoneMotion.Reading, run token: UInt64) {
         guard run.load(ordering: .relaxed) == token else { return }
         let values = motion.take(reading)
+        if shake.take(reading) { onShake(reading.seconds) }
         for source in PhoneMotion.sources {
             output?.set(source, values.value(for: source), mayLeaveDevice: mayLeaveDevice)
         }
@@ -175,6 +301,7 @@ final class PhoneMotionProcessor: @unchecked Sendable {
     /// The four sources absent, and the next sample starts afresh. On the queue.
     func clear() {
         motion.reset()
+        shake = ShakeTrigger()
         for source in PhoneMotion.sources { output?.set(source, nil) }
     }
 

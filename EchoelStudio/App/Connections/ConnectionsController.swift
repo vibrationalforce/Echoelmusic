@@ -508,7 +508,7 @@ final class ConnectionsController {
             sendBody(body, now: now)
         }
         if enabled.contains(.admOSC) {
-            sendObjects(project: project, engine: engine, now: now)
+            sendObjects(project: project, engine: engine, position: heard, now: now)
         }
         if !parked, enabled.contains(.artNet) || enabled.contains(.sacn) {
             if project.lighting.fixtures.isEmpty {
@@ -551,15 +551,16 @@ final class ConnectionsController {
         lastBodySent = now
     }
 
-    private func sendObjects(project: Project, engine: AudioEngine, now: ContinuousClock.Instant) {
+    private func sendObjects(project: Project, engine: AudioEngine, position: Double, now: ContinuousClock.Instant) {
         let restate = isDue(lastObjectsSent, now: now, after: Self.restateSeconds)
         var current: [Int: ADMObject] = [:]
         var messages: [OSCMessage] = []
-        for (offset, track) in project.tracks.enumerated() {
-            let meter = engine.meterLevel(track.id)
+        let objects = ADMObject.tracks(in: project, atPosition: position) { track in
+            let meter = engine.meterLevel(track)
             // In steps of 1/200, so a meter's flicker is not a message on every tick.
-            let level = (Double(Swift.max(meter.left, meter.right)).squareRoot() * 200).rounded() / 200
-            let object = ADMObject.track(index: offset + 1, pan: track.mixer.pan, level: level)
+            return (Double(Swift.max(meter.left, meter.right)).squareRoot() * 200).rounded() / 200
+        }
+        for object in objects {
             current[object.index] = object
             let previous = lastObjects[object.index]
             if restate || previous.map({ !$0.hasSamePosition(as: object) }) ?? true { messages.append(object.positionMessage) }

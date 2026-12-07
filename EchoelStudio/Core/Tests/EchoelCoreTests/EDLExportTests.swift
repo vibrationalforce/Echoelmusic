@@ -68,6 +68,22 @@ final class EDLExportTests: XCTestCase {
         XCTAssertEqual(EDLExport.FrameRate.fps23_976.actual, 24_000.0 / 1_001, accuracy: 1e-12)
     }
 
+    func testRetimedAudioCarriesTheSourceSpanMotionSpeedAndRelinkableFile() throws {
+        var project = Project(tempo: 120)
+        let track = TrackID(), region = RegionID()
+        try Command.addTrack(id: track, name: "Bass", kind: .audio, index: nil).apply(to: &project)
+        try Command.addMedia(loop).apply(to: &project)
+        try Command.placeAudio(track: track, id: region, media: loop.id, start: 0).apply(to: &project)
+        try Command.setRegionWarp(track: track, region, nativeBPM: 60, followsTempo: true).apply(to: &project)
+        let event = try XCTUnwrap(EDLExport.events(for: project, rate: .fps25).first)
+        XCTAssertEqual(event.sourceOut - event.sourceIn, 50)
+        XCTAssertEqual(event.recordOut - event.recordIn, 25)
+        XCTAssertEqual(event.motionSpeed, 50)
+        let text = EDLExport.text(for: project, title: project.name, rate: .fps25, fileNames: [loop.id: "My Loop.wav"])
+        XCTAssertTrue(text.contains("M2   AX       50.000000       00:00:00:00\r\n"))
+        XCTAssertTrue(text.contains("* FROM FILE: My Loop.wav\r\n"))
+    }
+
     func testAnEmptyArrangementIsAListWithNoEventsAndTextIsOneLine() {
         var project = Project()
         project.name = "x"

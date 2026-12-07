@@ -134,6 +134,7 @@ extension Project {
                 guard track.clipIndex(slot.clip) != nil else { throw CommandError.unknownClip(slot.clip) }
                 guard filledScenes.insert(slot.scene).inserted else { throw Self.invalid("slots", "a track holds two clips in one scene") }
             }
+            try Command.validateMIDIFileChannel(track.midiFileChannel, for: track.kind)
             if let output = track.output, !Track.isValidOutput(output) { throw Self.invalid("output", "not a stereo pair after 1/2") }
             if let input = track.input, track.kind != .audio || !(0..<Track.inputChannelLimit).contains(input) {
                 throw Self.invalid("input", "only an audio track records, from input 0…\(Track.inputChannelLimit - 1)")

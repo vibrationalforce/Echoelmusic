@@ -116,6 +116,41 @@ final class ADMBWFTests: XCTestCase {
         XCTAssertEqual(ADMBWF.decimal(12.3456), "12.346")
     }
 
+    func testOSCObjectsFollowTheExportedPanAtTheHeardPosition() throws {
+        let fixed = Track(name: "Fixed", kind: .audio, mixer: MixerStrip(pan: 0.25))
+        let moving = Track(name: "Moving", kind: .audio, mixer: MixerStrip(pan: 0.75))
+        let lane = AutomationLane(target: .pan(moving.id), points: [
+            AutomationPoint(tick: 240, value: -1, curve: 0.6),
+            AutomationPoint(tick: 1_200, value: 1),
+        ])
+        let project = Project(tempo: 120, tempoChanges: [TempoChange(tick: 720, bpm: 84)],
+                              tracks: [fixed, moving], automation: [
+                                  lane, AutomationLane(target: .masterPan, points: [AutomationPoint(tick: 0, value: 1)]),
+                                  AutomationLane(target: .pan(fixed.id), points: []),
+                                  AutomationLane(target: .pan(fixed.id), points: [AutomationPoint(tick: 0, value: -1)]),
+                              ])
+        let map = project.tempoMap
+        let total: Int64 = 120_000
+        let blocks = ADMBWF.blocks(pan: moving.mixer.pan, lane: lane, tempoMap: map, duration: total)
+        // Visit the end first, then seek back through the tempo change and wrap to the start.
+        for units: Int64 in [total, 64_000, 40_000, 20_000, 0, 40_000] {
+            let tick = map.position(atSeconds: Double(units) / Double(ADMBWF.unitsPerSecond))
+            let objects = ADMObject.tracks(in: project, atPosition: tick) { $0 == moving.id ? 0.75 : 0.25 }
+            XCTAssertEqual(objects.count, 2)
+            let stationary = try XCTUnwrap(objects.first)
+            XCTAssertEqual(stationary, ADMObject.track(index: 1, pan: 0.25, level: 0.25))
+            let object = try XCTUnwrap(objects.last)
+            XCTAssertEqual(object.gainMessage, OSCMessage("/adm/obj/2/gain", [0.75]))
+            XCTAssertEqual(object.positionMessage.address, "/adm/obj/2/aed")
+            let index = try XCTUnwrap(blocks.firstIndex { units <= $0.start + $0.duration })
+            let block = blocks[index]
+            let from = index == 0 ? block.azimuth : blocks[index - 1].azimuth
+            let fraction = Float(units - block.start) / Float(block.duration)
+            let fileAzimuth = from + fraction * (block.azimuth - from)
+            XCTAssertEqual(object.azimuth, fileAzimuth, accuracy: ADMBWF.toleranceDegrees)
+        }
+    }
+
     func testTheSameLayoutWritesTheSameBytes() {
         XCTAssertEqual(ADMBWF.axml(layout()), ADMBWF.axml(layout()))
         XCTAssertEqual(ADMBWF.chna(layout()), ADMBWF.chna(layout()))

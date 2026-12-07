@@ -12,6 +12,19 @@ final class EchoelAIWireTests: XCTestCase {
         XCTAssertEqual(value.arguments, ["BPM": "125"])
     }
 
+    func testPlanBoundsPreserveOrderingAndRejectMalformedOrUnsupportedSteps() throws {
+        let operation = #"{"operation":"Set Tempo","arguments":[{"field":"BPM","value":"125"}]}"#
+        func plan(_ steps: [String]) -> String { #"{"steps":["# + steps.joined(separator: ",") + "]}" }
+        let first = try EchoelAIWire.decode(operation, schema: schema)
+        XCTAssertEqual(try EchoelAIWire.decodePlan(operation, schema: schema), [first])
+        let many = Array(repeating: operation, count: EchoelAIWire.maximumSteps)
+        XCTAssertEqual(try EchoelAIWire.decodePlan(plan(many), schema: schema).count, many.count)
+        for invalid in [plan([]), plan(many + [operation]), plan([operation, "false"]),
+                        plan([operation, #"{"operation":"Unknown","arguments":[]}"#]), #"{"steps":[],"extra":true}"#] {
+            XCTAssertThrowsError(try EchoelAIWire.decodePlan(invalid, schema: schema))
+        }
+    }
+
     func testRejectsUnknownOperation() {
         XCTAssertThrowsError(try EchoelAIWire.decode(#"{"operation":"Delete Files","arguments":[]}"#, schema: schema)) {
             XCTAssertEqual($0 as? EchoelAIWire.Failure, .unsupportedOperation)

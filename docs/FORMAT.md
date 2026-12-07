@@ -132,7 +132,9 @@ per scene) — all required; optional: `instrument`, `regions`
 audio track records from, 0-based, absent = the first; one the interface lacks is kept, and the
 track records the first), `inputChannels` (added inside format 4, 2026-11-06: 1 or 2, absent = 1;
 2 records `input` and the next input as left and right, within the first 64; an earlier format-4
-build ignores it and records mono from `input`), `monitor`
+build ignores it and records mono from `input`), `midiFileChannel` (optional inside format 5;
+0–15 on imported instrument tracks, preserving the source channel on MIDI export. Absent in
+older projects; the exporter then assigns a channel), `monitor`
 (`auto` · `in` · `off`; another name is kept and behaves as `auto`), `arpeggio` (an instrument
 track's arpeggiator, absent = none: `on` (bool, absent = true), `rate` (`quarter` `eighth`
 `sixteenth` `thirtySecond` `quarterTriplet` `eighthTriplet` `sixteenthTriplet` `thirtySecondTriplet`,
@@ -249,8 +251,13 @@ build played it, and an earlier build that meets them ignores them:
   the original audio file, `sourceOffset` the frame of it the rendered file's first frame came
   from; the two files run frame for frame at one sample rate, so the region at `offset` plays what
   the original plays at `sourceOffset + offset`, and reverting points the region back there.
-  `pitchCorrection` is `{strength, retune}` — 0 … 1 of the correction toward the nearest note of
-  the song's key and scale in its tone system, and the seconds it takes to arrive, 0 … 0.5;
+  `pitchCorrection` is `{strength, retune, notes?}` — 0 … 1 of the correction toward the nearest
+  note of the song's key and scale in its tone system, and the seconds it takes to arrive,
+  0 … 0.5; `notes` (added inside format 5, 2026-12-04) are the notes moved by hand in the pitch
+  editor, each `{start, length, cents}` — the first frame and the frame count of a note in the
+  original, and how far it moves, −1200 … +1200 cents and never 0 — rising and apart, at most
+  10000, the last one ending inside the original; they apply after the correction toward the key,
+  so at strength 0 only they sound. An earlier build ignores `notes` and plays the rendered file.
   `texture` is a granular texture, `{size, density, scatter, pitch, seed}` — grain length in
   seconds 0.01 … 0.5, density 0 … 1, how far around its moment a grain reads in seconds 0 … 0.5,
   transposition in semitones −24 … 24, and the random sequence 0 … 4294967295. At least one of the

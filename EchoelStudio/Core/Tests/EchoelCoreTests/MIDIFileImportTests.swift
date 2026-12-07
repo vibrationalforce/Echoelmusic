@@ -83,12 +83,97 @@ final class MIDIFileImportTests: XCTestCase {
         XCTAssertEqual(content.tracks.map(\.name), ["Song Ch 1", "Song Ch 10"])
     }
 
-    func testControllersProgramsAndSystemExclusiveAreSteppedOver() throws {
+    func testControllersAndBendsAreReadAroundProgramsPressureAndSystemExclusive() throws {
         let head: [UInt8] = [0x00, 0xC0, 5, 0x00, 0xB0, 7, 100, 0x00, 0xF0, 0x03, 0x7E, 0x00, 0xF7,
                              0x00, 0xE0, 0x00, 0x40, 0x00, 0xD0, 50, 0x00, 0x90, 67, 90]
         let track = join(head, vlq(960), [0x80, 67, 0])
         let content = try MIDIFileImport.read(file(format: 1, division: 960, tracks: [track]))
         XCTAssertEqual(notes(content.tracks[0]), ["0+960 p67 v90"])
+        XCTAssertEqual(content.tracks[0].controls.map(\.kind), [.controller(number: 7), .pitchBend])
+        XCTAssertEqual(content.tracks[0].controls.map(\.value), [100, 8192])
+    }
+
+    func testExpressiveChannelsSurviveImportUndoReopenAndRepeatedExport() async throws {
+        // 96 PPQ, running-status CC on channel 4, opposing full-resolution bends on channel 12.
+        // The pedal release and centred bend are the exact returns a placement writes at its end.
+        let keys: [UInt8] = [0, 0x93, 60, 90, 0, 0xBB, 74, 32, 0, 0x9B, 64, 80]
+        let expression: [UInt8] = [24, 0xB3, 64, 127, 0, 7, 103, 0, 7, 101,
+                                   0, 0xEB, 0x25, 0x7F, 12, 0x63, 0x01]
+        let ends: [UInt8] = [12, 0x83, 60, 0, 0, 0x8B, 64, 0, 48, 0xB3, 64, 0, 0, 0xEB, 0, 64]
+        let bytes = join(keys, expression, ends)
+        for format: UInt16 in [0, 1] {
+            let original = try MIDIFileImport.read(file(format: format, division: 96, tracks: [bytes]))
+            XCTAssertEqual(original.tracks.map(\.channel), [3, 11])
+            let exported = try await MainActor.run {
+                let empty = Project()
+                let store = ProjectStore(project: empty)
+                try store.perform(MIDIFileImport.commands(for: original, fileName: "Two channels", in: empty), title: "Import MIDI")
+                let reopened = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+                store.undo()
+                XCTAssertEqual(store.project, empty)
+                return MIDIFile.data(for: reopened)
+            }
+            let readBack = try MIDIFileImport.read(exported)
+            XCTAssertEqual(readBack.tracks.map(\.channel), [3, 11])
+            XCTAssertEqual(readBack.tracks.map(notes), [["0+480 p60 v90"], ["0+480 p64 v80"]])
+            let left = readBack.tracks[0].controls
+            XCTAssertEqual(left.map(\.start), [240, 240, 240, 960])
+            XCTAssertEqual(left.map(\.kind), [.controller(number: 64), .controller(number: 7),
+                                               .controller(number: 7), .controller(number: 64)])
+            XCTAssertEqual(left.map(\.value), [127, 103, 101, 0])
+            let right = readBack.tracks[1].controls
+            XCTAssertEqual(right.map(\.start), [0, 240, 360, 960])
+            XCTAssertEqual(right.map(\.kind), [.controller(number: 74), .pitchBend, .pitchBend, .pitchBend])
+            XCTAssertEqual(right.map(\.value), [32, 16293, 227, 8192])
+            var again = Project()
+            for command in try MIDIFileImport.commands(for: readBack, fileName: "Two channels", in: again) {
+                try command.apply(to: &again)
+            }
+            XCTAssertEqual(MIDIFile.data(for: again), exported, "a second import must not lengthen the clip or append another reset")
+        }
+    }
+
+    func testControlOnlyChannelKeepsLateKnobMovesAndNativeTracksUseAnAvailableChannel() throws {
+        let track = join([0, 0xBA, 119, 63, 0, 120, 0], vlq(UInt32(bar)), [119, 95])
+        let read = try MIDIFileImport.read(file(format: 1, division: 960, tracks: [track]))
+        var project = Project()
+        for command in try MIDIFileImport.commands(for: read, fileName: "Automation", in: project) {
+            try command.apply(to: &project)
+        }
+        let controls = try XCTUnwrap(project.tracks.first?.clips.first?.controls)
+        XCTAssertEqual(controls.map(\.start), [0, bar])
+        XCTAssertEqual(controls.map(\.kind), [.controller(number: 119), .controller(number: 119)])
+        XCTAssertEqual(controls.map(\.value), [63, 95])
+        XCTAssertEqual(project.tracks.first?.clips.first?.length, bar * 2)
+
+        let native = TrackID(), clip = ClipID()
+        try Command.addTrack(id: native, name: "Native", kind: .instrument, index: 0).apply(to: &project)
+        try Command.createClip(track: native, id: clip, name: "A", length: bar).apply(to: &project)
+        try Command.addNotes(clip, [Note(pitch: 60, start: 0, length: 120)]).apply(to: &project)
+        try Command.placeClip(track: native, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+        // Reserve channel 1 for a file track even when an older native track precedes it.
+        let reserve = try MIDIFileImport.read(file(format: 0, division: 960, tracks: [[0, 0xB0, 1, 15]]))
+        for command in try MIDIFileImport.commands(for: reserve, fileName: "Other", in: project) {
+            try command.apply(to: &project)
+        }
+        let roundTrip = try MIDIFileImport.read(MIDIFile.data(for: ProjectCodec.decode(ProjectCodec.encode(project))))
+        XCTAssertEqual(roundTrip.tracks.map(\.channel), [1, 10, 0])
+    }
+
+    func testExpressionBudgetIsSharedAcrossChunksAndInvalidChannelsCannotEnterSong() throws {
+        // Running status keeps the fixture small. Each file track alone fits the bound.
+        let event: [UInt8] = [0, 1, 63]
+        let repeated = Array(repeating: event, count: MIDIFileImport.maximumControls / 2).flatMap { $0 }
+        let track = join([0, 0xB0, 1, 63], repeated)
+        XCTAssertThrowsError(try MIDIFileImport.read(file(format: 1, division: 960, tracks: [track, track]))) {
+            XCTAssertEqual($0 as? MIDIFileImport.ReadError, .tooManyControls)
+        }
+        var project = Project()
+        for (kind, channel): (TrackKind, UInt8) in [(.instrument, 16), (.audio, 1)] {
+            XCTAssertThrowsError(try Command.addTrack(id: TrackID(), name: "Invalid", kind: kind, index: nil,
+                                                       midiFileChannel: channel).apply(to: &project))
+        }
+        XCTAssertTrue(project.tracks.isEmpty)
     }
 
     func testANoteNeverEndedStopsWhereItsTrackDoes() throws {
