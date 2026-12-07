@@ -303,6 +303,9 @@ struct InputMenu: View {
         let count = Swift.max(engine.inputChannels, chosen + width)
         let starts = Self.pairs(count: count, chosen: isPair ? chosen : nil)
         Menu {
+            if recording.canArmTogether(track.id), !recording.isArmed(track.id) {
+                Button("Record Both Stereo Pairs") { recording.armTogether(track.id) }
+            }
             ForEach(0..<count, id: \.self) { channel in
                 Button { set(channel, pair: false) } label: {
                     if !isPair, channel == chosen { Label("Input \(channel + 1)", systemImage: "checkmark") } else { Text("Input \(channel + 1)") }

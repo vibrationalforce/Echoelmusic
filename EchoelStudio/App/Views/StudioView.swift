@@ -1650,19 +1650,18 @@ struct SongMenu: View {
                 }
             }
             .disabled(documents.isExporting || !store.project.arrangementHasSound)
-            // Every track on the master as an audio object, the returns as a stereo bed, in one
-            // Broadcast Wave file with ADM metadata, for an immersive renderer or a DAW that
-            // imports ADM.
-            Button("Export ADM BWF (immersive)…", systemImage: "dot.radiowaves.left.and.right") {
-                Task {
-                    let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
-                    if let url = await documents.exportADMBWF(plugins: engine.plugins) {
-                        if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                        router.share(url)
+            ForEach(DocumentController.ImmersiveFormat.allCases, id: \.self) { format in
+                Button(format.menuTitle, systemImage: "dot.radiowaves.left.and.right") {
+                    Task {
+                        let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
+                        if let url = await documents.exportImmersive(format, plugins: engine.plugins) {
+                            if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
+                            router.share(url)
+                        }
                     }
                 }
+                .disabled(documents.isExporting || !store.project.arrangementHasSound)
             }
-            .disabled(documents.isExporting || !store.project.arrangementHasSound)
             // The arrangement's video and audio regions as an edit decision list with the
             // files beside it, for DaVinci Resolve and any editor (PRO-W1).
             Menu("Export EDL for Resolve", systemImage: "list.and.film") {

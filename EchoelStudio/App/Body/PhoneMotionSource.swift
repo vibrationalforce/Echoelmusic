@@ -40,6 +40,32 @@ final class PhoneMotionSource {
     /// No sample for this long and the four sources are absent until samples come back.
     nonisolated static let staleSeconds = 0.5
 
+    private(set) var pointingStatus = PointingCalibration.Status()
+
+    /// A separate, explicitly captured musical gesture. The continuous tilt routes and recorded
+    /// takes keep using their existing channels. Both clocks count seconds since boot.
+    func setPointingNeutral() -> Bool {
+        guard let processor else { return false }
+        let set = processor.pointing.withLock { $0.setNeutral(at: ProcessInfo.processInfo.systemUptime) }
+        refreshPointing()
+        return set
+    }
+
+    func forgetPointingNeutral() {
+        processor?.pointing.withLock { $0.forgetNeutral() }
+        refreshPointing()
+    }
+
+    func pointingPosition() -> PointingCalibration.Position? {
+        processor?.pointing.withLock { $0.position(at: ProcessInfo.processInfo.systemUptime) }
+    }
+
+    private func refreshPointing() {
+        let status = processor?.pointing.withLock { $0.status(at: ProcessInfo.processInfo.systemUptime) }
+            ?? PointingCalibration.Status()
+        if pointingStatus != status { pointingStatus = status }
+    }
+
     @ObservationIgnored var output: ModulationInputs?
     @ObservationIgnored private let motion = CMMotionManager()
     @ObservationIgnored private let queue: OperationQueue = {
@@ -225,6 +251,7 @@ final class PhoneMotionSource {
             queue.addOperation { @Sendable in processor.clear() }
         }
         processor = nil
+        refreshPointing()
         for source in PhoneMotion.sources { output?.set(source, nil) }
         measuring = []
         status = .off
@@ -232,6 +259,7 @@ final class PhoneMotionSource {
 
     private func samplesArrive(_ fresh: Bool, count: UInt64) {
         guard isOn, let processor else { return }
+        refreshPointing()
         if fresh, count > 0 {
             if status != .measuring { status = .measuring }
             if measuring.isEmpty {
@@ -267,6 +295,7 @@ final class PhoneMotionSource {
 final class PhoneMotionProcessor: @unchecked Sendable {
     private let output: ModulationInputs?
     private var motion = PhoneMotion()
+    let pointing = Mutex(PointingCalibration())
     private var shake = ShakeTrigger()
     private let onShake: @Sendable (Double) -> Void
     private let run = Atomic<UInt64>(1)
@@ -288,8 +317,9 @@ final class PhoneMotionProcessor: @unchecked Sendable {
     }
 
     /// One sample, on the queue.
-    func take(_ reading: PhoneMotion.Reading, run token: UInt64) {
+    func take(_ reading: PhoneMotion.Reading, direction: PointingDirection?, run token: UInt64) {
         guard run.load(ordering: .relaxed) == token else { return }
+        pointing.withLock { $0.observe(direction, seconds: reading.seconds) }
         let values = motion.take(reading)
         if shake.take(reading) { onShake(reading.seconds) }
         for source in PhoneMotion.sources {
@@ -310,13 +340,20 @@ final class PhoneMotionProcessor: @unchecked Sendable {
     /// (`.claude/rules/swift-audio.md`); it hands plain numbers to `take` and nothing else.
     nonisolated static func handler(_ processor: PhoneMotionProcessor, run token: UInt64) -> CMDeviceMotionHandler {
         let handler: @Sendable (CMDeviceMotion?, (any Error)?) -> Void = { data, _ in
-            guard let data else { return }
+            guard let data else {
+                processor.pointing.withLock { $0.observe(nil, seconds: ProcessInfo.processInfo.systemUptime) }
+                return
+            }
             let reading = PhoneMotion.Reading(seconds: data.timestamp, roll: data.attitude.roll,
                                               pitch: data.attitude.pitch, yawRate: data.rotationRate.z,
                                               accelerationX: data.userAcceleration.x,
                                               accelerationY: data.userAcceleration.y,
                                               accelerationZ: data.userAcceleration.z)
-            processor.take(reading, run: token)
+            let m = data.attitude.rotationMatrix, g = data.gravity
+            let direction = PointingDirection(zRow: SIMD3(m.m31, m.m32, m.m33),
+                                              zColumn: SIMD3(m.m13, m.m23, m.m33),
+                                              gravity: SIMD3(g.x, g.y, g.z))
+            processor.take(reading, direction: direction, run: token)
         }
         return handler
     }

@@ -35,8 +35,6 @@ final class HeartRateStrap: NSObject {
     private(set) var pulse = BodyChannel(maximumAgeMilliseconds: HeartRateStrap.freshMilliseconds)
     /// The last measured rate, only while `pulse` holds a value.
     private(set) var beatsPerMinute: Int?
-    /// The newest beat-to-beat intervals, oldest first, at most `intervalCapacity`.
-    private(set) var rrIntervalsMilliseconds: [Double] = []
     /// The sources that carry a value right now — what a route would actually follow. Changes
     /// only when a source starts or stops being measured, so a menu may read it (Law 6).
     private(set) var measuring: Set<ModulationSource> = []
@@ -46,7 +44,6 @@ final class HeartRateStrap: NSObject {
     static let freshMilliseconds: Int64 = 3_000
     /// The scan gives up after this long without a strap, so the status says so.
     static let scanSeconds: Double = 20
-    static let intervalCapacity = 64
 
     private static let service = CBUUID(string: "180D")
     private static let measurement = CBUUID(string: "2A37")
@@ -63,11 +60,8 @@ final class HeartRateStrap: NSObject {
     @ObservationIgnored private var glide: Task<Void, Never>?
     /// Where each source the strap feeds stands in its glide; absent sources are not in it.
     @ObservationIgnored private var gliding: [ModulationSource: Double] = [:]
-    /// HRV and coherence from the newest intervals, nil while they cannot be stated.
-    @ObservationIgnored private var derived = BeatDerivedSources.Readings(hrv: nil, coherence: nil)
-    /// The breath from the same intervals, each packet placed back from its arrival on this
-    /// class's clock (`nowMilliseconds`).
-    @ObservationIgnored private var breathing = BreathEstimator()
+    /// BPM packets and RR intervals can stop independently while the BLE connection is still up.
+    @ObservationIgnored private var beatHistory = StrapBeatHistory(maximumAgeSeconds: Double(HeartRateStrap.freshMilliseconds) / 1_000)
     /// The sources the strap feeds. The breath joined with its producer (W12b).
     static let feeds: [ModulationSource] = [.heartRate, .hrv, .coherence, .breath]
     static let glideSeconds = 0.6
@@ -85,9 +79,7 @@ final class HeartRateStrap: NSObject {
         noteLifecycle(lifecycle.start(at: nowMilliseconds))
         apply(.start(.ble, Self.permission(CBCentralManager.authorization)))
         status = .searching
-        rrIntervalsMilliseconds = []
-        derived = BeatDerivedSources.Readings(hrv: nil, coherence: nil)
-        breathing.reset()
+        beatHistory.reset()
         if let central {
             centralChanged(central)
         } else {
@@ -113,13 +105,13 @@ final class HeartRateStrap: NSObject {
         let factor = 1 - Foundation.exp(-Self.glideStepSeconds / Self.glideSeconds)
         let pulseValue = pulse.value
         // The breath is turned to now, and ages while no interval comes.
-        breathing.age(to: Double(nowMilliseconds) / 1_000)
+        beatHistory.age(to: Double(nowMilliseconds) / 1_000)
         for source in Self.feeds {
             let target: Double? = switch source {
             case .heartRate: pulseValue
-            case .hrv: pulseValue == nil ? nil : derived.hrv
-            case .coherence: pulseValue == nil ? nil : derived.coherence
-            case .breath: pulseValue == nil ? nil : breathing.breath
+            case .hrv: pulseValue == nil ? nil : beatHistory.readings.hrv
+            case .coherence: pulseValue == nil ? nil : beatHistory.readings.coherence
+            case .breath: pulseValue == nil ? nil : beatHistory.breath
             default: nil
             }
             guard let target else {
@@ -153,8 +145,7 @@ final class HeartRateStrap: NSObject {
         glide?.cancel()
         gliding = [:]
         measuring = []
-        derived = BeatDerivedSources.Readings(hrv: nil, coherence: nil)
-        breathing.reset()
+        beatHistory.reset()
         for source in Self.feeds { output?.set(source, nil) }
         if let central {
             if central.isScanning { central.stopScan() }
@@ -163,7 +154,6 @@ final class HeartRateStrap: NSObject {
         peripheral = nil
         apply(.stop)
         status = .off
-        rrIntervalsMilliseconds = []
     }
 
     // MARK: - Steps
@@ -179,7 +169,10 @@ final class HeartRateStrap: NSObject {
         } catch {
             log.error("body clock went back — \(String(describing: error), privacy: .public)")
         }
-        if pulse.value == nil { beatsPerMinute = nil }
+        if pulse.value == nil {
+            if beatsPerMinute != nil { beatHistory.reset() }
+            beatsPerMinute = nil
+        }
     }
 
     /// Writes a line of the strap's life to the diagnostics log; nil writes nothing.
@@ -256,12 +249,7 @@ final class HeartRateStrap: NSObject {
                             value: normalized, quality: quality)))
         if pulse.value != nil, let packet {
             beatsPerMinute = packet.beatsPerMinute
-            rrIntervalsMilliseconds.append(contentsOf: packet.rrIntervalsMilliseconds)
-            if rrIntervalsMilliseconds.count > Self.intervalCapacity {
-                rrIntervalsMilliseconds.removeFirst(rrIntervalsMilliseconds.count - Self.intervalCapacity)
-            }
-            derived = BeatDerivedSources.readings(rrMs: rrIntervalsMilliseconds)
-            breathing.add(packet: packet.rrIntervalsMilliseconds, arrivedAt: Double(now) / 1_000)
+            beatHistory.receive(packet, at: Double(now) / 1_000)
         }
     }
 }
@@ -305,9 +293,7 @@ extension HeartRateStrap: @preconcurrency CBCentralManagerDelegate, @preconcurre
         noteLifecycle(lifecycle.measures(false, at: nowMilliseconds, losing: .disconnected))
         // The value ends with the strap; a new run starts when it is found again, and its
         // intervals do not continue the old run's — a gap is not a beat.
-        rrIntervalsMilliseconds = []
-        derived = BeatDerivedSources.Readings(hrv: nil, coherence: nil)
-        breathing.reset()
+        beatHistory.reset()
         apply(.suspend)
         apply(.resume)
         scan(central)
@@ -328,7 +314,7 @@ extension HeartRateStrap: @preconcurrency CBCentralManagerDelegate, @preconcurre
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard isOn, peripheral == self.peripheral, let value = characteristic.value else { return }
-        received([UInt8](value))
+        guard isOn, peripheral == self.peripheral, characteristic.uuid == Self.measurement else { return }
+        received(error == nil ? characteristic.value.map { [UInt8]($0) } ?? [] : [])
     }
 }

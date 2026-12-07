@@ -1,0 +1,9 @@
+# Echoelmusic Browser Studio
+
+Open `index.html` directly from this checkout. The editor and its fonts load locally. Choose a native `.echoel` folder or a ZIP with the song package inside. Rename the song or its tracks, change an audio channel's gain and edit the starting tempo. Later tempo-map points and curves keep their values. The supported inputs correspond to the Studio commands for project/track names, track level and initial tempo.
+
+**Export copy** downloads a ZIP containing a new `.echoel` folder. Extract it and open that package in Studio. The original is opened read-only. Where the browser provides a directory handle, the editor rereads the folder automatically before export. With ZIPs or the directory-upload fallback, select the same source again. A changed project, changed media or added or deleted file stops the export and leaves the edits on screen.
+
+The editor supports native format versions 1–5 with an explicit name, tempo and track list. All local media the project references must be present. It edits the original UTF-8 JSON at the specific scalar tokens selected in the UI, preserving the remaining text, including unknown fields and large numbers. Files in the song package pass through byte for byte. The ZIP workflow requires a package that fits browser memory. The directory-upload fallback exposes files and their paths; a browser may omit empty directories.
+
+ZIP handling uses [JSZip 3.10.1](https://github.com/Stuk/jszip/tree/v3.10.1). Its bundled license is in `vendor/JSZip-LICENSE.md`. The typeface is the repository's Atkinson Hyperlegible.

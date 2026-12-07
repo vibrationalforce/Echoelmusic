@@ -158,6 +158,19 @@ public enum LoopRecording {
         return result
     }
 
+    /// One Store transaction for files recorded on the same input clock. Per-track take-folder
+    /// limits still apply to a loop pass; every retained pass keeps its original sample offset.
+    public static func audioCommands(_ passes: [AudioPass], tracks: [(track: TrackID, media: MediaFile)],
+                                     in project: Project, loop: Range<Tick>?) -> [Command] {
+        tracks.flatMap { source -> [Command] in
+            var kept = passes
+            if passes.count > 1, let loop, let track = project.track(source.track) {
+                kept = newest(passes, room: room(on: track, in: project, over: loop))
+            }
+            return [.addMedia(source.media)] + audioCommands(kept, media: source.media, track: source.track)
+        }
+    }
+
     /// The commands that put `passes` of the take file `media` on `track`, oldest first, each folded
     /// with the takes before it, so the newest sounds over its span. With `addMedia` first and in
     /// one `perform`, one undo step.

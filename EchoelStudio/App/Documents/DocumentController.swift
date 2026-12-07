@@ -1361,13 +1361,14 @@ final class DocumentController {
         return folder
     }
 
-    /// Renders the open song to an ADM Broadcast Wave file (`ADMExport`): every track that plays
-    /// into the master as an audio object on its own channel, placed where its pan and pan
-    /// automation put it, the returns and tracks on an interface output of their own as a stereo
-    /// bed; 24-bit at the export rate, RF64 past 4 GiB. One stem at a time into a scratch file
-    /// beside the export, each with its plugins loaded afresh, then read back together — the same
-    /// song gives the same file. Like the stems, it leaves out the master's inserts.
-    func exportADMBWF(plugins: PluginHost) async -> URL? {
+    enum ImmersiveFormat: String, CaseIterable, Sendable {
+        case adm = "ADM", iamf = "IAMF"
+        var menuTitle: String { self == .adm ? "Export ADM BWF (immersive)…" : "Export IAMF (first-order scene)…" }
+    }
+
+    /// The same 48 kHz pre-master stems supply the discrete ADM objects and the IAMF soundfield.
+    /// Each pass gets fresh plugin instances. Only a complete file is handed to the Share sheet.
+    func exportImmersive(_ format: ImmersiveFormat, plugins: PluginHost) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
         defer {
@@ -1392,10 +1393,12 @@ final class DocumentController {
                 : Self.nothingToExport(audio: unread)
             return nil
         }
-        let name = ProjectLibrary.safeFileName(for: "\(songName) (ADM)")
+        let name = ProjectLibrary.safeFileName(for: "\(songName) (\(format.rawValue))")
         let exports = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        let url = exports.appendingPathComponent(name).appendingPathExtension("wav")
-        let scratch = exports.appendingPathComponent("ADM " + UUID().uuidString, isDirectory: true)
+        // One share keeps its own immutable file even if the same song is exported again.
+        let delivery = exports.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = delivery.appendingPathComponent(name).appendingPathExtension(format == .adm ? "wav" : "iamf")
+        let scratch = exports.appendingPathComponent(format.rawValue + " " + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         exportProgress = "Measuring the song…"
         let measuring = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
@@ -1404,13 +1407,16 @@ final class DocumentController {
         let measured: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
             Result {
                 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-                return OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
-                                            effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }, masterEffects: measuring.preMaster) { _, _, _ in }
-                    .frameCount
+                let render = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
+                                                  effects: measuring.chains.mapValues { $0 as [any HostedProcessor] },
+                                                  masterEffects: measuring.preMaster) { _, _, _ in }
+                guard measuring.renderFailures == 0 else { throw PluginRenderFailed() }
+                return render.frameCount
             }
         }.value
         var outcome = measured.map { _ in () }
         var missing = measuring.missing
+        var sceneGain: Float = 1
         if case .success(0) = measured {
             lastExportIsNews = false
             lastError = Self.nothingToExport(audio: unread)
@@ -1435,22 +1441,32 @@ final class DocumentController {
                 if case .failure = outcome { break }
             }
             if case .success = outcome, exportedSong == songsOpened {
-                exportProgress = "Writing the ADM file…"
-                let layout = ADMExport.layout(plan, title: songName, frameCount: length, sampleRate: rate)
-                outcome = await Task.detached(priority: .userInitiated) {
-                    Result { try ADMExport.assemble(plan, layout: layout, partFiles: files, frameCount: length, to: url) }
+                exportProgress = "Writing the \(format.rawValue) file…"
+                let result: Result<Float, Error> = await Task.detached(priority: .userInitiated) {
+                    Result {
+                        try FileManager.default.createDirectory(at: delivery, withIntermediateDirectories: true)
+                        switch format {
+                        case .adm:
+                            let layout = ADMExport.layout(plan, title: songName, frameCount: length, sampleRate: rate)
+                            try ADMExport.assemble(plan, layout: layout, partFiles: files, frameCount: length, to: url)
+                            return 1
+                        case .iamf:
+                            return try IAMFExport.assemble(plan, title: songName, partFiles: files, frameCount: length, to: url)
+                        }
+                    }
                 }.value
+                outcome = result.map { sceneGain = $0 }
             }
         }
         guard exportedSong == songsOpened, case .success = outcome else {
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: delivery)
             guard exportedSong == songsOpened else { return exportStopped(songName) }
             if case .failure(let error) = outcome {
-                log.error("ADM export failed — \(error.localizedDescription, privacy: .private)")
+                log.error("Immersive export failed — \(error.localizedDescription, privacy: .private)")
                 lastExportIsNews = false
                 lastError = error is PluginRenderFailed
                     ? "A plugin stopped rendering during the export, so the file would have had gaps. Nothing was saved."
-                    : "Could not export the ADM file. Check the free space and try again; if it fails again, share the diagnostics from About Echoelmusic."
+                    : "Could not export the \(format.rawValue) file. Check the free space and try again."
             }
             return nil
         }
@@ -1458,7 +1474,11 @@ final class DocumentController {
         lastExportIsNews = false
         var notes = [Self.exportedWithout(plugins: missing, audio: unread)].compactMap { $0 }
         if project.masterInserts.contains(where: { !$0.isBypassed }) {
-            notes.append("The ADM file leaves out the master effects: its channels together are the mix before those.")
+            notes.append("The \(format.rawValue) file contains the mix before the master effects.")
+        }
+        if sceneGain < 1 {
+            let decibels = String(format: "%.1f", -20 * Foundation.log10(Double(sceneGain)))
+            notes.append("The four scene channels were lowered together by " + decibels + " dB to prevent clipping.")
         }
         lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
         return url
@@ -2746,6 +2766,14 @@ final class DocumentController {
         followRenamedSong()
     }
 
+    /// A cancelled count-in was never on the timeline. Both closed CAF headers can go.
+    func discardEmptyTake(_ target: TakeTarget) {
+        if let file = try? AVAudioFile(forReading: target.url), file.length == 0 {
+            try? FileManager.default.removeItem(at: target.url)
+        }
+        takeAbandoned(target)
+    }
+
     /// Returns once no take is being recorded into the open song or committed to it. Another
     /// song must not replace this one before: the take would land on a song that does not hold
     /// its track, and its file would stay behind in this one's Media folder (audit 2026-10-23).
@@ -2764,14 +2792,20 @@ final class DocumentController {
         for waiter in waiting { waiter.resume() }
     }
 
-    /// Turns a finished take into a region on `track`, lined up with the beat it was played to —
-    /// one undo step. The take is decoded off the main thread like an imported file.
-    /// `tempoMap` is the one the take was heard against — an external clock's while following one.
-    func commitTake(_ take: RecordedTake, target: TakeTarget, onto track: TrackID, tempoMap: TempoMap) async {
-        defer {
-            takeLanded(target.id)
-            followRenamedSong()
-        }
+    struct RecordingLane {
+        let track: TrackID
+        let file: TakeTarget
+    }
+
+    private struct ReadTake {
+        let frames: Int
+        let rate: Double
+        let buffer: SampleBuffer?
+        let source: URL
+        let strandedIn: String?
+    }
+
+    private func readTake(_ target: TakeTarget, song: Int) async -> ReadTake? {
         // The take is read where its package is now: renamed in Files since the take began, the
         // package took the file along (second night review, 2026-10-23). Recording changes
         // nothing in the song, so no save has followed the rename yet; follow it here, as
@@ -2779,17 +2813,16 @@ final class DocumentController {
         // sent to a free name, or back to its own package, while the take ran — gets it moved in;
         // a take that cannot move is read where it was written (fifth night review).
         followMovedPackage()
-        let song = songsOpened
-        var source = take.url
+        var source = target.url
         // A take that could not move in plays now, and the line says where it is: the next open
         // looks for it in the package (sixth night review, 2026-10-23).
         var strandedIn: String?
         if let here = currentURL,
            let there = MediaFile(id: target.id, name: "Take", path: target.path, frameCount: 1, sampleRate: 1).url(in: here) {
-            if bring(take.url, to: there, into: here) {
+            if bring(target.url, to: there, into: here) {
                 source = there
-            } else if there != take.url {
-                strandedIn = take.url.deletingLastPathComponent().deletingLastPathComponent()
+            } else if there != target.url {
+                strandedIn = target.url.deletingLastPathComponent().deletingLastPathComponent()
                     .deletingPathExtension().lastPathComponent
             }
         }
@@ -2809,7 +2842,7 @@ final class DocumentController {
             }
         }.value
         // Another song opened meanwhile drops the take; the same song followed keeps it.
-        guard songsOpened == song else { return }
+        guard songsOpened == song else { return nil }
         let buffer: SampleBuffer?
         let frameCount: Int
         let sampleRate: Double
@@ -2825,8 +2858,94 @@ final class DocumentController {
         case .failure(let error):
             log.error("take unreadable — \(error.localizedDescription, privacy: .private)")
             lastError = (error as? LocalizedError)?.errorDescription ?? "The take could not be read. Record it again."
+            return nil
+        }
+        return ReadTake(frames: frameCount, rate: sampleRate, buffer: buffer, source: source, strandedIn: strandedIn)
+    }
+
+    /// Both targets remain in flight until a single history entry owns both media files. A failed
+    /// read never installs half a performance; the original CAFs stay available for recovery.
+    func commitRecording(_ take: RecordedTake, lanes: [RecordingLane]) async {
+        guard let first = lanes.first else { return }
+        if lanes.count == 1 {
+            await commitTake(take, target: first.file, onto: first.track, tempoMap: take.tempoMap)
             return
         }
+        defer {
+            for lane in lanes { takeLanded(lane.file.id) }
+            followRenamedSong()
+        }
+        guard lanes.count == 2 else {
+            lastError = "The recording has more than two stereo pairs. Its files remain in the song's Media folder."
+            return
+        }
+        let song = songsOpened
+        var reads: [ReadTake] = []
+        for lane in lanes {
+            guard let read = await readTake(lane.file, song: song) else { return }
+            reads.append(read)
+        }
+        let before = store.project
+        guard reads[0].frames == reads[1].frames, reads[0].rate == reads[1].rate else {
+            lastError = "The two recorded files have different lengths or rates. Both files remain in the song's Media folder."
+            return
+        }
+        let time = TimeConversion(tempoMap: take.tempoMap, sampleRate: take.sampleRate)
+        let passes = LoopRecording.audioPasses(frameCount: reads[0].frames, startSample: take.startSample,
+                                              startPlayed: take.startPlayed, latency: take.latency, wraps: take.wraps,
+                                              loop: take.loop, time: time, meter: before.meterMap)
+        guard !passes.isEmpty else { return }
+        var files: [MediaFile] = []
+        for (lane, read) in zip(lanes, reads) {
+            let name = Names.after("Take", taken: before.media.map(\.name) + files.map(\.name))
+            let file = MediaFile(id: lane.file.id, name: name, path: lane.file.path,
+                                 frameCount: read.frames, sampleRate: read.rate)
+            files.append(file)
+        }
+        let sources = zip(lanes, files).map { (track: $0.0.track, media: $0.1) }
+        let commands = LoopRecording.audioCommands(passes, tracks: sources, in: before, loop: take.loop)
+        for (file, read) in zip(files, reads) {
+            if let buffer = read.buffer { samples[file.id] = buffer }
+            mediaChannels[file.id] = 2
+        }
+        let committed = perform(commands, title: "Record Two Tracks")
+        mediaRevision += 1
+        guard committed else {
+            for file in files {
+                dropBufferUnlessHeld(file.id)
+                mediaChannels.removeValue(forKey: file.id)
+            }
+            return
+        }
+        let silenced = store.project.newlySilencedMedia(budget: AudioFileImport.songBudgetBytes, comparedTo: before,
+                                                        channels: mediaChannels)
+        var notices: [String] = []
+        for (file, read) in zip(files, reads) {
+            if let folder = read.strandedIn {
+                notices.append("\(file.name) is in the folder \(folder) in Files; it could not be moved into the song.")
+            } else if read.buffer == nil {
+                let over = silenced.contains { $0.id == file.id }
+                unfitMedia[file.id] = over ? .overBudget : .noFreeMemory
+                notices.append("\(file.name) is in the song but not loaded, so silent.")
+            }
+        }
+        if !silenced.isEmpty {
+            notices.append("The next time the song opens, its memory budget leaves \(Self.audioFiles(silenced.map(\.name))) silent.")
+        }
+        if !notices.isEmpty { lastError = notices.joined(separator: " ") }
+    }
+
+    /// Turns a finished take into a region on `track`, lined up with the beat it was played to —
+    /// one undo step. The take is decoded off the main thread like an imported file.
+    /// `tempoMap` is the one the take was heard against — an external clock's while following one.
+    func commitTake(_ take: RecordedTake, target: TakeTarget, onto track: TrackID, tempoMap: TempoMap) async {
+        defer {
+            takeLanded(target.id)
+            followRenamedSong()
+        }
+        guard let read = await readTake(target, song: songsOpened) else { return }
+        let frameCount = read.frames, sampleRate = read.rate, source = read.source
+        let buffer = read.buffer, strandedIn = read.strandedIn
         let time = TimeConversion(tempoMap: tempoMap, sampleRate: take.sampleRate)
         // One region, as every take was — or, when the song looped while it recorded, one region
         // per pass of the loop, all cut from this one file at their own offsets (Loop record).

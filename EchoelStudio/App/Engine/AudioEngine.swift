@@ -387,7 +387,10 @@ final class AudioEngine {
     /// The armed audio track; with `auto` monitoring it hears its input.
     @ObservationIgnored private var armedTrack: TrackID?
 
-    func setArmedTrack(_ track: TrackID?) {
+    @ObservationIgnored private var otherArmedTrack: TrackID?
+
+    func setArmedTrack(_ track: TrackID?, togetherWith other: TrackID? = nil) {
+        otherArmedTrack = other
         armedTrack = track
         if let project { publish(project) }
     }
@@ -461,7 +464,7 @@ final class AudioEngine {
         for track in project.tracks where track.kind == .audio {
             switch track.monitor {
             case .input: result[track.id] = track.input ?? 0
-            case .auto: if track.id == armedTrack { result[track.id] = track.input ?? 0 }
+            case .auto: if track.id == armedTrack || track.id == otherArmedTrack { result[track.id] = track.input ?? 0 }
             case .off: break
             }
         }
@@ -1186,7 +1189,7 @@ final class AudioEngine {
                 guard inputFormat.channelCount > 0, inputFormat.sampleRate == sampleRate else {
                     throw EngineError.inputUnusable(inputFormat.sampleRate, sampleRate)
                 }
-                let recorder = InputRecorder(core: current, sampleRate: sampleRate)
+                let recorder = InputRecorder(core: current, sampleRate: sampleRate, inputChannels: Int(inputFormat.channelCount))
                 let sink = InputRecorder.makeSinkNode(recorder)
                 step("graph: attach sink node", [("ch", Double(inputFormat.channelCount))])
                 engine.attach(sink)
@@ -1284,12 +1287,22 @@ final class AudioEngine {
     /// `channel` is the input to record, 0-based; one the input lacks records the first. With
     /// `stereo` the take records `channel` and the input after it into a two-channel file, left and
     /// right — when the interface has both; otherwise one channel, as a mono track would.
-    func beginTake(url: URL, channel: Int, stereo: Bool) throws {
+    func beginTake(url: URL, channel: Int, stereo: Bool, other: (url: URL, channel: Int)? = nil) throws {
         // Not while the last take is still being written out: a second writer would drain the same
         // ring, arming would reset the start that take still reads, and its drain task would be lost.
         guard takeLife.canBegin, let recorder, let core else { throw EngineError.inputClosed }
         let pair = stereo && channel >= 0 && channel + 1 < inputChannels
-        let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1, ring: recorder.ring)
+        var second: (URL, PairedInputTake)?
+        if let other {
+            guard pair, other.channel >= 0, other.channel + 1 < inputChannels,
+                  abs(other.channel - channel) >= 2, let group = recorder.simultaneous else {
+                lastError = "Choose two different stereo input pairs available on this interface."
+                throw EngineError.inputClosed
+            }
+            second = (other.url, group)
+        }
+        let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1,
+                                    ring: recorder.ring, other: second)
         let session = AVAudioSession.sharedInstance()
         // The musician plays to what the headphones play, so a pair that plays later than it reports
         // (its measured offset, `outputOffsetSeconds`) moves the take earlier by as much.
@@ -1305,15 +1318,35 @@ final class AudioEngine {
         take = (url, writer, recorder, core.sampleRate, Swift.max(0, latency), tempoMap, core,
                 recordsLoopPasses ? activeLoop : nil)
         takeLife.begin()
-        recorder.arm(channel: channel, pair: pair)
+        recorder.arm(channel: channel, pair: pair, second: other?.channel)
         applyLoop()
-        drainTask = Task.detached(priority: .userInitiated) {
+        let recordsTwoTracks = other != nil
+        drainTask = Task.detached(priority: .userInitiated) { [weak self] in
             while !Task.isCancelled {
-                try? await writer.drain()
+                do {
+                    try await writer.drain()
+                    if recordsTwoTracks, await writer.reachedLimit {
+                        await self?.recordingStopped(url, message: "Both tracks reached the recording length limit.")
+                        return
+                    }
+                    if recorder.truncatedGroup {
+                        await self?.recordingStopped(url, message: "The two-track recording ended at the last complete frame.")
+                        return
+                    }
+                } catch {
+                    await self?.recordingStopped(url, message: "The recording stopped because its file could not be written.")
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
         step("record: take started")
+    }
+
+    /// A delayed writer must never pause another take that already owns this graph.
+    private func recordingStopped(_ url: URL, message: String) {
+        guard take?.url == url else { return }
+        pauseFromOutside(message)
     }
 
     /// Stops the take and closes its file. Nil when nothing was captured; the empty file is gone.
@@ -1334,6 +1367,10 @@ final class AudioEngine {
         await drainTask?.value
         drainTask = nil
         step("record: take stopped")
+        // A two-track block accepted before stop must publish all four channels before the final drain.
+        if let group = recorder.simultaneous {
+            while !group.isStopped { await Task.yield() }
+        }
         let frames: Int
         do {
             frames = try await current.writer.finish()
@@ -1345,6 +1382,9 @@ final class AudioEngine {
         if await current.writer.reachedLimit {
             let longest = AudioFileImport.spoken(AudioFileImport.longestSeconds(atRate: current.sampleRate))
             lastError = "The take stopped at \(longest), the longest the song can hold at this sample rate."
+        }
+        if recorder.truncatedGroup {
+            lastError = "The two-track recording ended at the last complete frame because the input or disk could not keep up."
         }
         let firstSample = recorder.startSample
         guard frames > 0, firstSample >= 0 else {
