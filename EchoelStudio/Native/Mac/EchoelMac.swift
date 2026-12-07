@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
             }
             do {
                 let package = URL(fileURLWithPath: args[2])
-                try MacSong.render(MacSong.open(package), package: package, to: URL(fileURLWithPath: args[3]))
+                try MacSong.render(NativeSongFile.open(package), package: package, to: URL(fileURLWithPath: args[3]))
             } catch {
                 FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
                 exit(EXIT_FAILURE)
@@ -97,7 +97,7 @@ private struct MacMixView: View {
     private func open(_ url: URL) {
         guard !busy else { return }
         do {
-            let next = try MacSong.open(url)
+            let next = try NativeSongFile.open(url)
             stopPreview()
             store.open(next)
             source = url
@@ -110,7 +110,7 @@ private struct MacMixView: View {
         stopPreview()
         do {
             try change()
-            try MacSong.save(store.project, replacing: before, at: url)
+            try NativeSongFile.save(store.project, replacing: before, at: url)
             message = ""
         } catch {
             // The in-memory mix must still represent the song we last opened.

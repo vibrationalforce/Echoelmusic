@@ -1436,6 +1436,7 @@ struct TempoField: View {
 
 /// The song's name, and the menu to start or open another. Songs save themselves.
 struct SongMenu: View {
+    @Environment(WatchTransportController.self) private var watchTransport
     @Environment(FlowController.self) private var flow: FlowController?
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -1514,6 +1515,11 @@ struct SongMenu: View {
                 BodySourceMenu()
                 Button(StudioPlace.lightShowMenu.title, systemImage: "light.max") { router.sheet = .lightShow }
                 Button(StudioPlace.connections.title, systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }
+                Menu("Apple Watch Remote", systemImage: "applewatch") {
+                    Toggle("Allow Play and Stop", isOn: Binding(get: { watchTransport.enabled }, set: watchTransport.setEnabled))
+                        .accessibilityIdentifier("watch.remote.enabled")
+                    Text(watchTransport.connection)
+                }
                 midiMenu
                 Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
             }

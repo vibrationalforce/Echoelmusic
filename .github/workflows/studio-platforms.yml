@@ -90,9 +90,15 @@ jobs:
           test -x "$extension/MacOS/EchoelMacPlugins"
           /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:AudioComponents:0:subtype' "$extension/Info.plist" | grep -Fx eSyn
           python3 EchoelStudio/Native/Tests/check_mac_mix.py "$app/Contents/MacOS/Echoelmusic"
+      - name: Test native document save, reload and conflict handling
+        run: |
+          set -euo pipefail
+          xcodebuild test -project EchoelStudio/Native/EchoelNative.xcodeproj -scheme EchoelNativeDocuments \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/native" \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/mac-documents.log" | tail -65
       - name: Report build errors
         if: failure()
-        run: grep -n 'error:' "$RUNNER_TEMP/mac-app.log" | head -80 || true
+        run: grep -n 'error:' "$RUNNER_TEMP"/mac-*.log | head -80 || true
 
   media-export:
     name: Apple media export and decoded reference (unsigned)
@@ -122,3 +128,47 @@ jobs:
           ffprobe -version
       - name: Render and decode the Apple reference
         run: bash EchoelStudio/Support/MediaAcceptance/run.sh
+
+  native-role:
+    name: Native ${{ matrix.role }} role (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [vision, tv]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Build the device role and exercise it on its simulator
+        env:
+          ROLE: ${{ matrix.role }}
+        run: bash EchoelStudio/Native/Tests/CI/native-role.sh "$ROLE"
+      - name: Report build or test errors
+        if: failure()
+        run: grep -nE 'error:|failed|Failed' "$RUNNER_TEMP"/role-*.log | tail -60 || true
+
+  watch-pair:
+    name: Native Watch and paired iPhone (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Build the companion and verify transport on a paired simulator
+        run: bash EchoelStudio/Native/Tests/CI/watch-pair.sh
+      - name: Report build or test errors
+        if: failure()
+        run: grep -nE 'error:|failed|Failed' "$RUNNER_TEMP"/watch-*.log | tail -60 || true

@@ -53,6 +53,9 @@ jobs:
               "EchoelStudio/App/Engine/MIDIInput.swift",
               "EchoelStudio/App/Streaming/StreamPublisher.swift",
               "EchoelStudio/App/Connections/UDPSender.swift",
+              "EchoelStudio/App/Connections/StageMonitorLink.swift",
+              "EchoelStudio/App/Connections/WatchTransportController.swift",
+              "EchoelStudio/Native/Watch/WatchTransportRemote.swift",
               "EchoelStudio/App/Jam/JamLink.swift",
           }
           found = sorted(name for name in swift.files("EchoelStudio/*.swift", ":!EchoelStudio/**/Tests/**")

@@ -26,10 +26,10 @@ DECLARATION = re.compile(
 # cannot look, so importing one counts as reaching the network.
 NETWORK_MODULES = {"Network", "StoreKit", "MultipeerConnectivity", "CloudKit", "WebKit", "SafariServices",
                    "CFNetwork", "GroupActivities", "AuthenticationServices", "WeatherKit", "MapKit",
-                   "HaishinKit", "RTMPHaishinKit", "SRTHaishinKit"}
+                   "HaishinKit", "RTMPHaishinKit", "SRTHaishinKit", "WatchConnectivity"}
 NETWORK_API = re.compile(
     r"\b(?:URLSession|URLRequest|NWConnection|NWListener|NWBrowser|MIDINetworkSession|NSURLConnection"
-    r"|CFSocket\w*|CFStream\w*|getaddrinfo)\b|\b(?:socket|sendto)\s*\(")
+    r"|CFSocket\w*|CFStream\w*|getaddrinfo|WCSession)\b|\b(?:socket|sendto)\s*\(")
 
 
 def strip(source):
@@ -162,6 +162,9 @@ def selftest():
         ("let task = URLSession.shared", True),
         ("import Network", True),
         ("import RTMPHaishinKit", True),
+        ("@preconcurrency import WatchConnectivity", True),
+        ("let session = WCSession.default", True),
+        ('let name = "WCSession.default"', False),
         ("import Foundation", False),
         ("let fd = socket(AF_INET, SOCK_DGRAM, 0)", True),
         ("func load(\n    import Network: URL) {}", False),

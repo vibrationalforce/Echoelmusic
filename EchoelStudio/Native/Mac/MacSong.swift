@@ -6,35 +6,16 @@ import Foundation
 /// The document operations shared by the window and the native command-line renderer.
 enum MacSong {
     enum Problem: LocalizedError {
-        case filesChanged, hostedUnits, missingAudio(String), emptySong, waveRequired
+        case hostedUnits, missingAudio(String), emptySong, waveRequired
 
         var errorDescription: String? {
             switch self {
-            case .filesChanged: "The song changed on disk. Reopen it before saving your mix."
             case .hostedUnits: "This song uses an Audio Unit or an unrecognized instrument. Open it in the full Studio to render its mix."
             case .missingAudio(let name): "The song cannot load \(name). Check its Media folder and the available memory."
             case .emptySong: "Place notes or audio on the timeline before exporting."
             case .waveRequired: "Choose a WAV file for the output."
             }
         }
-    }
-
-    static func open(_ url: URL) throws -> Project {
-        try ProjectLibrary(directory: url.deletingLastPathComponent()).read(url)
-    }
-
-    /// Coordinate with Files and other document clients before replacing the song document.
-    static func save(_ project: Project, replacing original: Project, at url: URL) throws {
-        var coordinationError: NSError?
-        var writeError: Error?
-        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) { target in
-            do {
-                guard try open(target) == original else { throw Problem.filesChanged }
-                try ProjectLibrary(directory: target.deletingLastPathComponent()).write(project, to: target)
-            } catch { writeError = error }
-        }
-        if let coordinationError { throw coordinationError }
-        if let writeError { throw writeError }
     }
 
     /// Publish the destination only after the last block and WAV header have been written.

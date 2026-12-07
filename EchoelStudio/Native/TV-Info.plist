@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_echoel-stage._tcp</string>
+		<string>_echoel-stage._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>When you approve a nearby Studio, Echoelmusic shows its stage cues on this Apple TV.</string>
+</dict>
+</plist>

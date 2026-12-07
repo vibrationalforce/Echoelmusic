@@ -11,6 +11,7 @@ struct EchoelStudioApp: App {
     @State private var store: ProjectStore
     @State private var engine: AudioEngine
     @State private var documents: DocumentController
+    @State private var watchTransport: WatchTransportController
     @State private var recording: RecordController
     @State private var plugins: StoreController
     @State private var midi: MIDIInput
@@ -75,6 +76,7 @@ struct EchoelStudioApp: App {
         ExternalFieldStage.shared.attach(store: store, engine: engine, strap: strap)
         let recording = RecordController(engine: engine, documents: documents, store: store)
         _recording = State(initialValue: recording)
+        _watchTransport = State(initialValue: WatchTransportController(engine: engine, recording: recording))
         let writer = ParameterWriter(store: store, engine: engine)
         _writer = State(initialValue: writer)
         let midi = MIDIInput(router: engine.live, store: store, engine: engine, writer: writer)
@@ -116,6 +118,7 @@ struct EchoelStudioApp: App {
                 .environment(engine)
                 .environment(documents)
                 .environment(recording)
+                .environment(watchTransport)
                 .environment(plugins)
                 .environment(midi)
                 .environment(writer)
@@ -137,6 +140,7 @@ struct EchoelStudioApp: App {
                     engine.hasRecordingIntent = { [weak recording] in recording?.isRecording == true }
                     engine.installLockScreen()
                     engine.start()
+                    watchTransport.startIfEnabled()
                     midi.start()
                     launchpad.start()
                     engine.clock.start()

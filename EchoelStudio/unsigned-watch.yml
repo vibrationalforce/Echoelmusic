@@ -1,0 +1,45 @@
+# Build the ordinary iOS Studio and its AUv3 with the unsigned companion for SDK/simulator checks.
+# This spec lives next to project.yml so the host's bundle resources and package paths resolve identically.
+include: project.yml
+name: EchoelWatchPair
+options:
+  deploymentTarget:
+    watchOS: '11.0'
+settings:
+  base:
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  EchoelStudio:
+    dependencies:
+      - target: EchoelWatch
+        embed: true
+  EchoelWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - Native/Watch
+      - App/Connections/WatchTransportMessage.swift
+      - path: Support/App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: EchoelWatch
+        PRODUCT_MODULE_NAME: EchoelWatch
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.watchkitapp
+        INFOPLIST_KEY_CFBundleDisplayName: Echoelmusic
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Native/Watch-Info.plist
+        SDKROOT: watchos
+        SUPPORTED_PLATFORMS: "watchos watchsimulator"
+        TARGETED_DEVICE_FAMILY: '4'
+        SKIP_INSTALL: YES
+
+schemes:
+  EchoelStudio:
+    build:
+      targets:
+        EchoelStudio: all
+  EchoelWatch:
+    build:
+      targets:
+        EchoelWatch: all
