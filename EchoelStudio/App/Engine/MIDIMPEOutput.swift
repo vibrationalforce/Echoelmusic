@@ -56,14 +56,24 @@ final class MIDIMPEOutput {
     static let bodySources: [ModulationSource] = [.breath, .coherence, .hrv, .heartRate]
 
     private(set) var destinations: [Destination] = []
+    private(set) var midi2Destinations: [Destination] = []
+
+    nonisolated static func isMIDI2(_ endpoint: MIDIEndpointRef) -> Bool {
+        var value: Int32 = 0
+        return MIDIObjectGetIntegerProperty(endpoint, kMIDIPropertyProtocolID, &value) == noErr
+            && value == Int32(MIDIProtocolID._2_0.rawValue)
+    }
     private(set) var liveOutputs: [MPEHardwareEndpoint] = []
     private(set) var livePair: (input: MPEHardwareEndpoint, output: MPEHardwareEndpoint)?
     @ObservationIgnored private var liveThru: MPELiveThru?
     @ObservationIgnored private var unpluggedCleanup: [MIDIUniqueID: [MPEZone.Message]] = [:]
     private(set) var isAuditioningOriginal = false
     @ObservationIgnored private var auditionTask: Task<Void, Never>?
+    @ObservationIgnored private var auditionID: MIDIUniqueID?
+    @ObservationIgnored private var auditionFormat = MPEPerformance.Format.midi1
     @ObservationIgnored private var auditionEndpoint: MIDIEndpointRef = 0
     @ObservationIgnored private var auditionChannels: Set<UInt8> = []
+    @ObservationIgnored private var auditionMIDI2Lanes: Set<UInt32> = []
     @ObservationIgnored private var lastAuditionTime: MIDITimeStamp = 0
     @ObservationIgnored private var endpointByID: [MIDIUniqueID: MIDIEndpointRef] = [:]
     /// Chosen outputs, by CoreMIDI unique id; kept on this device.
@@ -109,7 +119,8 @@ final class MIDIMPEOutput {
     func start() {
         guard client == 0 else { return }
         let status = MIDIClientCreateWithBlock("Echoelmusic MPE" as CFString, &client) { @Sendable notification in
-            guard notification.pointee.messageID == .msgSetupChanged else { return }
+            let change = notification.pointee.messageID
+            guard change == .msgSetupChanged || change == .msgPropertyChanged else { return }
             Task { @MainActor [weak self] in self?.refresh() }
         }
         guard status == noErr else { return fail("client", status) }
@@ -231,12 +242,12 @@ final class MIDIMPEOutput {
             byID[id] = endpoint
             if chosen.contains(id) { endpoints.append(endpoint) }
         }
-        if auditionEndpoint != 0,
-           !byID.values.contains(auditionEndpoint) {
+        if let auditionID, byID[auditionID] != auditionEndpoint || (auditionFormat == .midi2 && !Self.isMIDI2(auditionEndpoint)) {
             stopOriginal()
         }
         endpointByID = byID
         destinations = found
+        midi2Destinations = found.filter { byID[$0.id].map(Self.isMIDI2) == true }
         liveOutputs = hardware
         if let pair = livePair, !hardware.contains(pair.output) { stopLiveThru() }
         for output in hardware {
@@ -248,26 +259,44 @@ final class MIDIMPEOutput {
         applySlot()
     }
 
-    /// Audition on one explicitly selected port, independent of the arrangement's MPE Out.
-    /// CoreMIDI schedules each group at its captured time, with up to 10 ms of lookahead.
-    func auditionOriginal(_ file: URL, on destination: Destination) {
+    private struct PlaybackEvent: Sendable {
+        let frame: Int64
+        let first: UInt32
+        let second: UInt32?
+    }
+
+    /// Audition on one explicitly selected port. Both formats share the clock and
+    /// reservation; native words reach only a destination that reports MIDI 2.0.
+    func auditionOriginal(_ file: URL, on destination: Destination, format: MPEPerformance.Format = .midi1) {
         stopLiveThru()
         stopOriginal()
-        guard let endpoint = endpointByID[destination.id] else { return }
+        guard let endpoint = endpointByID[destination.id],
+              format != .midi2 || Self.isMIDI2(endpoint) else { return }
+        auditionID = destination.id
+        auditionFormat = format
         auditionEndpoint = endpoint
-        pump.reserveOriginal(endpoint)
+        pump.reserveOriginal(endpoint, configureMPE: format == .midi1)
         isAuditioningOriginal = true
         auditionTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let events = try await Task.detached(priority: .userInitiated) {
+                let (events, endFrame) = try await Task.detached(priority: .userInitiated) { () -> ([PlaybackEvent], Int64) in
                     let values = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
                     guard values.isRegularFile == true, let size = values.fileSize, size <= MPEPerformance.maximumBytes else {
                         throw CocoaError(.fileReadCorruptFile)
                     }
-                    return try MPEPerformance.messages(in: Data(contentsOf: file, options: .mappedIfSafe))
+                    let data = try Data(contentsOf: file, options: .mappedIfSafe)
+                    if format == .midi2 {
+                        let sequence = try MIDI2Performance.read(data)
+                        return (sequence.events.map { PlaybackEvent(frame: $0.frame, first: $0.first, second: $0.second) }, sequence.endFrame)
+                    }
+                    let events = try MPEPerformance.messages(in: data).map {
+                        let word = UMP.midi1Word(UMP.Channel1($0.status, $0.first, $0.second))
+                        return PlaybackEvent(frame: Int64($0.tick) * 25, first: word, second: nil)
+                    }
+                    return (events, events.last?.frame ?? 0)
                 }.value
-                guard !Task.isCancelled else { return }
+                try Task.checkCancellation()
                 var timebase = mach_timebase_info_data_t()
                 mach_timebase_info(&timebase)
                 let hostRate = 1e9 * Double(max(1, timebase.denom)) / Double(max(1, timebase.numer))
@@ -276,31 +305,40 @@ final class MIDIMPEOutput {
                 var index = 0
                 while index < events.count {
                     try Task.checkCancellation()
-                    let tick = events[index].tick
-                    let when = origin + UInt64(events[index].seconds * hostRate)
+                    let frame = events[index].frame
+                    let when = origin + UInt64(Double(frame) / 48_000 * hostRate)
                     let now = mach_absolute_time()
                     if when > now + ahead {
-                        let wait = Double(when - now - ahead) / hostRate
-                        try await Task.sleep(for: .seconds(wait))
+                        try await Task.sleep(for: .seconds(Double(when - now - ahead) / hostRate))
                         continue
                     }
-                    var messages: [MPEZone.Message] = []
-                    while index < events.count, events[index].tick == tick, messages.count < 64 {
+                    var words: [UInt32] = []
+                    while index < events.count, events[index].frame == frame, words.count < 64 {
                         let event = events[index]
-                        messages.append(MPEZone.Message(event.status, event.first, event.second))
-                        auditionChannels.insert(event.status & 15)
+                        words.append(event.first)
+                        if let second = event.second {
+                            words.append(second)
+                            auditionMIDI2Lanes.insert(event.first & 0x0f0f_0000)
+                        } else {
+                            auditionChannels.insert(UInt8((event.first >> 16) & 15))
+                        }
                         index += 1
                     }
-                    pump.sendOriginal(messages, to: endpoint, at: when)
+                    try pump.sendOriginalWords(words, to: endpoint, at: when, format: format)
                     lastAuditionTime = when
                     await Task.yield()
                 }
-                // Hold ownership through the final queued packet, then release the port.
+                let finish = origin + UInt64(Double(endFrame) / 48_000 * hostRate)
+                let now = mach_absolute_time()
+                if finish > now { try await Task.sleep(for: .seconds(Double(finish - now) / hostRate)) }
                 try await Task.sleep(for: .milliseconds(12))
+                // A validated native clip closes every key and pedal. Nothing follows its
+                // End of Clip on the wire apart from restoring a separate arrangement route.
+                auditionMIDI2Lanes.removeAll()
                 stopOriginal()
             } catch {
                 if !Task.isCancelled {
-                    lastError = "Could not play the recorded MPE file."
+                    lastError = "Could not play the recorded MIDI file on this destination."
                     stopOriginal()
                 }
             }
@@ -319,10 +357,19 @@ final class MIDIMPEOutput {
             }
             pump.sendOriginal(cleanup, to: auditionEndpoint, at: when)
         }
+        if auditionEndpoint != 0, !auditionMIDI2Lanes.isEmpty, Self.isMIDI2(auditionEndpoint) {
+            let when = max(mach_absolute_time(), lastAuditionTime) + 1
+            let words = auditionMIDI2Lanes.sorted().flatMap { lane in
+                [UInt32(64), 66, 69, 123, 121].flatMap { [0x40b0_0000 | lane | ($0 << 8), 0] }
+            }
+            try? pump.sendOriginalWords(words, to: auditionEndpoint, at: when, format: .midi2)
+        }
+        auditionMIDI2Lanes.removeAll()
         if auditionEndpoint != 0 {
             pump.releaseOriginal(auditionEndpoint, after: max(mach_absolute_time(), lastAuditionTime) + 2)
         }
         auditionChannels.removeAll()
+        auditionID = nil
         auditionEndpoint = 0
         lastAuditionTime = 0
         isAuditioningOriginal = false
@@ -580,7 +627,7 @@ final class MPEPump: Sendable {
         }
     }
 
-    func reserveOriginal(_ endpoint: MIDIEndpointRef) {
+    func reserveOriginal(_ endpoint: MIDIEndpointRef, configureMPE: Bool) {
         // Drain already-decided regular packets before reserving this endpoint. Other outputs,
         // including the UMP source, keep receiving the arrangement and live controls.
         queue.sync {
@@ -588,7 +635,7 @@ final class MPEPump: Sendable {
             let initial = state.withLock { current -> [MPEZone.Message] in
                 var zone = current.zone
                 let cleanup = current.endpoints.contains(endpoint) ? zone.allNotesOff() : []
-                return cleanup + zone.configuration()
+                return configureMPE ? cleanup + zone.configuration() : cleanup
             }
             if !initial.isEmpty { sendOriginal(initial, to: endpoint, at: 0) }
         }
@@ -613,6 +660,23 @@ final class MPEPump: Sendable {
         sendMIDI1(MPEOutputWords.midi1(messages), endpoints: [endpoint], port: port, time: time)
     }
 
+    /// CoreMIDI translates protocols when asked. A native original instead requires
+    /// the destination to still advertise protocol 2 when the packet is submitted.
+    func sendOriginalWords(_ words: [UInt32], to endpoint: MIDIEndpointRef, at time: MIDITimeStamp,
+                           format: MPEPerformance.Format) throws {
+        let port = state.withLock { $0.port }
+        if format == .midi1 {
+            sendMIDI1(words, endpoints: [endpoint], port: port, time: time)
+            return
+        }
+        guard port != 0, MIDIMPEOutput.isMIDI2(endpoint) else { throw CocoaError(.featureUnsupported) }
+        var sent: OSStatus = noErr
+        sendMIDI2Words(words, time: time) { list in
+            if sent == noErr { sent = MIDISendEventList(port, endpoint, list) }
+        }
+        guard sent == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(sent)) }
+    }
+
     func originalCleanupFinished(on endpoint: MIDIEndpointRef) -> Bool {
         originalRoute.withLock { $0.previous != endpoint || mach_absolute_time() >= $0.resumesAt }
     }
@@ -621,7 +685,7 @@ final class MPEPump: Sendable {
     /// list. The raw file owns only its chosen endpoint during an audition.
     private func send(_ batch: Batch, port: MIDIPortRef) {
         if let words = batch.midi2Words, batch.midi2Source != 0, !words.isEmpty {
-            sendMIDI2(words, time: batch.time, source: batch.midi2Source)
+            sendMIDI2Words(words, time: batch.time) { _ = MIDIReceivedEventList(batch.midi2Source, $0) }
         }
         guard !batch.endpoints.isEmpty else { return }
         let route = originalRoute.withLock { $0 }
@@ -659,7 +723,7 @@ final class MPEPump: Sendable {
 
     /// Message type 4 (MIDI 2.0 channel voice, two words each), 32 words to a list, received
     /// from the virtual source by whoever listens to it.
-    private func sendMIDI2(_ words: [UInt32], time: MIDITimeStamp, source: MIDIEndpointRef) {
+    private func sendMIDI2Words(_ words: [UInt32], time: MIDITimeStamp, deliver: (UnsafePointer<MIDIEventList>) -> Void) {
         var start = 0
         while start + 1 < words.count {
             var chunk = Array(words[start..<Swift.min(start + 32, words.count)])
@@ -667,7 +731,7 @@ final class MPEPump: Sendable {
             withUnsafeMutablePointer(to: &list) { pointer in
                 let packet = MIDIEventListInit(pointer, ._2_0)
                 _ = MIDIEventListAdd(pointer, MemoryLayout<MIDIEventList>.size, packet, time, chunk.count, &chunk)
-                MIDIReceivedEventList(source, pointer)
+                deliver(UnsafePointer(pointer))
             }
             start += chunk.count
         }

@@ -40,6 +40,7 @@ final class LiveRouter: Sendable {
     private let capture = Mutex<[Captured]?>(nil)
     private struct OriginalTake: Sendable {
         var captured = MPEPerformance()
+        var midi2 = MIDI2Performance()
         let preferredSource: UInt64?
         let origin = mach_absolute_time()
         let framesPerHostTick: Double
@@ -56,6 +57,35 @@ final class LiveRouter: Sendable {
     }
     private let performance = Mutex<OriginalTake?>(nil)
     let originalThru = MPELiveThru()
+    private let nativeMIDI2Sources = Mutex<Set<UInt64>>([])
+
+    func setNativeMIDI2Sources(_ sources: Set<UInt64>) {
+        let removed = nativeMIDI2Sources.withLock { previous in
+            let removed = previous.subtracting(sources)
+            previous = sources
+            return removed
+        }
+        guard !removed.isEmpty else { return }
+        performance.withLock { take in
+            guard let frame = take?.frame(at: mach_absolute_time()) else { return }
+            for source in removed { take?.midi2.disconnected(source, at: frame) }
+        }
+    }
+
+    func recordOriginalMIDI2(source: UInt64, time: UInt64, first: UInt32, second: UInt32) {
+        guard nativeMIDI2Sources.withLock({ $0.contains(source) }) else { return }
+        performance.withLock { take in
+            guard take?.preferredSource == nil,
+                  let frame = take?.frame(at: time == 0 ? mach_absolute_time() : time) else { return }
+            take?.midi2.receive(source: source, frame: frame, first: first, second: second)
+        }
+    }
+
+    struct OriginalRecordings: Sendable {
+        let midi1: MPEPerformance
+        let midi2: MIDI2Performance
+        let frames: Int64
+    }
 
     /// The original keeps the wire channels, even when learn consumes a gesture or two
     /// physical devices share one of LiveKeys' seven inexpensive monitor slots.
@@ -72,6 +102,7 @@ final class LiveRouter: Sendable {
         performance.withLock { take in
             guard let frame = take?.frame(at: mach_absolute_time()) else { return }
             take?.captured.disconnected(source, at: frame)
+            take?.midi2.disconnected(source, at: frame)
         }
     }
 
@@ -111,7 +142,7 @@ final class LiveRouter: Sendable {
     }
 
     /// Main thread: the notes played since `startCapture`, and capturing stops.
-    func stopCapture() -> (events: [Captured], performance: (take: MPEPerformance, frames: Int64)?) {
+    func stopCapture() -> (events: [Captured], performance: OriginalRecordings?) {
         target.withLock { _ in
             let played = capture.withLock { events in
                 defer { events = nil }
@@ -119,7 +150,7 @@ final class LiveRouter: Sendable {
             }
             let original = performance.withLock { take in
                 defer { take = nil }
-                return take.map { ($0.captured, $0.frame(at: mach_absolute_time())) }
+                return take.map { OriginalRecordings(midi1: $0.captured, midi2: $0.midi2, frames: $0.frame(at: mach_absolute_time())) }
             }
             return (played, original)
         }
@@ -737,7 +768,8 @@ final class MIDIInput {
         guard client == 0 else { return }
         projectChanged(store.project)
         let status = MIDIClientCreateWithBlock("Echoelmusic" as CFString, &client) { @Sendable notification in
-            guard notification.pointee.messageID == .msgSetupChanged else { return }
+            let change = notification.pointee.messageID
+            guard change == .msgSetupChanged || change == .msgPropertyChanged else { return }
             Task { @MainActor [weak self] in self?.connectSources() }
         }
         guard status == noErr else { return fail("client", status) }
@@ -961,6 +993,7 @@ final class MIDIInput {
         var found: [Source] = []
         var hardware: [MPEHardwareEndpoint] = []
         var seen: Set<MIDIEndpointRef> = []
+        var nativeMIDI2 = Set<UInt64>()
         for index in 0..<MIDIGetNumberOfSources() {
             let source = MIDIGetSource(index)
             guard source != 0, !engine.mpe.ownsVirtualSource(source) else { continue }
@@ -974,6 +1007,9 @@ final class MIDIInput {
                 connected[source] = Self.liveSource(tag)
                 originalSources[source] = UInt64(number)
             }
+            if midi2Enabled, connected[source] != nil, MIDIMPEOutput.isMIDI2(source) {
+                nativeMIDI2.insert(UInt64(number))
+            }
             var name: Unmanaged<CFString>?
             let title = MIDIObjectGetStringProperty(source, kMIDIPropertyDisplayName, &name) == noErr
                 ? (name?.takeRetainedValue() as String?) : nil
@@ -982,6 +1018,7 @@ final class MIDIInput {
             if hasID, connected[source] != nil, source != MIDINetworkSession.default().sourceEndpoint(),
                let input = MPEHardwareEndpoint(source, id: id, name: title ?? "MIDI In") { hardware.append(input) }
         }
+        router.setNativeMIDI2Sources(nativeMIDI2)
         // A source that went away ends the keys it held, so nothing it pressed hangs.
         for (source, number) in connected where !seen.contains(source) {
             connected[source] = nil
@@ -1089,6 +1126,8 @@ final class MIDIInput {
                                           group: UInt8((word >> 24) & 15), status: status, data1, data2)
                     play(status, data1, data2, normalized: Double(data2) / 127)
                 } else if type == 0x4, i + 1 < words.count, let message = UMP.Message(word, words[i + 1]) {
+                    router.recordOriginalMIDI2(source: originalSource, time: packet.pointee.timeStamp,
+                                               first: word, second: words[i + 1])
                     // MIDI 2.0 channel voice (the UMP switch): scaled to what the engine knows,
                     // a controller's mapping at its full 32 bits; what has no MIDI 1.0 form is
                     // counted, never dropped without a trace.

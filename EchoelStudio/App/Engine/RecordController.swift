@@ -345,7 +345,7 @@ final class RecordController {
     /// song looped while the take recorded, each pass of the loop is a clip of its own, folded
     /// with the ones before it so the newest sounds — the whole loop record still one undo step,
     /// as one take always was (Loop record, `LoopRecording`).
-    private func commitMIDI(_ captured: [LiveRouter.Captured], original: (take: MPEPerformance, frames: Int64)?, from start: LoopRecording.Moment,
+    private func commitMIDI(_ captured: [LiveRouter.Captured], original: LiveRouter.OriginalRecordings?, from start: LoopRecording.Moment,
                             loop: (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment),
                             latency: Int64, onto track: TrackID) {
         guard let rate = engine.sampleRate, let held = store.project.track(track) else { return }
@@ -371,7 +371,7 @@ final class RecordController {
         guard documents.attempt(commands, title: title) else { return }
         // One continuous original spans every pass. Associate it with the first retained clip.
         if let original, case let .createClip(_, id, _, _) = commands.first {
-            documents.keepMPEPerformance(original.take, clip: id, frames: original.frames)
+            documents.keepMPEPerformance(original, clip: id)
         }
     }
 

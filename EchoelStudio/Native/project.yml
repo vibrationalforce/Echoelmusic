@@ -133,6 +133,7 @@ targets:
       - package: EchoelCore
     settings:
       base:
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Echoelmusic.app/Echoelmusic"
         BUNDLE_LOADER: "$(TEST_HOST)"
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"]
         PRODUCT_NAME: EchoelTVPlaybackTests
@@ -159,6 +160,7 @@ targets:
       - package: EchoelCore
     settings:
       base:
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Echoelmusic.app/Echoelmusic"
         BUNDLE_LOADER: "$(TEST_HOST)"
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"]
         PRODUCT_NAME: EchoelVisionEditingTests

@@ -26,9 +26,13 @@ derived="$RUNNER_TEMP/watch-pair"
 common=(-project "$project" -derivedDataPath "$derived" -configuration Debug CODE_SIGNING_ALLOWED=NO)
 xcodebuild build "${common[@]}" -scheme EchoelWatch -destination 'generic/platform=watchOS' \
   2>&1 | tee "$RUNNER_TEMP/watch-device.log" | tail -40
-xcodebuild build "${common[@]}" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -scheme EchoelStudio -destination "id=$phone" \
+if ! xcodebuild build -jobs 2 "${common[@]}" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -scheme EchoelStudio -destination "id=$phone" \
+  -resultBundlePath "$RUNNER_TEMP/watch-pair.xcresult" \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) WATCH_TRANSPORT_ACCEPTANCE' \
-  2>&1 | tee "$RUNNER_TEMP/watch-pair.log" | tail -60
+  2>&1 | tee "$RUNNER_TEMP/watch-pair.log" | tail -60; then
+  bash EchoelStudio/Support/CI/build-issues.sh "$RUNNER_TEMP/watch-pair.log" "$RUNNER_TEMP/watch-pair.xcresult"
+  exit 1
+fi
 app="$derived/Build/Products/Debug-iphonesimulator/Echoel.app"
 watch_app="$app/Watch/EchoelWatch.app"
 test -x "$app/Echoel" && test -x "$watch_app/EchoelWatch"
@@ -39,6 +43,15 @@ test "$(read_plist "$watch_app" WKCompanionAppBundleIdentifier)" = "$phone_bundl
 test "$watch_bundle" = "$phone_bundle.watchkitapp"
 test "$(read_plist "$watch_app" CFBundleSupportedPlatforms:0)" = WatchSimulator
 echo "Embedded $watch_bundle in $phone_bundle/Watch, linked to companion $phone_bundle."
+# Verify that the executable delivered inside the phone contains the simulator-only probe.
+python3 - "$watch_app/EchoelWatch" <<'PYTHON'
+from pathlib import Path
+import sys
+executable = Path(sys.argv[1])
+images = [executable, executable.with_name(executable.name + ".debug.dylib")]
+assert any(b"watch-transport-receipt.json" in image.read_bytes() for image in images if image.is_file()), \
+    "Missing Watch acceptance probe in the embedded simulator executable and its Debug image."
+PYTHON
 xcrun simctl bootstatus "$phone" -b
 xcrun simctl bootstatus "$watch" -b
 # Same install boundary as Studio's unsigned iOS launch smoke. Keep the Watch folder intact.
@@ -47,19 +60,37 @@ ditto "$app" "$install_app"
 rm -rf "$install_app/PlugIns"
 xcrun simctl install "$phone" "$install_app"
 xcrun simctl install "$watch" "$watch_app"
-xcrun simctl launch "$phone" "$phone_bundle" -studio.watch.remote.enabled YES
-xcrun simctl launch "$watch" "$watch_bundle" --verify-watch-transport
 container=$(xcrun simctl get_app_container "$watch" "$watch_bundle" data)
+run_id=$(uuidgen)
+mkdir -p "$container/Documents"
+printf '%s\n' "$run_id" > "$container/Documents/watch-transport-request.txt"
+echo "Seeded Watch run $run_id in $container/Documents"
+phone_output=$(xcrun simctl launch --terminate-running-process "$phone" "$phone_bundle" -studio.watch.remote.enabled YES)
+watch_output=$(xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --verify-watch-transport "$run_id")
+echo "$phone_output"
+echo "$watch_output"
+phone_pid=${phone_output##*: }
+watch_pid=${watch_output##*: }
+running_container=$(xcrun simctl get_app_container "$watch" "$watch_bundle" data)
+if [[ "$container" != "$running_container" ]]; then
+  echo "::error::Watch app data container changed after launch ($container to $running_container)."
+  exit 1
+fi
 receipt="$container/Documents/watch-transport-receipt.json"
-for ((i=0; i<75; i++)); do
+for ((i=0; i<120; i++)); do
+  if ! kill -0 "$phone_pid" 2>/dev/null || ! kill -0 "$watch_pid" 2>/dev/null; then
+    echo "::error::One companion application exited before writing its receipt (phone $phone_pid, watch $watch_pid)."
+    break
+  fi
   if [[ -s "$receipt" ]]; then
     cat "$receipt"
-    python3 - "$receipt" <<'PYTHON'
+    python3 - "$receipt" "$run_id" <<'PYTHON'
 import json
 import sys
 import uuid
 with open(sys.argv[1]) as source:
     result = json.load(source)
+assert uuid.UUID(result["runID"]) == uuid.UUID(sys.argv[2]), result
 assert result["passed"] is True and result["play"]["playing"] is True and result["stop"]["playing"] is False, result
 assert uuid.UUID(result["play"]["id"]) != uuid.UUID(result["stop"]["id"]), result
 PYTHON
@@ -68,5 +99,14 @@ PYTHON
   sleep 2
 done
 echo "::error::The paired watch did not write its transport receipt."
+echo "Watch data container: $container"
+ls -la "$container/Documents" || true
+if [[ -f "$container/Documents/watch-transport-progress.json" ]]; then
+  cat "$container/Documents/watch-transport-progress.json"
+fi
+xcrun simctl spawn "$watch" log show --last 6m --style compact \
+  --predicate 'process == "EchoelWatch" OR (process == "wcd" AND eventMessage CONTAINS[c] "echoelmusic")' | tail -80 || true
+xcrun simctl spawn "$phone" log show --last 6m --style compact \
+  --predicate 'process == "Echoel" OR (process == "wcd" AND eventMessage CONTAINS[c] "echoelmusic")' | tail -60 || true
 xcrun simctl list pairs
 exit 1

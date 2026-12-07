@@ -15,6 +15,13 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     @ObservationIgnored private var active = false
     @ObservationIgnored private var timeout: Task<Void, Never>?
 
+    #if WATCH_TRANSPORT_ACCEPTANCE
+    var probeConnection: [String: Bool] {
+        ["sceneActive": active, "sessionActivated": session?.activationState == .activated,
+         "sessionReachable": session?.isReachable == true, "requestPending": pending != nil]
+    }
+    #endif
+
     func setActive(_ value: Bool) {
         if !value {
             active = false

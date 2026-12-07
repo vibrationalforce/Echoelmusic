@@ -1977,7 +1977,7 @@ struct SongMenu: View {
     }
 
     private var mpeRecordingMenu: some View {
-        Menu("MPE Recording", systemImage: "pianokeys") {
+        Menu("MPE and MIDI 2.0 Recording", systemImage: "pianokeys") {
             Menu("Live MIDI Thru", systemImage: "cable.connector") {
                 if let pair = engine.mpe.livePair {
                     Text("\(pair.input.name) to \(pair.output.name)")
@@ -1993,37 +1993,57 @@ struct SongMenu: View {
                 }
             }
             Toggle(isOn: Binding(get: { recording.keepsMPEPerformance }, set: { recording.keepsMPEPerformance = $0 })) {
-                Text("Keep Original MPE File")
-                Text("Uses the monitored controller at Record, or the first controller played on channels 2–16")
+                Text("Keep Original MIDI Performance")
+                Text("MPE uses the monitored input or first member-channel strike. With MIDI 2.0 In, the first native input played keeps its groups, note attributes and full-resolution gestures.")
             }
             .disabled(recording.isRecording)
             if engine.mpe.isAuditioningOriginal {
-                Button("Stop MPE Audition") { engine.mpe.stopOriginal() }
+                Button("Stop Original Audition") { engine.mpe.stopOriginal() }
             }
             ForEach(store.project.tracks) { track in
-                let clips = track.clips.filter { documents.mpeClips.contains($0.id) }
+                let clips = track.clips.filter { documents.mpeClips.contains($0.id) || documents.midi2Clips.contains($0.id) }
                 if !clips.isEmpty {
                     Menu(track.name) {
                         ForEach(clips) { clip in
                             Menu(clip.name) {
-                                Button("Edit Recorded Expression…") { router.sheet = .mpePoints(track.id, clip.id) }
-                                Button("Share Recorded MIDI…") {
-                                    if let url = documents.exportOriginalMPE(clip) { router.share(url) }
-                                }
-                                ForEach(engine.mpe.destinations) { destination in
-                                    Button("Audition on \(destination.name)") {
-                                        if let url = documents.originalMPEFile(clip.id) {
-                                            engine.mpe.auditionOriginal(url, on: destination)
-                                        }
-                                    }
-                                    .disabled(engine.isPlaying || recording.isRecording)
-                                }
+                                originalActions(for: clip, on: track.id)
                             }
                         }
                     }
                 }
             }
             if let error = engine.mpe.lastError { Text(error) }
+        }
+    }
+
+    @ViewBuilder private func originalActions(for clip: Clip, on track: TrackID) -> some View {
+        if documents.mpeClips.contains(clip.id) {
+            Button("Edit Recorded Expression…") { router.sheet = .mpePoints(track, clip.id) }
+            Button("Share Recorded MIDI…") {
+                if let url = documents.exportOriginalMPE(clip) { router.share(url) }
+            }
+            ForEach(engine.mpe.destinations) { destination in
+                Button("Audition on \(destination.name)") {
+                    if let url = documents.originalMPEFile(clip.id) {
+                        engine.mpe.auditionOriginal(url, on: destination)
+                    }
+                }
+                .disabled(engine.isPlaying || recording.isRecording)
+            }
+        }
+        if documents.midi2Clips.contains(clip.id) {
+            Button("Share Original MIDI 2.0 Clip…") {
+                if let url = documents.exportOriginalMPE(clip, format: .midi2) { router.share(url) }
+            }
+            if engine.mpe.midi2Destinations.isEmpty { Text("Connect a MIDI 2.0 destination to audition.") }
+            ForEach(engine.mpe.midi2Destinations) { destination in
+                Button("Play Original MIDI 2.0 on \(destination.name)") {
+                    if let file = documents.originalMPEFile(clip.id, format: .midi2) {
+                        engine.mpe.auditionOriginal(file, on: destination, format: .midi2)
+                    }
+                }
+                .disabled(engine.isPlaying || recording.isRecording)
+            }
         }
     }
 

@@ -334,6 +334,17 @@ changes its ordinary notes and controls. The original remains available for shar
 on an MPE destination. A clean song copy includes originals for clips present in the document.
 No field in `project.json` is required.
 
+With MIDI 2.0 In and original recording enabled, a native MIDI 2.0 source can instead
+supply a MIDI Clip File at `Media/MPE/<clip UUID>.midi2` (M2-116-U). Its fixed 120 BPM
+and 24,000 ticks per quarter encode elapsed capture time at one tick per 48 kHz frame.
+The current clip name supplies the exported filename. Renaming the clip or changing the
+project tempo preserves both the raw file and its playback timing. The first native
+source to strike a note owns the take across all its groups. Valid channel-voice UMP
+word pairs retain their original group, channel, note, attributes and controller bits.
+If the source disconnects or recording stops with held keys or pedals, the recorder
+adds their releases at that boundary. Source identity is local to the capture. The
+shared file contains the performance and never includes a device identifier.
+
 **Note:** `{id, pitch, velocity, start, length}`, start relative to the clip.
 
 **Control change:** `{id, kind, start, value}` where `kind` is `{"pitchBend": {}}` or

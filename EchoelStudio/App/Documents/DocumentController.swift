@@ -17,6 +17,7 @@ import UIKit
 final class DocumentController {
     private(set) var currentURL: URL?
     private(set) var mpeClips: Set<ClipID> = []
+    private(set) var midi2Clips: Set<ClipID> = []
     private(set) var songs: [ProjectLibrary.Entry] = []
     private(set) var lastError: String?
     /// The open song has changes that could not be written. Its own line, which only a write
@@ -556,6 +557,7 @@ final class DocumentController {
         moveSettled()
         currentURL = library.newURL(for: project.name)
         mpeClips = []
+        midi2Clips = []
         anotherSongOpened()
         savedProject = writing ? nil : project
         isUnwritten = !writing
@@ -628,6 +630,7 @@ final class DocumentController {
             }
             currentURL = url
             mpeClips = MPEPerformance.savedClips(in: project, package: url)
+            midi2Clips = MPEPerformance.savedClips(in: project, package: url, format: .midi2)
             if another { anotherSongOpened() }
             packageIdentity = ProjectLibrary.identity(of: url)
             // A song read from the copy one save back is not what is on disk: nothing counts as
@@ -1829,17 +1832,20 @@ final class DocumentController {
         }
     }
 
-    func keepMPEPerformance(_ performance: MPEPerformance, clip: ClipID, frames: Int64) {
-        do {
-            guard let data = try performance.file(from: 0, until: frames, sampleRate: 48_000) else { return }
-            guard saveNow(), let package = currentURL else {
-                lastError = "Recorded the editable notes. Could not save the original MPE performance."
-                return
+    func keepMPEPerformance(_ original: LiveRouter.OriginalRecordings, clip: ClipID) {
+        for format in MPEPerformance.Format.allCases {
+            do {
+                let data = switch format {
+                case .midi1: try original.midi1.file(from: 0, until: original.frames, sampleRate: 48_000)
+                case .midi2: try original.midi2.file(until: original.frames)
+                }
+                guard let data else { continue }
+                guard saveNow(), let package = currentURL else { throw CocoaError(.fileWriteUnknown) }
+                try MPEPerformance.save(data, for: clip, in: package, format: format)
+                if format == .midi1 { mpeClips.insert(clip) } else { midi2Clips.insert(clip) }
+            } catch {
+                lastError = "Recorded the editable notes. Could not save the original MIDI performance."
             }
-            try MPEPerformance.save(data, for: clip, in: package)
-            mpeClips.insert(clip)
-        } catch {
-            lastError = "Recorded the editable notes. Could not save the original MPE performance."
         }
     }
 
@@ -1856,9 +1862,9 @@ final class DocumentController {
         }
     }
 
-    func originalMPEFile(_ clip: ClipID) -> URL? {
+    func originalMPEFile(_ clip: ClipID, format: MPEPerformance.Format = .midi1) -> URL? {
         guard store.project.tracks.contains(where: { $0.clips.contains { $0.id == clip } }),
-              let package = currentURL, let url = MPEPerformance.url(for: clip, in: package),
+              let package = currentURL, let url = MPEPerformance.url(for: clip, in: package, format: format),
               FileManager.default.fileExists(atPath: url.path) else {
             lastError = "The original MPE performance is missing from this song."
             return nil
@@ -1866,11 +1872,11 @@ final class DocumentController {
         return url
     }
 
-    func exportOriginalMPE(_ clip: Clip) -> URL? {
-        guard let source = originalMPEFile(clip.id) else { return nil }
+    func exportOriginalMPE(_ clip: Clip, format: MPEPerformance.Format = .midi1) -> URL? {
+        guard let source = originalMPEFile(clip.id, format: format) else { return nil }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        let name = ProjectLibrary.safeFileName(for: openSongName + " " + clip.name + " MPE")
-        let target = folder.appendingPathComponent(name).appendingPathExtension("mid")
+        let name = ProjectLibrary.safeFileName(for: openSongName + " " + clip.name + (format == .midi2 ? " MIDI 2" : " MPE"))
+        let target = folder.appendingPathComponent(name).appendingPathExtension(format.rawValue)
         do {
             let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize
             guard let size, size <= MPEPerformance.maximumBytes else { throw CocoaError(.fileReadTooLarge) }

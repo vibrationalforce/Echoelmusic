@@ -1,13 +1,24 @@
 import SwiftUI
 
 @main
+@MainActor
 struct EchoelWatchApp: App {
-    var body: some Scene { WindowGroup { WatchTransportView() } }
+    @State private var remote: WatchTransportRemote
+
+    init() {
+        let remote = WatchTransportRemote()
+        _remote = State(initialValue: remote)
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        WatchTransportProbe.start(remote)
+        #endif
+    }
+
+    var body: some Scene { WindowGroup { WatchTransportView(remote: remote) } }
 }
 
 private struct WatchTransportView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var remote = WatchTransportRemote()
+    let remote: WatchTransportRemote
 
     var body: some View {
         ScrollView {
@@ -31,12 +42,5 @@ private struct WatchTransportView: View {
                 remote.refresh()
             }
         }
-        #if WATCH_TRANSPORT_ACCEPTANCE
-        .task {
-            if ProcessInfo.processInfo.arguments.contains("--verify-watch-transport") {
-                await WatchTransportProbe.run(remote)
-            }
-        }
-        #endif
     }
 }

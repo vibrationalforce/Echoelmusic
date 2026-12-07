@@ -26,6 +26,7 @@ if source.count('\n@main\n') != 1:
 p.write_text(source.replace('\n@main\n', '\n', 1))
 PY
 cp "$here/Probe.swift" "$work/Studio/App/MediaAcceptanceApp.swift"
+cp "$here/OriginalMIDI2Acceptance.swift" "$work/Studio/App/OriginalMIDI2Acceptance.swift"
 xcodegen generate --spec "$work/Studio/project.yml" --project "$work/Studio"
 xcrun simctl list --json > "$work/sims.json"
 read -r device runtime < <(python3 - "$work/sims.json" <<'PY'

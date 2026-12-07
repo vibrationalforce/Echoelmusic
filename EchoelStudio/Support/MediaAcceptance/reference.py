@@ -247,6 +247,10 @@ def verify(root):
     if receipt.get('error'):
         failures['producer'] = receipt['error']
     result = {}
+    if receipt.get('midi2Original'):
+        result['MU06_original'] = receipt['midi2Original']
+    else:
+        failures.setdefault('MU06-original', 'MIDI 2.0 original capture and native playback did not complete.')
     if receipt.get('streamStopVerified'):
         result['AV10_stop'] = 'Interrupted retry cancelled, retired publisher refused reuse, late drops isolated, replacement closed.'
     else:

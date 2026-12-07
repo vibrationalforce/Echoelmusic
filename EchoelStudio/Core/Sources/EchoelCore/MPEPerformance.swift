@@ -147,26 +147,28 @@ public struct MPEPerformance: Sendable {
 
     /// Files belong to clip IDs, so renaming a clip keeps its original and an undone clip
     /// has no shareable performance. The same path confinement as all package media applies.
-    public static func url(for clip: ClipID, in package: URL) -> URL? {
-        let path = "Media/MPE/\(clip.description).mid"
+    public enum Format: String, Sendable, CaseIterable { case midi1 = "mid", midi2 = "midi2" }
+
+    public static func url(for clip: ClipID, in package: URL, format: Format = .midi1) -> URL? {
+        let path = "Media/MPE/\(clip.description).\(format.rawValue)"
         return MediaFile(name: "MPE", path: path, frameCount: 1, sampleRate: 48_000).url(in: package)
     }
 
-    public static func savedClips(in project: Project, package: URL?) -> Set<ClipID> {
+    public static func savedClips(in project: Project, package: URL?, format: Format = .midi1) -> Set<ClipID> {
         guard let package else { return [] }
         let index = MediaFile(name: "MPE", path: "Media/MPE", frameCount: 1, sampleRate: 48_000)
         guard let directory = index.url(in: package),
               let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
         let files = Set(names)
         return Set(project.tracks.flatMap(\.clips).compactMap { clip in
-            guard files.contains(clip.id.description + ".mid"), let file = url(for: clip.id, in: package),
+            guard files.contains(clip.id.description + "." + format.rawValue), let file = url(for: clip.id, in: package, format: format),
                   (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
             return clip.id
         })
     }
 
-    public static func save(_ data: Data, for clip: ClipID, in package: URL) throws {
-        guard data.count <= maximumBytes, let file = url(for: clip, in: package) else {
+    public static func save(_ data: Data, for clip: ClipID, in package: URL, format: Format = .midi1) throws {
+        guard data.count <= maximumBytes, let file = url(for: clip, in: package, format: format) else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

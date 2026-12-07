@@ -26,6 +26,7 @@ import SwiftUI
         var grades: [String: ColorGrade] = [:]
         var projectorHandover = false
         var streamStopVerified = false
+        var midi2Original: OriginalMIDI2Acceptance.Receipt?
         var metal = false
         var alphaCodecs: [String] = []
         var alphaCodec: String?
@@ -37,6 +38,8 @@ import SwiftUI
         guard let id = ProcessInfo.processInfo.environment["ECHOEL_MEDIA_RUN"], UUID(uuidString: id) != nil else { return }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
         var receipt = Receipt()
+        do { receipt.midi2Original = try await OriginalMIDI2Acceptance.run(in: root) }
+        catch { receipt.errors["MU06-original"] = error.localizedDescription }
         do { try await StreamStopAcceptance.run(); receipt.streamStopVerified = true }
         catch { receipt.errors["AV10-stop"] = error.localizedDescription }
         do {
