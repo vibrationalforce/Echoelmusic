@@ -10,9 +10,20 @@ settings:
     CODE_SIGNING_ALLOWED: NO
 targets:
   EchoelStudio:
+    settings:
+      base:
+        SDKROOT: iphoneos
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+        TARGETED_DEVICE_FAMILY: "1,2"
     dependencies:
       - target: EchoelWatch
         embed: true
+  EchoelPlugins:
+    settings:
+      base:
+        SDKROOT: iphoneos
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+        TARGETED_DEVICE_FAMILY: "1,2"
   EchoelWatch:
     type: application
     platform: watchOS

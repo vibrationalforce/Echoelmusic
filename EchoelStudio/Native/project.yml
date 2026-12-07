@@ -128,12 +128,19 @@ targets:
       - path: Tests/Resources/StageReference.mp4
         buildPhase: resources
     dependencies:
+      - target: EchoelTV
+        link: false
       - package: EchoelCore
     settings:
       base:
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"]
         PRODUCT_NAME: EchoelTVPlaybackTests
         PRODUCT_MODULE_NAME: EchoelTVPlaybackTests
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.tv-playback-tests
+        TARGETED_DEVICE_FAMILY: "3"
+        SDKROOT: appletvos
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ECHOEL_STAGE_LINK_TEST"
         GENERATE_INFOPLIST_FILE: YES
 
@@ -147,12 +154,19 @@ targets:
       - Vision/SpatialPlacement.swift
       - Vision/VisionSong.swift
     dependencies:
+      - target: EchoelVision
+        link: false
       - package: EchoelCore
     settings:
       base:
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"]
         PRODUCT_NAME: EchoelVisionEditingTests
         PRODUCT_MODULE_NAME: EchoelVisionEditingTests
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.vision-editing-tests
+        TARGETED_DEVICE_FAMILY: "7"
+        SDKROOT: xros
+        SUPPORTED_PLATFORMS: "xros xrsimulator"
         GENERATE_INFOPLIST_FILE: YES
 
   EchoelNativeDocumentTests:
@@ -187,12 +201,14 @@ schemes:
   EchoelTVPlayback:
     build:
       targets:
+        EchoelTV: [test]
         EchoelTVPlaybackTests: [test]
     test:
       targets: [EchoelTVPlaybackTests]
   EchoelVisionEditing:
     build:
       targets:
+        EchoelVision: [test]
         EchoelVisionEditingTests: [test]
     test:
       targets: [EchoelVisionEditingTests]
