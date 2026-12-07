@@ -359,8 +359,13 @@ final class MIDIMPEOutput {
         }
         if auditionEndpoint != 0, !auditionMIDI2Lanes.isEmpty, Self.isMIDI2(auditionEndpoint) {
             let when = max(mach_absolute_time(), lastAuditionTime) + 1
-            let words = auditionMIDI2Lanes.sorted().flatMap { lane in
-                [UInt32(64), 66, 69, 123, 121].flatMap { [0x40b0_0000 | lane | ($0 << 8), 0] }
+            let controllers: [UInt32] = [64, 66, 69, 123, 121]
+            var words: [UInt32] = []
+            for lane in auditionMIDI2Lanes.sorted() {
+                for controller in controllers {
+                    words.append(0x40b0_0000 | lane | (controller << 8))
+                    words.append(0)
+                }
             }
             try? pump.sendOriginalWords(words, to: auditionEndpoint, at: when, format: .midi2)
         }
