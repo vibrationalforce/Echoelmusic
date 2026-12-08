@@ -3,6 +3,7 @@ import argparse
 import copy
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,8 +54,15 @@ def test_mixer(args, folder):
     output = args.output or folder / "edited.zip"
     with sync_playwright() as playwright:
         browser = getattr(playwright, args.browser).launch(executable_path=args.executable)
-        context = browser.new_context(accept_downloads=True, offline=True, viewport={"width": 375, "height": 812})
+        context = browser.new_context(accept_downloads=True, offline=args.browser != "webkit", viewport={"width": 375, "height": 812})
+        remote_requests = []
+        def refuse_remote(route):
+            remote_requests.append(route.request.url)
+            route.abort()
+        context.route(re.compile("^https?://"), refuse_remote)
         page = context.new_page()
+        # WebKit emulates offline by rejecting local files as well. In that
+        # engine, enforce network isolation with the request guard above.
         page.goto(html.as_uri())
         choose(page, "#open-zip", source)
         expect(page.locator("#status")).to_have_text("Song opened.")
@@ -101,6 +109,7 @@ def test_mixer(args, folder):
         restored = folder / "restored.zip"
         reset.value.save_as(restored)
         assert json.loads(read_package(restored)["project.json"]) == original
+        assert not remote_requests, remote_requests
         print(args.browser, browser.version, "format", original["formatVersion"], "mixer edit, conflict, reopen and reset passed")
         browser.close()
 
