@@ -32,6 +32,7 @@ def checked(condition, why):
 
 
 def prepare(root):
+    prepare_impulses(root)
     for i, frequency in enumerate(STEM_TONES):
         start = i / 8
         left = f'if(gte(t,{start}),0.08*sin(2*PI*{frequency}*(t-{start})),0)'
@@ -346,6 +347,120 @@ def check_iamf(root):
             'file_sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
+
+def prepare_impulses(root):
+    import struct
+    import wave
+    for name, length, left, right in [
+            ('pluck', 256, (80, 16384), (80, 16384)),
+            ('cab-a', 32, (0, 16384), (5, -8192)),
+            ('cab-b', 32, (16, -8192), (26, 4096))]:
+        with wave.open(str(root / (name + '.wav')), 'wb') as out:
+            out.setparams((2, 2, 48_000, length, 'NONE', 'not compressed'))
+            out.writeframes(b''.join(struct.pack('<hh', left[1] if i == left[0] else 0,
+                                                 right[1] if i == right[0] else 0) for i in range(length)))
+
+
+def check_selected_midi(root):
+    from io import BytesIO
+    raw = (root / 'selected.mid').read_bytes()
+    checked(raw[:18] == bytes.fromhex('4d546864 00000006 0000 0001 03c0 4d54726b') and
+            int.from_bytes(raw[18:22], 'big') == len(raw) - 22, 'expected one format-0 MIDI track at 960 PPQ')
+    track = BytesIO(raw[22:])
+
+    def byte():
+        data = track.read(1)
+        checked(len(data) == 1, 'truncated MIDI event')
+        return data[0]
+
+    def variable():
+        value = 0
+        for _ in range(4):
+            b = byte()
+            value = (value << 7) + (b & 127)
+            if b < 128:
+                return value
+        raise ValueError('invalid MIDI variable-length number')
+
+    tick, status = 0, None
+    meta, channel = [], []
+    while track.tell() < len(raw) - 22:
+        tick += variable()
+        first = byte()
+        if first == 255:
+            kind, length = byte(), variable()
+            payload = track.read(length)
+            checked(len(payload) == length, 'truncated MIDI meta event')
+            meta.append((tick, kind, payload))
+            status = None
+        else:
+            if first >= 128:
+                status, first = first, byte()
+            checked(status in (0x80, 0x90, 0xb0) and first < 128, 'unexpected MIDI status, channel or data')
+            second = byte()
+            checked(second < 128, 'invalid MIDI data')
+            channel.append((tick, status, first, second))
+    checked(sorted(meta) == sorted([(0, 3, b'Lead A4'), (0, 0x51, bytes.fromhex('07a120')),
+                                    (0, 0x58, bytes((4, 2, 24, 8))), (3840, 0x2f, b'')]),
+            f'clip metadata, tempo, meter or trailing silence changed: {meta}')
+    checked(channel == [(0, 0x90, 69, 93), (2400, 0x80, 69, 64), (2880, 0x90, 81, 78),
+                        (3360, 0x80, 81, 64), (3600, 0xb0, 11, 102)], f'wrong clip MIDI events: {channel}')
+    return {'format': 0, 'ppq': 960, 'ticks': tick, 'events_tick_status_data': channel,
+            'sha256': hashlib.sha256(raw).hexdigest()}
+
+
+def music_stereo(path):
+    stream, = metadata(path)
+    checked((stream['codec_name'], int(stream['sample_rate']), stream['channels']) == ('pcm_s24le', 48_000, 2),
+            path.name + ': expected 24-bit, 48 kHz stereo WAV')
+    data = array.array('i')
+    data.frombytes(ff('-i', path, '-map', '0:a:0', '-f', 's32le', 'pipe:1'))
+    if sys.byteorder != 'little':
+        data.byteswap()
+    return [data[::2], data[1::2]]
+
+
+def check_tuned_mix(root):
+    signal = music_stereo(root / 'tuned.wav')
+    found = {}
+    for target, start, end in [(437.25, 0.75, 1.5), (874.50, 2.08, 2.22), (218.625, 2.75, 3.40)]:
+        hertz = []
+        for channel in signal:
+            part = channel[round(start * 48_000):round(end * 48_000)]
+            checked(len(part) > 0 and max(part) > 2**20, f'missing {target} Hz test note')
+            crossings = [i - a/(b-a) for i, (a,b) in enumerate(zip(part, part[1:])) if a <= 0 < b]
+            checked(len(crossings) > 80, f'too few rising crossings for {target} Hz')
+            average = statistics.mean(crossings)
+            centre = (len(crossings) - 1) / 2
+            # Slope in frames per period across all interpolated rising crossings.
+            period = sum((i-centre)*(pos-average) for i, pos in enumerate(crossings)) / sum(
+                (i-centre)**2 for i in range(len(crossings)))
+            measured = 48_000 / period
+            checked(abs(measured-target) < .025, f'expected {target} Hz, measured {measured:.5f} Hz')
+            hertz.append(round(measured, 6))
+        found[str(target)] = hertz
+    return {'stereo_hz': found, 'sample_rate_hz': 48_000, 'frames': len(signal[0])}
+
+
+def check_replaced_impulse(root):
+    measurements = {}
+    for name, taps in [('first', (80, 85)), ('second', (96, 106)),
+                       ('undo', (80, 85)), ('reopened', (96, 106))]:
+        channels = music_stereo(root / ('ir-' + name + '.wav'))
+        peaks = []
+        for data, index in zip(channels, taps):
+            checked(len(data) > index and abs(data[index]) > 2**20, f'{name}: missing cabinet tap at {index}')
+            other = max(max(map(abs, data[:index]), default=0), max(map(abs, data[index+1:]), default=0))
+            checked(other <= 3*256, f'{name}: unexpected extra cabinet audio {other / 256:.1f} PCM24 steps')
+            peaks.append(data[index])
+        measurements[name] = {'frames': taps, 'signed_pcm24_peaks': [v//256 for v in peaks]}
+    first, second, undo, reopened = [m['signed_pcm24_peaks'] for m in measurements.values()]
+    checked(first[0] > 0 and abs(first[0] + 2*first[1]) <= 3, 'first stereo cabinet gain or polarity changed')
+    checked(all(abs(a + 2*b) <= 3 for a, b in zip(first, second)), 'replacement cabinet has wrong gain or polarity')
+    checked(first == undo and second == reopened, 'undo or reopen changed the cabinet render')
+    return measurements
+
+
 def verify(root):
     receipt = json.loads((root / 'done.json').read_text())
     failures = dict(receipt.get('errors', {}))
@@ -382,6 +497,9 @@ def verify(root):
             measure(name + '_streams', lambda: observed(path))
             print(name, json.dumps(result.get(name + '_streams')), flush=True)
     measure('ST14_iOS_document_share', lambda: check_iamf(root))
+    measure('MU01_selected_clip_MIDI', lambda: check_selected_midi(root))
+    measure('MU07_MU10_MU12_reopened_concert_pitch', lambda: check_tuned_mix(root))
+    measure('MU24_iOS_replace_IR', lambda: check_replaced_impulse(root))
     measure('MU10_iOS_stems', lambda: check_stem_set(root))
     measure('AV03', color_variants)
     measure('neutral_H264', lambda: check_av(root / 'neutral.mp4', 'h264'))

@@ -42,6 +42,10 @@ import SwiftUI
         catch { receipt.errors["ST14-export"] = error.localizedDescription }
         do { try await DocumentExportAcceptance.stems(in: root) }
         catch { receipt.errors["MU10-export"] = error.localizedDescription }
+        do { try await NoteAndImpulseAcceptance.tunedClip(in: root) }
+        catch { receipt.errors["MU01-MU07-MU10-MU12-tuned-clip"] = error.localizedDescription }
+        do { try await NoteAndImpulseAcceptance.replaceImpulse(in: root) }
+        catch { receipt.errors["MU24-replace-IR"] = error.localizedDescription }
         do { receipt.midi2Original = try await OriginalMIDI2Acceptance.run(in: root) }
         catch { receipt.errors["MU06-original"] = error.localizedDescription }
         do { try await StreamStopAcceptance.run(); receipt.streamStopVerified = true }

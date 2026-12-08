@@ -27,6 +27,7 @@ p.write_text(source.replace('\n@main\n', '\n', 1))
 PY
 cp "$here/DocumentExportAcceptance.swift" "$work/Studio/App/DocumentExportAcceptance.swift"
 cp "$here/Probe.swift" "$work/Studio/App/MediaAcceptanceApp.swift"
+cp "$here/NoteAndImpulseAcceptance.swift" "$work/Studio/App/NoteAndImpulseAcceptance.swift"
 cp "$here/OriginalMIDI2Acceptance.swift" "$work/Studio/App/OriginalMIDI2Acceptance.swift"
 xcodegen generate --spec "$work/Studio/project.yml" --project "$work/Studio"
 xcrun simctl list --json > "$work/sims.json"
