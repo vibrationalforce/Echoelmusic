@@ -6,8 +6,10 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
-	<!-- Nothing leaves the device for Echoel: no account, no analytics, no server. Songs, takes
-	     and MIDI stay on the device or go where the user sends them. -->
+	<!-- No Echoelmusic account, analytics collector or own media-upload server. Songs and
+	     recordings stay local unless the musician exports or shares them. Network MIDI,
+	     OSC/lighting and Go Live streams transmit to destinations selected by the musician;
+	     verify any recipient retention separately when assessing data collection. -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
