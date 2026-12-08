@@ -94,3 +94,10 @@ der Vollständigkeit halber. `window-margins.py` und `doorless-state.py` standen
 rot.** Der Wächter verbietet das neue Werkzeug NICHT (#364); er verlangt die Zeile, die
 sagt, wann man es holt. Ein Werkzeug, das niemand findet, ist teurer als keines: es sieht
 aus wie erledigte Arbeit und wird trotzdem noch einmal getippt.
+
+
+## D — OPTIONAL: EXTERNAL MODEL AUDIT
+
+| Werkzeug | Wann |
+|---|---|
+| `anthropic-review.py` | **Nur für bewusst ausgewählte, getrackte öffentliche Quelldateien**, nachdem eine unabhängige Anthropic-Code-Gegenlesung angefordert wurde. Standard: Dry-Run ohne Netzwerk, nur lokale Dateihashes; `--selftest` prüft Pfad-, Credential- und Fundstellenregeln. `--execute` löst genau einen kostenpflichtigen Anthropic-Messages-API-Aufruf aus, sofern `ANTHROPIC_API_KEY` in der lokalen Umgebung gesetzt ist. Ergebnis ist eine **Fragenliste**, kein bestandener CI-/Gerätetest. Scope und offene Befunde: `docs/research/ANTHROPIC_FULL_SPECTRUM_REVIEW_2026-12-08.md`. |
