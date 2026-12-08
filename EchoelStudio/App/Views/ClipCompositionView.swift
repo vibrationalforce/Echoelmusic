@@ -45,7 +45,7 @@ struct ClipCompositionView: View {
                 } else if !target.selection.isEmpty {
                     LabeledContent("Selected notes", value: "\(target.selection.count)")
                 }
-                Picker("Style", selection: Binding(get: { chosen }, set: selectStyle)) {
+                Picker("Style", selection: Binding(get: { chosen }, set: { selectStyle($0) })) {
                     Text(kit ? "Choose a style" : "Song key").tag("")
                     ForEach(library.guides) { Text($0.name).tag($0.id) }
                 }
