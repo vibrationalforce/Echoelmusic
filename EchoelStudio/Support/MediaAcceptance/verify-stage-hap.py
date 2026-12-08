@@ -26,7 +26,7 @@ def metadata(path, select, frames=False):
 
 def picture(movie):
     # Keep the two-second comparison bounded, including subtitles and motion.
-    return output("ffmpeg", "-v", "error", "-i", str(movie), "-map", "0:v:0", "-vsync", "0",
+    return output("ffmpeg", "-v", "error", "-i", str(movie), "-map", "0:v:0", "-fps_mode", "passthrough",
                   "-vf", "scale=96:54", "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
 
 def audio(path):

@@ -46,6 +46,29 @@ private struct WrittenFilm {
 }
 #endif
 
+/// Use the on-device model when it can answer. The alternative keeps the author's words editable.
+@MainActor
+func prepareFilmStoryboard(_ brief: String) async throws -> (board: FilmStoryboard, usedModel: Bool, modelStatus: String) {
+    try Task.checkCancellation()
+    var status = "The local language model is unavailable."
+    #if canImport(FoundationModels)
+    if #available(iOS 26.0, *), case .available = SystemLanguageModel.default.availability {
+        do {
+            let board = try await draftFilmStoryboard(brief)
+            try Task.checkCancellation()
+            return (board, true, "Validated model-generated storyboard.")
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            status = error.localizedDescription
+        }
+    }
+    #endif
+    let typed = try FilmBriefDraft.make(from: brief)
+    return (typed.storyboard, false, status)
+}
+
 private struct FilmScriptFile: FileDocument {
     static let readableContentTypes: [UTType] = [.json]
     let film: FilmStoryboard
@@ -98,26 +121,23 @@ struct FilmDirectorView: View {
     var body: some View {
         Form {
             Group {
-                #if canImport(FoundationModels)
-                if #available(iOS 26.0, *), case .available = SystemLanguageModel.default.availability {
-                    Section("Film brief") {
-                        TextField("Describe your film", text: $brief, axis: .vertical)
-                        Button("Draft Storyboard with EchoelAI") {
-                            launch {
-                                let draft = try await draftFilmStoryboard(brief)
-                                try Task.checkCancellation()
-                                clearStills()
-                                film = draft
-                                feedback = "Review the storyboard before rendering."
-                            }
-                        }.disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                } else {
-                    Text("The local language model is unavailable. You can write a storyboard and render it here.")
+                Section {
+                    TextField("Describe your film", text: $brief, axis: .vertical)
+                    Button("Draft Storyboard with EchoelAI") {
+                        launch {
+                            let draft = try await prepareFilmStoryboard(brief)
+                            try Task.checkCancellation()
+                            clearStills()
+                            film = draft.board
+                            feedback = draft.usedModel ? "Review the proposed shots before rendering."
+                                : "Storyboard created from your wording. Review the shot lengths and add narration if needed."
+                        }
+                    }.disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } header: {
+                    Text("Film brief")
+                } footer: {
+                    Text("EchoelAI uses the local language model when available. If it cannot draft the film, your own text becomes editable shots.")
                 }
-                #else
-                Text("Write your storyboard below. Rendering takes place on this device.")
-                #endif
                 Section("Storyboard") {
                     TextField("Film title", text: $film.title)
                     TextField("Continuity notes for all shots", text: $film.continuity, axis: .vertical)

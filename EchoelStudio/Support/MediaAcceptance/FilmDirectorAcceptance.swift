@@ -2,9 +2,6 @@ import EchoelCore
 import EchoelEngine
 import Foundation
 import UIKit
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
 @MainActor enum FilmDirectorAcceptance {
     /// Two locally drawn reference stills and a MIDI cue exercise the same shot renderer,
@@ -49,16 +46,13 @@ import FoundationModels
                 devices["speech"] = "rendered \(audio.frameCount) frames at \(audio.sampleRate) Hz"
             } catch { devices["speech"] = "Voice unavailable for offline rendering: \(error.localizedDescription)" }
         } else { devices["speech"] = "No suitable installed voice" }
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *), case .available = SystemLanguageModel.default.availability {
-            do {
-                let board = try await draftFilmStoryboard("Two short shots of a harbour at dawn, one sentence each.")
-                devices["languageModel"] = "validated \(board.shots.count) shots"
-            } catch { devices["languageModel"] = "Could not produce a valid storyboard: \(error.localizedDescription)" }
-        } else { devices["languageModel"] = "Local model unavailable on this device" }
-        #else
-        devices["languageModel"] = "No Foundation Models SDK"
-        #endif
+        let lines = "A gull at the quay.\nThe ferry reaches the pier."
+        let typed = try FilmBriefDraft.make(from: lines)
+        guard typed.origin == .typedText, typed.storyboard.shots.count == 2 else { throw CocoaError(.fileReadCorruptFile) }
+        let draft = try await prepareFilmStoryboard(lines)
+        try draft.board.validate()
+        devices["storyboard"] = draft.usedModel ? "on-device language model" : "author's words, local text layout"
+        devices["languageModel"] = draft.modelStatus
         try JSONEncoder().encode(devices).write(to: root.appendingPathComponent("film-capabilities.json"))
         let source = store.project
         let range = try documents.addFilm(film, picture: pictures, narration: [nil, nil], sourceAudio: [nil, nil],
