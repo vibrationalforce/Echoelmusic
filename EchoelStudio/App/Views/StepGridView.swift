@@ -136,8 +136,12 @@ struct StepGridView: View {
                     .accessibilityHint("Repeat this pad's first \(cycle) steps; keep the other pads unchanged.")
             }
         }
-        Button("Transfer Groove to Other Lanes", systemImage: "waveform") { transferGroove(lane) }
-            .accessibilityHint("Copy this pad's timing and relative accents to other pads in this clip.")
+        Menu("Transfer Groove to Other Lanes", systemImage: "waveform") {
+            ForEach([25, 50, 100], id: \.self) { percent in
+                Button("\(percent)%") { transferGroove(lane, amount: Double(percent) / 100) }
+            }
+        }
+        .accessibilityHint("Blend this pad's timing and relative accents into other pads.")
         Button("Rotate Later", systemImage: "arrow.right") { rotate(lane, by: 1) }
         Button("Rotate Earlier", systemImage: "arrow.left") { rotate(lane, by: -1) }
         Button("Clear \(lane.name)", systemImage: "xmark", role: .destructive) { clear(lane) }
@@ -175,13 +179,14 @@ struct StepGridView: View {
         }
     }
 
-    private func transferGroove(_ lane: DrumLane) {
+    private func transferGroove(_ lane: DrumLane, amount: Double) {
         let steps = step > 0 ? min(16, Int(clip.length / step)) : 0
         guard let groove = StepEditing.extractGroove(in: clip, from: lane.pitch, step: step, cycleSteps: steps) else {
             Theme.Accessibility.announce(Announcement("This lane has no groove to transfer.", priority: .normal))
             return
         }
-        guard let command = StepEditing.applyGroove(groove, in: clip, excluding: lane.pitch) else {
+        guard let command = StepEditing.applyGroove(groove, in: clip, excluding: lane.pitch,
+                                                    amount: amount) else {
             Theme.Accessibility.announce(Announcement("Other lanes already match or have no matching steps.", priority: .normal))
             return
         }
