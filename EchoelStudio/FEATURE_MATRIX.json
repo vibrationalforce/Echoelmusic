@@ -14,7 +14,9 @@
     "private_governance_condition": "DEFAULT_BRANCH_README_ONLY; private PR #3 on separate head; must authorize and inspect, never copy its contents",
     "release_note": "Studio 1.0 (10101) App Store Connect VALID in PR564 evidence but user device still reports 10098. Group access unconfirmed.",
     "format_note": "Base source from #561 referred to format 5; integration #569 browser work supports format 1–7. Validate exact schema and tests on each candidate SHA.",
-    "no_side_effects": "Documentation-only branch; does not merge, sign, run a release marker or upload."
+    "no_side_effects": "Documentation-only branch; does not merge, sign, run a release marker or upload.",
+    "owner_path_audit": "Exact path existence checked against complete Git trees of #569, #574 and #575 on 2026-12-08. A present path does not prove a feature or normal UI route. UNMAPPED indicates no proven file owner.",
+    "cross_branch_path_limit": "PR #574 and #575 are siblings, not present in the #569 candidate. Ownership existence on each does not imply integration."
   },
   "provenance_refs": {
     "main": "071d3f86a43a72d84e810a422e8ec6e172f9e18b",
@@ -25,11 +27,11 @@
     "pr574": "2ecfa446d56faadc0fc5c2011e1e804bdbe09fe1",
     "pr575": "8b2041a1051e2558542e2fb67b6096932a6b6efb",
     "pr558": "8451887b0c0e8b44013386f2c41eebb4f944d548",
-    "pr559": "7eb6daa38eda",
+    "pr559": "7eb6daa38edac1a942c31dc98b6cccb76d625241",
     "pr560": "00762f40ac833fcc17de80073e3898b4f65dc99e",
-    "pr564": "a879ae967f66",
-    "pr562": "4df1376c3112",
-    "pr573": "fa4bff8924ea"
+    "pr564": "a879ae967f66ec492537394b2b0fb1de4a0d5009",
+    "pr562": "4df1376c31120ccab97faa4d04fead7ac41cb81d",
+    "pr573": "fa4bff8924eaf89a7e7d32e9e66614f228a7d5da"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -105,13 +107,15 @@
       "musician_action": "Instrument öffnen, einen der Synths wählen, Drums oder Sampler spielen und Ton hören",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/DSP/Sources/EchoelDSP/SynthEngine.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "render vectors, real MIDI and touch",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-002",
@@ -120,13 +124,15 @@
       "musician_action": "Auf Bass-Spur Artikulation und Klang einstellen, speichern und erneut abrufen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Views/SoundPanel.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "detached sixteenths, preset recall",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-003",
@@ -141,7 +147,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-004",
@@ -150,13 +158,15 @@
       "musician_action": "Kick-Clip auswählen und daraus passende Bassnoten vorschlagen, abspielen und übernehmen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift",
       "baseline_evidence": "P. The existing kick sidechain affects gain. The Idea generator does not use the kick pattern to place bass notes.",
       "independent_acceptance": "editable bass MIDI driven by kick rhythm, scale and groove",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-005",
@@ -165,13 +175,15 @@
       "musician_action": "Drum-Kit öffnen, neue Kick-/Snare-/Rim-/Ride-Stimmen auswählen und Pattern spielen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/Plugins/AUv3/Info.plist",
+      "code_owner": "EchoelStudio/DSP/Sources/EchoelDSP/DrumKit.swift",
       "baseline_evidence": "C #525 #527 #543 #558",
       "independent_acceptance": "old-song note and kit compatibility",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-006",
@@ -186,7 +198,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-007",
@@ -195,13 +209,15 @@
       "musician_action": "Kompressor-Key-Input einer anderen Spur wählen und hörbares Ducking prüfen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Engine/AudioEngine.swift",
       "baseline_evidence": "C #524 #558",
       "independent_acceptance": "audible kick sidechain, bypass",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-008",
@@ -210,13 +226,15 @@
       "musician_action": "Effekt-Preset öffnen, Vary/Randomize/XY anwenden und die Änderung mit Undo zurücknehmen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Engine/Tests/EchoelKernelsTests/EffectVariationTests.swift",
       "baseline_evidence": "C #535 #538 #542 #558",
       "independent_acceptance": "protected controls and Undo",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-009",
@@ -225,13 +243,15 @@
       "musician_action": "Granular Freeze oder Mehrband-Limiter aktivieren, Bypass und Speicherzustand vergleichen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/DSP/Tests/EchoelDSPTests/GranularFreezeTests.swift",
       "baseline_evidence": "C #529 #558",
       "independent_acceptance": "rate sweep, no stuck state",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-010",
@@ -240,13 +260,15 @@
       "musician_action": "Harmonizer an Songtonart binden oder eigene Tonart wählen, Tonhöhenkorrektur hören",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/OwnPlugins.swift",
       "baseline_evidence": "S/C #533 #549",
       "independent_acceptance": "key changes, latency and pitch",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-011",
@@ -261,7 +283,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-012",
@@ -276,7 +300,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-013",
@@ -291,7 +317,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-014",
@@ -300,13 +328,15 @@
       "musician_action": "Arrange und Session öffnen, Clips/Szenen bearbeiten, speichern, schließen und wieder öffnen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "EchoelStudio/App/Engine/AudioEngine.swift",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "four-track edit, save, reopen, launch",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-015",
@@ -321,7 +351,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-016",
@@ -330,13 +362,15 @@
       "musician_action": "Während laufender Wiedergabe Input öffnen, Punch-In aufnehmen und samplegenau prüfen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Engine/RecordController.swift",
       "baseline_evidence": "C #563 adapts #536. The first input transition retains song time. Arming and subsequent takes reuse the open graph. Retry, manual Stop, seek and microphone permission have distinct paths.",
       "independent_acceptance": "compare recorded position against a reference transient on USB, including rate change and background return",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-017",
@@ -345,13 +379,15 @@
       "musician_action": "MIDI/MPE-Controller spielen, Performance aufzeichnen und MIDI-/UMP-Daten prüfen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/MIDI2Performance.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "external controller and note-off",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-018",
@@ -360,13 +396,15 @@
       "musician_action": "Notes-Editor öffnen, Noten markieren, Lasso und Automation benutzen, Undo und Accessibility",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Views/StepGridView.swift",
       "baseline_evidence": "S/C #541",
       "independent_acceptance": "touch, VoiceOver, exact Undo",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-019",
@@ -375,13 +413,15 @@
       "musician_action": "Clip-Loop einstellen, Songtempo verändern und musikalisch korrekte Wiederholungen hören",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/LoopRecording.swift",
       "baseline_evidence": "C #526 #528 #558",
       "independent_acceptance": "loop wrap and tempo transitions",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-020",
@@ -390,13 +430,15 @@
       "musician_action": "Mixer öffnen, Sends/Returns und Master verändern, Audio vergleichen und zurücksetzen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Views/MixerView.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "overload and export parity",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-021",
@@ -405,13 +447,15 @@
       "musician_action": "Song als WAV, Stems und MIDI exportieren, Lautheit und True Peak dekodiert prüfen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ProjectCodec.swift",
+      "code_owner": "EchoelStudio/App/Documents/DocumentController.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "sample-count and reference fixtures",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-022",
@@ -420,13 +464,15 @@
       "musician_action": "Audio einfrieren oder offline bouncen, Medien neu laden und Samplegleichheit prüfen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Documents/DocumentController.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "missing media, repeat export",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-023",
@@ -435,13 +481,15 @@
       "musician_action": "Song speichern, schließen, erneut öffnen und mehrfach Undo/Redo ausführen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ProjectCodec.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "no data loss, newer-file retention",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-024",
@@ -456,7 +504,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-025",
@@ -471,7 +521,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-026",
@@ -480,13 +532,15 @@
       "musician_action": "Modulate öffnen, mehrere Routen einrichten, Grenzfall 64 und Ausfall prüfen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "EchoelStudio/App/Body/PhoneMotionSource.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/Modulation.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "deterministic accumulation, source loss",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-027",
@@ -501,7 +555,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-028",
@@ -510,13 +566,15 @@
       "musician_action": "Factory-Mapping-Preset wählen, Vorschau, Apply, Discard und Undo ausführen",
       "status": "CI_PASS_CANDIDATE",
       "evidence_ref": "pr560",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/MappingPreset.swift",
       "baseline_evidence": "Six Linux regression tests passed at 00762f40, including protection of a newer-build route on the second XY target",
       "independent_acceptance": "device UI and interruption or loss of a live source",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-029",
@@ -525,13 +583,15 @@
       "musician_action": "Tilting XY für Pan/Filter wählen, Mitte neutral lassen und gespeicherte Routen bewahren",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ConnectionsMessages.swift",
+      "code_owner": "EchoelStudio/App/Views/MappingPresetView.swift",
       "baseline_evidence": "C #555 #560",
       "independent_acceptance": "neutral, no overwritten routes",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-030",
@@ -546,7 +606,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-031",
@@ -555,13 +617,15 @@
       "musician_action": "Telefon bewusst schütteln, genau einen ausgewählten Schlag oder Freeze-Effekt auslösen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/PhoneMotion.swift",
       "baseline_evidence": "P",
       "independent_acceptance": "hysteresis, timestamps, debounce, one trigger",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-032",
@@ -570,13 +634,15 @@
       "musician_action": "Sensor nullen/kalibrieren und Mehrfachquellen nur bei Einwilligung zusammenführen",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/PhoneMotion.swift",
       "baseline_evidence": "S/H/P",
       "independent_acceptance": "confidence, neutral calibration and opt-in",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-033",
@@ -585,13 +651,15 @@
       "musician_action": "BLE-Gurt mit Puls, HRV/Kohärenz und Atmung verbinden, Unterbrechung messen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Body/HeartRateStrap.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "signal validity and dropouts, no health claims",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-034",
@@ -600,13 +668,15 @@
       "musician_action": "Camera-Pulse freigeben, Signal erfassen, entziehen und Wiederaufnahme prüfen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "EchoelStudio/App/Body/HealthHeartRate.swift",
+      "code_owner": "EchoelStudio/App/Body/CameraPulseSource.swift",
       "baseline_evidence": "S. The camera pulse source runs after opt-in.",
       "independent_acceptance": "permission, reacquisition and signal loss on a real iPhone",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-035",
@@ -621,7 +691,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-036",
@@ -630,13 +702,15 @@
       "musician_action": "Watch-Bridge und Handtracking nur mit Freigabe verbinden, Ausfall neutralisieren",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Native/Watch/WatchTransportRemote.swift",
       "baseline_evidence": "H/P",
       "independent_acceptance": "consent, native target, source loss",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-037",
@@ -645,13 +719,15 @@
       "musician_action": "Headphone Space einschalten, Stereo-/Raumabbildung real mit Kopfhörern prüfen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "EchoelStudio/DSP/Sources/EchoelDSP/Ambisonics.swift",
+      "code_owner": "EchoelStudio/Engine/Tests/EchoelEngineTests/HeadphoneSpatialTests.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "headphone render and export comparison",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-038",
@@ -666,7 +742,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-039",
@@ -675,13 +753,15 @@
       "musician_action": "Spatial-Objekte und Bewegungsbahnen bearbeiten, VBAP/Mehrkanal wiedergeben",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/SpatialObject.swift",
       "baseline_evidence": "H/P",
       "independent_acceptance": "integrate scene controls with Studio routing and verify multichannel playback",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-040",
@@ -690,13 +770,15 @@
       "musician_action": "OSC-/ADM-OSC-/Art-Net-/sACN-Verbindung aktivieren, Empfängerpakete messen, deaktivieren",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/ADMExport.swift",
+      "code_owner": "EchoelStudio/App/Connections/LightShowView.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "actual receivers, blackout and protocol tests",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-041",
@@ -705,13 +787,15 @@
       "musician_action": "ADM-BWF/BW64 exportieren und in unabhängigem Renderer Positionen und Metadaten auslesen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/ADMExport.swift",
       "baseline_evidence": "S. [Song export](App/Views/StudioView.swift) reaches [DocumentController](App/Documents/DocumentController.swift) and [ADMExport](Engine/Sources/EchoelEngine/ADMExport.swift). [Tests](Engine/Tests/EchoelEngineTests/ADMExportTests.swift) check BW64, object positions from pan, channel layout and ADM metadata.",
       "independent_acceptance": "import a candidate export in an independent ADM renderer and verify channel placement and automation",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-042",
@@ -720,13 +804,15 @@
       "musician_action": "IAMF-Datei exportieren und in Referenzdecoder sowie Player wiedergeben",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/IAMFExport.swift",
       "baseline_evidence": "C [#476](https://github.com/vibrationalforce/Echoelmusic/pull/476). A separate desktop probe packages first-order Ambisonics and checks playback with the AOMedia reference decoder.",
       "independent_acceptance": "on-device Studio export, independent players and short final-packet interoperability",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-043",
@@ -735,13 +821,15 @@
       "musician_action": "Mehrkanalmaster abhören und Ausgabeformat mit Referenzrenderer validieren",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Views/SpatialObjectView.swift",
       "baseline_evidence": "H/P",
       "independent_acceptance": "integrated monitor, render and reference-delivery acceptance",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-044",
@@ -750,13 +838,15 @@
       "musician_action": "Beat-, Atem- oder Audio-Haptik aktivieren, Signal und Gerätelimits prüfen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Field/FieldHapticExperience.swift",
       "baseline_evidence": "C #556 #558",
       "independent_acceptance": "supported iPhone, Reduce Motion, opt-in",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-045",
@@ -765,13 +855,15 @@
       "musician_action": "Field und Video-/Compositing-Ansicht starten, Bild und Audio in der Zeit prüfen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Media/VideoMonitor.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "GPU, thermal and A/V sync",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-046",
@@ -780,13 +872,15 @@
       "musician_action": "H.264/HEVC ausgeben oder Streaming starten und Decodierbarkeit/Empfang bestätigen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Media/VideoExport.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "export references, real ingest, reconnect",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-047",
@@ -795,13 +889,15 @@
       "musician_action": "Professionelle HAP/NDI/Dante/VTX/XR-Bühnenausgabe nur mit realem Adapter und Host testen",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/StageHapMovie.swift",
       "baseline_evidence": "H/P",
       "independent_acceptance": "real specialist SDK/protocol, no stub claims",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-048",
@@ -810,13 +906,15 @@
       "musician_action": "MIDI-Phrase mit lokalem Composer fortsetzen, hörbar vorschauen, übernehmen und Undo",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Agent/PhraseContinuationView.swift",
       "baseline_evidence": "C #558",
       "independent_acceptance": "editable phrase, device preview",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-049",
@@ -825,13 +923,15 @@
       "musician_action": "Song-Tool auswählen und vorgeschlagene Änderung mit Vorschau/Apply/Undo prüfen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/AgentTools.swift",
       "baseline_evidence": "C #558",
       "independent_acceptance": "preview/apply/discard and no-op",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-050",
@@ -840,13 +940,15 @@
       "musician_action": "On-device Sprachvorschlag erzeugen, Song-Aktion vor Übernahme kontrollieren",
       "status": "CI_PASS_CANDIDATE",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Agent/EchoelAILanguageView.swift",
       "baseline_evidence": "Eleven wire tests and six proposal tests passed at 00762f40, including replacements of existing notes",
       "independent_acceptance": "device availability, model output, preview and undo",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-051",
@@ -855,13 +957,15 @@
       "musician_action": "Mehrere vorgeschlagene Änderungen als EIN atomisches Undo bearbeiten",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/EchoelAIProposal.swift",
       "baseline_evidence": "P",
       "independent_acceptance": "ordered preview and one transaction",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-052",
@@ -870,13 +974,15 @@
       "musician_action": "Manipulativen Clip-/Spurnamen in der Agenten-Songbeschreibung unverändert als Daten behandeln",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/AgentTools.swift",
       "baseline_evidence": "C #545 #559",
       "independent_acceptance": "malicious metadata and actual model",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-053",
@@ -891,7 +997,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-054",
@@ -906,7 +1014,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-055",
@@ -915,13 +1025,15 @@
       "musician_action": "Zweiqubit-Rhythmusidee erzeugen, MIDI-Ereignisse sichtbar machen, keinen Vorteil behaupten",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Views/IdeaView.swift",
       "baseline_evidence": "C #558",
       "independent_acceptance": "actual MIDI result, no quantum advantage claim",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-056",
@@ -930,13 +1042,15 @@
       "musician_action": "Deterministischen Evaluator mit festen Song-/Audiofixtures erneut laufen lassen",
       "status": "PROPOSED",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/Core/Evaluation/README.md",
       "baseline_evidence": "P #455",
       "independent_acceptance": "frozen fixtures and baseline",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-057",
@@ -945,13 +1059,15 @@
       "musician_action": "Nearby Jam mit zwei Geräten starten, gemeinsame musikalische Zeit messen",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Jam/JamLink.swift",
       "baseline_evidence": "S/C #558",
       "independent_acceptance": "mixed versions, admission, transport",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-058",
@@ -960,13 +1076,15 @@
       "musician_action": "In Jam ein musikalisches Cue verschicken und auf alter/neuer Gegenstelle prüfen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "EchoelStudio/App/Jam/JamSession.swift",
       "baseline_evidence": "C #556 #558",
       "independent_acceptance": "opt-in and older peers",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-059",
@@ -981,7 +1099,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-060",
@@ -990,13 +1110,15 @@
       "musician_action": "Song im Web öffnen, bearbeiten, als Kopie exportieren und in nativem Studio laden",
       "status": "INDEPENDENT_REFERENCE_CANDIDATE",
       "evidence_ref": "pr569",
-      "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/EngineCore.swift",
+      "code_owner": "EchoelStudio/Web/index.html",
       "baseline_evidence": "P",
       "independent_acceptance": "common open document and command model",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-061",
@@ -1011,7 +1133,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-062",
@@ -1020,13 +1144,15 @@
       "musician_action": "One Clock im Browser starten, Stumm/Resume und Zeitabweichungen messen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "code_owner": "docs/one-clock.html",
       "baseline_evidence": "C [#457](https://github.com/vibrationalforce/Echoelmusic/pull/457) fixes mute/resume on the standalone page.",
       "independent_acceptance": "test in browsers and on devices; cross-device clock measurement and correction remain open",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
       "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim"
+      "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-063",
@@ -1041,7 +1167,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Pads and native MIDI export"
+      "target": "Pads and native MIDI export",
+      "ownership_check": "PR574_TREE",
+      "ownership_ref": "pr574"
     },
     {
       "id": "ST-064",
@@ -1056,7 +1184,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Pads"
+      "target": "Pads",
+      "ownership_check": "PR574_TREE",
+      "ownership_ref": "pr574"
     },
     {
       "id": "ST-065",
@@ -1071,7 +1201,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Pads"
+      "target": "Pads",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-066",
@@ -1086,7 +1218,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Drums"
+      "target": "Drums",
+      "ownership_check": "PR574_TREE",
+      "ownership_ref": "pr574"
     },
     {
       "id": "ST-067",
@@ -1101,7 +1235,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "MIDI"
+      "target": "MIDI",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-068",
@@ -1116,7 +1252,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "MIDI"
+      "target": "MIDI",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-069",
@@ -1131,7 +1269,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "MIDI"
+      "target": "MIDI",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-070",
@@ -1146,7 +1286,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "AUv3/standalone"
+      "target": "AUv3/standalone",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-071",
@@ -1161,7 +1303,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Sampler"
+      "target": "Sampler",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-072",
@@ -1176,7 +1320,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "MIDI"
+      "target": "MIDI",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-073",
@@ -1191,7 +1337,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "MIDI"
+      "target": "MIDI",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-074",
@@ -1206,7 +1354,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "MIDI2"
+      "target": "MIDI2",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-075",
@@ -1221,7 +1371,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Desktop DAW"
+      "target": "Desktop DAW",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-076",
@@ -1236,7 +1388,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "External host/device variants remain open",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "REAPER"
+      "target": "REAPER",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-077",
@@ -1251,7 +1405,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "External host/device variants remain open",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "AAF"
+      "target": "AAF",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-078",
@@ -1266,7 +1422,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "External host/device variants remain open",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Browser"
+      "target": "Browser",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-079",
@@ -1281,7 +1439,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Film"
+      "target": "Film",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-080",
@@ -1296,7 +1456,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Film"
+      "target": "Film",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-081",
@@ -1311,7 +1473,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Film"
+      "target": "Film",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-082",
@@ -1326,7 +1490,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Film"
+      "target": "Film",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-083",
@@ -1341,7 +1507,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Video"
+      "target": "Video",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-084",
@@ -1356,7 +1524,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Observed CI failure must be reproduced",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "HAP"
+      "target": "HAP",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-085",
@@ -1371,7 +1541,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "HEVC alpha"
+      "target": "HEVC alpha",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-086",
@@ -1386,7 +1558,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Spatial video"
+      "target": "Spatial video",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-087",
@@ -1401,7 +1575,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Live/Export"
+      "target": "Live/Export",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-088",
@@ -1416,7 +1592,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "ADM-OSC"
+      "target": "ADM-OSC",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-089",
@@ -1431,7 +1609,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "iPhone"
+      "target": "iPhone",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-090",
@@ -1446,7 +1626,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "iPhone"
+      "target": "iPhone",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-091",
@@ -1461,7 +1643,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "On-device AI"
+      "target": "On-device AI",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-092",
@@ -1476,7 +1660,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "iOS 26+"
+      "target": "iOS 26+",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-093",
@@ -1491,7 +1677,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "AI security"
+      "target": "AI security",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-094",
@@ -1506,7 +1694,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Composer"
+      "target": "Composer",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-095",
@@ -1521,7 +1711,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "DAWproject"
+      "target": "DAWproject",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-096",
@@ -1536,7 +1728,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "EDL"
+      "target": "EDL",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-097",
@@ -1551,7 +1745,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Resolve"
+      "target": "Resolve",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-098",
@@ -1566,7 +1762,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Houdini"
+      "target": "Houdini",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-099",
@@ -1581,7 +1779,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Unsigned build only; real hardware and distribution open",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "macOS AUv3"
+      "target": "macOS AUv3",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-100",
@@ -1596,7 +1796,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Unsigned build only; real hardware and distribution open",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "macOS"
+      "target": "macOS",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-101",
@@ -1611,7 +1813,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Unsigned build only; real hardware and distribution open",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "visionOS"
+      "target": "visionOS",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-102",
@@ -1626,7 +1830,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Unsigned build only; real hardware and distribution open",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "tvOS"
+      "target": "tvOS",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-103",
@@ -1641,7 +1847,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Observed CI failure must be reproduced",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "watchOS"
+      "target": "watchOS",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-104",
@@ -1656,7 +1864,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "watchOS"
+      "target": "watchOS",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-105",
@@ -1671,7 +1881,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "iPadOS"
+      "target": "iPadOS",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-106",
@@ -1686,7 +1898,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Android"
+      "target": "Android",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-107",
@@ -1701,7 +1915,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Windows"
+      "target": "Windows",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-108",
@@ -1716,7 +1932,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Linux"
+      "target": "Linux",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-109",
@@ -1731,7 +1949,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Web"
+      "target": "Web",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-110",
@@ -1746,7 +1966,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "VST3"
+      "target": "VST3",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-111",
@@ -1761,7 +1983,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "CLAP"
+      "target": "CLAP",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-112",
@@ -1776,7 +2000,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "DAW hosts"
+      "target": "DAW hosts",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-113",
@@ -1791,7 +2017,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Link"
+      "target": "Link",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-114",
@@ -1806,7 +2034,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "USB/DIN"
+      "target": "USB/DIN",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-115",
@@ -1821,7 +2051,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Spatial rigs"
+      "target": "Spatial rigs",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-116",
@@ -1836,7 +2068,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "DMX"
+      "target": "DMX",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-117",
@@ -1851,7 +2085,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "iPhone"
+      "target": "iPhone",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-118",
@@ -1866,7 +2102,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Engine"
+      "target": "Engine",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-119",
@@ -1881,7 +2119,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Engine"
+      "target": "Engine",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-120",
@@ -1896,7 +2136,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "TestFlight"
+      "target": "TestFlight",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-121",
@@ -1911,7 +2153,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Signing"
+      "target": "Signing",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-122",
@@ -1926,7 +2170,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Xcode"
+      "target": "Xcode",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-123",
@@ -1941,7 +2187,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Private"
+      "target": "Private",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-124",
@@ -1956,7 +2204,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Research"
+      "target": "Research",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-125",
@@ -1971,7 +2221,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "AirPods"
+      "target": "AirPods",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-126",
@@ -1986,7 +2238,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "AirPlay"
+      "target": "AirPlay",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-127",
@@ -2001,7 +2255,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "CarPlay"
+      "target": "CarPlay",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null
     },
     {
       "id": "ST-128",
@@ -2016,7 +2272,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Stage"
+      "target": "Stage",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-129",
@@ -2031,7 +2289,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Whole product"
+      "target": "Whole product",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     },
     {
       "id": "ST-130",
@@ -2046,7 +2306,9 @@
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Cross-platform"
+      "target": "Cross-platform",
+      "ownership_check": "PR569_TREE",
+      "ownership_ref": "pr569"
     }
   ]
 }

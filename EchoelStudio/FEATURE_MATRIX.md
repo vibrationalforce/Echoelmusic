@@ -6,6 +6,8 @@
 
 **Format caveat:** the #561 source matrix refers to format 5. The newer browser branch #569 covers versions 1–7; all codec and migration assertions must be checked on the actual source SHA, never copied from a legacy banner.
 
+**Ownership-path audit:** 113 of 130 rows now have an existing code-owner file or directory at the exact #569, #574 or #575 Git tree; 17 remain explicitly unmapped (mostly planned, historical or source-level paths needing finer review). This checks path existence, **not runtime behavior**. The sibling #574/#575 paths are not part of #569. Do not equate any source-owner hint with a proved feature.
+
 ## Evidence levels
 
 | State | Meaning |

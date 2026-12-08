@@ -16,6 +16,20 @@ under `Sources/Echoelmusic` has its own law in `Sources/CLAUDE.md` (moved there 
 its PRODUCT rules do not apply here. Its engineering lessons do, and the ones that matter are
 restated below so nothing has to be fished out of the long file.
 
+## Current Studio feature evidence and Claude Code handover
+
+For ANY Studio feature, release, cross-platform or plugin decision, load
+[`FEATURE_MATRIX.md`](FEATURE_MATRIX.md) and its source
+[`FEATURE_MATRIX.json`](FEATURE_MATRIX.json), then
+[`FEATURE_MATRIX_HANDOVER.md`](FEATURE_MATRIX_HANDOVER.md).
+Run `python3 EchoelStudio/Support/CI/check_feature_matrix.py` (manual read-only
+contract gate) before changing a matrix row. The 130 entries distinguish sources,
+open stacked Draft PRs, independently decoded references and physical release
+evidence. The public v10 `docs/dev/FEATURE_MATRIX.md` is HISTORICAL; do not
+substitute its `LIVE` labels for a shipping Studio feature. The private
+`echoelmusic-intern` memory must be separately authorized; do not reproduce it
+in this public tree. Never interpret a passed compile job as a device acceptance.
+
 ## Layout
 
 | Path | What | Depends on |
