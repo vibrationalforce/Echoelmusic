@@ -42,3 +42,45 @@ class ReviewRequestTests(unittest.TestCase):
         self.assertNotIn("::", line)
         self.assertNotIn("##[", line)
         self.assertEqual(json.loads(line.removeprefix("review_json=")), note)
+
+
+class InputCredentialGuardTests(unittest.TestCase):
+    REVISION = "f" * 40
+    EXCERPT = "EchoelStudio/App/Body/PhoneMotionSource.swift:1-1"
+
+    @patch.object(review.urllib.request, "urlopen")
+    def test_accidental_credentials_in_historical_public_source_are_refused(self, fetch):
+        body = fetch.return_value.__enter__.return_value
+        samples = ("sk-" + "ant-" + "A" * 32,
+                   "gh" + "p_" + "Z" * 32,
+                   "-----BEGIN " + "PRIVATE KEY-----")
+        for sample in samples:
+            with self.subTest(kind=sample[:2]):
+                fetch.reset_mock()
+                body.read.return_value = f'let value = "{sample}"\n'.encode("utf-8")
+                with patch.dict(os.environ, {"REVIEW_REVISION": self.REVISION,
+                                             "REVIEW_EXCERPTS": self.EXCERPT,
+                                             "REVIEW_FOCUS": "Inspect the public source"}):
+                    with self.assertRaisesRegex(ValueError, "possible credential"):
+                        review.prepare()
+                fetch.assert_called_once()
+
+    @patch.object(review.urllib.request, "urlopen")
+    def test_accidental_credential_in_operator_question_blocks_network_fetch(self, fetch):
+        with patch.dict(os.environ, {"REVIEW_REVISION": self.REVISION,
+                                     "REVIEW_EXCERPTS": self.EXCERPT,
+                                     "REVIEW_FOCUS": "Check " + "gh" + "p_" + "Z" * 32}):
+            with self.assertRaisesRegex(ValueError, "possible credential"):
+                review.prepare()
+        fetch.assert_not_called()
+
+    @patch.object(review.urllib.request, "urlopen")
+    def test_public_excerpt_without_credential_is_permitted(self, fetch):
+        fetch.return_value.__enter__.return_value.read.return_value = b"let value = 42\n"
+        with patch.dict(os.environ, {"REVIEW_REVISION": self.REVISION,
+                                     "REVIEW_EXCERPTS": self.EXCERPT,
+                                     "REVIEW_FOCUS": "Inspect"}):
+            message = review.prepare()
+        self.assertIn("1: let value = 42", message["messages"][0]["content"])
+        self.assertEqual(message["model"], review.MODEL)
+        fetch.assert_called_once()
