@@ -1,0 +1,96 @@
+name: Paired Studio Watch on Xcode 27
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-watch-xcode27.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  pair:
+    name: Real Watch and iPhone simulator transport (Xcode 27, unsigned)
+    runs-on: xcode-27
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 8d95307b6557866163b743b35bbb79a1cdb7fd73
+          persist-credentials: false
+
+      - name: Select the verified Xcode 27 toolchain and inspect actual simulator runtimes
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 8d95307b6557866163b743b35bbb79a1cdb7fd73
+          echo "Product $(git rev-parse HEAD)"
+          xcode=$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          for sdk in iphoneos iphonesimulator watchos watchsimulator; do
+            version=$(xcrun --sdk "$sdk" --show-sdk-version)
+            echo "$sdk $version"
+            case "$version" in 27|27.*) ;; *) exit 1 ;; esac
+          done
+          xcrun simctl list runtimes
+          xcrun simctl list devices available
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, subprocess
+
+          def simctl(*args):
+              return subprocess.check_output(["xcrun", "simctl", *args], text=True).strip()
+
+          runtimes = json.loads(simctl("list", "runtimes", "-j"))["runtimes"]
+          devices = json.loads(simctl("list", "devices", "available", "-j"))["devices"]
+          by_platform = {}
+          for platform in ("iOS", "watchOS"):
+              marker = "." + platform + "-"
+              by_platform[platform] = {
+                  r["identifier"].split(marker)[1]: r for r in runtimes
+                  if r.get("isAvailable") and marker in r["identifier"]
+              }
+          common = set(by_platform["iOS"]) & set(by_platform["watchOS"])
+          chosen = next((v for v in ["26-2"] if v in common), None)
+          if not chosen:
+              available = [v for v in common if v.split("-")[0] == "27" and all(n.isdigit() for n in v.split("-"))]
+              chosen = max(available, key=lambda v: tuple(map(int, v.split("-"))), default=None)
+          if not chosen:
+              raise SystemExit("No matching installed iOS/watchOS 26.2 or 27.x simulator pair: " +
+                               str({p: list(rs) for p, rs in by_platform.items()}))
+          for platform, prefix in [("iOS", "iPhone"), ("watchOS", "Apple Watch")]:
+              runtime = by_platform[platform][chosen]
+              runtime_id = runtime["identifier"]
+              installed = [d for d in devices.get(runtime_id, [])
+                           if d.get("isAvailable") and d["name"].startswith(prefix)]
+              if not installed:
+                  candidates = [d for d in runtime.get("supportedDeviceTypes", []) if d["name"].startswith(prefix)]
+                  if not candidates:
+                      raise SystemExit("No compatible device type for " + runtime_id)
+                  device = candidates[0]
+                  print("Seed device", platform, device["identifier"], simctl("create", device["name"], device["identifier"], runtime_id))
+              print("Selected actual runtime", platform, runtime_id, runtime.get("buildversion", "(unreported)"))
+          # The product helper hard-codes 26.2. Only its simulator selection literal may
+          # vary on this runner. The acceptance shell and all app, Watch, and Swift test sources stay pinned.
+          if chosen != "26-2":
+              script = Path("EchoelStudio/Native/Tests/CI/simulator.py")
+              original = script.read_text()
+              old = '"-26-2"'
+              if original.count(old) != 1:
+                  raise SystemExit("Unexpected pinned simulator selector")
+              script.write_text(original.replace(old, '"-' + chosen + '"'))
+              subprocess.run(["git", "diff", "--", str(script)], check=True)
+          PY
+          test "$(git hash-object EchoelStudio/Native/Tests/CI/watch-pair.sh)" = 31c0497a676f85f51095699f350e23a25799b8a6
+          git diff --quiet -- . ':!EchoelStudio/Native/Tests/CI/simulator.py'
+          test -z "$(git diff --cached --name-only)"
+
+      - uses: ./.github/actions/setup-xcodegen
+        with:
+          version: '2.42.0'
+
+      - name: Run the pinned ten-second transport acceptance on the real Apple simulator pair
+        run: bash EchoelStudio/Native/Tests/CI/watch-pair.sh
+      - name: Report errors
+        if: failure()
+        run: grep -nE 'error:|failed|Failed' "$RUNNER_TEMP"/watch-*.log | tail -60 || true
