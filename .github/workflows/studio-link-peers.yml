@@ -50,5 +50,7 @@ jobs:
             test "$(ip -o link show | cut -d: -f2 | xargs)" = lo
             ip -br addr show
             ip route show table all
-            exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --clear-groups -- "$1" "$2" "$3"
-          ' isolated "$RUNNER_TEMP/link-build/studio-link-peers" "$first" "$second"
+            runner=(setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --clear-groups --)
+            "${runner[@]}" "$1" "$2" "$3"
+            "${runner[@]}" python3 "$4" "$1" "$2" "$3"
+          ' isolated "$RUNNER_TEMP/link-build/studio-link-peers" "$first" "$second" "$PWD/ci_scripts/studio-link-peers/processes.py"

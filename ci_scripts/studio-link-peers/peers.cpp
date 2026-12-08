@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <iomanip>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -60,12 +61,50 @@ long long transferTransport(ableton::Link& sender, ableton::Link& receiver, bool
   });
 }
 
+// Launch this mode once per operating-system process. Only the sending process receives
+// a modifying command. The observing process answers read-only snapshots of its own SDK.
+int processPeer() {
+  using Micros = std::chrono::microseconds;
+  ableton::Link link(120.0);
+  link.enableStartStopSync(true);
+  link.enable(true);
+  std::string command;
+  while (std::cin >> command) {
+    if (command == "quit") return 0;
+    if (command == "snapshot") {
+      long long requested;
+      if (!(std::cin >> requested)) return 2;
+      const auto time = requested == 0 ? link.clock().micros() : Micros(requested);
+      const auto state = link.captureAppSessionState();
+      std::cout << std::setprecision(15) << "{\"peers\":" << link.numPeers()
+                << ",\"playing\":" << (state.isPlaying() ? "true" : "false")
+                << ",\"bpm\":" << state.tempo() << ",\"stamp_us\":" << time.count()
+                << ",\"phase\":" << state.phaseAtTime(time, 4) << "}" << std::endl;
+      continue;
+    }
+    auto state = link.captureAppSessionState();
+    if (command == "tempo") {
+      double bpm;
+      if (!(std::cin >> bpm)) return 2;
+      state.setTempo(bpm, link.clock().micros());
+    } else if (command == "start" || command == "stop") {
+      state.setIsPlaying(command == "start", link.clock().micros());
+    } else {
+      return 2;
+    }
+    link.commitAppSessionState(state);
+    std::cout << "{\"committed\":true}" << std::endl;
+  }
+  return 0;
+}
+
 int main(int argc, char** argv) {
   try {
+    requireLoopbackOnly();
+    if (argc == 2 && std::string(argv[1]) == "--process-peer") return processPeer();
     if (argc != 3) throw std::runtime_error("Expected two BPM values from the exported MIDI");
     const double initial = std::stod(argv[1]), changed = std::stod(argv[2]);
     if (initial != 150 || changed != 100) throw std::runtime_error("Unexpected MIDI fixture");
-    requireLoopbackOnly();
     ableton::Link a(120.0), b(120.0);
     a.enableStartStopSync(true);
     b.enableStartStopSync(true);
