@@ -110,5 +110,13 @@ final class GrooveAndCycleTests: XCTestCase {
         XCTAssertEqual(hits.reduce(Tick(0)) { $0 + $1.length }, step)
         XCTAssertEqual(hits.last.map { $0.start + $0.length }, step)
         XCTAssertTrue(hits.allSatisfy { $0.length > 0 && $0.velocity == 91 })
+        // Verify the scheduler's compiled output independently of the editor's note array.
+        let loop = try XCTUnwrap(PlaybackPlan(compiling: project).tracks.first?.clips.first)
+        let noteOns = loop.events.filter { event in
+            guard event.pitch == 36 else { return false }
+            if case .noteOn = event.kind { return true }
+            return false
+        }
+        XCTAssertEqual(noteOns.map(\.tick), hits.map(\.start))
     }
 }
