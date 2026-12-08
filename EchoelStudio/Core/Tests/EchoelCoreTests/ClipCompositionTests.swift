@@ -197,4 +197,104 @@ final class ClipCompositionTests: XCTestCase {
         try store.perform(.deleteClip(clip.id))
         XCTAssertNil(fresh.resolve(in: store))
     }
+
+    @MainActor func testPhraseVariationKeepsTimingMPEAndControllersThroughSaveAndUndo() async throws {
+        let bend: [Note.PitchBend] = [.init(offset: 0, value: 0x8000_0000),
+                                      .init(offset: 5, value: 0xc000_0000)]
+        let source = Clip(name: "Bass", length: 600, notes: [
+            Note(pitch: 60, velocity: 80, start: 10, length: 40, pitchBends: bend),
+            Note(pitch: 64, velocity: 100, start: 200, length: 100)
+        ], controls: [ControlChange(kind: .controller(number: 1), start: 10, value: 55)])
+        let track = Track(name: "Keys", kind: .instrument, clips: [source],
+                          placements: [Placement(clip: source.id, start: 200)])
+        let original = Project(tracks: [track])
+        let store = ProjectStore(project: original)
+        let target = ClipComposition.Target(track: track.id, clip: source.id, in: store)
+        let preview = try ClipComposition.preview(.phraseVariation(semitones: 3, velocityPercent: 125,
+                                                                   reverse: false, speed: .half),
+                                                  style: nil, target: target, in: store)
+        XCTAssertEqual(store.project, original)
+        XCTAssertFalse(store.canUndo)
+        XCTAssertEqual(preview.notes.map(\.pitch), [63, 67])
+        XCTAssertEqual(preview.notes.map(\.start), [20, 400])
+        XCTAssertEqual(preview.notes.map(\.velocity), [100, 125])
+        XCTAssertEqual(preview.notes[0].pitchBends?.map(\.offset), [0, 10])
+        try preview.edit.apply(to: store)
+        let output = try XCTUnwrap(store.project.track(track.id))
+        let result = try XCTUnwrap(output.clips.last)
+        XCTAssertEqual(output.placements.last?.start, 800)
+        XCTAssertEqual(result.length, 1200)
+        XCTAssertEqual(result.notes, preview.notes)
+        XCTAssertEqual(result.controls.map(\.start), [20])
+        XCTAssertEqual(result.controls.map(\.value), [55])
+        XCTAssertEqual(output.clips.first, source)
+        XCTAssertTrue(Set(result.notes.map(\.id)).isDisjoint(with: source.notes.map(\.id)))
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(store.project)), store.project)
+        XCTAssertNotNil(MIDIFile.data(forClip: result.id, in: store.project))
+        XCTAssertEqual(store.undoStack.count, 1)
+        XCTAssertThrowsError(try preview.edit.apply(to: store))
+        store.undo()
+        XCTAssertEqual(store.project, original)
+    }
+
+    @MainActor func testReverseAndDoubleTimeKeepNoteEndsAndReversePitchBendSegments() async throws {
+        let originalBends: [Note.PitchBend] = [.init(offset: 0, value: 0x8000_0000),
+                                              .init(offset: 10, value: 0xc000_0000)]
+        let source = Clip(name: "Solo", length: 101, notes: [
+            Note(pitch: 60, start: 10, length: 20, pitchBends: originalBends),
+            Note(pitch: 64, start: 90, length: 10)
+        ])
+        let track = Track(name: "Lead", kind: .instrument, clips: [source])
+        let store = ProjectStore(project: Project(tracks: [track]))
+        let target = ClipComposition.Target(track: track.id, clip: source.id, in: store)
+        let preview = try ClipComposition.preview(.phraseVariation(semitones: 0, velocityPercent: 100,
+                                                                   reverse: true, speed: .double),
+                                                  style: nil, target: target, in: store)
+        XCTAssertEqual(preview.notes.map(\.pitch), [64, 60])
+        XCTAssertEqual(preview.notes.map(\.start), [0, 35])
+        XCTAssertEqual(preview.notes.map(\.length), [6, 11])
+        XCTAssertEqual(preview.notes[1].pitchBends?.map(\.offset), [0, 5])
+        XCTAssertEqual(preview.notes[1].pitchBends?.map(\.value), [0xc000_0000, 0x8000_0000])
+        try preview.edit.apply(to: store)
+        XCTAssertEqual(store.project.track(track.id)?.clips.last?.length, 51)
+    }
+
+    @MainActor func testPhraseVariationRejectsUnsafePadsControllersAndPitchOverflow() async throws {
+        let note = Note(pitch: 125, start: 0, length: 10)
+        let clip = Clip(name: "Pad", length: 100, notes: [note],
+                        controls: [ControlChange(kind: .controller(number: 64), start: 0, value: 127)])
+        let drum = Track(name: "Drums", kind: .instrument, clips: [clip],
+                         instrument: InstrumentSettings(device: .drums))
+        let store = ProjectStore(project: Project(tracks: [drum]))
+        let target = ClipComposition.Target(track: drum.id, clip: clip.id, in: store)
+        let original = store.project
+        XCTAssertThrowsError(try ClipComposition.preview(.phraseVariation(semitones: 1, velocityPercent: 100,
+                                                                          reverse: false, speed: .normal),
+                                                        style: nil, target: target, in: store))
+        XCTAssertThrowsError(try ClipComposition.preview(.phraseVariation(semitones: 0, velocityPercent: 100,
+                                                                          reverse: true, speed: .normal),
+                                                        style: nil, target: target, in: store))
+        let synth = Track(name: "Synth", kind: .instrument, clips: [clip])
+        let ordinary = ProjectStore(project: Project(tracks: [synth]))
+        let synthTarget = ClipComposition.Target(track: synth.id, clip: clip.id, in: ordinary)
+        XCTAssertThrowsError(try ClipComposition.preview(.phraseVariation(semitones: 4, velocityPercent: 100,
+                                                                          reverse: false, speed: .normal),
+                                                        style: nil, target: synthTarget, in: ordinary))
+        XCTAssertEqual(store.project, original)
+        XCTAssertFalse(store.canUndo)
+        XCTAssertFalse(ordinary.canUndo)
+    }
+
+    @MainActor func testPhraseVariationWithLoopCrossingNotesFailsWithoutSideEffects() async throws {
+        let source = Clip(name: "Loop", length: 100, notes: [Note(pitch: 60, start: 95, length: 20)])
+        let track = Track(name: "Synth", kind: .instrument, clips: [source])
+        let store = ProjectStore(project: Project(tracks: [track]))
+        let target = ClipComposition.Target(track: track.id, clip: source.id, in: store)
+        let original = store.project
+        XCTAssertThrowsError(try ClipComposition.preview(.phraseVariation(semitones: 0, velocityPercent: 100,
+                                                                          reverse: false, speed: .normal),
+                                                        style: nil, target: target, in: store))
+        XCTAssertEqual(store.project, original)
+        XCTAssertFalse(store.canUndo)
+    }
 }

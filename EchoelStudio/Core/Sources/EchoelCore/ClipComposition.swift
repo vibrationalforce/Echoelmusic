@@ -31,9 +31,17 @@ public enum ClipComposition {
         }
     }
 
+    /// Phrase speed is a tick transform, not a second clock or a new song-file field.
+    public enum PhraseSpeed: String, CaseIterable, Sendable {
+        case half = "Half time"
+        case normal = "Original"
+        case double = "Double time"
+    }
+
     public enum Action: Sendable {
         case interferenceAccents(seed: UInt64)
         case continuation(seed: UInt64)
+        case phraseVariation(semitones: Int, velocityPercent: Int, reverse: Bool, speed: PhraseSpeed)
         case nextChord(variation: UInt64)
         case pitches(seed: UInt64)
         case chordBass
@@ -87,6 +95,10 @@ public enum ClipComposition {
             title = "Interference Accents"
             detail = "Simulated two-qubit accents · seed \(seed % 64). Change \(notes.count) velocities using four pulse positions per bar."
             command = .updateNotes(clip.id, notes)
+        case let .phraseVariation(semitones, velocityPercent, reverse, speed):
+            return try previewPhraseVariation(track: track, clip: clip, semitones: semitones,
+                                              velocityPercent: velocityPercent, reverse: reverse,
+                                              speed: speed, in: store)
         case let .continuation(seed):
             let proposal = try PhraseContinuation.proposal(track: track.id, clip: clip.id, seed: seed, in: store)
             return Preview(edit: proposal.edit, notes: proposal.notes, addsClip: true)
@@ -157,6 +169,131 @@ public enum ClipComposition {
         let uses = placements + slots > 1 ? "\nLinked uses · \(placements) arrangement placements, \(slots) scene slots." : ""
         return try Preview(edit: CreativeSongTool.Preview([command], title: title, detail: detail + uses, store: store),
                            notes: notes, addsClip: false)
+    }
+
+
+    /// A phrase variation is a new ordinary MIDI clip, not an instrument-specific private format.
+    /// Playback, MIDI export, session slots, project save/reopen and Undo all see the same notes.
+    /// The original never changes. Work occurs on the main actor, never the render callback.
+    @MainActor private static func previewPhraseVariation(
+        track: Track, clip: Clip, semitones: Int, velocityPercent: Int, reverse: Bool,
+        speed: PhraseSpeed, in store: ProjectStore
+    ) throws -> Preview {
+        guard !clip.notes.isEmpty else { throw AgentError.invalid("Record a MIDI phrase first.") }
+        guard (-24...24).contains(semitones), (25...200).contains(velocityPercent) else {
+            throw AgentError.invalid("Choose a transposition within two octaves and a velocity of 25–200%.")
+        }
+        // The MIDI note selects a pad or a specific slice. Pitch transposition would play
+        // another drum or another slice, not transpose its sound.
+        if (track.instrument.device == .drums ||
+            (track.instrument.device == .sampler && track.instrument.slices != nil)) && semitones != 0 {
+            throw AgentError.invalid("Drum and sliced-sample phrases keep their pad notes. Set transpose to zero.")
+        }
+        // A reversed CC/pedal stream changes state semantics, including sustain at the seam.
+        // Do not quietly bake a broken performance; note-relative pitch curves are handled below.
+        guard !reverse || clip.controls.isEmpty else {
+            throw AgentError.invalid("Reverse a phrase without MIDI controllers or sustain. Remove those events first.")
+        }
+        guard clip.length > 0, clip.length <= MusicalTime.maximumTick else {
+            throw AgentError.invalid("The phrase length is invalid.")
+        }
+
+        let length: Tick
+        switch speed {
+        case .normal: length = clip.length
+        case .half:
+            guard clip.length <= MusicalTime.maximumTick / 2 else {
+                throw AgentError.invalid("Half-time phrase would exceed the song's maximum length.")
+            }
+            length = clip.length * 2
+        case .double: length = clip.length / 2 + clip.length % 2
+        }
+        // Floor starts and ceil ends so an accelerated one-tick note is never silently lost.
+        func floorTick(_ tick: Tick) -> Tick {
+            switch speed {
+            case .normal: tick
+            case .half: tick * 2
+            case .double: tick / 2
+            }
+        }
+        func ceilTick(_ tick: Tick) -> Tick {
+            switch speed {
+            case .normal: tick
+            case .half: tick * 2
+            case .double: tick / 2 + tick % 2
+            }
+        }
+        var rendered: [Note] = []
+        rendered.reserveCapacity(clip.notes.count)
+        for note in clip.notes {
+            guard note.start >= 0, note.start < clip.length,
+                  note.length > 0, note.length <= clip.length - note.start else {
+                throw AgentError.invalid("A source note crosses the phrase loop boundary. Trim it before varying the phrase.")
+            }
+            let pitch = note.pitch + semitones
+            guard Note.pitchRange.contains(pitch) else {
+                throw AgentError.invalid("Transposition would put a note outside MIDI pitches 0–127.")
+            }
+            let sourceStart = reverse ? clip.length - note.start - note.length : note.start
+            let start = floorTick(sourceStart)
+            let duration = ceilTick(sourceStart + note.length) - start
+            let velocity = min(127, max(1, (note.velocity * velocityPercent + 50) / 100))
+
+            // A note-relative MIDI 2 pitch curve is a held step function. Reverse its
+            // segments exactly in source ticks before scaling; never reverse the sample audio.
+            var sourceBends = note.pitchBends ?? []
+            if reverse, let bends = note.pitchBends, let finalValue = bends.last?.value {
+                sourceBends = [.init(offset: 0, value: finalValue)]
+                for index in bends.indices.reversed() where bends[index].offset > 0 {
+                    let before = index == bends.startIndex ? UInt32(0x8000_0000) : bends[index - 1].value
+                    sourceBends.append(.init(offset: note.length - bends[index].offset, value: before))
+                }
+            }
+            var newBends: [Note.PitchBend] = []
+            for point in sourceBends {
+                let offset = floorTick(sourceStart + point.offset) - start
+                guard offset >= 0, offset < duration else { continue }
+                if newBends.last?.offset == offset {
+                    newBends[newBends.count - 1].value = point.value
+                } else {
+                    newBends.append(.init(offset: offset, value: point.value))
+                }
+            }
+            rendered.append(Note(pitch: pitch, velocity: velocity, start: start, length: duration,
+                                 pitchBends: newBends.isEmpty ? nil : newBends))
+        }
+        rendered.sort { $0.start == $1.start ? $0.pitch < $1.pitch : $0.start < $1.start }
+        let controls = clip.controls.map {
+            ControlChange(kind: $0.kind, start: floorTick($0.start), value: $0.value)
+        }
+
+        var placementStart: Tick = 0
+        for placement in track.placements {
+            guard let placed = track.clips.first(where: { $0.id == placement.clip }),
+                  placement.start >= 0, placement.start <= MusicalTime.maximumTick,
+                  placed.length > 0, placed.length <= MusicalTime.maximumTick - placement.start else {
+                throw AgentError.invalid("A placed clip on this track has invalid timing.")
+            }
+            placementStart = max(placementStart, placement.start + placed.length)
+        }
+        guard placementStart <= MusicalTime.maximumTick - length else {
+            throw AgentError.invalid("There is no room after this track's last clip for the phrase.")
+        }
+        let id = ClipID()
+        let title = "Phrase Variation"
+        let name = Names.unique(title, taken: track.clips.map(\.name))
+        var commands: [Command] = [
+            .createClip(track: track.id, id: id, name: name, length: length),
+            .addNotes(id, rendered)
+        ]
+        if !controls.isEmpty { commands.append(.setControls(id, controls)) }
+        commands.append(.placeClip(track: track.id, id: PlacementID(), clip: id, start: placementStart))
+        let detail = "\(clip.name) → \(name) at tick \(placementStart). "
+            + "\(rendered.count) notes · \(speed.rawValue) · transpose \(semitones) st · "
+            + "velocity \(velocityPercent)% · \(reverse ? "reversed note order" : "forward"). "
+            + "Original clip remains unchanged; export and playback use these same MIDI events."
+        let edit = try CreativeSongTool.Preview(commands, title: title, detail: detail, store: store)
+        return Preview(edit: edit, notes: rendered, addsClip: true)
     }
 
     private static func pitchContext(_ style: StyleGuide?, in project: Project) throws -> MusicalContext {
