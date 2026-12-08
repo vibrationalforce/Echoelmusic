@@ -1,0 +1,963 @@
+From 8bf69d7ca42fa0a1f8b908b6c81176e95be4931a Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 18:26:10 +0100
+Subject: [PATCH] Audition a tape and tilt-controlled echo on the running song
+
+---
+ EchoelStudio/App/Agent/AgentView.swift        |   1 +
+ .../App/Agent/EchoelAILanguageView.swift      |  15 +-
+ .../App/Agent/MotionEchoIdeaView.swift        | 222 ++++++++++++++++++
+ EchoelStudio/App/Engine/AudioEngine.swift     |  65 ++++-
+ .../Sources/EchoelCore/CreativeSongTool.swift |  16 +-
+ .../Sources/EchoelCore/EchoelAIProposal.swift |  53 ++++-
+ .../EchoelAIProposalTests.swift               |  53 +++++
+ .../EchoelKernels/MotionEchoIdea.swift        | 115 +++++++++
+ .../DelayCompensationTests.swift              |   2 +-
+ .../MotionEchoIdeaTests.swift                 | 173 ++++++++++++++
+ .../MotionEchoProposalTests.swift             |  73 ++++++
+ 11 files changed, 777 insertions(+), 11 deletions(-)
+ create mode 100644 EchoelStudio/App/Agent/MotionEchoIdeaView.swift
+ create mode 100644 EchoelStudio/Engine/Sources/EchoelKernels/MotionEchoIdea.swift
+ create mode 100644 EchoelStudio/Engine/Tests/EchoelEngineTests/MotionEchoIdeaTests.swift
+ create mode 100644 EchoelStudio/Engine/Tests/EchoelKernelsTests/MotionEchoProposalTests.swift
+
+diff --git a/EchoelStudio/App/Agent/AgentView.swift b/EchoelStudio/App/Agent/AgentView.swift
+index 2283ed6..f99fd76 100644
+--- a/EchoelStudio/App/Agent/AgentView.swift
++++ b/EchoelStudio/App/Agent/AgentView.swift
+@@ -26,6 +26,7 @@ struct AgentView: View {
+                     NavigationLink("Film Director") { FilmDirectorView() }
+                 }
+                 Section("Rule-Based Tools") {
++                    NavigationLink("Motion Echo") { MotionEchoIdeaView() }
+                     NavigationLink("Composition Plan") { CompositionPlanView(project: store.project) }
+                     NavigationLink("Song Tools") { SongToolsView() }
+                 }
+diff --git a/EchoelStudio/App/Agent/EchoelAILanguageView.swift b/EchoelStudio/App/Agent/EchoelAILanguageView.swift
+index bb859a1..aa9dd13 100644
+--- a/EchoelStudio/App/Agent/EchoelAILanguageView.swift
++++ b/EchoelStudio/App/Agent/EchoelAILanguageView.swift
+@@ -12,6 +12,7 @@ struct EchoelAILanguageView: View {
+     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+     @State private var request = ""
+     @State private var prepared: EchoelAIRequest.Prepared?
++    @State private var motionEchoTrack: TrackID?
+     @State private var feedback: String?
+     @State private var work: Task<Void, Never>?
+     @State private var token = UUID()
+@@ -66,6 +67,9 @@ struct EchoelAILanguageView: View {
+             }.disabled(!store.canUndo)
+         }
+         .navigationTitle("Ask EchoelAI")
++        .navigationDestination(item: $motionEchoTrack) { track in
++            MotionEchoIdeaView(initialTrack: track)
++        }
+         .onChange(of: request) { prepared = nil; feedback = nil }
+         .onChange(of: store.documentGeneration) { cancel(); prepared = nil; feedback = nil }
+         .onDisappear { cancel(); prepared = nil }
+@@ -83,11 +87,16 @@ struct EchoelAILanguageView: View {
+         work = Task { @MainActor in
+             defer { if token == current { work = nil } }
+             do {
+-                let session = LanguageModelSession(tools: [], instructions: EchoelAIRequest.instructions)
++                let session = LanguageModelSession(tools: [], instructions: EchoelAIRequest.studioInstructions)
+                 let result = try await session.respond(to: proposal.prompt).content
+                 guard !Task.isCancelled, token == current else { return }
+-                prepared = try proposal.prepare(response: result, in: store)
+-                if let prepared, voiceOver { AccessibilityNotification.Announcement(prepared.preview.detail).post() }
++                switch try proposal.studioPreview(response: result, in: store) {
++                case .song(let plan):
++                    prepared = plan
++                    if voiceOver { AccessibilityNotification.Announcement(plan.preview.detail).post() }
++                case .motionEcho(let track):
++                    motionEchoTrack = track
++                }
+             } catch {
+                 guard !Task.isCancelled, token == current else { return }
+                 prepared = nil
+diff --git a/EchoelStudio/App/Agent/MotionEchoIdeaView.swift b/EchoelStudio/App/Agent/MotionEchoIdeaView.swift
+new file mode 100644
+index 0000000..b70df15
+--- /dev/null
++++ b/EchoelStudio/App/Agent/MotionEchoIdeaView.swift
+@@ -0,0 +1,222 @@
++import EchoelCore
++import EchoelKernels
++import SwiftUI
++
++/// Listen on the running song using the same prepared insert and route IDs that Apply saves.
++struct MotionEchoIdeaView: View {
++    @Environment(ProjectStore.self) private var store
++    @Environment(AudioEngine.self) private var engine
++    @Environment(PhoneMotionSource.self) private var motion
++    @Environment(RecordController.self) private var recording
++    @Environment(JamSession.self) private var jam
++    @Environment(\.scenePhase) private var scenePhase
++    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
++    @State private var track: TrackID?
++    @State private var pending: Proposal?
++    @State private var owner = UUID()
++    @State private var applyAfterLoading = false
++    @State private var feedback: String?
++
++    init(initialTrack: TrackID? = nil) {
++        _track = State(initialValue: initialTrack)
++    }
++
++    private struct Proposal {
++        let track: TrackID
++        let idea: MotionEchoIdea
++        let edit: CreativeSongTool.Preview
++    }
++
++    private var tracks: [Track] {
++        store.project.tracks.filter { $0.kind == .instrument || $0.kind == .audio }
++    }
++
++    var body: some View {
++        Form {
++            Section {
++                if tracks.isEmpty {
++                    Text("Add an audio or instrument track to use Motion Echo.")
++                } else {
++                    Picker("Track", selection: $track) {
++                        Text("Choose a track").tag(Optional<TrackID>.none)
++                        ForEach(tracks) { track in
++                            Text(track.name).tag(Optional(track.id))
++                        }
++                    }
++                    Button("Create Preview") { prepare() }
++                        .disabled(track == nil)
++                }
++            } footer: {
++                Text("Add gentle tape saturation and a dotted-eighth echo. Its time is set from the tempo at the playhead.")
++            }
++            if let pending { controls(pending) }
++            if let feedback { Text(feedback) }
++            if store.canUndo {
++                Button("Undo" + (store.undoTitle.map { " · " + $0 } ?? "")) {
++                    clear()
++                    store.undo()
++                    tell("Change undone.")
++                }
++            }
++        }
++        .navigationTitle(MotionEchoIdea.title)
++        .onAppear {
++            if let track, !tracks.contains(where: { $0.id == track }) { self.track = nil }
++            else if track == nil { track = tracks.first?.id }
++        }
++        .onChange(of: track) { clear(); feedback = nil }
++        .onChange(of: store.project) {
++            if pending != nil { clear(); tell("The song changed. Create a new preview.") }
++            if let track, !tracks.contains(where: { $0.id == track }) { self.track = nil }
++        }
++        .onChange(of: store.documentGeneration) { clear(); feedback = nil }
++        .onChange(of: scenePhase) { _, phase in
++            if phase != .active { clear(); feedback = nil }
++        }
++        .onChange(of: queuedApplyReady) { _, ready in
++            if ready, let pending { apply(pending) }
++        }
++        .onChange(of: pending.flatMap { loadFailure($0.idea) }) { _, failure in
++            if let failure, applyAfterLoading { applyAfterLoading = false; tell(failure) }
++        }
++        .onChange(of: engine.hasMotionEchoAudition(owner)) { _, held in
++            if !held && applyAfterLoading { applyAfterLoading = false; tell("Preview changed. Try Apply again.") }
++        }
++        .onDisappear { clear() }
++    }
++
++    @ViewBuilder private func controls(_ proposal: Proposal) -> some View {
++        Section("Preview") {
++            Text(proposal.edit.detail)
++            Picker("Audition on song output", selection: Binding(
++                get: { engine.motionEchoMode(for: owner) },
++                set: { mode in
++                    do {
++                        try engine.auditionMotionEcho(proposal.edit, idea: proposal.idea, track: proposal.track,
++                                                      mode: mode, in: store, owner: owner)
++                    } catch { clear(); tellError(error) }
++                }
++            )) {
++                Text("Original").tag(AudioEngine.MotionEchoMode.original)
++                Text("Phone Tilt").tag(AudioEngine.MotionEchoMode.phone)
++                Text("Full Tilt").tag(AudioEngine.MotionEchoMode.fullTilt)
++            }
++            .pickerStyle(.segmented)
++            if let failure = loadFailure(proposal.idea) {
++                Text(failure)
++            } else if !hasAudio {
++                Text(engine.lastError ?? "Audio is stopped. You can still save the proposal.")
++            } else if engine.hasMotionEchoAudition(owner) {
++                if let problem = loadStatus(proposal.idea) { Text(problem) }
++                else if engine.motionEchoMode(for: owner) == .fullTilt {
++                    Text("Hearing maximum echo. Apply saves the phone-controlled send.")
++                }
++            }
++            Button(transportTitle) {
++                PlayStopKey.press(engine: engine, recording: recording, jam: jam)
++            }
++            .disabled(!engine.isRunning && !engine.isStalled)
++            if engine.motionEchoMode(for: owner) != .fullTilt { phoneControl }
++            Button("Apply") { apply(proposal) }
++                .disabled(!applyAvailable(proposal.idea) || applyAfterLoading)
++            Button("Discard") { clear(); tell("Preview discarded.") }
++        }
++    }
++
++    @ViewBuilder private var phoneControl: some View {
++        Toggle("Phone Motion", isOn: Binding(
++            get: { motion.isOn },
++            set: { enabled in
++                if enabled { motion.start() } else { motion.stop() }
++            }
++        ))
++        if motion.measuring.contains(.motionTiltX) {
++            Text("Tilt right to bring in the echo. Return to center to stop feeding it.")
++        } else {
++            Text(motion.status == .unavailable ? "This device has no motion sensor. The echo send stays down."
++                 : "The echo send stays down until the phone measures a right tilt.")
++        }
++    }
++
++    private var transportTitle: String {
++        if engine.isStalled { return "Restart Audio" }
++        if jam.startIsPending { return "Cancel Pending Start" }
++        return engine.isPlaying ? "Stop Song" : "Play Song"
++    }
++
++    private func loadFailure(_ idea: MotionEchoIdea) -> String? {
++        engine.plugins.problems[.insert(idea.tapeInsert)] ?? engine.plugins.problems[.insert(idea.delayInsert)]
++    }
++
++    private var hasAudio: Bool { engine.isRunning && !engine.isStalled }
++
++    private var queuedApplyReady: Bool {
++        guard applyAfterLoading, engine.hasMotionEchoAudition(owner), let pending else { return false }
++        return applyAvailable(pending.idea)
++    }
++
++    private func applyAvailable(_ idea: MotionEchoIdea) -> Bool {
++        loadFailure(idea) == nil && (!hasAudio || !engine.hasMotionEchoAudition(owner) || engine.motionEchoReady(idea))
++    }
++
++    private func apply(_ proposal: Proposal) {
++        guard loadFailure(proposal.idea) == nil else { return }
++        do {
++            if hasAudio && !engine.motionEchoReady(proposal.idea) {
++                // A different window may already have been listening when this proposal was
++                // opened, or audio just resumed. Honor Apply once both fresh units are ready.
++                try warm(proposal)
++                applyAfterLoading = true
++                return
++            }
++            try proposal.edit.apply(to: store)
++            // Adopt the same insert IDs while the units are still warm to preserve the tail.
++            engine.update(store.project)
++            clear()
++            tell("Motion Echo applied.")
++        } catch { clear(); tellError(error) }
++    }
++
++    private func warm(_ proposal: Proposal) throws {
++        try engine.auditionMotionEcho(proposal.edit, idea: proposal.idea, track: proposal.track,
++                                      mode: .original, in: store, owner: owner)
++    }
++
++    private func loadStatus(_ idea: MotionEchoIdea) -> String? {
++        if let failure = loadFailure(idea) { return failure }
++        return engine.motionEchoReady(idea) ? nil : "Preparing effects. The output uses the original mix."
++    }
++
++    private func prepare() {
++        clear()
++        guard let track else { return }
++        do {
++            let song = store.project
++            let tick = engine.playheadTick(in: song)
++            let tempo = engine.playing(song).tempoMap.bpm(at: tick)
++            let idea = try MotionEchoIdea(in: song, track: track, at: tick, playingTempo: tempo)
++            let edit = try CreativeSongTool.Preview(idea.commands, title: MotionEchoIdea.title,
++                                                    detail: idea.detail, store: store)
++            let proposal = Proposal(track: track, idea: idea, edit: edit)
++            if hasAudio && engine.canPrepareMotionEchoSilently { try warm(proposal) }
++            pending = proposal
++            feedback = nil
++            if voiceOver { AccessibilityNotification.Announcement(edit.detail).post() }
++        } catch { tellError(error) }
++    }
++
++    private func clear() {
++        applyAfterLoading = false
++        engine.endMotionEchoAudition(owner)
++        pending = nil
++    }
++
++    private func tellError(_ error: Error) {
++        tell((error as? CommandError)?.sentence ?? String(describing: error))
++    }
++
++    private func tell(_ message: String) {
++        feedback = message
++        if voiceOver { AccessibilityNotification.Announcement(message).post() }
++    }
++}
+diff --git a/EchoelStudio/App/Engine/AudioEngine.swift b/EchoelStudio/App/Engine/AudioEngine.swift
+index 7672f75..c470815 100644
+--- a/EchoelStudio/App/Engine/AudioEngine.swift
++++ b/EchoelStudio/App/Engine/AudioEngine.swift
+@@ -113,6 +113,18 @@ final class AudioEngine {
+     @ObservationIgnored private var snapshotSawInput = false
+     @ObservationIgnored private var bridgeTask: Task<Void, Never>?
+     @ObservationIgnored private var project: Project?
++    /// Only the render snapshot sees these proposed inserts and send. Saves, MIDI and exports
++    /// keep using the document. The owner distinguishes this window from another preview.
++    enum MotionEchoMode: Hashable { case original, phone, fullTilt }
++    private struct MotionEchoAudition {
++        let owner: UUID
++        let document: Int
++        let mode: MotionEchoMode
++        let idea: MotionEchoIdea
++        let originalSound: Project
++        let proposedSound: Project
++    }
++    private var motionEcho: MotionEchoAudition?
+     @ObservationIgnored private var samples: [MediaID: SampleBuffer] = [:]
+     /// Every warped region's stretch the song needs, made off the main actor and off the render
+     /// thread (`RegionWarp`), and the ones being made (AUD-2), each with its task so a stretch the
+@@ -1432,11 +1444,54 @@ final class AudioEngine {
+     /// Hands the current project to the render thread. Call on every project change; it is
+     /// cheap (the note events are shared, not copied).
+     func update(_ project: Project) {
++        if let motionEcho, motionEcho.document != documentGeneration() || self.project != project {
++            self.motionEcho = nil
++        }
+         self.project = project
+         updateLockScreen()
+         publish(project)
+     }
+ 
++    func hasMotionEchoAudition(_ owner: UUID) -> Bool { motionEcho?.owner == owner }
++
++    /// Opening a proposal in another window must not interrupt the musician's current comparison.
++    var canPrepareMotionEchoSilently: Bool { motionEcho == nil }
++
++    func motionEchoMode(for owner: UUID) -> MotionEchoMode {
++        guard let motionEcho, motionEcho.owner == owner else { return .original }
++        return motionEcho.mode
++    }
++
++    func motionEchoReady(_ idea: MotionEchoIdea) -> Bool {
++        // A sample-rate change makes sync retire both old units during this very publication.
++        guard let core, plugins.liveSampleRate == core.sampleRate else { return false }
++        return plugins.isLoaded(.insert(idea.tapeInsert)) && plugins.isLoaded(.insert(idea.delayInsert))
++    }
++
++    /// The proposal appends its own insert IDs and return. State capture enumerates only slots
++    /// in the saved song. Original keeps these two units warm, but its Tape is bypassed and its
++    /// return muted. Otherwise an async Delay load could temporarily double the dry signal.
++    func auditionMotionEcho(_ preview: CreativeSongTool.Preview, idea: MotionEchoIdea, track: TrackID,
++                            mode: MotionEchoMode, in store: ProjectStore, owner: UUID) throws {
++        let candidate = try preview.auditionProject(in: store)
++        guard project == store.project, documentGeneration() == store.documentGeneration else {
++            throw AgentError.invalid("The song changed. Create a new preview.")
++        }
++        var original = candidate
++        try Command.setInsertBypass(track: track, idea.tapeInsert, true).apply(to: &original)
++        try Command.setMute(idea.returnTrack, true).apply(to: &original)
++        let proposed = mode == .fullTilt ? try idea.fullTiltAudition(in: candidate) : candidate
++        motionEcho = MotionEchoAudition(owner: owner, document: store.documentGeneration, mode: mode, idea: idea,
++                                      originalSound: original, proposedSound: proposed)
++        publish(store.project)
++    }
++
++    func endMotionEchoAudition(_ owner: UUID) {
++        guard motionEcho?.owner == owner else { return }
++        motionEcho = nil
++        if let project { publish(project) }
++    }
++
+     /// While an external MIDI clock is followed, the clock is the tempo: the song's own tempo
+     /// changes would run it off the clock, so they are left out of what the engine plays.
+     var followsExternalClock = false {
+@@ -2065,7 +2120,15 @@ final class AudioEngine {
+     /// Every song goes through here. A deleted track, or one switched to another instrument,
+     /// fades out first: the bridge plays it muted, the song follows `CutFade.duration` later. A
+     /// newer song in between replaces both, bridged again if it still cuts.
+-    private func publish(_ song: Project) {
++    private func publish(_ savedSong: Project) {
++        if let motionEcho, motionEcho.document != documentGeneration() { self.motionEcho = nil }
++        let song: Project
++        if let motionEcho {
++            let ready = motionEcho.mode != .original && motionEchoReady(motionEcho.idea)
++            song = ready ? motionEcho.proposedSound : motionEcho.originalSound
++        } else {
++            song = savedSong
++        }
+         bridgeTask?.cancel()
+         bridgeTask = nil
+         guard core != nil else { return }
+diff --git a/EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift b/EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift
+index a341275..a8b54a0 100644
+--- a/EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift
++++ b/EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift
+@@ -55,7 +55,7 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
+         private let generation: Int
+         private let original: Project
+ 
+-        @MainActor init(_ plan: [Command], title: String, detail: String, store: ProjectStore) throws {
++        @MainActor public init(_ plan: [Command], title: String, detail: String, store: ProjectStore) throws {
+             var candidate = store.project
+             for command in plan { try command.apply(to: &candidate) }
+             self.detail = detail
+@@ -67,10 +67,22 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
+             changesSong = candidate != original
+         }
+ 
+-        @MainActor public func apply(to store: ProjectStore) throws {
++        @MainActor private func checkSource(_ store: ProjectStore) throws {
+             guard source === store, generation == store.documentGeneration, original == store.project else {
+                 throw AgentError.invalid("The song changed. Create a new preview.")
+             }
++        }
++
++        /// Materialise the exact same proposed edit for audition, without updating the document.
++        @MainActor public func auditionProject(in store: ProjectStore) throws -> Project {
++            try checkSource(store)
++            var candidate = original
++            for command in commands { try command.apply(to: &candidate) }
++            return candidate
++        }
++
++        @MainActor public func apply(to store: ProjectStore) throws {
++            try checkSource(store)
+             guard changesSong else { return }
+             try store.perform(commands, title: title)
+         }
+diff --git a/EchoelStudio/Core/Sources/EchoelCore/EchoelAIProposal.swift b/EchoelStudio/Core/Sources/EchoelCore/EchoelAIProposal.swift
+index 3f67698..5d6232b 100644
+--- a/EchoelStudio/Core/Sources/EchoelCore/EchoelAIProposal.swift
++++ b/EchoelStudio/Core/Sources/EchoelCore/EchoelAIProposal.swift
+@@ -59,10 +59,11 @@ public struct EchoelAIRequest {
+     }
+ 
+     @MainActor public func prepare(response: String, in store: ProjectStore) throws -> Prepared {
+-        guard source === store, generation == store.documentGeneration, original == store.project else {
+-            throw EchoelAIWire.Failure.staleProject
+-        }
+-        let intents = try EchoelAIWire.decodePlan(response, schema: Self.schema)
++        try checkSource(store)
++        return try prepare(EchoelAIWire.decodePlan(response, schema: Self.schema), in: store)
++    }
++
++    @MainActor private func prepare(_ intents: [EchoelAIWire.Intent], in store: ProjectStore) throws -> Prepared {
+         if intents.count == 1, let only = intents.first {
+             return try Self.prepare(only, in: store)
+         }
+@@ -114,3 +115,47 @@ public struct EchoelAIRequest {
+         return Prepared(preview: preview, requiresDestructiveConfirmation: destructive)
+     }
+ }
++
++extension EchoelAIRequest {
++    @MainActor private func checkSource(_ store: ProjectStore) throws {
++        guard source === store, generation == store.documentGeneration, original == store.project else {
++            throw EchoelAIWire.Failure.staleProject
++        }
++    }
++
++    /// Studio can open this dedicated audition surface on an explicitly identified song track.
++    /// Predicting this operation does not start playback, request motion or change the project.
++    public enum StudioPreview {
++        case song(Prepared)
++        case motionEcho(TrackID)
++    }
++
++    private static let motionEchoOperation = "Preview Tilt Echo"
++
++    public static var studioInstructions: String {
++        instructions + """
++
++        A standalone request for tape saturation with a tilt-controlled dotted-eighth echo can open an audition editor.
++        Return {"operation":"Preview Tilt Echo","arguments":[{"field":"Track","value":"1"}]} using the actual visible track number.
++        Use this operation alone and only on an instrument or audio track. Opening the editor does not enable sensors.
++        """
++    }
++
++    @MainActor public func studioPreview(response: String, in store: ProjectStore) throws -> StudioPreview {
++        try checkSource(store)
++        var allowed = Self.schema
++        allowed[Self.motionEchoOperation] = [CreativeSongTool.Field.track.rawValue]
++        let intents = try EchoelAIWire.decodePlan(response, schema: allowed)
++        if intents.contains(where: { $0.operation == Self.motionEchoOperation }) {
++            guard intents.count == 1, let field = intents.first?.arguments[CreativeSongTool.Field.track.rawValue] else {
++                throw EchoelAIWire.Failure.malformed
++            }
++            try EchoelAIWire.validateTrack(field, count: original.tracks.count, allowsMaster: false)
++            guard let index = Int(field) else { throw EchoelAIWire.Failure.invalidTrack }
++            let track = original.tracks[index - 1]
++            guard track.kind == .instrument || track.kind == .audio else { throw EchoelAIWire.Failure.invalidTrack }
++            return .motionEcho(track.id)
++        }
++        return .song(try prepare(intents, in: store))
++    }
++}
+diff --git a/EchoelStudio/Core/Tests/EchoelCoreTests/EchoelAIProposalTests.swift b/EchoelStudio/Core/Tests/EchoelCoreTests/EchoelAIProposalTests.swift
+index b66af41..c41678c 100644
+--- a/EchoelStudio/Core/Tests/EchoelCoreTests/EchoelAIProposalTests.swift
++++ b/EchoelStudio/Core/Tests/EchoelCoreTests/EchoelAIProposalTests.swift
+@@ -206,4 +206,57 @@ final class EchoelAIProposalTests: XCTestCase {
+             XCTAssertFalse(store.canUndo)
+         }
+     }
++
++    func testStudioRoutesTiltEchoToTheVisibleTrackWithoutEditingTheSong() async throws {
++        try await MainActor.run {
++            let store = ProjectStore()
++            let target = TrackID()
++            try store.perform(.addTrack(id: TrackID(), name: "Arp", kind: .audio, index: nil))
++            try store.perform(.addTrack(id: target, name: "Arp", kind: .instrument, index: nil))
++            try store.perform(.addTrack(id: TrackID(), name: "Picture", kind: .video, index: nil))
++            let request = try EchoelAIRequest(request: "Add tape and a tilt echo on the second Arp", store: store)
++            let before = store.project
++            let history = store.undoStack.count
++            func response(_ track: String) -> String {
++                #"{"operation":"Preview Tilt Echo","arguments":[{"field":"Track","value":"\#(track)"}]}"#
++            }
++            guard case .motionEcho(let selected) = try request.studioPreview(response: response("2"), in: store) else {
++                return XCTFail("Expected the motion echo editor")
++            }
++            XCTAssertEqual(selected, target)
++            for invalid in ["Arp", "0", "3", "4", "33", "master"] {
++                XCTAssertThrowsError(try request.studioPreview(response: response(invalid), in: store))
++            }
++            let combined = #"{"steps":[{"operation":"Set Tempo","arguments":[{"field":"BPM","value":"130"}]},\#(response("2"))]}"#
++            XCTAssertThrowsError(try request.studioPreview(response: combined, in: store))
++            XCTAssertEqual(store.project, before)
++            XCTAssertEqual(store.undoStack.count, history)
++            store.open(before)
++            XCTAssertThrowsError(try request.studioPreview(response: response("2"), in: store))
++        }
++    }
++
++    func testAuditionAndApplyShareTheSameValidatedProjectAndRejectAStalePreview() async throws {
++        try await MainActor.run {
++            let store = ProjectStore()
++            let original = store.project
++            let request = try EchoelAIRequest(request: "Add a lead track", store: store)
++            let response = #"{"operation":"Add Track","arguments":[{"field":"Name","value":"Lead"},{"field":"Track type","value":"instrument"}]}"#
++            guard case .song(let plan) = try request.studioPreview(response: response, in: store) else {
++                return XCTFail("Expected a regular song preview")
++            }
++            let audible = try plan.preview.auditionProject(in: store)
++            XCTAssertEqual(audible.tracks.map(\.name), ["Lead"])
++            XCTAssertEqual(store.project, original)
++            XCTAssertFalse(store.canUndo)
++            try plan.preview.apply(to: store)
++            XCTAssertEqual(store.project, audible)
++            XCTAssertThrowsError(try plan.preview.auditionProject(in: store))
++            store.undo()
++            XCTAssertEqual(store.project, original)
++            store.open(original)
++            XCTAssertThrowsError(try plan.preview.auditionProject(in: store))
++            XCTAssertThrowsError(try plan.preview.apply(to: store))
++        }
++    }
+ }
+diff --git a/EchoelStudio/Engine/Sources/EchoelKernels/MotionEchoIdea.swift b/EchoelStudio/Engine/Sources/EchoelKernels/MotionEchoIdea.swift
+new file mode 100644
+index 0000000..2458901
+--- /dev/null
++++ b/EchoelStudio/Engine/Sources/EchoelKernels/MotionEchoIdea.swift
+@@ -0,0 +1,115 @@
++import EchoelCore
++import EchoelDSP
++import Foundation
++
++/// An editable tape insert and a parallel, fully wet echo. One proposal keeps the same insert,
++/// track and route IDs from audition through Apply. All state uses the song's existing commands.
++public struct MotionEchoIdea: Sendable {
++    public static let title = "Motion Echo"
++
++    public let commands: [Command]
++    public let detail: String
++    public let tapeInsert: InsertID
++    public let delayInsert: InsertID
++    public let returnTrack: TrackID
++    public let delaySeconds: Double
++    private let sourceTrack: TrackID
++    private let tiltRoute: ModulationRoute
++
++    /// An active transport override supplies its sounding quarter-note tempo. Otherwise the song
++    /// map determines the time at the playhead, including the current tempo inside a ramp.
++    public init(in project: Project, track id: TrackID, at tick: Tick = 0, playingTempo: Double? = nil) throws {
++        guard let source = project.track(id) else { throw CommandError.unknownTrack(id) }
++        guard source.kind == .instrument || source.kind == .audio else {
++            throw CommandError.invalidValue(parameter: "track", reason: "choose an audio or instrument track")
++        }
++        guard (0...MusicalTime.maximumTick).contains(tick) else {
++            throw CommandError.invalidValue(parameter: "position", reason: "choose a position in the song")
++        }
++        // Match the routing, not the return's display name. Renaming the bus, editing the delay
++        // settings or temporarily disabling the mapping must not install a second copy.
++        let hasTiltEcho = source.sends.contains { send in
++            guard let bus = project.track(send.target), bus.kind == .returnTrack,
++                  bus.inserts.contains(where: { StandardEffect(component: $0.plugin) == .delay }) else { return false }
++            let target = ParameterAddress.send(id, to: bus.id)
++            return project.modRoutes.contains { $0.source == .motionTiltX && $0.target == target }
++        }
++        guard !hasTiltEcho else {
++            throw CommandError.invalidValue(parameter: "track", reason: "this track already has a tilt-controlled echo send")
++        }
++
++        let bpm = playingTempo ?? project.tempoMap.bpm(at: tick)
++        guard bpm.isFinite, Tempo.range.contains(bpm) else {
++            throw CommandError.invalidValue(parameter: "tempo", reason: "choose a valid playback tempo")
++        }
++        let seconds = 0.75 * 60 / bpm
++        guard seconds <= StereoDelay.maximumSeconds else {
++            throw CommandError.invalidValue(parameter: "tempo", reason: "the dotted eighth exceeds the Delay time range")
++        }
++        guard let tapeState = StandardEffectSettings.state(["wow": 0.03, "saturation": 0.18, "tone": 0.96], for: .tape),
++              let delayState = StandardEffectSettings.state(["time": Float(seconds), "mix": 1, "feedback": 0.30], for: .delay) else {
++            throw CommandError.invalidValue(parameter: "settings", reason: "could not encode the effects")
++        }
++
++        let tape = InsertID()
++        let delay = InsertID()
++        let bus = TrackID()
++        let busName = project.uniqueTrackName(Names.derived(source.name, suffix: "Echo"))
++        var plan: [Command] = [
++            .addInsert(track: id, id: tape, plugin: StandardEffect.tape.component, index: nil),
++            .setInsertState(track: id, tape, tapeState),
++            .addTrack(id: bus, name: busName, kind: .returnTrack, index: nil),
++            .addInsert(track: bus, id: delay, plugin: StandardEffect.delay.component, index: nil),
++            .setInsertState(track: bus, delay, delayState),
++            .setSend(track: id, to: bus, db: MixerStrip.volumeRange.lowerBound)
++        ]
++        if let output = source.output { plan.append(.setOutput(bus, channel: output)) }
++
++        var candidate = project
++        for command in plan { try command.apply(to: &candidate) }
++        let target = ParameterAddress.send(id, to: bus)
++        guard let fader = candidate.descriptor(for: target) else {
++            throw CommandError.invalidValue(parameter: "target", reason: "the send is unavailable")
++        }
++        // The mixer fader is cubic. Convert quarter-amplitude into its travel: neutral and
++        // absent readings leave the send muted, and only the positive tilt opens it.
++        let depth = fader.normalized(20 * log10(0.25))
++        let route = ModulationRoute(source: .motionTiltX, target: target, depth: depth, polarity: .bipolar)
++        let mapping = Command.setModRoute(route)
++        try mapping.apply(to: &candidate)
++        plan.append(mapping)
++
++        self.sourceTrack = id
++        self.tiltRoute = route
++        self.commands = plan
++        self.tapeInsert = tape
++        self.delayInsert = delay
++        self.returnTrack = bus
++        self.delaySeconds = seconds
++        self.detail = "Add Tape to “\(source.name)” and send it to “\(busName)”. "
++            + "A dotted eighth at the selected tempo sets a fixed \(Int((seconds * 1000).rounded())) ms delay. "
++            + "Tilt right to feed up to 25% of the track’s signal into the echo. A level phone leaves the send closed."
++    }
++
++    /// A sensor-free audition at the send level reached by full right tilt. Only this proposal's
++    /// send and route change in the returned copy. The monitored sensor and Apply's commands
++    /// retain their original values, including every other track's live motion routings.
++    public func fullTiltAudition(in candidate: Project) throws -> Project {
++        guard candidate.modRoutes.contains(tiltRoute),
++              let source = candidate.track(sourceTrack),
++              source.inserts.contains(where: { $0.id == tapeInsert && StandardEffect(component: $0.plugin) == .tape }),
++              let bus = candidate.track(returnTrack), bus.kind == .returnTrack,
++              bus.inserts.contains(where: { $0.id == delayInsert && StandardEffect(component: $0.plugin) == .delay }),
++              let send = source.send(to: returnTrack),
++              let fader = candidate.descriptor(for: tiltRoute.target) else {
++            throw CommandError.invalidValue(parameter: "audition", reason: "create a new Motion Echo preview")
++        }
++        let contribution = Modulation.contribution(of: 1, depth: tiltRoute.depth, curve: tiltRoute.curve,
++                                                   polarity: tiltRoute.polarity)
++        let level = fader.value(forNormalized: fader.normalized(send.levelDB) + contribution)
++        var audible = candidate
++        try Command.removeModRoute(tiltRoute.id).apply(to: &audible)
++        try Command.setSend(track: sourceTrack, to: returnTrack, db: level).apply(to: &audible)
++        return audible
++    }
++}
+diff --git a/EchoelStudio/Engine/Tests/EchoelEngineTests/DelayCompensationTests.swift b/EchoelStudio/Engine/Tests/EchoelEngineTests/DelayCompensationTests.swift
+index 62c6ce1..cbeb785 100644
+--- a/EchoelStudio/Engine/Tests/EchoelEngineTests/DelayCompensationTests.swift
++++ b/EchoelStudio/Engine/Tests/EchoelEngineTests/DelayCompensationTests.swift
+@@ -55,7 +55,7 @@ private final class LateInstrument: HostedInstrument, @unchecked Sendable {
+ }
+ 
+ /// One of Echoel's effect kernels on an insert chain, reporting its latency as its Audio Unit does.
+-private final class LatentKernelInsert: HostedProcessor, @unchecked Sendable {
++final class LatentKernelInsert: HostedProcessor, @unchecked Sendable {
+     let kernel: EffectKernel
+     let isBypassed = false
+     let insert: InsertID? = nil
+diff --git a/EchoelStudio/Engine/Tests/EchoelEngineTests/MotionEchoIdeaTests.swift b/EchoelStudio/Engine/Tests/EchoelEngineTests/MotionEchoIdeaTests.swift
+new file mode 100644
+index 0000000..302724f
+--- /dev/null
++++ b/EchoelStudio/Engine/Tests/EchoelEngineTests/MotionEchoIdeaTests.swift
+@@ -0,0 +1,173 @@
++import EchoelCore
++import EchoelDSP
++import EchoelKernels
++import Foundation
++import XCTest
++@testable import EchoelEngine
++
++final class MotionEchoIdeaTests: XCTestCase {
++    private let rate = 48_000.0
++    private let frames = 36_000
++
++    private func source() -> Project {
++        let media = MediaFile(name: "Click", path: "Media/click.wav", frameCount: frames, sampleRate: rate)
++        let track = Track(name: "Click", kind: .audio,
++                          regions: [AudioRegion(media: media.id, start: 0, length: frames)])
++        return Project(tempo: 150, tracks: [track], media: [media])
++    }
++
++    /// Use the editor's actual checked preview, then reopen the state its single undo step saves.
++    @MainActor private static func accepted(_ song: Project) throws -> (song: Project, fullTilt: Project) {
++        let store = ProjectStore(project: song)
++        let track = try XCTUnwrap(song.tracks.first?.id)
++        let idea = try MotionEchoIdea(in: song, track: track)
++        let preview = try CreativeSongTool.Preview(idea.commands, title: MotionEchoIdea.title,
++                                                   detail: idea.detail, store: store)
++        let audition = try preview.auditionProject(in: store)
++        XCTAssertEqual(store.project, song)
++        XCTAssertFalse(store.canUndo)
++        try preview.apply(to: store)
++        XCTAssertEqual(store.project, audition)
++        XCTAssertEqual(store.undoTitle, MotionEchoIdea.title)
++        let encoded = try ProjectCodec.encode(store.project)
++        store.undo()
++        XCTAssertEqual(store.project, song)
++        XCTAssertFalse(store.canUndo)
++        store.redo()
++        let reopened = try ProjectCodec.decode(encoded)
++        XCTAssertEqual(reopened, store.project)
++        return (reopened, try idea.fullTiltAudition(in: audition))
++    }
++
++    /// Each render reconstructs the actual processors from the saved component and parameter blob.
++    private func effects(_ song: Project) throws -> [TrackID: [any HostedProcessor]] {
++        var result: [TrackID: [any HostedProcessor]] = [:]
++        for track in song.tracks {
++            result[track.id] = try track.inserts.filter { !$0.isBypassed }.map { insert in
++                let effect = try XCTUnwrap(StandardEffect(component: insert.plugin))
++                let kernel = EffectKernel(effect: effect, sampleRate: rate)
++                let state = try XCTUnwrap(insert.state)
++                for setting in StandardEffectSettings.values(in: state, for: effect) {
++                    kernel.setParameter(setting.address, setting.value)
++                }
++                return LatentKernelInsert(kernel)
++            }
++        }
++        return result
++    }
++
++    private func click() -> [Float] {
++        var click = [Float](repeating: 0, count: frames)
++        click[4096] = 0.5
++        return click
++    }
++
++    private func live(_ song: Project, tilt: Double?) throws -> [Float] {
++        let samples = [try XCTUnwrap(song.media.first?.id): try XCTUnwrap(SampleBuffer(samples: click(), sampleRate: rate))]
++        let input = ModulationInputs()
++        input.set(.motionTiltX, tilt)
++        let core = EngineCore(sampleRate: rate)
++        var slots = SlotAssigner(capacity: core.slotCapacity)
++        slots.update(for: song)
++        core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: slots.slots,
++                                    sampleRate: rate, generation: 1, samples: samples,
++                                    effects: try effects(song), modulation: input))
++        core.play()
++        var left = [Float](repeating: 0, count: frames)
++        var right = left
++        left.withUnsafeMutableBufferPointer { l in
++            right.withUnsafeMutableBufferPointer { r in
++                guard let l = l.baseAddress, let r = r.baseAddress else { return }
++                for offset in stride(from: 0, to: frames, by: 128) {
++                    core.render(frameCount: min(128, frames - offset), left: l + offset, right: r + offset)
++                }
++            }
++        }
++        return left
++    }
++
++    private func peak(in pcm: [Float], range: Range<Int>) throws -> Int {
++        try XCTUnwrap(range.max { abs(pcm[$0]) < abs(pcm[$1]) })
++    }
++
++    private func checkEcho(in pcm: [Float], file: StaticString = #filePath, line: UInt = #line) throws {
++        let direct = try peak(in: pcm, range: 3_000..<6_000)
++        let echo = try peak(in: pcm, range: 16_000..<22_000)
++        XCTAssertGreaterThan(abs(pcm[direct]), 0.05, file: file, line: line)
++        XCTAssertGreaterThan(abs(pcm[echo]), 0.01, file: file, line: line)
++        XCTAssertEqual(echo - direct, 14_400, "dotted eighth at 150 BPM", file: file, line: line)
++    }
++
++    func testRunningSongFollowsTiltAndNeutralKeepsTheTapeDry() async throws {
++        let original = source()
++        let (song, fullTilt) = try await MainActor.run { try Self.accepted(original) }
++        let left = try live(song, tilt: 0)
++        let center = try live(song, tilt: 0.5)
++        let missing = try live(song, tilt: nil)
++        let right = try live(song, tilt: 1)
++        XCTAssertEqual(center, left)
++        XCTAssertEqual(center, missing)
++        let dry = try peak(in: center, range: 3_000..<6_000)
++        XCTAssertGreaterThan(abs(center[dry]), 0.05)
++        XCTAssertTrue(center[12_000...].allSatisfy { abs($0) < 0.000001 })
++        XCTAssertEqual(right[dry], center[dry], accuracy: 0.000001)
++        try checkEcho(in: right)
++        let simulated = try live(fullTilt, tilt: nil)
++        let error = zip(simulated, right).reduce(Float.zero) { max($0, abs($1.0 - $1.1)) }
++        XCTAssertLessThanOrEqual(error, 1.0 / 8_388_608, "audition without a sensor matches the full right tilt")
++    }
++
++    /// Observe the samples actually written by the streaming export, independently decoded as PCM24.
++    private func exported(_ song: Project, from package: URL, to url: URL) throws -> [Float] {
++        let media = try XCTUnwrap(song.media.first)
++        let mediaURL = try XCTUnwrap(media.url(in: package))
++        let sample = try XCTUnwrap(SampleBuffer(samples: decodedLeft(mediaURL), sampleRate: rate))
++        let writer = try WAVWriter(url: url, sampleRate: rate)
++        _ = try OfflineRender.render(song, sampleRate: rate, samples: [media.id: sample], effects: effects(song),
++                                     frameCount: frames, blockFrames: 512) { left, right, count in
++            try writer.append(left: left, right: right, count: count)
++        }
++        try writer.finish()
++        return try decodedLeft(url)
++    }
++
++    private func decodedLeft(_ url: URL) throws -> [Float] {
++        let riff = try XCTUnwrap(RIFFChunks(Data(contentsOf: url)))
++        let pcm = try XCTUnwrap(riff.chunk("data"))
++        XCTAssertEqual(pcm.count, frames * 6)
++        return stride(from: 0, to: pcm.count, by: 6).map { i in
++            let signed = Int32(pcm[i]) | Int32(pcm[i + 1]) << 8 | Int32(Int8(bitPattern: pcm[i + 2])) << 16
++            return Float(signed) / 8_388_607
++        }
++    }
++
++    func testRecordedGestureSurvivesReopeningAndRepeatsInTheExportedWAV() async throws {
++        let original = source()
++        let song = try await MainActor.run { try Self.accepted(original).song }
++        let recorded = try await MainActor.run {
++            let store = ProjectStore(project: song)
++            var capture = PhoneMotionRecording()
++            // Open the send across the click, then level the phone before the repeat is due.
++            for (tick, tilt) in [(0.0, 0.5), (150, 1), (300, 1), (480, 0.5), (2000, 0.5)] {
++                capture.record(at: tick) { $0 == .motionTiltX ? tilt : nil }
++            }
++            XCTAssertEqual(try capture.commit(to: store).channels, 1)
++            return store.project
++        }
++        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
++        defer { try? FileManager.default.removeItem(at: folder) }
++        let library = ProjectLibrary(directory: folder)
++        let package = library.newURL(for: "Motion echo")
++        try library.write(recorded, to: package)
++        let media = try XCTUnwrap(recorded.media.first)
++        let mediaURL = try XCTUnwrap(media.url(in: package))
++        try FileManager.default.createDirectory(at: mediaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
++        let reference = click()
++        try WAVFile.data(left: reference, right: reference, sampleRate: rate).write(to: mediaURL)
++        let reopened = try library.read(package)
++        let before = try exported(song, from: package, to: folder.appendingPathComponent("unrecorded.wav"))
++        let after = try exported(reopened, from: package, to: folder.appendingPathComponent("recorded.wav"))
++        XCTAssertTrue(before[12_000...].allSatisfy { $0 == 0 })
++        try checkEcho(in: after)
++    }
++}
+diff --git a/EchoelStudio/Engine/Tests/EchoelKernelsTests/MotionEchoProposalTests.swift b/EchoelStudio/Engine/Tests/EchoelKernelsTests/MotionEchoProposalTests.swift
+new file mode 100644
+index 0000000..6b63511
+--- /dev/null
++++ b/EchoelStudio/Engine/Tests/EchoelKernelsTests/MotionEchoProposalTests.swift
+@@ -0,0 +1,73 @@
++import EchoelCore
++import EchoelKernels
++import XCTest
++
++final class MotionEchoProposalTests: XCTestCase {
++    private func applying(_ idea: MotionEchoIdea, to song: Project) throws -> Project {
++        var candidate = song
++        for command in idea.commands { try command.apply(to: &candidate) }
++        return candidate
++    }
++
++    func testFullTiltChangesOnlyTheTemporarySendAndLeavesEveryOtherTiltRoutePlaying() throws {
++        let source = Track(name: "Arp", kind: .instrument)
++        let other = Track(name: "Keys", kind: .instrument)
++        let otherRoute = ModulationRoute(source: .motionTiltX, target: .pan(other.id), depth: 0.4, polarity: .bipolar)
++        let song = Project(tempo: 150, tracks: [source, other], modRoutes: [otherRoute])
++        let idea = try MotionEchoIdea(in: song, track: source.id)
++        let candidate = try applying(idea, to: song)
++        let full = try idea.fullTiltAudition(in: candidate)
++        XCTAssertEqual(full.modRoutes, [otherRoute])
++        XCTAssertEqual(candidate.modRoutes.count, 2)
++        XCTAssertEqual(candidate.track(source.id)?.send(to: idea.returnTrack)?.levelDB, MixerStrip.volumeRange.lowerBound)
++        let level = try XCTUnwrap(full.track(source.id)?.send(to: idea.returnTrack)?.levelDB)
++        XCTAssertEqual(pow(10, level / 20), 0.25, accuracy: 1e-12)
++        XCTAssertEqual(try applying(idea, to: song), candidate)
++        XCTAssertThrowsError(try idea.fullTiltAudition(in: song))
++        XCTAssertThrowsError(try idea.fullTiltAudition(in: full))
++        let second = try MotionEchoIdea(in: song, track: source.id)
++        XCTAssertThrowsError(try second.fullTiltAudition(in: candidate))
++    }
++
++    func testRenamedReturnAndDisabledRouteStillBelongToTheInstalledEcho() throws {
++        let source = Track(name: "Vocal", kind: .audio)
++        var song = Project(tempo: 150, tracks: [source])
++        try Command.setOutput(source.id, channel: 4).apply(to: &song)
++        let first = try MotionEchoIdea(in: song, track: source.id)
++        var installed = try applying(first, to: song)
++        let index = try XCTUnwrap(installed.trackIndex(first.returnTrack))
++        XCTAssertEqual(installed.tracks[index].output, 4)
++        installed.tracks[index].name = "My throw"
++        var route = try XCTUnwrap(installed.modRoutes.first)
++        route.enabled = false
++        try Command.setModRoute(route).apply(to: &installed)
++        XCTAssertThrowsError(try MotionEchoIdea(in: installed, track: source.id))
++    }
++
++    func testDelayUsesTheTempoAtTheSpecifiedTickAndRefusesUnrepresentableTimes() throws {
++        let track = Track(name: "Clicks", kind: .audio)
++        var song = Project(tempo: 150, tracks: [track])
++        try Command.setTempoChange(at: 1920, bpm: 90).apply(to: &song)
++        XCTAssertEqual(try MotionEchoIdea(in: song, track: track.id, at: 0).delaySeconds, 0.3, accuracy: 1e-12)
++        XCTAssertEqual(try MotionEchoIdea(in: song, track: track.id, at: 1920).delaySeconds, 0.5, accuracy: 1e-12)
++        XCTAssertEqual(try MotionEchoIdea(in: song, track: track.id, playingTempo: 125).delaySeconds, 0.36, accuracy: 1e-12)
++        for invalid in [Double.nan, .infinity, 0, -1] {
++            XCTAssertThrowsError(try MotionEchoIdea(in: song, track: track.id, playingTempo: invalid))
++        }
++        try Command.setTempo(bpm: 20).apply(to: &song)
++        XCTAssertThrowsError(try MotionEchoIdea(in: song, track: track.id))
++        try Command.setTempo(bpm: 22.5).apply(to: &song)
++        XCTAssertEqual(try MotionEchoIdea(in: song, track: track.id).delaySeconds, 2, accuracy: 1e-12)
++        XCTAssertThrowsError(try MotionEchoIdea(in: song, track: track.id, at: -1))
++        XCTAssertThrowsError(try MotionEchoIdea(in: song, track: track.id, at: .max))
++    }
++
++    func testUnsupportedTracksAreRejected() {
++        let picture = Track(name: "Scene", kind: .video)
++        let bus = Track(name: "Hall", kind: .returnTrack)
++        let song = Project(tracks: [picture, bus])
++        for invalid in [picture.id, bus.id, TrackID()] {
++            XCTAssertThrowsError(try MotionEchoIdea(in: song, track: invalid))
++        }
++    }
++}
+
+base-commit: 8d95307b6557866163b743b35bbb79a1cdb7fd73
+-- 
+2.56.1
