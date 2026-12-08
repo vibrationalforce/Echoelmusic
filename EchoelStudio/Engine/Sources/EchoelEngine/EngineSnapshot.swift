@@ -423,15 +423,32 @@ public struct EngineSnapshot: Sendable {
                 return SendTap(bus: bus, gainLeft: left * level, gainRight: right * level, moving: movingSend)
             }
         }
-        // A key comes from the bus of an instrument track that plays in this plan. An insert keyed
-        // from any other track, or one whose effect is not in the chain, hears itself.
-        var keySources: [TrackID: Int] = [:]
-        for events in plan.tracks where project.track(events.track) != nil { keySources[events.track] = slots[events.track] }
+        func loadedSample(_ track: Track) -> SampleBuffer? {
+            track.instrument.device == .sampler ? track.instrument.sample.flatMap { samples[$0] } : nil
+        }
+        func loadedUnit(_ track: Track) -> (any HostedInstrument)? {
+            guard track.instrument.device == .plugin, let unit = units[track.id], unit.sampleRate == sampleRate else { return nil }
+            return unit
+        }
+        var keySources: [TrackID: (slot: Int, carrierAvailable: Bool)] = [:]
+        for events in plan.tracks {
+            guard let source = project.track(events.track), let slot = slots[events.track] else { continue }
+            // An available carrier may be intentionally silent between notes. A missing carrier
+            // leaves the vocoder dry until its instrument or media becomes available again.
+            let available = switch source.instrument.device {
+            case .synth, .drums: true
+            case .sampler: loadedSample(source) != nil
+            case .plugin: loadedUnit(source) != nil
+            case .unrecognized: false
+            }
+            keySources[events.track] = (slot, available)
+        }
         let keyed = { (track: Track, chain: [any HostedProcessor]) -> [KeyTap] in
             track.inserts.compactMap { insert -> KeyTap? in
-                guard let key = insert.keyInput, let slot = keySources[key.track],
+                guard let key = insert.keyInput, let source = keySources[key.track],
+                      insert.plugin != StudioVocoder.component || source.carrierAvailable,
                       let effect = chain.first(where: { $0.insert == insert.id }) else { return nil }
-                return KeyTap(effect: effect, slot: slot)
+                return KeyTap(effect: effect, slot: source.slot)
             }
         }
         let clipSong = RegionWarp.song(forClipsOf: project)
@@ -441,10 +458,11 @@ public struct EngineSnapshot: Sendable {
             let (output, into) = route(track)
             let (left, right) = outward ? Self.gains(track: track.mixer, master: into) : (0, 0)
             // What the comp of the track's take folders chooses, crossfaded at its cuts (Recovery 4).
-            let regions = track.playedRegions(in: project).compactMap { region in
+            var regions = track.playedRegions(in: project).compactMap { region in
                 Self.resolve(region, samples: samples, time: conversion, sampleRate: sampleRate,
                              project: project, warped: warped)
             }
+            Self.connectContinuousRegions(&regions)
             let inputs = Self.monitored(monitoring[track.id], right: monitoringRight[track.id])
             let loops = track.clips.compactMap { clip -> AudioLoop? in
                 guard let audio = clip.audio, let buffer = samples[audio.media], sampleRate > 0, sampleRate.isFinite else { return nil }
@@ -507,8 +525,7 @@ public struct EngineSnapshot: Sendable {
                         gainLeft: left, gainRight: right,
                         values: values, device: device,
                         builtInIndex: InstrumentDevice.builtIn.firstIndex(of: device) ?? -1,
-                        sample: track.instrument.device == .sampler ? track.instrument.sample.flatMap { samples[$0] } : nil,
-                        unit: track.instrument.device == .plugin ? units[events.track].flatMap { $0.sampleRate == sampleRate ? $0 : nil } : nil,
+                        sample: loadedSample(track), unit: loadedUnit(track),
                         inserts: inserts(events.track), sends: sends(track, audible), output: output,
                         clips: events.clips, eventsRevision: revisions[events.track] ?? generation,
                         mix: outward ? moving(track, output < 0) : nil, patchLanes: patchLanes, patchRoutes: patchRoutes)
@@ -654,6 +671,56 @@ public struct EngineSnapshot: Sendable {
                               length: Double(length), step: step)
         resolved.envelope = envelope(of: region, playing: length)
         return resolved
+    }
+
+    /// Extend only the automatic click guards across edits which keep the same source phase
+    /// and level. This runs while compiling the snapshot; each region retains its own identity
+    /// for gain edits, take selection and the playback cursor.
+    private static func connectContinuousRegions(_ regions: inout [Region]) {
+        guard regions.count > 1 else { return }
+        struct Edge: Hashable {
+            let time: Int64
+            let source: ObjectIdentifier
+            let frame: Double
+            let step: Double
+            let gain: Float
+        }
+        var heads: [Edge: Int] = [:], tails: [Edge: Int] = [:]
+        for (index, region) in regions.enumerated() {
+            let source = ObjectIdentifier(region.buffer)
+            if region.envelope.fadeIn == 0 {
+                let head = Edge(time: region.startSample, source: source, frame: region.offset,
+                                step: region.step, gain: region.envelope.gain)
+                heads[head] = heads[head] == nil ? index : -1
+            }
+            if region.envelope.fadeOut == 0,
+               abs(Double(region.endSample - region.startSample) * region.step - region.length) < 1e-7 {
+                let tail = Edge(time: region.endSample, source: source, frame: region.offset + region.length,
+                                step: region.step, gain: region.envelope.gain)
+                tails[tail] = tails[tail] == nil ? index : -1
+            }
+        }
+        // Other clips may overlap an edit on the same lane. Only connect unique partners;
+        // multiple coincident sides keep their own declick envelopes.
+        var next: [Int: Int] = [:], joined = Set<Int>()
+        for (edge, head) in heads where head >= 0 {
+            if let tail = tails[edge], tail >= 0 {
+                next[tail] = head
+                joined.insert(head)
+            }
+        }
+        for first in next.keys where !joined.contains(first) {
+            let startFrame = regions[first].offset
+            var last = first
+            while let index = next[last] { last = index }
+            let endFrame = regions[last].offset + regions[last].length
+            var index: Int? = first
+            while let i = index {
+                regions[i].envelope.continuousBefore = regions[i].offset - startFrame
+                regions[i].envelope.continuousAfter = endFrame - (regions[i].offset + regions[i].length)
+                index = next[i]
+            }
+        }
     }
 
     /// A region's level and fades as the buffer plays them: the fades held inside the frames that

@@ -3613,3 +3613,57 @@ final class BakeCancellation: @unchecked Sendable {
         return stopped
     }
 }
+
+
+extension DocumentController {
+    /// Generated footage remains in a private staging package until every shot is
+    /// ready. This is synchronous on the main actor so a document switch cannot
+    /// split the media move and the single project edit.
+    func addFilm(_ film: FilmStoryboard, picture: [MediaFile], narration: [AudioFileImport.Imported?],
+                 sourceAudio: [AudioFileImport.Imported?], offsets: [Int], from staging: URL,
+                 at start: Tick, in original: Project, generation: Int,
+                 subtitles: Bool, score: Bool) throws -> ClosedRange<Tick> {
+        guard store.documentGeneration == generation, store.project == original, !packageIsBusy else {
+            throw FilmDirectorError.changed
+        }
+        guard picture.count == narration.count, sourceAudio.count == picture.count, offsets.count == picture.count else { throw FilmStoryboard.Failure.material }
+        let media = picture.indices.map { FilmStoryboard.Media(picture: picture[$0], voice: narration[$0]?.file,
+            sourceSecond: offsets[$0], sourceAudio: sourceAudio[$0]?.file) }
+        let importedAudio = (narration + sourceAudio).compactMap { $0 }
+        let commands = try film.placement(in: original, at: start, media: media, subtitles: subtitles, score: score)
+        let boundaries = try film.boundaries(in: original, startingAt: start)
+        var candidate = original
+        for command in commands { try command.apply(to: &candidate) }
+        var channels = mediaChannels
+        for item in importedAudio { channels[item.file.id] = item.channels }
+        guard candidate.newlySilencedMedia(budget: AudioFileImport.songBudgetBytes, comparedTo: original, channels: channels).isEmpty else {
+            throw FilmDirectorError.budget
+        }
+        starterKeepsItsOwnPackage()
+        followMovedPackage()
+        guard let package = currentURL else { throw FilmDirectorError.changed }
+        let files = picture.filter { original.mediaFile($0.id) == nil } + importedAudio.map(\.file)
+        var moved: [URL] = []
+        do {
+            if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
+            for file in files {
+                guard let source = file.url(in: staging), let target = file.url(in: package) else {
+                    throw FilmStoryboard.Failure.material
+                }
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: source, to: target)
+                moved.append(target)
+            }
+            try store.perform(commands, title: "Add Film Storyboard")
+        } catch {
+            for url in moved { try? FileManager.default.removeItem(at: url) }
+            throw error
+        }
+        for item in importedAudio {
+            samples[item.file.id] = item.buffer
+            mediaChannels[item.file.id] = item.channels
+        }
+        mediaRevision += 1
+        return boundaries[0]...boundaries[boundaries.count - 1]
+    }
+}

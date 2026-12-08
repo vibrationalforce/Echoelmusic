@@ -26,6 +26,7 @@ if source.count('\n@main\n') != 1:
 p.write_text(source.replace('\n@main\n', '\n', 1))
 PY
 cp "$here/DocumentExportAcceptance.swift" "$work/Studio/App/DocumentExportAcceptance.swift"
+cp "$here/FilmDirectorAcceptance.swift" "$work/Studio/App/FilmDirectorAcceptance.swift"
 cp "$here/Probe.swift" "$work/Studio/App/MediaAcceptanceApp.swift"
 cp "$here/NoteAndImpulseAcceptance.swift" "$work/Studio/App/NoteAndImpulseAcceptance.swift"
 cp "$here/OriginalMIDI2Acceptance.swift" "$work/Studio/App/OriginalMIDI2Acceptance.swift"

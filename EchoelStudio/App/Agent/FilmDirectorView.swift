@@ -1,12 +1,16 @@
 import EchoelCore
 import Foundation
 import SwiftUI
+import Observation
 import UniformTypeIdentifiers
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
 
-private enum FilmDirectorError: String, LocalizedError {
+enum FilmDirectorError: String, LocalizedError {
+    case changed = "The song changed or is busy. Render the storyboard again when the song is ready."
+    case budget = "The narration would exceed this device's song memory budget."
+    case voiceLength = "This narration needs more than 30 seconds. Shorten it or split the shot."
     case brief = "Use a brief from 1 to 1,200 characters."
     var errorDescription: String? { rawValue }
 }
@@ -30,7 +34,7 @@ private struct WrittenFilm {
 }
 
 @available(iOS 26.0, *)
-@MainActor private func writeFilm(_ brief: String) async throws -> FilmStoryboard {
+@MainActor func draftFilmStoryboard(_ brief: String) async throws -> FilmStoryboard {
     guard (1...1200).contains(brief.trimmingCharacters(in: .whitespacesAndNewlines).count) else { throw FilmDirectorError.brief }
     let session = LanguageModelSession(model: SystemLanguageModel.default, tools: [],
         instructions: "Write a practical short film in the user's language. Use short visual directions and short narration. The user will edit all shots before any footage is made.")
@@ -58,28 +62,37 @@ private struct FilmScriptFile: FileDocument {
     }
 }
 
+@Observable private final class FilmWorkingImages {
+    var files: [Int: URL] = [:]
+    deinit { for url in files.values { try? FileManager.default.removeItem(at: url) } }
+}
+
 struct FilmDirectorView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
-    @Environment(StudioRouter.self) private var router
 
     @State private var film = FilmStoryboard(title: "Untitled Film", continuity: "", shots: [
         .init(title: "Opening", visual: "", narration: "", durationSeconds: 5)
     ])
+    @State private var images = FilmWorkingImages()
     @State private var selected: [Int: MediaID] = [:]
     @State private var offsets: [Int: Int] = [:]
-    @State private var brief = ""
     @State private var importingTake = false
+    @State private var locationSound = true
+    private var takes: [MediaFile] { store.project.media.filter { $0.kind == .video } }
+    @State private var brief = ""
+    @State private var voiceID = ""
     @State private var subtitles = true
     @State private var score = false
     @State private var feedback = ""
     @State private var work: Task<Void, Never>?
+    @State private var movieURL: URL?
     @State private var lastRange: ClosedRange<Tick>?
     @State private var appliedGeneration: Int?
     @State private var saving = false
     @State private var opening = false
-    private var takes: [MediaFile] { store.project.media.filter { $0.kind == .video } }
+    @State private var voices: [FilmNarrationRenderer.Voice] = []
 
     var body: some View {
         Form {
@@ -90,16 +103,16 @@ struct FilmDirectorView: View {
                         TextField("Describe your film", text: $brief, axis: .vertical)
                         Button("Draft Storyboard with EchoelAI") {
                             launch {
-                                let draft = try await writeFilm(brief)
+                                let draft = try await draftFilmStoryboard(brief)
                                 try Task.checkCancellation()
-                                clearSelection()
+                                clearStills()
                                 film = draft
                                 feedback = "Review the storyboard before rendering."
                             }
                         }.disabled(brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 } else {
-                    Text("The local language model is unavailable. You can write and edit the storyboard here.")
+                    Text("The local language model is unavailable. You can write a storyboard and render it here.")
                 }
                 #else
                 Text("Write your storyboard below. Rendering takes place on this device.")
@@ -117,31 +130,47 @@ struct FilmDirectorView: View {
                     Section("Shot \(index + 1)") {
                         TextField("Shot title", text: $film.shots[index].title)
                         TextField("Visual direction", text: $film.shots[index].visual, axis: .vertical)
-                        TextField("Subtitle or narration script", text: $film.shots[index].narration, axis: .vertical)
+                        TextField("Narration or subtitle", text: $film.shots[index].narration, axis: .vertical)
                         Stepper("\(film.shots[index].durationSeconds) seconds", value: $film.shots[index].durationSeconds, in: 1...30)
-                        Picker("Project take", selection: Binding<MediaID?>(get: { selected[index] }, set: { selected[index] = $0 })) {
-                            Text("Choose footage").tag(Optional<MediaID>.none)
+                        Picker("Picture source", selection: Binding<MediaID?>(get: { selected[index] }, set: { selected[index] = $0 })) {
+                            Text("Generate a shot").tag(Optional<MediaID>.none)
                             ForEach(takes, id: \.id) { take in Text(take.name).tag(Optional(take.id)) }
                         }
-                        Stepper("Start in take · \(offsets[index] ?? 0) s", value: Binding(get: { offsets[index] ?? 0 }, set: { offsets[index] = $0 }), in: 0...604_800)
+                        if selected[index] != nil {
+                            Stepper("Start in take · \(offsets[index] ?? 0) s", value: Binding(get: { offsets[index] ?? 0 }, set: { offsets[index] = $0 }), in: 0...604_800)
+                        } else {
+                            FilmStillGeneration(shotDescription: film.continuity + "\n" + film.shots[index].visual) { url in
+                                if let old = images.files.updateValue(url, forKey: index) { try? FileManager.default.removeItem(at: old) }
+                            }
+                            if images.files[index] != nil {
+                                Button("Remove Shot Image") {
+                                    if let url = images.files.removeValue(forKey: index) { try? FileManager.default.removeItem(at: url) }
+                                }
+                            }
+                        }
                     }
                 }
                 Section {
+                    Button("Import Video into Song") { importingTake = true }
                     Button("Add Shot") {
                         film.shots.append(.init(title: "Shot \(film.shots.count + 1)", visual: "", narration: "", durationSeconds: 5))
                     }.disabled(film.shots.count >= 8)
                     Button("Remove Last Shot") {
+                        if let url = images.files.removeValue(forKey: film.shots.count - 1) { try? FileManager.default.removeItem(at: url) }
                         selected.removeValue(forKey: film.shots.count - 1)
                         offsets.removeValue(forKey: film.shots.count - 1)
                         film.shots.removeLast()
                     }.disabled(film.shots.count < 2)
                 }
                 Section("Sound and edit") {
-                    Button("Import Video into Song") { importingTake = true }
+                    Picker("Narrator", selection: $voiceID) {
+                        Text("No voice").tag("")
+                        ForEach(voices) { voice in Text("\(voice.name) · \(voice.language)").tag(voice.id) }
+                    }
+                    Toggle("Include audio from selected takes", isOn: $locationSound)
                     Toggle("Create editable subtitles", isOn: $subtitles)
                     Toggle("Add a MIDI score in the song key", isOn: $score)
-                    Button("Apply Cut at Playhead") { applyCut() }
-                        .disabled((try? film.validate()) == nil || film.shots.indices.contains { selected[$0] == nil })
+                    Button("Render and Add at Playhead") { render() }.disabled((try? film.validate()) == nil)
                     if let range = lastRange, appliedGeneration == store.documentGeneration {
                         Button("Export Film with Song Mix") {
                             launch {
@@ -153,10 +182,13 @@ struct FilmDirectorView: View {
                                     return
                                 }
                                 try Task.checkCancellation()
-                                router.share(url)
+                                movieURL = url
                                 feedback = "Film ready to share."
                             }
                         }
+                    }
+                    if let movieURL, appliedGeneration == store.documentGeneration {
+                        ShareLink("Share Film", item: movieURL)
                     }
                 }
             }.disabled(work != nil)
@@ -164,6 +196,7 @@ struct FilmDirectorView: View {
             if !feedback.isEmpty { Text(feedback) }
         }
         .navigationTitle("Film Director")
+        .onAppear { voices = FilmNarrationRenderer.availableVoices() }
         .onDisappear { work?.cancel() }
         .sheet(isPresented: $importingTake) {
             FilmMediaPicker { url in
@@ -185,7 +218,7 @@ struct FilmDirectorView: View {
                 defer { try? handle.close() }
                 let content = try handle.read(upToCount: 32_769) ?? Data()
                 let read = try FilmStoryboard.read(content)
-                clearSelection()
+                clearStills()
                 film = read
             } catch { feedback = error.localizedDescription }
         }
@@ -202,29 +235,81 @@ struct FilmDirectorView: View {
         }
     }
 
-    private func clearSelection() {
+    private func clearStills() {
+        for url in images.files.values { try? FileManager.default.removeItem(at: url) }
+        images.files = [:]
         selected = [:]
         offsets = [:]
     }
 
-    private func applyCut() {
-        do {
-            let original = store.project
-            let start = max(0, engine.playheadTick(in: original))
-            let media = try film.shots.indices.map { index in
-                guard let id = selected[index], let take = original.mediaFile(id) else { throw FilmStoryboard.Failure.material }
-                return FilmStoryboard.Media(picture: take, voice: nil, sourceSecond: offsets[index] ?? 0)
+    private func render() {
+        movieURL = nil
+        let project = store.project, generation = store.documentGeneration
+        let start = max(0, engine.playheadTick(in: project))
+        let shotImages = images.files, voice = voiceID, chosen = selected, sourceOffsets = offsets
+        let keepSourceAudio = locationSound
+        var plan = film
+        launch {
+            try plan.validate()
+            let fm = FileManager.default
+            let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let staging = folder.appendingPathComponent("Prepared.echoel", isDirectory: true)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: folder) }
+            var pictures: [MediaFile] = [], narration: [AudioFileImport.Imported?] = []
+            var sounds: [AudioFileImport.Imported?] = [], sourceStarts: [Int] = []
+            for index in plan.shots.indices {
+                try Task.checkCancellation()
+                feedback = "Rendering shot \(index + 1) of \(plan.shots.count)…"
+                let shot = plan.shots[index]
+                var audio: AudioFileImport.Imported?
+                if !voice.isEmpty, !shot.narration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let wav = folder.appendingPathComponent("Narration-\(index + 1).wav")
+                    let read = try await FilmNarrationRenderer.render(shot.narration, voiceID: voice, to: wav)
+                    let seconds = ceil(Double(read.frameCount) / read.sampleRate)
+                    guard seconds.isFinite, seconds > 0, seconds <= 30 else { throw FilmDirectorError.voiceLength }
+                    plan.shots[index].durationSeconds = max(shot.durationSeconds, Int(seconds))
+                    try plan.validate()
+                    audio = try await Task.detached(priority: .userInitiated) {
+                        try AudioFileImport.importFile(wav, into: staging)
+                    }.value
+                }
+                narration.append(audio)
+                if let id = chosen[index] {
+                    guard let picture = project.mediaFile(id), let url = documents.mediaURL(picture) else {
+                        throw FilmStoryboard.Failure.material
+                    }
+                    let offset = sourceOffsets[index] ?? 0, length = plan.shots[index].durationSeconds
+                    guard Double(offset + length) <= Double(picture.frameCount) / picture.sampleRate + 0.00001 else {
+                        throw FilmStoryboard.Failure.material
+                    }
+                    pictures.append(picture)
+                    sourceStarts.append(offset)
+                    if keepSourceAudio, let sound = try await FilmLocationSound.extract(url, start: offset, duration: length, in: folder) {
+                        let copy = try await Task.detached(priority: .userInitiated) { try AudioFileImport.importFile(sound, into: staging) }.value
+                        sounds.append(copy)
+                    } else { sounds.append(nil) }
+                    continue
+                }
+                sourceStarts.append(0)
+                sounds.append(nil)
+                let movie = folder.appendingPathComponent("Shot-\(index + 1).mp4")
+                let image = shotImages[index].map { [0: $0] } ?? [:]
+                try await FilmShotRenderer.render([plan.shots[index]], to: movie, stills: image)
+                var picture = try await VideoFileImport.importFile(movie, into: staging)
+                picture.name = shot.title
+                pictures.append(picture)
             }
-            let commands = try film.placement(in: original, at: start, media: media, subtitles: subtitles, score: score)
-            let times = try film.boundaries(in: original, startingAt: start)
-            try store.perform(commands, title: "Add Film Storyboard")
-            lastRange = times[0]...times[times.count - 1]
+            try Task.checkCancellation()
+            lastRange = try documents.addFilm(plan, picture: pictures, narration: narration,
+                sourceAudio: sounds, offsets: sourceStarts, from: staging, at: start, in: project, generation: generation,
+                subtitles: subtitles, score: score)
             appliedGeneration = store.documentGeneration
-            feedback = "Added \(media.count) editable shots. Undo removes the film edit."
-        } catch { feedback = error.localizedDescription }
+            film = plan
+            feedback = "Added \(pictures.count) editable shots to the song. Undo removes the film edit."
+        }
     }
 }
-
 private struct FilmMediaPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var choosing = false

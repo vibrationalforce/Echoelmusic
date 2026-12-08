@@ -77,11 +77,13 @@ extension FilmStoryboard {
         public let picture: MediaFile
         public let voice: MediaFile?
         public let sourceSecond: Int
+        public let sourceAudio: MediaFile?
 
-        public init(picture: MediaFile, voice: MediaFile?, sourceSecond: Int = 0) {
+        public init(picture: MediaFile, voice: MediaFile?, sourceSecond: Int = 0, sourceAudio: MediaFile? = nil) {
             self.picture = picture
             self.voice = voice
             self.sourceSecond = sourceSecond
+            self.sourceAudio = sourceAudio
         }
     }
 
@@ -91,10 +93,13 @@ extension FilmStoryboard {
                           subtitles: Bool, score: Bool) throws -> [Command] {
         let ticks = try boundaries(in: project, startingAt: start)
         guard media.count == shots.count else { throw Failure.material }
-        let pictureTrack = TrackID(), voiceTrack = TrackID(), scoreTrack = TrackID()
+        let pictureTrack = TrackID(), voiceTrack = TrackID(), soundTrack = TrackID(), scoreTrack = TrackID()
         var commands: [Command] = [.addTrack(id: pictureTrack, name: title, kind: .video, index: 0)]
         if media.contains(where: { $0.voice != nil }) {
             commands.append(.addTrack(id: voiceTrack, name: "Narration", kind: .audio, index: nil))
+        }
+        if media.contains(where: { $0.sourceAudio != nil }) {
+            commands.append(.addTrack(id: soundTrack, name: "Location sound", kind: .audio, index: nil))
         }
         if score {
             commands += [.addTrack(id: scoreTrack, name: "Film score", kind: .instrument, index: nil),
@@ -131,6 +136,16 @@ extension FilmStoryboard {
                 }
                 try register(voice)
                 commands.append(.placeAudio(track: voiceTrack, id: RegionID(), media: voice.id, start: from))
+            }
+            if let audio = media[index].sourceAudio {
+                guard audio.kind == .audio, audio.sampleRate.isFinite, (1...768_000).contains(audio.sampleRate), audio.frameCount > 0 else {
+                    throw Failure.material
+                }
+                try register(audio)
+                let region = RegionID()
+                let duration = min(audio.frameCount, Int((Double(shot.durationSeconds) * audio.sampleRate).rounded()))
+                commands += [.placeAudio(track: soundTrack, id: region, media: audio.id, start: from),
+                             .trimRegion(track: soundTrack, region, offset: 0, length: duration)]
             }
             if subtitles, !shot.narration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 guard !project.subtitles.contains(where: { $0.start < to && from < $0.end }) else { throw Failure.overlap }

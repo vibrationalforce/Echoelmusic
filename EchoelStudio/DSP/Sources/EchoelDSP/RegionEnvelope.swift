@@ -39,6 +39,10 @@ public struct RegionEnvelope: Sendable, Equatable {
     public var fadeOut: Double
     public var fadeInShape: FadeShape
     public var fadeOutShape: FadeShape
+    /// Adjacent frames of the very same playback on the other side of a lossless edit.
+    /// The file bounds still apply to this region. Only the automatic click guard spans the cut.
+    public var continuousBefore: Double = 0
+    public var continuousAfter: Double = 0
 
     public static let unity = RegionEnvelope()
 
