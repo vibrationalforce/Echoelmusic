@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Read-only, stdlib-only contract check for Studio's public feature handover.
+
+Run from repository root:
+  python3 EchoelStudio/Support/CI/check_feature_matrix.py
+  python3 EchoelStudio/Support/CI/test_feature_matrix.py
+
+Does NOT verify real device behavior or private repo permissions. No filesystem writes.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path, PurePosixPath
+
+STUDIO = Path(__file__).resolve().parents[2]
+JSON_PATH = STUDIO / "FEATURE_MATRIX.json"
+MD_PATH = STUDIO / "FEATURE_MATRIX.md"
+SHA = re.compile(r"^[0-9a-f]{40}$")
+ID = re.compile(r"^ST-\d{3}$")
+VISIBLE_ID = re.compile(r"^\|\s*(ST-\d{3})\s*\|", re.MULTILINE)
+VALID_STATUS = {
+    "SOURCE_CANDIDATE", "DRAFT_ONLY", "INDEPENDENT_REFERENCE_CANDIDATE",
+    "CI_PASS_CANDIDATE", "PROPOSED", "RESEARCH_ONLY", "MIXED",
+    "DEFERRED", "BLOCKED_CI", "RELEASE_VALID_ACCESS_UNKNOWN", "BLOCKED_ACCESS",
+}
+OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "UNMAPPED"}
+
+
+def validate(data: dict, markdown: str) -> list[str]:
+    errors: list[str] = []
+    if data.get("schema") != "echoelmusic-studio-feature-evidence-v1":
+        errors.append("schema: wrong or missing version")
+    if data.get("snapshot_date") != "2026-12-08":
+        errors.append("snapshot: must be independently re-dated when this ledger changes")
+    refs = data.get("provenance_refs")
+    if not isinstance(refs, dict):
+        return errors + ["provenance_refs: missing map"]
+    for key in ("main", "pr561", "pr563", "pr565", "pr569", "pr574", "pr575"):
+        if not SHA.fullmatch(str(refs.get(key, ""))):
+            errors.append(f"provenance_refs.{key}: expected a full 40-digit Git SHA")
+    meta = data.get("metadata") or {}
+    if meta.get("main_sha") != refs.get("main") or meta.get("integrated_candidate_sha") != refs.get("pr569"):
+        errors.append("metadata: main/integrated candidate SHA differs from provenance")
+    if "private" not in (meta.get("private_governance_condition") or "").lower():
+        errors.append("metadata: explicit private-repo access boundary missing")
+    rows = data.get("rows")
+    if not isinstance(rows, list) or len(rows) < 120:
+        return errors + ["rows: expected at least 120 independently indexed actions"]
+    ids: set[str] = set()
+    domains: set[str] = set()
+    for i, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            errors.append(f"row[{i}]: not an object")
+            continue
+        id_ = row.get("id")
+        if not isinstance(id_, str) or not ID.fullmatch(id_):
+            errors.append(f"row[{i}]: invalid stable ID")
+            continue
+        if id_ in ids:
+            errors.append(f"{id_}: duplicate ID")
+        ids.add(id_)
+        if id_ != f"ST-{i:03d}":
+            errors.append(f"{id_}: unexpected index/order, IDs may have drifted")
+        for field in ("domain", "feature", "musician_action", "independent_acceptance",
+                      "baseline_evidence", "device_status", "open_gap", "trace"):
+            if not isinstance(row.get(field), str) or not row[field].strip():
+                errors.append(f"{id_}: missing {field}")
+        domains.add(str(row.get("domain", "")))
+        if row.get("status") not in VALID_STATUS:
+            errors.append(f"{id_}: unsupported evidence status")
+        ref = row.get("evidence_ref")
+        if ref not in refs or not SHA.fullmatch(str(refs.get(ref, ""))):
+            errors.append(f"{id_}: unpinned evidence_ref {ref!r}")
+        owner = row.get("code_owner")
+        owner_status = row.get("ownership_check")
+        if not isinstance(owner, str) or not owner:
+            errors.append(f"{id_}: code owner must be an explicit path or UNMAPPED_IN_BASELINE")
+        elif owner == "UNMAPPED_IN_BASELINE":
+            if owner_status != "UNMAPPED" or row.get("ownership_ref") is not None:
+                errors.append(f"{id_}: unmapped owner falsely represented as verified")
+        else:
+            p = PurePosixPath(owner)
+            if (owner.startswith("/") or ".." in p.parts
+                    or not owner.startswith(("EchoelStudio/", "docs/", "scripts/", "fastlane/"))):
+                errors.append(f"{id_}: unsafe or out-of-scope code_owner")
+            if owner_status not in OWNERSHIP - {"UNMAPPED"}:
+                errors.append(f"{id_}: mapped code_owner lacks exact-tree proof")
+            expected = {"PR569_TREE": "pr569", "PR574_TREE": "pr574",
+                        "PR575_TREE": "pr575"}.get(owner_status)
+            if row.get("ownership_ref") != expected:
+                errors.append(f"{id_}: code_owner tree and source SHA do not match")
+        if row.get("device_status") == "DEVICE_VERIFIED" and not row.get("device_evidence"):
+            errors.append(f"{id_}: device claim has no independent evidence")
+        if row.get("status") == "BLOCKED_CI" and "fail" not in (
+                str(row.get("independent_acceptance")) + str(row.get("open_gap"))).lower() \
+                and "unconfirmed" not in str(row.get("independent_acceptance")).lower():
+            errors.append(f"{id_}: blocked status lacks a reproducible failing criterion")
+        if row.get("status") == "RELEASED" or row.get("device_status") == "SHIPPED":
+            errors.append(f"{id_}: this dated audit has no proof for shipped row status")
+    if len(domains) < 20:
+        errors.append("domain coverage unexpectedly shrank")
+    md_ids = VISIBLE_ID.findall(markdown)
+    if len(md_ids) != len(rows) or set(md_ids) != ids or len(md_ids) != len(set(md_ids)):
+        errors.append("Markdown/JSON mismatch: IDs absent, extra or duplicated")
+    if "TestFlight" not in markdown or "private" not in markdown.lower():
+        errors.append("public matrix must preserve release and private access caveats")
+    return errors
+
+
+def main() -> int:
+    try:
+        data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+        md = MD_PATH.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        print(f"Matrix could not be read: {exc}", file=sys.stderr)
+        return 2
+    errors = validate(data, md)
+    if errors:
+        print("\n".join(f"FAIL: {error}" for error in errors), file=sys.stderr)
+        return 1
+    print(f"OK: {len(data['rows'])} Studio feature actions, "
+          f"{len(set(row['domain'] for row in data['rows']))} domains; "
+          "owner paths declared, release/privacy boundaries intact. "
+          "This does not prove runtime or device completion.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
