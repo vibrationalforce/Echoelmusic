@@ -78,111 +78,16 @@ struct ClipEditorView: View {
         let track = store.project.track(trackID)
         let showsRoll = showsPianoRoll(track)
         NavigationStack {
-            Group {
-                if let track, page == .sound {
-                    SoundPanel(track: track)
-                } else if let track, let clip = editedClip(track), !showsRoll && clip.audio == nil {
-                    let meter = store.project.clipMeter(clip.id)
-                    let choice = snap.stepGridChoice(meter: meter)
-                    StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: choice.editorStep(meter: meter),
-                                 drumKit: track.instrument.device == .drums, audition: audition, selected: $stepSelection)
-                } else if let track, let clip = editedClip(track) {
-                    PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
-                              snap: snap, audition: audition, selected: $rollSelection)
-                } else if let track, clipID == nil {
-                    emptyState(track)
-                } else if track != nil {
-                    Text("This clip was deleted.")
-                        .foregroundStyle(Theme.Color.textSecondary)
-                } else {
-                    Text("This track was deleted.")
-                        .foregroundStyle(Theme.Color.textSecondary)
+            editorContent(for: track, showsRoll: showsRoll)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.Color.background)
+                .navigationTitle(track?.name ?? "")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { editorToolbar(for: track, showsRoll: showsRoll) }
+                .toolbar(showsLengthMenu(track) ? .visible : .hidden, for: .bottomBar)
+                .navigationDestination(item: $compositionTarget) { target in
+                    ClipCompositionView(target: target, audition: compositionAudition)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.Color.background)
-            .navigationTitle(track?.name ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        playOrStop()
-                    } label: {
-                        Image(systemName: engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
-                    }
-                    .accessibilityLabel(engine.isPlaying || countsIn ? "Stop" : "Play")
-                    .accessibilityValue(countsIn ? "Starts on the next bar" : "")
-                    .disabled(!engine.isRunning)
-                }
-                // Undo and Redo in the editor itself (audit A3 #1): before, a wrong drag here was
-                // undone only after closing the editor.
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                        .shortcut(.undo)
-                        .disabled(!store.canUndo)
-                        .accessibilityLabel(store.undoTitle.map { "Undo \($0)" } ?? "Undo")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                        .shortcut(.redo)
-                        .disabled(!store.canRedo)
-                        .accessibilityLabel(store.redoTitle.map { "Redo \($0)" } ?? "Redo")
-                }
-                ToolbarItem(placement: .principal) {
-                    Picker("Page", selection: $page) {
-                        Text((track?.instrument.device == .drums) != alternateEditor ? "Steps" : "Notes").tag(Page.notes)
-                        Text("Sound").tag(Page.sound)
-                    }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if page == .notes, !showsRoll, let track, let clip = editedClip(track), clip.audio == nil {
-                        stepLengthPicker(meter: store.project.clipMeter(clip.id))
-                    } else if page == .notes {
-                        Picker("Snap", selection: $snap) {
-                            ForEach(SnapGrid.allCases, id: \.self) { choice in
-                                Text(choice.title).tag(choice).accessibilityLabel(choice.spokenTitle)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .accessibilityLabel("Snap")
-                        .accessibilityValue(snap.spokenTitle)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-                }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    if let track, let clip = editedClip(track) {
-                        lengthMenu(clip)
-                    }
-                    Spacer()
-                    if showsLengthMenu(track), let track, let clip = editedClip(track) {
-                        Button("Compose", systemImage: "music.note.list") {
-                            let meter = store.project.clipMeter(clip.id)
-                            let step = snap.stepGridChoice(meter: meter).editorStep(meter: meter)
-                            compositionTarget = ClipComposition.Target(track: track.id, clip: clip.id,
-                                selection: showsRoll ? rollSelection.intersection(clip.notes.map(\.id)) : [], cell: showsRoll ? nil : stepSelection,
-                                step: step, in: store)
-                        }
-                        .accessibilityLabel("Composition tools and style")
-                        .accessibilityIdentifier("clip.compose")
-
-                        Button(showsRoll ? "Steps" : "Piano Roll") { alternateEditor.toggle() }
-                        Button {
-                            hearNotes.toggle()
-                            if !hearNotes { engine.stopAudition() }
-                        } label: { Image(systemName: hearNotes ? "speaker.wave.2" : "speaker.slash") }
-                        .accessibilityLabel("Hear edited notes")
-                        .accessibilityValue(hearNotes ? "On" : "Off")
-                    }
-                }
-            }
-            .toolbar(showsLengthMenu(track) ? .visible : .hidden, for: .bottomBar)
-            .navigationDestination(item: $compositionTarget) { target in
-                ClipCompositionView(target: target, audition: hearNotes && engine.isRunning && !recording.isRecording ? audition : nil)
-            }
         }
         // VoiceOver's Magic Tap does what the editor's Play does, while audio runs.
         .accessibilityAction(.magicTap) { if engine.isRunning { playOrStop() } }
@@ -204,6 +109,116 @@ struct ClipEditorView: View {
         .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func editorContent(for track: Track?, showsRoll: Bool) -> some View {
+        if let track, page == .sound {
+            SoundPanel(track: track)
+        } else if let track, let clip = editedClip(track), !showsRoll && clip.audio == nil {
+            let meter = store.project.clipMeter(clip.id)
+            let choice = snap.stepGridChoice(meter: meter)
+            StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: choice.editorStep(meter: meter),
+                         drumKit: track.instrument.device == .drums, audition: audition, selected: $stepSelection)
+        } else if let track, let clip = editedClip(track) {
+            PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
+                      snap: snap, audition: audition, selected: $rollSelection)
+        } else if let track, clipID == nil {
+            emptyState(track)
+        } else if track != nil {
+            Text("This clip was deleted.")
+                .foregroundStyle(Theme.Color.textSecondary)
+        } else {
+            Text("This track was deleted.")
+                .foregroundStyle(Theme.Color.textSecondary)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func editorToolbar(for track: Track?, showsRoll: Bool) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                playOrStop()
+            } label: {
+                Image(systemName: engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
+            }
+            .accessibilityLabel(engine.isPlaying || countsIn ? "Stop" : "Play")
+            .accessibilityValue(countsIn ? "Starts on the next bar" : "")
+            .disabled(!engine.isRunning)
+        }
+        // Undo and Redo in the editor itself (audit A3 #1): before, a wrong drag here was
+        // undone only after closing the editor.
+        ToolbarItem(placement: .topBarLeading) {
+            Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                .shortcut(.undo)
+                .disabled(!store.canUndo)
+                .accessibilityLabel(store.undoTitle.map { "Undo \($0)" } ?? "Undo")
+        }
+        ToolbarItem(placement: .topBarLeading) {
+            Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                .shortcut(.redo)
+                .disabled(!store.canRedo)
+                .accessibilityLabel(store.redoTitle.map { "Redo \($0)" } ?? "Redo")
+        }
+        ToolbarItem(placement: .principal) {
+            Picker("Page", selection: $page) {
+                Text((track?.instrument.device == .drums) != alternateEditor ? "Steps" : "Notes").tag(Page.notes)
+                Text("Sound").tag(Page.sound)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if page == .notes, !showsRoll, let track, let clip = editedClip(track), clip.audio == nil {
+                stepLengthPicker(meter: store.project.clipMeter(clip.id))
+            } else if page == .notes {
+                Picker("Snap", selection: $snap) {
+                    ForEach(SnapGrid.allCases, id: \.self) { choice in
+                        Text(choice.title).tag(choice).accessibilityLabel(choice.spokenTitle)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityLabel("Snap")
+                .accessibilityValue(snap.spokenTitle)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
+        ToolbarItemGroup(placement: .bottomBar) {
+            if let track, let clip = editedClip(track) {
+                lengthMenu(clip)
+            }
+            Spacer()
+            if showsLengthMenu(track), let track, let clip = editedClip(track) {
+                Button("Compose", systemImage: "music.note.list") {
+                    openComposition(for: track, clip: clip, showsRoll: showsRoll)
+                }
+                .accessibilityLabel("Composition tools and style")
+                .accessibilityIdentifier("clip.compose")
+
+                Button(showsRoll ? "Steps" : "Piano Roll") { alternateEditor.toggle() }
+                Button {
+                    hearNotes.toggle()
+                    if !hearNotes { engine.stopAudition() }
+                } label: { Image(systemName: hearNotes ? "speaker.wave.2" : "speaker.slash") }
+                .accessibilityLabel("Hear edited notes")
+                .accessibilityValue(hearNotes ? "On" : "Off")
+            }
+        }
+    }
+
+    private func openComposition(for track: Track, clip: Clip, showsRoll: Bool) {
+        let meter = store.project.clipMeter(clip.id)
+        let step = snap.stepGridChoice(meter: meter).editorStep(meter: meter)
+        let selectedNotes: Set<NoteID> = showsRoll ? rollSelection.intersection(clip.notes.map(\.id)) : []
+        compositionTarget = ClipComposition.Target(track: track.id, clip: clip.id, selection: selectedNotes,
+                                                   cell: showsRoll ? nil : stepSelection, step: step, in: store)
+    }
+
+    private var compositionAudition: ((Int, Int) -> Void)? {
+        guard hearNotes, engine.isRunning, !recording.isRecording else { return nil }
+        return audition
     }
 
     private func audition(_ pitch: Int, _ velocity: Int) {
