@@ -81,3 +81,8 @@ The historical `docs/dev/FEATURE_MATRIX.md` is a v10 matrix. The present feature
 ```
 
 **Definition of transparency done:** all known 130 rows are uniquely listed with musician action, evidence source, code-owner status or explicit missing mapping, exact candidate reference, status, independent acceptance and unresolved device/host gap. This does **not** mean all 130 abilities are implemented. The machine ledger is designed for later measured updates; do not hardcode a success percentage.
+
+## New evidence awaiting review (not part of the 130 accepted row IDs)
+
+- [Musician-outcome audit protocol](Research/MUSICIAN_OUTCOME_AUDIT_PROTOCOL.md): executable Claude Code brief, independent output probes and explicit stop gates.
+- [Sculta / Forma -> Field procedural 3D research](Research/SCULTA_FIELD_PROCEDURAL_GEOMETRY.md): upstream provenance/license, eight-ring musician scenario, bounded sensor routes, GLB and device acceptance cases. Proposed provisional ID `ST-PG-01` remains `RESEARCH_ONLY`; assign a proper matrix ID only after review and run both matrix validators. No upstream code or runtime dependency was added.
