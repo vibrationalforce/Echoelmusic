@@ -129,6 +129,15 @@ struct StepGridView: View {
                 Button("\(spread[0]) over \(spread[1])") { euclid(lane, hits: spread[0], steps: spread[1]) }
             }
         }
+        Menu("Repeat Lane Cycle", systemImage: "repeat") {
+            ForEach([3, 5, 7, 8, 12, 16], id: \.self) { cycle in
+                Button("\(cycle) steps") { repeatLane(lane, cycleSteps: cycle) }
+                    .disabled(step <= 0 || Tick(cycle) * step >= clip.length)
+                    .accessibilityHint("Repeat this pad's first \(cycle) steps; keep the other pads unchanged.")
+            }
+        }
+        Button("Transfer Groove to Other Lanes", systemImage: "waveform") { transferGroove(lane) }
+            .accessibilityHint("Copy this pad's timing and relative accents to other pads in this clip.")
         Button("Rotate Later", systemImage: "arrow.right") { rotate(lane, by: 1) }
         Button("Rotate Earlier", systemImage: "arrow.left") { rotate(lane, by: -1) }
         Button("Clear \(lane.name)", systemImage: "xmark", role: .destructive) { clear(lane) }
@@ -153,6 +162,32 @@ struct StepGridView: View {
     private func rotate(_ lane: DrumLane, by steps: Int) {
         guard let command = StepEditing.rotateLane(in: clip, pitch: lane.pitch, by: steps, step: step) else { return }
         try? store.perform(command)
+    }
+
+    private func repeatLane(_ lane: DrumLane, cycleSteps: Int) {
+        guard let commands = StepEditing.repeatLaneCycle(in: clip, pitch: lane.pitch,
+                                                         cycleSteps: cycleSteps, step: step) else {
+            Theme.Accessibility.announce(Announcement("No different lane cycle to write.", priority: .normal))
+            return
+        }
+        if apply(commands, title: "Repeat Lane Cycle") {
+            Theme.Accessibility.announce(Announcement("\(lane.name): \(cycleSteps)-step cycle.", priority: .normal))
+        }
+    }
+
+    private func transferGroove(_ lane: DrumLane) {
+        let steps = step > 0 ? min(16, Int(clip.length / step)) : 0
+        guard let groove = StepEditing.extractGroove(in: clip, from: lane.pitch, step: step, cycleSteps: steps) else {
+            Theme.Accessibility.announce(Announcement("This lane has no groove to transfer.", priority: .normal))
+            return
+        }
+        guard let command = StepEditing.applyGroove(groove, in: clip, excluding: lane.pitch) else {
+            Theme.Accessibility.announce(Announcement("Other lanes already match or have no matching steps.", priority: .normal))
+            return
+        }
+        if apply([command], title: "Transfer Groove") {
+            Theme.Accessibility.announce(Announcement("Groove transferred from \(lane.name) to other lanes.", priority: .normal))
+        }
     }
 
     /// One step of every lane, top to bottom in the lanes' order.
@@ -249,7 +284,7 @@ struct StepGridView: View {
                                  }
                              })
                 Menu("Hits ×\(hits.count)") {
-                    ForEach(1...8, id: \.self) { count in
+                    ForEach(1...16, id: \.self) { count in
                         Button("\(count) hits") {
                             if let commands = StepEditing.repeated(cell, count: count, in: clip, step: step) {
                                 apply(commands, title: "Repeat Step")
