@@ -58,6 +58,7 @@ CI/release gates, cross-platform behavior, and truthful product claims. Never in
 from the absence of evidence. A finding MUST quote a substring of its exact cited source
 line. For domains not supported by these files, use insufficient_evidence/not_reviewed.
 No claim of runtime correctness, device validation, or vulnerability-free status.
+Be concise: at most six findings, summaries under 60 words, coverage reasons under 18 words each.
 Return findings with reproducible tests; mention device-only checks separately."""
 
 
@@ -154,7 +155,7 @@ def request_review(payload: dict, model: str, max_tokens: int, key: str) -> dict
         "model": model, "max_tokens": max_tokens,
         "system": SYSTEM,
         "messages": [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
-        "output_config": {"format": {"type": "json_schema", "schema": SCHEMA}},
+        "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
     }, ensure_ascii=False).encode("utf-8")
     connection = HTTPSConnection("api.anthropic.com", timeout=70)
     try:
@@ -167,7 +168,9 @@ def request_review(payload: dict, model: str, max_tokens: int, key: str) -> dict
     finally:
         connection.close()
     if result.get("stop_reason") != "end_turn":
-        raise RuntimeError("review did not complete normally")
+        usage = result.get("usage") or {}
+        raise RuntimeError(f"review not complete: stop_reason={result.get('stop_reason', 'missing')}, "
+                           f"output_tokens={usage.get('output_tokens', 'unknown')}")
     chunks = [v.get("text") for v in result.get("content", []) if v.get("type") == "text"]
     if len(chunks) != 1 or not isinstance(chunks[0], str):
         raise RuntimeError("missing or multiple structured text blocks")
