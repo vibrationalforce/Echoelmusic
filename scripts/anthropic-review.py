@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from http.client import HTTPSConnection
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 
 MODEL = "claude-sonnet-5-5"
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -157,13 +156,16 @@ def request_review(payload: dict, model: str, max_tokens: int, key: str) -> dict
         "messages": [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
         "output_config": {"format": {"type": "json_schema", "schema": SCHEMA}},
     }, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(API_URL, data=body, method="POST",
-        headers={"x-api-key": key, "anthropic-version": "2026-10-21", "content-type": "application/json"})
+    connection = HTTPSConnection("api.anthropic.com", timeout=70)
     try:
-        with urllib.request.urlopen(req, timeout=70) as response:
-            result = json.load(response)
-    except urllib.error.HTTPError as err:
-        raise RuntimeError(f"Anthropic API HTTP {err.code}; response suppressed to avoid credential leakage") from None
+        connection.request("POST", "/v1/messages", body=body,
+            headers={"x-api-key": key, "anthropic-version": "2026-10-21", "content-type": "application/json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"Anthropic API HTTP {response.status}; error body suppressed")
+        result = json.load(response)
+    finally:
+        connection.close()
     if result.get("stop_reason") != "end_turn":
         raise RuntimeError("review did not complete normally")
     chunks = [v.get("text") for v in result.get("content", []) if v.get("type") == "text"]
