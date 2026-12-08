@@ -8,6 +8,8 @@
 
 **Ownership-path audit:** 113 of 130 rows now have an existing code-owner file or directory at the exact #569, #574 or #575 Git tree; 17 remain explicitly unmapped (mostly planned, historical or source-level paths needing finer review). This checks path existence, **not runtime behavior**. The sibling #574/#575 paths are not part of #569. Do not equate any source-owner hint with a proved feature.
 
+**Provenance correction:** MLX PR #468 is a standalone *legacy* experiment, not evidence of Studio MLX deployment. IAMF reference probe #476 and Link two-peer diagnostic #572 are distinct from source integration. External product ideas come from unverified founder requests until independently inspected.
+
 ## Evidence levels
 
 | State | Meaning |
@@ -34,12 +36,12 @@
 | BLOCKED_CI | 2 |
 | CI_PASS_CANDIDATE | 6 |
 | DEFERRED | 2 |
-| DRAFT_ONLY | 59 |
+| DRAFT_ONLY | 58 |
 | INDEPENDENT_REFERENCE_CANDIDATE | 4 |
-| MIXED | 9 |
-| PROPOSED | 13 |
+| MIXED | 8 |
+| PROPOSED | 14 |
 | RELEASE_VALID_ACCESS_UNKNOWN | 1 |
-| RESEARCH_ONLY | 5 |
+| RESEARCH_ONLY | 6 |
 | SOURCE_CANDIDATE | 28 |
 
 ## Source-of-truth and dependency chain
@@ -73,7 +75,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ST-050 | **Optional on-device language proposals** — On-device Sprachvorschlag erzeugen, Song-Aktion vor Übernahme kontrollieren | `CI_PASS_CANDIDATE` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | device availability, model output, preview and undo |
 | ST-051 | **Atomic multi-action language plans** — Mehrere vorgeschlagene Änderungen als EIN atomisches Undo bearbeiten | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | ordered preview and one transaction |
 | ST-052 | **Typed intent and prompt boundaries** — Manipulativen Clip-/Spurnamen in der Agenten-Songbeschreibung unverändert als Daten behandeln | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | malicious metadata and actual model |
-| ST-053 | **Optional MLX inference** — Lokales MLX-Modell bei vorhandenem Gerät aktivieren und Latenz/Speicher messen | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | availability, memory, latency, license |
+| ST-053 | **Optional MLX inference** — Lokales MLX-Modell bei vorhandenem Gerät aktivieren und Latenz/Speicher messen | `RESEARCH_ONLY` | [pr468](https://github.com/vibrationalforce/Echoelmusic/pull/468) | availability, memory, latency, license |
 | ST-054 | **Privacy-aware model routing** — Modellroute ohne implizite Cloud-Fallbacks wählen, verweigerten Zugriff bestätigen | `PROPOSED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | fail closed, no implicit cloud fallback |
 | ST-055 | **Two-qubit accent simulation** — Zweiqubit-Rhythmusidee erzeugen, MIDI-Ereignisse sichtbar machen, keinen Vorteil behaupten | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | actual MIDI result, no quantum advantage claim |
 | ST-091 | **Bounded multi-tool EchoelAI transaction** — Ask for ordered changes → preview → Apply once → Undo once | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Check stale snapshot, wrong IDs, exact serialized diff and one undo |
@@ -108,7 +110,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ID | Musician action / feature | Evidence | Source | Independent acceptance |
 |---|---|---|---|---|
 | ST-061 | **Native MIDI Clock, MTC and Stop** — MIDI Clock, MTC und Stop unter Last senden und Empfängerzustand beobachten | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | measure transport and jitter on USB/DIN devices; record the clock reference and load |
-| ST-113 | **Ableton Link dual-node sync** — Run two Link SDK nodes and compare exported MIDI conductor | `DRAFT_ONLY` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | Independent two-node Link test #572; jitter and clock Stop must be physically measured |
+| ST-113 | **Ableton Link dual-node sync** — Run two Link SDK nodes and compare exported MIDI conductor | `DRAFT_ONLY` | [pr572](https://github.com/vibrationalforce/Echoelmusic/pull/572) | Independent two-node Link test #572; jitter and clock Stop must be physically measured |
 | ST-114 | **mioXL USB/DIN clock Stop under overflow** — Fill outgoing clock ring then stop external DIN/USB device | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | Observe hardware receiver Stop packet under saturation; verify &lt;0.2 ms only with measurements |
 
 ### composition (10)
@@ -145,7 +147,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 |---|---|---|---|---|
 | ST-005 | **Expanded drum models, rim, cowbell, ride** — Drum-Kit öffnen, neue Kick-/Snare-/Rim-/Ride-Stimmen auswählen und Pattern spielen | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | old-song note and kit compatibility |
 | ST-066 | **Deterministic pad accents** — Step Grid → Vary Pad Accents → Undo | `DRAFT_ONLY` | [pr574](https://github.com/vibrationalforce/Echoelmusic/pull/574) | Export twice, compare note velocities and unchanged positions/other pads |
-| ST-070 | **TAL Drum-style sample-layer workflow assessment** — Select a kit, map slices/layers and preview before choosing original features | `RESEARCH_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | Audit licensing, existing sampler/slicing, musical workflow and undo; no proprietary preset copies |
+| ST-070 | **TAL Drum-style sample-layer workflow assessment** — Select a kit, map slices/layers and preview before choosing original features | `RESEARCH_ONLY` | Founder request (unverified) · [related code context](https://github.com/vibrationalforce/Echoelmusic/pull/561) | Audit licensing, existing sampler/slicing, musical workflow and undo; no proprietary preset copies |
 | ST-071 | **Avant Samples sound-library rights intake** — Import properly licensed own samples into the existing sampler | `RESEARCH_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | Check permitted usage, sample metadata, offline persistence and export rights |
 
 ### effects (6)
@@ -157,7 +159,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ST-010 | **Harmonizer and pitch correction** — Harmonizer an Songtonart binden oder eigene Tonart wählen, Tonhöhenkorrektur hören | `MIXED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | key changes, latency and pitch |
 | ST-011 | **Live EQ and Deepmaster Live** — Live EQ und Deepmaster als Insert wählen und die Wirkung bei konstantem Pegel prüfen | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | retain the 38 existing identifiers and order, revalidate the render path, measure latency, response and host state |
 | ST-012 | **Channel vocoder and spectral analysis** — Vocoder-Spur oder Spektralanzeige öffnen und über den normalen Songweg abhören | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | vocoder as a selectable workstation effect and host validation |
-| ST-013 | **Convolution insert** — Faltungs-Impuls laden, Raumfahne hören und Projektzustand erneut laden | `MIXED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | select, render and validate a Studio insert against reference audio |
+| ST-013 | **Convolution insert** — Faltungs-Impuls laden, Raumfahne hören und Projektzustand erneut laden | `PROPOSED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | select, render and validate a Studio insert against reference audio |
 
 ### export (2)
 
@@ -185,7 +187,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ID | Musician action / feature | Evidence | Source | Independent acceptance |
 |---|---|---|---|---|
 | ST-123 | **Claude private memory hub** — Read authorized private decisions and portfolio handover in separate repo | `BLOCKED_ACCESS` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | Private default has README only; PR #3 remains draft; require authorized checkout, never copy private content publicly |
-| ST-124 | **Tool inspiration triage 2026-12-08** — Audit Redux, Nerve, TAL Drum, Toneflx, Relooped, Sonic Weapons, Avant Samples | `RESEARCH_ONLY` | [pr574](https://github.com/vibrationalforce/Echoelmusic/pull/574) | Each idea needs real source, licensing, independent feasibility, overlap and PR decision before declaring adoption |
+| ST-124 | **Tool inspiration triage 2026-12-08** — Audit Redux, Nerve, TAL Drum, Toneflx, Relooped, Sonic Weapons, Avant Samples | `RESEARCH_ONLY` | Founder request (unverified) · [related code context](https://github.com/vibrationalforce/Echoelmusic/pull/574) | Each idea needs real source, licensing, independent feasibility, overlap and PR decision before declaring adoption |
 | ST-129 | **Canonical session and correlated timebase** — Edit one Song then trace musical/media time across all outputs | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Open/reopen; simultaneously inspect PCM/MIDI/film frames/DMX/OSC and sample-aligned timestamps |
 
 ### haptics (2)
@@ -204,8 +206,8 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ST-077 | **Multi-stem AAF interchange** — Export stem folder → AAF pack → unpack in desktop utility | `INDEPENDENT_REFERENCE_CANDIDATE` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | Independent LibAAF decoded four channels/1174912 PCM values unchanged; Avid host still open |
 | ST-095 | **DAWproject song interchange** — Export DAWproject and open in external professional DAW | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Validate tempo, MIDI channels, returns, pan, audio files and automation |
 | ST-096 | **CMX EDL source identities** — Export clip edits without losing source file names/timecode | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Independent NLE parse CMX edit list and source in/out timing |
-| ST-097 | **DaVinci Resolve interchange acceptance** — Open film EDL/FCPXML and audio stems in Resolve | `RESEARCH_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Prove actual Resolve import and timeline; HAP render must pass independently |
-| ST-098 | **Houdini scene and attribute interchange** — Send scene/motion metadata to Houdini-compatible pipeline | `RESEARCH_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | Define versioned USD/OSC or exchange payload, real Houdini import, rights checks |
+| ST-097 | **DaVinci Resolve interchange acceptance** — Open film EDL/FCPXML and audio stems in Resolve | `RESEARCH_ONLY` | Founder request (unverified) · [related code context](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Prove actual Resolve import and timeline; HAP render must pass independently |
+| ST-098 | **Houdini scene and attribute interchange** — Send scene/motion metadata to Houdini-compatible pipeline | `RESEARCH_ONLY` | Founder request (unverified) · [related code context](https://github.com/vibrationalforce/Echoelmusic/pull/561) | Define versioned USD/OSC or exchange payload, real Houdini import, rights checks |
 | ST-128 | **HAP VTX and NDI delivery** — Export or send media to specialist stage engines | `PROPOSED` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Prove vendor SDK/license/hardware; HAP gate currently red; do not claim NDI/Dante support |
 
 ### jam (3)
@@ -319,7 +321,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ST-038 | **Ambisonic encoding and rotation** — Ambisonic-Aufnahme/Rotation anwenden und unabhängig als ACN/SN3D dekodieren | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | complete Studio input-to-output route and external decoder comparison |
 | ST-039 | **SpatialScene, object trajectories and VBAP workstation controls** — Spatial-Objekte und Bewegungsbahnen bearbeiten, VBAP/Mehrkanal wiedergeben | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | integrate scene controls with Studio routing and verify multichannel playback |
 | ST-041 | **ADM BWF object export** — ADM-BWF/BW64 exportieren und in unabhängigem Renderer Positionen und Metadaten auslesen | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | import a candidate export in an independent ADM renderer and verify channel placement and automation |
-| ST-042 | **IAMF export** — IAMF-Datei exportieren und in Referenzdecoder sowie Player wiedergeben | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | on-device Studio export, independent players and short final-packet interoperability |
+| ST-042 | **IAMF export** — IAMF-Datei exportieren und in Referenzdecoder sowie Player wiedergeben | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | on-device Studio export, independent players and short final-packet interoperability |
 | ST-043 | **Immersive mastering workflow** — Mehrkanalmaster abhören und Ausgabeformat mit Referenzrenderer validieren | `MIXED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | integrated monitor, render and reference-delivery acceptance |
 | ST-088 | **Spatial object motion at heard time** — Pan and position a track while transport is playing | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Measure object sample timestamps and independent decoder output including az/el |
 | ST-115 | **ADM-OSC external rig interoperability** — Route track spatial position to independent ADM-OSC receiver | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | Capture actual OSC packets/time offsets/3D coordinates at device; source pan-only until verified |

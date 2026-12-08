@@ -16,7 +16,8 @@
     "format_note": "Base source from #561 referred to format 5; integration #569 browser work supports format 1–7. Validate exact schema and tests on each candidate SHA.",
     "no_side_effects": "Documentation-only branch; does not merge, sign, run a release marker or upload.",
     "owner_path_audit": "Exact path existence checked against complete Git trees of #569, #574 and #575 on 2026-12-08. A present path does not prove a feature or normal UI route. UNMAPPED indicates no proven file owner.",
-    "cross_branch_path_limit": "PR #574 and #575 are siblings, not present in the #569 candidate. Ownership existence on each does not imply integration."
+    "cross_branch_path_limit": "PR #574 and #575 are siblings, not present in the #569 candidate. Ownership existence on each does not imply integration.",
+    "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git."
   },
   "provenance_refs": {
     "main": "071d3f86a43a72d84e810a422e8ec6e172f9e18b",
@@ -31,7 +32,10 @@
     "pr560": "00762f40ac833fcc17de80073e3898b4f65dc99e",
     "pr564": "a879ae967f66ec492537394b2b0fb1de4a0d5009",
     "pr562": "4df1376c31120ccab97faa4d04fead7ac41cb81d",
-    "pr573": "fa4bff8924eaf89a7e7d32e9e66614f228a7d5da"
+    "pr573": "fa4bff8924eaf89a7e7d32e9e66614f228a7d5da",
+    "pr468": "5d2a5f60b701407818ae0fe91a23bc06bff4a20e",
+    "pr476": "3f57d9f71280324b9d2400221ca61c5924507553",
+    "pr572": "571e05c32899e7b6620a1add8d1cc096fa656240"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -309,13 +313,13 @@
       "domain": "effects",
       "feature": "Convolution insert",
       "musician_action": "Faltungs-Impuls laden, Raumfahne hören und Projektzustand erneut laden",
-      "status": "MIXED",
+      "status": "PROPOSED",
       "evidence_ref": "pr561",
       "code_owner": "UNMAPPED_IN_BASELINE",
       "baseline_evidence": "H/P",
       "independent_acceptance": "select, render and validate a Studio insert against reference audio",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Historical/possible convolution insert, no verified selectable Studio effect or host result; code owner not mapped",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "UNMAPPED",
@@ -803,16 +807,19 @@
       "feature": "IAMF export",
       "musician_action": "IAMF-Datei exportieren und in Referenzdecoder sowie Player wiedergeben",
       "status": "DRAFT_ONLY",
-      "evidence_ref": "pr561",
+      "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/IAMFExport.swift",
       "baseline_evidence": "C [#476](https://github.com/vibrationalforce/Echoelmusic/pull/476). A separate desktop probe packages first-order Ambisonics and checks playback with the AOMedia reference decoder.",
       "independent_acceptance": "on-device Studio export, independent players and short final-packet interoperability",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Native IAMF export and independent reference/player test needed; #476 is a separate desktop decoder probe, not Studio shipping",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "supporting_refs": [
+        "pr476"
+      ]
     },
     {
       "id": "ST-043",
@@ -989,17 +996,18 @@
       "domain": "ai",
       "feature": "Optional MLX inference",
       "musician_action": "Lokales MLX-Modell bei vorhandenem Gerät aktivieren und Latenz/Speicher messen",
-      "status": "DRAFT_ONLY",
-      "evidence_ref": "pr561",
+      "status": "RESEARCH_ONLY",
+      "evidence_ref": "pr468",
       "code_owner": "UNMAPPED_IN_BASELINE",
       "baseline_evidence": "C #468/P",
       "independent_acceptance": "availability, memory, latency, license",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "PR #468 is an isolated legacy local-model benchmark only; Studio MLX inference and real-device performance are not established",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "origin_note": "Legacy experimental model probe only, not active Studio language proposal"
     },
     {
       "id": "ST-054",
@@ -1288,7 +1296,8 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "AUv3/standalone",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed"
     },
     {
       "id": "ST-071",
@@ -1747,7 +1756,8 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Resolve",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed"
     },
     {
       "id": "ST-098",
@@ -1764,7 +1774,8 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Houdini",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed"
     },
     {
       "id": "ST-099",
@@ -2010,7 +2021,7 @@
       "feature": "Ableton Link dual-node sync",
       "musician_action": "Run two Link SDK nodes and compare exported MIDI conductor",
       "status": "DRAFT_ONLY",
-      "evidence_ref": "pr569",
+      "evidence_ref": "pr572",
       "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/MIDITimecode.swift",
       "baseline_evidence": "pr569 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Independent two-node Link test #572; jitter and clock Stop must be physically measured",
@@ -2019,7 +2030,11 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Link",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "supporting_refs": [
+        "pr569"
+      ],
+      "origin_note": "Separate two-Link-SDK-peer diagnostic #572, not an embedded Ableton Live/iOS Link integration"
     },
     {
       "id": "ST-114",
@@ -2206,7 +2221,8 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Research",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed"
     },
     {
       "id": "ST-125",
