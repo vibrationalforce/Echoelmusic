@@ -28,21 +28,24 @@ struct ClipMIDIShareButton: View {
     }
 }
 
-private struct ClipMIDITransfer: Transferable {
+struct ClipMIDITransfer: Transferable {
     let clip: ClipID
     let project: Project
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .midi) { item in
-            guard let clip = item.project.clip(item.clip),
-                  let data = MIDIFile.data(forClip: clip.id, in: item.project) else {
-                throw CocoaError(.fileNoSuchFile)
-            }
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let file = folder.appendingPathComponent(ProjectLibrary.safeFileName(for: clip.name)).appendingPathExtension("mid")
-            try data.write(to: file, options: .atomic)
-            return SentTransferredFile(file)
+            try SentTransferredFile(item.exportedFile())
         }
+    }
+
+    func exportedFile() throws -> URL {
+        guard let source = project.clip(clip), let data = MIDIFile.data(forClip: clip, in: project) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(ProjectLibrary.safeFileName(for: source.name)).appendingPathExtension("mid")
+        try data.write(to: file, options: .atomic)
+        return file
     }
 }
