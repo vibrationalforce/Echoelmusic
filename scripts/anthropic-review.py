@@ -186,7 +186,7 @@ def selftest() -> int:
                 raise AssertionError(f"accepted unsafe path: {path}")
             except ValueError:
                 pass
-        for candidate in ["-----BEGIN PRIVATE KEY-----", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz", "ghp_abcdefghijklmnopqrstuvwxyz"]:
+        for candidate in ["-----BEGIN " + "PRIVATE KEY-----", "sk-" + "ant-api03-abcdefghijklmnopqrstuvwxyz", "gh" + "p_abcdefghijklmnopqrstuvwxyz"]:
             assert has_secret(candidate), candidate
         assert not has_secret("ANTHROPIC_API_KEY=example")
         coverage = [{"domain": d, "status": "insufficient_evidence", "reason": "Only one file"} for d in DOMAINS]
