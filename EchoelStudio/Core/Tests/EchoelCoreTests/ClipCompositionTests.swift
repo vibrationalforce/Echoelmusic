@@ -230,7 +230,15 @@ final class ClipCompositionTests: XCTestCase {
         XCTAssertEqual(output.clips.first, source)
         XCTAssertTrue(Set(result.notes.map(\.id)).isDisjoint(with: source.notes.map(\.id)))
         XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(store.project)), store.project)
-        XCTAssertNotNil(MIDIFile.data(forClip: result.id, in: store.project))
+        // Verify the actual Standard MIDI File bytes through the independent importer,
+        // not just that the export method returned nonempty Data.
+        let midi = try XCTUnwrap(MIDIFile.data(forClip: result.id, in: store.project))
+        let midiEvents = try MIDIFileImport.read(midi).tracks.flatMap(\.notes)
+            .sorted { $0.start < $1.start }
+        XCTAssertEqual(midiEvents.map(\.pitch), [63, 67])
+        XCTAssertEqual(midiEvents.map(\.start), [20, 400])
+        XCTAssertEqual(midiEvents.map(\.length), [80, 200])
+        XCTAssertEqual(midiEvents.map(\.velocity), [100, 125])
         XCTAssertEqual(store.undoStack.count, 1)
         XCTAssertThrowsError(try preview.edit.apply(to: store))
         store.undo()
