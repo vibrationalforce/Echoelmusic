@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 1aaee7420179d034ce7fe24bf847c0d47f55511b
+          ref: 5d48debdb9de8764cec32b168f69eb1bb4b941dd
           persist-credentials: false
 
       # Picks the newest installed Xcode 27 by its folder name; no third-party action. A runner

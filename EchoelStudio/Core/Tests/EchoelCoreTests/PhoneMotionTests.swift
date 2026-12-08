@@ -123,6 +123,33 @@ final class PhoneMotionTests: XCTestCase {
         XCTAssertEqual(motion.values.tiltX ?? -1, 1, accuracy: 1e-12, "after a reset the clock may start again")
     }
 
+    func testPresetSuggestionFollowsPartialMotionLossAndRecovery() {
+        let track = Track(name: "Lead", kind: .instrument)
+        let song = Project(tracks: [track])
+        var motion = PhoneMotion()
+
+        func check(_ values: PhoneMotion.Values, fresh: Bool = true,
+                   channels: Set<ModulationSource>, suggestion: MappingPreset) {
+            let measured = PhoneMotion.measuredSources(fresh: fresh, reading: values.value(for:))
+            XCTAssertEqual(measured, channels)
+            let available = MappingPreset.availableSources(measuring: measured, followerLevel: nil)
+            XCTAssertEqual(MappingPreset.suggested(in: song, track: track.id, available: available), suggestion)
+        }
+
+        let vertical = motion.take(reading(at: 0, roll: .nan))
+        check(vertical, channels: [.motionTiltY, .motionRotation, .motionEnergy], suggestion: .tiltFilter)
+        let horizontal = motion.take(reading(at: step, pitch: .nan))
+        check(horizontal, channels: [.motionTiltX, .motionRotation, .motionEnergy], suggestion: .tiltPan)
+        let both = motion.take(reading(at: 2 * step))
+        check(both, channels: Set(PhoneMotion.sources), suggestion: .motionXY)
+        check(both, fresh: false, channels: [], suggestion: .lfoPan)
+        let invalid = motion.take(reading(at: 3 * step, roll: .nan, pitch: .nan, yawRate: .nan,
+                                          acceleration: (.nan, 0, 0)))
+        check(invalid, channels: [], suggestion: .lfoPan)
+        let resumed = motion.take(reading(at: 4 * step))
+        check(resumed, channels: Set(PhoneMotion.sources), suggestion: .motionXY)
+    }
+
     /// The four sources follow the MIDI controller in the list, in this order, where they were added
     /// at its end (only the Weave's bar value and the Envelope Follower's level came after them) — the
     /// engine finds a live value by its place.
