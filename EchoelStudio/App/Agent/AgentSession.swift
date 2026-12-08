@@ -258,7 +258,8 @@ final class AgentModel {
     value that stays (a darker sound, a slower attack) is set_parameter, in the same units.
     If the musician requests text on the video, use add_video_caption to place a timed subtitle \
     in the song. The motion plan can be shared from Export Video, but this tool does NOT render \
-    animated pixels or publish a video. Never claim that it did.\n    Answer in one or two short sentences, in the language the musician writes in.
+    animated pixels or publish a video. Never claim that it did.
+    Answer in one or two short sentences, in the language the musician writes in.
     """
 }
 
@@ -608,7 +609,7 @@ struct VideoCaptionTool: Tool {
     func call(arguments: Arguments) async throws -> String {
         await executor.run(.placeVideoCaption(text: arguments.text, bar: arguments.bar ?? 1,
                                               bars: arguments.bars ?? 1),
-                           "placed a video caption at bar \\(arguments.bar ?? 1)")
+                           "placed a video caption at bar \(arguments.bar ?? 1)")
     }
 }
 
