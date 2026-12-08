@@ -16,6 +16,8 @@ import UIKit
 @Observable
 final class DocumentController {
     private(set) var currentURL: URL?
+    private(set) var mpeClips: Set<ClipID> = []
+    private(set) var midi2Clips: Set<ClipID> = []
     private(set) var songs: [ProjectLibrary.Entry] = []
     private(set) var lastError: String?
     /// The open song has changes that could not be written. Its own line, which only a write
@@ -533,6 +535,15 @@ final class DocumentController {
         startSong(writing: true, from: starter)
     }
 
+    /// Save a reviewed portable take as a separate song before switching documents. A refusal
+    /// to leave the current song keeps the new package in the user's library.
+    func importEarlierTake(_ take: LegacySharedTake) async throws {
+        let destination = library
+        let url = try await Task.detached(priority: .userInitiated) { try take.save(in: destination) }.value
+        refresh()
+        _ = open(url)
+    }
+
     /// A new song from a starter. `writing: false` keeps it off the disk until its first edit:
     /// the starter the launch opens in place of a song must not become the newest song over the
     /// user's — after a false alarm the next healthy launch would open it instead (R8). A first
@@ -545,6 +556,8 @@ final class DocumentController {
         fileName.opened(named: project.name)
         moveSettled()
         currentURL = library.newURL(for: project.name)
+        mpeClips = []
+        midi2Clips = []
         anotherSongOpened()
         savedProject = writing ? nil : project
         isUnwritten = !writing
@@ -616,6 +629,8 @@ final class DocumentController {
                 if ProjectLibrary.isBetweenStem(url.deletingPathExtension().lastPathComponent) { fileName.stranded() }
             }
             currentURL = url
+            mpeClips = MPEPerformance.savedClips(in: project, package: url)
+            midi2Clips = MPEPerformance.savedClips(in: project, package: url, format: .midi2)
             if another { anotherSongOpened() }
             packageIdentity = ProjectLibrary.identity(of: url)
             // A song read from the copy one save back is not what is on disk: nothing counts as
@@ -1361,13 +1376,15 @@ final class DocumentController {
         return folder
     }
 
-    /// Renders the open song to an ADM Broadcast Wave file (`ADMExport`): every track that plays
-    /// into the master as an audio object on its own channel, placed where its pan and pan
-    /// automation put it, the returns and tracks on an interface output of their own as a stereo
-    /// bed; 24-bit at the export rate, RF64 past 4 GiB. One stem at a time into a scratch file
-    /// beside the export, each with its plugins loaded afresh, then read back together — the same
-    /// song gives the same file. Like the stems, it leaves out the master's inserts.
-    func exportADMBWF(plugins: PluginHost) async -> URL? {
+    enum ImmersiveFormat: String, CaseIterable, Sendable {
+        case adm = "ADM", iamf = "IAMF"
+        var menuTitle: String { self == .adm ? "Export ADM BWF (immersive)…" : "Export IAMF (first-order scene)…" }
+    }
+
+    /// The same 48 kHz pre-master stems supply the discrete ADM objects and the IAMF soundfield.
+    /// Each pass gets fresh plugin instances. Only a complete file is handed to the Share sheet.
+    func exportImmersive(_ format: ImmersiveFormat, plugins: PluginHost,
+                         rotation: FirstOrderRotation = .identity) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
         defer {
@@ -1392,10 +1409,12 @@ final class DocumentController {
                 : Self.nothingToExport(audio: unread)
             return nil
         }
-        let name = ProjectLibrary.safeFileName(for: "\(songName) (ADM)")
+        let name = ProjectLibrary.safeFileName(for: "\(songName) (\(format.rawValue))")
         let exports = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        let url = exports.appendingPathComponent(name).appendingPathExtension("wav")
-        let scratch = exports.appendingPathComponent("ADM " + UUID().uuidString, isDirectory: true)
+        // One share keeps its own immutable file even if the same song is exported again.
+        let delivery = exports.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = delivery.appendingPathComponent(name).appendingPathExtension(format == .adm ? "wav" : "iamf")
+        let scratch = exports.appendingPathComponent(format.rawValue + " " + UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         exportProgress = "Measuring the song…"
         let measuring = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
@@ -1404,13 +1423,16 @@ final class DocumentController {
         let measured: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
             Result {
                 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-                return OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
-                                            effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }, masterEffects: measuring.preMaster) { _, _, _ in }
-                    .frameCount
+                let render = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
+                                                  effects: measuring.chains.mapValues { $0 as [any HostedProcessor] },
+                                                  masterEffects: measuring.preMaster) { _, _, _ in }
+                guard measuring.renderFailures == 0 else { throw PluginRenderFailed() }
+                return render.frameCount
             }
         }.value
         var outcome = measured.map { _ in () }
         var missing = measuring.missing
+        var sceneGain: Float = 1
         if case .success(0) = measured {
             lastExportIsNews = false
             lastError = Self.nothingToExport(audio: unread)
@@ -1435,22 +1457,33 @@ final class DocumentController {
                 if case .failure = outcome { break }
             }
             if case .success = outcome, exportedSong == songsOpened {
-                exportProgress = "Writing the ADM file…"
-                let layout = ADMExport.layout(plan, title: songName, frameCount: length, sampleRate: rate)
-                outcome = await Task.detached(priority: .userInitiated) {
-                    Result { try ADMExport.assemble(plan, layout: layout, partFiles: files, frameCount: length, to: url) }
+                exportProgress = "Writing the \(format.rawValue) file…"
+                let result: Result<Float, Error> = await Task.detached(priority: .userInitiated) {
+                    Result {
+                        try FileManager.default.createDirectory(at: delivery, withIntermediateDirectories: true)
+                        switch format {
+                        case .adm:
+                            let layout = ADMExport.layout(plan, title: songName, frameCount: length, sampleRate: rate)
+                            try ADMExport.assemble(plan, layout: layout, partFiles: files, frameCount: length, to: url)
+                            return 1
+                        case .iamf:
+                            return try IAMFExport.assemble(plan, title: songName, partFiles: files, frameCount: length,
+                                                           rotation: rotation, to: url)
+                        }
+                    }
                 }.value
+                outcome = result.map { sceneGain = $0 }
             }
         }
         guard exportedSong == songsOpened, case .success = outcome else {
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: delivery)
             guard exportedSong == songsOpened else { return exportStopped(songName) }
             if case .failure(let error) = outcome {
-                log.error("ADM export failed — \(error.localizedDescription, privacy: .private)")
+                log.error("Immersive export failed — \(error.localizedDescription, privacy: .private)")
                 lastExportIsNews = false
                 lastError = error is PluginRenderFailed
                     ? "A plugin stopped rendering during the export, so the file would have had gaps. Nothing was saved."
-                    : "Could not export the ADM file. Check the free space and try again; if it fails again, share the diagnostics from About Echoelmusic."
+                    : "Could not export the \(format.rawValue) file. Check the free space and try again."
             }
             return nil
         }
@@ -1458,7 +1491,11 @@ final class DocumentController {
         lastExportIsNews = false
         var notes = [Self.exportedWithout(plugins: missing, audio: unread)].compactMap { $0 }
         if project.masterInserts.contains(where: { !$0.isBypassed }) {
-            notes.append("The ADM file leaves out the master effects: its channels together are the mix before those.")
+            notes.append("The \(format.rawValue) file contains the mix before the master effects.")
+        }
+        if sceneGain < 1 {
+            let decibels = String(format: "%.1f", -20 * Foundation.log10(Double(sceneGain)))
+            notes.append("The four scene channels were lowered together by " + decibels + " dB to prevent clipping.")
         }
         lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
         return url
@@ -1631,10 +1668,12 @@ final class DocumentController {
             media += track.clips.filter { placed.contains($0.id) }.compactMap { $0.audio?.media }
             if track.instrument.device == .sampler, let sample = track.instrument.sample { media.append(sample) }
             if let table = track.instrument.heardWavetable { media.append(table) }
+            media += track.inserts.filter { !$0.isBypassed }.compactMap(ConvolutionInsert.media(of:))
             return media
         })
         var unheard = UnheardAudio()
-        for file in project.media where played.contains(file.id) && buffers[file.id] == nil {
+        let missingResponses = OfflineRender.unavailableImpulseResponses(in: project, samples: buffers)
+        for file in project.media where played.contains(file.id) && (buffers[file.id] == nil || missingResponses.contains(file.id)) {
             switch notLoaded[file.id] {
             case .overBudget: unheard.unfit.append(file.name)
             case .noFreeMemory: unheard.noFreeMemory.append(file.name)
@@ -1789,6 +1828,64 @@ final class DocumentController {
             log.error("share copy failed — \(error.localizedDescription, privacy: .private)")
             lastExportIsNews = false
             lastError = "Could not prepare \(songName) for sharing. Try again."
+            return nil
+        }
+    }
+
+    func keepMPEPerformance(_ original: LiveRouter.OriginalRecordings, clip: ClipID) {
+        for format in MPEPerformance.Format.allCases {
+            do {
+                let data = switch format {
+                case .midi1: try original.midi1.file(from: 0, until: original.frames, sampleRate: 48_000)
+                case .midi2: try original.midi2.file(until: original.frames)
+                }
+                guard let data else { continue }
+                guard saveNow(), let package = currentURL else { throw CocoaError(.fileWriteUnknown) }
+                try MPEPerformance.save(data, for: clip, in: package, format: format)
+                if format == .midi1 { mpeClips.insert(clip) } else { midi2Clips.insert(clip) }
+            } catch {
+                lastError = "Recorded the editable notes. Could not save the original MIDI performance."
+            }
+        }
+    }
+
+    func saveMPEVariation(_ edit: MPEPointEdit, voice: Int, point: Int, value: Int, track: TrackID,
+                          source: Clip, sourceURL: URL) throws {
+        guard saveNow(), let package = currentURL, originalMPEFile(source.id) == sourceURL else {
+            throw MPEPointEdit.SaveError.changed
+        }
+        let id = try edit.saveVariation(voiceID: voice, pointID: point, value: value, track: track, source: source,
+                                        in: package, store: store)
+        mpeClips.insert(id)
+        if !saveNow() {
+            lastError = "The MPE variation is in the open song. Save the song again to keep the change."
+        }
+    }
+
+    func originalMPEFile(_ clip: ClipID, format: MPEPerformance.Format = .midi1) -> URL? {
+        guard store.project.tracks.contains(where: { $0.clips.contains { $0.id == clip } }),
+              let package = currentURL, let url = MPEPerformance.url(for: clip, in: package, format: format),
+              FileManager.default.fileExists(atPath: url.path) else {
+            lastError = "The original MPE performance is missing from this song."
+            return nil
+        }
+        return url
+    }
+
+    func exportOriginalMPE(_ clip: Clip, format: MPEPerformance.Format = .midi1) -> URL? {
+        guard let source = originalMPEFile(clip.id, format: format) else { return nil }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+        let name = ProjectLibrary.safeFileName(for: openSongName + " " + clip.name + (format == .midi2 ? " MIDI 2" : " MPE"))
+        let target = folder.appendingPathComponent(name).appendingPathExtension(format.rawValue)
+        do {
+            let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            guard let size, size <= MPEPerformance.maximumBytes else { throw CocoaError(.fileReadTooLarge) }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(contentsOf: source).write(to: target, options: .atomic)
+            lastError = nil
+            return target
+        } catch {
+            lastError = "Could not export the original MPE performance."
             return nil
         }
     }
@@ -2136,6 +2233,21 @@ final class DocumentController {
         dropBufferUnlessHeld(imported.file.id)
     }
 
+    /// The IR is copied into the portable package and placed on the track in one undo step.
+    func importConvolution(_ source: URL, onto track: TrackID, replacing expected: Insert? = nil) async {
+        let insert = InsertID()
+        guard let imported = await importMedia(source, impulse: true, placing: { file, _ in
+            if let expected {
+                guard let command = ConvolutionInsert.replacement(for: expected, on: track, with: file,
+                                                                  in: store.project) else { return nil }
+                return [.addMedia(file), command]
+            }
+            return ConvolutionInsert.commands(file: file, on: track, id: insert)
+        }) else { return }
+        perform(imported.commands, title: expected == nil ? "Import Convolution IR" : "Replace Convolution IR")
+        dropBufferUnlessHeld(imported.file.id)
+    }
+
     /// Copies an audio file into the song and cuts the synth's wavetable from it — the track's
     /// synth on its Wavetable engine — one undo step.
     func importWavetable(_ source: URL, onto track: TrackID) async {
@@ -2197,16 +2309,31 @@ final class DocumentController {
     /// Copies a video into the song and places all of it at `start` on `track`, or on a new video
     /// track when `track` is not one — one undo step. The video is measured, never decoded.
     func importVideo(_ source: URL, onto track: TrackID?, at start: Tick) async {
+        _ = await importVideoFile(source, placement: (track, start))
+    }
+
+    /// Adds the source to the song's media bin. A placement is optional so a storyboard can
+    /// reuse different portions of the same take without also playing the complete original.
+    func importVideoFile(_ source: URL, placement: (track: TrackID?, start: Tick)?) async -> MediaFile? {
         starterKeepsItsOwnPackage()
         if isImporting {
             lastError = "Another file is still importing. Try again when it is in."
-            return
+            return nil
         }
         followMovedPackage()
-        guard let package = currentURL else { return }
-        let song = songsOpened
-        if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
-        let id = MediaID()
+        guard currentURL != nil else { return nil }
+        let song = songsOpened, id = MediaID()
+        let fm = FileManager.default
+        let staging: URL
+        do {
+            staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                 appropriateFor: fm.temporaryDirectory, create: true)
+        } catch {
+            lastError = "Could not make temporary space for the video import."
+            return nil
+        }
+        // This directory belongs to this import, even if the song or its package changes.
+        defer { try? fm.removeItem(at: staging) }
         isImporting = true
         importingMedia = id
         defer {
@@ -2219,26 +2346,47 @@ final class DocumentController {
             let scoped = source.startAccessingSecurityScopedResource()
             defer { if scoped { source.stopAccessingSecurityScopedResource() } }
             do {
-                return .success(try await VideoFileImport.importFile(source, into: package, id: id))
+                return .success(try await VideoFileImport.importFile(source, into: staging, id: id))
             } catch {
                 return .failure(error)
             }
         }.value
-        guard songsOpened == song else { return }
+        guard songsOpened == song else { return nil }
+        starterKeepsItsOwnPackage()
         followMovedPackage()
-        guard let here = currentURL else { return }
+        guard let here = currentURL else { return nil }
         switch result {
         case .success(let file):
-            guard let copy = file.url(in: here), let left = file.url(in: package), bring(left, to: copy, into: here) else {
-                if let stray = file.url(in: package) { try? FileManager.default.removeItem(at: stray) }
-                lastError = "The song was moved or deleted in the Files app while the video was importing. Import it again."
-                return
+            guard let copy = file.url(in: here), let staged = file.url(in: staging) else {
+                lastError = "Could not locate the imported video in the song."
+                return nil
             }
-            placeVideo(file, onto: track, at: start, title: "Import \(file.name)")
-            if !store.project.media.contains(where: { $0.id == file.id }) { try? FileManager.default.removeItem(at: copy) }
+            do {
+                let createsPackage = !fm.fileExists(atPath: here.path)
+                try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if createsPackage, isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
+                // moveItem refuses an existing destination; only a file we moved is later rolled back.
+                try fm.moveItem(at: staged, to: copy)
+            } catch {
+                lastError = "Could not add the imported video to the song. " + error.localizedDescription
+                return nil
+            }
+            let title = "Import \(file.name)"
+            let added: Bool
+            if let placement {
+                added = placeVideo(file, onto: placement.track, at: placement.start, title: title)
+            } else {
+                added = perform([.addMedia(file)], title: title)
+            }
+            guard added else {
+                try? FileManager.default.removeItem(at: copy)
+                return nil
+            }
+            return file
         case .failure(let error):
             log.error("video import failed — \(error.localizedDescription, privacy: .private)")
             lastError = (error as? LocalizedError)?.errorDescription ?? "Could not import the video. Try again, or choose another file."
+            return nil
         }
     }
 
@@ -2412,8 +2560,8 @@ final class DocumentController {
     /// open — or when another song was opened meanwhile. With `hearingTempoIn` (quarter notes in a
     /// bar), the decoded file is also listened to for its tempo off the main thread, and `placing`
     /// gets what was heard (nil: no steady pulse, or not asked).
-    private func importMedia(_ source: URL, hearingTempoIn beatsPerBar: Double? = nil,
-                             placing: (MediaFile, DetectedTempo?) -> [Command]) async
+    private func importMedia(_ source: URL, impulse: Bool = false, hearingTempoIn beatsPerBar: Double? = nil,
+                             placing: (MediaFile, DetectedTempo?) -> [Command]?) async
         -> (file: MediaFile, commands: [Command])? {
         starterKeepsItsOwnPackage()
         if isImporting {
@@ -2439,7 +2587,7 @@ final class DocumentController {
             // A file picked outside the app is readable only inside this scope.
             let scoped = source.startAccessingSecurityScopedResource()
             defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-            let decoded = Result { try AudioFileImport.importFile(source, into: package, id: id) }
+            let decoded = Result { try AudioFileImport.importFile(source, into: package, id: id, impulse: impulse) }
             guard let beatsPerBar, let imported = try? decoded.get() else { return (decoded, nil) }
             return (decoded, TempoDetector.detect(imported.buffer, beatsPerBar: beatsPerBar))
         }.value
@@ -2467,7 +2615,11 @@ final class DocumentController {
             // open would leave it, or audio the song plays, silent (R9). Judged with the file
             // placed — appended alone it would rank behind every file nothing plays any more
             // (second night review, 2026-10-23). A command that fails here fails in `perform` too.
-            let commands = placing(imported.file, heard)
+            guard let commands = placing(imported.file, heard) else {
+                try? FileManager.default.removeItem(at: copy)
+                lastError = "The destination changed during import. Choose it again."
+                return nil
+            }
             var grown = store.project
             for command in commands { try? command.apply(to: &grown) }
             var channels = mediaChannels
@@ -2525,6 +2677,10 @@ final class DocumentController {
             return
         }
         guard let cut = RegionBake.project(project, track: trackID, region: regionID) else { return }
+        if let missing = OfflineRender.unavailableImpulseResponses(in: cut, samples: buffers).first {
+            lastError = "Nothing was baked: " + (cut.mediaFile(missing)?.name ?? "an audio file") + " is unavailable."
+            return
+        }
         let rate = file.sampleRate
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let offline = await plugins.offlineUnits(for: cut, sampleRate: rate)
@@ -2746,6 +2902,14 @@ final class DocumentController {
         followRenamedSong()
     }
 
+    /// A cancelled count-in was never on the timeline. Both closed CAF headers can go.
+    func discardEmptyTake(_ target: TakeTarget) {
+        if let file = try? AVAudioFile(forReading: target.url), file.length == 0 {
+            try? FileManager.default.removeItem(at: target.url)
+        }
+        takeAbandoned(target)
+    }
+
     /// Returns once no take is being recorded into the open song or committed to it. Another
     /// song must not replace this one before: the take would land on a song that does not hold
     /// its track, and its file would stay behind in this one's Media folder (audit 2026-10-23).
@@ -2764,14 +2928,20 @@ final class DocumentController {
         for waiter in waiting { waiter.resume() }
     }
 
-    /// Turns a finished take into a region on `track`, lined up with the beat it was played to —
-    /// one undo step. The take is decoded off the main thread like an imported file.
-    /// `tempoMap` is the one the take was heard against — an external clock's while following one.
-    func commitTake(_ take: RecordedTake, target: TakeTarget, onto track: TrackID, tempoMap: TempoMap) async {
-        defer {
-            takeLanded(target.id)
-            followRenamedSong()
-        }
+    struct RecordingLane {
+        let track: TrackID
+        let file: TakeTarget
+    }
+
+    private struct ReadTake {
+        let frames: Int
+        let rate: Double
+        let buffer: SampleBuffer?
+        let source: URL
+        let strandedIn: String?
+    }
+
+    private func readTake(_ target: TakeTarget, song: Int) async -> ReadTake? {
         // The take is read where its package is now: renamed in Files since the take began, the
         // package took the file along (second night review, 2026-10-23). Recording changes
         // nothing in the song, so no save has followed the rename yet; follow it here, as
@@ -2779,17 +2949,16 @@ final class DocumentController {
         // sent to a free name, or back to its own package, while the take ran — gets it moved in;
         // a take that cannot move is read where it was written (fifth night review).
         followMovedPackage()
-        let song = songsOpened
-        var source = take.url
+        var source = target.url
         // A take that could not move in plays now, and the line says where it is: the next open
         // looks for it in the package (sixth night review, 2026-10-23).
         var strandedIn: String?
         if let here = currentURL,
            let there = MediaFile(id: target.id, name: "Take", path: target.path, frameCount: 1, sampleRate: 1).url(in: here) {
-            if bring(take.url, to: there, into: here) {
+            if bring(target.url, to: there, into: here) {
                 source = there
-            } else if there != take.url {
-                strandedIn = take.url.deletingLastPathComponent().deletingLastPathComponent()
+            } else if there != target.url {
+                strandedIn = target.url.deletingLastPathComponent().deletingLastPathComponent()
                     .deletingPathExtension().lastPathComponent
             }
         }
@@ -2809,7 +2978,7 @@ final class DocumentController {
             }
         }.value
         // Another song opened meanwhile drops the take; the same song followed keeps it.
-        guard songsOpened == song else { return }
+        guard songsOpened == song else { return nil }
         let buffer: SampleBuffer?
         let frameCount: Int
         let sampleRate: Double
@@ -2825,8 +2994,94 @@ final class DocumentController {
         case .failure(let error):
             log.error("take unreadable — \(error.localizedDescription, privacy: .private)")
             lastError = (error as? LocalizedError)?.errorDescription ?? "The take could not be read. Record it again."
+            return nil
+        }
+        return ReadTake(frames: frameCount, rate: sampleRate, buffer: buffer, source: source, strandedIn: strandedIn)
+    }
+
+    /// Both targets remain in flight until a single history entry owns both media files. A failed
+    /// read never installs half a performance; the original CAFs stay available for recovery.
+    func commitRecording(_ take: RecordedTake, lanes: [RecordingLane]) async {
+        guard let first = lanes.first else { return }
+        if lanes.count == 1 {
+            await commitTake(take, target: first.file, onto: first.track, tempoMap: take.tempoMap)
             return
         }
+        defer {
+            for lane in lanes { takeLanded(lane.file.id) }
+            followRenamedSong()
+        }
+        guard lanes.count == 2 else {
+            lastError = "The recording has more than two stereo pairs. Its files remain in the song's Media folder."
+            return
+        }
+        let song = songsOpened
+        var reads: [ReadTake] = []
+        for lane in lanes {
+            guard let read = await readTake(lane.file, song: song) else { return }
+            reads.append(read)
+        }
+        let before = store.project
+        guard reads[0].frames == reads[1].frames, reads[0].rate == reads[1].rate else {
+            lastError = "The two recorded files have different lengths or rates. Both files remain in the song's Media folder."
+            return
+        }
+        let time = TimeConversion(tempoMap: take.tempoMap, sampleRate: take.sampleRate)
+        let passes = LoopRecording.audioPasses(frameCount: reads[0].frames, startSample: take.startSample,
+                                              startPlayed: take.startPlayed, latency: take.latency, wraps: take.wraps,
+                                              loop: take.loop, time: time, meter: before.meterMap)
+        guard !passes.isEmpty else { return }
+        var files: [MediaFile] = []
+        for (lane, read) in zip(lanes, reads) {
+            let name = Names.after("Take", taken: before.media.map(\.name) + files.map(\.name))
+            let file = MediaFile(id: lane.file.id, name: name, path: lane.file.path,
+                                 frameCount: read.frames, sampleRate: read.rate)
+            files.append(file)
+        }
+        let sources = zip(lanes, files).map { (track: $0.0.track, media: $0.1) }
+        let commands = LoopRecording.audioCommands(passes, tracks: sources, in: before, loop: take.loop)
+        for (file, read) in zip(files, reads) {
+            if let buffer = read.buffer { samples[file.id] = buffer }
+            mediaChannels[file.id] = 2
+        }
+        let committed = perform(commands, title: "Record Two Tracks")
+        mediaRevision += 1
+        guard committed else {
+            for file in files {
+                dropBufferUnlessHeld(file.id)
+                mediaChannels.removeValue(forKey: file.id)
+            }
+            return
+        }
+        let silenced = store.project.newlySilencedMedia(budget: AudioFileImport.songBudgetBytes, comparedTo: before,
+                                                        channels: mediaChannels)
+        var notices: [String] = []
+        for (file, read) in zip(files, reads) {
+            if let folder = read.strandedIn {
+                notices.append("\(file.name) is in the folder \(folder) in Files; it could not be moved into the song.")
+            } else if read.buffer == nil {
+                let over = silenced.contains { $0.id == file.id }
+                unfitMedia[file.id] = over ? .overBudget : .noFreeMemory
+                notices.append("\(file.name) is in the song but not loaded, so silent.")
+            }
+        }
+        if !silenced.isEmpty {
+            notices.append("The next time the song opens, its memory budget leaves \(Self.audioFiles(silenced.map(\.name))) silent.")
+        }
+        if !notices.isEmpty { lastError = notices.joined(separator: " ") }
+    }
+
+    /// Turns a finished take into a region on `track`, lined up with the beat it was played to —
+    /// one undo step. The take is decoded off the main thread like an imported file.
+    /// `tempoMap` is the one the take was heard against — an external clock's while following one.
+    func commitTake(_ take: RecordedTake, target: TakeTarget, onto track: TrackID, tempoMap: TempoMap) async {
+        defer {
+            takeLanded(target.id)
+            followRenamedSong()
+        }
+        guard let read = await readTake(target, song: songsOpened) else { return }
+        let frameCount = read.frames, sampleRate = read.rate, source = read.source
+        let buffer = read.buffer, strandedIn = read.strandedIn
         let time = TimeConversion(tempoMap: tempoMap, sampleRate: take.sampleRate)
         // One region, as every take was — or, when the song looped while it recorded, one region
         // per pass of the loop, all cut from this one file at their own offsets (Loop record).
@@ -3392,5 +3647,59 @@ final class BakeCancellation: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return stopped
+    }
+}
+
+
+extension DocumentController {
+    /// Generated footage remains in a private staging package until every shot is
+    /// ready. This is synchronous on the main actor so a document switch cannot
+    /// split the media move and the single project edit.
+    func addFilm(_ film: FilmStoryboard, picture: [MediaFile], narration: [AudioFileImport.Imported?],
+                 sourceAudio: [AudioFileImport.Imported?], offsets: [Int], from staging: URL,
+                 at start: Tick, in original: Project, generation: Int,
+                 subtitles: Bool, score: Bool) throws -> ClosedRange<Tick> {
+        guard store.documentGeneration == generation, store.project == original, !packageIsBusy else {
+            throw FilmDirectorError.changed
+        }
+        guard picture.count == narration.count, sourceAudio.count == picture.count, offsets.count == picture.count else { throw FilmStoryboard.Failure.material }
+        let media = picture.indices.map { FilmStoryboard.Media(picture: picture[$0], voice: narration[$0]?.file,
+            sourceSecond: offsets[$0], sourceAudio: sourceAudio[$0]?.file) }
+        let importedAudio = (narration + sourceAudio).compactMap { $0 }
+        let commands = try film.placement(in: original, at: start, media: media, subtitles: subtitles, score: score)
+        let boundaries = try film.boundaries(in: original, startingAt: start)
+        var candidate = original
+        for command in commands { try command.apply(to: &candidate) }
+        var channels = mediaChannels
+        for item in importedAudio { channels[item.file.id] = item.channels }
+        guard candidate.newlySilencedMedia(budget: AudioFileImport.songBudgetBytes, comparedTo: original, channels: channels).isEmpty else {
+            throw FilmDirectorError.budget
+        }
+        starterKeepsItsOwnPackage()
+        followMovedPackage()
+        guard let package = currentURL else { throw FilmDirectorError.changed }
+        let files = picture.filter { original.mediaFile($0.id) == nil } + importedAudio.map(\.file)
+        var moved: [URL] = []
+        do {
+            if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
+            for file in files {
+                guard let source = file.url(in: staging), let target = file.url(in: package) else {
+                    throw FilmStoryboard.Failure.material
+                }
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: source, to: target)
+                moved.append(target)
+            }
+            try store.perform(commands, title: "Add Film Storyboard")
+        } catch {
+            for url in moved { try? FileManager.default.removeItem(at: url) }
+            throw error
+        }
+        for item in importedAudio {
+            samples[item.file.id] = item.buffer
+            mediaChannels[item.file.id] = item.channels
+        }
+        mediaRevision += 1
+        return boundaries[0]...boundaries[boundaries.count - 1]
     }
 }

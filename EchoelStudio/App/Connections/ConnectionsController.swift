@@ -495,7 +495,7 @@ final class ConnectionsController {
         let playhead = MusicalTime.integer(Swift.max(0, heard).rounded(.down))
         let master = engine.heardMasterLevel()
         let level = Double(Swift.max(master.left, master.right)).squareRoot()
-        let body = bodyReading()
+        let body = consent.sharesBody ? strap?.connectionReading : nil
         // The body reaches a frame only shared AND from a source that may leave the device.
         let bodyMayLeave = consent.sharesBody && (body.map { BioEgressPolicy.allowsEgress($0.source) } ?? false)
         let frame = FieldFrame.at(tick: heard, meter: engine.playedMeterMap(of: project), context: project.context,
@@ -508,7 +508,7 @@ final class ConnectionsController {
             sendBody(body, now: now)
         }
         if enabled.contains(.admOSC) {
-            sendObjects(project: project, engine: engine, now: now)
+            sendObjects(project: project, engine: engine, position: heard, now: now)
         }
         if !parked, enabled.contains(.artNet) || enabled.contains(.sacn) {
             if project.lighting.fixtures.isEmpty {
@@ -518,17 +518,6 @@ final class ConnectionsController {
             }
         }
         refreshActivity(now: now)
-    }
-
-    /// The strap's values, each nil while not measured, with their source. The strap is the one
-    /// body producer of this build; a camera or Health source joins here, not at the senders.
-    private func bodyReading() -> BodyEgressReading? {
-        guard let strap, let engine, strap.isOn else { return nil }
-        let inputs = engine.modulation
-        return BodyEgressReading(source: strap.pulse.source ?? .ble,
-                                 beatsPerMinute: strap.beatsPerMinute.map(Double.init),
-                                 hrv: strap.measuring.contains(.hrv) ? inputs.value(.hrv) : nil,
-                                 coherence: strap.measuring.contains(.coherence) ? inputs.value(.coherence) : nil)
     }
 
     private func sendMusic(tempo: Double, root: Int, frame: FieldFrame, now: ContinuousClock.Instant) {
@@ -551,19 +540,23 @@ final class ConnectionsController {
         lastBodySent = now
     }
 
-    private func sendObjects(project: Project, engine: AudioEngine, now: ContinuousClock.Instant) {
+    private func sendObjects(project: Project, engine: AudioEngine, position: Double, now: ContinuousClock.Instant) {
         let restate = isDue(lastObjectsSent, now: now, after: Self.restateSeconds)
         var current: [Int: ADMObject] = [:]
         var messages: [OSCMessage] = []
-        for (offset, track) in project.tracks.enumerated() {
-            let meter = engine.meterLevel(track.id)
+        let objects = ADMObject.tracks(in: project, atPosition: position) { track in
+            let meter = engine.meterLevel(track)
             // In steps of 1/200, so a meter's flicker is not a message on every tick.
-            let level = (Double(Swift.max(meter.left, meter.right)).squareRoot() * 200).rounded() / 200
-            let object = ADMObject.track(index: offset + 1, pan: track.mixer.pan, level: level)
+            return (Double(Swift.max(meter.left, meter.right)).squareRoot() * 200).rounded() / 200
+        }
+        for object in objects {
             current[object.index] = object
             let previous = lastObjects[object.index]
             if restate || previous.map({ !$0.hasSamePosition(as: object) }) ?? true { messages.append(object.positionMessage) }
             if restate || previous?.gain != object.gain { messages.append(object.gainMessage) }
+        }
+        for index in lastObjects.keys.sorted() where current[index] == nil {
+            messages.append(OSCMessage("/adm/obj/\(index)/gain", [0]))
         }
         guard !messages.isEmpty else { return }
         send(.admOSC, messages)

@@ -54,18 +54,12 @@ final class CameraPulseSource {
     @ObservationIgnored private(set) var pulse = BodyChannel(maximumAgeMilliseconds: CameraPulseSource.freshMilliseconds,
                                                            minimumQuality: PulseTrust.displayThreshold)
 
-    // The same numbers as the strap's (`HeartRateStrap`), written out: a `static let` on a
-    // `@MainActor` class is isolated on Xcode's toolchain, and a static initializer is not a place
-    // to read another class's.
-    /// A trusted reading is published about once a second; three missed and the pulse is no
-    /// longer live — the hold that keeps a brief dropout from snapping anything to zero.
-    nonisolated static let freshMilliseconds: Int64 = 3_000
+    /// The modulation channel and the analyzer use the same capture deadline.
+    nonisolated static let freshMilliseconds = Int64(PulseAnalyzer.maximumCaptureGapSeconds * 1_000)
     /// The loop's period: drains the frames, steps the exposure policy, refreshes the cue.
     nonisolated static let tickMilliseconds = 100
     /// Every tenth tick publishes to the channel — about once a second, like the strap's packets.
     nonisolated static let publishEveryTicks = 10
-    /// The newest accepted beat intervals kept for HRV and coherence.
-    nonisolated static let intervalCapacity = 64
     /// The sources the camera feeds. The breath joined with its producer (W12b).
     nonisolated static let feeds: [ModulationSource] = [.heartRate, .hrv, .coherence, .breath]
     nonisolated static let glideSeconds = 0.6
@@ -86,14 +80,7 @@ final class CameraPulseSource {
     @ObservationIgnored private var generation: UInt64 = 0
     @ObservationIgnored private var sequence: Int64 = 0
     @ObservationIgnored private var tick = 0
-    @ObservationIgnored private let started = ContinuousClock.now
-    /// The accepted beat intervals of this take, oldest first, fed exactly once per beat.
-    @ObservationIgnored private var rrIntervalsMilliseconds: [Double] = []
-    /// The capture time of the newest beat taken from the analyzer's overlapping windows.
-    @ObservationIgnored private var lastBeatTime: Double = 0
-    @ObservationIgnored private var derived = BeatDerivedSources.Readings(hrv: nil, coherence: nil)
-    /// The breath from the same beats, one beat at a time, on the capture clock (system uptime).
-    @ObservationIgnored private var breathing = BreathEstimator()
+    @ObservationIgnored private var beatHistory = CameraBeatHistory(maximumAgeSeconds: PulseAnalyzer.maximumCaptureGapSeconds)
     @ObservationIgnored private var gliding: [ModulationSource: Double] = [:]
     /// Frames per second the loop actually drains, smoothed; seeded at the nominal rate so a
     /// fresh start never reads as a stall.
@@ -301,10 +288,7 @@ final class CameraPulseSource {
     }
 
     private func forgetTake() {
-        rrIntervalsMilliseconds = []
-        lastBeatTime = 0
-        derived = BeatDerivedSources.Readings(hrv: nil, coherence: nil)
-        breathing.reset()
+        beatHistory = CameraBeatHistory(maximumAgeSeconds: PulseAnalyzer.maximumCaptureGapSeconds)
         findingSince = 0
         stallWasRhythmless = nil
         inboundRate = 15
@@ -329,22 +313,19 @@ final class CameraPulseSource {
             apply(.suspend)
             if status != .interrupted { status = .interrupted }
             clearMeasured()
-        case .resumed:
+        case .resumed, .restarted:
+            noteLifecycle(lifecycle.measures(false, at: nowMilliseconds, losing: .interrupted))
+            _ = capture?.samples.drain()
             apply(.resume)
+            clearMeasured()
+            forgetTake()
             // A resumed session keeps a locked exposure from before: hand it back to auto and
             // let the policy re-lock on the finger as it is now; the window re-acquires from clean.
             capture?.unlockExposure()
             exposure.sessionReset()
             analyzer.rearmFrameRateAdaptation()
             analyzer.resetForRecovery(keepEstimate: false)
-            inboundRate = 15
             if status != .measuring { status = .measuring }
-        case .restarted:
-            capture?.unlockExposure()
-            exposure.sessionReset()
-            analyzer.rearmFrameRateAdaptation()
-            analyzer.resetForRecovery(keepEstimate: false)
-            inboundRate = 15
         case .failed(let reason):
             noteLifecycle(lifecycle.measures(false, at: nowMilliseconds, losing: .failed))
             generation &+= 1
@@ -394,56 +375,32 @@ final class CameraPulseSource {
 
         let trusted = PulseTrust.isTrustworthy(confidence: analyzer.confidence, autoStrength: analyzer.autoStrength)
         steerExposure(capture, trusted: trusted)
-        updateCue(trusted: trusted)
+        let uptime = ProcessInfo.processInfo.systemUptime
+        let measuredAt = analyzer.trustedMeasurementTime(at: uptime)
+        updateCue(trusted: measuredAt != nil)
 
         tick += 1
         guard tick % Self.publishEveryTicks == 0 else { return }
         // A camera throttled to a trickle cannot carry the pulse band: publish nothing, and the
         // channel runs stale by itself.
         guard loopTicks < 50 || inboundRate >= Self.minMeasurableInboundHz else { return }
-        // Evidence read fresh here: the exposure step above may just have flushed the window.
+        guard let measuredAt else { return }
         let bpm = analyzer.estimatedBPM
         let quality = PulseTrust.quality(confidence: analyzer.confidence, autoStrength: analyzer.autoStrength)
-        guard PulseTrust.shouldPublish(bpm: bpm, confidence: analyzer.confidence, autoStrength: analyzer.autoStrength) else {
-            return
-        }
         sequence += 1
         // The analyzer's own estimate moves the song, as measured and never rounded to a whole beat
         // first (BR-12): on the scale Apple Health shares (`PulseScale`), outside 40 … 200 bpm no
         // pulse. Only the number shown is whole beats.
         let normalized = PulseScale.normalized(beatsPerMinute: bpm)
-        apply(.sample(.init(source: .camera, epoch: pulse.epoch, sequence: sequence, capturedMilliseconds: nowMilliseconds,
-                            value: normalized, quality: quality)))
+        apply(.sample(.init(source: .camera, epoch: pulse.epoch, sequence: sequence,
+                            capturedMilliseconds: Int64(measuredAt * 1_000), value: normalized, quality: quality)))
         if pulse.value != nil {
             let shown = Int(bpm.rounded())
             if beatsPerMinute != shown { beatsPerMinute = shown }
-            takeNewBeats()
+            let captureRate = analyzer.actualRate > 0 ? analyzer.actualRate : PulseAnalyzer.nominalSampleRate
+            beatHistory.receive(intervals: analyzer.rrIntervalsMs, endingAt: analyzer.beatTimes,
+                                frameMilliseconds: 1_000 / captureRate, now: uptime)
         }
-    }
-
-    /// Each beat exactly once: the analyzer's windows overlap by ~90 %, so only intervals whose
-    /// closing beat is newer than the last one taken are new. One cursor feeds HRV, coherence and
-    /// the breath. The breath is told the frame period too: a beat is timed to a frame, and a
-    /// swing no larger than that grid is not a breath.
-    private func takeNewBeats() {
-        let intervals = analyzer.rrIntervalsMs
-        let times = analyzer.beatTimes
-        guard intervals.count == times.count else { return }
-        let frameMilliseconds = 1_000 / (analyzer.actualRate > 0 ? analyzer.actualRate : PulseAnalyzer.nominalSampleRate)
-        var added = false
-        for (index, time) in times.enumerated() where time > lastBeatTime {
-            lastBeatTime = time
-            let interval = intervals[index]
-            guard interval > 250, interval < 2_000 else { continue }
-            rrIntervalsMilliseconds.append(interval)
-            breathing.add(intervalMilliseconds: interval, endingAt: time, resolutionMilliseconds: frameMilliseconds)
-            added = true
-        }
-        guard added else { return }
-        if rrIntervalsMilliseconds.count > Self.intervalCapacity {
-            rrIntervalsMilliseconds.removeFirst(rrIntervalsMilliseconds.count - Self.intervalCapacity)
-        }
-        derived = BeatDerivedSources.readings(rrMs: rrIntervalsMilliseconds)
     }
 
     private func steerExposure(_ capture: CameraCapture, trusted: Bool) {
@@ -514,15 +471,15 @@ final class CameraPulseSource {
     /// HRV, coherence and the breath exist only while the pulse does — they come from its beats.
     private func glideTowardsPulse() {
         let factor = 1 - Foundation.exp(-Self.glideStepSeconds / Self.glideSeconds)
-        let pulseValue = pulse.value
-        // The beats' own clock: the breath is turned to now, and ages while no beat comes.
-        breathing.age(to: ProcessInfo.processInfo.systemUptime)
+        let uptime = ProcessInfo.processInfo.systemUptime
+        let pulseValue = pulse.freshValue(at: Int64(uptime * 1_000))
+        beatHistory.age(to: uptime)
         for source in Self.feeds {
             let target: Double? = switch source {
             case .heartRate: pulseValue
-            case .hrv: pulseValue == nil ? nil : derived.hrv
-            case .coherence: pulseValue == nil ? nil : derived.coherence
-            case .breath: pulseValue == nil ? nil : breathing.breath
+            case .hrv: pulseValue == nil ? nil : beatHistory.readings.hrv
+            case .coherence: pulseValue == nil ? nil : beatHistory.readings.coherence
+            case .breath: pulseValue == nil ? nil : beatHistory.breath
             default: nil
             }
             guard let target else {
@@ -557,8 +514,7 @@ final class CameraPulseSource {
     // MARK: - Steps
 
     private var nowMilliseconds: Int64 {
-        let elapsed = ContinuousClock.now - started
-        return elapsed.components.seconds * 1_000 + elapsed.components.attoseconds / 1_000_000_000_000_000
+        Int64(ProcessInfo.processInfo.systemUptime * 1_000)
     }
 
     private func apply(_ event: BodyChannel.Event) {

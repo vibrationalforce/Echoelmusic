@@ -30,7 +30,8 @@ public final class OfflineMasterFollower: HostedProcessor, @unchecked Sendable {
         slots.update(for: project)
         let snapshot = EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
                                       sampleRate: sampleRate, generation: 1, samples: samples, units: units,
-                                      effects: effects, masterEffects: master,
+                                      effects: OfflineConvolution.chains(in: project, samples: samples, rate: sampleRate, hosted: effects),
+                                      masterEffects: master, renderRecordedMotion: true,
                                       warped: RegionWarp.prepare(project, samples: samples),
                                       wavetables: Wavetables.prepare(project, samples: samples))
         guard snapshot.limited(toSlots: mix.slotCapacity, returnCapacity: EngineCore.returnCapacity).selectedFollower === meter

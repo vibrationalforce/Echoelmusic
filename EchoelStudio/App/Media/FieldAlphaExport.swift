@@ -111,7 +111,9 @@ enum FieldAlphaExport {
                 }
                 let seconds = Double(index) / Double(rate)
                 guard film.draw(nil, placement: nil, at: seconds, into: frame) else { throw ExportError.stopped }
-                key(frame)
+                guard key(frame) else {
+                    throw ExportError.failed("the pixel buffer could not be keyed to alpha")
+                }
                 guard adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: rate)) else {
                     throw ExportError.failed(writer.error?.localizedDescription ?? "a frame was refused")
                 }
@@ -129,12 +131,13 @@ enum FieldAlphaExport {
     }
 
     /// Keys the frame's pixels to straight alpha in place, on the CPU, once the GPU has written them.
-    private static func key(_ frame: CVPixelBuffer) {
-        guard CVPixelBufferLockBaseAddress(frame, []) == kCVReturnSuccess else { return }
+    private static func key(_ frame: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferGetPixelFormatType(frame) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(frame, []) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(frame, []) }
-        guard let base = CVPixelBufferGetBaseAddress(frame) else { return }
+        guard let base = CVPixelBufferGetBaseAddress(frame) else { return false }
         let bytesPerRow = CVPixelBufferGetBytesPerRow(frame), height = CVPixelBufferGetHeight(frame)
-        FieldAlphaKey.keyBGRA(UnsafeMutableRawBufferPointer(start: base, count: bytesPerRow * height),
+        return FieldAlphaKey.keyBGRA(UnsafeMutableRawBufferPointer(start: base, count: CVPixelBufferGetDataSize(frame)),
                               width: CVPixelBufferGetWidth(frame), height: height, bytesPerRow: bytesPerRow)
     }
 }

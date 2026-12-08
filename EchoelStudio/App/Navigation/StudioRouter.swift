@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// What the studio can present. One `.sheet(item:)` serves every case — the presentation
 /// chain never grows (the legacy app's black screen came from a growing chain).
 enum StudioSheet: Identifiable, Hashable {
+    case mpePoints(TrackID, ClipID)
     case clipEditor(TrackID)
     /// One clip of a track, as the session or a placement in the arrangement opens it.
     case clip(TrackID, ClipID)
@@ -15,12 +16,14 @@ enum StudioSheet: Identifiable, Hashable {
     case importAudio(TrackID, Tick)
     /// Pick a Standard MIDI File to add to the song as instrument tracks.
     case importMIDI
+    case importEarlierTake
     /// Pick an audio file for the click to play, on this device (`ClickSoundFile`).
     case clickSound
     /// Pick an audio file to become a clip in an audio track's session slot.
     case importClip(TrackID, SceneID)
     /// A track's insert effects.
     case effects(TrackID)
+    case spatialObject(TrackID)
     /// The master's insert effects.
     case masterEffects
     /// Echoel's own Audio Units, to buy for other apps.
@@ -53,6 +56,7 @@ enum StudioSheet: Identifiable, Hashable {
     case cameraTake(TrackID?)
     /// The song as an MP4: frame, fit, codec, whole song or a stretch of bars.
     case exportVideo
+    case exportIAMF
     /// The live stream: destinations, Go Live and Stop (wave W14).
     case streaming
     /// OSC, ADM-OSC, Art-Net and sACN out, each off until switched on here (wave W4).

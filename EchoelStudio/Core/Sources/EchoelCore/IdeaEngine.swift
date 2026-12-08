@@ -34,15 +34,18 @@ public enum IdeaEngine {
         public var bass: Bool
         /// Four chord strikes per bar, accented by a simulated two-qubit circuit.
         public var interferencePulse: Bool
+        /// Optional MIDI kick clip. Its original onset ticks repeat from the start of the idea.
+        public var kickClip: Clip?
 
         public init(context: MusicalContext, meter: TimeSignature, bars: Int = 4, seed: UInt64 = 0, bass: Bool = false,
-                    interferencePulse: Bool = false) {
+                    interferencePulse: Bool = false, kickClip: Clip? = nil) {
             self.context = context
             self.meter = meter
             self.bars = bars
             self.seed = seed
             self.bass = bass
             self.interferencePulse = interferencePulse
+            self.kickClip = kickClip
         }
     }
 
@@ -61,12 +64,15 @@ public enum IdeaEngine {
         case noKey
         /// The scale holds fewer than two chords the vocabulary names.
         case tooFewChords
+        case noKick, kickTooDense
 
         /// The sentence the page shows.
         public var sentence: String {
             switch self {
             case .noKey: "The song has no key yet (its scale is Chromatic). Choose a key and scale in the Song menu, and ideas follow it."
             case .tooFewChords: "This scale holds too few chords for a progression."
+            case .noKick: "The selected clip contains no kick notes (MIDI 36). Choose another clip or the seeded rhythm."
+            case .kickTooDense: "This kick pattern exceeds 4,096 bass notes. Choose fewer bars or a longer kick loop."
             }
         }
     }
@@ -83,6 +89,8 @@ public enum IdeaEngine {
         public let remarks: [Remark]
         /// One chord note from each of the first bar’s four strikes, to audition its accents.
         public let firstBarPulses: [Sketch]
+        /// Bass strikes from the selected kick loop in bar one, with the exact MIDI onset and accent.
+        public fileprivate(set) var firstBarKicks: [Sketch] = []
 
         public var isEmpty: Bool { notes.isEmpty }
 
@@ -123,10 +131,41 @@ public enum IdeaEngine {
         guard own.count >= 2, barTicks > 0 else {
             return Proposal(chords: [], notes: [], length: 0, remarks: [.tooFewChords], firstBarPulses: [])
         }
+        var kickBars: [[(tick: Tick, velocity: Int)]]?
+        if request.bass, let clip = request.kickClip {
+            // Preserve played timing, including off-grid notes. Song swing is applied by normal
+            // MIDI playback to both clips. Do not bake an additional swing offset into the bass.
+            let kicks = clip.notes.filter { $0.pitch == 36 && $0.start >= 0 && $0.start < clip.length }
+            guard !kicks.isEmpty else {
+                return Proposal(chords: [], notes: [], length: 0, remarks: [.noKick], firstBarPulses: [])
+            }
+            var accents: [Tick: Int] = [:]
+            for kick in kicks { accents[kick.start] = max(accents[kick.start] ?? 0, kick.velocity) }
+            let offsets = accents.sorted { $0.key < $1.key }
+            let end = Tick(bars) * barTicks
+            var grouped = Array(repeating: [(tick: Tick, velocity: Int)](), count: bars)
+            var count = 0
+            var cycle: Tick = 0
+            while cycle < end {
+                for (offset, velocity) in offsets {
+                    guard offset < end - cycle else { break }
+                    count += 1
+                    guard count <= 4096 else {
+                        return Proposal(chords: [], notes: [], length: 0, remarks: [.kickTooDense], firstBarPulses: [])
+                    }
+                    let tick = cycle + offset
+                    grouped[Int(tick / barTicks)].append((tick, velocity))
+                }
+                if clip.length >= end - cycle { break }
+                cycle += clip.length
+            }
+            kickBars = grouped
+        }
         var chords: [ChordSuggest.Chord] = []
         var notes: [Sketch] = []
         var sounding: [Int] = []
         var firstBarPulses: [Sketch] = []
+        var firstBarKicks: [Sketch] = []
         for bar in 0..<bars {
             let ranked = ChordSuggest.ranked(after: chords.last, sounding: sounding, in: request.context).filter { !$0.borrowed }
             guard let chord = pick(bar: bar, of: bars, from: ranked, own: own, after: chords.last, seed: request.seed) else { break }
@@ -141,14 +180,24 @@ public enum IdeaEngine {
                 notes.append(contentsOf: strike)
                 if request.interferencePulse, bar == 0, let note = strike.first { firstBarPulses.append(note) }
             }
-            if request.bass {
+            if let kickBars, let root = chord.pitchClasses.first {
+                let hits = kickBars[bar]
+                let low = bassFloor + ChordSuggest.pitchClass(root)
+                for (index, hit) in hits.enumerated() {
+                    let next = index + 1 < hits.count ? hits[index + 1].tick : start + barTicks
+                    let duration = min(next - hit.tick, MusicalTime.ticksPerQuarter)
+                    let bass = Sketch(pitch: low, velocity: hit.velocity, start: hit.tick, length: duration)
+                    notes.append(bass)
+                    if bar == 0 { firstBarKicks.append(bass) }
+                }
+            } else if request.bass {
                 notes.append(contentsOf: bassLine(under: chord, from: start, barTicks: barTicks, meter: request.meter, seed: request.seed))
             }
             chords.append(chord)
             sounding = voiced
         }
         return Proposal(chords: chords, notes: notes, length: Tick(chords.count) * barTicks, remarks: [],
-                        firstBarPulses: firstBarPulses)
+                        firstBarPulses: firstBarPulses, firstBarKicks: firstBarKicks)
     }
 
     /// The chord of one bar: the tonic's first, a turn back on the last bar of four or more, else

@@ -62,6 +62,74 @@ final class OTIOExportTests: XCTestCase {
         XCTAssertEqual(start["value"] as? Double, 90_000)
     }
 
+    func testTempoStepIsTwoTimeWarpsEvenWhenItsDurationMatchesAConstantTempo() throws {
+        let file = MediaFile(name: "Pulse", path: "Media/pulse.wav", frameCount: 120_000, sampleRate: 48_000)
+        var region = AudioRegion(media: file.id, start: 0, offset: 24_000, length: 96_000)
+        region.nativeBPM = 120
+        region.followsTempo = true
+        let track = Track(name: "Audio", kind: .audio, regions: [region])
+        var project = Project(tempo: 80, tracks: [track], media: [file])
+        let constant = try XCTUnwrap(OTIOExport.lanes(for: project, rate: .fps30).first?.cuts)
+        XCTAssertEqual(constant.count, 1)
+        XCTAssertEqual(constant.first?.recordOut, 90)
+        project.tempo = 120
+        project.tempoChanges = [TempoChange(tick: 1_920, bpm: 60)]
+        let cuts = try XCTUnwrap(OTIOExport.lanes(for: project, rate: .fps30).first?.cuts)
+        XCTAssertEqual(cuts.map(\.recordIn), [0, 30])
+        XCTAssertEqual(cuts.map(\.recordOut), [30, 90])
+        XCTAssertEqual(cuts.map(\.sourcePosition), [15, 45])
+        XCTAssertEqual(cuts.map(\.speed), [1, 0.5])
+    }
+
+    func testSubframeStepChangesOnlyItsContainingFrameAndKeepsTheLastFrame() throws {
+        let file = MediaFile(name: "Pulse", path: "Media/pulse.wav", frameCount: 96_547, sampleRate: 48_000)
+        var region = AudioRegion(media: file.id, start: 0, offset: 0, length: file.frameCount)
+        region.nativeBPM = 120
+        region.followsTempo = true
+        let project = Project(tempo: 120, tempoChanges: [TempoChange(tick: 1_930, bpm: 53)],
+                              tracks: [Track(name: "Audio", kind: .audio, regions: [region])], media: [file])
+        let cuts = try XCTUnwrap(OTIOExport.lanes(for: project, rate: .fps30).first?.cuts)
+        XCTAssertEqual(cuts.map(\.recordIn), [0, 30, 31, 98])
+        // The exact source end is 98.50106 picture frames. Dropping the fractional tick gives 98.46993.
+        XCTAssertEqual(cuts.map(\.recordOut), [30, 31, 98, 99])
+        guard cuts.count == 4 else { return }
+        XCTAssertEqual(cuts[0].speed, 1, accuracy: 1e-10)
+        XCTAssertEqual(cuts[1].speed, 0.15625 + 0.84375 * 53 / 120, accuracy: 1e-10)
+        XCTAssertEqual(cuts[2].speed, 53.0 / 120, accuracy: 1e-10)
+        XCTAssertEqual(cuts[3].sourcePosition + cuts[3].speed, 96_547.0 / 1_600, accuracy: 1e-10)
+    }
+
+    func testRampInsideTrimmedRegionPreservesSubframeSourcePositions() throws {
+        let file = MediaFile(name: "Ramp", path: "Media/ramp.wav", frameCount: 240_000, sampleRate: 48_000)
+        var region = AudioRegion(media: file.id, start: 213, offset: 8_123, length: 144_000)
+        region.nativeBPM = 120
+        region.followsTempo = true
+        let project = Project(tempo: 60, tempoChanges: [TempoChange(tick: 7_680, bpm: 190, curve: .linear)],
+                              tracks: [Track(name: "Audio", kind: .audio, regions: [region])], media: [file])
+        let rate = EDLExport.FrameRate.fps23_976
+        let cuts = try XCTUnwrap(OTIOExport.lanes(for: project, rate: rate).first?.cuts)
+        XCTAssertGreaterThan(cuts.count, 1)
+        let first = try XCTUnwrap(cuts.first), last = try XCTUnwrap(cuts.last)
+        XCTAssertEqual(first.sourcePosition, Double(region.offset) / file.sampleRate * rate.actual, accuracy: 1e-8)
+        let sourceEnd = last.sourcePosition + last.speed * Double(last.recordOut - last.recordIn)
+        XCTAssertEqual(sourceEnd, Double(region.offset + region.length) / file.sampleRate * rate.actual, accuracy: 1e-8)
+        for (before, after) in zip(cuts, cuts.dropFirst()) {
+            XCTAssertEqual(before.recordOut, after.recordIn)
+            XCTAssertEqual(before.sourcePosition + before.speed * Double(before.recordOut - before.recordIn),
+                           after.sourcePosition, accuracy: 1e-8)
+        }
+        // The first and last picture frame absorb the difference between a subframe trim and its rounded edit.
+        let map = project.tempoMap
+        for cut in cuts {
+            for frame in cut.recordIn..<cut.recordOut where frame > first.recordIn && frame + 1 < last.recordOut {
+                let position = Double(frame) + 0.5
+                let tick = map.position(atSeconds: position / rate.actual)
+                let source = (Double(region.offset) / file.sampleRate + (tick - Double(region.start)) / 1_920) * rate.actual
+                XCTAssertEqual(cut.sourcePosition + (position - Double(cut.recordIn)) * cut.speed, source, accuracy: 0.25)
+            }
+        }
+    }
+
     func testFractionalRatesCountInTheirRealRate() throws {
         let json = OTIOExport.json(for: try song(), title: "Night", rate: .fps23_976)
         XCTAssertTrue(json.contains("\"rate\": \(24_000.0 / 1_001)"))

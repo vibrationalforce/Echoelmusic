@@ -43,21 +43,52 @@ final class MappingPresetTests: XCTestCase {
         var project = Project()
         let id = TrackID()
         try Command.addTrack(id: id, name: "Lead", kind: .instrument, index: nil).apply(to: &project)
-        // Both song-clock presets already exist. The envelope is the only remaining candidate.
-        for preset in [MappingPreset.lfoPan, .weaveFilter] {
-            for spec in try preset.plan(in: project, track: id) {
-                try Command.setModRoute(ModulationRoute(source: spec.source, target: spec.target,
-                                                        depth: spec.depth)).apply(to: &project)
-            }
-        }
         func suggestion(at level: Double?) -> MappingPreset? {
             let sources = MappingPreset.availableSources(measuring: [], followerLevel: level)
             return MappingPreset.suggested(in: project, track: id, available: sources)
         }
-        XCTAssertNil(suggestion(at: nil))
+        XCTAssertEqual(suggestion(at: nil), .lfoPan)
         XCTAssertEqual(suggestion(at: 0), .envelopeFilter)
+        XCTAssertEqual(suggestion(at: 0.7), .envelopeFilter)
         XCTAssertEqual(MappingPreset.availableSources(measuring: [.heartRate], followerLevel: nil),
                        [.heartRate, .lfo1, .weave1])
+    }
+
+    func testSuggestedPresetPreviewsCanBeDiscardedAppliedAndUndoneAfterASourceChange() async throws {
+        try await MainActor.run {
+            var project = Project()
+            let id = TrackID()
+            try Command.addTrack(id: id, name: "Lead", kind: .instrument, index: nil).apply(to: &project)
+            let store = ProjectStore(project: project)
+            let filter = ParameterAddress(.track(id), SynthParameter.cutoff.key)
+            let xy = MappingPreset.availableSources(measuring: [.motionTiltX, .motionTiltY], followerLevel: nil)
+            let xOnly = MappingPreset.availableSources(measuring: [.motionTiltX], followerLevel: nil)
+            let yOnly = MappingPreset.availableSources(measuring: [.motionTiltY], followerLevel: nil)
+            XCTAssertEqual(MappingPreset.suggested(in: store.project, track: id, available: xOnly), .tiltPan)
+            XCTAssertEqual(MappingPreset.suggested(in: store.project, track: id, available: yOnly), .tiltFilter)
+            let follower = MappingPreset.availableSources(measuring: [], followerLevel: 0)
+            for (available, expected) in [(xy, MappingPreset.motionXY), (follower, .envelopeFilter)] {
+                let preset = try XCTUnwrap(MappingPreset.suggested(in: store.project, track: id, available: available))
+                XCTAssertEqual(preset, expected)
+                _ = try preset.preview(in: store, track: id)
+                XCTAssertEqual(store.project, project)
+                XCTAssertFalse(store.canUndo)
+                let accepted = try preset.preview(in: store, track: id)
+                try accepted.apply(to: store)
+                let routes = store.project.modRoutes
+                if expected == .motionXY {
+                    XCTAssertEqual(routes.map(\.source), [.motionTiltX, .motionTiltY])
+                    XCTAssertEqual(routes.map(\.target), [.pan(id), filter])
+                } else {
+                    XCTAssertEqual(routes.map(\.source), [.envelope1])
+                    XCTAssertEqual(routes.map(\.target), [filter])
+                }
+                XCTAssertEqual(store.undoStack.count, 1)
+                store.undo()
+                XCTAssertEqual(store.project, project)
+                XCTAssertFalse(store.canUndo)
+            }
+        }
     }
 
     func testExistingDisabledRouteCannotBeOverwritten() throws {

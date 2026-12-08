@@ -124,6 +124,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let tubeEQ: TubeEQ?
     private let valveCompressor: ValveCompressor?
     private let consoleChannel: ConsoleChannel?
+    private let liveEQ: LiveEQ?
     /// Render thread: where the host said its song is before this block, until the block has
     /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
     private var hostTold = false
@@ -195,12 +196,14 @@ public final class EffectKernel: @unchecked Sendable {
         multibandClipper = effect == .multibandClipper ? MultibandClipper(sampleRate: self.sampleRate) : nil
         deEsser = effect == .deEsser ? DeEsser(sampleRate: self.sampleRate) : nil
         squish = effect == .squish ? Squish(sampleRate: self.sampleRate) : nil
-        deepmaster = effect == .deepmaster ? Deepmaster(sampleRate: self.sampleRate) : nil
+        deepmaster = effect == .deepmaster || effect == .deepmasterLive
+            ? Deepmaster(sampleRate: self.sampleRate, live: effect == .deepmasterLive) : nil
         duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
         envelopeFollower = effect == .envelopeFollower ? EnvelopeFollower(sampleRate: self.sampleRate) : nil
         harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
         whirltool = effect == .whirltool ? Whirltool(sampleRate: self.sampleRate) : nil
         tubeStage = effect == .tubeStage ? TubeStage(sampleRate: self.sampleRate) : nil
+        liveEQ = effect == .liveEQ ? LiveEQ(sampleRate: self.sampleRate) : nil
         busCompressor = effect == .busCompressor ? BusCompressor(sampleRate: self.sampleRate) : nil
         tubeEQ = effect == .tubeEQ ? TubeEQ(sampleRate: self.sampleRate) : nil
         valveCompressor = effect == .valveCompressor ? ValveCompressor(sampleRate: self.sampleRate) : nil
@@ -354,7 +357,7 @@ public final class EffectKernel: @unchecked Sendable {
         case .pitchCorrection: PitchCorrector.latencySeconds
         case .multibandClipper: Double(MultibandClipper.latencySamples) / sampleRate
         case .tape: Tape.baseSeconds
-        case .deepmaster: Double(deepmaster?.latency ?? 0) / sampleRate
+        case .deepmaster, .deepmasterLive: Double(deepmaster?.latency ?? 0) / sampleRate
         case .tubeStage: Double(TubeStage.latencySamples) / sampleRate
         case .tubeEQ: Double(TubeEQ.latencySamples) / sampleRate
         case .valveCompressor: Double(ValveCompressor.latencySamples) / sampleRate
@@ -411,7 +414,7 @@ public final class EffectKernel: @unchecked Sendable {
         case .multibandLimiter:
             // Ring-down of the fixed 200 Hz crossover.
             tail = 0.05
-        case .multibandClipper, .deepmaster:
+        case .multibandClipper, .deepmaster, .deepmasterLive:
             tail = latencySeconds
         case .tubeStage:
             tail = latencySeconds + TubeStage.tailSeconds
@@ -421,6 +424,8 @@ public final class EffectKernel: @unchecked Sendable {
             tail = latencySeconds + ValveCompressor.tailSeconds
         case .consoleChannel:
             tail = latencySeconds + ConsoleChannel.tailSeconds
+        case .liveEQ:
+            tail = LiveEQ.tailSeconds
         case .harmonics:
             tail = Harmonics.tailSeconds
         case .squish:
@@ -516,6 +521,7 @@ public final class EffectKernel: @unchecked Sendable {
         tubeEQ?.reset()
         valveCompressor?.reset()
         consoleChannel?.reset()
+        liveEQ?.reset()
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
@@ -662,7 +668,7 @@ public final class EffectKernel: @unchecked Sendable {
                 squish.process(left: left, right: right, frames: frames)
             }
             reductionBits.store(Float(squish.reduction).bitPattern, ordering: .relaxed)
-        case .deepmaster:
+        case .deepmaster, .deepmasterLive:
             guard let deepmaster else { return }
             deepmaster.process(left: left, right: right, frames: frames)
             reductionBits.store(Float(deepmaster.reduction).bitPattern, ordering: .relaxed)
@@ -693,6 +699,7 @@ public final class EffectKernel: @unchecked Sendable {
             valveCompressor.process(left: left, right: right, frames: frames)
             reductionBits.store(valveCompressor.reduction.bitPattern, ordering: .relaxed)
         case .consoleChannel: consoleChannel?.process(left: left, right: right, frames: frames)
+        case .liveEQ: liveEQ?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -883,7 +890,7 @@ public final class EffectKernel: @unchecked Sendable {
             s.mix = value(21)
             s.output = value(22)
             if s.clamped != squish.settings { squish.settings = s }
-        case .deepmaster:
+        case .deepmaster, .deepmasterLive:
             guard let deepmaster else { return }
             // Built as a whole value and assigned once: a field changed in place on the engine's
             // settings would copy the struct on the render thread.
@@ -988,15 +995,17 @@ public final class EffectKernel: @unchecked Sendable {
             s.airBand.threshold = value(97)
             s.airBand.solo = value(98) >= 0.5
             s.limiterStyle = Int(value(99).rounded())
-            s.lookahead = value(100) * 1000
-            s.limiterRelease = value(101) * 1000
-            s.ceiling = value(102)
-            s.output = value(103)
-            s.push = value(104)
-            s.vinyl = value(105) >= 0.5
-            s.discSideHighPass = value(106)
-            s.discTrim = value(107)
-            s.discHighLimit = value(108)
+            // Live has no Lookahead control: what follows its place stands one address lower.
+            let after = effect == .deepmasterLive ? -1 : 0
+            if effect == .deepmaster { s.lookahead = value(100) * 1000 }
+            s.limiterRelease = value(101 + after) * 1000
+            s.ceiling = value(102 + after)
+            s.output = value(103 + after)
+            s.push = value(104 + after)
+            s.vinyl = value(105 + after) >= 0.5
+            s.discSideHighPass = value(106 + after)
+            s.discTrim = value(107 + after)
+            s.discHighLimit = value(108 + after)
             if s.clamped != deepmaster.settings { deepmaster.settings = s }
         case .duck:
             guard let duck else { return }
@@ -1078,6 +1087,19 @@ public final class EffectKernel: @unchecked Sendable {
                                             crosstalk: value(4), lowCut: value(5), low: value(6), mid: value(7),
                                             midFrequency: value(8), high: value(9), output: value(10)).clamped
             if s != consoleChannel.settings { consoleChannel.settings = s }
+        case .liveEQ:
+            guard let liveEQ else { return }
+            // Five controls per band (shape, frequency, gain, Q, place), then the two cuts and the output.
+            for index in 0..<LiveEQ.bandCount {
+                let at = index * 5
+                liveEQ.setBand(index, LiveEQ.Band(shape: LiveEQ.Shape(rawValue: Int(value(at).rounded())) ?? .bell,
+                                                  frequency: value(at + 1), gain: value(at + 2), q: value(at + 3),
+                                                  place: LiveEQ.Place(rawValue: Int(value(at + 4).rounded())) ?? .stereo))
+            }
+            let cuts = LiveEQ.bandCount * 5
+            liveEQ.lowCut = LiveEQ.Cut(frequency: value(cuts), slope: LiveEQ.Slope(rawValue: Int(value(cuts + 1).rounded())) ?? .off)
+            liveEQ.highCut = LiveEQ.Cut(frequency: value(cuts + 2), slope: LiveEQ.Slope(rawValue: Int(value(cuts + 3).rounded())) ?? .off)
+            liveEQ.output = value(cuts + 4)
         }
     }
 
@@ -1432,6 +1454,17 @@ public final class EffectKernel: @unchecked Sendable {
             add("discSideHighPass", "Disc Side HP", 30...200, 90, .hertz)
             add("discTrim", "Disc Trim", -18...0, -6, .decibels)
             add("discHighLimit", "Disc High Limit", 0...8, 3, .decibels)
+        case .deepmasterLive:
+            // Deepmaster's controls in their order, without its Lookahead (Live has none), and its
+            // ceiling is a sample ceiling that holds on every sample.
+            for p in parameters(for: .deepmaster) where p.identifier != "lookahead" {
+                if p.identifier == "ceiling" {
+                    add("ceiling", "Sample Ceiling", -3 ... -0.1, -1, .decibels)
+                } else {
+                    list.append(EffectParameter(address: list.count, identifier: p.identifier, title: p.title, range: p.range,
+                                                defaultValue: p.defaultValue, unit: p.unit, choices: p.choices))
+                }
+            }
         case .duck:
             choose("rate", "Rate", Duck.rateNames, 2)
             add("depth", "Depth", 0...1, 0.8, .amount)
@@ -1535,6 +1568,21 @@ public final class EffectKernel: @unchecked Sendable {
             add("mid", "Mid", -12...12, 0, .decibels)
             add("midFrequency", "Mid Freq", 200...8_000, 1_000, .hertz)
             add("high", "High", -12...12, 0, .decibels)
+            add("output", "Output", -24...12, 0, .decibels)
+        case .liveEQ:
+            let corners: [Float] = [80, 250, 800, 2_500, 6_000, 12_000]
+            for (index, corner) in corners.enumerated() {
+                let band = index + 1
+                choose("band\(band)Shape", "Band \(band) Shape", LiveEQ.shapeNames, index == 0 ? 1 : index == corners.count - 1 ? 2 : 0)
+                add("band\(band)Frequency", "Band \(band) Freq", 20...20_000, corner, .hertz)
+                add("band\(band)Gain", "Band \(band) Gain", -18...18, 0, .decibels)
+                add("band\(band)Q", "Band \(band) Q", 0.1...10, index == 0 || index == corners.count - 1 ? 0.7071 : 1, .ratio)
+                choose("band\(band)Place", "Band \(band) Place", LiveEQ.placeNames, 0)
+            }
+            add("lowCutFrequency", "Low Cut Freq", 20...20_000, 80, .hertz)
+            choose("lowCutSlope", "Low Cut Slope", LiveEQ.slopeNames, 0)
+            add("highCutFrequency", "High Cut Freq", 20...20_000, 12_000, .hertz)
+            choose("highCutSlope", "High Cut Slope", LiveEQ.slopeNames, 0)
             add("output", "Output", -24...12, 0, .decibels)
         }
         return list

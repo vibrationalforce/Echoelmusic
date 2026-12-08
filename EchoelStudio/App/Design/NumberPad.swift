@@ -14,6 +14,8 @@ struct NumberPadRequest: Identifiable {
     let range: ClosedRange<Double>
     let value: Double
     let standard: Double?
+    /// A field can require explicit correction before OK, instead of snapping to the nearest endpoint.
+    var acceptsEntry: ((String) -> Bool)? = nil
     let commit: @MainActor (Double) -> Void
 }
 
@@ -221,7 +223,7 @@ struct NumberPad: View {
                 key(enabled: entry.allowsDecimal, label: "Decimal Separator", action: { entry.typeDecimal() }) {
                     Text(Self.separator)
                 }
-                key(primary: true, label: "OK, set \(request.title)", action: commit) { Text("OK") }
+                key(enabled: canCommit, primary: true, label: "OK, set \(request.title)", action: commit) { Text("OK") }
             }
         }
     }
@@ -250,7 +252,10 @@ struct NumberPad: View {
         .accessibilityLabel(label)
     }
 
+    private var canCommit: Bool { entry.isEmpty || (request.acceptsEntry?(entry.text) ?? true) }
+
     private func commit() {
+        guard canCommit else { return }
         if !entry.isEmpty {
             let typed = entry.value(else: request.format.display(request.value))
             request.commit(request.format.parameter(fromDisplay: typed))

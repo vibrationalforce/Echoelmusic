@@ -99,6 +99,14 @@ public struct BodyChannel: Equatable, Sendable {
         self.minimumQuality = minimumQuality.isFinite ? Swift.min(Swift.max(minimumQuality, 0), 1) : 1
     }
 
+    /// A consumer between producer ticks must still respect the capture deadline.
+    /// Uses the same monotonic clock as `step` and never extends a sample's lifetime.
+    public func freshValue(at nowMilliseconds: Int64) -> Double? {
+        guard state == .valid, let captured, nowMilliseconds >= now,
+              nowMilliseconds - captured <= maximumAgeMilliseconds else { return nil }
+        return value
+    }
+
     /// Applies `event` at host time `nowMilliseconds`, which never goes back.
     public mutating func step(_ event: Event, at nowMilliseconds: Int64) throws -> Step {
         guard nowMilliseconds >= now, nowMilliseconds >= 0 else { throw ClockWentBack() }
@@ -133,7 +141,7 @@ public struct BodyChannel: Equatable, Sendable {
         case .tick:
             break
         }
-        if state == .valid, let captured, now - captured > maximumAgeMilliseconds {
+        if state == .valid, freshValue(at: now) == nil {
             clear(as: .stale)
         }
         return Step(state: state, epoch: epoch, value: value, outcome: outcome)

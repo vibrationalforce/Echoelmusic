@@ -82,7 +82,12 @@ public enum ClipLength {
         while offset < length {
             notes += held.notes.compactMap { note in
                 let start = note.start + offset
-                return start < length ? Note(pitch: note.pitch, velocity: note.velocity, start: start, length: heard(note)) : nil
+                guard start < length else { return nil }
+                var copy = note
+                copy.id = NoteID()
+                copy.start = start
+                copy.length = heard(note)
+                return copy
             }
             controls += held.controls.compactMap { change in
                 let start = change.start + offset

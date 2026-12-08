@@ -16,6 +16,8 @@
 		<string>_apple-midi._udp</string>
 		<string>_echoel-jam._tcp</string>
 		<string>_echoel-jam._udp</string>
+		<string>_echoel-stage._tcp</string>
+		<string>_echoel-stage._udp</string>
 	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>

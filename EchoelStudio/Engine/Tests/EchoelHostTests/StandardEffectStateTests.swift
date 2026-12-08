@@ -65,6 +65,35 @@ final class StandardEffectStateTests: XCTestCase {
         XCTAssertEqual(render(u, input), render(kernel, input))
     }
 
+    func testLiveEffectsRecallTheirSoundInAFreshAudioUnitAndBypassAtZeroLatency() throws {
+        let cases: [(StandardEffect, [String: Float])] = [
+            (.liveEQ, ["band1Frequency": 200, "band1Gain": 9]),
+            (.deepmasterLive, ["push": 6, "ceiling": -3])
+        ]
+        let input = (0..<9_600).map { index in
+            index == 0 ? Float(0.1) : Float(sin(Double(index) * 0.025)) * 0.85
+        }
+        for (effect, values) in cases {
+            let original = try unit(effect)
+            let data = try XCTUnwrap(StandardEffectSettings.state(values, for: effect))
+            original.fullStateForDocument = try settings(data)
+            try original.allocateRenderResources()
+            let state = try XCTUnwrap(original.fullStateForDocument)
+            let reference = render(original, input)
+            XCTAssertNotEqual(reference, input, effect.title)
+            original.deallocateRenderResources()
+
+            let reopened = try unit(effect)
+            reopened.fullStateForDocument = state
+            try reopened.allocateRenderResources()
+            XCTAssertEqual(reopened.latency, 0, effect.title)
+            XCTAssertEqual(render(reopened, input), reference, effect.title)
+            reopened.shouldBypassEffect = true
+            XCTAssertEqual(render(reopened, input), input, effect.title)
+            reopened.deallocateRenderResources()
+        }
+    }
+
     func testTheStateAUnitHandsOutCarriesItsValuesByIdentifier() throws {
         let u = try unit(.equalizer)
         try u.allocateRenderResources()

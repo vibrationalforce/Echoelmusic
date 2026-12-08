@@ -10,6 +10,11 @@ public enum PhraseContinuation {
 
     @MainActor public static func preview(track trackID: TrackID, clip clipID: ClipID, seed: UInt64,
                                           in store: ProjectStore) throws -> CreativeSongTool.Preview {
+        try proposal(track: trackID, clip: clipID, seed: seed, in: store).edit
+    }
+
+    @MainActor static func proposal(track trackID: TrackID, clip clipID: ClipID, seed: UInt64,
+                                    in store: ProjectStore) throws -> (edit: CreativeSongTool.Preview, notes: [Note]) {
         guard let track = store.project.tracks.first(where: { $0.id == trackID }), track.kind == .instrument,
               let source = track.clips.first(where: { $0.id == clipID }), source.audio == nil,
               noteCounts.contains(source.notes.count), (1...MusicalTime.maximumTick).contains(source.length) else {
@@ -76,12 +81,13 @@ public enum PhraseContinuation {
             let subdivision = offset == 0 ? "" : "+\(offset) ticks"
             return "\(NoteEditing.name(of: note.pitch)) at \(bar).\(beat)\(subdivision)"
         }.joined(separator: ", ")
-        let detail = "\(source.name) → \(generated.count) notes on \(track.name). "
+        let detail = "New clip at tick \(insertion) on \(track.name), using \(generated.count) notes learned from \(source.name). "
             + excerpt + (generated.count > 8 ? ", …" : "")
-        return try CreativeSongTool.Preview([
+        let edit = try CreativeSongTool.Preview([
             .createClip(track: trackID, id: id, name: title, length: source.length),
             .addNotes(id, generated),
             .placeClip(track: trackID, id: PlacementID(), clip: id, start: insertion)
         ], title: title, detail: detail, store: store)
+        return (edit, generated)
     }
 }

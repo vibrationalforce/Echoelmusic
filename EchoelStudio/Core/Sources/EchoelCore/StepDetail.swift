@@ -30,8 +30,10 @@ public extension StepEditing {
         func boundary(_ i: Tick) -> Tick { span.lowerBound + (length / n) * i + (length % n) * i / n }
         return (0..<count).map { i in
             let start = boundary(Tick(i))
+            let duration = boundary(Tick(i + 1)) - start
             return Note(id: i == 0 ? template.id : NoteID(), pitch: template.pitch, velocity: template.velocity,
-                        start: start, length: boundary(Tick(i + 1)) - start)
+                        start: start, length: duration,
+                        pitchBends: Note.PitchBend.slice(template.pitchBends, from: start - template.start, length: duration))
         }
     }
 

@@ -29,23 +29,26 @@ module AscPlatforms
   # Does a group give its testers this build? An internal group with access to all builds
   # does without being linked to it; any other group only when the build is in it.
   # true, false, or nil (unknown).
-  def self.access(group, linked_ids)
+  def self.access(group, linked_ids, links_complete)
     attrs = group['attributes'] || {}
     return true if linked_ids.include?(group['id'])
+    return true if attrs['isInternalGroup'] == true && attrs['hasAccessToAllBuilds'] == true
+    return nil unless links_complete
     return nil if attrs['isInternalGroup'].nil?
     return false unless attrs['isInternalGroup']
-    return nil if attrs['hasAccessToAllBuilds'].nil?
 
-    attrs['hasAccessToAllBuilds'] == true
+    false if attrs['hasAccessToAllBuilds'] == false
   end
 
   # true, false or nil for one group and one platform row.
-  def self.offered(group, linked_ids, switch)
-    reach = access(group, linked_ids)
-    return reach if switch.nil? || reach != true
+  def self.offered(group, linked_ids, links_complete, switch)
+    reach = access(group, linked_ids, links_complete)
+    return reach if switch.nil? || reach == false
 
     value = (group['attributes'] || {})[switch]
-    value.nil? ? nil : value == true
+    return false if value == false
+
+    reach if value == true
   end
 
   # Whether the build itself can be installed at all: processed, valid, not expired.
@@ -53,32 +56,22 @@ module AscPlatforms
   def self.build_state(build_attrs)
     state = build_attrs['processingState']
     return [:no, 'expired'] if build_attrs['expired'] == true
-    return [:open, 'expiry not answered'] if build_attrs['expired'].nil?
-    return [:yes, 'VALID'] if state == 'VALID'
     return [:no, state] if %w[INVALID FAILED].include?(state)
+    return [:open, 'expiry not answered'] unless build_attrs['expired'] == false
+    return [:yes, 'VALID'] if state == 'VALID'
 
     [:open, state || 'not visible']
   end
 
-  READY = {
-    'internalBuildState' => %w[IN_BETA_TESTING READY_FOR_BETA_TESTING],
-    'externalBuildState' => %w[IN_BETA_TESTING BETA_APPROVED]
-  }.freeze
+  BLOCKED = %w[PROCESSING PROCESSING_EXCEPTION MISSING_EXPORT_COMPLIANCE EXPIRED
+               IN_EXPORT_COMPLIANCE_REVIEW READY_FOR_BETA_SUBMISSION WAITING_FOR_BETA_REVIEW
+               IN_BETA_REVIEW BETA_REJECTED NOT_APPLICABLE].freeze
 
-  # Is the build in this group's kind of testing? true, false or nil (unknown). When Apple
-  # does not say whether the group is internal, only both states ready answers true.
-  def self.ready?(group, detail_attrs)
-    kinds = case (group['attributes'] || {})['isInternalGroup']
-            when true then ['internalBuildState']
-            when false then ['externalBuildState']
-            else READY.keys
-            end
-    answers = kinds.map do |key|
-      state = detail_attrs[key]
-      state.nil? ? nil : READY.fetch(key).include?(state)
-    end
-    return true if answers.all?(true)
-    return false if kinds.length == 1 && answers == [false]
+  # Ready/approved can precede invitations or manual notification. Unknown Apple states
+  # likewise give no evidence that testing has started.
+  def self.active(state)
+    return true if state == 'IN_BETA_TESTING'
+    return false if BLOCKED.include?(state)
 
     nil
   end
@@ -86,10 +79,15 @@ module AscPlatforms
   # One row per platform: [platform, :yes | :no | :open, groups that offer it, detail].
   # A group counts only once Apple let the build into its kind of testing (internal or
   # external). detail_attrs nil = Apple did not answer the beta detail: every row is open.
-  def self.rows(build_attrs, detail_attrs, groups, linked_ids)
+  def self.rows(build_attrs, detail_attrs, groups, linked_ids, groups_complete: true, links_complete: true)
     linked_ids = linked_ids.compact # a record without an id links nothing
     built, why = build_state(build_attrs)
     built, why = [:open, 'beta detail not answered'] if built == :yes && detail_attrs.nil?
+    internal = active(detail_attrs&.fetch('internalBuildState', nil))
+    external = active(detail_attrs&.fetch('externalBuildState', nil))
+    # An unseen group can receive all builds automatically if internal, or be explicitly
+    # linked if the build-filtered group list also has missing pages.
+    unseen = !groups_complete && (internal != false || (!links_complete && external != false))
     PLATFORMS.map do |platform, switch|
       if built != :yes
         next [platform, built, [], "build #{why}"]
@@ -98,21 +96,27 @@ module AscPlatforms
       offering = []
       unknown = []
       groups.each do |group|
-        verdict = offered(group, linked_ids, switch)
-        name = (group['attributes'] || {})['name'].to_s
-        ready = ready?(group, detail_attrs)
+        verdict = offered(group, linked_ids, links_complete, switch)
+        name = group.dig('attributes', 'name').to_s
+        ready = case group.dig('attributes', 'isInternalGroup')
+                when true then internal
+                when false then external
+                else internal if internal == external
+                end
         if verdict == true && ready == true
           offering << name
-        elsif verdict.nil? || (verdict == true && ready.nil?)
+        elsif verdict != false && ready != false
           unknown << name
         end
       end
       verdict = if offering.any? then :yes
-                elsif unknown.any? then :open
+                elsif unknown.any? || unseen then :open
                 else :no
                 end
-      detail = unknown.empty? ? '' : "unknown for: #{unknown.join(', ')}"
-      [platform, verdict, offering, detail]
+      notes = []
+      notes << "unconfirmed for: #{unknown.join(', ')}" unless unknown.empty?
+      notes << 'group list incomplete' if unseen
+      [platform, verdict, offering, notes.join('. ')]
     end
   end
 
@@ -128,8 +132,8 @@ module AscPlatforms
 
   def self.table(build, rows)
     word = { yes: 'offered', no: 'not offered', open: 'open' }
-    ["## TestFlight build #{build}: devices", '',
-     '| Device | Offered | Groups | Note |', '|---|---|---|---|'] +
+    ["## TestFlight build #{build}: group availability by device", '',
+     '| Device | Offered through a group | Groups | Note |', '|---|---|---|---|'] +
       rows.map { |p, v, g, d| "| #{p} | #{word.fetch(v)} | #{g.join(', ')} | #{d} |" }
   end
 
@@ -163,8 +167,31 @@ module AscPlatforms
     check.call('all offered is exit 0', exit_code(rows), 0)
     rows = rows(valid, { 'externalBuildState' => 'IN_BETA_TESTING' }, [outside], [])
     check.call('external group without the build: not offered', rows[0][1], :no)
+    testing = { 'internalBuildState' => 'IN_BETA_TESTING', 'externalBuildState' => 'IN_BETA_TESTING' }
+    check.call('denied links leave explicit access open',
+               rows(valid, testing, [outside], [], links_complete: false)[0][1], :open)
+    check.call('automatic access survives denied links',
+               rows(valid, testing, [inside], [], links_complete: false).map { |r| r[1] }, %i[yes yes no])
+    check.call('unread group pages could contain another group with Vision enabled',
+               rows(valid, testing, [inside], [], groups_complete: false).map { |r| r[1] }, %i[yes yes open])
+    check.call('links already observed on a partial page count',
+               rows(valid, testing, [outside], ['g3'], groups_complete: false, links_complete: false)[0][1], :yes)
+    check.call('no pages readable leaves all platforms open',
+               rows(valid, testing, [], [], groups_complete: false, links_complete: false).map { |r| r[1] },
+               %i[open open open])
+    blocked = { 'internalBuildState' => 'MISSING_EXPORT_COMPLIANCE', 'externalBuildState' => 'BETA_REJECTED' }
+    check.call('neither kind can test even if group pages are missing',
+               rows(valid, blocked, [], [], groups_complete: false, links_complete: false)[0][1], :no)
+    %w[READY_FOR_BETA_TESTING BETA_APPROVED NEW_APPLE_STATE].each do |state|
+      check.call("external #{state} leaves active testing open",
+                 rows(valid, { 'externalBuildState' => state }, [outside], ['g3'])[0][1], :open)
+    end
+    check.call('internal ready does not confirm active testing',
+               rows(valid, { 'internalBuildState' => 'READY_FOR_BETA_TESTING' }, [inside], [])[0][1], :open)
 
     check.call('expired build', rows({ 'processingState' => 'VALID', 'expired' => true }, ready, [inside], [])[0][1], :no)
+    check.call('failed processing blocks an offer even if expiry was omitted',
+               rows({ 'processingState' => 'FAILED' }, nil, [], [], groups_complete: false)[0][1], :no)
     check.call('processing build', rows({ 'processingState' => 'PROCESSING', 'expired' => false }, ready, [inside], [])[0][1], :open)
     check.call('no groups', rows(valid, ready, [], [])[0][1], :no)
     check.call('table has a row per device', table(1, rows(valid, ready, [inside], [])).length, 4 + PLATFORMS.length)

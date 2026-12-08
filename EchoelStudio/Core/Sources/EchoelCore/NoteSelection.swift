@@ -57,8 +57,11 @@ public enum NoteSelection {
         for note in notes.sorted(by: { ($0.start, $0.pitch) < ($1.start, $1.pitch) }) {
             let start = note.start + span
             guard start < clip.length else { return nil }
-            copies.append(Note(id: newID(), pitch: note.pitch, velocity: note.velocity, start: start,
-                               length: Swift.min(note.length, clip.length - start)))
+            var copy = note
+            copy.id = newID()
+            copy.start = start
+            copy.length = Swift.min(note.length, clip.length - start)
+            copies.append(copy)
         }
         return copies
     }
@@ -115,8 +118,10 @@ public enum NoteSelection {
         copies.reserveCapacity(notes.count)
         for note in notes.sorted(by: { ($0.start, $0.pitch) < ($1.start, $1.pitch) }) {
             guard note.start >= 0, note.start < clip.length else { return nil }
-            copies.append(Note(id: newID(), pitch: note.pitch, velocity: note.velocity, start: note.start,
-                               length: Swift.min(note.length, clip.length - note.start)))
+            var copy = note
+            copy.id = newID()
+            copy.length = Swift.min(note.length, clip.length - note.start)
+            copies.append(copy)
         }
         return copies
     }

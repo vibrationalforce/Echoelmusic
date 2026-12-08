@@ -22,6 +22,9 @@ struct AgentView: View {
                 } footer: {
                     Text("The phrase model learns from the notes in your selected MIDI clip. It runs on this device.")
                 }
+                Section("Film") {
+                    NavigationLink("Film Director") { FilmDirectorView() }
+                }
                 Section("Rule-Based Tools") {
                     NavigationLink("Composition Plan") { CompositionPlanView(project: store.project) }
                     NavigationLink("Song Tools") { SongToolsView() }

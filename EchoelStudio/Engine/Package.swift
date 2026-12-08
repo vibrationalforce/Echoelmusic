@@ -69,6 +69,10 @@ let package = Package(
     platforms: [
         .iOS(.v18),
         .macOS(.v15),
+        // Experimental library platforms; not a native app distribution claim.
+        .tvOS(.v18),
+        .watchOS(.v11),
+        .visionOS(.v2),
     ],
     products: products,
     dependencies: [

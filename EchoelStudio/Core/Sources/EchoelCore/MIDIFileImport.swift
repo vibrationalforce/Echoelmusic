@@ -1,18 +1,18 @@
 import Foundation
 
 /// Reads a Standard MIDI File (format 0 or 1) — the counterpart of `MIDIFile`, which writes one —
-/// and turns it into commands that add its notes to a song as new instrument tracks, one undo step.
-///
-/// What is read: notes (on, off, an on at velocity 0 as off), the tempo map and the first time
-/// signature. Controllers, bends, programs and system exclusive are stepped over. Format 1 keeps
-/// one track per file track that plays notes; format 0 is split by channel. A track whose notes
-/// are all on channel 10 plays the drum kit, as General MIDI places drums there. Ticks are scaled
-/// to the document's 960 per quarter. A file in timecode division or format 2 is refused.
+/// and imports notes, controller changes, pitch bend, tempo and meter in one undo step.
+/// Format 0 splits by channel. A format 1 track with channel-wide expression also splits when
+/// needed so one instrument never receives another channel’s bend. Programs, pressure, channel
+/// modes and system exclusive are skipped. Ticks are scaled to the document’s 960 per quarter.
 public enum MIDIFileImport {
     /// Larger files are refused before they are read: no song needs one.
     public static let maximumBytes = 16 * 1_024 * 1_024
     /// Notes over the whole file; a file with more is refused rather than cut.
     public static let maximumNotes = 200_000
+
+    /// Bound UUID-backed expression events while parsing, including controller-only files.
+    public static let maximumControls = 200_000
 
     public enum ReadError: Error, Equatable, Sendable {
         case notAMIDIFile
@@ -23,6 +23,8 @@ public enum MIDIFileImport {
         /// A chunk or an event runs past the end of the file, or a data byte has no status.
         case damaged
         case tooManyNotes
+        case tooManyControls
+        case controlOutsideSong
         case noNotes
         /// The song holds no more instrument tracks than `free`; the file needs `needed`.
         case tooManyTracks(needed: Int, free: Int)
@@ -35,19 +37,23 @@ public enum MIDIFileImport {
             case .timecodeDivision: "The MIDI file counts in timecode frames, not beats."
             case .damaged: "The MIDI file is damaged."
             case .tooManyNotes: "The MIDI file holds more notes than Echoelmusic reads at once."
-            case .noNotes: "The MIDI file plays no notes."
+            case .tooManyControls: "The MIDI file holds more controller or bend events than Echoelmusic reads at once."
+            case .controlOutsideSong: "A MIDI controller or bend lies beyond the longest song Echoelmusic can hold."
+            case .noNotes: "The MIDI file contains no notes, controllers or pitch bends."
             case let .tooManyTracks(needed, free):
-                "The file has \(needed) tracks with notes; the song has room for \(free) more instrument tracks."
+                "The file has \(needed) MIDI tracks; the song has room for \(free) more instrument tracks."
             }
         }
     }
 
-    /// One track's notes, in document ticks from the start of the file.
+    /// One instrument's notes and expression, in document ticks from the start of the file.
     public struct ImportedTrack: Equatable, Sendable {
         public var name: String?
         /// Every note is on MIDI channel 10 (index 9).
         public var isDrums: Bool
         public var notes: [Note]
+        public var controls: [ControlChange] = []
+        public var channel: UInt8? = nil
     }
 
     public struct Content: Equatable, Sendable {
@@ -82,6 +88,7 @@ public enum MIDIFileImport {
 
         var parsed: [ParsedTrack] = []
         var noteCount = 0
+        var remainingControls = maximumControls
         while reader.remaining >= 8 {
             let tag = reader.tag()
             let size = try reader.u32()
@@ -89,7 +96,7 @@ public enum MIDIFileImport {
             guard length <= reader.remaining else { throw ReadError.damaged }
             if tag == "MTrk" {
                 var track = ByteReader(bytes: reader.bytes, at: reader.at, end: reader.at + length)
-                let one = try parseTrack(&track, division: Int64(division))
+                let one = try parseTrack(&track, division: Int64(division), remainingControls: &remainingControls)
                 noteCount += one.notes.count
                 guard noteCount <= maximumNotes else { throw ReadError.tooManyNotes }
                 parsed.append(one)
@@ -103,21 +110,29 @@ public enum MIDIFileImport {
             for (tick, bpm) in track.tempos { tempos[tick] = bpm }
             if signatures.isEmpty { signatures = track.signatures }
         }
-        // The first names the song's signature (as it always did); the later ones are changes.
-        let signature = signatures.first?.signature
+        // A conductor that starts after tick zero uses the MIDI defaults until its first event.
+        // A file with no events of that kind leaves the importing song's setting alone.
+        let tempo = tempos.isEmpty ? nil : (tempos[0] ?? Tempo.defaultBPM)
+        let signature = signatures.first.map { $0.tick == 0 ? $0.signature : TimeSignature.common }
         var changes: [TimeSignatureChange] = []
         if let signature {
-            for later in signatures.dropFirst() where later.tick > 0 && later.tick <= MusicalTime.maximumTick {
+            for later in signatures where later.tick > 0 && later.tick <= MusicalTime.maximumTick {
                 let meter = MeterMap(signature: signature, changes: changes)
                 guard later.tick > (changes.last?.tick ?? 0), meter.isBarLine(later.tick),
                       later.signature != meter.signature(at: later.tick) else { continue }
                 changes.append(TimeSignatureChange(tick: later.tick, signature: later.signature))
             }
         }
-        let tracks = format == 0 ? parsed.flatMap(splitByChannel) : parsed.compactMap(asTrack)
+        let tracks = parsed.flatMap { track -> [ImportedTrack] in
+            if format == 0 || !track.controls.isEmpty { return splitByChannel(track) }
+            // Keep the established format-1 grouping for note-only files.
+            guard let first = track.notes.first else { return [] }
+            let channel = track.notes.allSatisfy { $0.channel == first.channel } ? UInt8(first.channel) : nil
+            return [ImportedTrack(name: track.name, isDrums: channel == 9, notes: track.notes.map(\.note), channel: channel)]
+        }
         guard !tracks.isEmpty else { throw ReadError.noNotes }
         return Content(tracks: tracks,
-                       tempo: tempos[0],
+                       tempo: tempo,
                        tempoChanges: tempos.filter { $0.key > 0 }.sorted { $0.key < $1.key }
                            .map { TempoChange(tick: $0.key, bpm: $0.value) },
                        timeSignature: signature,
@@ -133,11 +148,12 @@ public enum MIDIFileImport {
     struct ParsedTrack {
         var name: String?
         var notes: [ChannelNote] = []
+        var controls: [Int: [ControlChange]] = [:]
         var tempos: [(Tick, Double)] = []
         var signatures: [(tick: Tick, signature: TimeSignature)] = []
     }
 
-    static func parseTrack(_ reader: inout ByteReader, division: Int64) throws -> ParsedTrack {
+    static func parseTrack(_ reader: inout ByteReader, division: Int64, remainingControls: inout Int) throws -> ParsedTrack {
         var track = ParsedTrack()
         var raw: Int64 = 0
         var status: UInt8?
@@ -212,11 +228,20 @@ public enum MIDIFileImport {
             var data2: UInt8 = 0
             if kind != 0xC0 && kind != 0xD0 { data2 = try reader.u8() }
             data1 &= 0x7F
+            data2 &= 0x7F
             let key = channel << 7 | Int(data1)
-            if kind == 0x90 && data2 & 0x7F > 0 {
-                open[key, default: []].append((tick, Int(data2 & 0x7F)))
+            if kind == 0x90 && data2 > 0 {
+                open[key, default: []].append((tick, Int(data2)))
             } else if kind == 0x80 || kind == 0x90 {
                 close(key, at: tick)
+            } else if kind == 0xE0 || (kind == 0xB0 && ControlChange.controllerNumbers.contains(Int(data1))) {
+                guard remainingControls > 0 else { throw ReadError.tooManyControls }
+                guard tick <= MusicalTime.maximumTick else { throw ReadError.controlOutsideSong }
+                remainingControls -= 1
+                let control = kind == 0xE0
+                    ? ControlChange(kind: .pitchBend, start: tick, value: Int(data1) | (Int(data2) << 7))
+                    : ControlChange(kind: .controller(number: Int(data1)), start: tick, value: Int(data2))
+                track.controls[channel, default: []].append(control)
             }
         }
         // A note the file never ends stops where its track does.
@@ -228,18 +253,13 @@ public enum MIDIFileImport {
         return track
     }
 
-    static func asTrack(_ parsed: ParsedTrack) -> ImportedTrack? {
-        guard !parsed.notes.isEmpty else { return nil }
-        return ImportedTrack(name: parsed.name, isDrums: parsed.notes.allSatisfy { $0.channel == 9 },
-                             notes: parsed.notes.map(\.note))
-    }
-
     static func splitByChannel(_ parsed: ParsedTrack) -> [ImportedTrack] {
-        let channels = Set(parsed.notes.map(\.channel)).sorted()
+        let channels = Set(parsed.notes.map(\.channel)).union(parsed.controls.keys).sorted()
         return channels.map { channel in
             let name = channels.count == 1 ? parsed.name : Names.derived(parsed.name ?? "", suffix: "Ch \(channel + 1)")
             return ImportedTrack(name: name, isDrums: channel == 9,
-                                 notes: parsed.notes.filter { $0.channel == channel }.map(\.note))
+                                 notes: parsed.notes.filter { $0.channel == channel }.map(\.note),
+                                 controls: parsed.controls[channel] ?? [], channel: UInt8(channel))
         }
     }
 
@@ -250,7 +270,7 @@ public enum MIDIFileImport {
     /// tempo map and time signature as well; a song that already plays something keeps its own,
     /// and the notes land on the same ticks. Perform them as one undo step.
     public static func commands(for content: Content, fileName: String, in project: Project) throws -> [Command] {
-        let tracks = content.tracks.filter { !$0.notes.isEmpty }
+        let tracks = content.tracks.filter { !$0.notes.isEmpty || !$0.controls.isEmpty }
         guard !tracks.isEmpty else { throw ReadError.noNotes }
         let free = Track.limit(for: .instrument) - project.tracks.filter { $0.kind == .instrument }.count
         guard tracks.count <= free else { throw ReadError.tooManyTracks(needed: tracks.count, free: Swift.max(free, 0)) }
@@ -285,15 +305,38 @@ public enum MIDIFileImport {
                 ?? Names.derived(base.isEmpty ? "MIDI" : base, suffix: tracks.count == 1 ? "" : "\(index + 1)")
             let name = Names.unique(wanted, taken: taken)
             taken.append(name)
-            let last = imported.notes.map { $0.start + $0.length }.max() ?? bar
-            let length = Swift.min(Swift.max(meter.nextBarLine(atOrAfter: last), bar), MusicalTime.maximumTick)
-            commands.append(.addTrack(id: track, name: name, kind: .instrument, index: nil))
+            let length = try clipLength(of: imported, meter: meter, bar: bar)
+            commands.append(.addTrack(id: track, name: name, kind: .instrument, index: nil, midiFileChannel: imported.channel))
             if imported.isDrums { commands.append(.setInstrumentDevice(track, .drums)) }
             commands.append(.createClip(track: track, id: clip, name: name, length: length))
-            commands.append(.addNotes(clip, imported.notes.filter { $0.start < length }))
+            if !imported.notes.isEmpty { commands.append(.addNotes(clip, imported.notes.filter { $0.start < length })) }
+            let controls = imported.controls.filter { $0.start < length }
+            if !controls.isEmpty { commands.append(.setControls(clip, controls)) }
             commands.append(.placeClip(track: track, id: PlacementID(), clip: clip, start: 0))
         }
         return commands
+    }
+
+    /// An exported placement writes its automatic pedal-up and wheel-centre at its exclusive
+    /// end. When the final group is exactly the returns this clip will generate, let its end
+    /// reproduce them. Storing them inside a longer clip would add more resets on every import.
+    private static func clipLength(of track: ImportedTrack, meter: MeterMap, bar: Tick) throws -> Tick {
+        let noteEnd = track.notes.map { $0.start + $0.length }.max() ?? 0
+        let lastControl = track.controls.map(\.start).max()
+        if let end = lastControl, end > 0, end >= noteEnd {
+            let terminal = track.controls.filter { $0.start == end }
+            var previous: Set<ControlChange.Kind> = []
+            var expected: [ControlChange.Kind] = []
+            for change in track.controls where change.start < end && change.rest != nil {
+                if previous.insert(change.kind).inserted { expected.append(change.kind) }
+            }
+            if terminal.map(\.kind) == expected && terminal.allSatisfy({ $0.value == $0.rest }) {
+                return end
+            }
+        }
+        if let lastControl, lastControl >= MusicalTime.maximumTick { throw ReadError.controlOutsideSong }
+        let last = Swift.max(noteEnd, lastControl.map { $0 + 1 } ?? 0)
+        return Swift.min(Swift.max(meter.nextBarLine(atOrAfter: last), bar), MusicalTime.maximumTick)
     }
 }
 

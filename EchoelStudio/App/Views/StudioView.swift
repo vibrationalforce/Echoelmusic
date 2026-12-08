@@ -191,12 +191,21 @@ struct StudioView: View {
         }
         // Another song: Play starts and Stop returns at its bar 1, not at the last song's cue.
         .onChange(of: store.documentGeneration) {
+            engine.mpe.stopOriginal()
+            engine.mpe.stopLiveThru()
             engine.forgetCue()
             // A drawn loop belongs to the song it was drawn on.
             engine.setLoopRegion(nil)
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
+        .onChange(of: engine.isPlaying) { _, playing in
+            if playing { engine.mpe.stopOriginal() }
+        }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                engine.mpe.stopOriginal()
+                engine.mpe.stopLiveThru()
+            }
             streaming.picturesPaused = phase == .background
             connections.scene(sceneID, is: ScenePresence.Phase(phase))
         }
@@ -261,9 +270,11 @@ struct StudioView: View {
 
     @ViewBuilder private func sheetContent(_ sheet: StudioSheet) -> some View {
         switch sheet {
+        case let .mpePoints(track, clip): MPEPointEditor(track: track, clip: clip)
         case .clipEditor(let track): ClipEditorView(trackID: track)
         case let .clip(track, clip): ClipEditorView(trackID: track, clipID: clip)
         case .share(let url): ShareSheet(url: url).ignoresSafeArea()
+        case .spatialObject(let track): SpatialObjectView(track: track)
         case .effects(let track): EffectsView(owner: .track(track))
         case .masterEffects: EffectsView(owner: .master)
         case .store: StoreView()
@@ -313,12 +324,14 @@ struct StudioView: View {
             .ignoresSafeArea()
         case .cameraTake(let track): CameraTakeView(track: track)
         case .exportVideo: VideoExportView()
+        case .exportIAMF: IAMFExportView()
         case .clickSound:
             AudioFilePicker(pick: { url in
                 router.sheet = nil
                 engine.chooseClickSound(url)
             }, cancel: { router.sheet = nil })
             .ignoresSafeArea()
+        case .importEarlierTake: EarlierTakeImportView()
         case .importMIDI:
             AudioFilePicker(pick: { url in
                 router.sheet = nil
@@ -1424,6 +1437,7 @@ struct TempoField: View {
 
 /// The song's name, and the menu to start or open another. Songs save themselves.
 struct SongMenu: View {
+    @Environment(NumberPadController.self) private var pad: NumberPadController?
     @Environment(FlowController.self) private var flow: FlowController?
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -1492,6 +1506,7 @@ struct SongMenu: View {
                 // Every sound, video and picture the device holds for Echoel, to hear and place (Recovery 7).
                 Button("Browser…", systemImage: "square.grid.2x2") { router.sheet = .browser }
                 // A Standard MIDI File as new instrument tracks; an empty song takes its tempo and meter.
+                Button("Import 10.79 Take…", systemImage: "music.note.list") { router.sheet = .importEarlierTake }
                 Button("Import MIDI…", systemImage: "square.and.arrow.down") { router.sheet = .importMIDI }
                 // The song's subtitles, from Transcribe on a part's hold menu, to edit (SUBS).
                 Button("Subtitles…", systemImage: "captions.bubble") { router.sheet = .subtitles }
@@ -1501,6 +1516,7 @@ struct SongMenu: View {
                 BodySourceMenu()
                 Button(StudioPlace.lightShowMenu.title, systemImage: "light.max") { router.sheet = .lightShow }
                 Button(StudioPlace.connections.title, systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }
+                WatchRemoteMenu()
                 midiMenu
                 Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
             }
@@ -1650,19 +1666,22 @@ struct SongMenu: View {
                 }
             }
             .disabled(documents.isExporting || !store.project.arrangementHasSound)
-            // Every track on the master as an audio object, the returns as a stereo bed, in one
-            // Broadcast Wave file with ADM metadata, for an immersive renderer or a DAW that
-            // imports ADM.
-            Button("Export ADM BWF (immersive)…", systemImage: "dot.radiowaves.left.and.right") {
-                Task {
-                    let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
-                    if let url = await documents.exportADMBWF(plugins: engine.plugins) {
-                        if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                        router.share(url)
+            ForEach(DocumentController.ImmersiveFormat.allCases, id: \.self) { format in
+                Button(format.menuTitle, systemImage: "dot.radiowaves.left.and.right") {
+                    if format == .iamf {
+                        router.sheet = .exportIAMF
+                        return
+                    }
+                    Task {
+                        let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
+                        if let url = await documents.exportImmersive(format, plugins: engine.plugins) {
+                            if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
+                            router.share(url)
+                        }
                     }
                 }
+                .disabled(documents.isExporting || !store.project.arrangementHasSound)
             }
-            .disabled(documents.isExporting || !store.project.arrangementHasSound)
             // The arrangement's video and audio regions as an edit decision list with the
             // files beside it, for DaVinci Resolve and any editor (PRO-W1).
             Menu("Export EDL for Resolve", systemImage: "list.and.film") {
@@ -1753,6 +1772,9 @@ struct SongMenu: View {
             }
             .pickerStyle(.menu)
             Menu("Concert Pitch \u{00B7} A = \(NumberText.string(context.concertPitch, decimals: 2, unit: "Hz"))") {
+                Button("Enter A4 Frequency…", action: enterConcertPitch)
+                    .disabled(pad == nil)
+                Divider()
                 ForEach(MusicalContext.concertPitchPresets, id: \.title) { preset in
                     Button {
                         pick(.concertPitch, preset.hertz)
@@ -1778,6 +1800,19 @@ struct SongMenu: View {
         } label: {
             Label("Key \u{00B7} \(context.title)", systemImage: "music.note")
         }
+    }
+
+    private func enterConcertPitch() {
+        guard let pad, let descriptor = store.project.descriptor(for: .concertPitch),
+              let format = NumberEntryFormat(descriptor) else { return }
+        let generation = store.documentGeneration
+        pad.open(NumberPadRequest(owner: "project.concertPitch", title: "Concert Pitch · A4",
+                                  format: format, range: descriptor.range,
+                                  value: store.project.context.concertPitch, standard: descriptor.defaultValue,
+                                  acceptsEntry: { MusicalContext.typedConcertPitch($0) != nil }) { typed in
+            guard store.documentGeneration == generation else { return }
+            pick(.concertPitch, typed)
+        })
     }
 
     /// The song's scale, its choices on the shelves of `Scale.Shelf` rather than in one long list. A
@@ -1893,6 +1928,7 @@ struct SongMenu: View {
             // One external clock at a time: while a jam's host sets the pace, this waits.
             .disabled(jam?.followsJam == true)
             mpeMenu
+            mpeRecordingMenu
             midi2Menu
             Toggle(isOn: Binding(get: { midi.networkEnabled }, set: { midi.setNetwork($0) })) {
                 Label("Network MIDI", systemImage: "network")
@@ -1954,6 +1990,77 @@ struct SongMenu: View {
             Divider()
             Text("The other device or app must support MIDI 2.0.")
             MIDI2UnheardLine()
+        }
+    }
+
+    private var mpeRecordingMenu: some View {
+        Menu("MPE and MIDI 2.0 Recording", systemImage: "pianokeys") {
+            Menu("Live MIDI Thru", systemImage: "cable.connector") {
+                if let pair = engine.mpe.livePair {
+                    Text("\(pair.input.name) to \(pair.output.name)")
+                    Button("Stop Live Thru") { engine.mpe.stopLiveThru() }
+                }
+                Text("Choose a MIDI 1.0 controller and a separate hardware output. Turn off MPE Out for that output first.")
+                ForEach(midi.mpeInputs.filter { midi.canMonitor($0) }) { input in
+                    Menu(input.name) {
+                        ForEach(engine.mpe.liveOutputs.filter { engine.mpe.canMonitor(input, on: $0) }) { output in
+                            Button(output.name) { midi.monitor(input, on: output) }
+                        }
+                    }
+                }
+            }
+            Toggle(isOn: Binding(get: { recording.keepsMPEPerformance }, set: { recording.keepsMPEPerformance = $0 })) {
+                Text("Keep Original MIDI Performance")
+                Text("MPE uses the monitored input or first member-channel strike. With MIDI 2.0 In, the first native input played keeps its groups, note attributes and full-resolution gestures.")
+            }
+            .disabled(recording.isRecording)
+            if engine.mpe.isAuditioningOriginal {
+                Button("Stop Original Audition") { engine.mpe.stopOriginal() }
+            }
+            ForEach(store.project.tracks) { track in
+                let clips = track.clips.filter { documents.mpeClips.contains($0.id) || documents.midi2Clips.contains($0.id) }
+                if !clips.isEmpty {
+                    Menu(track.name) {
+                        ForEach(clips) { clip in
+                            Menu(clip.name) {
+                                originalActions(for: clip, on: track.id)
+                            }
+                        }
+                    }
+                }
+            }
+            if let error = engine.mpe.lastError { Text(error) }
+        }
+    }
+
+    @ViewBuilder private func originalActions(for clip: Clip, on track: TrackID) -> some View {
+        if documents.mpeClips.contains(clip.id) {
+            Button("Edit Recorded Expression…") { router.sheet = .mpePoints(track, clip.id) }
+            Button("Share Recorded MIDI…") {
+                if let url = documents.exportOriginalMPE(clip) { router.share(url) }
+            }
+            ForEach(engine.mpe.destinations) { destination in
+                Button("Audition on \(destination.name)") {
+                    if let url = documents.originalMPEFile(clip.id) {
+                        engine.mpe.auditionOriginal(url, on: destination)
+                    }
+                }
+                .disabled(engine.isPlaying || recording.isRecording)
+            }
+        }
+        if documents.midi2Clips.contains(clip.id) {
+            Button("Share Original MIDI 2.0 Clip…") {
+                if let url = documents.exportOriginalMPE(clip, format: .midi2) { router.share(url) }
+            }
+            if engine.mpe.midi2Destinations.isEmpty { Text("Connect a MIDI 2.0 destination to audition.") }
+            ForEach(engine.mpe.midi2Destinations) { destination in
+                Button("Play Original MIDI 2.0 on \(destination.name)") {
+                    if let file = documents.originalMPEFile(clip.id, format: .midi2) {
+                        engine.mpe.auditionOriginal(file, on: destination, format: .midi2)
+                    }
+                }
+                .disabled(engine.isPlaying || recording.isRecording)
+            }
         }
     }
 

@@ -188,14 +188,26 @@ public final class SynthKernel: @unchecked Sendable {
     public func receive(status: UInt8, _ data1: UInt8, _ data2: UInt8) {
         switch status & 0xF0 {
         case 0x90:
-            // A value a host set at the note's own offset reaches the note, not the next render.
-            commitParameters()
-            synth.noteOn(pitch: data1 & 0x7F, velocity: data2 & 0x7F)
+            liveNoteOn(pitch: data1 & 0x7F, velocity: data2 & 0x7F, owner: 0)
         case 0x80: synth.noteOff(pitch: data1 & 0x7F)
         case 0xB0: synth.controller(data1 & 0x7F, data2 & 0x7F)
         case 0xE0: synth.pitchBend(Int(data1 & 0x7F) | Int(data2 & 0x7F) << 7)
         default: break
         }
+    }
+
+    public func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64) {
+        // A value a host set at the note's own offset reaches the note, not the next render.
+        commitParameters()
+        synth.noteOn(pitch: pitch, velocity: velocity, owner: owner)
+    }
+
+    public func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64) {
+        synth.applyNoteExpression(expression, pitch: pitch, owner: owner)
+    }
+
+    public func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool) {
+        synth.bendNote(pitch: pitch, owner: owner, value: value, detach: detach)
     }
 
     /// Writes `frames` into `left` and `right` (overwriting them). `gain` scales the output, for

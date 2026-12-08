@@ -7,28 +7,42 @@ import Foundation
 /// knob's — by the sum of the routes whose source is measured right now, clamped once, after the
 /// last route; with every source absent it is exactly the stored or automated value. Arithmetic
 /// is `Modulation.contribution`, the one the song's own rules use. Render-safe: no allocation,
-/// no lock. A body source is a `ModulationInputs` cell, live only; `lfo.1` and `weave.1` are read
+/// no lock. Export can follow explicitly saved phone motion in song time.
+/// Without an enabled take, only a live input can supply the reading. `lfo.1` and `weave.1` are read
 /// from the song position (`Modulation.songLFO`, `Modulation.songWeave`), so they move an export
 /// exactly as they move playback; `envelope.1` from the song's Envelope Follower after its last
 /// piece, which the engine cuts on the song's 64-frame grid while such a route plays
 /// (`EngineCore.followerSegment`; a piece that carries a fade runs on to a later point): the same
 /// readings in an export, plus one where a device buffer ends between two points of the grid.
 public struct MixModulation: Sendable {
-    /// One enabled route, reduced to plain values. `source` is its `ModulationInputs` cell; a
-    /// route on the song clock (`lfo.1`, `weave.1` — `weave`) reads the position instead.
-    struct Route: Sendable {
-        let source: Int
-        let clock: Bool
-        let weave: Bool
-        /// Reads the follower's level (`envelope.1`).
-        let follows: Bool
+    /// Snapshot construction validates the stored curves once. The callback only sees immutable
+    /// arrays and the index compiled into each route; it never searches the project for a take.
+    struct Recordings {
+        let takes: [BodyTake]
+        init(_ project: Project? = nil) {
+            guard let project else { takes = []; return }
+            // Phone Motion is the source family with explicit song capture and playback controls.
+            takes = PhoneMotion.sources.compactMap { source in
+                project.bodyTakes.first { $0.source == source && $0.enabled && $0.problem == nil }
+            }
+        }
+    }
+
+    private enum Source: Sendable {
+        case live(Int), recorded(Int), lfo, weave, follower
+    }
+
+    private struct Route: Sendable {
+        let source: Source
         let depth: Double
         let curve: ModulationRoute.Curve
         let polarity: ModulationRoute.Polarity
     }
 
+    let usesRecordedTime: Bool
     let descriptor: ParameterDescriptor
-    let routes: [Route]
+    private let routes: [Route]
+    private let takes: [BodyTake]
     let inputs: ModulationInputs?
     /// The song's Envelope Follower, which `envelope.1` reads.
     var follower: (any HostedProcessor)?
@@ -37,32 +51,45 @@ public struct MixModulation: Sendable {
     let weaveSeed: UInt64
 
     /// Nil when no enabled route moves `target`, so the render thread keeps its fixed path.
-    /// Without `inputs` (an offline render) only routes on the song clock compile: an export never
-    /// reads a live sensor. A route from `envelope.1` compiles only with a `follower`, live or
-    /// offline: it reads the sound, not a sensor.
+    /// An offline render compiles only sources available in the song or its audio output.
     public init?(_ target: ParameterAddress, in project: Project, inputs: ModulationInputs?,
                  follower: (any HostedProcessor)? = nil) {
+        self.init(target, in: project, inputs: inputs, follower: follower, recordings: Recordings())
+    }
+
+    init?(_ target: ParameterAddress, in project: Project, inputs: ModulationInputs?,
+          follower: (any HostedProcessor)?, recordings: Recordings) {
         guard let descriptor = project.descriptor(for: target) else { return nil }
         let ordered = project.modRoutes
             .filter { $0.enabled && $0.target == target }
             .sorted { $0.id.uuidString.lowercased() < $1.id.uuidString.lowercased() }
         let compiled = ordered.compactMap { route -> Route? in
-            if route.source == .lfo1 || route.source == .weave1 {
-                return Route(source: -1, clock: true, weave: route.source == .weave1, follows: false,
-                             depth: route.depth, curve: route.curve, polarity: route.polarity)
-            }
-            if route.source == .envelope1 {
+            let source: Source
+            switch route.source {
+            case .lfo1: source = .lfo
+            case .weave1: source = .weave
+            case .envelope1:
                 guard follower != nil else { return nil }
-                return Route(source: -1, clock: false, weave: false, follows: true, depth: route.depth,
-                             curve: route.curve, polarity: route.polarity)
+                source = .follower
+            default:
+                guard let cell = ModulationInputs.index(route.source) else { return nil }
+                if let take = recordings.takes.firstIndex(where: { $0.source == route.source }) {
+                    source = .recorded(take)
+                } else {
+                    guard inputs != nil else { return nil }
+                    source = .live(cell)
+                }
             }
-            guard inputs != nil, let source = ModulationInputs.index(route.source) else { return nil }
-            return Route(source: source, clock: false, weave: false, follows: false, depth: route.depth,
-                         curve: route.curve, polarity: route.polarity)
+            return Route(source: source, depth: route.depth, curve: route.curve, polarity: route.polarity)
         }
         guard !compiled.isEmpty else { return nil }
         self.descriptor = descriptor
+        usesRecordedTime = compiled.contains {
+            if case .recorded = $0.source { return true }
+            return false
+        }
         routes = compiled
+        takes = recordings.takes
         self.inputs = inputs
         self.follower = follower
         meter = project.meterMap
@@ -70,24 +97,39 @@ public struct MixModulation: Sendable {
     }
 
     /// Whether a route reads the song position, so the value moves while the song plays.
-    public var followsSongClock: Bool { routes.contains { $0.clock } }
+    public var followsSongClock: Bool {
+        routes.contains { route in
+            switch route.source {
+            case .lfo, .weave, .recorded: true
+            case .live, .follower: false
+            }
+        }
+    }
 
     /// `base` moved by the routes at song position `position` (ticks; nil while the song stands,
     /// when a route on the song clock adds nothing). Render-safe.
     public func value(_ base: Double, at position: Double? = nil) -> Double {
         var sum = 0.0
         var moved = false
+        // A destination can bind the same one of the four phone channels many times.
+        // All its recorded routes share one song position for this evaluation.
+        var recordedValues = SIMD4<Double>(repeating: .nan)
+        var readChannels: UInt8 = 0
         for route in routes {
             let measured: Double?
-            if route.clock {
-                measured = position.flatMap {
-                    route.weave ? Modulation.songWeave(at: $0, meter: meter, seed: weaveSeed)
-                                : Modulation.songLFO(at: $0, meter: meter)
+            switch route.source {
+            case .lfo: measured = position.flatMap { Modulation.songLFO(at: $0, meter: meter) }
+            case .weave: measured = position.flatMap { Modulation.songWeave(at: $0, meter: meter, seed: weaveSeed) }
+            case .follower: measured = follower?.modulationLevel
+            case .live(let cell): measured = inputs?.value(at: cell)
+            case .recorded(let index):
+                guard let position else { continue }
+                let bit = UInt8(1) << index
+                if readChannels & bit == 0 {
+                    recordedValues[index] = takes[index].value(atPosition: position) ?? .nan
+                    readChannels |= bit
                 }
-            } else if route.follows {
-                measured = follower?.modulationLevel
-            } else {
-                measured = inputs?.value(at: route.source)
+                measured = recordedValues[index]
             }
             guard let reading = measured, reading.isFinite else { continue }
             sum += Modulation.contribution(of: reading, depth: route.depth, curve: route.curve, polarity: route.polarity)

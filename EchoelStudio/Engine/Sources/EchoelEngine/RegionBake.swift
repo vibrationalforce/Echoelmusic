@@ -99,7 +99,8 @@ public enum RegionBake {
     public static func render(_ song: Project, track: TrackID, region: RegionID, sampleRate: Double,
                               samples: [MediaID: SampleBuffer], effects: [any HostedProcessor]) -> Baked? {
         guard let cut = project(song, track: track, region: region),
-              let start = cut.track(track)?.regions.first?.start else { return nil }
+              let start = cut.track(track)?.regions.first?.start,
+              OfflineRender.unavailableImpulseResponses(in: cut, samples: samples).isEmpty else { return nil }
         let result = OfflineRender.render(cut, sampleRate: sampleRate, tailSeconds: 0, samples: samples,
                                           effects: effects.isEmpty ? [:] : [track: effects])
         let time = TimeConversion(tempoMap: cut.tempoMap, sampleRate: result.sampleRate)

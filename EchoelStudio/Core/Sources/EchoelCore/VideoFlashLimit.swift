@@ -16,6 +16,8 @@ import Foundation
 ///   when it fills a quarter of some field of view, and that field can sit anywhere.
 /// - **Cells** on the footage, each at the whole step. A window adds its cells up, so cells
 ///   swinging against each other cancel in it (a checkerboard reversing); a cell alone cannot.
+/// - **Broad pattern reversals** on measured decoded frames: local luminance and red reversals
+///   are counted before spatial averaging when at least a quarter of a 32 × 32 sample grid changes.
 /// - **Cells as shown** — the gain the footage has now times the cell: the viewer's own count,
 ///   which also sees what the moving gain itself does.
 /// - **Red**, on the same windows and cells: WCAG counts a second kind of flash, saturated red,
@@ -50,8 +52,8 @@ import Foundation
 ///
 /// **What it is not.** It caps the footage, not the screen; the Field over it has `FlashLimit`.
 /// It engages at two and a half flashes a second on purpose, so legal footage flashing between
-/// about 2 and 3 Hz is dimmed too — the safe side; a steady flash at 1.9 Hz is never touched. It
-/// sees cell means, not shapes: a flash much smaller than a cell can pass. Without color cells
+/// about 2 and 3 Hz is dimmed too — the safe side; a steady flash at 1.9 Hz is never touched. Its
+/// cell means and fixed spatial samples do not resolve every pattern or small region. Without color cells
 /// only the luminance and the footage's own red count.
 ///
 /// A value type with no clock and no allocation after the first frame of a grid; one per shown
@@ -320,6 +322,60 @@ public struct VideoFlashLimit: Sendable {
     }
     /// One color sum's cells, reused by every frame.
     private var colorSum: [Double] = []
+    /// One sample's excursion since the last reversal. A monotone ramp counts once.
+    private struct PixelEdge: Sendable {
+        var low: Float
+        var high: Float
+        var direction: Int8 = 0
+
+        init(_ value: Float) { low = value; high = value }
+
+        mutating func registers(_ value: Float, step: Float) -> Bool {
+            if direction >= 0 { high = Swift.max(high, value) }
+            if direction <= 0 { low = Swift.min(low, value) }
+            if direction != 1, value - low >= step {
+                direction = 1
+                high = value
+                return true
+            }
+            if direction != -1, high - value >= step {
+                direction = -1
+                low = value
+                return true
+            }
+            return false
+        }
+    }
+
+    private struct PatternPixel: Sendable {
+        var luminance: PixelEdge
+        var red: PixelEdge
+    }
+
+    private var patternPixels: [PatternPixel] = []
+    private var patternTransitions = Channel(step: 1)
+
+    /// Count an area-wide transition even when half the samples brighten while the other
+    /// half darken. Small unrelated changes and a stationary high-contrast pattern stay quiet.
+    private mutating func countPattern(_ samples: [VideoFlashCells.PatternSample], at time: Double) {
+        guard samples.count == patternPixels.count else {
+            patternPixels = samples.map { PatternPixel(luminance: PixelEdge($0.luminance), red: PixelEdge($0.red)) }
+            return
+        }
+        var luminanceChanges = 0, redChanges = 0
+        for index in samples.indices {
+            if patternPixels[index].luminance.registers(samples[index].luminance, step: Float(Self.cellStep)) {
+                luminanceChanges += 1
+            }
+            if patternPixels[index].red.registers(samples[index].red, step: Float(Self.redCellStep)) {
+                redChanges += 1
+            }
+        }
+        if Swift.max(luminanceChanges, redChanges) >= Int(Double(samples.count) * Self.regionCoverage) {
+            patternTransitions.mark(time)
+        }
+    }
+
     private var started = false
     private var lastSourceTime: Double?
     private var clock = 0.0
@@ -338,6 +394,12 @@ public struct VideoFlashLimit: Sendable {
     @discardableResult
     public mutating func next(time: Double, cells: [Double], redCells: [Double]? = nil,
                               colorCells: ColorCells? = nil, cellsPerSide: Int) -> Double {
+        nextMeasured(time: time, cells: cells, redCells: redCells, colorCells: colorCells,
+                     cellsPerSide: cellsPerSide, pattern: nil)
+    }
+
+    mutating func nextMeasured(time: Double, cells: [Double], redCells: [Double]?, colorCells: ColorCells?,
+                               cellsPerSide: Int, pattern: [VideoFlashCells.PatternSample]?) -> Double {
         guard cellsPerSide > 0 else { return gain }
         let (cellCount, overflow) = cellsPerSide.multipliedReportingOverflow(by: cellsPerSide)
         guard !overflow, cells.count == cellCount else { return gain }
@@ -345,7 +407,9 @@ public struct VideoFlashLimit: Sendable {
         if cellsPerSide != side { layOut(cellsPerSide) }
 
         let windowStart = clock - Self.windowSeconds
-        var busiest = luminance.feed(cells, windowCells: windowCells, gain: gain, at: clock, after: windowStart)
+        if let pattern { countPattern(pattern, at: clock) }
+        let cellChanges = luminance.feed(cells, windowCells: windowCells, gain: gain, at: clock, after: windowStart)
+        var busiest = Swift.max(cellChanges, patternTransitions.count(after: windowStart))
         if let redCells, redCells.count == cellCount {
             let reds = red.feed(redCells, windowCells: windowCells, gain: gain, at: clock, after: windowStart)
             busiest = Swift.max(busiest, reds)

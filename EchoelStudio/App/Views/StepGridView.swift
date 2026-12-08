@@ -16,7 +16,7 @@ struct StepGridView: View {
     let audition: (Int, Int) -> Void
     var canvas = EditorCanvasZoom(.steps)
     @State private var editing = false
-    @State private var selected: StepEditing.Cell?
+    @Binding var selected: StepEditing.Cell?
 
     /// One step, a full touch target (44 pt) at the standard text size and growing with it — up
     /// to `largestCell`, so a bar of steps still reads as a row at the largest sizes (M3).
@@ -83,6 +83,7 @@ struct StepGridView: View {
                 }
             }.padding(Theme.Space.s).background(Theme.Color.surface)
         }
+        .onChange(of: editing) { _, active in if !active { selected = nil } }
         .onChange(of: step) { _, _ in selected = nil }
         .onChange(of: clip.id) { _, _ in selected = nil }
         .numberPadHost()

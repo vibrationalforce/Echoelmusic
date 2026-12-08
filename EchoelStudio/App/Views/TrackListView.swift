@@ -193,20 +193,30 @@ struct TrackRow: View {
     }
 }
 
-/// Arms a track for recording; one track at a time. Arming an audio track opens the input; an
+/// Arms a track for recording, with a contextual action for two available stereo pairs. An
 /// instrument track records MIDI and plays it live.
 struct ArmButton: View {
     @Environment(RecordController.self) private var recording
     let track: Track
 
     var body: some View {
-        let armed = recording.armedTrack == track.id
+        let armed = recording.isArmed(track.id)
         Button {
             Task { await recording.toggleArm(track.id) }
         } label: {
             Image(systemName: "record.circle")
         }
         .buttonStyle(ToolButtonStyle(isActive: armed, fill: .recording))
+        .contextMenu {
+            if !armed, recording.canArmTogether(track.id) {
+                Button("Record Both Stereo Pairs") { recording.armTogether(track.id) }
+            }
+        }
+        .accessibilityActions {
+            if !armed, recording.canArmTogether(track.id) {
+                Button("Record Both Stereo Pairs") { recording.armTogether(track.id) }
+            }
+        }
         .accessibilityLabel("Arm \(track.name) for Recording")
         .accessibilityValue(armed ? "On" : "Off")
     }

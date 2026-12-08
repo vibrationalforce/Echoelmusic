@@ -22,6 +22,7 @@ final class PlaybackPlanTests: XCTestCase {
             case .noteOn(let velocity): "\(event.tick) on \(event.pitch) v\(velocity)"
             case .noteOff: "\(event.tick) off \(event.pitch)"
             case let .control(number, value): "\(event.tick) cc\(number) \(value)"
+            case .notePitchBend(let value): "\(event.tick) bend \(event.pitch) \(value)"
             case .pitchBend(let value): "\(event.tick) bend \(value)"
             }
         }

@@ -3,7 +3,6 @@ import Darwin
 import EchoelEngine
 import Foundation
 import Observation
-import Synchronization
 import os
 
 /// MTC chase (W17-TC): the song follows an external MIDI Time Code — QLab, a video player, a
@@ -16,12 +15,6 @@ import os
 @MainActor
 @Observable
 final class MTCChaseInput {
-    struct Source: Identifiable, Hashable {
-        let id: MIDIUniqueID
-        let name: String
-    }
-
-    private(set) var sources: [Source] = []
     /// The source whose timecode the song follows; nil for none. Kept on this device.
     private(set) var chased: MIDIUniqueID?
     /// The sender's timecode runs. The engine's song loop rests meanwhile (`timecodeRuns`).
@@ -39,9 +32,7 @@ final class MTCChaseInput {
     @ObservationIgnored private var client = MIDIClientRef()
     @ObservationIgnored private var port = MIDIPortRef()
     @ObservationIgnored private var connected = MIDIEndpointRef()
-    @ObservationIgnored private let inbox = MTCInbox()
-    @ObservationIgnored private let reader = SysExAssembly()
-    @ObservationIgnored private var follower = MTCChase(start: Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0))
+    @ObservationIgnored private var receiver = MTCChaseReceiver(start: Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0))
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: "com.echoelmusic.studio", category: "midi")
     private static let chaseKey = "mtc.chase.source"
@@ -64,14 +55,19 @@ final class MTCChaseInput {
 
     /// Chase this source's timecode, or none.
     func chase(_ source: MIDIUniqueID?) {
+        if source == chased {
+            if source != nil { open() } // Retry an unavailable port without resetting a working one.
+            return
+        }
+        lastError = nil
         chased = source
         if let source { UserDefaults.standard.set(Int(source), forKey: Self.chaseKey) } else {
             UserDefaults.standard.removeObject(forKey: Self.chaseKey)
         }
-        follower = MTCChase(start: start())
+        // An explicit change hands the transport back without stopping a manually running song.
+        disconnect()
         isLocked = false
         if source == nil {
-            disconnect()
             watchdog?.cancel()
             watchdog = nil
         } else {
@@ -86,13 +82,6 @@ final class MTCChaseInput {
                 Task { @MainActor [weak self] in self?.refresh() }
             }
             guard status == noErr else { return fail("client", status) }
-            let inbox = self.inbox, reader = self.reader
-            let portStatus = MIDIInputPortCreateWithProtocol(client, "Echoelmusic Timecode In" as CFString, ._1_0, &port) {
-                @Sendable [weak self] list, _ in
-                guard Self.receive(list, inbox: inbox, reader: reader) else { return }
-                Task { @MainActor in self?.drain() }
-            }
-            guard portStatus == noErr else { return fail("port", portStatus) }
         }
         refresh()
         if watchdog == nil {
@@ -107,34 +96,58 @@ final class MTCChaseInput {
         }
     }
 
-    /// Lists the sources and connects the chased one, only it.
+    /// First use and hot-plug discovery are supplied by the app's regular MIDI source list. This
+    /// dedicated input opens only for the chosen ID, over any transport CoreMIDI exposes.
     private func refresh() {
-        guard client != 0 else { return }
-        var found: [Source] = []
+        guard client != 0, let chased else { return }
         var target = MIDIEndpointRef()
         for index in 0..<MIDIGetNumberOfSources() {
             let endpoint = MIDIGetSource(index)
-            guard endpoint != 0 else { continue }
             var id: MIDIUniqueID = 0
-            guard MIDIObjectGetIntegerProperty(endpoint, kMIDIPropertyUniqueID, &id) == noErr else { continue }
-            var name: Unmanaged<CFString>?
-            let title = MIDIObjectGetStringProperty(endpoint, kMIDIPropertyDisplayName, &name) == noErr
-                ? (name?.takeRetainedValue() as String?) ?? "MIDI In" : "MIDI In"
-            // Our own timecode out is no source to chase: it would follow itself.
-            guard title != "Echoelmusic Timecode" else { continue }
-            found.append(Source(id: id, name: title))
-            if id == chased { target = endpoint }
+            if endpoint != 0, MIDIObjectGetIntegerProperty(endpoint, kMIDIPropertyUniqueID, &id) == noErr,
+               id == chased, id != engine?.timecode.virtualSourceID {
+                target = endpoint
+                break
+            }
         }
-        sources = found
         guard target != connected else { return }
+        // A vanished master must stop the transport it owned before giving the loop back. A
+        // new endpoint with the same ID is a new connection and must establish its own clock.
+        if isLocked, let engine, !engine.followsExternalClock, engine.isPlaying {
+            engine.pauseFromOutside(nil)
+        }
+        isLocked = false
         disconnect()
-        if target != 0, MIDIPortConnectSource(port, target, nil) == noErr { connected = target }
+        guard target != 0 else { return }
+        let inbox = MTCInbox()
+        var newPort = MIDIPortRef()
+        let status = MIDIInputPortCreateWithProtocol(client, "Echoelmusic Timecode In" as CFString, ._1_0, &newPort) {
+            @Sendable [weak self] list, _ in
+            guard Self.receive(list, inbox: inbox) else { return }
+            Task { @MainActor in self?.drain(inbox) }
+        }
+        guard status == noErr else { return fail("port", status) }
+        let attached = MIDIPortConnectSource(newPort, target, nil)
+        guard attached == noErr else {
+            MIDIPortDispose(newPort)
+            return fail("connect", attached)
+        }
+        port = newPort
+        connected = target
+        receiver.select(inbox)
+        lastError = nil
     }
 
     private func disconnect() {
-        guard connected != 0 else { return }
-        MIDIPortDisconnectSource(port, connected)
-        connected = MIDIEndpointRef()
+        receiver.select(nil)
+        if connected != 0 {
+            MIDIPortDisconnectSource(port, connected)
+            connected = MIDIEndpointRef()
+        }
+        if port != 0 {
+            MIDIPortDispose(port)
+            port = MIDIPortRef()
+        }
     }
 
     private func secondsOf(_ hostTime: UInt64) -> Double {
@@ -142,17 +155,16 @@ final class MTCChaseInput {
     }
 
     /// Main thread: every waiting message through the chase, and what it decides to the engine.
-    private func drain() {
-        follower.start = start()
-        while let event = inbox.next() {
-            let action = event.fullFrame.map { follower.receiveFullFrame($0) }
-                ?? follower.receiveQuarterFrame(event.data, at: secondsOf(event.hostTime))
-            if let action { carry(action, hostTime: event.hostTime) }
+    private func drain(_ input: MTCInbox) {
+        let origin = start()
+        let toSeconds = secondsOf
+        while let event = receiver.next(from: input, start: origin, seconds: toSeconds) {
+            carry(event.action, hostTime: event.hostTime)
         }
     }
 
     private func checkTimeout() {
-        guard chased != nil, let action = follower.check(at: secondsOf(mach_absolute_time())) else { return }
+        guard chased != nil, let action = receiver.check(at: secondsOf(mach_absolute_time())) else { return }
         carry(action, hostTime: mach_absolute_time())
     }
 
@@ -192,7 +204,7 @@ final class MTCChaseInput {
                 engine.play()
                 return
             }
-            switch follower.correction(gap: seconds - heard) {
+            switch receiver.correction(gap: seconds - heard) {
             case .nudge(let by):
                 isLocked = true
                 if by != 0 { engine.nudge(seconds: by) }
@@ -211,8 +223,7 @@ final class MTCChaseInput {
 
     /// MIDI thread: quarter frames (message type 1, F1) and full frames (type 3) into the inbox.
     /// True when the main thread must be asked to drain. No allocation.
-    nonisolated private static func receive(_ list: UnsafePointer<MIDIEventList>, inbox: MTCInbox,
-                                            reader: SysExAssembly) -> Bool {
+    nonisolated private static func receive(_ list: UnsafePointer<MIDIEventList>, inbox: MTCInbox) -> Bool {
         var drain = false
         for packet in list.unsafeSequence() {
             let stamp = packet.pointee.timeStamp
@@ -227,23 +238,12 @@ final class MTCChaseInput {
                     if inbox.post(event) { drain = true }
                 } else if type == 0x3, words.index(after: i) < words.endIndex {
                     let second = words[words.index(after: i)]
-                    if let frame = reader.read(word, second) {
-                        if inbox.post(MTCInbox.Event(hostTime: hostTime, data: 0, fullFrame: frame)) { drain = true }
-                    }
+                    if inbox.postSysEx(word, second, at: hostTime) { drain = true }
                 }
                 let length = UMP.wordCount(messageType: type)
                 i = words.index(i, offsetBy: length, limitedBy: words.endIndex) ?? words.endIndex
             }
         }
         return drain
-    }
-}
-
-/// The full-frame reader between the MIDI thread's callbacks: a System Exclusive can span packets.
-final class SysExAssembly: Sendable {
-    private let reader = Mutex(MTCSysExReader())
-
-    func read(_ word0: UInt32, _ word1: UInt32) -> MTCFullFrame? {
-        reader.withLock { $0.read(word0, word1) }
     }
 }

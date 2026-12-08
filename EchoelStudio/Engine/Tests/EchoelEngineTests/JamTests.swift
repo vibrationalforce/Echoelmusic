@@ -196,6 +196,58 @@ final class JamTests: XCTestCase {
 
     /// A follower that has measured the clocks (the host's clock equals this phone's) and heard the
     /// host play from tick 0 at its second 10.
+    func testGuestMeasuresOnlyItsHostAndCountsCompletedProbesInSendOrder() throws {
+        let host = JamPeer(linkName: "Host#123abc"), stranger = JamPeer(linkName: "Host#321cba")
+        var window = JamProbeWindow(host: host)
+        for id in 0..<6 { window.sent(JamPing(id: UInt32(id), sentAt: Double(id))) }
+        // The host's monotonic clock has a different origin. Each reply spent 50 ms on the host.
+        func pong(_ id: UInt32, stamp: Double? = nil) -> JamPong {
+            JamPong(id: id, guestSentAt: stamp ?? Double(id), hostReceivedAt: 512, hostSentAt: 512.05)
+        }
+        XCTAssertFalse(window.received(pong(0), from: stranger, at: 0.1))
+        XCTAssertFalse(window.received(pong(0, stamp: 0.001), from: host, at: 0.1))
+        XCTAssertTrue(window.received(pong(1), from: host, at: 1.13))
+        XCTAssertTrue(window.received(pong(0), from: host, at: 0.09))
+        XCTAssertFalse(window.received(pong(0), from: host, at: 0.10))
+        XCTAssertTrue(window.received(pong(2), from: host, at: 2.15))
+        // A late reply counts as unanswered, and an in-flight probe has no denominator yet.
+        XCTAssertFalse(window.received(pong(3), from: host, at: 5))
+        XCTAssertTrue(window.received(pong(4), from: host, at: 5.25))
+        let result = window.summary(at: 5.3)
+        XCTAssertEqual(result.answered, 4)
+        XCTAssertEqual(result.unanswered, 1)
+        XCTAssertEqual(try XCTUnwrap(result.roundTrip), 0.090, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(result.variation), 0.030, accuracy: 1e-9)
+        // The slow answer still measures the link even though the musical clock rejects it.
+        var clock = JamClockEstimate()
+        XCTAssertFalse(clock.add(pong(4), receivedAt: 5.25))
+        XCTAssertEqual(window.summary(at: 7).unanswered, 2)
+    }
+
+    func testLinkTimingForgetsOldSessionsAndBoundsTheWindowAcrossIDWrap() throws {
+        let host = JamPeer(linkName: "Host#123abc")
+        var window = JamProbeWindow(host: host)
+        let before = JamPing(id: .max, sentAt: 7)
+        window.sent(before)
+        window = JamProbeWindow(host: host)
+        window.sent(JamPing(id: .max, sentAt: 8))
+        let stale = JamPong(id: .max, guestSentAt: 7, hostReceivedAt: 100, hostSentAt: 100)
+        XCTAssertFalse(window.received(stale, from: host, at: 8.1))
+        let valid = JamPong(id: .max, guestSentAt: 8, hostReceivedAt: 100, hostSentAt: 100)
+        var broken = valid
+        broken.hostSentAt = .infinity
+        XCTAssertFalse(window.received(broken, from: host, at: 8.1))
+        broken.hostSentAt = 102
+        XCTAssertFalse(window.received(broken, from: host, at: 8.1))
+        XCTAssertTrue(window.received(valid, from: host, at: 8.1))
+        for id in 0..<JamProbeWindow.capacity { window.sent(JamPing(id: UInt32(id), sentAt: 9 + Double(id))) }
+        let summary = window.summary(at: 500)
+        XCTAssertEqual(summary.answered, 0)
+        XCTAssertEqual(summary.unanswered, JamProbeWindow.capacity)
+        XCTAssertNil(summary.roundTrip)
+        XCTAssertNil(summary.variation)
+    }
+
     private func joinedFollower() -> JamFollower {
         var follower = JamFollower()
         follower.joined(at: 0)

@@ -160,6 +160,25 @@ struct JamView: View {
             ValueRow("Time Signature", value: jam.followedSignature.map { "\($0.numerator)/\($0.denominator)" } ?? "–")
             NoteText(jam.followText, tone: jam.hostIsGone ? .warning : .note)
         }
+        EchoelSection("Host connection") {
+            Button("Check Link Timing") { jam.inspectLinkQuality() }
+                .buttonStyle(EchoelRowButtonStyle())
+                .disabled(!jam.canInspectLink)
+            if let quality = jam.linkQuality {
+                let completed = quality.answered + quality.unanswered
+                if completed == 0 {
+                    NoteText("Waiting for a reply or the two-second deadline.")
+                } else {
+                    ValueRow("Unanswered after 2 s", value: "\(quality.unanswered) of \(completed) completed")
+                }
+                if let time = quality.roundTrip {
+                    ValueRow("Median round trip", value: NumberText.string(time * 1_000, decimalsUpTo: 1, unit: "ms"))
+                }
+                if let variation = quality.variation {
+                    ValueRow("Round-trip variation", value: NumberText.string(variation * 1_000, decimalsUpTo: 1, unit: "ms"))
+                }
+            }
+        }
         playersSection
         EchoelSection(footer: "Your song's own tempo and time signature come back when you leave.") {
             Button("Leave", role: .destructive) { jam.leave() }

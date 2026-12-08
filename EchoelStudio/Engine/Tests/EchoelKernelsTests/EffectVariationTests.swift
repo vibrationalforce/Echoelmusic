@@ -155,6 +155,12 @@ final class EffectVariationTests: XCTestCase {
         "envelopeFollower.gain", "harmonics.output", "whirltool.freeze", "tubeStage.input", "tubeStage.output",
         "granularFreeze.freeze",
         "busCompressor.makeup", "tubeEQ.output", "valveCompressor.makeup", "consoleChannel.output",
-        "multibandLimiter.ceiling",
+        "multibandLimiter.ceiling", "liveEQ.output",
+        "deepmasterLive.input", "deepmasterLive.consoleDrive", "deepmasterLive.tapeAutoGain",
+        "deepmasterLive.glueMakeup", "deepmasterLive.muMakeup", "deepmasterLive.bandAutoGain",
+        "deepmasterLive.subSolo", "deepmasterLive.bassSolo", "deepmasterLive.lowMidsSolo",
+        "deepmasterLive.bodySolo", "deepmasterLive.presenceBandSolo", "deepmasterLive.airBandSolo",
+        "deepmasterLive.ceiling", "deepmasterLive.output", "deepmasterLive.push",
+        "deepmasterLive.vinyl", "deepmasterLive.discTrim",
     ]
 }

@@ -180,7 +180,6 @@ struct MediaBrowserView: View {
     private func watchingSection(_ item: MediaBrowser.Item, file: URL) -> some View {
         EchoelSection("Watching", footer: "The picture plays without its sound, over and over, until Stop. Never in an export or a recording.") {
             VideoPeek(url: file)
-                .id(file)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))

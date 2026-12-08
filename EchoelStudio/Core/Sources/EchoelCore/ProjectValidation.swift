@@ -80,11 +80,21 @@ extension Project {
         for insert in masterInserts {
             guard insertIDs.insert(insert.id).inserted else { throw CommandError.duplicateID(insert.id.description) }
             guard insert.plugin.role == .effect else { throw Self.invalid("masterInserts", "an insert is not an effect") }
+            guard insert.plugin != ConvolutionInsert.component else {
+                throw Self.invalid("masterInserts", "render impulse responses belong to a track")
+            }
             if let state = insert.state, state.count > PluginComponent.maximumStateBytes {
                 throw Self.invalid("masterInserts", "an effect's state is larger than \(PluginComponent.maximumStateBytes) bytes")
             }
         }
+        var spatialNumbers = Set<Int>()
         for track in tracks {
+            if let object = track.spatialObject {
+                guard (track.kind == .audio || track.kind == .instrument), (1...0xeffe).contains(object.number),
+                      spatialNumbers.insert(object.number).inserted, object.position.isValid else {
+                    throw Self.invalid("spatialObject", "invalid or duplicated spatial object")
+                }
+            }
             guard trackIDs.insert(track.id).inserted else { throw CommandError.duplicateID(track.id.description) }
             try Self.validateName(track.name, "tracks")
             try Self.validate(track.mixer, name: "mixer")
@@ -134,6 +144,7 @@ extension Project {
                 guard track.clipIndex(slot.clip) != nil else { throw CommandError.unknownClip(slot.clip) }
                 guard filledScenes.insert(slot.scene).inserted else { throw Self.invalid("slots", "a track holds two clips in one scene") }
             }
+            try Command.validateMIDIFileChannel(track.midiFileChannel, for: track.kind)
             if let output = track.output, !Track.isValidOutput(output) { throw Self.invalid("output", "not a stereo pair after 1/2") }
             if let input = track.input, track.kind != .audio || !(0..<Track.inputChannelLimit).contains(input) {
                 throw Self.invalid("input", "only an audio track records, from input 0…\(Track.inputChannelLimit - 1)")
@@ -164,6 +175,12 @@ extension Project {
             for insert in track.inserts {
                 guard insertIDs.insert(insert.id).inserted else { throw CommandError.duplicateID(insert.id.description) }
                 guard insert.plugin.role == .effect else { throw Self.invalid("inserts", "an insert is not an effect") }
+                if insert.plugin == ConvolutionInsert.component {
+                    guard let id = ConvolutionInsert.media(of: insert), let file = mediaFile(id),
+                          ConvolutionInsert.accepts(file) else {
+                        throw Self.invalid("inserts", "a convolution insert needs a usable impulse response of up to one second")
+                    }
+                }
                 if let state = insert.state, state.count > PluginComponent.maximumStateBytes {
                     throw Self.invalid("inserts", "an effect's state is larger than \(PluginComponent.maximumStateBytes) bytes")
                 }

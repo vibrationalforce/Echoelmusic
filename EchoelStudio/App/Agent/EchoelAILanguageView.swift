@@ -25,7 +25,7 @@ struct EchoelAILanguageView: View {
         Form {
             Section {
                 if available {
-                    TextField("Describe one change to the song", text: $request, axis: .vertical)
+                    TextField("Describe changes to the song", text: $request, axis: .vertical)
                         .disabled(work != nil)
                     Button("Create Preview") { begin() }
                         .disabled(work != nil || request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -40,7 +40,7 @@ struct EchoelAILanguageView: View {
             } header: {
                 Text("On-device assistant")
             } footer: {
-                Text("One proposed operation at a time. Song metadata stays on this device. No change happens until you apply the preview.")
+                Text("Review up to \(EchoelAIWire.maximumSteps) steps in order. Applying the plan creates one undo step. Song metadata stays on this device.")
             }
             if let prepared {
                 Section("Preview") {
@@ -92,7 +92,7 @@ struct EchoelAILanguageView: View {
                 guard !Task.isCancelled, token == current else { return }
                 prepared = nil
                 // No retry, raw model output, or error feedback to the model.
-                tell("No valid preview. Try one supported song change, or use Song Tools.")
+                tell("No valid preview. Try describing the song changes in smaller steps, or use Song Tools.")
             }
         }
     }

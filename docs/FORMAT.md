@@ -1,4 +1,4 @@
-# The Echoel song format (format 5)
+# The Echoel song format (formats 5, 6 and 7)
 
 A song is a folder ending in `.echoel` — a package of the type `com.echoelmusic.song`, which the
 Files app shows as one file and opens in Echoel:
@@ -21,12 +21,11 @@ that would be larger fails, and the song on disk stays as it was.
 
 ## Versioning
 
-- `formatVersion` (integer) is required. This document describes **5**. A reader of format 5
-  opens every format-4, format-3, format-2 and format-1 file too; the differences are at the end
-  ("Format 4", "Format 3", "Format 2", "Format 1").
+- `formatVersion` (integer) is required. This document describes **5, 6 and 7**. The current reader opens formats 1 through 7.
+  Format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
 - A file with a **newer** number is refused rather than opened with parts missing; a number below
   1 is refused as damaged.
-- An older file is read into today's shape, so saving it writes today's number.
+- Saving selects the version required by the song. Undo or removal restores the lowest version that can preserve the remaining song.
 - Where this document says what an earlier format-4 build does with a field added inside format 4
   (ignores it, opens the song without it), it speaks of files a format-4 build wrote. A song saved
   as format 5 opens in no format-4 build: each refuses it as newer by its `formatVersion`, before it
@@ -132,7 +131,9 @@ per scene) — all required; optional: `instrument`, `regions`
 audio track records from, 0-based, absent = the first; one the interface lacks is kept, and the
 track records the first), `inputChannels` (added inside format 4, 2026-11-06: 1 or 2, absent = 1;
 2 records `input` and the next input as left and right, within the first 64; an earlier format-4
-build ignores it and records mono from `input`), `monitor`
+build ignores it and records mono from `input`), `midiFileChannel` (optional inside format 5;
+0–15 on imported instrument tracks, preserving the source channel on MIDI export. Absent in
+older projects; the exporter then assigns a channel), `monitor`
 (`auto` · `in` · `off`; another name is kept and behaves as `auto`), `arpeggio` (an instrument
 track's arpeggiator, absent = none: `on` (bool, absent = true), `rate` (`quarter` `eighth`
 `sixteenth` `thirtySecond` `quarterTriplet` `eighthTriplet` `sixteenthTriplet` `thirtySecondTriplet`,
@@ -191,6 +192,16 @@ sound before profiles), 1 Metallic, 2 Hollow, 3 Bell, 4 Flat, 5 Bowed, 6 Brass, 
 9 Double Reed — absent 0; a new profile goes at the end. Which partials each profile weights how is
 the player's; the index is stored, so a song plays the same profile in every build.
 
+An audio or instrument track may carry `spatialObject` with a one-based `number` and
+`position` (`azimuth` in −180…180 degrees, positive left, `elevation` in −90…90 degrees
+and normalized `distance` in 0…1). The number stays with the track UUID across reorders.
+The three optional automation lanes use the existing track address and point format with
+keys `object.azimuth`, `object.elevation` and `object.distance`. ADM-OSC and the exported
+ADM BWF use the same authored coordinates. An ADM BWF object ID uses the hexadecimal value
+0x1001 plus the assigned number. Absent an authored position, the stereo pan supplies the
+azimuth with zero elevation and unit distance as in earlier songs. Songs with an authored object require at least format 6, so earlier native readers
+refuse them before editing. Removing the last object, including through Undo, restores format 5.
+
 **Plugin component:** `{type, subtype, manufacturer, name, manufacturerName}` — an Audio Unit by
 the three codes the system finds it by, each the four ASCII characters as one big-endian integer
 (`aufx` = 1635083896), plus the names shown while it is not installed. `type` says what it is:
@@ -206,6 +217,11 @@ any other effect plays as without one, and so does the Compressor while the engi
 key from that track (today it takes one from instrument tracks, for effects on instrument and
 audio tracks). Without the field the effect hears itself. A build from before reads the song
 without the field and writes it back without it: the setting is lost there, nothing else.
+The Studio track insert `aufx/eIR1/Echo` saves a property list with `impulseMedia`, the UUID of
+a mono or stereo audio file in the same song package. It convolves each stereo channel with
+the corresponding IR channel when exporting or baking a region. A mono IR processes both sides
+independently. The first version accepts responses up to one second and 192,000 source frames.
+Playback of the original track is dry through this insert. A baked region plays the printed tail.
 For Echoel's own standard effects the state is a property list that may carry, since 2026-11-04,
 `echoel.values`: an array of `[identifier, number]` pairs in parameter order (the identifiers of
 `EffectKernel.parameters`, never renamed). The master suggestion writes only these; a state with
@@ -249,8 +265,13 @@ build played it, and an earlier build that meets them ignores them:
   the original audio file, `sourceOffset` the frame of it the rendered file's first frame came
   from; the two files run frame for frame at one sample rate, so the region at `offset` plays what
   the original plays at `sourceOffset + offset`, and reverting points the region back there.
-  `pitchCorrection` is `{strength, retune}` — 0 … 1 of the correction toward the nearest note of
-  the song's key and scale in its tone system, and the seconds it takes to arrive, 0 … 0.5;
+  `pitchCorrection` is `{strength, retune, notes?}` — 0 … 1 of the correction toward the nearest
+  note of the song's key and scale in its tone system, and the seconds it takes to arrive,
+  0 … 0.5; `notes` (added inside format 5, 2026-12-04) are the notes moved by hand in the pitch
+  editor, each `{start, length, cents}` — the first frame and the frame count of a note in the
+  original, and how far it moves, −1200 … +1200 cents and never 0 — rising and apart, at most
+  10000, the last one ending inside the original; they apply after the correction toward the key,
+  so at strength 0 only they sound. An earlier build ignores `notes` and plays the rendered file.
   `texture` is a granular texture, `{size, density, scatter, pitch, seed}` — grain length in
   seconds 0.01 … 0.5, density 0 … 1, how far around its moment a grain reads in seconds 0 … 0.5,
   transposition in semitones −24 … 24, and the random sequence 0 … 4294967295. At least one of the
@@ -304,7 +325,35 @@ stored for a link — the shared clip id is the link. Echoel's Make Unique write
 under a new id and points one placement at it. An export (MIDI, DAWproject) writes each placement
 as a copy of its own.
 
+An opt-in original MPE performance lives at `Media/MPE/<clip UUID>.mid` in the song package.
+The ID names the first retained clip of the take, including a take recorded over several loop passes.
+The original uses Standard MIDI File format 0, 960 PPQ and a fixed 120 BPM timebase.
+It preserves MIDI 1.0 member channels, note release velocity, bend, pressure and controllers
+from the selected input. Audition follows the recorded elapsed time. Editing the arrangement
+changes its ordinary notes and controls. The original remains available for sharing and playback
+on an MPE destination. A clean song copy includes originals for clips present in the document.
+No field in `project.json` is required.
+
+With MIDI 2.0 In and original recording enabled, a native MIDI 2.0 source can instead
+supply a MIDI Clip File at `Media/MPE/<clip UUID>.midi2` (M2-116-U). Its fixed 120 BPM
+and 24,000 ticks per quarter encode elapsed capture time at one tick per 48 kHz frame.
+The current clip name supplies the exported filename. Renaming the clip or changing the
+project tempo preserves both the raw file and its playback timing. The first native
+source to strike a note owns the take across all its groups. Valid channel-voice UMP
+word pairs retain their original group, channel, note, attributes and controller bits.
+If the source disconnects or recording stops with held keys or pedals, the recorder
+adds their releases at that boundary. Source identity is local to the capture. The
+shared file contains the performance and never includes a device identifier.
+
 **Note:** `{id, pitch, velocity, start, length}`, start relative to the clip.
+
+**Note pitch curves (format 7).** A note with a recorded MIDI 2.0 pitch gesture contains an optional
+`pitchBends` array. Each point has an `offset` in whole ticks from the note attack and a `value`
+between 0 and 4,294,967,295 inclusive. The neutral value is 2,147,483,648. Offsets increase strictly,
+starting at zero or later and ending before the note length. A value holds until the next point or
+the end of the note. The built-in synth uses its existing ±2-semitone range. A single-channel MIDI 1
+file carries the notes and channel wheel. A native MIDI 2.0 performance can preserve its original
+addressed messages separately.
 
 **Control change:** `{id, kind, start, value}` where `kind` is `{"pitchBend": {}}` or
 `{"controller": {"number": n}}`. A placement that bends the wheel or holds the sustain pedal

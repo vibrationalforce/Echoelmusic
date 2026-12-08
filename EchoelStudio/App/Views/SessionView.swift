@@ -124,6 +124,7 @@ struct SessionTrackHeader: View {
 
 /// Launches every clip of its row.
 struct SceneButton: View {
+    @Environment(MIDIInput.self) private var midi
     @Environment(\.sessionZoom) private var zoom
     @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
@@ -138,7 +139,8 @@ struct SceneButton: View {
                 Image(systemName: "play.fill").font(Theme.Font.caption)
                 // Shrunk before it is cut at the largest text sizes, where the cell keeps its 56 pt
                 // (audit 2026-11-19, UX #11).
-                Text(scene.name).font(Theme.Font.label).lineLimit(1).minimumScaleFactor(0.7)
+                Text(midi.learningScene == scene.id ? "Press MIDI button…" : scene.name)
+                    .font(Theme.Font.label).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Theme.Color.text)
@@ -149,12 +151,21 @@ struct SceneButton: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if midi.learningScene == scene.id {
+                Button("Cancel MIDI Button Learn") { midi.learnScene(nil) }
+            } else {
+                Button("Learn MIDI CC Button…", systemImage: "switch.2") { midi.learnScene(scene.id) }
+            }
+            if let binding = midi.sceneBindings.first(where: { $0.scene == scene.id }) {
+                Button("Forget \(binding.button.control.description)") { midi.forgetScene(scene.id) }
+            }
             Button("Rename Scene…", systemImage: "pencil") { router.sheet = .rename(.scene(scene.id)) }
             Button("Delete Scene", systemImage: "trash", role: .destructive) {
                 documents.attempt(.removeScene(scene.id))
             }
         }
         .accessibilityLabel("Launch \(scene.name)")
+        .accessibilityValue(midi.learningScene == scene.id ? "Waiting for a MIDI CC button" : "")
         .accessibilityAction { engine.launch(scene.id, in: store.project) }
         .accessibilityAction(named: "Rename Scene") { router.sheet = .rename(.scene(scene.id)) }
     }

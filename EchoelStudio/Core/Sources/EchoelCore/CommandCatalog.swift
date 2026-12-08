@@ -44,7 +44,7 @@ extension Command {
         case addInsert, removeInsert, moveInsert, setInsertBypass, setInsertState, setInsertKeyInput
         case addMasterInsert, removeMasterInsert, moveMasterInsert, setMasterInsertBypass, setMasterInsertState
         case addMedia, removeMedia
-        case setVolume, setPan, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
+        case setVolume, setPan, setSpatialPosition, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
         case mapMIDI, unmapMIDI, setAutomation
         case setModRoute, removeModRoute
         case createClip, createAudioClip, deleteClip, renameClip, setClipLength, setClipAudio
@@ -113,6 +113,7 @@ extension Command {
         case .removeMedia: .removeMedia
         case .setVolume: .setVolume
         case .setPan: .setPan
+        case .setSpatialPosition, .setSpatialAxis: .setSpatialPosition
         case .setMute: .setMute
         case .setSolo: .setSolo
         case .setSend: .setSend
@@ -384,6 +385,11 @@ public enum CommandCatalog {
             return CommandSpec(name: "mixer.volume", title: "Change Volume",
                                summary: "Sets a fader level in dB (−144 is silence, +6 is the maximum).",
                                parameters: [P("target", .mixerTarget, "A track or the master."), P("db", .number, "Level in dB.")])
+        case .setSpatialPosition:
+            return CommandSpec(name: "object.position", title: "Place Spatial Object",
+                               summary: "Sets an audio object's ADM polar position or restores stereo pan.",
+                               parameters: [P("track", .trackID, "The audio or instrument track."),
+                                            P("position", .string, "ADM azimuth, elevation and distance, or nil.")])
         case .setPan:
             return CommandSpec(name: "mixer.pan", title: "Change Pan",
                                summary: "Sets the stereo position from −1 (left) to +1 (right).",
@@ -605,7 +611,7 @@ public enum CommandCatalog {
                                             P("grade", .string, "exposure, contrast, saturation, temperature, tint, lift, gamma, gain.")])
         case .bakeRegion:
             return CommandSpec(name: "audio.bake", title: "Pitch & Texture",
-                               summary: "Points an audio region at a file the app rendered from its original with pitch correction, a granular texture or both; the original stays in the song. Written by the app, not typed.",
+                               summary: "Points an audio region at a file the app rendered from its original with pitch correction (toward the key, notes moved by hand or both), a granular texture or both; the original stays in the song. Written by the app, not typed.",
                                parameters: [P("track", .trackID, "The audio track."), P("region", .regionID, "The region."),
                                             P("media", .string, "The rendered file: id, name, path inside Media/, frame count, sample rate."),
                                             P("bake", .string, "The original, its first frame and the settings.")])

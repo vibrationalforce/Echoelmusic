@@ -82,6 +82,11 @@ extension InstrumentKernel {
 /// Engine only, render thread only, and nothing here allocates. The Audio Unit keeps using
 /// `InstrumentKernel` alone, so a host sees no difference.
 public protocol EngineInstrumentKernel: InstrumentKernel {
+    /// A live note from a named MIDI 2.0 source. Zero is the ordinary unaddressed path.
+    func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64)
+    func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool)
+    func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64)
+
     /// Whether any voice is sounding. The engine renders a silent kernel not at all, as it never
     /// rendered a silent instrument: a synth that renders while silent glides its pitch wheel and
     /// vibrato on, and the next note would start somewhere else.
@@ -98,6 +103,24 @@ public protocol EngineInstrumentKernel: InstrumentKernel {
     /// The engine hands it over with every snapshot; a plugin in another host never gets one and
     /// plays twelve equal steps at A = 440 Hz. A sounding note keeps its pitch.
     func retune(_ temperament: Temperament)
+}
+
+extension EngineInstrumentKernel {
+    public func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64) {
+        receive(status: 0x90, pitch, velocity)
+    }
+
+    /// An instrument without independent voice pitch ignores this message.
+    public func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool) {}
+
+    public func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64) {
+        switch expression {
+        case .pitchBend(let value): bendLiveNote(pitch: pitch, owner: owner, value: value, detach: false)
+        case .reset: bendLiveNote(pitch: pitch, owner: owner, value: 0x8000_0000, detach: false)
+        case .detach: bendLiveNote(pitch: pitch, owner: owner, value: 0x8000_0000, detach: true)
+        case .pressure, .brightness: break
+        }
+    }
 }
 
 /// A built-in kernel the engine hands a wavetable on the render thread (the synth).

@@ -10,14 +10,15 @@ import Foundation
 ///   `hold` otherwise), meter changes as `TimeSignatureAutomation`.
 /// - **Structure**: one `Track` per instrument, audio and return track (`notes`, `audio`, an
 ///   `effect` channel) and the master; each `Channel` with mute, solo, pan (normalized 0…1),
-///   volume (linear) and post-fader sends into the returns.
+///   volume (linear) and post-fader sends into the returns. Track, return and master pan automation
+///   targets each channel’s Pan parameter in the arrangement.
 /// - **Arrangement**: every audio region as a `Clip` over `Warps` — beats against the file's
 ///   seconds, so a region at the file's own speed keeps its timing under tempo changes and ramps,
 ///   and a region that follows the tempo stretches from its native tempo — with its fades (in
 ///   beats); every placed MIDI clip with its `Notes` (velocity 0…1); every placed audio clip like
 ///   a region; the song's markers.
 /// - Not carried, because the format has no place a DAW would read for them: Echoel's own
-///   instruments and effects (no plug-in state outside Echoel), automation of Echoel parameters,
+///   instruments and effects (no plug-in state outside Echoel), other Echoel parameter automation,
 ///   controllers and pitch bends inside clips, region gain, video tracks, session scenes, and the
 ///   shape of a fade (the format has only its length).
 /// - A folder of takes is exported as what it plays (`Track.playedRegions`): the comp's pieces,
@@ -41,6 +42,7 @@ public enum DAWprojectExport {
         let trackIDs = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, ids.next("track")) })
         let channelIDs = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, ids.next("channel")) })
         let masterTrack = ids.next("track"), masterChannel = ids.next("channel")
+        var panIDs: [TrackID: String] = [:]
 
         var structure: [XML] = []
         for track in tracks {
@@ -52,9 +54,11 @@ public enum DAWprojectExport {
                     XML("Volume", volume(send.levelDB, id: ids.next("volume"))),
                 ])
             }
+            let panID = ids.next("pan")
+            panIDs[track.id] = panID
             var parts: [XML] = [
                 XML("Mute", [("value", track.mixer.isMuted ? "true" : "false"), ("id", ids.next("mute"))]),
-                XML("Pan", pan(track.mixer.pan, id: ids.next("pan"))),
+                XML("Pan", pan(track.mixer.pan, id: panID)),
             ]
             if !sends.isEmpty { parts.append(XML("Sends", [], sends)) }
             parts.append(XML("Volume", volume(track.mixer.volumeDB, id: ids.next("volume"))))
@@ -65,11 +69,12 @@ public enum DAWprojectExport {
                                 ("solo", track.mixer.isSoloed ? "true" : "false"), ("id", channelID)], parts),
             ]))
         }
+        let masterPan = ids.next("pan")
         structure.append(XML("Track", [("contentType", "audio notes"), ("loaded", "true"), ("id", masterTrack),
                                        ("name", "Master")], [
             XML("Channel", [("audioChannels", "2"), ("role", "master"), ("solo", "false"), ("id", masterChannel)], [
                 XML("Mute", [("value", project.master.isMuted ? "true" : "false"), ("id", ids.next("mute"))]),
-                XML("Pan", pan(project.master.pan, id: ids.next("pan"))),
+                XML("Pan", pan(project.master.pan, id: masterPan)),
                 XML("Volume", volume(project.master.volumeDB, id: ids.next("volume"))),
             ]),
         ]))
@@ -86,10 +91,20 @@ public enum DAWprojectExport {
         for track in tracks {
             guard let trackID = trackIDs[track.id] else { continue }
             let clips = self.clips(of: track, in: project, mediaPaths: mediaPaths, channels: channels, ids: &ids)
-            guard !clips.isEmpty else { continue }
-            trackLanes.append(XML("Lanes", [("track", trackID), ("id", ids.next("lanes"))], [
-                XML("Clips", [("id", ids.next("clips"))], clips.map(\.xml)),
-            ]))
+            var contents: [XML] = []
+            if !clips.isEmpty {
+                contents.append(XML("Clips", [("id", ids.next("clips"))], clips.map(\.xml)))
+            }
+            if let panID = panIDs[track.id],
+               let points = panAutomation(project.automation(for: .pan(track.id)), target: panID, ids: &ids) {
+                contents.append(points)
+            }
+            if !contents.isEmpty {
+                trackLanes.append(XML("Lanes", [("track", trackID), ("id", ids.next("lanes"))], contents))
+            }
+        }
+        if let points = panAutomation(project.automation(for: .masterPan), target: masterPan, ids: &ids) {
+            trackLanes.append(XML("Lanes", [("track", masterTrack), ("id", ids.next("lanes"))], [points]))
         }
         var arrangement: [XML] = [XML("Lanes", [("timeUnit", "beats"), ("id", ids.next("lanes"))], trackLanes)]
         if !project.markers.isEmpty {
@@ -195,7 +210,8 @@ public enum DAWprojectExport {
                 let notes: [XML] = clip.notes.sorted { ($0.start, $0.pitch) < ($1.start, $1.pitch) }.compactMap { note in
                     guard note.start >= 0, note.start < clip.length, note.length > 0 else { return nil }
                     let length = Swift.min(note.length, clip.length - note.start)
-                    return XML("Note", [("time", beats(note.start)), ("duration", beats(length)), ("channel", "0"),
+                    return XML("Note", [("time", beats(note.start)), ("duration", beats(length)),
+                                        ("channel", String(track.midiFileChannel ?? 0)),
                                         ("key", "\(note.pitch)"), ("vel", number(Double(note.velocity) / 127))])
                 }
                 out.append((placement.start, XML("Clip", [("time", beats(placement.start)), ("duration", beats(clip.length)),
@@ -256,9 +272,39 @@ public enum DAWprojectExport {
     }
 
     /// −1…+1 as the format's normalized 0…1, centre 0.5.
+    private static func normalizedPan(_ value: Double) -> Double {
+        value.isFinite ? (Swift.min(Swift.max(value, -1), 1) + 1) / 2 : 0.5
+    }
+
     private static func pan(_ pan: Double, id: String) -> [(String, String)] {
-        let value = pan.isFinite ? (Swift.min(Swift.max(pan, -1), 1) + 1) / 2 : 0.5
-        return [("max", "1.0"), ("min", "0.0"), ("unit", "normalized"), ("value", number(value)), ("id", id), ("name", "Pan")]
+        [("max", "1.0"), ("min", "0.0"), ("unit", "normalized"), ("value", number(normalizedPan(pan))),
+         ("id", id), ("name", "Pan")]
+    }
+
+    private static func panAutomation(_ lane: AutomationLane?, target: String, ids: inout IDs) -> XML? {
+        guard let points = lane?.points, let first = points.first, let last = points.last else { return nil }
+        var children = [XML("Target", [("parameter", target)])]
+        func append(tick: Double, pan: Double, interpolation: String) {
+            children.append(XML("RealPoint", [("time", number(tick / Double(MusicalTime.ticksPerQuarter))),
+                                              ("value", number(normalizedPan(pan))), ("interpolation", interpolation)]))
+        }
+        // Echoel already plays the first value before the first drawn point.
+        if first.tick > 0 { append(tick: 0, pan: first.value, interpolation: "hold") }
+        for (start, end) in zip(points, points.dropFirst()) {
+            append(tick: Double(start.tick), pan: start.value, interpolation: "linear")
+            // DAWproject 1.0 only supports straight lines and holds. 32 linear segments keep the
+            // error under 0.005 normalized even for a full-width sweep at maximum curvature.
+            if abs(start.curve) > 1e-6, start.value != end.value {
+                for step in 1..<32 {
+                    let t = Double(step) / 32
+                    let pan = start.value + (end.value - start.value) * AutomationPoint.shape(t, curve: start.curve)
+                    append(tick: Double(start.tick) + Double(end.tick - start.tick) * t,
+                           pan: pan, interpolation: "linear")
+                }
+            }
+        }
+        append(tick: Double(last.tick), pan: last.value, interpolation: "hold")
+        return XML("Points", [("unit", "normalized"), ("id", ids.next("points"))], children)
     }
 
     static func beats(_ ticks: Tick) -> String { number(Double(ticks) / Double(MusicalTime.ticksPerQuarter)) }

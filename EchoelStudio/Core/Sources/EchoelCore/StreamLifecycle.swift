@@ -59,6 +59,11 @@ public struct StreamLifecycle: Equatable, Sendable {
         phase == .starting && attempt == self.attempt
     }
 
+    /// A queued report or an interruption belongs only to the attempt that observed it.
+    public func acceptsEvents(from attempt: UInt64) -> Bool {
+        attempt == self.attempt && canStop
+    }
+
     /// The attempt's destinations are open and at least one accepted it. False (nothing changed)
     /// when the attempt is not the one starting.
     @discardableResult

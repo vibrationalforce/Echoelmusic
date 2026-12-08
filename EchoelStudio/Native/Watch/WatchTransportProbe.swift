@@ -1,0 +1,103 @@
+#if WATCH_TRANSPORT_ACCEPTANCE
+import Foundation
+
+/// Only included in the paired simulator acceptance build. The view and probe share the real remote.
+@MainActor
+enum WatchTransportProbe {
+    @MainActor private struct Report {
+        let directory: URL
+        var values: [String: Any] = ["passed": false]
+
+        mutating func write(_ stage: String, remote: WatchTransportRemote, terminal: Bool = false) {
+            values["stage"] = stage
+            values["status"] = remote.status
+            values["connection"] = remote.probeConnection
+            values["messages"] = remote.probeMessages
+            let name = terminal ? "watch-transport-receipt.json" : "watch-transport-progress.json"
+            do {
+                let data = try JSONSerialization.data(withJSONObject: values, options: [.sortedKeys])
+                try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+            } catch {
+                FileHandle.standardError.write(Data("Watch acceptance could not write \(name): \(error)\n".utf8))
+            }
+        }
+    }
+
+    /// Write the startup marker synchronously. No scene or WCSession callback is needed to diagnose launch.
+    @discardableResult
+    static func start(_ remote: WatchTransportRemote, arguments: [String] = ProcessInfo.processInfo.arguments)
+        -> Task<Void, Never>? {
+        do {
+            let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                        appropriateFor: nil, create: true)
+            return start(remote, directory: directory, arguments: arguments)
+        } catch {
+            FileHandle.standardError.write(Data("Watch acceptance could not open Documents: \(error)\n".utf8))
+            return nil
+        }
+    }
+
+    @discardableResult
+    static func start(_ remote: WatchTransportRemote, directory: URL, arguments: [String]) -> Task<Void, Never>? {
+        var report = Report(directory: directory)
+        let request = directory.appendingPathComponent("watch-transport-request.txt")
+        let text = try? String(contentsOf: request, encoding: .utf8)
+        let run = text.flatMap { UUID(uuidString: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        report.values["runID"] = run?.uuidString
+        report.write("launch", remote: remote)
+        guard let run, let flag = arguments.firstIndex(of: "--verify-watch-transport"),
+              arguments.indices.contains(flag + 1), UUID(uuidString: arguments[flag + 1]) == run else {
+            report.values["error"] = "Missing or mismatched request file and launch argument."
+            report.write("requestRejected", remote: remote, terminal: true)
+            return nil
+        }
+        return Task { await exercise(remote, report: report) }
+    }
+
+    private static func exercise(_ remote: WatchTransportRemote, report initial: Report) async {
+        var report = initial
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(100)
+        var nextUpdate = clock.now
+        while (remote.playing == nil || remote.pending != nil) && clock.now < deadline {
+            if clock.now >= nextUpdate {
+                report.write("waitingForPhone", remote: remote)
+                nextUpdate = clock.now + .seconds(3)
+            }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch {
+                report.write("cancelled", remote: remote, terminal: true)
+                return
+            }
+        }
+        guard remote.playing == false else {
+            report.values["error"] = "Expected a connected, stopped iPhone."
+            report.write("handshakeFailed", remote: remote, terminal: true)
+            return
+        }
+        for action in [WatchTransportAction.play, .stop] {
+            guard let id = remote.command(action) else {
+                report.values["error"] = "Could not send " + action.rawValue
+                report.write("commandFailed", remote: remote, terminal: true)
+                return
+            }
+            report.write("sent-" + action.rawValue, remote: remote)
+            let until = clock.now + .seconds(10)
+            while remote.lastCommand?.id != id && clock.now < until {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch {
+                    report.write("cancelled", remote: remote, terminal: true)
+                    return
+                }
+            }
+            guard let reply = remote.lastCommand, reply.id == id, reply.result == .ready,
+                  reply.playing == (action == .play) else {
+                report.values["error"] = "Unconfirmed " + action.rawValue
+                report.write("replyFailed", remote: remote, terminal: true)
+                return
+            }
+            report.values[action.rawValue] = ["id": id.uuidString, "playing": action == .play]
+        }
+        report.values["passed"] = true
+        report.write("completed", remote: remote, terminal: true)
+    }
+}
+#endif

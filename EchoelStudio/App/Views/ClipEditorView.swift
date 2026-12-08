@@ -18,6 +18,9 @@ struct ClipEditorView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("clipEditor.hearNotes") private var hearNotes = true
     @State private var alternateEditor = false
+    @State private var rollSelection: Set<NoteID> = []
+    @State private var stepSelection: StepEditing.Cell?
+    @State private var compositionTarget: ClipComposition.Target?
     @State private var page: Page = .notes
     enum Page: Hashable { case notes, sound }
 
@@ -45,8 +48,8 @@ struct ClipEditorView: View {
     }
 
     private func editedClip(_ track: Track) -> Clip? {
-        if let clipID, let index = track.clipIndex(clipID) { return track.clips[index] }
-        return track.clips.first
+        guard let clipID else { return track.clips.first }
+        return track.clipIndex(clipID).map { track.clips[$0] }
     }
 
     /// Whether the page shows the piano roll, the one view the zoom is for.
@@ -75,103 +78,147 @@ struct ClipEditorView: View {
         let track = store.project.track(trackID)
         let showsRoll = showsPianoRoll(track)
         NavigationStack {
-            Group {
-                if let track, page == .sound {
-                    SoundPanel(track: track)
-                } else if let track, let clip = editedClip(track), !showsRoll && clip.audio == nil {
-                    let meter = store.project.clipMeter(clip.id)
-                    let choice = snap.stepGridChoice(meter: meter)
-                    StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: choice.editorStep(meter: meter),
-                                 drumKit: track.instrument.device == .drums, audition: audition)
-                } else if let track, let clip = editedClip(track) {
-                    PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
-                              snap: snap, audition: audition)
-                } else if let track {
-                    emptyState(track)
-                } else {
-                    Text("This track was deleted.")
-                        .foregroundStyle(Theme.Color.textSecondary)
+            editorContent(for: track, showsRoll: showsRoll)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.Color.background)
+                .navigationTitle(track?.name ?? "")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { editorToolbar(for: track, showsRoll: showsRoll) }
+                .toolbar(showsLengthMenu(track) ? .visible : .hidden, for: .bottomBar)
+                .navigationDestination(item: $compositionTarget) { target in
+                    ClipCompositionView(target: target, audition: compositionAudition)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.Color.background)
-            .navigationTitle(track?.name ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        playOrStop()
-                    } label: {
-                        Image(systemName: engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
-                    }
-                    .accessibilityLabel(engine.isPlaying || countsIn ? "Stop" : "Play")
-                    .accessibilityValue(countsIn ? "Starts on the next bar" : "")
-                    .disabled(!engine.isRunning)
-                }
-                // Undo and Redo in the editor itself (audit A3 #1): before, a wrong drag here was
-                // undone only after closing the editor.
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                        .shortcut(.undo)
-                        .disabled(!store.canUndo)
-                        .accessibilityLabel(store.undoTitle.map { "Undo \($0)" } ?? "Undo")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                        .shortcut(.redo)
-                        .disabled(!store.canRedo)
-                        .accessibilityLabel(store.redoTitle.map { "Redo \($0)" } ?? "Redo")
-                }
-                ToolbarItem(placement: .principal) {
-                    Picker("Page", selection: $page) {
-                        Text((track?.instrument.device == .drums) != alternateEditor ? "Steps" : "Notes").tag(Page.notes)
-                        Text("Sound").tag(Page.sound)
-                    }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if page == .notes, !showsRoll, let track, let clip = editedClip(track), clip.audio == nil {
-                        stepLengthPicker(meter: store.project.clipMeter(clip.id))
-                    } else if page == .notes {
-                        Picker("Snap", selection: $snap) {
-                            ForEach(SnapGrid.allCases, id: \.self) { choice in
-                                Text(choice.title).tag(choice).accessibilityLabel(choice.spokenTitle)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .accessibilityLabel("Snap")
-                        .accessibilityValue(snap.spokenTitle)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-                }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    if let track, let clip = editedClip(track) {
-                        lengthMenu(clip)
-                    }
-                    Spacer()
-                    if showsLengthMenu(track) {
-                        Button(showsRoll ? "Steps" : "Piano Roll") { alternateEditor.toggle() }
-                        Button {
-                            hearNotes.toggle()
-                            if !hearNotes { engine.stopAudition() }
-                        } label: { Image(systemName: hearNotes ? "speaker.wave.2" : "speaker.slash") }
-                        .accessibilityLabel("Hear edited notes")
-                        .accessibilityValue(hearNotes ? "On" : "Off")
-                    }
-                }
-            }
-            .toolbar(showsLengthMenu(track) ? .visible : .hidden, for: .bottomBar)
         }
         // VoiceOver's Magic Tap does what the editor's Play does, while audio runs.
         .accessibilityAction(.magicTap) { if engine.isRunning { playOrStop() } }
+        .onChange(of: track.flatMap { editedClip($0)?.id }) { _, _ in
+            rollSelection.removeAll()
+            stepSelection = nil
+        }
         .onDisappear { engine.stopAudition() }
-        .onChange(of: page) { _, _ in engine.stopAudition() }
+        .onChange(of: store.documentGeneration) { _, _ in
+            compositionTarget = nil
+            rollSelection.removeAll()
+            stepSelection = nil
+        }
+        .onChange(of: alternateEditor) { _, _ in stepSelection = nil }
+        .onChange(of: page) { _, _ in
+            engine.stopAudition()
+            stepSelection = nil
+        }
         .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func editorContent(for track: Track?, showsRoll: Bool) -> some View {
+        if let track, page == .sound {
+            SoundPanel(track: track)
+        } else if let track, let clip = editedClip(track), !showsRoll && clip.audio == nil {
+            let meter = store.project.clipMeter(clip.id)
+            let choice = snap.stepGridChoice(meter: meter)
+            StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: choice.editorStep(meter: meter),
+                         drumKit: track.instrument.device == .drums, audition: audition, selected: $stepSelection)
+        } else if let track, let clip = editedClip(track) {
+            PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
+                      snap: snap, audition: audition, selected: $rollSelection)
+        } else if let track, clipID == nil {
+            emptyState(track)
+        } else if track != nil {
+            Text("This clip was deleted.")
+                .foregroundStyle(Theme.Color.textSecondary)
+        } else {
+            Text("This track was deleted.")
+                .foregroundStyle(Theme.Color.textSecondary)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func editorToolbar(for track: Track?, showsRoll: Bool) -> some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                playOrStop()
+            } label: {
+                Image(systemName: engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
+            }
+            .accessibilityLabel(engine.isPlaying || countsIn ? "Stop" : "Play")
+            .accessibilityValue(countsIn ? "Starts on the next bar" : "")
+            .disabled(!engine.isRunning)
+        }
+        // Undo and Redo in the editor itself (audit A3 #1): before, a wrong drag here was
+        // undone only after closing the editor.
+        ToolbarItem(placement: .topBarLeading) {
+            Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                .shortcut(.undo)
+                .disabled(!store.canUndo)
+                .accessibilityLabel(store.undoTitle.map { "Undo \($0)" } ?? "Undo")
+        }
+        ToolbarItem(placement: .topBarLeading) {
+            Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                .shortcut(.redo)
+                .disabled(!store.canRedo)
+                .accessibilityLabel(store.redoTitle.map { "Redo \($0)" } ?? "Redo")
+        }
+        ToolbarItem(placement: .principal) {
+            Picker("Page", selection: $page) {
+                Text((track?.instrument.device == .drums) != alternateEditor ? "Steps" : "Notes").tag(Page.notes)
+                Text("Sound").tag(Page.sound)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if page == .notes, !showsRoll, let track, let clip = editedClip(track), clip.audio == nil {
+                stepLengthPicker(meter: store.project.clipMeter(clip.id))
+            } else if page == .notes {
+                Picker("Snap", selection: $snap) {
+                    ForEach(SnapGrid.allCases, id: \.self) { choice in
+                        Text(choice.title).tag(choice).accessibilityLabel(choice.spokenTitle)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityLabel("Snap")
+                .accessibilityValue(snap.spokenTitle)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
+        ToolbarItemGroup(placement: .bottomBar) {
+            if let track, let clip = editedClip(track) {
+                lengthMenu(clip)
+            }
+            Spacer()
+            if showsLengthMenu(track), let track, let clip = editedClip(track) {
+                Button("Compose", systemImage: "music.note.list") {
+                    openComposition(for: track, clip: clip, showsRoll: showsRoll)
+                }
+                .accessibilityLabel("Composition tools and style")
+                .accessibilityIdentifier("clip.compose")
+
+                Button(showsRoll ? "Steps" : "Piano Roll") { alternateEditor.toggle() }
+                Button {
+                    hearNotes.toggle()
+                    if !hearNotes { engine.stopAudition() }
+                } label: { Image(systemName: hearNotes ? "speaker.wave.2" : "speaker.slash") }
+                .accessibilityLabel("Hear edited notes")
+                .accessibilityValue(hearNotes ? "On" : "Off")
+            }
+        }
+    }
+
+    private func openComposition(for track: Track, clip: Clip, showsRoll: Bool) {
+        let meter = store.project.clipMeter(clip.id)
+        let step = snap.stepGridChoice(meter: meter).editorStep(meter: meter)
+        let selectedNotes: Set<NoteID> = showsRoll ? rollSelection.intersection(clip.notes.map(\.id)) : []
+        compositionTarget = ClipComposition.Target(track: track.id, clip: clip.id, selection: selectedNotes,
+                                                   cell: showsRoll ? nil : stepSelection, step: step, in: store)
+    }
+
+    private var compositionAudition: ((Int, Int) -> Void)? {
+        guard hearNotes, engine.isRunning, !recording.isRecording else { return nil }
+        return audition
     }
 
     private func audition(_ pitch: Int, _ velocity: Int) {
@@ -325,7 +372,7 @@ struct PianoRoll: View {
     /// single tap never deletes (a slip took a note away, CI audit 2026-10-31): a tap chooses, a
     /// double tap or Delete Note removes. A tap replaces the choice; with Select More on, a tap
     /// adds a note to it or takes it out — a switch to see, never a hidden hold.
-    @State private var selected: Set<NoteID> = []
+    @Binding var selected: Set<NoteID>
     @State private var preview: [NoteID: Note] = [:]
     @State private var addsToSelection = false
     @State private var lassoOn = false

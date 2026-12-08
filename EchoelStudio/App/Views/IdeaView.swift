@@ -35,6 +35,7 @@ private struct IdeaPage: View {
     @State private var seed: UInt64 = 0
     @State private var bars = 4
     @State private var bass = true
+    @State private var kickClipID: ClipID?
     @State private var interferencePulse = false
     @ScaledMetric(relativeTo: .body) private var pulseWidth: CGFloat = 88
     /// The track the idea goes to; nil follows the track the keys play.
@@ -50,8 +51,12 @@ private struct IdeaPage: View {
             track.kind == .instrument && PlaySurface.surface(for: track.instrument) == .keys
         }
         let target = playable.first { $0.id == picked } ?? FieldGridView.keysTrack(in: project, engine: engine) ?? playable.first
+        let drums = project.tracks.filter { $0.kind == .instrument && $0.instrument.device == .drums }
+        let kickClip = kickClipID.flatMap { id in drums.lazy.compactMap { track in
+            track.clips.first { $0.id == id }
+        }.first }
         let sketch = IdeaEngine.propose(IdeaEngine.Request(context: project.context, meter: project.timeSignature,
-                                                           bars: bars, seed: seed, bass: bass, interferencePulse: interferencePulse))
+                                                           bars: bars, seed: seed, bass: bass, interferencePulse: interferencePulse, kickClip: kickClip))
         List {
             EchoelSection("Idea \(seed &+ 1)", footer: "A proposal in the song's key, one chord a bar. A seed picks among the chords the key holds; no model runs here. The key, the tempo and the sound stay yours.") {
                 chords(of: sketch)
@@ -63,6 +68,22 @@ private struct IdeaPage: View {
                 .pickerStyle(.menu)
                 Toggle("Bass Line", isOn: $bass)
                     .frame(minHeight: Theme.Size.touch)
+                if bass, !drums.allSatisfy({ $0.clips.isEmpty }) {
+                    Picker("Bass rhythm", selection: $kickClipID) {
+                        Text("Seeded rhythm").tag(nil as ClipID?)
+                        ForEach(drums) { track in
+                            ForEach(track.clips) { clip in
+                                Text(track.name + " · " + clip.name).tag(Optional(clip.id))
+                            }
+                        }
+                    }
+                    if let kickClip {
+                        if !sketch.isEmpty {
+                            kickPreview(sketch.firstBarKicks, meter: project.timeSignature, target: target)
+                        }
+                        NoteText("Follows the timing and accents of MIDI kick 36 in “\(kickClip.name)”. The clip repeats from the start of the idea.")
+                    }
+                }
                 Toggle("Interference Pulse", isOn: $interferencePulse)
                     .frame(minHeight: Theme.Size.touch)
                     .accessibilityHint("Repeats each chord four times per bar with accents from two simulated qubits.")
@@ -76,10 +97,34 @@ private struct IdeaPage: View {
         .onChange(of: seed) { added = false }
         .onChange(of: bars) { added = false }
         .onChange(of: bass) { added = false }
+        .onChange(of: kickClipID) { added = false }
+        .onChange(of: kickClip?.id) { _, id in if id == nil { kickClipID = nil } }
         .onChange(of: interferencePulse) { added = false }
         .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }
         .onDisappear { engine.stopAudition() }
+    }
+
+    private func kickPreview(_ hits: [IdeaEngine.Sketch], meter: TimeSignature, target: Track?) -> some View {
+        let page = Array(hits.prefix(16))
+        let beatTicks = Double(MusicalTime.ticksPerBeat(meter))
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            NoteText("Bass hits in bar one: \(hits.count). Tap a beat to audition its accent.")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: pulseWidth))], alignment: .leading) {
+                ForEach(page.indices, id: \.self) { index in
+                    let hit = page[index]
+                    let beat = NumberText.string(1 + Double(hit.start) / beatTicks, decimalsUpTo: 3)
+                    Button("Beat " + beat) {
+                        if let target, !recording.isRecording {
+                            engine.audition(track: target.id, pitch: hit.pitch, velocity: hit.velocity)
+                        }
+                    }
+                    .accessibilityLabel("Beat \(beat), MIDI note \(hit.pitch), velocity \(hit.velocity)")
+                    .disabled(target == nil || recording.isRecording)
+                }
+            }
+            if hits.count > page.count { NoteText("Showing the first \(page.count) hits.") }
+        }
     }
 
     private func pulsePreview(_ notes: [IdeaEngine.Sketch], on target: Track?) -> some View {

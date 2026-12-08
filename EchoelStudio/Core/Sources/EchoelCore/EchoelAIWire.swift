@@ -1,17 +1,18 @@
 import Foundation
 
-/// The model can propose one allowlisted operation, never execute a command.
+/// Model output describes a bounded plan composed of allowlisted operations.
 public enum EchoelAIWire {
     public static let maximumResponseBytes = 16_384
     public static let maximumRequestBytes = 2_048
     public static let maximumTracks = 32
     public static let maximumTrackNameBytes = 96
+    public static let maximumSteps = 8
     public static let maximumArguments = 12
     public static let maximumArgumentBytes = 4_096
 
     public enum Failure: Error, Equatable, Sendable {
         case requestSize, responseSize, malformed, unsupportedOperation, unsupportedField
-        case duplicateField, argumentLimit, argumentSize, invalidTrack, staleProject
+        case duplicateField, argumentLimit, argumentSize, invalidTrack, staleProject, stepLimit
     }
 
     public struct Intent: Equatable, Sendable {
@@ -50,10 +51,26 @@ public enum EchoelAIWire {
     /// One JSON document, no code fences, commands, unknown fields or duplicate arguments.
     /// A valid response is still only a proposal, and must be planned and confirmed separately.
     public static func decode(_ response: String, schema: [String: Set<String>]) throws -> Intent {
+        try decodeIntent(try object(from: response), schema: schema)
+    }
+
+    public static func decodePlan(_ response: String, schema: [String: Set<String>]) throws -> [Intent] {
+        let root = try object(from: response)
+        if root["steps"] == nil { return [try decodeIntent(root, schema: schema)] }
+        guard root.count == 1, let steps = root["steps"] as? [[String: Any]] else { throw Failure.malformed }
+        guard (1...maximumSteps).contains(steps.count) else { throw Failure.stepLimit }
+        return try steps.map { try decodeIntent($0, schema: schema) }
+    }
+
+    private static func object(from response: String) throws -> [String: Any] {
         guard response.utf8.count <= maximumResponseBytes else { throw Failure.responseSize }
         guard let value = try? JSONSerialization.jsonObject(with: Data(response.utf8)),
-              let object = value as? [String: Any],
-              Set(object.keys) == Set(["operation", "arguments"]),
+              let object = value as? [String: Any] else { throw Failure.malformed }
+        return object
+    }
+
+    private static func decodeIntent(_ object: [String: Any], schema: [String: Set<String>]) throws -> Intent {
+        guard Set(object.keys) == Set(["operation", "arguments"]),
               let operation = object["operation"] as? String,
               let arguments = object["arguments"] as? [Any] else { throw Failure.malformed }
         guard let allowed = schema[operation] else { throw Failure.unsupportedOperation }

@@ -126,8 +126,9 @@ public enum OfflineRender {
         // Every warped region's stretch and every synth's wavetable, ready before the first block:
         // the export plays what the song plays once its stretches and tables are in (AUD-2).
         let snapshot = EngineSnapshot(plan: plan, project: project, slots: slots.slots, sampleRate: rate, generation: 1,
-                                      samples: samples, units: units, effects: effects, masterEffects: masterEffects,
-                                      isolating: isolating, warped: RegionWarp.prepare(project, samples: samples),
+                                      samples: samples, units: units,
+                                      effects: OfflineConvolution.chains(in: project, samples: samples, rate: rate, hosted: effects),
+                                      masterEffects: masterEffects, isolating: isolating, renderRecordedMotion: true, warped: RegionWarp.prepare(project, samples: samples),
                                       wavetables: Wavetables.prepare(project, samples: samples))
         guard frameCount != nil || plan.songEnd > 0 || snapshot.audioEnd > 0 else {
             return Summary(frameCount: 0, sampleRate: rate, peak: 0)
@@ -224,7 +225,7 @@ extension OfflineRender {
         var slots = SlotAssigner(capacity: Track.limit(for: .instrument))
         slots.update(for: project)
         let snapshot = EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
-                                      sampleRate: 48_000, generation: 1, samples: samples)
+                                      sampleRate: 48_000, generation: 1, samples: samples, renderRecordedMotion: true)
         var playing: [TrackID: [EngineSnapshot.SendTap]] = [:]
         for lane in snapshot.lanes where lane.events.contains(where: Self.isNoteOn) {
             playing[lane.track] = lane.sends

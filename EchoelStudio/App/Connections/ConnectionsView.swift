@@ -17,6 +17,9 @@ struct ConnectionsView: View {
                 ForEach(ConnectionsController.Kind.allCases) { kind in
                     ConnectionSection(kind: kind)
                 }
+                EchoelSection("Stage monitor") {
+                    NavigationLink("Apple TV…") { StageMonitorSenderView() }
+                }
                 EchoelSection("Light Show") {
                     NavigationLink("Fixtures and Cues…") { LightShowView() }
                         .accessibilityHint("Patch fixtures, build cues, GO and Blackout.")

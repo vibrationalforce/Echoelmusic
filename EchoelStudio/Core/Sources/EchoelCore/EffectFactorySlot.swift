@@ -51,6 +51,8 @@ extension StandardEffect {
         case .tubeEQ: ("Low Shelf Lift", "lowBoost", 2)
         case .valveCompressor: ("Light Compression", "threshold", -8)
         case .consoleChannel: ("Low Cut", "lowCut", 80)
+        case .liveEQ: ("Bass Lift", "band1Gain", 2)
+        case .deepmasterLive: ("Live Headroom", "ceiling", -3)
         }
     }
 }

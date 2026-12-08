@@ -64,7 +64,8 @@ final class FieldLayerPass: @unchecked Sendable {
     /// no shown look is the plate) and lays it over `picture`, placed by `placement` (all black
     /// without a picture), into `target`, on `buffer`. False when a pass could not be encoded.
     func encode(field shown: FieldMotion.Shown, look: FieldLookMotion.Shown, plate: ChladniMotion.Shown?,
-                over picture: MTLTexture?, placement: FieldLayerPlacement?, layer: FieldLayer, into target: MTLTexture,
+                over picture: MTLTexture?, placement: FieldLayerPlacement?, layer: FieldLayer, gain: Double = 1,
+                into target: MTLTexture,
                 on buffer: MTLCommandBuffer) -> Bool {
         guard let field = fieldTexture(width: target.width, height: target.height) else { return false }
         let aspect = target.height > 0 ? Float(target.width) / Float(target.height) : 1
@@ -79,7 +80,7 @@ final class FieldLayerPass: @unchecked Sendable {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         let placed = picture == nil ? nil : placement
-        var uniforms = LayerUniforms(placement: placed, layer: layer)
+        var uniforms = LayerUniforms(placement: placed, layer: layer, gain: gain)
         encoder.setRenderPipelineState(layerPipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<LayerUniforms>.stride, index: 0)
         // Without a picture the slot still holds a texture; the shader does not read it then.
@@ -152,11 +153,12 @@ final class FieldLayerPass: @unchecked Sendable {
         var field: Float = 0
         var product: Float = 0
 
-        init(placement: FieldLayerPlacement?, layer: FieldLayer) {
+        init(placement: FieldLayerPlacement?, layer: FieldLayer, gain: Double) {
             let k = layer.coefficients
-            video = Float(k.video)
-            field = Float(k.field)
-            product = Float(k.product)
+            // Apply the gain to the whole composite inside this same drawable.
+            video = Float(k.video * gain)
+            field = Float(k.field * gain)
+            product = Float(k.product * gain)
             guard let placement else { return }
             a = placement.a
             b = placement.b

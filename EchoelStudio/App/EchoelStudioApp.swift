@@ -11,6 +11,7 @@ struct EchoelStudioApp: App {
     @State private var store: ProjectStore
     @State private var engine: AudioEngine
     @State private var documents: DocumentController
+    @State private var watchTransport: WatchTransportController
     @State private var recording: RecordController
     @State private var plugins: StoreController
     @State private var midi: MIDIInput
@@ -45,6 +46,7 @@ struct EchoelStudioApp: App {
         CrashReports.shared.start()
         // The standard effects load like any Audio Unit once they are registered in this process.
         StandardEffectUnit.register()
+        StudioVocoderUnit.register()
         let store = ProjectStore(project: .starter())
         let engine = AudioEngine()
         let documents = DocumentController(store: store)
@@ -74,6 +76,7 @@ struct EchoelStudioApp: App {
         ExternalFieldStage.shared.attach(store: store, engine: engine, strap: strap)
         let recording = RecordController(engine: engine, documents: documents, store: store)
         _recording = State(initialValue: recording)
+        _watchTransport = State(initialValue: WatchTransportController(engine: engine, recording: recording))
         let writer = ParameterWriter(store: store, engine: engine)
         _writer = State(initialValue: writer)
         let midi = MIDIInput(router: engine.live, store: store, engine: engine, writer: writer)
@@ -83,8 +86,9 @@ struct EchoelStudioApp: App {
         _plugins = State(initialValue: StoreController())
         // Both the MIDI take and the plug-in settings belong to the old core. Commit them
         // before the replacement reads the song, even when opening input keeps playback running.
-        engine.beforeRateChange = { [weak store, weak engine, weak recording] in
+        engine.beforeRateChange = { [weak store, weak engine, weak recording, weak phoneMotion] in
             guard let store, let engine else { return nil }
+            phoneMotion?.finishMotionTake()
             recording?.endMIDITake()
             engine.plugins.store(into: store)
             return store.project
@@ -92,8 +96,9 @@ struct EchoelStudioApp: App {
         // Play starts a fresh status line: the last export's loudness is no longer news.
         engine.onPlay = { [weak documents] in documents?.playStarted() }
         // Opening another song saves this one first, with the plugins' settings in it.
-        documents.beforeLeavingSong = { [weak store, weak engine] in
+        documents.beforeLeavingSong = { [weak store, weak engine, weak phoneMotion] in
             guard let store, let engine else { return }
+            phoneMotion?.finishMotionTake()
             engine.plugins.store(into: store)
         }
         // A control moved in a plugin's own interface: the learn target while learning, else written.
@@ -113,6 +118,7 @@ struct EchoelStudioApp: App {
                 .environment(engine)
                 .environment(documents)
                 .environment(recording)
+                .environment(watchTransport)
                 .environment(plugins)
                 .environment(midi)
                 .environment(writer)
@@ -134,6 +140,7 @@ struct EchoelStudioApp: App {
                     engine.hasRecordingIntent = { [weak recording] in recording?.isRecording == true }
                     engine.installLockScreen()
                     engine.start()
+                    watchTransport.startIfEnabled()
                     midi.start()
                     launchpad.start()
                     engine.clock.start()
@@ -165,6 +172,7 @@ struct EchoelStudioApp: App {
                 documents.sceneEntered()
             case .background:
                 DiagnosticLog.app.note("app: background")
+                phoneMotion.finishMotionTake()
                 engine.enterBackground()
                 documents.sceneLeft()
             case .inactive:

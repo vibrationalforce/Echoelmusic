@@ -92,6 +92,11 @@ struct ChannelStrip: View {
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             if let track {
+                if (track.kind == .instrument || track.kind == .audio) && track.output == nil {
+                    Button("3D Object") { router.sheet = .spatialObject(track.id) }
+                        .buttonStyle(ToolButtonStyle(isActive: track.spatialObject != nil))
+                        .accessibilityLabel("Spatial object for " + track.name)
+                }
                 let active = track.inserts.filter { !$0.isBypassed }.count
                 Button(track.inserts.isEmpty ? "Effects" : "Effects \(active)/\(track.inserts.count)") {
                     router.sheet = .effects(track.id)
@@ -303,6 +308,9 @@ struct InputMenu: View {
         let count = Swift.max(engine.inputChannels, chosen + width)
         let starts = Self.pairs(count: count, chosen: isPair ? chosen : nil)
         Menu {
+            if recording.canArmTogether(track.id), !recording.isArmed(track.id) {
+                Button("Record Both Stereo Pairs") { recording.armTogether(track.id) }
+            }
             ForEach(0..<count, id: \.self) { channel in
                 Button { set(channel, pair: false) } label: {
                     if !isPair, channel == chosen { Label("Input \(channel + 1)", systemImage: "checkmark") } else { Text("Input \(channel + 1)") }

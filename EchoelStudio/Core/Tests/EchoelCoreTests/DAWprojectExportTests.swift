@@ -13,10 +13,10 @@ final class DAWprojectExportTests: XCTestCase {
     /// 120 BPM in 4/4; a ramp to 60 BPM arriving at bar 3, 3/4 from bar 4. Keys plays a placed clip
     /// with two notes; Drums a loop at bar 1 with fades and a warped loop at bar 2; a reverb return
     /// fed by Drums at −6 dB; a marker at bar 2.
-    private func song() throws -> Project {
+    private func song(keysChannel: UInt8? = nil) throws -> Project {
         var project = Project(name: "Night", tempo: 120)
         let keys = TrackID(), drums = TrackID(), verb = TrackID()
-        try Command.addTrack(id: keys, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+        try Command.addTrack(id: keys, name: "Keys", kind: .instrument, index: nil, midiFileChannel: keysChannel).apply(to: &project)
         try Command.addTrack(id: drums, name: "Drums", kind: .audio, index: nil).apply(to: &project)
         try Command.addTrack(id: verb, name: "Verb", kind: .returnTrack, index: nil).apply(to: &project)
         try Command.addTrack(id: TrackID(), name: "Video 1", kind: .video, index: nil).apply(to: &project)
@@ -84,6 +84,53 @@ final class DAWprojectExportTests: XCTestCase {
         XCTAssertTrue(text.contains("name=\"Loop &amp; Co\""), "escaped")
     }
 
+    func testNotesKeepTheImportedMIDIChannelAfterSaveAndReopen() throws {
+        let project = try ProjectCodec.decode(ProjectCodec.encode(song(keysChannel: 11)))
+        let xml = DAWprojectExport.projectXML(for: project, mediaPaths: [:], channels: [:])
+        let parser = XMLParser(data: Data(xml.utf8))
+        let collector = ElementCollector()
+        parser.delegate = collector
+        XCTAssertTrue(parser.parse())
+        XCTAssertEqual(collector.noteChannels, ["11", "11"])
+    }
+
+    func testPanAutomationTargetsEachMixerStripIncludingAnEmptyReturnAndMaster() throws {
+        var project = try song()
+        let drums = project.tracks[1].id, verb = project.tracks[2].id
+        try Command.setAutomation(.pan(drums), points: [.init(tick: quarter, value: -1, curve: 1),
+                                                       .init(tick: 2 * quarter, value: 1, curve: -1),
+                                                       .init(tick: 3 * quarter, value: -1)]).apply(to: &project)
+        try Command.setAutomation(.pan(verb), points: [.init(tick: 0, value: 0.5)]).apply(to: &project)
+        try Command.setAutomation(.masterPan, points: [.init(tick: 0, value: 0),
+                                                      .init(tick: quarter, value: 1)]).apply(to: &project)
+        let xml = DAWprojectExport.projectXML(for: project, mediaPaths: [:], channels: [:])
+        let parser = XMLParser(data: Data(xml.utf8))
+        let collector = ElementCollector()
+        parser.delegate = collector
+        XCTAssertTrue(parser.parse())
+        let curves = collector.panPoints
+        XCTAssertEqual(Set(curves.keys), ["pan2", "pan3", "pan4"])
+        XCTAssertEqual(curves["pan3"]?.map(\.value), [0.75])
+        XCTAssertEqual(curves["pan4"]?.map(\.value), [0.5, 1])
+        XCTAssertEqual(curves["pan4"]?.map(\.interpolation), ["linear", "hold"])
+        let sweep = try XCTUnwrap(curves["pan2"])
+        XCTAssertEqual(sweep.first?.time, 0)
+        XCTAssertEqual(sweep.first?.value, 0)
+        XCTAssertEqual(sweep.first?.interpolation, "hold")
+        XCTAssertEqual(sweep.last?.time, 3)
+        XCTAssertEqual(sweep.last?.value, 0)
+        let lane = try XCTUnwrap(project.automation(for: .pan(drums)))
+        for (a, b) in zip(sweep, sweep.dropFirst()) {
+            XCTAssertLessThan(a.time, b.time)
+            for step in 0...16 {
+                let fraction = Double(step) / 16
+                let time = (a.time + (b.time - a.time) * fraction) * Double(quarter)
+                let exported = a.value + (b.value - a.value) * fraction
+                XCTAssertEqual(exported, (try XCTUnwrap(lane.value(atPosition: time)) + 1) / 2, accuracy: 0.005)
+            }
+        }
+    }
+
     func testAStretchAtTheFileSpeedFollowsTheRampWithWarpPoints() throws {
         let project = try song()
         // The ramp runs from the start to beat 8: a point at each quarter inside it, the change, the end.
@@ -101,10 +148,27 @@ final class DAWprojectExportTests: XCTestCase {
 
 private final class ElementCollector: NSObject, XMLParserDelegate {
     var names: [String] = []
+    var noteChannels: [String] = []
+    var panPoints: [String: [(time: Double, value: Double, interpolation: String)]] = [:]
+    private var inPoints = false
+    private var target: String?
     func count(_ name: String) -> Int { names.filter { $0 == name }.count }
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
                 qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
         names.append(elementName)
+        if elementName == "Note", let channel = attributeDict["channel"] { noteChannels.append(channel) }
+        if elementName == "Points" { inPoints = true }
+        if inPoints, elementName == "Target" { target = attributeDict["parameter"] }
+        if elementName == "RealPoint", let target, let time = Double(attributeDict["time"] ?? ""),
+           let value = Double(attributeDict["value"] ?? ""), let interpolation = attributeDict["interpolation"] {
+            panPoints[target, default: []].append((time, value, interpolation))
+        }
+    }
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
+        if elementName == "Points" {
+            inPoints = false
+            target = nil
+        }
     }
 }
 

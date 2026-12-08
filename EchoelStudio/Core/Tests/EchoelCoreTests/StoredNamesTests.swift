@@ -77,6 +77,8 @@ final class StoredNamesTests: XCTestCase {
             "tubeEQ": "Low Shelf Lift",
             "valveCompressor": "Light Compression",
             "consoleChannel": "Low Cut",
+            "liveEQ": "Bass Lift",
+            "deepmasterLive": "Live Headroom",
         ]
         for effect in StandardEffect.allCases where effect != .squish && effect != .deepmaster {
             XCTAssertEqual(EffectFactorySlot.initial.name(for: effect), "Initial")
@@ -107,11 +109,15 @@ final class StoredNamesTests: XCTestCase {
             XCTFail("a take folder encodes")
         }
         // A region's bake stores its fields by these names (W3); it names its original by id.
-        let bake = RegionBaking(source: MediaID(), sourceOffset: 0, pitchCorrection: .init(), texture: .init())
+        // The pitch editor's moved notes sit inside the correction (2026-12-04).
+        let moved = RegionBaking.PitchCorrection(notes: [.init(start: 0, length: 1, cents: 100)])
+        let bake = RegionBaking(source: MediaID(), sourceOffset: 0, pitchCorrection: moved, texture: .init())
         if let data = try? JSONEncoder().encode(bake),
            let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             XCTAssertEqual(Set(stored.keys), ["source", "sourceOffset", "pitchCorrection", "texture"])
-            XCTAssertEqual(Set((stored["pitchCorrection"] as? [String: Any] ?? [:]).keys), ["strength", "retune"])
+            let correction = stored["pitchCorrection"] as? [String: Any] ?? [:]
+            XCTAssertEqual(Set(correction.keys), ["strength", "retune", "notes"])
+            XCTAssertEqual(Set(((correction["notes"] as? [[String: Any]])?.first ?? [:]).keys), ["start", "length", "cents"])
             XCTAssertEqual(Set((stored["texture"] as? [String: Any] ?? [:]).keys), ["size", "density", "scatter", "pitch", "seed"])
         } else {
             XCTFail("a bake encodes")
@@ -241,7 +247,7 @@ final class StoredNamesTests: XCTestCase {
         // position — so a standard effect's id is never changed; a new effect adds its own at the end.
         XCTAssertEqual(StandardEffect.allCases.map(\.component.subtype),
                        ["eEQ5", "eCmp", "eDly", "eRvb", "eCho", "ePhs", "eFlg", "eLim", "eSat", "eTrm", "eBit", "eTap",
-                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr", "eBus", "eTEq", "eVCp", "eCon", "eMbL"].map(PluginComponent.code),
+                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr", "eBus", "eTEq", "eVCp", "eCon", "eMbL", "eLEQ", "eDpL"].map(PluginComponent.code),
                        "never change a standard effect's id; a new effect goes at the end")
     }
 

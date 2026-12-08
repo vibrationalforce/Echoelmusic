@@ -473,7 +473,9 @@ public enum AgentTools {
                                                  "tubeeq": .tubeEQ, "passiveeq": .tubeEQ, "valveeq": .tubeEQ,
                                                  "valvecompressor": .valveCompressor, "variablegain": .valveCompressor, "tubecompressor": .valveCompressor,
                                                  "consolechannel": .consoleChannel, "console": .consoleChannel, "channelstrip": .consoleChannel, "preamp": .consoleChannel,
-                                                 "multibandlimiter": .multibandLimiter]
+                                                 "multibandlimiter": .multibandLimiter,
+                                                 "liveeq": .liveEQ, "zerolatencyeq": .liveEQ, "stageeq": .liveEQ, "bandeq": .liveEQ,
+                                                 "deepmasterlive": .deepmasterLive, "livemaster": .deepmasterLive, "livemastering": .deepmasterLive]
         guard let effect = aliases[key] else {
             throw AgentError.invalid("There is no effect \"\(name)\". Effects: \(StandardEffect.allCases.map(\.title).joined(separator: ", ")).")
         }
