@@ -64,7 +64,7 @@ final class MotionExportPlanTests: XCTestCase {
         var song = Project()
         let track = TrackID()
         let region = RegionID()
-        let file = MediaFile(name: "Private Take", path: "Private/Secret.mov",
+        let file = MediaFile(name: "Private Take", path: "Media/Secret.mov",
                              frameCount: 480_000, sampleRate: 48_000, kind: .video)
         try Command.addTrack(id: track, name: "Video", kind: .video, index: nil).apply(to: &song)
         try Command.addMedia(file).apply(to: &song)
@@ -86,7 +86,7 @@ final class MotionExportPlanTests: XCTestCase {
         let bytes = try encoder.encode(manifest)
         XCTAssertEqual(bytes, try encoder.encode(again), "same song gives byte-identical JSON")
         let json = String(decoding: bytes, as: UTF8.self)
-        XCTAssertFalse(json.contains("Private/Secret.mov"), "no absolute or relative private media paths")
+        XCTAssertFalse(json.contains("Media/Secret.mov"), "no absolute or relative private media paths")
         XCTAssertFalse(json.contains("Private Take"))
         XCTAssertFalse(json.contains("bodyTakes"), "no unapproved body recordings")
     }
