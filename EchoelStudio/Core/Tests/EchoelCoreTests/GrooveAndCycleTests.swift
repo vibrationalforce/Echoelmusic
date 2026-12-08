@@ -43,6 +43,25 @@ final class GrooveAndCycleTests: XCTestCase {
         XCTAssertNil(StepEditing.applyGroove(groove, in: after, excluding: 42), "reapplying should be a no-op")
     }
 
+    func testHalfGrooveStrengthInterpolatesTimingAndDynamics() throws {
+        var (project, id) = try song()
+        try Command.addNotes(id, [
+            Note(pitch: 42, velocity: 120, start: 20, length: 10),
+            Note(pitch: 42, velocity: 80, start: step + 40, length: 10),
+            Note(pitch: 36, velocity: 100, start: 0, length: 10),
+            Note(pitch: 36, velocity: 100, start: step, length: 10)
+        ]).apply(to: &project)
+        let before = try clip(project, id)
+        let groove = try XCTUnwrap(StepEditing.extractGroove(in: before, from: 42, step: step, cycleSteps: 2))
+        XCTAssertNil(StepEditing.applyGroove(groove, in: before, excluding: 42, amount: 0))
+        XCTAssertNil(StepEditing.applyGroove(groove, in: before, excluding: 42, amount: -.infinity))
+        let edit = try XCTUnwrap(StepEditing.applyGroove(groove, in: before, excluding: 42, amount: 0.5))
+        try edit.apply(to: &project)
+        let kicks = try clip(project, id).notes.filter { $0.pitch == 36 }.sorted { $0.start < $1.start }
+        XCTAssertEqual(kicks.map(\.start), [10, step + 20])
+        XCTAssertEqual(kicks.map(\.velocity), [110, 90])
+    }
+
     func testGrooveLeavesEmptyStepsAndDenseRepeatsUntouched() throws {
         var (project, id) = try song()
         let notes = [
