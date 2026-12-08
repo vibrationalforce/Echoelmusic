@@ -18,6 +18,9 @@ struct ClipEditorView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("clipEditor.hearNotes") private var hearNotes = true
     @State private var alternateEditor = false
+    @State private var rollSelection: Set<NoteID> = []
+    @State private var stepSelection: StepEditing.Cell?
+    @State private var compositionTarget: ClipComposition.Target?
     @State private var page: Page = .notes
     enum Page: Hashable { case notes, sound }
 
@@ -45,8 +48,8 @@ struct ClipEditorView: View {
     }
 
     private func editedClip(_ track: Track) -> Clip? {
-        if let clipID, let index = track.clipIndex(clipID) { return track.clips[index] }
-        return track.clips.first
+        guard let clipID else { return track.clips.first }
+        return track.clipIndex(clipID).map { track.clips[$0] }
     }
 
     /// Whether the page shows the piano roll, the one view the zoom is for.
@@ -82,12 +85,15 @@ struct ClipEditorView: View {
                     let meter = store.project.clipMeter(clip.id)
                     let choice = snap.stepGridChoice(meter: meter)
                     StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: choice.editorStep(meter: meter),
-                                 drumKit: track.instrument.device == .drums, audition: audition)
+                                 drumKit: track.instrument.device == .drums, audition: audition, selected: $stepSelection)
                 } else if let track, let clip = editedClip(track) {
                     PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
-                              snap: snap, audition: audition)
-                } else if let track {
+                              snap: snap, audition: audition, selected: $rollSelection)
+                } else if let track, clipID == nil {
                     emptyState(track)
+                } else if track != nil {
+                    Text("This clip was deleted.")
+                        .foregroundStyle(Theme.Color.textSecondary)
                 } else {
                     Text("This track was deleted.")
                         .foregroundStyle(Theme.Color.textSecondary)
@@ -152,7 +158,17 @@ struct ClipEditorView: View {
                         lengthMenu(clip)
                     }
                     Spacer()
-                    if showsLengthMenu(track) {
+                    if showsLengthMenu(track), let track, let clip = editedClip(track) {
+                        Button("Compose", systemImage: "music.note.list") {
+                            let meter = store.project.clipMeter(clip.id)
+                            let step = snap.stepGridChoice(meter: meter).editorStep(meter: meter)
+                            compositionTarget = ClipComposition.Target(track: track.id, clip: clip.id,
+                                selection: showsRoll ? rollSelection.intersection(clip.notes.map(\.id)) : [], cell: showsRoll ? nil : stepSelection,
+                                step: step, in: store)
+                        }
+                        .accessibilityLabel("Composition tools and style")
+                        .accessibilityIdentifier("clip.compose")
+
                         Button(showsRoll ? "Steps" : "Piano Roll") { alternateEditor.toggle() }
                         Button {
                             hearNotes.toggle()
@@ -164,11 +180,27 @@ struct ClipEditorView: View {
                 }
             }
             .toolbar(showsLengthMenu(track) ? .visible : .hidden, for: .bottomBar)
+            .navigationDestination(item: $compositionTarget) { target in
+                ClipCompositionView(target: target, audition: hearNotes && engine.isRunning && !recording.isRecording ? audition : nil)
+            }
         }
         // VoiceOver's Magic Tap does what the editor's Play does, while audio runs.
         .accessibilityAction(.magicTap) { if engine.isRunning { playOrStop() } }
+        .onChange(of: track.flatMap { editedClip($0)?.id }) { _, _ in
+            rollSelection.removeAll()
+            stepSelection = nil
+        }
         .onDisappear { engine.stopAudition() }
-        .onChange(of: page) { _, _ in engine.stopAudition() }
+        .onChange(of: store.documentGeneration) { _, _ in
+            compositionTarget = nil
+            rollSelection.removeAll()
+            stepSelection = nil
+        }
+        .onChange(of: alternateEditor) { _, _ in stepSelection = nil }
+        .onChange(of: page) { _, _ in
+            engine.stopAudition()
+            stepSelection = nil
+        }
         .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }
         .preferredColorScheme(.dark)
@@ -325,7 +357,7 @@ struct PianoRoll: View {
     /// single tap never deletes (a slip took a note away, CI audit 2026-10-31): a tap chooses, a
     /// double tap or Delete Note removes. A tap replaces the choice; with Select More on, a tap
     /// adds a note to it or takes it out — a switch to see, never a hidden hold.
-    @State private var selected: Set<NoteID> = []
+    @Binding var selected: Set<NoteID>
     @State private var preview: [NoteID: Note] = [:]
     @State private var addsToSelection = false
     @State private var lassoOn = false
