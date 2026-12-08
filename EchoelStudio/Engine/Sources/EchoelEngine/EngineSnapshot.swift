@@ -249,7 +249,7 @@ public struct EngineSnapshot: Sendable {
     public struct Region: Sendable {
         public let startSample: Int64
         /// One past the last output sample the region writes.
-        public let endSample: Int64
+        public internal(set) var endSample: Int64
         public let buffer: SampleBuffer
         /// First frame of the buffer that plays, and how many play.
         public let offset: Double
@@ -258,6 +258,8 @@ public struct EngineSnapshot: Sendable {
         public let step: Double
         /// The region's own level and fades, in buffer frames (AUD-2).
         public var envelope: RegionEnvelope = .unity
+        /// The exact song time before quantization to the output sample grid.
+        var startSeconds: Double = 0
     }
 
     /// Rises with every published snapshot; the render thread re-seeks when it changes.
@@ -660,6 +662,7 @@ public struct EngineSnapshot: Sendable {
             envelope.fadeIn *= scale
             envelope.fadeOut *= scale
             resolved.envelope = envelope
+            resolved.startSeconds = time.seconds(at: region.start)
             return resolved
         }
         let length = Swift.min(region.length, buffer.frameCount - region.offset)
@@ -670,6 +673,7 @@ public struct EngineSnapshot: Sendable {
         var resolved = Region(startSample: start, endSample: end, buffer: buffer, offset: Double(region.offset),
                               length: Double(length), step: step)
         resolved.envelope = envelope(of: region, playing: length)
+        resolved.startSeconds = time.seconds(at: region.start)
         return resolved
     }
 
@@ -679,45 +683,55 @@ public struct EngineSnapshot: Sendable {
     private static func connectContinuousRegions(_ regions: inout [Region]) {
         guard regions.count > 1 else { return }
         struct Edge: Hashable {
-            let time: Int64
             let source: ObjectIdentifier
             let frame: Double
-            let step: Double
             let gain: Float
+            let clock: Double
         }
-        var heads: [Edge: Int] = [:], tails: [Edge: Int] = [:]
-        for (index, region) in regions.enumerated() {
-            let source = ObjectIdentifier(region.buffer)
-            if region.envelope.fadeIn == 0 {
-                let head = Edge(time: region.startSample, source: source, frame: region.offset,
-                                step: region.step, gain: region.envelope.gain)
-                heads[head] = heads[head] == nil ? index : -1
+        var heads: [Edge: Int] = [:]
+        for (i, r) in regions.enumerated() where r.envelope.fadeIn == 0 {
+            let key = Edge(source: ObjectIdentifier(r.buffer), frame: r.offset, gain: r.envelope.gain,
+                           clock: (r.startSeconds * r.buffer.sampleRate).rounded())
+            heads[key] = heads[key] == nil ? i : -1
+        }
+        var candidates: [Int: Int] = [:], predecessors: [Int: Int] = [:]
+        for (i, a) in regions.enumerated() where a.envelope.fadeOut == 0 {
+            let rate = a.buffer.sampleRate
+            let endClock = (a.startSeconds * rate + a.length).rounded()
+            var match: Int?
+            // The editor rounds the *relative* file time at the cut. Independent rounding
+            // of the two absolute clock times can place the matching head one bucket away.
+            for shift in -1...1 {
+                let key = Edge(source: ObjectIdentifier(a.buffer), frame: a.offset + a.length,
+                               gain: a.envelope.gain, clock: endClock + Double(shift))
+                guard let j = heads[key] else { continue }
+                guard j >= 0 else { match = nil; break }
+                let b = regions[j]
+                guard b.step == a.step, b.startSample > a.startSample,
+                      ((b.startSeconds - a.startSeconds) * rate).rounded() == a.length else { continue }
+                guard match == nil else { match = nil; break }
+                match = j
             }
-            if region.envelope.fadeOut == 0,
-               abs(Double(region.endSample - region.startSample) * region.step - region.length) < 1e-7 {
-                let tail = Edge(time: region.endSample, source: source, frame: region.offset + region.length,
-                                step: region.step, gain: region.envelope.gain)
-                tails[tail] = tails[tail] == nil ? index : -1
+            if let j = match {
+                candidates[i] = j
+                predecessors[j] = predecessors[j] == nil ? i : -1
             }
         }
-        // Other clips may overlap an edit on the same lane. Only connect unique partners;
-        // multiple coincident sides keep their own declick envelopes.
-        var next: [Int: Int] = [:], joined = Set<Int>()
-        for (edge, head) in heads where head >= 0 {
-            if let tail = tails[edge], tail >= 0 {
-                next[tail] = head
-                joined.insert(head)
-            }
-        }
+        let next = candidates.filter { predecessors[$0.value] == $0.key }
+        let joined = Set(next.values)
         for first in next.keys where !joined.contains(first) {
             let startFrame = regions[first].offset
             var last = first
             while let index = next[last] { last = index }
             let endFrame = regions[last].offset + regions[last].length
+            let startSample = regions[first].startSample
+            let endSample = startSample + Int64(((endFrame - startFrame) / regions[first].step).rounded(.up))
             var index: Int? = first
             while let i = index {
                 regions[i].envelope.continuousBefore = regions[i].offset - startFrame
                 regions[i].envelope.continuousAfter = endFrame - (regions[i].offset + regions[i].length)
+                regions[i].envelope.continuousElapsed = regions[i].startSample - startSample
+                regions[i].endSample = next[i].map { regions[$0].startSample } ?? endSample
                 index = next[i]
             }
         }

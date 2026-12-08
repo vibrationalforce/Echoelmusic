@@ -20,7 +20,7 @@ final class RegionFadePlaybackTests: XCTestCase {
     private func song(_ buffer: SampleBuffer) throws -> Song {
         var project = Project(tempo: 120)
         let track = TrackID(), region = RegionID()
-        let media = MediaFile(name: "Tone", path: "Media/tone.wav", frameCount: buffer.frameCount, sampleRate: rate)
+        let media = MediaFile(name: "Tone", path: "Media/tone.wav", frameCount: buffer.frameCount, sampleRate: buffer.sampleRate)
         try Command.addTrack(id: track, name: "Audio", kind: .audio, index: nil).apply(to: &project)
         try Command.addMedia(media).apply(to: &project)
         try Command.placeAudio(track: track, id: region, media: media.id, start: 0).apply(to: &project)
@@ -93,6 +93,30 @@ final class RegionFadePlaybackTests: XCTestCase {
             let offline = OfflineRender.render(s.project, sampleRate: rate, samples: s.samples, frameCount: 48_200)
             XCTAssertEqual(offline.left, original.left)
             XCTAssertEqual(offline.right, original.right)
+        }
+    }
+
+    func testLosslessSplitsShareTheOriginalInterpolationClockAcrossSampleRates() throws {
+        for fileRate in [44_100.0, 48_000.0] {
+            let left = (0..<50_137).map { Float(sin(Double($0) * 0.071)) * 0.34 }
+            let right = (0..<50_137).map { Float(cos(Double($0) * 0.049)) * 0.23 }
+            let buffer = try XCTUnwrap(SampleBuffer(left: left, right: right, sampleRate: fileRate))
+            var s = try song(buffer)
+            try Command.setTempo(bpm: 137).apply(to: &s.project)
+            try Command.moveRegion(track: s.track, s.region, start: 137).apply(to: &s.project)
+            try Command.trimRegion(track: s.track, s.region, offset: 231, length: 49_753).apply(to: &s.project)
+            let original = s.project
+            let middle = RegionID()
+            try Command.splitRegion(track: s.track, s.region, at: 364, newID: middle).apply(to: &s.project)
+            try Command.splitRegion(track: s.track, middle, at: 1_371, newID: RegionID()).apply(to: &s.project)
+            s.project = try ProjectCodec.decode(ProjectCodec.encode(s.project))
+            for outputRate in [44_100.0, 48_000.0, 96_000.0] {
+                let reference = OfflineRender.render(original, sampleRate: outputRate, samples: s.samples)
+                let divided = OfflineRender.render(s.project, sampleRate: outputRate, samples: s.samples)
+                XCTAssertEqual(reference.frameCount, divided.frameCount)
+                XCTAssertTrue(reference.left == divided.left, "left from \(fileRate) to \(outputRate)")
+                XCTAssertTrue(reference.right == divided.right, "right from \(fileRate) to \(outputRate)")
+            }
         }
     }
 

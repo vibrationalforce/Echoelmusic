@@ -253,12 +253,13 @@ extension SampleBuffer {
         let stop = Swift.min(offset + length, Double(frameCount))
         let fadeStart = offset - envelope.continuousBefore
         let fadeEnd = stop + envelope.continuousAfter
+        let sourceElapsed = elapsed + envelope.continuousElapsed
         let stereo = channelCount == 2
         for i in 0..<count {
-            let frame = elapsed + Int64(i)
+            let frame = sourceElapsed + Int64(i)
             guard frame >= 0 else { continue }
-            let read = offset + Double(frame) * step
-            guard read < stop else { return }
+            let read = fadeStart + Double(frame) * step
+            guard read < fadeEnd else { return }
             let index = Int(read)
             let next = index + 1 < frameCount ? index + 1 : index
             let t = Float(read - Double(index))

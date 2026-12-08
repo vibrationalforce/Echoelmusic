@@ -43,6 +43,9 @@ public struct RegionEnvelope: Sendable, Equatable {
     /// The file bounds still apply to this region. Only the automatic click guard spans the cut.
     public var continuousBefore: Double = 0
     public var continuousAfter: Double = 0
+    /// Output frames since the shared read head began. Using its original integer clock keeps
+    /// interpolation exactly reproducible when the file and the output have different rates.
+    public var continuousElapsed: Int64 = 0
 
     public static let unity = RegionEnvelope()
 

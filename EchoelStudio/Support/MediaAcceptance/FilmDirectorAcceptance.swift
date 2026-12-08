@@ -79,6 +79,15 @@ import FoundationModels
         }
         let copy = root.appendingPathComponent("film-director.mp4")
         try fm.copyItem(at: exported, to: copy)
+        let beforeImport = store.project.tracks
+        guard let take = await documents.importVideoFile(copy, placement: nil),
+              store.project.media.contains(where: { $0.id == take.id }), store.project.tracks == beforeImport else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let stage = try await FilmHapExport.render(copy, to: root.appendingPathComponent("film-stage", isDirectory: true))
+        guard stage.soundtrack != nil, fm.fileExists(atPath: stage.movie.path) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         guard let sound = try await FilmLocationSound.extract(copy, start: 1, duration: 1, in: root) else {
             throw CocoaError(.fileReadCorruptFile)
         }

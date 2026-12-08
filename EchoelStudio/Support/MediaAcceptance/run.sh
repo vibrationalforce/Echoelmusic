@@ -69,3 +69,4 @@ if [[ ! -f "$ref/done.json" ]]; then echo 'Media probe did not finish within 12 
 cat "$ref/done.json"
 bash "$here/iamf-reference.sh" "$work"
 ECHOEL_IAMF_DECODER="$work/iamf-build/test/tools/iamfdec/iamfdec" python3 "$here/reference.py" verify "$ref"
+python3 "$here/verify-stage-hap.py" "$ref"

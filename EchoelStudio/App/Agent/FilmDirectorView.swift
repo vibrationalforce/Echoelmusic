@@ -88,6 +88,7 @@ struct FilmDirectorView: View {
     @State private var feedback = ""
     @State private var work: Task<Void, Never>?
     @State private var movieURL: URL?
+    @State private var stageFiles: [URL] = []
     @State private var lastRange: ClosedRange<Tick>?
     @State private var appliedGeneration: Int?
     @State private var saving = false
@@ -151,7 +152,7 @@ struct FilmDirectorView: View {
                     }
                 }
                 Section {
-                    Button("Import Video into Song") { importingTake = true }
+                    Button("Import a Source Take") { importingTake = true }
                     Button("Add Shot") {
                         film.shots.append(.init(title: "Shot \(film.shots.count + 1)", visual: "", narration: "", durationSeconds: 5))
                     }.disabled(film.shots.count >= 8)
@@ -182,6 +183,7 @@ struct FilmDirectorView: View {
                                     return
                                 }
                                 try Task.checkCancellation()
+                                clearStageFiles()
                                 movieURL = url
                                 feedback = "Film ready to share."
                             }
@@ -189,6 +191,13 @@ struct FilmDirectorView: View {
                     }
                     if let movieURL, appliedGeneration == store.documentGeneration {
                         ShareLink("Share Film", item: movieURL)
+                        if stageFiles.isEmpty {
+                            Button("Prepare HAP for Stage") { prepareStageMovie(movieURL) }
+                        } else {
+                            ShareLink(items: stageFiles) {
+                                Label(stageFiles.count == 1 ? "Share HAP Movie" : "Share HAP Movie and Soundtrack", systemImage: "square.and.arrow.up")
+                            }
+                        }
                     }
                 }
             }.disabled(work != nil)
@@ -200,9 +209,11 @@ struct FilmDirectorView: View {
         .onDisappear { work?.cancel() }
         .sheet(isPresented: $importingTake) {
             FilmMediaPicker { url in
-                let tick = max(0, engine.playheadTick(in: store.project))
-                await documents.importVideo(url, onto: nil, at: tick)
-                feedback = documents.lastError ?? "Take available in the project."
+                if let take = await documents.importVideoFile(url, placement: nil) {
+                    feedback = "\(take.name) is available in each shot’s Picture source menu."
+                } else {
+                    feedback = documents.lastError ?? "Could not import the take."
+                }
             }
         }
         .fileExporter(isPresented: $saving, document: FilmScriptFile(film), contentType: .json,
@@ -242,7 +253,34 @@ struct FilmDirectorView: View {
         offsets = [:]
     }
 
+    private func clearStageFiles() {
+        if let directory = stageFiles.first?.deletingLastPathComponent() {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        stageFiles = []
+    }
+
+    private func prepareStageMovie(_ url: URL) {
+        let generation = store.documentGeneration
+        launch {
+            feedback = "Preparing the HAP stage movie…"
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Echoel-HAP-" + UUID().uuidString, isDirectory: true)
+            do {
+                let output = try await FilmHapExport.render(url, to: directory)
+                try Task.checkCancellation()
+                guard store.documentGeneration == generation else { throw FilmDirectorError.changed }
+                stageFiles = [output.movie] + (output.soundtrack.map { [$0] } ?? [])
+                feedback = output.soundtrack == nil ? "Stage movie ready." : "Stage movie and synchronized WAV soundtrack ready."
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                throw error
+            }
+        }
+    }
+
     private func render() {
+        clearStageFiles()
+        lastRange = nil
         movieURL = nil
         let project = store.project, generation = store.documentGeneration
         let start = max(0, engine.playheadTick(in: project))

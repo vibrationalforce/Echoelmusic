@@ -2309,13 +2309,19 @@ final class DocumentController {
     /// Copies a video into the song and places all of it at `start` on `track`, or on a new video
     /// track when `track` is not one — one undo step. The video is measured, never decoded.
     func importVideo(_ source: URL, onto track: TrackID?, at start: Tick) async {
+        _ = await importVideoFile(source, placement: (track, start))
+    }
+
+    /// Adds the source to the song's media bin. A placement is optional so a storyboard can
+    /// reuse different portions of the same take without also playing the complete original.
+    func importVideoFile(_ source: URL, placement: (track: TrackID?, start: Tick)?) async -> MediaFile? {
         starterKeepsItsOwnPackage()
         if isImporting {
             lastError = "Another file is still importing. Try again when it is in."
-            return
+            return nil
         }
         followMovedPackage()
-        guard let package = currentURL else { return }
+        guard let package = currentURL else { return nil }
         let song = songsOpened
         if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
         let id = MediaID()
@@ -2336,21 +2342,32 @@ final class DocumentController {
                 return .failure(error)
             }
         }.value
-        guard songsOpened == song else { return }
+        guard songsOpened == song else { return nil }
         followMovedPackage()
-        guard let here = currentURL else { return }
+        guard let here = currentURL else { return nil }
         switch result {
         case .success(let file):
             guard let copy = file.url(in: here), let left = file.url(in: package), bring(left, to: copy, into: here) else {
                 if let stray = file.url(in: package) { try? FileManager.default.removeItem(at: stray) }
                 lastError = "The song was moved or deleted in the Files app while the video was importing. Import it again."
-                return
+                return nil
             }
-            placeVideo(file, onto: track, at: start, title: "Import \(file.name)")
-            if !store.project.media.contains(where: { $0.id == file.id }) { try? FileManager.default.removeItem(at: copy) }
+            let title = "Import \(file.name)"
+            let added: Bool
+            if let placement {
+                added = placeVideo(file, onto: placement.track, at: placement.start, title: title)
+            } else {
+                added = perform([.addMedia(file)], title: title)
+            }
+            guard added else {
+                try? FileManager.default.removeItem(at: copy)
+                return nil
+            }
+            return file
         case .failure(let error):
             log.error("video import failed — \(error.localizedDescription, privacy: .private)")
             lastError = (error as? LocalizedError)?.errorDescription ?? "Could not import the video. Try again, or choose another file."
+            return nil
         }
     }
 
