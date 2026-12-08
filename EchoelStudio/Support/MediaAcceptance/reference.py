@@ -18,8 +18,8 @@ PATCHES = [(32 + col * 14 + row * 8, 30 + row * 23 + col * 7, 26 + ((col + row) 
            for row in range(4) for col in range(6)]
 
 
-def run(*args, data=None):
-    return subprocess.run(args, input=data, stdout=subprocess.PIPE, check=True).stdout
+def run(*args, data=None, cwd=None):
+    return subprocess.run(args, input=data, cwd=cwd, stdout=subprocess.PIPE, check=True).stdout
 
 
 def ff(*args, data=None):
@@ -319,8 +319,13 @@ def check_iamf(root):
     checked(max(abs(v) for v in x[23_800:24_200]) > (1 << 26), 'object does not pass through the front')
     checked(all(not any(plane[-137:]) for plane in planes), 'unexpected audio after the two-second tail')
     stereo_path = root / 'aom-stereo.wav'
-    run(os.environ['ECHOEL_IAMF_DECODER'], '-i0', '-o3', str(stereo_path), '-s0', '-d', '24',
-        '-disable_limiter', str(path))
+    # The pinned CLI stores its output filename in 128 bytes. Simulator container paths
+    # exceed that limit, so pass basenames from the directory containing the export.
+    stereo_path.unlink(missing_ok=True)
+    decoder_output = run(os.environ['ECHOEL_IAMF_DECODER'], '-i0', '-o3', stereo_path.name,
+                         '-s0', '-d', '24', '-disable_limiter', path.name, cwd=root)
+    checked(stereo_path.is_file(), 'AOMedia produced no stereo file: ' +
+            decoder_output.decode(errors='replace')[-600:])
     stereo, = metadata(stereo_path)
     checked((stereo['codec_name'], int(stereo['sample_rate']), stereo['channels']) ==
             ('pcm_s24le', 48_000, 2), 'AOMedia did not render the declared stereo presentation')
