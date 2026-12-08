@@ -140,4 +140,45 @@ final class ConvolutionRenderTests: XCTestCase {
         store.undo()
         XCTAssertEqual(store.project.track(track)?.inserts.first?.id, insert)
     }
+    @MainActor func testReplacingTheCabinetKeepsItsInsertAndUndoRestoresTheRenderedSound() async throws {
+        let track = Track(name: "Guitar", kind: .audio)
+        let click = MediaFile(name: "Pluck", path: "Media/pluck.wav", frameCount: 256, sampleRate: 48_000)
+        let first = MediaFile(name: "Cab A", path: "Media/cab-a.wav", frameCount: 32, sampleRate: 48_000)
+        let second = MediaFile(name: "Cab B", path: "Media/cab-b.wav", frameCount: 32, sampleRate: 48_000)
+        let store = ProjectStore(project: Project(tracks: [track], media: [click]))
+        try store.perform(.placeAudio(track: track.id, id: RegionID(), media: click.id, start: 0))
+        try store.perform(ConvolutionInsert.commands(file: first, on: track.id), title: "Cab A")
+        let original = store.project
+        let insert = try XCTUnwrap(original.track(track.id)?.inserts.first)
+        let replace = try XCTUnwrap(ConvolutionInsert.replacement(for: insert, on: track.id, with: second, in: original))
+        try store.perform([.addMedia(second), replace], title: "Cab B")
+        XCTAssertEqual(store.project.track(track.id)?.inserts.map(\.id), [insert.id])
+        XCTAssertNil(ConvolutionInsert.replacement(for: insert, on: track.id, with: first, in: store.project))
+        var source = [Float](repeating: 0, count: 256), a = [Float](repeating: 0, count: 32), b = a
+        source[80] = 0.5
+        a[0] = 0.8
+        b[16] = -0.4
+        let buffers = [click.id: try XCTUnwrap(SampleBuffer(samples: source, sampleRate: 48_000)),
+                       first.id: try XCTUnwrap(SampleBuffer(samples: a, sampleRate: 48_000)),
+                       second.id: try XCTUnwrap(SampleBuffer(samples: b, sampleRate: 48_000))]
+        func output(_ project: Project) -> [Float] {
+            OfflineRender.render(project, sampleRate: 48_000, tailSeconds: 0, ringOutSeconds: 0.1, samples: buffers).left
+        }
+        let newSound = output(try ProjectCodec.decode(ProjectCodec.encode(store.project)))
+        let oldSound = output(original)
+        XCTAssertEqual(oldSound[80], Float(0.4 / sqrt(2.0)), accuracy: 0.000001)
+        XCTAssertEqual(newSound[80], 0, accuracy: 0.000001)
+        XCTAssertEqual(newSound[96], -0.5 * oldSound[80], accuracy: 0.000001)
+        store.undo()
+        XCTAssertEqual(store.project, original)
+        XCTAssertEqual(output(store.project), oldSound)
+        store.redo()
+        XCTAssertEqual(output(store.project), newSound)
+        try store.perform(.setInsertBypass(track: track.id, insert.id, true))
+        let bypassed = try XCTUnwrap(store.project.track(track.id)?.inserts.first)
+        let restore = try XCTUnwrap(ConvolutionInsert.replacement(for: bypassed, on: track.id, with: first, in: store.project))
+        try store.perform(restore)
+        XCTAssertEqual(store.project.track(track.id)?.inserts.first?.isBypassed, true)
+    }
+
 }

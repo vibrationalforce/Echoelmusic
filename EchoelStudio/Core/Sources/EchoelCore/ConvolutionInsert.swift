@@ -26,6 +26,17 @@ public enum ConvolutionInsert {
         return try? PropertyListDecoder().decode(State.self, from: state).impulseMedia
     }
 
+    /// Change the response in place. A stale file chooser must never overwrite a later
+    /// choice, a different plug-in or a removed insert.
+    public static func replacement(for expected: Insert, on track: TrackID, with file: MediaFile,
+                                   in project: Project) -> Command? {
+        guard expected.plugin == component, accepts(file),
+              let current = project.track(track)?.inserts.first(where: { $0.id == expected.id }),
+              current.plugin == component, current.state == expected.state,
+              let encoded = state(for: file.id) else { return nil }
+        return .setInsertState(track: track, current.id, encoded)
+    }
+
     public static func commands(file: MediaFile, on track: TrackID, id: InsertID = InsertID()) -> [Command] {
         [.addMedia(file), .addInsert(track: track, id: id, plugin: component, index: nil),
          .setInsertState(track: track, id, state(for: file.id))]

@@ -15,6 +15,7 @@ struct EffectsView: View {
 
     @Environment(DocumentController.self) private var documents
     @State private var pickingImpulse = false
+    @State private var impulseDestination: (track: TrackID, generation: Int, replacing: Insert?)?
     @State private var selected: InsertID?
     @State private var styleError: String?
 
@@ -28,7 +29,9 @@ struct EffectsView: View {
                         vocalStrip(inserts)
                         addMenu(count: inserts.count)
                         if case .track(let track) = owner {
-                            Button("Import Convolution IR for Rendering…") { pickingImpulse = true }
+                            Button("Import Convolution IR for Rendering…") {
+                                chooseImpulse(on: track)
+                            }
                                 .buttonStyle(ToolButtonStyle())
                                 .disabled(inserts.count >= Insert.maximumPerTrack || documents.isImporting)
                                 .accessibilityHint("Adds a render insert using a mono or stereo audio file up to one second long.")
@@ -37,6 +40,7 @@ struct EffectsView: View {
                                 .foregroundStyle(Theme.Color.textSecondary)
                             vocalChainMenu(track: track)
                         }
+                        if owner != .master, let styleError { Text(styleError).font(Theme.Font.caption) }
                         if owner == .master {
                             masteringStyles(inserts)
                             // A push, not a sheet: the page lives inside this one (Law 7).
@@ -51,6 +55,27 @@ struct EffectsView: View {
                             if insert.plugin == ConvolutionInsert.component {
                                 let name = ConvolutionInsert.media(of: insert).flatMap { store.project.mediaFile($0)?.name }
                                 Text(name.map { "Impulse response: " + $0 } ?? "Impulse response unavailable")
+                                if case .track(let track) = owner {
+                                    Button("Replace Impulse Response…") { chooseImpulse(on: track, replacing: insert) }
+                                        .disabled(documents.isImporting)
+                                    let alternatives = store.project.media.filter {
+                                        ConvolutionInsert.accepts($0) && $0.id != ConvolutionInsert.media(of: insert)
+                                    }
+                                    if !alternatives.isEmpty {
+                                        Menu("Use Audio From This Song") {
+                                            ForEach(alternatives) { file in
+                                                Button(file.name) {
+                                                    guard let command = ConvolutionInsert.replacement(for: insert, on: track,
+                                                                                                      with: file, in: store.project) else { return }
+                                                    do {
+                                                        try store.perform([command], title: "Replace Convolution IR")
+                                                        styleError = nil
+                                                    } catch { styleError = error.localizedDescription }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 Text("Included in exports and Bake Effects. Bake an audio region to hear the result in playback.")
                                     .font(Theme.Font.caption)
                             } else if let standard = StandardEffect(component: insert.plugin) {
@@ -81,11 +106,21 @@ struct EffectsView: View {
             }
         }
         .fileImporter(isPresented: $pickingImpulse, allowedContentTypes: [.audio]) { result in
-            if case .track(let track) = owner, case .success(let url) = result {
-                Task { await documents.importConvolution(url, onto: track) }
+            let destination = impulseDestination
+            impulseDestination = nil
+            if let destination, case .success(let url) = result {
+                Task {
+                    guard destination.generation == store.documentGeneration else { return }
+                    await documents.importConvolution(url, onto: destination.track, replacing: destination.replacing)
+                }
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func chooseImpulse(on track: TrackID, replacing insert: Insert? = nil) {
+        impulseDestination = (track, store.documentGeneration, insert)
+        pickingImpulse = true
     }
 
     /// The chain, or nil when its track is gone.

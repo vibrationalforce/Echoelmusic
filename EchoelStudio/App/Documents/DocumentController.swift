@@ -2234,12 +2234,17 @@ final class DocumentController {
     }
 
     /// The IR is copied into the portable package and placed on the track in one undo step.
-    func importConvolution(_ source: URL, onto track: TrackID) async {
+    func importConvolution(_ source: URL, onto track: TrackID, replacing expected: Insert? = nil) async {
         let insert = InsertID()
         guard let imported = await importMedia(source, impulse: true, placing: { file, _ in
-            ConvolutionInsert.commands(file: file, on: track, id: insert)
+            if let expected {
+                guard let command = ConvolutionInsert.replacement(for: expected, on: track, with: file,
+                                                                  in: store.project) else { return nil }
+                return [.addMedia(file), command]
+            }
+            return ConvolutionInsert.commands(file: file, on: track, id: insert)
         }) else { return }
-        perform(imported.commands, title: "Import Convolution IR")
+        perform(imported.commands, title: expected == nil ? "Import Convolution IR" : "Replace Convolution IR")
         dropBufferUnlessHeld(imported.file.id)
     }
 
@@ -2520,7 +2525,7 @@ final class DocumentController {
     /// bar), the decoded file is also listened to for its tempo off the main thread, and `placing`
     /// gets what was heard (nil: no steady pulse, or not asked).
     private func importMedia(_ source: URL, impulse: Bool = false, hearingTempoIn beatsPerBar: Double? = nil,
-                             placing: (MediaFile, DetectedTempo?) -> [Command]) async
+                             placing: (MediaFile, DetectedTempo?) -> [Command]?) async
         -> (file: MediaFile, commands: [Command])? {
         starterKeepsItsOwnPackage()
         if isImporting {
@@ -2574,7 +2579,11 @@ final class DocumentController {
             // open would leave it, or audio the song plays, silent (R9). Judged with the file
             // placed — appended alone it would rank behind every file nothing plays any more
             // (second night review, 2026-10-23). A command that fails here fails in `perform` too.
-            let commands = placing(imported.file, heard)
+            guard let commands = placing(imported.file, heard) else {
+                try? FileManager.default.removeItem(at: copy)
+                lastError = "The destination changed during import. Choose it again."
+                return nil
+            }
             var grown = store.project
             for command in commands { try? command.apply(to: &grown) }
             var channels = mediaChannels
