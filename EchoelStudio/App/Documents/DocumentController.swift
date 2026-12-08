@@ -2321,10 +2321,19 @@ final class DocumentController {
             return nil
         }
         followMovedPackage()
-        guard let package = currentURL else { return nil }
-        let song = songsOpened
-        if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
-        let id = MediaID()
+        guard currentURL != nil else { return nil }
+        let song = songsOpened, id = MediaID()
+        let fm = FileManager.default
+        let staging: URL
+        do {
+            staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                 appropriateFor: fm.temporaryDirectory, create: true)
+        } catch {
+            lastError = "Could not make temporary space for the video import."
+            return nil
+        }
+        // This directory belongs to this import, even if the song or its package changes.
+        defer { try? fm.removeItem(at: staging) }
         isImporting = true
         importingMedia = id
         defer {
@@ -2337,19 +2346,29 @@ final class DocumentController {
             let scoped = source.startAccessingSecurityScopedResource()
             defer { if scoped { source.stopAccessingSecurityScopedResource() } }
             do {
-                return .success(try await VideoFileImport.importFile(source, into: package, id: id))
+                return .success(try await VideoFileImport.importFile(source, into: staging, id: id))
             } catch {
                 return .failure(error)
             }
         }.value
         guard songsOpened == song else { return nil }
+        starterKeepsItsOwnPackage()
         followMovedPackage()
         guard let here = currentURL else { return nil }
         switch result {
         case .success(let file):
-            guard let copy = file.url(in: here), let left = file.url(in: package), bring(left, to: copy, into: here) else {
-                if let stray = file.url(in: package) { try? FileManager.default.removeItem(at: stray) }
-                lastError = "The song was moved or deleted in the Files app while the video was importing. Import it again."
+            guard let copy = file.url(in: here), let staged = file.url(in: staging) else {
+                lastError = "Could not locate the imported video in the song."
+                return nil
+            }
+            do {
+                let createsPackage = !fm.fileExists(atPath: here.path)
+                try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if createsPackage, isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
+                // moveItem refuses an existing destination; only a file we moved is later rolled back.
+                try fm.moveItem(at: staged, to: copy)
+            } catch {
+                lastError = "Could not add the imported video to the song. " + error.localizedDescription
                 return nil
             }
             let title = "Import \(file.name)"
