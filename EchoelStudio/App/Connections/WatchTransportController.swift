@@ -50,7 +50,7 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
     private func refresh() {
         guard enabled, let session else { gate.invalidate(); connection = "Off"; return }
         #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
-        if session.activationState == .activated && session.isPaired { writeSimulatorReadiness() }
+        writeSimulatorState(session)
         #endif
         if session.activationState != .activated { connection = "Connecting to the paired watch…" }
         else if !session.isPaired { connection = "Pair an Apple Watch with this iPhone." }
@@ -61,19 +61,25 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
     }
 
     #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
-    /// The test runner starts the Watch's timed commands only after Studio has started its
-    /// engine and this iPhone session has activated on the paired simulator.
-    private func writeSimulatorReadiness() {
+    /// Fresh installations can be paired before the phone recognizes its companion app.
+    private func writeSimulatorState(_ session: WCSession) {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "--watch-transport-run"),
               arguments.indices.contains(index + 1), let run = UUID(uuidString: arguments[index + 1]) else { return }
         do {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
-            try Data(run.uuidString.utf8).write(to: documents.appendingPathComponent("watch-transport-phone-ready.txt"),
-                                                options: .atomic)
+            let activated = session.activationState == .activated
+            let state: [String: Any] = [
+                "runID": run.uuidString, "sessionActivated": activated,
+                "isPaired": activated && session.isPaired,
+                "watchAppInstalled": activated && session.isWatchAppInstalled,
+                "sessionReachable": activated && session.isReachable
+            ]
+            let data = try JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])
+            try data.write(to: documents.appendingPathComponent("watch-transport-phone-state.json"), options: .atomic)
         } catch {
-            FileHandle.standardError.write(Data("Watch acceptance could not record iPhone readiness: \(error)\n".utf8))
+            FileHandle.standardError.write(Data("Watch acceptance could not record iPhone session state: \(error)\n".utf8))
         }
     }
     #endif

@@ -66,21 +66,64 @@ mkdir -p "$container/Documents"
 printf '%s\n' "$run_id" > "$container/Documents/watch-transport-request.txt"
 echo "Seeded Watch run $run_id in $container/Documents"
 phone_container=$(xcrun simctl get_app_container "$phone" "$phone_bundle" data)
-ready="$phone_container/Documents/watch-transport-phone-ready.txt"
+phone_state="$phone_container/Documents/watch-transport-phone-state.json"
+report_pair_failure() {
+  local result=$?
+  if [[ "$result" == 0 ]]; then return; fi
+  set +e
+  local evidence device
+  for evidence in "$phone_state" "$container/Documents/watch-transport-progress.json" "$container/Documents/watch-transport-receipt.json"; do
+    if [[ -s "$evidence" ]]; then echo "$evidence"; cat "$evidence"; echo; fi
+  done
+  for device in "$watch" "$phone"; do
+    xcrun simctl spawn "$device" log show --last 6m --info --style compact \
+      --predicate 'subsystem ==[c] "com.apple.watchconnectivity" OR process == "wcd" OR ((process == "Echoel" OR process == "EchoelWatch") AND eventMessage CONTAINS[c] "watch")' | tail -100
+  done
+  xcrun simctl list pairs
+  return "$result"
+}
+trap report_pair_failure EXIT
+
+# Read only state written by this launch. The OS may register the companion after activation.
+phone_reports() {
+  [[ -s "$phone_state" ]] && python3 - "$phone_state" "$run_id" "$1" <<'PYTHON'
+import json
+import sys
+with open(sys.argv[1]) as source:
+    state = json.load(source)
+ready = state["runID"] == sys.argv[2] and state["sessionActivated"] and state["isPaired"]
+sys.exit(0 if ready and state[sys.argv[3]] else 1)
+PYTHON
+}
 phone_output=$(xcrun simctl launch --terminate-running-process "$phone" "$phone_bundle" \
   -studio.watch.remote.enabled YES --watch-transport-run "$run_id")
 echo "$phone_output"
 phone_pid=${phone_output##*: }
 for ((i=0; i<150; i++)); do
-  if [[ -s "$ready" && "$(cat "$ready")" == "$run_id" ]]; then break; fi
+  if phone_reports isPaired; then break; fi
   if ! kill -0 "$phone_pid" 2>/dev/null; then break; fi
   sleep 2
 done
-if [[ ! -s "$ready" || "$(cat "$ready")" != "$run_id" ]]; then
+if ! phone_reports isPaired; then
   echo "::error::Studio failed to activate its paired Watch session for run $run_id."
   exit 1
 fi
 echo "iPhone confirmed its active paired session for run $run_id."
+# Give WatchConnectivity a foreground launch to register the newly installed companion.
+# A launch without acceptance arguments never issues Play or Stop.
+if ! phone_reports watchAppInstalled; then
+  xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle"
+  for ((i=0; i<15; i++)); do
+    if phone_reports watchAppInstalled; then break; fi
+    sleep 2
+  done
+  if phone_reports isPaired && ! phone_reports watchAppInstalled; then
+    echo "iPhone still reports no installed companion. Rebooting the dedicated Watch simulator once before transport."
+    cat "$phone_state"
+    xcrun simctl shutdown "$watch"
+    xcrun simctl bootstatus "$watch" -b
+  fi
+fi
 # A system-initiated launch after installation can leave an earlier test-only receipt.
 rm -f "$container/Documents/watch-transport-receipt.json" "$container/Documents/watch-transport-progress.json"
 watch_output=$(xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --verify-watch-transport "$run_id")
@@ -106,7 +149,8 @@ import uuid
 with open(sys.argv[1]) as source:
     result = json.load(source)
 assert uuid.UUID(result["runID"]) == uuid.UUID(sys.argv[2]), result
-assert result["passed"] is True and result["play"]["playing"] is True and result["stop"]["playing"] is False, result
+assert result["stage"] == "completed" and result["passed"] is True, result
+assert result["play"]["playing"] is True and result["stop"]["playing"] is False, result
 assert uuid.UUID(result["play"]["id"]) != uuid.UUID(result["stop"]["id"]), result
 PYTHON
     exit 0
@@ -114,14 +158,4 @@ PYTHON
   sleep 2
 done
 echo "::error::The paired watch did not write its transport receipt."
-echo "Watch data container: $container"
-ls -la "$container/Documents" || true
-if [[ -f "$container/Documents/watch-transport-progress.json" ]]; then
-  cat "$container/Documents/watch-transport-progress.json"
-fi
-xcrun simctl spawn "$watch" log show --last 6m --style compact \
-  --predicate 'process == "EchoelWatch" OR (process == "wcd" AND eventMessage CONTAINS[c] "echoelmusic")' | tail -80 || true
-xcrun simctl spawn "$phone" log show --last 6m --style compact \
-  --predicate 'process == "Echoel" OR (process == "wcd" AND eventMessage CONTAINS[c] "echoelmusic")' | tail -60 || true
-xcrun simctl list pairs
 exit 1
