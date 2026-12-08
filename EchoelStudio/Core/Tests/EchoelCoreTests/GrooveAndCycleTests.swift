@@ -90,6 +90,9 @@ final class GrooveAndCycleTests: XCTestCase {
         for command in commands { try command.apply(to: &project) }
         let after = try clip(project, id)
         XCTAssertTrue(after.notes.contains(snare))
+        // Reopening the stored song must preserve every generated pad note exactly.
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(project))
+        XCTAssertEqual(try clip(reopened, id).notes, after.notes)
         XCTAssertEqual(after.notes.filter { $0.pitch == 36 }.map(\.start),
                        [0, 3 * step + 8, 5 * step, 8 * step + 8, 10 * step, 13 * step + 8, 15 * step])
         XCTAssertEqual(Set(after.notes.filter { $0.pitch == 36 }.prefix(2).map(\.id)), Set(source.map(\.id)))
