@@ -46,9 +46,11 @@ public extension StepEditing {
     /// Transfer groove to the other pads in this clip, with each original hit keeping its ID,
     /// pitch and beat. Dense cells (fills/retriggers) are not collapsed or shifted. Missing source
     /// cells do nothing. Applied with ProjectStore.perform as a single undoable note edit.
-    static func applyGroove(_ groove: Groove, in clip: Clip, excluding sourcePitch: Int) -> Command? {
+    static func applyGroove(_ groove: Groove, in clip: Clip, excluding sourcePitch: Int,
+                            amount: Double = 1) -> Command? {
         guard clip.audio == nil, clip.length > 0, groove.step > 0,
-              !groove.cells.isEmpty, groove.meanVelocity.isFinite, groove.meanVelocity > 0 else { return nil }
+              !groove.cells.isEmpty, groove.meanVelocity.isFinite, groove.meanVelocity > 0,
+              amount.isFinite, amount > 0, amount <= 1 else { return nil }
         let targets = clip.notes.filter { $0.pitch != sourcePitch }
         var counts: [Int: [Tick: Int]] = [:]
         for note in targets {
@@ -61,8 +63,13 @@ public extension StepEditing {
             let absoluteCell = note.start / groove.step
             guard counts[note.pitch]?[absoluteCell] == 1,
                   let hit = groove.cells[Int(absoluteCell % Tick(groove.cells.count))] else { continue }
-            let start = min(clip.length - 1, absoluteCell * groove.step + hit.delay)
-            let value = (Double(note.velocity) * Double(hit.velocity) / groove.meanVelocity).rounded()
+            let originalDelay = note.start % groove.step
+            let blendedDelay = (Double(originalDelay) +
+                                (Double(hit.delay) - Double(originalDelay)) * amount).rounded()
+            let safeDelay = min(groove.step - 1, max(Tick(0), Tick(blendedDelay)))
+            let start = min(clip.length - 1, absoluteCell * groove.step + safeDelay)
+            let velocityFactor = 1 + (Double(hit.velocity) / groove.meanVelocity - 1) * amount
+            let value = (Double(note.velocity) * velocityFactor).rounded()
             var changed = note
             changed.start = start
             changed.velocity = min(Note.velocityRange.upperBound, max(Note.velocityRange.lowerBound, Int(value)))
