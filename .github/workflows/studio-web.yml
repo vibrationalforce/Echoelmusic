@@ -32,4 +32,4 @@ jobs:
       - name: Edit, export and reopen a mix offline
         env:
           BROWSER: ${{ matrix.browser }}
-        run: python EchoelStudio/Web/Tests/mixer_roundtrip.py --browser "$BROWSER"
+        run: runuser -u pwuser -- python EchoelStudio/Web/Tests/mixer_roundtrip.py --browser "$BROWSER"
