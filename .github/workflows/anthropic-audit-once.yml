@@ -1,7 +1,7 @@
 # Temporary one-shot audit on the exact assistant-owned draft branch.
 # Sources are now explicitly numbered; unsupported model citations are quarantined.
 # Repo-owned push only, never pull_request or fork code; remove after reviewing result.
-name: Anthropic evidence audit - one shot
+name: Anthropic review offline regression tests - one shot
 on:
   push:
     branches:
@@ -39,15 +39,9 @@ jobs:
             EchoelStudio/project.yml \
             EchoelStudio/App/Body/PhoneMotionSource.swift \
             EchoelStudio/Support/App/PrivacyInfo.xcprivacy
-      - name: One bounded Anthropic review (no repo write)
+      - name: Offline reviewer input validation tests (no API call)
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
-          python3 -I scripts/anthropic-review.py --execute --model claude-opus-5-5 --max-output-tokens 4096 --files \
-            scripts/anthropic-review.py \
-            .github/scripts/anthropic_code_review.py \
-            .github/workflows/anthropic-code-review.yml \
-            EchoelStudio/project.yml \
-            EchoelStudio/App/Body/PhoneMotionSource.swift \
-            EchoelStudio/Support/App/PrivacyInfo.xcprivacy
+          python3 -I -m unittest discover -s .github/scripts -p test_anthropic_code_review.py -v
