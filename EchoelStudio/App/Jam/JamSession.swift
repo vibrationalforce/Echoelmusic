@@ -48,6 +48,10 @@ final class JamSession {
     private(set) var followedTempo: Double?
     private(set) var followedSignature: TimeSignature?
     private(set) var followPhase: JamFollower.Phase = .waiting
+    /// Updated only when the guest asks, cleared when its connection changes.
+    private(set) var linkQuality: JamProbeWindow.Summary?
+    private(set) var canInspectLink = false
+    @ObservationIgnored private var probeWindow: JamProbeWindow?
     /// The host pressed Play with phones in the jam and waits for the next bar line
     /// (`playOnTheNextBar`): the transport shows Stop, which calls the start off.
     private(set) var startIsPending = false
@@ -172,6 +176,7 @@ final class JamSession {
         joinTimer?.cancel()
         joinTimer = nil
         stopFollowing()
+        measureHost(nil)
         role = .off
         nearby = []
         members = []
@@ -253,6 +258,7 @@ final class JamSession {
             link?.stopBrowsing()
             nearby = []
             role = .joined(host)
+            measureHost(host)
             link?.send(.supportsCues, reliably: true, to: host)
             members = JamPeer.labels([host.name, myName])
             // One external clock at a time: the jam's.
@@ -262,6 +268,9 @@ final class JamSession {
             publishPhase()
             startLoop()
             DiagnosticLog.app.note("jam: joined")
+        case .joined(let host) where host == peer && probeWindow == nil && follower.phase != .ended:
+            measureHost(host)
+            link?.send(.supportsCues, reliably: true, to: host)
         default:
             break
         }
@@ -279,6 +288,7 @@ final class JamSession {
             joinTimer = nil
             joinFailed(host)
         case .joined(let host) where host == peer:
+            measureHost(nil)
             follower.linkDropped()
             publishPhase()
             DiagnosticLog.app.note("jam: host lost", because: "link")
@@ -326,6 +336,9 @@ final class JamSession {
     }
 
     private func received(_ message: JamMessage, from peer: JamPeer, at time: Double) {
+        // Deliveries already queued when the host disconnects or ends the jam cannot
+        // restart its transport or restore a cue. A fresh connection opens a new window.
+        if case .joined(let host) = role, peer != host || probeWindow?.host != host { return }
         if message.kind == .supportsCues {
             acceptCues(from: peer)
             return
@@ -342,13 +355,14 @@ final class JamSession {
             followHostClock()
             apply(action)
         case .pong:
-            guard let pong = message.pong else { return }
+            guard let pong = message.pong, probeWindow?.received(pong, from: peer, at: time) == true else { return }
             follower.received(pong, at: time)
         case .roster:
             guard let roster = message.roster else { return }
             let labels = JamPeer.labels(roster)
             if labels != members { members = labels }
         case .leave:
+            measureHost(nil)
             follower.hostLeft()
             DiagnosticLog.app.note("jam: host ended the jam")
         case .ping, .cue, .supportsCues:
@@ -576,8 +590,22 @@ final class JamSession {
     }
 
     private func ping() {
+        guard let host = probeWindow?.host else { return }
         pings &+= 1
-        link?.send(JamMessage(ping: JamPing(id: pings, sentAt: JamTime.now())), reliably: false)
+        let ping = JamPing(id: pings, sentAt: JamTime.now())
+        if link?.send(JamMessage(ping: ping), reliably: false, to: host) == true {
+            probeWindow?.sent(ping)
+        }
+    }
+
+    private func measureHost(_ host: JamPeer?) {
+        probeWindow = host.map(JamProbeWindow.init(host:))
+        canInspectLink = host != nil
+        linkQuality = nil
+    }
+
+    func inspectLinkQuality() {
+        linkQuality = probeWindow?.summary(at: JamTime.now())
     }
 
     private func publishPhase() {
