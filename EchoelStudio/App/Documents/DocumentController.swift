@@ -1227,7 +1227,8 @@ final class DocumentController {
     /// peak brought down to −1 dBTP (`ExportLoudness.stemGain`): no stem is clipped in its file,
     /// none is raised, and their balance is unchanged: they still add up to the mix before the
     /// master's inserts, lowered as a whole.
-    func exportStems(plugins: PluginHost) async -> URL? {
+    /// The REAPER option adds a native project to its own folder, referencing these same WAVs.
+    func exportStems(plugins: PluginHost, forREAPER: Bool = false) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
         defer {
@@ -1256,7 +1257,7 @@ final class DocumentController {
         // A stem left by an earlier export of a track that is gone must not ride along.
         let name = ProjectLibrary.safeFileName(for: songName)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-            .appendingPathComponent(name + " Stems", isDirectory: true)
+            .appendingPathComponent(name + (forREAPER ? " REAPER" : " Stems"), isDirectory: true)
         // The float files the stems render to first, until the set's one gain is known.
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
             .appendingPathComponent("Stems " + UUID().uuidString, isDirectory: true)
@@ -1336,6 +1337,16 @@ final class DocumentController {
                 }
                 // Only a whole set took the gain; a song closed on the way leaves it at 0.
                 if case .success = outcome, exportedSong == songsOpened { loweredBy = gain }
+            }
+            if case .success = outcome, exportedSong == songsOpened, forREAPER {
+                let files = zip(stems, rendered).map { (track: $0.0.track, fileName: $0.1.file.lastPathComponent) }
+                let file = folder.appendingPathComponent(name).appendingPathExtension("rpp")
+                outcome = await Task.detached(priority: .userInitiated) {
+                    Result {
+                        let text = REAPERStemProject.text(for: project, stemFiles: files, frameCount: length, sampleRate: Int(rate))
+                        try Data(text.utf8).write(to: file, options: .atomic)
+                    }
+                }.value
             }
             if case .success = outcome, exportedSong == songsOpened, project.arrangementHasEvents {
                 let file = folder.appendingPathComponent(name).appendingPathExtension("mid")

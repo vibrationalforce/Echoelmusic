@@ -1575,13 +1575,7 @@ struct SongMenu: View {
                 wavLoudnessMenu
                 // One file per track and return the mix hears, for another DAW.
                 Button("Export Stems…", systemImage: "square.stack.3d.up") {
-                    Task {
-                        let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
-                        if let folder = await documents.exportStems(plugins: engine.plugins) {
-                            if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                            router.share(folder)
-                        }
-                    }
+                    shareStems(forREAPER: false)
                 }
                 .disabled(documents.isExporting || !store.project.arrangementHasSound)
                 Button("Export MIDI…", systemImage: "pianokeys") {
@@ -1649,6 +1643,16 @@ struct SongMenu: View {
         }
     }
 
+    private func shareStems(forREAPER: Bool) {
+        Task {
+            let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
+            if let folder = await documents.exportStems(plugins: engine.plugins, forREAPER: forREAPER) {
+                if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
+                router.share(folder)
+            }
+        }
+    }
+
     /// The formats besides WAV, stems, MIDI and video, in one submenu under Export, so the section
     /// shows six entries rather than thirteen (simplify audit 2026-11-27, SIMP-4). Its name is the
     /// one Learn quotes (`StudioPlace.moreFormats`); every entry keeps the condition it had.
@@ -1702,6 +1706,10 @@ struct SongMenu: View {
                 }
             }
             .disabled(documents.isExporting || !store.project.tracks.contains { !$0.regions.isEmpty })
+            Button("Export REAPER Project…", systemImage: "square.stack.3d.up") {
+                shareStems(forREAPER: true)
+            }
+            .disabled(documents.isExporting || !store.project.arrangementHasSound)
             // The song as a DAWproject — tracks, clips, notes, tempo, markers and the audio — for
             // Bitwig, Studio One, Cubase and other DAWs (PRO-W2).
             Button("Export DAWproject", systemImage: "square.and.arrow.up.on.square") {

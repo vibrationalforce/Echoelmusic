@@ -22,7 +22,7 @@ public enum MIDIFile {
 
     /// Preserve an imported channel. Native melodic tracks take the remaining channels in
     /// song order, leaving channel 10 for drums, even when sharing just one of those tracks.
-    private static func channels(for tracks: [Track]) -> [UInt8] {
+    static func channels(for tracks: [Track]) -> [UInt8] {
         let reserved = Set(tracks.compactMap(\.midiFileChannel))
         let melodic = (UInt8(0)...15).filter { $0 != 9 }
         let free = melodic.filter { !reserved.contains($0) }

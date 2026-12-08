@@ -13,6 +13,8 @@ struct WatchTransportRequest: Codable, Sendable {
     let action: WatchTransportAction
     let lease: UUID?
     let sentAt: TimeInterval
+    /// A status poll can ask the iPhone for the receipt of one exact earlier command.
+    var confirmationID: UUID?
 
     init(_ action: WatchTransportAction, client: UUID, sequence: UInt64, lease: UUID?, now: TimeInterval) {
         self.version = 1
@@ -32,6 +34,25 @@ struct WatchTransportReply: Codable, Sendable {
     let playing: Bool?
     /// Only a status acknowledgement carries the phone clock. Older peers ignore this field.
     var phoneTime: TimeInterval?
+    var commandReceipt: WatchTransportCommandReceipt?
+}
+
+/// An applied or already-satisfied command, recorded by the iPhone under its live lease.
+struct WatchTransportCommandReceipt: Codable, Sendable {
+    let id: UUID
+    let action: WatchTransportAction
+    let lease: UUID
+    let playing: Bool
+
+    func verified(for command: WatchTransportRequest, poll: WatchTransportRequest,
+                  response: WatchTransportReply) -> WatchTransportReply? {
+        guard command.action != .status, id == command.id, action == command.action,
+              playing == (action == .play), command.lease == lease, poll.client == command.client,
+              poll.action == .status, poll.confirmationID == id, poll.lease == lease,
+              response.id == poll.id, response.result == .ready, response.lease == lease,
+              response.playing == playing else { return nil }
+        return WatchTransportReply(id: id, result: .ready, lease: lease, playing: playing)
+    }
 }
 
 /// A clock sample from the paired phone. Only its matching status request can establish the
@@ -78,6 +99,7 @@ struct WatchTransportGate {
     private var lease = UUID()
     private var sequence: UInt64 = 0
     private var inFlight: UUID?
+    private var lastReceipt: WatchTransportCommandReceipt?
 
     mutating func invalidate() { self = Self() }
 
@@ -96,12 +118,21 @@ struct WatchTransportGate {
         guard inFlight == nil else { return answer(.busy) }
         if request.action == .status {
             if client != request.client { invalidate(); client = request.client }
-            return answer(.ready, phoneTime: now)
+            var status = WatchTransportReply(id: request.id, result: .ready, lease: lease, playing: playing, phoneTime: now)
+            if let lastReceipt, request.lease == lease, request.confirmationID == lastReceipt.id,
+               lastReceipt.playing == playing {
+                status.commandReceipt = lastReceipt
+            }
+            return .reply(status)
         }
         guard client == request.client, request.lease == lease, request.sequence > sequence else { return answer(.refresh) }
         sequence = request.sequence
+        lastReceipt = nil
         let desired = request.action == .play
-        if playing == desired { return answer(.ready) }
+        if playing == desired {
+            lastReceipt = WatchTransportCommandReceipt(id: request.id, action: request.action, lease: lease, playing: playing)
+            return answer(.ready)
+        }
         inFlight = request.id
         return .apply(desired)
     }
@@ -110,6 +141,9 @@ struct WatchTransportGate {
         guard inFlight == request.id else { return .init(id: request.id, result: .refresh, lease: nil, playing: nil) }
         inFlight = nil
         let success = playing == (request.action == .play)
+        if success {
+            lastReceipt = WatchTransportCommandReceipt(id: request.id, action: request.action, lease: lease, playing: playing)
+        }
         return .init(id: request.id, result: success ? .ready : .failed, lease: success ? lease : nil, playing: playing)
     }
 }

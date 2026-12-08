@@ -8,6 +8,7 @@ swiftc -swift-version 6 -parse-as-library \
   EchoelStudio/App/Connections/WatchTransportMessage.swift EchoelStudio/Native/WatchTests/WatchTransportAcceptance.swift \
   -o "$RUNNER_TEMP/watch-transport-check"
 "$RUNNER_TEMP/watch-transport-check"
+bash EchoelStudio/Native/Tests/WatchStatusDelivery/check.sh
 sim=EchoelStudio/Native/Tests/CI/simulator.py
 phone=$(python3 "$sim" iOS iPhone --create)
 watch=$(python3 "$sim" watchOS 'Apple Watch' --create)
@@ -75,6 +76,22 @@ report_pair_failure() {
   for evidence in "$phone_state" "$container/Documents/watch-transport-progress.json" "$container/Documents/watch-transport-receipt.json"; do
     if [[ -s "$evidence" ]]; then echo "$evidence"; cat "$evidence"; echo; fi
   done
+  # Keep the terminal failure. A bounded passive sample can distinguish later phone delivery.
+  if [[ -s "$container/Documents/watch-transport-receipt.json" ]] && python3 - "$container/Documents/watch-transport-receipt.json" "$run_id" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as stream:
+    report = json.load(stream)
+sys.exit(0 if report.get("runID") == sys.argv[2] and report.get("stage") == "replyFailed" and report.get("passed") is False else 1)
+PYTHON
+  then
+    for elapsed in 10 20 30 40; do
+      sleep 10
+      echo "After the terminal Watch failure (+${elapsed}s):"
+      for evidence in "$phone_state" "$container/Documents/watch-transport-receipt.json"; do
+        if [[ -s "$evidence" ]]; then cat "$evidence"; echo; fi
+      done
+    done
+  fi
   for device in "$watch" "$phone"; do
     xcrun simctl spawn "$device" log show --last 6m --info --style compact \
       --predicate 'subsystem ==[c] "com.apple.watchconnectivity" OR process == "wcd" OR ((process == "Echoel" OR process == "EchoelWatch") AND eventMessage CONTAINS[c] "watch")' | tail -100
@@ -110,9 +127,9 @@ if ! phone_reports isPaired; then
 fi
 echo "iPhone confirmed its active paired session for run $run_id."
 # Give WatchConnectivity a foreground launch to register the newly installed companion.
-# A launch without acceptance arguments never issues Play or Stop.
+# Register WCSession without queuing disposable status polls ahead of the acceptance client.
 if ! phone_reports watchAppInstalled; then
-  xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle"
+  xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --register-watch-transport
   for ((i=0; i<15; i++)); do
     if phone_reports watchAppInstalled; then break; fi
     sleep 2
