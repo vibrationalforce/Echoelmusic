@@ -14,6 +14,38 @@
 
 Do not claim these features shipped to users until the Draft's Linux + Apple CI and on-device acceptance pass.
 
+## Review-Einstieg für Claude Code / unabhängige Prüfer
+
+**Geltung:** Dieser Text ist ein Prüfregister, **kein** Nachweis für Release-Reife. Zuerst den tatsächlich ausgecheckten Branch und HEAD notieren: `git rev-parse --abbrev-ref HEAD && git rev-parse HEAD`. Für diesen Vorgang: [Draft #577](https://github.com/vibrationalforce/Echoelmusic/pull/577) auf `codex/video-motion-exchange-dec08`, Basis `main@071d3f86`. Nicht ungefragt auf `main` wechseln, nichts mergen, keine Signierung und kein TestFlight.
+
+### Befundkarte: Musikeraktion → Prüfobjekt → unabhängige Beobachtung
+
+| ID | Aktion im regulären Produkt | Kanonischer Pfad | Extern überprüfbarer Erfolg | Stand |
+|---|---|---|---|---|
+| MOT-01 | „Caption ab Takt 2 für einen Takt“ mit EchoelAI | `AgentSession.VideoCaptionTool → AgentTools.placeVideoCaption → Command.placeSubtitles → ProjectStore.perform` | `ProjectStore`-Undo stellt exaktes Vorher wieder her; gespeichertes Projekt enthält Cue nur nach Übernahme | Draft implementiert; Gerät/Undo/Reopen nicht abgenommen |
+| MOT-02 | Videoexport-Sheet „Share Motion Plan (JSON)“ | `VideoExportView → MotionExportPlan.make → TempoMap/VideoPlan/Subtitles → JSONEncoder` | JSON per unabhängigem Decoder erneut lesen; identische Songdaten = byteidentisches JSON; keine Dateipfade oder Körperdaten | Core-Test implementiert; Geräte-Share nicht abgenommen |
+| MOT-03 | Motion-Plan mit Tempoänderung oder Taktfenster | `TempoMap → VideoExportPlan.program → MotionExportPlan` | Start-/Endframe gegen Takt- und Videoframe-Position prüfen, Halb-Offenheit der Intervalle [start,end) kontrollieren | Core-Test implementiert |
+| MOT-04 | JSON im Offline-Viewer öffnen | `tools/motion-preview/index.html` | Browser zeigt die Caption auf dem richtigen Frame; keine Netzwerkrequests, keine Skriptausführung aus JSON | Nur Platzhaltervorschau, kein Video-Decoding |
+| MOT-05 | Ein Film mit Musik/Bio/Field exportieren | `VideoExport.write`, Field-Kompositor, später optionaler externer Adapter | MP4 tatsächlich dekodieren, Audio-Samples und Bildframes vergleichen, Blitzgrenze prüfen, geräteübergreifende Latenz messen | **Offen**: externer Renderer und Zielgerätetest |
+| SEC-01 | Fremde GGUF-Modelle/Agent-Skills prüfen | Modellquelle/Hash, Chat-Template, angehängte Bytes, Tool-Rechte | Saubere, manipulierte **harmlose** Fixtures mit zweitem Scanner gegenprüfen; verdächtige Dateien niemals ausführen | **Offen**: Audit/Fixtures; kein Beleg für kompromittierte Echoelmusic-Modelle |
+
+**Keine falschen Claims:** `MOT-01..04` sind unterschiedliche Stufen, `MOT-05` wurde nicht ausgeliefert. „Das Tool meldet Done“ ist keine Abnahme. Ein gespeicherter/reimportierter Song oder dekodiertes MP4 zählt, eine Chat-Antwort nicht.
+
+### Reproduzierbarer CI-Fund und Korrektur
+
+- Alter Head `20bd23c6db828f5f70dcc33919df1308343a2ba5`: [Linux-CI 48134980623](https://github.com/vibrationalforce/Echoelmusic/actions/runs/48134980623), **failure**; `Test Core (Linux)`: 1 Fehler von 1.809 Tests (1 Skip). `MotionExportPlanTests.testShotReferencesMediaIDsButNotPrivatePaths` baute die Testdatei mit `path: "Private/Secret.mov"`, obwohl `Command.addMedia` nur Pfade innerhalb `Media/` akzeptiert. Vier andere Motion-Tests bestanden. DSP/Engine und der separate Secret-Scan bestanden in diesem Lauf.
+- Korrektur in `0591b4a114ab1c2e494ca69befc7807789a82e37`: Fixture auf `Media/Secret.mov` umgestellt, Datenschutz-Assertion entsprechend angepasst. **Noch kein Test- oder CI-Erfolg für diese Korrektur behaupten**, solange kein neuer erfolgreicher Run für einen Head mit diesem Commit vorliegt.
+- Abnahmebefehle: `swift test --package-path EchoelStudio/Core --filter MotionExportPlanTests`, dann gesamtes Core/DSP/Engine-Paket und Xcode-Unsiged-Build über die bestehenden Jobs; `ProjectCodec`-Goldendateien nicht verändern.
+- Unabhängige Prüfung: den erfolgreichen Run, Commit-SHA und die tatsächliche Assertions-Ausgabe zitieren. Tests zum Laden/Speichern/Undo im App-Pfad sowie simulierte Export-Frames als getrennte Gates erfassen.
+
+### Vorgehensweise für externe Reviewer
+
+1. **Quellenbeweis**: Pro Video identifizieren, was Transkript/Szene direkt belegt, was nur Creator-Claim ist und was Primärdokumentation bestätigt. Keine Sponsorenversprechen („unlimited“, „free“) als Fakt übernehmen.
+2. **Designprüfung**: Vorhandene Produktpfade (eine Song-Zeitbasis, eine Dokumenttür, Preview/Undo, RT-Sperren) beweisen, bevor zusätzliche APIs vorgeschlagen werden.
+3. **Sicherheit/Lizenzen**: Remotion-Lizenz separat von HyperFrames/Blender; jeden Modell-Weight-Vertrag zusätzlich zum Programmcode untersuchen. Ohne Prüfung keine externen Install-Skripte, Modellwechsel oder Secret-Routing.
+4. **Gegenprobe**: Gleiche Musikeraktion von der Oberfläche durch Dokument/Clock bis zu tatsächlichem Asset verfolgen. Bei fehlendem Gerät Messlücke benennen, keine fiktiven Abnahmen.
+5. **Statusübertragung**: Die historische `docs/dev/FEATURE_MATRIX.md` nicht als aktuelle Shipping-Quelle behandeln; Code, `docs/dev/FEATURE_STATUS.md`, `ContentPipeline/CLAIMS.md` und echte Build-/Gerätebelege gegeneinander prüfen.
+
 ## Video evidence and decision register
 
 | Video | Observed idea | EchoelStudio decision | Verification / gate |
