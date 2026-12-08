@@ -139,4 +139,30 @@ public extension StepEditing {
         guard !same else { return nil }
         return [.removeNotes(clip.id, existing.map(\.id)), .addNotes(clip.id, desired)]
     }
+
+    /// A bounded, repeatable alternative to destructive pad randomization: change only the
+    /// velocities of this pad's existing notes. The selected seed makes the proposal testable,
+    /// while each UI invocation increments its seed and remains one normal Undo step.
+    static func varyLaneAccents(in clip: Clip, pitch: Int, seed: UInt64,
+                                percent: Int = 20) -> Command? {
+        guard clip.audio == nil, Note.pitchRange.contains(pitch), (1...50).contains(percent) else { return nil }
+        var state = seed ^ (UInt64(pitch) &* 0xD6E8FEB86659FD93)
+        func next() -> UInt64 {
+            state &+= 0x9E3779B97F4A7C15
+            var value = state
+            value = (value ^ (value >> 30)) &* 0xBF58476D1CE4E5B9
+            value = (value ^ (value >> 27)) &* 0x94D049BB133111EB
+            return value ^ (value >> 31)
+        }
+
+        var changes: [Note] = []
+        for note in clip.notes where note.pitch == pitch {
+            let percentDelta = Int(next() % UInt64(percent * 2 + 1)) - percent
+            var changed = note
+            let scaled = (Double(note.velocity) * (1 + Double(percentDelta) / 100)).rounded()
+            changed.velocity = min(Note.velocityRange.upperBound, max(Note.velocityRange.lowerBound, Int(scaled)))
+            if changed != note { changes.append(changed) }
+        }
+        return changes.isEmpty ? nil : .updateNotes(clip.id, changes)
+    }
 }
