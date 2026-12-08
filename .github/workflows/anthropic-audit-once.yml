@@ -43,7 +43,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           set -euo pipefail
-          python3 -I scripts/anthropic-review.py --execute --model claude-opus-5-5 --max-output-tokens 2500 --files \
+          python3 -I scripts/anthropic-review.py --execute --model claude-opus-5-5 --max-output-tokens 4096 --files \
             scripts/anthropic-review.py \
             .github/scripts/anthropic_code_review.py \
             .github/workflows/anthropic-code-review.yml \
