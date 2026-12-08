@@ -1,0 +1,95 @@
+name: "Echoel Studio (Xcode 27 probe)"
+
+# Unsigned compatibility probe for the pinned public Studio candidate.
+# The runner comparison established that xcode-27 provides the requested SDK.
+# Both builds must pass on that runner.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-xcode27-probe.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: studio-xcode27-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Xcode 27 on xcode-27
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 40bcc20062259099985e26d9e23b91643281734d
+          persist-credentials: false
+
+      - name: Select Xcode 27
+        run: |
+          set -euo pipefail
+          echo "## Runner xcode-27" >> "$GITHUB_STEP_SUMMARY"
+          git rev-parse HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(git rev-parse HEAD)" = "40bcc20062259099985e26d9e23b91643281734d"
+          ls -d /Applications/Xcode*.app | tee -a "$GITHUB_STEP_SUMMARY"
+          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$XCODE" ]; then
+            echo "::error title=No Xcode 27::xcode-27 carries no /Applications/Xcode_27*.app"
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          for sdk in iphoneos iphonesimulator; do
+            version="$(xcrun --sdk "$sdk" --show-sdk-version)"
+            echo "$sdk $version" | tee -a "$GITHUB_STEP_SUMMARY"
+            case "$version" in
+              27|27.*) ;;
+              *) echo "::error title=Unexpected SDK::$sdk $version (expected 27.x)"; exit 1 ;;
+            esac
+          done
+          { echo; echo "Selected: \`$XCODE\`"; echo '```'; xcodebuild -version; sw_vers; xcodebuild -showsdks | grep -i ios; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup XcodeGen
+        uses: ./.github/actions/setup-xcodegen
+        with:
+          version: '2.42.0'
+
+      - name: Generate project
+        run: xcodegen generate --spec EchoelStudio/project.yml
+
+      - name: Build for iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project EchoelStudio/EchoelStudio.xcodeproj \
+            -scheme EchoelStudio \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee probe-sim.log | tail -30
+
+      - name: Build for iOS device (Release, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project EchoelStudio/EchoelStudio.xcodeproj \
+            -scheme EchoelStudio \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee probe-device.log | tail -30
+
+      - name: Count warnings and errors
+        if: always()
+        run: |
+          for f in probe-sim.log probe-device.log; do
+            [ -f "$f" ] || continue
+            w=$(grep -c ': warning:' "$f" || true); e=$(grep -c ': error:' "$f" || true)
+            echo "- \`$f\`: $e errors, $w warnings" >> "$GITHUB_STEP_SUMMARY"
+            grep -h ': error:' "$f" | sort -u | head -40 || true
+            grep -h ': warning:' "$f" | sed -E 's/^.*: warning: //' | sort | uniq -c | sort -rn | head -40 || true
+          done
