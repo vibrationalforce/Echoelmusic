@@ -15,10 +15,14 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     @ObservationIgnored private var sequence: UInt64 = 0
     @ObservationIgnored private var active = false
     @ObservationIgnored private var timeout: Task<Void, Never>?
+    // An application timeout does not cancel sendMessageData. Do not queue another poll
+    // on this connection until WatchConnectivity returns the first reply or error.
+    @ObservationIgnored private var statusDelivery: UUID?
     /// A lost acknowledgement can be queried for one more reply window without resending the action.
     @ObservationIgnored private var confirmation: (command: WatchTransportRequest, until: ContinuousClock.Instant)?
 
     #if WATCH_TRANSPORT_ACCEPTANCE
+    @ObservationIgnored private let registrationOnly = ProcessInfo.processInfo.arguments.contains("--register-watch-transport")
     @ObservationIgnored private(set) var probeMessages: [String] = []
     private func trace(_ event: String, _ request: WatchTransportRequest) {
         if probeMessages.count == 24 { probeMessages.removeFirst() }
@@ -53,7 +57,10 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             clearConnection("On iPhone, open Echoelmusic and enable Apple Watch Remote in Song → Connect.")
             return
         }
-        if pending == nil { send(.status, session: session) }
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        if registrationOnly { return }
+        #endif
+        if pending == nil, statusDelivery == nil { send(.status, session: session) }
     }
 
     @discardableResult
@@ -74,6 +81,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         if action == .status { message.confirmationID = confirmation?.command.id }
         let request = message
         pending = request.id
+        if action == .status { statusDelivery = request.id }
         #if WATCH_TRANSPORT_ACCEPTANCE
         trace("send", request)
         #endif
@@ -86,7 +94,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             self.trace("timeout", request)
             #endif
             if request.action == .status {
-                self.clearConnection("No reply from the iPhone.")
+                self.clearConnection("No reply from the iPhone.", keepingStatusDelivery: true)
             } else {
                 self.pending = nil
                 self.playing = nil
@@ -101,7 +109,9 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             Task { @MainActor in self?.received(data, for: request, sent: sent) }
         }, errorHandler: { @Sendable [weak self] _ in
             Task { @MainActor in
-                guard let self, self.pending == request.id else { return }
+                guard let self else { return }
+                if self.statusDelivery == request.id { self.statusDelivery = nil }
+                guard self.pending == request.id else { return }
                 self.clearConnection("Could not reach the iPhone. Check Apple Watch Remote in Song → Connect.")
             }
         })
@@ -109,6 +119,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     }
 
     private func received(_ data: Data, for request: WatchTransportRequest, sent: ContinuousClock.Instant) {
+        if statusDelivery == request.id { statusDelivery = nil }
         let received = ContinuousClock.now
         #if WATCH_TRANSPORT_ACCEPTANCE
         trace("callback", request)
@@ -166,7 +177,8 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         }
     }
 
-    private func clearConnection(_ message: String) {
+    private func clearConnection(_ message: String, keepingStatusDelivery: Bool = false) {
+        if !keepingStatusDelivery { statusDelivery = nil }
         timeout?.cancel()
         timeout = nil
         pending = nil
