@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: b446f518ce40c3a3e76c737ca7e56712b80cdb28
+          ref: 8d95307b6557866163b743b35bbb79a1cdb7fd73
           persist-credentials: false
 
       - name: Select Xcode 27
@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           echo "## Runner xcode-27" >> "$GITHUB_STEP_SUMMARY"
           git rev-parse HEAD | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$(git rev-parse HEAD)" = "b446f518ce40c3a3e76c737ca7e56712b80cdb28"
+          test "$(git rev-parse HEAD)" = "8d95307b6557866163b743b35bbb79a1cdb7fd73"
           ls -d /Applications/Xcode*.app | tee -a "$GITHUB_STEP_SUMMARY"
           XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1 || true)
           if [ -z "$XCODE" ]; then
