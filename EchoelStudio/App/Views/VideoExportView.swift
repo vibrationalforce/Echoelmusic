@@ -155,7 +155,7 @@ struct VideoExportView: View {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let destination = FileManager.default.temporaryDirectory
-                .appendingPathComponent("echoelmusic-motion-\\(UUID().uuidString)")
+                .appendingPathComponent("echoelmusic-motion-\(UUID().uuidString)")
                 .appendingPathExtension("json")
             try encoder.encode(manifest).write(to: destination, options: .atomic)
             router.share(destination)
