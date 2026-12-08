@@ -14,6 +14,67 @@ final class VideoFramePresentationTests: XCTestCase {
         }
     }
 
+    func testSpatiallyBalancedPatternReversalDimsTheTriggeringPresentedAndExportedFrame() {
+        let size = VideoFlashCells.pixelsPerSide
+        for red in [false, true] {
+            var presentation = VideoFramePresentation<Int>()
+            var export = ExportFlashGains(framesPerSecond: 30, blended: false)
+            var frame = VideoFlashCells()
+            var baselineLuminance: [Double] = [], baselineRed: [Double] = []
+            for tick in 0..<12 {
+                let bytes = stripes(size: size, phase: tick, red: red)
+                bytes.withUnsafeBytes { raw in
+                    XCTAssertTrue(frame.measure(bgra: raw, width: size, height: size, bytesPerRow: size * 4))
+                    XCTAssertTrue(presentation.present(tick, measuring: raw, width: size, height: size,
+                                                       bytesPerRow: size * 4, blended: false, at: Double(tick) / 30))
+                }
+                if tick == 0 {
+                    baselineLuminance = frame.luminance
+                    baselineRed = frame.red
+                }
+                for (first, next) in zip(baselineLuminance, frame.luminance) { XCTAssertEqual(first, next, accuracy: 1e-7) }
+                for (first, next) in zip(baselineRed, frame.red) { XCTAssertEqual(first, next, accuracy: 1e-7) }
+                let expected = tick < VideoFlashLimit.engageTransitions ? 1.0 : VideoFlashLimit.engagedGain
+                XCTAssertEqual(presentation.gain, expected)
+                XCTAssertEqual(export.add(frame), expected)
+            }
+        }
+    }
+
+    func testStationaryPatternAndMonotoneFadeRetainFullGain() {
+        let size = VideoFlashCells.pixelsPerSide
+        for moving in [false, true] {
+            var presentation = VideoFramePresentation<Int>()
+            for tick in 0..<32 {
+                var bgra = stripes(size: size, phase: 0, red: false)
+                if moving {
+                    for byte in bgra.indices where byte % 4 != 3 {
+                        bgra[byte] = UInt8(Int(bgra[byte]) * tick / 31)
+                    }
+                }
+                bgra.withUnsafeBytes { raw in
+                    XCTAssertTrue(presentation.present(tick, measuring: raw, width: size, height: size,
+                                                       bytesPerRow: size * 4, blended: false, at: Double(tick) / 30))
+                }
+                XCTAssertEqual(presentation.gain, 1)
+            }
+        }
+    }
+
+    private func stripes(size: Int, phase: Int, red: Bool) -> [UInt8] {
+        var bytes = [UInt8](repeating: 255, count: size * size * 4)
+        for y in 0..<size {
+            for x in 0..<size {
+                let lighter = ((x / 4 + phase) % 2) == 1
+                let offset = (y * size + x) * 4
+                bytes[offset] = !red && lighter ? 255 : 0
+                bytes[offset + 1] = red ? (lighter ? 0 : 148) : bytes[offset]
+                bytes[offset + 2] = lighter ? 255 : 0
+            }
+        }
+        return bytes
+    }
+
     func testUnreadableCandidateCannotReplaceOrBrightenTheApprovedPicture() {
         var monitor = VideoFramePresentation<UInt8>()
         let invalid = [UInt8](repeating: 255, count: 4)

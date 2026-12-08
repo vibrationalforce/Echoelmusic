@@ -479,18 +479,20 @@ public struct MTCGenerator: Sendable {
         if nextQuarter < 0 || sample(ofQuarter: nextQuarter) < from - Int64(sampleRate / rate.framesPerSecond) {
             nextQuarter = quarter(atOrAfter: from)
         }
+        // Keep one slot for a full-frame locate in every FIFO large enough to carry both forms.
+        let reserved = Swift.min(1, ring.capacity - 1)
         while true {
             let due = sample(ofQuarter: nextQuarter)
             guard due < to else { break }
             ring.push(TimecodeMessage(hostTime: hostTime, frame: chunkStart + Int(Swift.max(due - from, 0)),
                                       status: MTCQuarterFrame.status, data: data(ofQuarter: nextQuarter),
-                                      frameCount: 0, rate: rate))
+                                      frameCount: 0, rate: rate), reserving: reserved)
             nextQuarter += 1
         }
     }
 
     /// Times a full frame of the position at song sample `sample`.
-    func sendFullFrame(atSample sample: Int64, into ring: TimecodeRing, hostTime: UInt64, frame: Int) {
+    func sendFullFrame(atSample sample: Int64, into ring: TimecodeRing, hostTime: UInt64, frame: Int) -> Bool {
         ring.push(TimecodeMessage(hostTime: hostTime, frame: frame, status: 0xF0, data: 0,
                                   frameCount: frameCount(atSample: sample), rate: rate))
     }

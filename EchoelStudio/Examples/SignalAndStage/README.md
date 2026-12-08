@@ -15,3 +15,19 @@ swift run --package-path SignalAndStage SignalAndStage
 ```
 
 An optional directory argument writes the three binary packets into an existing directory. Both libraries can be consumed without an iOS app, a network connection, or sensor hardware.
+
+## Prepare a Hap movie for stage playback
+
+Export the finished SDR video from Studio. On the playback computer, install
+Python 3 and an FFmpeg build with the Hap encoder and ffprobe. From the checkout:
+
+```sh
+python3 scripts/export-studio-hap.py Studio.mp4 Stage.mov
+python3 scripts/export-studio-hap.py --alpha Studio-Alpha.mov Stage-Alpha.mov
+```
+
+The first video track becomes Hap (RGB) or Hap Alpha (RGBA). The optional first
+audio track becomes 24-bit PCM at its original rate and channel count. Both
+dimensions must be multiples of four. Alpha mode requires a source pixel format
+with alpha. Use an existing local destination directory on a filesystem with
+hard-link support. The command only publishes a complete movie under a new name.

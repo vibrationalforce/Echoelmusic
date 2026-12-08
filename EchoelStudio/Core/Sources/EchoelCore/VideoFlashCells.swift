@@ -7,8 +7,8 @@ import Foundation
 /// video framework, so the same arithmetic runs in a test on a picture made by hand.
 ///
 /// A small picture is enough and is what the caller should ask for (64 pixels a side: eight to a
-/// cell): the limit counts cell means, and a mean does not get better with more pixels. The five
-/// lists are kept between frames, so measuring allocates nothing after the first.
+/// cell): the limit counts cell means, and a mean does not get better with more pixels. The
+/// cell means and the fixed pattern sample are reused between frames.
 public struct VideoFlashCells: Sendable {
     /// The cells' relative luminance, 0 … 1.
     public private(set) var luminance: [Double]
@@ -16,6 +16,15 @@ public struct VideoFlashCells: Sendable {
     public private(set) var red: [Double]
     /// The cells' linear red, green and blue.
     public private(set) var color: VideoFlashLimit.ColorCells
+
+    /// A fixed, evenly spaced sample of the image retains local polarity. Opposite
+    /// changes within the same coarse cell can leave its average completely still.
+    static let patternSide = 32
+    struct PatternSample: Sendable {
+        var luminance: Float = 0
+        var red: Float = 0
+    }
+    private(set) var pattern = Array(repeating: PatternSample(), count: patternSide * patternSide)
 
     /// The pixels a side a caller should ask a video output for.
     public static let pixelsPerSide = 64
@@ -85,6 +94,22 @@ public struct VideoFlashCells: Sendable {
                 luminance[cell] = Swift.min(1, weighted)
             }
         }
+        // The centre of each equal-area bin in the decoded frame, including small frames
+        // with repeated samples. Respect row padding and the same sRGB transfer as the grid.
+        let patternSide = Self.patternSide
+        for row in 0..<patternSide {
+            let y = (2 * row + 1) * height / (2 * patternSide)
+            for column in 0..<patternSide {
+                let x = (2 * column + 1) * width / (2 * patternSide)
+                let pixel = y * bytesPerRow + x * Self.bytesPerPixel
+                let blue = levels[Int(bytes[pixel])]
+                let green = levels[Int(bytes[pixel + 1])]
+                let red = levels[Int(bytes[pixel + 2])]
+                pattern[row * patternSide + column] = PatternSample(
+                    luminance: Float(0.2126 * red + 0.7152 * green + 0.0722 * blue),
+                    red: Float(Swift.max(0, red - green - blue)))
+            }
+        }
         return true
     }
 }
@@ -99,8 +124,8 @@ extension VideoFlashLimit {
     /// flash, and ordinary footage went dark.
     @discardableResult
     public mutating func next(time: Double, frame: VideoFlashCells, blended: Bool) -> Double {
-        next(time: time, cells: frame.luminance, redCells: frame.red, colorCells: blended ? frame.color : nil,
-             cellsPerSide: VideoFlashLimit.cellsPerSide)
+        nextMeasured(time: time, cells: frame.luminance, redCells: frame.red, colorCells: blended ? frame.color : nil,
+                     cellsPerSide: VideoFlashLimit.cellsPerSide, pattern: frame.pattern)
     }
 }
 

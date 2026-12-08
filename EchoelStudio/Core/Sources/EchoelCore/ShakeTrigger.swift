@@ -12,15 +12,18 @@ public struct ShakeTrigger: Sendable {
 
     public mutating func take(_ reading: PhoneMotion.Reading) -> Bool {
         let time = reading.seconds
-        let x = reading.accelerationX, y = reading.accelerationY, z = reading.accelerationZ
-        guard time.isFinite, x.isFinite, y.isFinite, z.isFinite else {
-            self = ShakeTrigger()
+        // A late sample breaks the quiet stretch, but cannot move its clock backwards.
+        guard time.isFinite, previous.map({ time > $0 }) ?? true else {
+            disarm()
             return false
         }
-        if let previous, time <= previous || time - previous > PhoneMotion.maximumGapSeconds {
-            self = ShakeTrigger()
-        }
+        if let previous, time - previous > PhoneMotion.maximumGapSeconds { disarm() }
         previous = time
+        let x = reading.accelerationX, y = reading.accelerationY, z = reading.accelerationZ
+        guard x.isFinite, y.isFinite, z.isFinite else {
+            disarm()
+            return false
+        }
         let strength = hypot(hypot(x, y), z)
         if strength < 0.2 {
             let start = quietSince ?? time
@@ -34,5 +37,10 @@ public struct ShakeTrigger: Sendable {
             }
         }
         return false
+    }
+
+    private mutating func disarm() {
+        quietSince = nil
+        armed = false
     }
 }

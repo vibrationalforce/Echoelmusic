@@ -32,8 +32,7 @@ final class PhoneMotionSource {
     }
 
     private(set) var status: Status = .off
-    /// The sources this class feeds right now: all four or none. Changes only when samples start
-    /// or stop arriving.
+    /// The channels whose latest sample supplies a usable value.
     private(set) var measuring: Set<ModulationSource> = []
 
     nonisolated static let sampleInterval = 1.0 / 60
@@ -233,7 +232,7 @@ final class PhoneMotionSource {
             var quietTicks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
-                guard let self, let processor = self.processor else { return }
+                guard !Task.isCancelled, let self, let processor = self.processor else { return }
                 let count = processor.sampleCount
                 quietTicks = count == seen ? quietTicks + 1 : 0
                 seen = count
@@ -268,19 +267,19 @@ final class PhoneMotionSource {
     private func samplesArrive(_ fresh: Bool, count: UInt64) {
         guard isOn, let processor else { return }
         refreshPointing()
-        if fresh, count > 0 {
-            if status != .measuring { status = .measuring }
-            if measuring.isEmpty {
-                measuring = Set(PhoneMotion.sources)
-                noteLifecycle(lifecycle.measures(true, at: nowMilliseconds))
-            }
-        } else {
-            if status == .measuring { status = .waiting }
-            if !measuring.isEmpty {
-                measuring = []
-                noteLifecycle(lifecycle.measures(false, at: nowMilliseconds))
-                // The cells belong to the queue while it runs; it clears them, and starts afresh.
-                queue.addOperation { @Sendable in processor.clear() }
+        let channels = PhoneMotion.measuredSources(fresh: fresh && count > 0) { output?.value($0) }
+        guard channels != measuring else { return }
+        let wasMeasuring = !measuring.isEmpty
+        measuring = channels
+        let isMeasuring = !channels.isEmpty
+        if wasMeasuring != isMeasuring {
+            status = isMeasuring ? .measuring : .waiting
+            noteLifecycle(lifecycle.measures(isMeasuring, at: nowMilliseconds))
+        }
+        if !fresh {
+            // A resumed sample can reach the serial queue before this cleanup.
+            queue.addOperation { @Sendable in
+                if processor.sampleCount == count { processor.clear() }
             }
         }
     }

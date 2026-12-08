@@ -2,7 +2,7 @@ import Foundation
 
 /// The arrangement's video and audio regions as an edit decision list in CMX 3600 — the oldest
 /// timeline exchange every editor reads, and the first way from Echoel into DaVinci Resolve
-/// (PRO-W1, 2026-11-04; OpenTimelineIO follows). Each region is one cut event: its file as the
+/// (PRO-W1, 2026-11-04; OpenTimelineIO follows). Each region is one or more cut events: its file as the
 /// source (a clip name and a source-file comment, which Resolve relinks by), the stretch of the
 /// file it plays as source timecode, and where it sits in the song as record timecode, over the
 /// song's tempo map. Video regions are on `V`; the first audio track on `A`, the next on `A2`,
@@ -62,6 +62,8 @@ public enum EDLExport {
         public let followsTempo: Bool
         /// Source frames played per second for a retimed event (the CMX M2 speed).
         public let motionSpeed: Double?
+        /// A placement guide for a retime that requires the rendered stem for exact sync.
+        public fileprivate(set) var requiresRenderedAudio = false
     }
 
     /// Where the song's first frame lands on the record side: one hour, the editors' convention.
@@ -78,7 +80,7 @@ public enum EDLExport {
             return Int(value)
         }
         var audioNumber = 0
-        var unordered: [(order: Int, event: Event)] = []
+        var groups: [(order: Int, guide: Event, exact: [Event])] = []
         for (trackIndex, track) in project.tracks.enumerated() {
             let channel: String
             switch track.kind {
@@ -92,9 +94,9 @@ public enum EDLExport {
                 guard let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
                       let stop = Arranging.end(of: region, in: project),
                       let recordIn = frames(map.seconds(at: region.start)),
-                      let recordOut = frames(map.seconds(at: stop)),
-                      let sourceIn = frames(Double(region.offset) / file.sampleRate),
-                      recordOut > recordIn else { continue }
+                      let sourceIn = frames(Double(region.offset) / file.sampleRate) else { continue }
+                let retime = track.kind == .audio ? FilmTempoRetime(region, file: file, map: map, fps: rate.actual) : nil
+                guard let recordOut = frames(retime?.endSeconds ?? map.seconds(at: stop)), recordOut > recordIn else { continue }
                 let length = recordOut - recordIn
                 let sourceLength: Int
                 if region.warpBPM != nil {
@@ -103,12 +105,31 @@ public enum EDLExport {
                 } else {
                     sourceLength = length
                 }
-                let event = Event(number: 0, channel: channel, media: file.id, clipName: file.name,
-                                  sourceIn: sourceIn, sourceOut: sourceIn + sourceLength,
-                                  recordIn: start + recordIn, recordOut: start + recordOut,
-                                  followsTempo: region.warpBPM != nil,
-                                  motionSpeed: sourceLength == length ? nil : rate.actual * Double(sourceLength) / Double(length))
-                unordered.append((trackIndex, event))
+                func event(_ sourceIn: Int, _ sourceOut: Int, _ first: Int, _ end: Int) -> Event {
+                    let source = sourceOut - sourceIn, record = end - first
+                    return Event(number: 0, channel: channel, media: file.id, clipName: file.name,
+                                 sourceIn: sourceIn, sourceOut: sourceOut, recordIn: start + first, recordOut: start + end,
+                                 followsTempo: region.warpBPM != nil,
+                                 motionSpeed: source == record ? nil : rate.actual * Double(source) / Double(record))
+                }
+                var guide = event(sourceIn, sourceIn + sourceLength, recordIn, recordOut)
+                guide.requiresRenderedAudio = retime != nil
+                let exact = retime?.cmxSpans(from: recordIn, to: recordOut)?.map { span in
+                    event(Int(span.sourceIn.rounded()), Int(span.sourceOut.rounded()), span.recordIn, span.recordOut)
+                } ?? []
+                groups.append((trackIndex, guide, exact))
+            }
+        }
+        // Reserve one event per region before spending CMX's 999 event numbers on extra cuts.
+        // A dense tempo map must never push a later region off a previously exportable list.
+        var spare = max(0, 999 - groups.count)
+        var unordered: [(order: Int, event: Event)] = []
+        for group in groups {
+            if !group.exact.isEmpty, group.exact.count - 1 <= spare {
+                spare -= group.exact.count - 1
+                unordered += group.exact.map { (group.order, $0) }
+            } else {
+                unordered.append((group.order, group.guide))
             }
         }
         let ordered = unordered.sorted { a, b in
@@ -121,7 +142,7 @@ public enum EDLExport {
             let e = item.event
             return Event(number: index + 1, channel: e.channel, media: e.media, clipName: e.clipName,
                          sourceIn: e.sourceIn, sourceOut: e.sourceOut, recordIn: e.recordIn, recordOut: e.recordOut,
-                         followsTempo: e.followsTempo, motionSpeed: e.motionSpeed)
+                         followsTempo: e.followsTempo, motionSpeed: e.motionSpeed, requiresRenderedAudio: e.requiresRenderedAudio)
         }
     }
 
@@ -157,7 +178,11 @@ public enum EDLExport {
                 let fps = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), speed)
                 lines.append("M2   AX       \(fps)       \(timecode(event.sourceIn, rate: rate))")
             }
-            if event.followsTempo { lines.append("* ECHOEL: follows the song tempo; the source plays at another speed") }
+            if event.requiresRenderedAudio {
+                lines.append("* ECHOEL: TIMING GUIDE ONLY. For exact sync, use Export Stems and place the rendered track WAV at the timeline start.")
+            } else if event.followsTempo {
+                lines.append("* ECHOEL: follows the song tempo; the source plays at another speed")
+            }
             lines.append("")
         }
         let map = project.tempoMap
