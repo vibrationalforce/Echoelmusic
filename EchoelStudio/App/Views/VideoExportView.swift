@@ -1,4 +1,5 @@
 import EchoelCore
+import Foundation
 import SwiftUI
 
 /// The video export's choices (wave W7, C6), in the one sheet slot: the frame (9:16, 16:9, 1:1,
@@ -52,6 +53,11 @@ struct VideoExportView: View {
                         let seconds = VideoExportPlan.seconds(of: range, in: store.project)
                         NoteText(rangeText(range, seconds: seconds.to - seconds.from))
                     }
+                }
+                EchoelSection("Motion Graphics") {
+                    Button("Share Motion Plan (JSON)") { exportMotionPlan() }
+                        .disabled(documents.isExporting)
+                    NoteText("A deterministic, song-synced interchange file for desktop motion tools. It contains cut timing and captions, not the video files or biometric data. This does not render a video.")
                 }
                 EchoelSection("Encoding") {
                     EchoelSegments("Codec", selection: $options.codec, options: [
@@ -139,6 +145,24 @@ struct VideoExportView: View {
         let meter = store.project.meterMap
         let bars = meter.bar(at: range.upperBound) - meter.bar(at: range.lowerBound)
         return "Bars \(startBar) to \(startBar + Int(bars) - 1), \(NumberText.string(seconds, decimals: 1, unit: "s"))."
+    }
+
+    /// Read-only, opt-in JSON share. The song is unchanged and no external process executes.
+    private func exportMotionPlan() {
+        failure = nil
+        do {
+            let manifest = try MotionExportPlan.make(in: store.project, shape: options.shape, range: shortRange)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("echoelmusic-motion-\\(UUID().uuidString)")
+                .appendingPathExtension("json")
+            try encoder.encode(manifest).write(to: destination, options: .atomic)
+            router.share(destination)
+            dismiss()
+        } catch {
+            failure = error.localizedDescription
+        }
     }
 
     private func export() {
