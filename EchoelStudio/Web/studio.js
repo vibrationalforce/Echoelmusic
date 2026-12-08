@@ -173,6 +173,10 @@ function parseSong(pkg) {
     ids.add(track.id);
     paths.push(["tracks",index,"name"]);
     if (Number.isFinite(track.mixer?.volumeDB)) paths.push(["tracks",index,"mixer","volumeDB"]);
+    if (Number.isFinite(track.mixer?.pan)) paths.push(["tracks",index,"mixer","pan"]);
+    for (const key of ["isMuted", "isSoloed"]) {
+      if (typeof track.mixer?.[key] === "boolean") paths.push(["tracks",index,"mixer",key]);
+    }
   }
   for (const media of doc.media ?? []) {
     if (!safePath(media.path) || !pkg.assets.has(media.path)) throw Error("A referenced media file is missing: " + media.path);
@@ -180,7 +184,12 @@ function parseSong(pkg) {
   return {doc,text,bom,spans:editableSpans(text,new Set(paths.map(p => JSON.stringify(p))))};
 }
 
+function fieldText(field) {
+  return field.type === "toggle" ? String(field.input.checked) : field.input.value;
+}
+
 function valueOf(field) {
+  if (field.type === "toggle") return field.input.checked;
   const value = field.input.value;
   if (field.type === "name") {
     const trimmed = value.trim();
@@ -191,21 +200,22 @@ function valueOf(field) {
   }
   const number = Number(value);
   if (value.trim() === "" || !Number.isFinite(number) || number < field.min || number > field.max) {
+    if (field.type === "pan") throw Error("Pan must be between −1 (left) and +1 (right).");
     throw Error(field.type === "tempo" ? "Tempo must be between 20 and 999 BPM." : "Gain must be between −144 and +6 dB.");
   }
   return number;
 }
 
 function changes() {
-  return fields.filter(field => field.input.value !== String(field.original)).map(field => {
+  return fields.filter(field => fieldText(field) !== String(field.original)).map(field => {
     const value = valueOf(field);
     return {value, original:field.original, ...session.spans.get(JSON.stringify(field.path))};
   }).filter(edit => edit.value !== edit.original);
 }
 
-function dirty() { return fields.some(f => f.input.value !== String(f.original)); }
+function dirty() { return fields.some(f => fieldText(f) !== String(f.original)); }
 function unsaved() {
-  return dirty() && (!exportedValues || fields.some((f,i) => f.input.value !== exportedValues[i]));
+  return dirty() && (!exportedValues || fields.some((f,i) => fieldText(f) !== exportedValues[i]));
 }
 function updateButtons() {
   for (const field of fields) field.input.disabled=busy;
@@ -215,7 +225,8 @@ function updateButtons() {
   ui("open-zip").disabled = busy;
 }
 function addField(input,path,original,type,min,max) {
-  input.value = String(original);
+  if (type === "toggle") input.checked = original;
+  else input.value = String(original);
   fields.push({input,path,original,type,min,max});
 }
 function make(tag, text, className) {
@@ -246,15 +257,30 @@ function showSong() {
     addField(input,["tracks",index,"name"],track.name,"name");
     const clips = track.clips?.length ?? 0, regions = track.regions?.length ?? 0;
     names.append(label,input,make("p",[String(track.kind ?? "Track"),clips+(clips===1 ? " clip" : " clips"),regions+(regions===1 ? " region" : " regions")].join(" · "),"track-meta"));
-    if (track.kind !== "video" && Number.isFinite(track.mixer?.volumeDB)) {
-      const gl = make("label","Gain (dB)");
-      const gain = make("input");
-      gain.id = "gain-" + index; gl.htmlFor = gain.id; gain.type="number"; gain.required=true;
-      gain.min="-144"; gain.max="6"; gain.step="any";
-      gain.setAttribute("aria-label","Track " + (index+1) + " gain in dB");
-      addField(gain,["tracks",index,"mixer","volumeDB"],track.mixer.volumeDB,"gain",-144,6);
-      gains.append(gl,gain);
+    if (track.kind !== "video") {
+      for (const [key,type,title,min,max] of [
+        ["volumeDB","gain","Gain (dB)",-144,6], ["pan","pan","Pan (−1 to +1)",-1,1]
+      ]) {
+        if (!Number.isFinite(track.mixer?.[key])) continue;
+        const label = make("label",title), control = make("input");
+        control.id = type + "-" + index; label.htmlFor = control.id;
+        control.type = "number"; control.required = true; control.step = "any";
+        control.min = String(min); control.max = String(max);
+        control.setAttribute("aria-label","Track " + (index+1) + (type === "gain" ? " gain in dB" : " pan"));
+        addField(control,["tracks",index,"mixer",key],track.mixer[key],type,min,max);
+        gains.append(label,control);
+      }
     }
+    const toggles = make("div",undefined,"track-toggles");
+    for (const [key,title] of [["isMuted","Mute"],["isSoloed","Solo"]]) {
+      if (typeof track.mixer?.[key] !== "boolean") continue;
+      const label = make("label"), control = make("input");
+      control.type = "checkbox";
+      control.setAttribute("aria-label","Track " + (index+1) + " " + title.toLowerCase());
+      addField(control,["tracks",index,"mixer",key],track.mixer[key],"toggle");
+      label.append(control,document.createTextNode(title)); toggles.append(label);
+    }
+    if (toggles.childElementCount) names.append(toggles);
     row.append(names,gains); tracks.append(row);
   }
   if (doc.tracks.length === 0) tracks.append(make("p","This song has no tracks.","detail"));
@@ -317,7 +343,7 @@ async function exportCopy(files) {
     const url = URL.createObjectURL(blob);
     link.href=url;link.download=folder+".zip";document.body.append(link);link.click();link.remove();
     setTimeout(() => URL.revokeObjectURL(url),60000);
-    exportedValues=fields.map(f => f.input.value);
+    exportedValues=fields.map(fieldText);
     message("Copy exported. Unzip it and open the .echoel folder in Studio.");
   } catch (error) { message(error.message,true); }
   finally { busy=false;updateButtons(); }

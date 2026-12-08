@@ -1,0 +1,38 @@
+name: Studio offline browser mixer
+
+on:
+  pull_request:
+    paths:
+      - 'EchoelStudio/Web/**'
+      - 'docs/fonts/**'
+      - '.github/workflows/studio-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  roundtrip:
+    name: Offline song mixer (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install browser test dependencies
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/web-test"
+          "$RUNNER_TEMP/web-test/bin/pip" install playwright==1.62.0
+          "$RUNNER_TEMP/web-test/bin/python" -m playwright install --with-deps "$BROWSER"
+      - name: Edit, export and reopen a mix offline
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: '"$RUNNER_TEMP/web-test/bin/python" EchoelStudio/Web/Tests/mixer_roundtrip.py --browser "$BROWSER"'
