@@ -426,6 +426,31 @@ final class MusicalContextTests: XCTestCase {
         }
     }
 
+    func testTypedConcertPitchAcceptsEitherDecimalSeparatorAndUndoRestoresTheDocument() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            XCTAssertEqual(store.project.context.concertPitch, 440)
+            for spelling in ["437,25", "437.25", " 437.25 "] {
+                XCTAssertEqual(MusicalContext.typedConcertPitch(spelling), 437.25)
+            }
+            XCTAssertEqual(MusicalContext.typedConcertPitch("400"), 400)
+            XCTAssertEqual(MusicalContext.typedConcertPitch("480,00"), 480)
+            for invalid in ["", "399.99", "480,01", "437.255", "440,5.1", "NaN", "inf", "4e2", "440 Hz"] {
+                XCTAssertNil(MusicalContext.typedConcertPitch(invalid), invalid)
+            }
+            let before = store.project
+            let hertz = try XCTUnwrap(MusicalContext.typedConcertPitch("437,25"))
+            try store.perform(.setConcertPitch(hertz: hertz))
+            let saved = try ProjectCodec.encode(store.project)
+            XCTAssertEqual(try ProjectCodec.decode(saved).context.concertPitch, 437.25)
+            XCTAssertEqual(store.undoStack.count, 1)
+            store.undo()
+            XCTAssertEqual(store.project, before)
+            store.redo()
+            XCTAssertEqual(store.project.context.concertPitch, 437.25)
+        }
+    }
+
     /// Every named concert pitch is one a song can store, and every one is a historical or
     /// orchestral standard — no pitch derived from an orbit. A song that stores such a
     /// pitch keeps it: the song holds only the number.

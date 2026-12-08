@@ -52,7 +52,11 @@ private struct MacMixView: View {
             if let source {
                 Text(store.project.name).font(.title)
                 Text("\(store.project.tempo.formatted()) BPM · \(source.lastPathComponent)").foregroundStyle(.secondary)
-                Text("Track changes save to this song.").font(.caption)
+                ConcertPitchField(hertz: store.project.context.concertPitch) { hertz in
+                    edit(source) { try store.perform(.setConcertPitch(hertz: hertz)) }
+                }
+                .id(store.documentGeneration)
+                Text("Edits save to this song.").font(.caption)
                 List(store.project.tracks) { track in
                     HStack {
                         Text(track.name)
@@ -146,5 +150,43 @@ private struct MacMixView: View {
                 message = error.localizedDescription
             }
         }
+    }
+}
+
+/// Commit one frequency when the musician presses Return or Apply.
+private struct ConcertPitchField: View {
+    let hertz: Double
+    let apply: (Double) -> Void
+    @State private var entry = ""
+
+    var body: some View {
+        HStack {
+            Text("Concert pitch (A4)").accessibilityHidden(true)
+            TextField("Concert pitch in hertz", text: $entry)
+                .labelsHidden()
+                .frame(width: 80)
+                .onSubmit(commit)
+                .accessibilityHint("Enter a frequency from 400 to 480 hertz.")
+            Text("Hz").accessibilityHidden(true)
+            Button("Apply", action: commit).disabled(!hasChange)
+            if !entry.isEmpty, candidate == nil {
+                Text("Enter 400–480 Hz with up to two decimal places.").font(.caption)
+            }
+        }
+        .onAppear { entry = displayedHertz }
+        .onChange(of: hertz) { _, _ in entry = displayedHertz }
+    }
+
+    private var candidate: Double? { MusicalContext.typedConcertPitch(entry) }
+
+    private var displayedHertz: String {
+        hertz.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
+    }
+
+    private var hasChange: Bool { entry != displayedHertz && candidate != nil && candidate != hertz }
+
+    private func commit() {
+        guard hasChange, let candidate else { return }
+        apply(candidate)
     }
 }

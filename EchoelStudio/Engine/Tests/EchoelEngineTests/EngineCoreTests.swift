@@ -449,6 +449,41 @@ final class EngineCoreTests: XCTestCase {
         XCTAssertNil(firstSound(render(engine, frames: 1_024).left), "a slot that does not exist plays nothing")
     }
 
+    func testCustomA4FromTheNumberPadSoundsInTheReopenedSongAndLiveSynth() throws {
+        var tune = try song([[Note(pitch: 69, start: 0, length: bar)]])
+        for (parameter, value): (SynthParameter, Double) in [(.waveform, 0), (.cutoff, 18_000), (.filterAmount, 0)] {
+            try Command.setInstrumentParameter(tune.tracks[0], key: parameter.key.rawValue, value: value).apply(to: &tune.project)
+        }
+        let descriptor = try XCTUnwrap(tune.project.descriptor(for: .concertPitch))
+        let format = try XCTUnwrap(NumberEntryFormat(descriptor))
+        var pad = format.entry(for: descriptor.range)
+        for digit in [4, 3, 7] { pad.type(digit) }
+        pad.typeDecimal()
+        pad.type(2)
+        pad.type(5)
+        let hertz = format.parameter(fromDisplay: pad.value(else: descriptor.defaultValue))
+        try XCTUnwrap(Command.setParameter(.concertPitch, to: hertz)).apply(to: &tune.project)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(tune.project))
+
+        let engine = core()
+        publish(reopened, to: engine)
+        engine.playLive(slot: 0, status: 0x90, 69, 100)
+        let frames = Int(rate)
+        let live = render(engine, frames: frames).left
+        let mix = OfflineRender.render(reopened, sampleRate: rate, tailSeconds: 0, ringOutSeconds: 0, frameCount: frames)
+        for signal in [live, mix.left] {
+            // Interpolated rising crossings measure the PCM without consulting the tuning table.
+            var crossings: [Double] = []
+            for i in (frames / 4)..<signal.count where signal[i - 1] <= 0 && signal[i] > 0 {
+                let phase = Double(-signal[i - 1]) / Double(signal[i] - signal[i - 1])
+                crossings.append(Double(i - 1) + phase)
+            }
+            XCTAssertGreaterThan(crossings.count, 100)
+            let duration = try XCTUnwrap(crossings.last) - XCTUnwrap(crossings.first)
+            XCTAssertEqual(Double(crossings.count - 1) * rate / duration, 437.25, accuracy: 0.02)
+        }
+    }
+
     func testANativeLiveBendMovesOnlyItsAddressedVoiceInTheRenderedChord() throws {
         var tune = try song([[]])
         for (parameter, value): (SynthParameter, Double) in [(.waveform, 0), (.cutoff, 18_000), (.filterAmount, 0)] {

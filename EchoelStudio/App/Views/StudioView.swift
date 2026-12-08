@@ -1437,6 +1437,7 @@ struct TempoField: View {
 
 /// The song's name, and the menu to start or open another. Songs save themselves.
 struct SongMenu: View {
+    @Environment(NumberPadController.self) private var pad: NumberPadController?
     @Environment(FlowController.self) private var flow: FlowController?
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -1771,6 +1772,9 @@ struct SongMenu: View {
             }
             .pickerStyle(.menu)
             Menu("Concert Pitch \u{00B7} A = \(NumberText.string(context.concertPitch, decimals: 2, unit: "Hz"))") {
+                Button("Enter A4 Frequency…", action: enterConcertPitch)
+                    .disabled(pad == nil)
+                Divider()
                 ForEach(MusicalContext.concertPitchPresets, id: \.title) { preset in
                     Button {
                         pick(.concertPitch, preset.hertz)
@@ -1796,6 +1800,19 @@ struct SongMenu: View {
         } label: {
             Label("Key \u{00B7} \(context.title)", systemImage: "music.note")
         }
+    }
+
+    private func enterConcertPitch() {
+        guard let pad, let descriptor = store.project.descriptor(for: .concertPitch),
+              let format = NumberEntryFormat(descriptor) else { return }
+        let generation = store.documentGeneration
+        pad.open(NumberPadRequest(owner: "project.concertPitch", title: "Concert Pitch · A4",
+                                  format: format, range: descriptor.range,
+                                  value: store.project.context.concertPitch, standard: descriptor.defaultValue,
+                                  acceptsEntry: { MusicalContext.typedConcertPitch($0) != nil }) { typed in
+            guard store.documentGeneration == generation else { return }
+            pick(.concertPitch, typed)
+        })
     }
 
     /// The song's scale, its choices on the shelves of `Scale.Shelf` rather than in one long list. A
