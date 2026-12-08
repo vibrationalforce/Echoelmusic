@@ -251,16 +251,19 @@ extension SampleBuffer {
                     envelope: RegionEnvelope = .unity) {
         guard count > 0, step.isFinite, step > 0, offset.isFinite, offset >= 0, length.isFinite, length > 0 else { return }
         let stop = Swift.min(offset + length, Double(frameCount))
+        let fadeStart = offset - envelope.continuousBefore
+        let fadeEnd = stop + envelope.continuousAfter
+        let sourceElapsed = elapsed + envelope.continuousElapsed
         let stereo = channelCount == 2
         for i in 0..<count {
-            let frame = elapsed + Int64(i)
+            let frame = sourceElapsed + Int64(i)
             guard frame >= 0 else { continue }
-            let read = offset + Double(frame) * step
-            guard read < stop else { return }
+            let read = fadeStart + Double(frame) * step
+            guard read < fadeEnd else { return }
             let index = Int(read)
             let next = index + 1 < frameCount ? index + 1 : index
             let t = Float(read - Double(index))
-            let gain = envelope.level(since: read - offset, until: stop - read, edge: fade)
+            let gain = envelope.level(since: read - fadeStart, until: fadeEnd - read, edge: fade)
             if stereo {
                 let a = frames[2 * index], b = frames[2 * next]
                 let c = frames[2 * index + 1], d = frames[2 * next + 1]

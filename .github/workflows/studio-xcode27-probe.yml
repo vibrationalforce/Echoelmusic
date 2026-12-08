@@ -1,14 +1,8 @@
 name: "Echoel Studio (Xcode 27 probe)"
 
-# F40, step 1 (founder 2026-12-03: "F40 Probe ja"). A probe, never a gate: no other workflow
-# reads it, it uploads nothing and signs nothing. It measures two things before the real
-# switch (step 2, its own founder word):
-#   1. which runner carries Xcode 27 (the stable image `macos-26` or the preview label `xcode-27`);
-#   2. whether Echoel Studio builds with the iOS 27 SDK, and which new warnings or errors the
-#      newer Swift brings.
-# Why now: Apple is reported to require the iOS 27 SDK for uploads from April 2027 (not yet read
-# at the source); the pipeline builds with Xcode 26.2 (`studio.yml`, `studio-testflight.yml`).
-# Runs on a pull request that changes this file, or by hand.
+# Unsigned compatibility probe for the pinned public Studio candidate.
+# The runner comparison established that xcode-27 provides the requested SDK.
+# Both builds must pass on that runner.
 
 on:
   pull_request:
@@ -25,32 +19,34 @@ permissions:
 
 jobs:
   probe:
-    name: "Xcode 27 on ${{ matrix.runner }}"
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, xcode-27]
-    runs-on: ${{ matrix.runner }}
+    name: Xcode 27 on xcode-27
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 5d48debdb9de8764cec32b168f69eb1bb4b941dd
+          ref: 4b5c2a986dfdb59df7bfeaeb88b7fccdb6aaf305
           persist-credentials: false
 
-      # Picks the newest installed Xcode 27 by its folder name; no third-party action. A runner
-      # without one ends here with a named error, which is itself the answer to question 1.
       - name: Select Xcode 27
         run: |
           set -euo pipefail
-          echo "## Runner ${{ matrix.runner }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Runner xcode-27" >> "$GITHUB_STEP_SUMMARY"
           ls -d /Applications/Xcode*.app | tee -a "$GITHUB_STEP_SUMMARY"
           XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1 || true)
           if [ -z "$XCODE" ]; then
-            echo "::error title=No Xcode 27::${{ matrix.runner }} carries no /Applications/Xcode_27*.app"
+            echo "::error title=No Xcode 27::xcode-27 carries no /Applications/Xcode_27*.app"
             exit 1
           fi
           sudo xcode-select -s "$XCODE/Contents/Developer"
+          for sdk in iphoneos iphonesimulator; do
+            version="$(xcrun --sdk "$sdk" --show-sdk-version)"
+            echo "$sdk $version" | tee -a "$GITHUB_STEP_SUMMARY"
+            case "$version" in
+              27|27.*) ;;
+              *) echo "::error title=Unexpected SDK::$sdk $version (expected 27.x)"; exit 1 ;;
+            esac
+          done
           { echo; echo "Selected: \`$XCODE\`"; echo '```'; xcodebuild -version; sw_vers; xcodebuild -showsdks | grep -i ios; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup XcodeGen

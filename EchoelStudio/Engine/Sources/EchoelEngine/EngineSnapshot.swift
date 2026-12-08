@@ -249,7 +249,7 @@ public struct EngineSnapshot: Sendable {
     public struct Region: Sendable {
         public let startSample: Int64
         /// One past the last output sample the region writes.
-        public let endSample: Int64
+        public internal(set) var endSample: Int64
         public let buffer: SampleBuffer
         /// First frame of the buffer that plays, and how many play.
         public let offset: Double
@@ -258,6 +258,8 @@ public struct EngineSnapshot: Sendable {
         public let step: Double
         /// The region's own level and fades, in buffer frames (AUD-2).
         public var envelope: RegionEnvelope = .unity
+        /// The exact song time before quantization to the output sample grid.
+        var startSeconds: Double = 0
     }
 
     /// Rises with every published snapshot; the render thread re-seeks when it changes.
@@ -423,15 +425,32 @@ public struct EngineSnapshot: Sendable {
                 return SendTap(bus: bus, gainLeft: left * level, gainRight: right * level, moving: movingSend)
             }
         }
-        // A key comes from the bus of an instrument track that plays in this plan. An insert keyed
-        // from any other track, or one whose effect is not in the chain, hears itself.
-        var keySources: [TrackID: Int] = [:]
-        for events in plan.tracks where project.track(events.track) != nil { keySources[events.track] = slots[events.track] }
+        func loadedSample(_ track: Track) -> SampleBuffer? {
+            track.instrument.device == .sampler ? track.instrument.sample.flatMap { samples[$0] } : nil
+        }
+        func loadedUnit(_ track: Track) -> (any HostedInstrument)? {
+            guard track.instrument.device == .plugin, let unit = units[track.id], unit.sampleRate == sampleRate else { return nil }
+            return unit
+        }
+        var keySources: [TrackID: (slot: Int, carrierAvailable: Bool)] = [:]
+        for events in plan.tracks {
+            guard let source = project.track(events.track), let slot = slots[events.track] else { continue }
+            // An available carrier may be intentionally silent between notes. A missing carrier
+            // leaves the vocoder dry until its instrument or media becomes available again.
+            let available = switch source.instrument.device {
+            case .synth, .drums: true
+            case .sampler: loadedSample(source) != nil
+            case .plugin: loadedUnit(source) != nil
+            case .unrecognized: false
+            }
+            keySources[events.track] = (slot, available)
+        }
         let keyed = { (track: Track, chain: [any HostedProcessor]) -> [KeyTap] in
             track.inserts.compactMap { insert -> KeyTap? in
-                guard let key = insert.keyInput, let slot = keySources[key.track],
+                guard let key = insert.keyInput, let source = keySources[key.track],
+                      insert.plugin != StudioVocoder.component || source.carrierAvailable,
                       let effect = chain.first(where: { $0.insert == insert.id }) else { return nil }
-                return KeyTap(effect: effect, slot: slot)
+                return KeyTap(effect: effect, slot: source.slot)
             }
         }
         let clipSong = RegionWarp.song(forClipsOf: project)
@@ -441,10 +460,11 @@ public struct EngineSnapshot: Sendable {
             let (output, into) = route(track)
             let (left, right) = outward ? Self.gains(track: track.mixer, master: into) : (0, 0)
             // What the comp of the track's take folders chooses, crossfaded at its cuts (Recovery 4).
-            let regions = track.playedRegions(in: project).compactMap { region in
+            var regions = track.playedRegions(in: project).compactMap { region in
                 Self.resolve(region, samples: samples, time: conversion, sampleRate: sampleRate,
                              project: project, warped: warped)
             }
+            Self.connectContinuousRegions(&regions)
             let inputs = Self.monitored(monitoring[track.id], right: monitoringRight[track.id])
             let loops = track.clips.compactMap { clip -> AudioLoop? in
                 guard let audio = clip.audio, let buffer = samples[audio.media], sampleRate > 0, sampleRate.isFinite else { return nil }
@@ -507,8 +527,7 @@ public struct EngineSnapshot: Sendable {
                         gainLeft: left, gainRight: right,
                         values: values, device: device,
                         builtInIndex: InstrumentDevice.builtIn.firstIndex(of: device) ?? -1,
-                        sample: track.instrument.device == .sampler ? track.instrument.sample.flatMap { samples[$0] } : nil,
-                        unit: track.instrument.device == .plugin ? units[events.track].flatMap { $0.sampleRate == sampleRate ? $0 : nil } : nil,
+                        sample: loadedSample(track), unit: loadedUnit(track),
                         inserts: inserts(events.track), sends: sends(track, audible), output: output,
                         clips: events.clips, eventsRevision: revisions[events.track] ?? generation,
                         mix: outward ? moving(track, output < 0) : nil, patchLanes: patchLanes, patchRoutes: patchRoutes)
@@ -643,6 +662,7 @@ public struct EngineSnapshot: Sendable {
             envelope.fadeIn *= scale
             envelope.fadeOut *= scale
             resolved.envelope = envelope
+            resolved.startSeconds = time.seconds(at: region.start)
             return resolved
         }
         let length = Swift.min(region.length, buffer.frameCount - region.offset)
@@ -653,7 +673,68 @@ public struct EngineSnapshot: Sendable {
         var resolved = Region(startSample: start, endSample: end, buffer: buffer, offset: Double(region.offset),
                               length: Double(length), step: step)
         resolved.envelope = envelope(of: region, playing: length)
+        resolved.startSeconds = time.seconds(at: region.start)
         return resolved
+    }
+
+    /// Extend only the automatic click guards across edits which keep the same source phase
+    /// and level. This runs while compiling the snapshot; each region retains its own identity
+    /// for gain edits, take selection and the playback cursor.
+    private static func connectContinuousRegions(_ regions: inout [Region]) {
+        guard regions.count > 1 else { return }
+        struct Edge: Hashable {
+            let source: ObjectIdentifier
+            let frame: Double
+            let gain: Float
+            let clock: Double
+        }
+        var heads: [Edge: Int] = [:]
+        for (i, r) in regions.enumerated() where r.envelope.fadeIn == 0 {
+            let key = Edge(source: ObjectIdentifier(r.buffer), frame: r.offset, gain: r.envelope.gain,
+                           clock: (r.startSeconds * r.buffer.sampleRate).rounded())
+            heads[key] = heads[key] == nil ? i : -1
+        }
+        var candidates: [Int: Int] = [:], predecessors: [Int: Int] = [:]
+        for (i, a) in regions.enumerated() where a.envelope.fadeOut == 0 {
+            let rate = a.buffer.sampleRate
+            let endClock = (a.startSeconds * rate + a.length).rounded()
+            var match: Int?
+            // The editor rounds the *relative* file time at the cut. Independent rounding
+            // of the two absolute clock times can place the matching head one bucket away.
+            for shift in -1...1 {
+                let key = Edge(source: ObjectIdentifier(a.buffer), frame: a.offset + a.length,
+                               gain: a.envelope.gain, clock: endClock + Double(shift))
+                guard let j = heads[key] else { continue }
+                guard j >= 0 else { match = nil; break }
+                let b = regions[j]
+                guard b.step == a.step, b.startSample > a.startSample,
+                      ((b.startSeconds - a.startSeconds) * rate).rounded() == a.length else { continue }
+                guard match == nil else { match = nil; break }
+                match = j
+            }
+            if let j = match {
+                candidates[i] = j
+                predecessors[j] = predecessors[j] == nil ? i : -1
+            }
+        }
+        let next = candidates.filter { predecessors[$0.value] == $0.key }
+        let joined = Set(next.values)
+        for first in next.keys where !joined.contains(first) {
+            let startFrame = regions[first].offset
+            var last = first
+            while let index = next[last] { last = index }
+            let endFrame = regions[last].offset + regions[last].length
+            let startSample = regions[first].startSample
+            let endSample = startSample + Int64(((endFrame - startFrame) / regions[first].step).rounded(.up))
+            var index: Int? = first
+            while let i = index {
+                regions[i].envelope.continuousBefore = regions[i].offset - startFrame
+                regions[i].envelope.continuousAfter = endFrame - (regions[i].offset + regions[i].length)
+                regions[i].envelope.continuousElapsed = regions[i].startSample - startSample
+                regions[i].endSample = next[i].map { regions[$0].startSample } ?? endSample
+                index = next[i]
+            }
+        }
     }
 
     /// A region's level and fades as the buffer plays them: the fades held inside the frames that

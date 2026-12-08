@@ -167,5 +167,26 @@ final class StudioVocoderTests: XCTestCase {
         XCTAssertNil(loss.track(voice)?.inserts.first?.keyInput)
         XCTAssertEqual(try maximumDifference(export(bypass).left, dry.left), 0)
         XCTAssertEqual(try maximumDifference(export(loss).left, dry.left), 0)
+
+        var sampler = recalled
+        try Command.setInstrumentDevice(carrier, .sampler).apply(to: &sampler)
+        XCTAssertEqual(try maximumDifference(export(sampler).left, dry.left), 0, "An empty sampler leaves the voice dry")
+        let unloaded = MediaFile(name: "Unloaded", path: "Media/Unloaded.wav", frameCount: frames, sampleRate: rate)
+        try Command.addMedia(unloaded).apply(to: &sampler)
+        try Command.setInstrumentSample(carrier, unloaded.id).apply(to: &sampler)
+        XCTAssertEqual(try maximumDifference(export(sampler).right, dry.right), 0, "An assigned sample is still unavailable until loaded")
+        try Command.setInstrumentSample(carrier, media.id).apply(to: &sampler)
+        XCTAssertGreaterThan(try maximumDifference(export(sampler).left, dry.left), 0.001)
+        XCTAssertGreaterThan(try export(sampler).left.map(abs).max() ?? 0, 0.001)
+
+        let missing = PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("Test"),
+                                      manufacturer: PluginComponent.code("Test"), name: "Missing carrier", manufacturerName: "Test")
+        var hosted = recalled
+        try Command.setInstrumentPlugin(carrier, missing).apply(to: &hosted)
+        XCTAssertEqual(try maximumDifference(export(hosted).left, dry.left), 0, "An absent instrument leaves the voice dry")
+        var silent = recalled
+        let placement = try XCTUnwrap(silent.track(carrier)?.placements.first)
+        try Command.removePlacement(track: carrier, placement.id).apply(to: &silent)
+        XCTAssertEqual(try export(silent).left.map(abs).max(), 0, "A ready carrier without notes is intentionally silent")
     }
 }

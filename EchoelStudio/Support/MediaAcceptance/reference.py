@@ -461,6 +461,33 @@ def check_replaced_impulse(root):
     return measurements
 
 
+def check_film_director(root):
+    movie = root / 'film-director.mp4'
+    streams = metadata(movie)
+    picture = next(s for s in streams if s['codec_type'] == 'video')
+    sound = next(s for s in streams if s['codec_type'] == 'audio')
+    checked((int(picture['width']), int(picture['height'])) == (1920, 1080), 'expected landscape Studio film')
+    checked(picture['codec_name'] == 'h264' and abs(float(picture['duration']) - 2) <= 1 / 24,
+            'expected two seconds of native H.264 picture')
+    colors = []
+    for timestamp in (0.5, 1.5):
+        pixel = ff('-ss', str(timestamp), '-i', movie, '-frames:v', '1', '-vf', 'scale=1:1:flags=area',
+                   '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-')
+        checked(len(pixel) == 3, 'missing film sample')
+        colors.append(list(pixel))
+    checked(colors[0][0] > colors[0][2] + 12 and colors[1][2] > colors[1][0] + 12, 'shot order or colors changed')
+    def peak(path):
+        samples = array.array('f', ff('-i', path, '-map', '0:a:0', '-ac', '1', '-f', 'f32le', '-'))
+        return max(map(abs, samples), default=0)
+    mix_peak, location_peak = peak(movie), peak(root / 'film-location.m4a')
+    checked(mix_peak > 0.001 and location_peak > 0.001, 'missing MIDI score or source sound')
+    caps = json.loads((root / 'film-capabilities.json').read_text())
+    if caps['speech'].startswith('rendered'):
+        checked(peak(root / 'film-voice.wav') > 0.0001, 'narration file contains no audible signal')
+    return {'colors': colors, 'video_seconds': picture['duration'], 'audio_codec': sound['codec_name'],
+            'mix_peak': mix_peak, 'source_audio_peak': location_peak, 'device_capabilities': caps}
+
+
 def verify(root):
     receipt = json.loads((root / 'done.json').read_text())
     failures = dict(receipt.get('errors', {}))
@@ -481,6 +508,8 @@ def verify(root):
             result[name] = check()
         except (ValueError, FileNotFoundError, subprocess.CalledProcessError, KeyError, StopIteration, IndexError) as error:
             failures[name] = str(error) or 'missing expected stream or frame'
+
+    measure('FilmDirector', lambda: check_film_director(root))
 
     def color_variants():
         checked(set(receipt['grades']) == {'exposure', 'auto', 'matched'}, 'missing graded output')

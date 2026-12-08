@@ -2309,16 +2309,31 @@ final class DocumentController {
     /// Copies a video into the song and places all of it at `start` on `track`, or on a new video
     /// track when `track` is not one — one undo step. The video is measured, never decoded.
     func importVideo(_ source: URL, onto track: TrackID?, at start: Tick) async {
+        _ = await importVideoFile(source, placement: (track, start))
+    }
+
+    /// Adds the source to the song's media bin. A placement is optional so a storyboard can
+    /// reuse different portions of the same take without also playing the complete original.
+    func importVideoFile(_ source: URL, placement: (track: TrackID?, start: Tick)?) async -> MediaFile? {
         starterKeepsItsOwnPackage()
         if isImporting {
             lastError = "Another file is still importing. Try again when it is in."
-            return
+            return nil
         }
         followMovedPackage()
-        guard let package = currentURL else { return }
-        let song = songsOpened
-        if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
-        let id = MediaID()
+        guard currentURL != nil else { return nil }
+        let song = songsOpened, id = MediaID()
+        let fm = FileManager.default
+        let staging: URL
+        do {
+            staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                 appropriateFor: fm.temporaryDirectory, create: true)
+        } catch {
+            lastError = "Could not make temporary space for the video import."
+            return nil
+        }
+        // This directory belongs to this import, even if the song or its package changes.
+        defer { try? fm.removeItem(at: staging) }
         isImporting = true
         importingMedia = id
         defer {
@@ -2331,26 +2346,47 @@ final class DocumentController {
             let scoped = source.startAccessingSecurityScopedResource()
             defer { if scoped { source.stopAccessingSecurityScopedResource() } }
             do {
-                return .success(try await VideoFileImport.importFile(source, into: package, id: id))
+                return .success(try await VideoFileImport.importFile(source, into: staging, id: id))
             } catch {
                 return .failure(error)
             }
         }.value
-        guard songsOpened == song else { return }
+        guard songsOpened == song else { return nil }
+        starterKeepsItsOwnPackage()
         followMovedPackage()
-        guard let here = currentURL else { return }
+        guard let here = currentURL else { return nil }
         switch result {
         case .success(let file):
-            guard let copy = file.url(in: here), let left = file.url(in: package), bring(left, to: copy, into: here) else {
-                if let stray = file.url(in: package) { try? FileManager.default.removeItem(at: stray) }
-                lastError = "The song was moved or deleted in the Files app while the video was importing. Import it again."
-                return
+            guard let copy = file.url(in: here), let staged = file.url(in: staging) else {
+                lastError = "Could not locate the imported video in the song."
+                return nil
             }
-            placeVideo(file, onto: track, at: start, title: "Import \(file.name)")
-            if !store.project.media.contains(where: { $0.id == file.id }) { try? FileManager.default.removeItem(at: copy) }
+            do {
+                let createsPackage = !fm.fileExists(atPath: here.path)
+                try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if createsPackage, isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
+                // moveItem refuses an existing destination; only a file we moved is later rolled back.
+                try fm.moveItem(at: staged, to: copy)
+            } catch {
+                lastError = "Could not add the imported video to the song. " + error.localizedDescription
+                return nil
+            }
+            let title = "Import \(file.name)"
+            let added: Bool
+            if let placement {
+                added = placeVideo(file, onto: placement.track, at: placement.start, title: title)
+            } else {
+                added = perform([.addMedia(file)], title: title)
+            }
+            guard added else {
+                try? FileManager.default.removeItem(at: copy)
+                return nil
+            }
+            return file
         case .failure(let error):
             log.error("video import failed — \(error.localizedDescription, privacy: .private)")
             lastError = (error as? LocalizedError)?.errorDescription ?? "Could not import the video. Try again, or choose another file."
+            return nil
         }
     }
 
@@ -3611,5 +3647,59 @@ final class BakeCancellation: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return stopped
+    }
+}
+
+
+extension DocumentController {
+    /// Generated footage remains in a private staging package until every shot is
+    /// ready. This is synchronous on the main actor so a document switch cannot
+    /// split the media move and the single project edit.
+    func addFilm(_ film: FilmStoryboard, picture: [MediaFile], narration: [AudioFileImport.Imported?],
+                 sourceAudio: [AudioFileImport.Imported?], offsets: [Int], from staging: URL,
+                 at start: Tick, in original: Project, generation: Int,
+                 subtitles: Bool, score: Bool) throws -> ClosedRange<Tick> {
+        guard store.documentGeneration == generation, store.project == original, !packageIsBusy else {
+            throw FilmDirectorError.changed
+        }
+        guard picture.count == narration.count, sourceAudio.count == picture.count, offsets.count == picture.count else { throw FilmStoryboard.Failure.material }
+        let media = picture.indices.map { FilmStoryboard.Media(picture: picture[$0], voice: narration[$0]?.file,
+            sourceSecond: offsets[$0], sourceAudio: sourceAudio[$0]?.file) }
+        let importedAudio = (narration + sourceAudio).compactMap { $0 }
+        let commands = try film.placement(in: original, at: start, media: media, subtitles: subtitles, score: score)
+        let boundaries = try film.boundaries(in: original, startingAt: start)
+        var candidate = original
+        for command in commands { try command.apply(to: &candidate) }
+        var channels = mediaChannels
+        for item in importedAudio { channels[item.file.id] = item.channels }
+        guard candidate.newlySilencedMedia(budget: AudioFileImport.songBudgetBytes, comparedTo: original, channels: channels).isEmpty else {
+            throw FilmDirectorError.budget
+        }
+        starterKeepsItsOwnPackage()
+        followMovedPackage()
+        guard let package = currentURL else { throw FilmDirectorError.changed }
+        let files = picture.filter { original.mediaFile($0.id) == nil } + importedAudio.map(\.file)
+        var moved: [URL] = []
+        do {
+            if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
+            for file in files {
+                guard let source = file.url(in: staging), let target = file.url(in: package) else {
+                    throw FilmStoryboard.Failure.material
+                }
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: source, to: target)
+                moved.append(target)
+            }
+            try store.perform(commands, title: "Add Film Storyboard")
+        } catch {
+            for url in moved { try? FileManager.default.removeItem(at: url) }
+            throw error
+        }
+        for item in importedAudio {
+            samples[item.file.id] = item.buffer
+            mediaChannels[item.file.id] = item.channels
+        }
+        mediaRevision += 1
+        return boundaries[0]...boundaries[boundaries.count - 1]
     }
 }
