@@ -64,6 +64,10 @@ final class PhoneMotionSource {
         processor?.pointing.withLock { $0.objectPosition(at: ProcessInfo.processInfo.systemUptime, keeping: position) }
     }
 
+    func roomBearing() -> RoomBearing? {
+        processor?.pointing.withLock { $0.roomBearing(at: ProcessInfo.processInfo.systemUptime) }
+    }
+
     private func refreshPointing() {
         let status = processor?.pointing.withLock { $0.status(at: ProcessInfo.processInfo.systemUptime) }
             ?? PointingCalibration.Status()

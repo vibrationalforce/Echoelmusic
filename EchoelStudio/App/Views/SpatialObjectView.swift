@@ -7,10 +7,16 @@ struct SpatialObjectView: View {
     @Environment(PhoneMotionSource.self) private var motion
     @Environment(\.dismiss) private var dismiss
     let track: TrackID
+    @State private var documentGeneration: Int?
     @State private var draft = SpatialPosition.from(pan: 0)
     @State private var reference: UUID?
     @State private var note: String?
     @State private var needsFreshCapture = false
+
+    @State private var firstSight: RoomBearing?
+    @State private var baselineMetres = 1.0
+    @State private var radiusMetres = 4.0
+    @State private var hasRoomPreview = false
 
     var body: some View {
         NavigationStack {
@@ -32,6 +38,7 @@ struct SpatialObjectView: View {
                             }.disabled(!motion.pointingStatus.canSetNeutral)
                             Button("Preview Measured Direction") {
                                 guard let measured = motion.objectPosition(keeping: draft) else { invalidateCapture(); return }
+                                hasRoomPreview = false
                                 reference = measured.0
                                 draft = measured.1
                                 needsFreshCapture = false
@@ -41,9 +48,10 @@ struct SpatialObjectView: View {
                             Button("Turn On Phone Motion") { motion.start() }
                         }
                     }
+                    if motion.isOn { roomSurvey }
                     Section("ADM-OSC and ADM BWF") {
-                        Button("Set Static Position") { apply(timed: false) }
-                        Button("Write Position at Playhead") { apply(timed: true) }
+                        Button("Set Static Position") { apply(timed: false) }.disabled(needsFreshCapture)
+                        Button("Write Position at Playhead") { apply(timed: true) }.disabled(needsFreshCapture)
                         Button("Read Position at Playhead") { readCurrent() }
                         if channel.spatialObject != nil {
                             Button("Restore Stereo Pan and Remove 3D Points") {
@@ -59,11 +67,66 @@ struct SpatialObjectView: View {
             .navigationTitle("3D Object")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
-        .onAppear { readCurrent() }
+        .onAppear {
+            documentGeneration = store.documentGeneration
+            readCurrent()
+        }
         .onChange(of: store.documentGeneration) { dismiss() }
         .onChange(of: motion.pointingStatus.reference) { _, current in
+            if firstSight?.reference != current { firstSight = nil }
             if let reference, reference != current { invalidateCapture() }
         }
+    }
+
+    private var roomSurvey: some View {
+        Section("Measure a Room Target") {
+            Text("At the listener, aim straight ahead with the phone level and set Neutral. Mark a second spot directly to your right.")
+            Stepper(value: $baselineMetres, in: 0.25...10, step: 0.05) {
+                LabeledContent("Distance between marks", value: metres(baselineMetres))
+            }
+            Stepper(value: $radiusMetres, in: 0.25...30, step: 0.25) {
+                LabeledContent("Speaker radius", value: metres(radiusMetres))
+            }
+            Button("Sight Target from Listener") {
+                invalidateCapture()
+                firstSight = motion.roomBearing()
+                note = firstSight == nil ? "Set a fresh neutral direction first." : "First sighting captured."
+            }.disabled(motion.pointingStatus.reference == nil)
+            Text("Move to the right-hand mark at the same height. Aim the back of the phone at the same spot.")
+            Button("Preview Target from Right Mark") { previewRoomTarget() }
+                .disabled(firstSight == nil || motion.pointingStatus.reference == nil)
+            if hasRoomPreview { Button("Discard Room Preview") { readCurrent() } }
+        }
+        .onChange(of: baselineMetres) { invalidateRoomPreview() }
+        .onChange(of: radiusMetres) { invalidateRoomPreview() }
+    }
+
+    private func metres(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(2))) + " m"
+    }
+
+    private func invalidateRoomPreview() {
+        if hasRoomPreview {
+            invalidateCapture()
+            note = "Scale changed. Preview the target again."
+        }
+    }
+
+    private func previewRoomTarget() {
+        invalidateCapture()
+        guard let firstSight, let second = motion.roomBearing() else {
+            note = "Motion tracking expired. Capture both sightings again."
+            return
+        }
+        do {
+            let result = try firstSight.target(sightedFromRight: second, baselineMetres: baselineMetres,
+                                               radiusMetres: radiusMetres)
+            draft = result.position
+            reference = second.reference
+            needsFreshCapture = false
+            hasRoomPreview = true
+            note = "Target at " + metres(result.rangeMetres) + ". Set a static position or write it at the playhead."
+        } catch { note = error.localizedDescription }
     }
 
     private var pad: some View {
@@ -79,7 +142,7 @@ struct SpatialObjectView: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { event in
                 guard geo.size.width > 0, geo.size.height > 0 else { return }
-                reference = nil; needsFreshCapture = false
+                reference = nil; needsFreshCapture = false; hasRoomPreview = false
                 draft.azimuth = 180 - 360 * Double(min(1,max(0,event.location.x / geo.size.width)))
                 draft.elevation = 90 - 180 * Double(min(1,max(0,event.location.y / geo.size.height)))
             })
@@ -91,6 +154,7 @@ struct SpatialObjectView: View {
     private func binding(_ key: WritableKeyPath<SpatialPosition, Double>) -> Binding<Double> {
         Binding(get: { draft[keyPath: key] }, set: { value in
             if key != \.distance { reference = nil; needsFreshCapture = false }
+            hasRoomPreview = false
             draft[keyPath: key] = value
         })
     }
@@ -106,14 +170,20 @@ struct SpatialObjectView: View {
         guard let channel = store.project.track(track) else { return }
         draft = store.project.spatialPosition(of: channel, at: Double(engine.playheadTick(in: store.project)))
         reference = nil; needsFreshCapture = false; note = nil
+        firstSight = nil; hasRoomPreview = false
     }
 
     private func invalidateCapture() {
+        hasRoomPreview = false
         if reference != nil { needsFreshCapture = true; note = "Motion changed. Capture a new direction or edit the pad." }
         reference = nil
     }
 
     private func apply(timed: Bool) {
+        guard documentGeneration == store.documentGeneration, store.project.track(track) != nil else {
+            dismiss()
+            return
+        }
         if needsFreshCapture || (reference != nil && motion.objectPosition(keeping: draft)?.0 != reference) {
             invalidateCapture(); return
         }
@@ -122,7 +192,7 @@ struct SpatialObjectView: View {
             let commands = store.project.spatialCommands(track: track, position: draft, at: tick)
             try store.perform(commands, title: timed ? "Write 3D Position" : "Place Spatial Object")
             note = timed ? "Position written at the playhead." : "Static position saved. Automation takes precedence."
-            reference = nil
+            reference = nil; hasRoomPreview = false
         } catch { note = error.localizedDescription }
     }
 }
