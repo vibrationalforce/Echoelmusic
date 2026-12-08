@@ -16,6 +16,7 @@ struct StepGridView: View {
     let audition: (Int, Int) -> Void
     var canvas = EditorCanvasZoom(.steps)
     @State private var editing = false
+    @State private var variationSeed: UInt64 = 0
     @Binding var selected: StepEditing.Cell?
 
     /// One step, a full touch target (44 pt) at the standard text size and growing with it — up
@@ -136,6 +137,8 @@ struct StepGridView: View {
                     .accessibilityHint("Repeat this pad's first \(cycle) steps; keep the other pads unchanged.")
             }
         }
+        Button("Vary Pad Accents", systemImage: "shuffle") { varyAccents(lane) }
+            .accessibilityHint("Make a reversible, bounded change to this pad's hit velocities.")
         Menu("Transfer Groove to Other Lanes", systemImage: "waveform") {
             ForEach([25, 50, 100], id: \.self) { percent in
                 Button("\(percent)%") { transferGroove(lane, amount: Double(percent) / 100) }
@@ -176,6 +179,18 @@ struct StepGridView: View {
         }
         if apply(commands, title: "Repeat Lane Cycle") {
             Theme.Accessibility.announce(Announcement("\(lane.name): \(cycleSteps)-step cycle.", priority: .normal))
+        }
+    }
+
+    private func varyAccents(_ lane: DrumLane) {
+        variationSeed &+= 1
+        guard let command = StepEditing.varyLaneAccents(in: clip, pitch: lane.pitch,
+                                                        seed: variationSeed) else {
+            Theme.Accessibility.announce(Announcement("No accent variation to write.", priority: .normal))
+            return
+        }
+        if apply([command], title: "Vary Pad Accents") {
+            Theme.Accessibility.announce(Announcement("\(lane.name) accents varied.", priority: .normal))
         }
     }
 
