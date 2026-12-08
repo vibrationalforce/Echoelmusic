@@ -38,6 +38,9 @@ public enum AgentAction: Equatable, Sendable {
     /// One drum as a Euclidean rhythm: `hits` spread evenly over `steps` 16th steps, turned
     /// `rotation` steps later, repeated over `bars` bars from `bar` (ECHOELTOOLS A12).
     case euclideanRhythm(track: String, drum: String, hits: Int, steps: Int, rotation: Int, bar: Int, bars: Int)
+    /// Visible video text, placed through the existing SubtitleCue/Command path.
+    /// No video file or executable code is generated as part of this action.
+    case placeVideoCaption(text: String, bar: Int, bars: Int)
 }
 
 /// What one action does to the song, and what its answer has to say besides "Done": a note
@@ -308,6 +311,22 @@ public enum AgentTools {
                 throw AgentError.invalid("\"\(name)\" cannot be set on \(reference).")
             }
             return [command]
+
+        case let .placeVideoCaption(text, bar, bars):
+            let normalized = Subtitles.normalized(text)
+            guard Subtitles.isValidText(normalized) else {
+                throw AgentError.invalid("Video captions need one or two readable lines, up to 42 characters each.")
+            }
+            guard bar >= 1, (1...maximumBars).contains(bars), bar <= Int.max - bars else {
+                throw AgentError.invalid("A video caption starts at bar 1 or later and lasts 1 to 64 bars.")
+            }
+            let meter = project.meterMap
+            let start = meter.tick(ofBar: Int64(bar - 1))
+            let end = meter.tick(ofBar: Int64(bar - 1 + bars))
+            guard start >= 0, end > start, end <= MusicalTime.maximumTick else {
+                throw AgentError.invalid("The video caption is outside the song's timeline.")
+            }
+            return [.placeSubtitles([SubtitleCue(start: start, end: end, text: normalized)])]
 
         case let .euclideanRhythm(reference, drum, hits, steps, rotation, bar, bars):
             guard StepEditing.euclideanSteps.contains(steps) else {
