@@ -58,21 +58,44 @@ public extension StepEditing {
             counts[note.pitch, default: [:]][cell, default: 0] += 1
         }
 
-        var changes: [Note] = []
+        // Normalize to each destination pad's average, not the source pad's loudness.
+        // On a full-strength second application this produces the same accents, rather than
+        // multiplying them a second time; the pad's base level remains its own.
+        var matched: [(note: Note, cell: Tick, hit: Groove.Hit)] = []
         for note in targets {
-            let absoluteCell = note.start / groove.step
-            guard counts[note.pitch]?[absoluteCell] == 1,
-                  let hit = groove.cells[Int(absoluteCell % Tick(groove.cells.count))] else { continue }
+            let cell = note.start / groove.step
+            guard counts[note.pitch]?[cell] == 1,
+                  let hit = groove.cells[Int(cell % Tick(groove.cells.count))] else { continue }
+            matched.append((note, cell, hit))
+        }
+
+        var totals: [Int: (target: Int, source: Int, count: Int)] = [:]
+        for item in matched {
+            var values = totals[item.note.pitch] ?? (target: 0, source: 0, count: 0)
+            values.target += item.note.velocity
+            values.source += item.hit.velocity
+            values.count += 1
+            totals[item.note.pitch] = values
+        }
+
+        var changes: [Note] = []
+        for item in matched {
+            let note = item.note
+            let hit = item.hit
+            guard let values = totals[note.pitch], values.source > 0 else { continue }
             let originalDelay = note.start % groove.step
             let blendedDelay = (Double(originalDelay) +
                                 (Double(hit.delay) - Double(originalDelay)) * amount).rounded()
             let safeDelay = min(groove.step - 1, max(Tick(0), Tick(blendedDelay)))
-            let start = min(clip.length - 1, absoluteCell * groove.step + safeDelay)
-            let velocityFactor = 1 + (Double(hit.velocity) / groove.meanVelocity - 1) * amount
-            let value = (Double(note.velocity) * velocityFactor).rounded()
+            let start = min(clip.length - 1, item.cell * groove.step + safeDelay)
+            let baseLevel = Double(values.target) / Double(values.count)
+            let normalizedAccent = baseLevel * Double(hit.velocity) * Double(values.count) /
+                                   Double(values.source)
+            let velocity = (Double(note.velocity) +
+                            (normalizedAccent - Double(note.velocity)) * amount).rounded()
             var changed = note
             changed.start = start
-            changed.velocity = min(Note.velocityRange.upperBound, max(Note.velocityRange.lowerBound, Int(value)))
+            changed.velocity = min(Note.velocityRange.upperBound, max(Note.velocityRange.lowerBound, Int(velocity)))
             changed.length = min(note.length, clip.length - start)
             if changed != note { changes.append(changed) }
         }
