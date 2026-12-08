@@ -26,8 +26,9 @@ jobs:
       - name: Offline selftest and Python syntax
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/anthropic-review.py
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/python-cache" python3 -m py_compile scripts/anthropic-review.py
           python3 -I scripts/anthropic-review.py --selftest
+          test -z "$(git status --porcelain)"
       - name: Dry-run source preflight (no secret)
         run: |
           python3 -I scripts/anthropic-review.py --files \
