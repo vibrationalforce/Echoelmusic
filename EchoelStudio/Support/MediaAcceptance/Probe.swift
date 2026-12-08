@@ -38,6 +38,10 @@ import SwiftUI
         guard let id = ProcessInfo.processInfo.environment["ECHOEL_MEDIA_RUN"], UUID(uuidString: id) != nil else { return }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
         var receipt = Receipt()
+        do { try await DocumentExportAcceptance.immersive(in: root) }
+        catch { receipt.errors["ST14-export"] = error.localizedDescription }
+        do { try await DocumentExportAcceptance.stems(in: root) }
+        catch { receipt.errors["MU10-export"] = error.localizedDescription }
         do { receipt.midi2Original = try await OriginalMIDI2Acceptance.run(in: root) }
         catch { receipt.errors["MU06-original"] = error.localizedDescription }
         do { try await StreamStopAcceptance.run(); receipt.streamStopVerified = true }

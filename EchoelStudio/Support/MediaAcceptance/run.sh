@@ -25,6 +25,7 @@ if source.count('\n@main\n') != 1:
     raise SystemExit('expected one Studio app entry-point attribute')
 p.write_text(source.replace('\n@main\n', '\n', 1))
 PY
+cp "$here/DocumentExportAcceptance.swift" "$work/Studio/App/DocumentExportAcceptance.swift"
 cp "$here/Probe.swift" "$work/Studio/App/MediaAcceptanceApp.swift"
 cp "$here/OriginalMIDI2Acceptance.swift" "$work/Studio/App/OriginalMIDI2Acceptance.swift"
 xcodegen generate --spec "$work/Studio/project.yml" --project "$work/Studio"
@@ -64,4 +65,5 @@ SIMCTL_CHILD_ECHOEL_MEDIA_RUN="$run" xcrun simctl launch "$simulator" "$bundle"
 for ((n=0; n<360; n++)); do [[ ! -f "$ref/done.json" ]] || break; sleep 2; done
 if [[ ! -f "$ref/done.json" ]]; then echo 'Media probe did not finish within 12 minutes' >&2; exit 1; fi
 cat "$ref/done.json"
-python3 "$here/reference.py" verify "$ref"
+bash "$here/iamf-reference.sh" "$work"
+ECHOEL_IAMF_DECODER="$work/iamf-build/test/tools/iamfdec/iamfdec" python3 "$here/reference.py" verify "$ref"

@@ -1,6 +1,8 @@
 """Independent FFmpeg readback of files produced by Studio's Apple exporters."""
 import array
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import statistics
@@ -9,6 +11,7 @@ import sys
 
 WIDTH, HEIGHT, SIZE, FRAMES = 240, 160, 240, 60
 CUES = (12, 36)
+STEM_TONES = (223, 389, 577, 811)
 LEFT, RIGHT = (65, 185, 69), (235, 174, 65)
 # Twenty-four patches give the analyzer dark, gray and colored material, below the clipping rail.
 PATCHES = [(32 + col * 14 + row * 8, 30 + row * 23 + col * 7, 26 + ((col + row) % 6) * 16)
@@ -29,6 +32,12 @@ def checked(condition, why):
 
 
 def prepare(root):
+    for i, frequency in enumerate(STEM_TONES):
+        start = i / 8
+        left = f'if(gte(t,{start}),0.08*sin(2*PI*{frequency}*(t-{start})),0)'
+        right = f'if(gte(t,{start}),0.04*sin(2*PI*{frequency + 64}*(t-{start})),0)'
+        ff('-f', 'lavfi', '-i', f"aevalsrc='{left}|{right}':s=48000:d=1",
+           '-c:a', 'pcm_s24le', root / f'input-{i}.wav')
     for name, brighter in [('source', False), ('target', True)]:
         row_bytes = []
         for row in range(4):
@@ -241,6 +250,97 @@ def check_sphere(root):
             'headings_rgb': views}
 
 
+def check_stem_set(root):
+    def stereo(path):
+        stream, = metadata(path)
+        checked((stream['codec_name'], int(stream['sample_rate']), stream['channels']) ==
+                ('pcm_s24le', 48_000, 2), f'{path.name}: expected stereo PCM24 at 48 kHz')
+        data = array.array('i')
+        data.frombytes(ff('-i', path, '-map', '0:a:0', '-f', 's32le', 'pipe:1'))
+        if sys.byteorder != 'little':
+            data.byteswap()
+        checked(len(data) == 2 * 144_000, f'{path.name}: expected 48,000 input frames and the two-second tail')
+        return data
+
+    paths = sorted((root / 'stems').glob('*.wav'))
+    checked(len(paths) == len(STEM_TONES), f'expected four distinct stems, found {len(paths)}')
+    mix = stereo(root / 'premaster.wav')
+    stems = []
+    onsets = []
+    for i, (path, frequency) in enumerate(zip(paths, STEM_TONES)):
+        data = stereo(path)
+        onset = next((j // 2 for j in range(0, len(data), 2) if abs(data[j]) > 512), -1)
+        checked(abs(onset - (6_000 * i + 1)) <= 1, f'{path.name}: incorrect onset at {onset}')
+        for channel, tone in enumerate((frequency, frequency + 64)):
+            # Use an exact quarter-second window so a substitute, swapped, or silent stem fails.
+            start = onset + 1_000
+            samples = data[2 * start + channel:2 * (start + 12_000) + channel:2]
+            energy = sum(v*v for v in samples)
+            c = sum(v * math.cos(2*math.pi*tone*j/48_000) for j, v in enumerate(samples))
+            s = sum(v * math.sin(2*math.pi*tone*j/48_000) for j, v in enumerate(samples))
+            checked(energy > 0 and (c*c+s*s)*2/(len(samples)*energy) > 0.98,
+                    f'{path.name}: missing {tone} Hz on channel {channel + 1}')
+        stems.append(data)
+        onsets.append(onset)
+    max_error = max(abs(total - sum(parts)) for total, *parts in zip(mix, *stems))
+    checked(max_error <= 3*256, f'pre-master and sum differ by {max_error/256} PCM24 steps')
+    return {'stems': [p.name for p in paths], 'rate_hz': 48_000, 'frames': len(mix)//2,
+            'onset_frames': onsets, 'max_difference_pcm24_steps': max_error/256}
+
+
+def check_iamf(root):
+    path = root / 'Directional.iamf'
+    groups = json.loads(run('ffprobe', '-v', 'error', '-show_stream_groups', '-show_streams',
+                            '-of', 'json', str(path)))
+    streams = groups['streams']
+    checked(len(streams) == 4 and all(s['codec_name'] == 'pcm_s24le' and
+            int(s['sample_rate']) == 48_000 and s['channels'] == 1 for s in streams),
+            'expected four 24-bit 48 kHz mono planes')
+    element, presentation = groups['stream_groups']
+    layout = element['components'][0]['subcomponents'][0]['channel_layout']
+    checked(element['type'] == 'IAMF Audio Element' and layout == 'ambisonic 1' and
+            presentation['type'] == 'IAMF Mix Presentation', 'missing first-order scene or mix presentation')
+    planes = []
+    for i in range(4):
+        data = ff('-i', path, '-map', f'0:a:{i}', '-f', 's32le', 'pipe:1')
+        plane = array.array('i')
+        plane.frombytes(data)
+        if sys.byteorder != 'little':
+            plane.byteswap()
+        checked(len(plane) == 144_137, f'plane {i} lost end trim: decoded {len(plane)} frames')
+        planes.append(plane)
+    w, y, z, x = planes
+    # The track starts hard left, then moves to hard right. In ACN/SN3D these are +Y and -Y.
+    checked(max(abs(v) for v in z) == 0, 'horizontal reference gained elevation')
+    for begin, end, sign in [(2_000, 20_000, 1), (30_000, 46_000, -1)]:
+        checked(max(abs(v) for v in w[begin:end]) > (1 << 26), 'missing directional tone')
+        checked(all(abs(y[i] - sign * w[i]) <= 512 and abs(x[i]) <= 512 for i in range(begin, end)),
+                'decoded object has the wrong direction')
+    checked(max(abs(v) for v in x[23_800:24_200]) > (1 << 26), 'object does not pass through the front')
+    checked(all(not any(plane[-137:]) for plane in planes), 'unexpected audio after the two-second tail')
+    stereo_path = root / 'aom-stereo.wav'
+    run(os.environ['ECHOEL_IAMF_DECODER'], '-i0', '-o3', str(stereo_path), '-s0', '-d', '24',
+        '-disable_limiter', str(path))
+    stereo, = metadata(stereo_path)
+    checked((stereo['codec_name'], int(stereo['sample_rate']), stereo['channels']) ==
+            ('pcm_s24le', 48_000, 2), 'AOMedia did not render the declared stereo presentation')
+    pcm = array.array('i')
+    pcm.frombytes(ff('-i', stereo_path, '-f', 's32le', 'pipe:1'))
+    if sys.byteorder != 'little':
+        pcm.byteswap()
+    checked(len(pcm) == 2 * len(w), 'AOMedia and FFmpeg disagree on end trim')
+    stereo_ratios = []
+    for start, end, side in [(2_000, 20_000, 0), (30_000, 46_000, 1)]:
+        loud = sum(v*v for v in pcm[2*start+side:2*end:2])
+        quiet = sum(v*v for v in pcm[2*start+1-side:2*end:2])
+        checked(loud > 100 * quiet and loud > 0, 'AOMedia stereo follows the wrong hemisphere')
+        stereo_ratios.append(round(loud/max(quiet, 1), 2))
+    return {'rate_hz': 48_000, 'decoded_frames_per_axis': len(w), 'channels': layout,
+            'frames_in_final_packet': len(w) % 960, 'object_motion': ['left', 'front', 'right'],
+            'aom_stereo_frames': len(pcm)//2, 'aom_correct_to_opposite_energy_ratio': stereo_ratios,
+            'file_sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
 def verify(root):
     receipt = json.loads((root / 'done.json').read_text())
     failures = dict(receipt.get('errors', {}))
@@ -276,6 +376,8 @@ def verify(root):
         if path.is_file():
             measure(name + '_streams', lambda: observed(path))
             print(name, json.dumps(result.get(name + '_streams')), flush=True)
+    measure('ST14_iOS_document_share', lambda: check_iamf(root))
+    measure('MU10_iOS_stems', lambda: check_stem_set(root))
     measure('AV03', color_variants)
     measure('neutral_H264', lambda: check_av(root / 'neutral.mp4', 'h264'))
     measure('Q19', lambda: check_sphere(root))
