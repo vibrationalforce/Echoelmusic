@@ -61,6 +61,8 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
     }
 
     #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+    @ObservationIgnored private var probeMessages: [String] = []
+
     /// Fresh installations can be paired before the phone recognizes its companion app.
     private func writeSimulatorState(_ session: WCSession) {
         let arguments = ProcessInfo.processInfo.arguments
@@ -74,7 +76,7 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
                 "runID": run.uuidString, "sessionActivated": activated,
                 "isPaired": activated && session.isPaired,
                 "watchAppInstalled": activated && session.isWatchAppInstalled,
-                "sessionReachable": activated && session.isReachable
+                "sessionReachable": activated && session.isReachable, "messages": probeMessages
             ]
             let data = try JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])
             try data.write(to: documents.appendingPathComponent("watch-transport-phone-state.json"), options: .atomic)
@@ -92,8 +94,10 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
         // The delegate has already received a direct message from the companion. The iPhone's
         // reachability and installation reports govern initiating transfers in the other direction.
         let available = session.map { ObjectIdentifier($0) == sender && $0.activationState == .activated && $0.isPaired } ?? false
-        switch gate.begin(request, enabled: enabled, available: available, playing: running, now: Date().timeIntervalSince1970) {
-        case .reply(let reply): return WatchTransportWire.encode(reply)
+        let now = Date().timeIntervalSince1970
+        let reply: WatchTransportReply
+        switch gate.begin(request, enabled: enabled, available: available, playing: running, now: now) {
+        case .reply(let result): reply = result
         case .apply(let play):
             if play {
                 engine.play()
@@ -102,8 +106,14 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
                 await recording.stopTransport()
             }
             checkDocument()
-            return WatchTransportWire.encode(gate.finish(request, playing: running))
+            reply = gate.finish(request, playing: running)
         }
+        #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+        if probeMessages.count == 24 { probeMessages.removeFirst() }
+        probeMessages.append("\(request.action.rawValue) \(request.id.uuidString) \(reply.result.rawValue) age=\(now - request.sentAt)")
+        if let session { writeSimulatorState(session) }
+        #endif
+        return WatchTransportWire.encode(reply)
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessageData data: Data, replyHandler: @escaping (Data) -> Void) {

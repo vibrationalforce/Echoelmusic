@@ -65,7 +65,65 @@ enum WatchTransportAcceptance {
         precondition(afterSwitch != afterReconnect)
         _ = reply(begin(request(.play, 10, afterReconnect)), .refresh)
         _ = reply(begin(request(.play, 10, afterSwitch), enabled: false), .off)
+        for offset: TimeInterval in [-30, -6.007, -6, 6, 6.007, 30] { try checkClockOffset(offset) }
         let receipt = "Watch transport acceptance passed (pairing, opt-in, acknowledgement, duplicate, order, age, failure, reconnect, document/peer lease, bounded JSON).\n"
         FileHandle.standardOutput.write(Data(receipt.utf8))
     }
+
+    private static func checkClockOffset(_ offset: TimeInterval) throws {
+        let phoneNow: TimeInterval = 10_000
+        let client = UUID()
+        let start = ContinuousClock.now
+        var gate = WatchTransportGate()
+        func status(_ time: TimeInterval, sequence: UInt64) -> WatchTransportRequest {
+            WatchTransportRequest(.status, client: client, sequence: sequence, lease: nil, now: time)
+        }
+        func respond(_ request: WatchTransportRequest, now: TimeInterval, playing: Bool = false) -> WatchTransportReply {
+            guard case .reply(let reply) = gate.begin(request, enabled: true, available: true, playing: playing, now: now) else {
+                preconditionFailure("Unexpected transport change")
+            }
+            return reply
+        }
+        var request = status(phoneNow + offset, sequence: 1)
+        var response = respond(request, now: phoneNow)
+        let then = start.advanced(by: .milliseconds(20))
+        if response.result == .refresh {
+            guard let seed = WatchTransportClock(reply: response, to: request, pending: request.id, sent: start, received: then),
+                  let stamp = seed.timestamp(at: then, for: nil) else { preconditionFailure("Missing clock bootstrap") }
+            precondition(response.lease == nil && seed.timestamp(at: then, for: UUID()) == nil)
+            request = status(stamp, sequence: 2)
+            response = respond(request, now: phoneNow + 0.02)
+        }
+        precondition(response.result == .ready)
+        let replyData = WatchTransportWire.encode(response)
+        guard let readback = WatchTransportWire.decode(WatchTransportReply.self, replyData),
+              let lease = readback.lease,
+              let clock = WatchTransportClock(reply: readback, to: request, pending: request.id, sent: then, received: then),
+              let stamp = clock.timestamp(at: then.advanced(by: .seconds(2)), for: lease) else {
+            preconditionFailure("Missing correlated lease clock")
+        }
+        precondition(clock.timestamp(at: then, for: UUID()) == nil)
+        precondition(WatchTransportClock(reply: response, to: request, pending: UUID(), sent: start, received: then) == nil)
+        precondition(WatchTransportClock(reply: response, to: request, pending: request.id, sent: start,
+                                         received: start.advanced(by: .seconds(6))) == nil)
+        let other = status(phoneNow, sequence: 3)
+        precondition(WatchTransportClock(reply: response, to: other, pending: other.id, sent: start, received: then) == nil)
+        for action in [WatchTransportAction.play, .stop] {
+            let desired = action == .play
+            let seq: UInt64 = desired ? 3 : 5
+            let expired = WatchTransportRequest(action, client: client, sequence: seq, lease: lease, now: stamp)
+            let rejection = respond(expired, now: stamp + 6.01, playing: !desired)
+            precondition(rejection.result == .refresh && rejection.phoneTime == nil && rejection.lease == nil)
+            let fresh = WatchTransportRequest(action, client: client, sequence: seq + 1, lease: lease, now: stamp)
+            guard case .apply(let target) = gate.begin(fresh, enabled: true, available: true,
+                                                       playing: !desired, now: stamp + 5.99), target == desired else {
+                preconditionFailure("Fresh command rejected")
+            }
+            precondition(gate.finish(fresh, playing: desired).result == .ready)
+        }
+        gate.invalidate()
+        let old = WatchTransportRequest(.play, client: client, sequence: 7, lease: lease, now: stamp)
+        precondition(respond(old, now: stamp).result == .refresh)
+    }
+
 }

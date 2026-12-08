@@ -12,6 +12,7 @@ enum WatchTransportProbe {
             values["stage"] = stage
             values["status"] = remote.status
             values["connection"] = remote.probeConnection
+            values["messages"] = remote.probeMessages
             let name = terminal ? "watch-transport-receipt.json" : "watch-transport-progress.json"
             do {
                 let data = try JSONSerialization.data(withJSONObject: values, options: [.sortedKeys])

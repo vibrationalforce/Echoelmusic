@@ -30,6 +30,35 @@ struct WatchTransportReply: Codable, Sendable {
     let result: WatchTransportResult
     let lease: UUID?
     let playing: Bool?
+    /// Only a status acknowledgement carries the phone clock. Older peers ignore this field.
+    var phoneTime: TimeInterval?
+}
+
+/// A clock sample from the paired phone. Only its matching status request can establish the
+/// sample, and only the lease received with it can timestamp a command.
+struct WatchTransportClock {
+    static let replyLimit: Duration = .seconds(6)
+    private let phoneTime: TimeInterval
+    private let receipt: ContinuousClock.Instant
+    let lease: UUID?
+
+    init?(reply: WatchTransportReply, to request: WatchTransportRequest, pending: UUID?,
+          sent: ContinuousClock.Instant, received: ContinuousClock.Instant) {
+        let elapsed = sent.duration(to: received)
+        guard request.action == .status, pending == request.id, reply.id == request.id,
+              elapsed >= .zero && elapsed < Self.replyLimit, let timestamp = reply.phoneTime, timestamp.isFinite,
+              (reply.result == .ready && reply.lease != nil) || (reply.result == .refresh && reply.lease == nil) else { return nil }
+        phoneTime = timestamp
+        receipt = received
+        lease = reply.lease
+    }
+
+    func timestamp(at now: ContinuousClock.Instant, for currentLease: UUID?) -> TimeInterval? {
+        guard currentLease == lease, now >= receipt else { return nil }
+        let duration = receipt.duration(to: now).components
+        // Do not add any estimated transit time: return-path latency makes this timestamp older.
+        return phoneTime + Double(duration.seconds) + Double(duration.attoseconds) * 1e-18
+    }
 }
 
 enum WatchTransportWire {
@@ -54,17 +83,20 @@ struct WatchTransportGate {
 
     mutating func begin(_ request: WatchTransportRequest, enabled: Bool, available: Bool,
                         playing: Bool, now: TimeInterval) -> Decision {
-        func answer(_ result: WatchTransportResult) -> Decision {
+        func answer(_ result: WatchTransportResult, phoneTime: TimeInterval? = nil) -> Decision {
             .reply(WatchTransportReply(id: request.id, result: result, lease: result == .ready ? lease : nil,
-                                       playing: result == .ready ? playing : nil))
+                                       playing: result == .ready ? playing : nil, phoneTime: phoneTime))
         }
         guard enabled else { return answer(.off) }
         guard available else { return answer(.unavailable) }
-        guard request.version == 1, (-3...6).contains(now - request.sentAt) else { return answer(.refresh) }
+        guard request.version == 1 else { return answer(.refresh) }
+        guard (-3...6).contains(now - request.sentAt) else {
+            return answer(.refresh, phoneTime: request.action == .status ? now : nil)
+        }
         guard inFlight == nil else { return answer(.busy) }
         if request.action == .status {
             if client != request.client { invalidate(); client = request.client }
-            return answer(.ready)
+            return answer(.ready, phoneTime: now)
         }
         guard client == request.client, request.lease == lease, request.sequence > sequence else { return answer(.refresh) }
         sequence = request.sequence
