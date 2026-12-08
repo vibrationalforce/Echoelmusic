@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(StudioLinkPeers LANGUAGES CXX)
+include("${LINK_SDK}/AbletonLinkConfig.cmake")
+add_executable(studio-link-peers peers.cpp)
+target_link_libraries(studio-link-peers PRIVATE Ableton::Link)

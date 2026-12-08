@@ -1,0 +1,54 @@
+name: Studio MIDI with two Ableton Link peers
+
+on:
+  pull_request:
+    paths:
+      - 'ci_scripts/studio-link-peers/**'
+      - '.github/workflows/studio-link-peers.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  peers:
+    name: Two SDK nodes on isolated Linux loopback
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Export the public two-tempo Studio fixture and read it back
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/link-fixture"
+          docker run --rm --network none -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/link-fixture:/work" swift:6.2 \
+            swift run --package-path /repo/ci_scripts/studio-link-peers --scratch-path /work/build \
+            --jobs 2 Fixture /work/studio.mid > "$RUNNER_TEMP/tempos.txt"
+          sha256sum "$RUNNER_TEMP/link-fixture/studio.mid"
+          cat "$RUNNER_TEMP/tempos.txt"
+      - name: Compile the independent witness against unmodified Ableton Link 4.1.1
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/link-sdk"
+          git init -q "$sdk"
+          git -C "$sdk" fetch --depth=1 https://github.com/Ableton/link.git 5ba907ae027a8c2ec8824463e37296dcefc5e9be
+          git -C "$sdk" checkout -q --detach FETCH_HEAD
+          git -C "$sdk" submodule update --init --depth 1
+          test "$(git -C "$sdk" rev-parse HEAD)" = 5ba907ae027a8c2ec8824463e37296dcefc5e9be
+          test "$(git -C "$sdk/modules/asio-standalone" rev-parse HEAD)" = 8806a6803cde7054c3049d3666d3ec36786568c5
+          cmake -S ci_scripts/studio-link-peers -B "$RUNNER_TEMP/link-build" -DLINK_SDK="$sdk"
+          cmake --build "$RUNNER_TEMP/link-build" --parallel 2
+      - name: Discover each other and transfer MIDI tempos, Start and Stop both ways
+        run: |
+          set -euo pipefail
+          read -r first second < "$RUNNER_TEMP/tempos.txt"
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            ip route add 224.0.0.0/4 dev lo
+            test "$(ip -o link show | cut -d: -f2 | xargs)" = lo
+            ip -br addr show
+            ip route show table all
+            exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --clear-groups -- "$1" "$2" "$3"
+          ' isolated "$RUNNER_TEMP/link-build/studio-link-peers" "$first" "$second"
