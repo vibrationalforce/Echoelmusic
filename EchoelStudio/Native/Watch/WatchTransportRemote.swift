@@ -15,8 +15,14 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     @ObservationIgnored private var sequence: UInt64 = 0
     @ObservationIgnored private var active = false
     @ObservationIgnored private var timeout: Task<Void, Never>?
+    // An application timeout does not cancel sendMessageData. Do not queue another poll
+    // on this connection until WatchConnectivity returns the first reply or error.
+    @ObservationIgnored private var statusDelivery: UUID?
+    /// A lost acknowledgement can be queried for one more reply window without resending the action.
+    @ObservationIgnored private var confirmation: (command: WatchTransportRequest, until: ContinuousClock.Instant)?
 
     #if WATCH_TRANSPORT_ACCEPTANCE
+    @ObservationIgnored private let registrationOnly = ProcessInfo.processInfo.arguments.contains("--register-watch-transport")
     @ObservationIgnored private(set) var probeMessages: [String] = []
     private func trace(_ event: String, _ request: WatchTransportRequest) {
         if probeMessages.count == 24 { probeMessages.removeFirst() }
@@ -51,7 +57,10 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             clearConnection("On iPhone, open Echoelmusic and enable Apple Watch Remote in Song → Connect.")
             return
         }
-        if pending == nil { send(.status, session: session) }
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        if registrationOnly { return }
+        #endif
+        if pending == nil, statusDelivery == nil { send(.status, session: session) }
     }
 
     @discardableResult
@@ -67,9 +76,12 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         sequence += 1
         let sent = ContinuousClock.now
         let timestamp = phoneClock?.timestamp(at: sent, for: lease) ?? Date().timeIntervalSince1970
-        let request = WatchTransportRequest(action, client: client, sequence: sequence, lease: lease,
-                                           now: timestamp)
+        if action != .status || confirmation.map({ sent >= $0.until }) == true { confirmation = nil }
+        var message = WatchTransportRequest(action, client: client, sequence: sequence, lease: lease, now: timestamp)
+        if action == .status { message.confirmationID = confirmation?.command.id }
+        let request = message
         pending = request.id
+        if action == .status { statusDelivery = request.id }
         #if WATCH_TRANSPORT_ACCEPTANCE
         trace("send", request)
         #endif
@@ -81,7 +93,15 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             #if WATCH_TRANSPORT_ACCEPTANCE
             self.trace("timeout", request)
             #endif
-            self.clearConnection("No reply from the iPhone.")
+            if request.action == .status {
+                self.clearConnection("No reply from the iPhone.", keepingStatusDelivery: true)
+            } else {
+                self.pending = nil
+                self.playing = nil
+                self.confirmation = (request, .now + WatchTransportClock.replyLimit)
+                self.status = "Checking the command with the iPhone…"
+                self.refresh()
+            }
         }
         // WatchConnectivity calls both handlers on its own queue. In a main-actor method an
         // unannotated closure inherits isolation and traps before it can hop to the actor.
@@ -89,7 +109,9 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             Task { @MainActor in self?.received(data, for: request, sent: sent) }
         }, errorHandler: { @Sendable [weak self] _ in
             Task { @MainActor in
-                guard let self, self.pending == request.id else { return }
+                guard let self else { return }
+                if self.statusDelivery == request.id { self.statusDelivery = nil }
+                guard self.pending == request.id else { return }
                 self.clearConnection("Could not reach the iPhone. Check Apple Watch Remote in Song → Connect.")
             }
         })
@@ -97,6 +119,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     }
 
     private func received(_ data: Data, for request: WatchTransportRequest, sent: ContinuousClock.Instant) {
+        if statusDelivery == request.id { statusDelivery = nil }
         let received = ContinuousClock.now
         #if WATCH_TRANSPORT_ACCEPTANCE
         trace("callback", request)
@@ -122,25 +145,46 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             self.lease = lease
             self.playing = playing
             status = playing ? "Playing on iPhone" : "Stopped on iPhone"
-            if request.action != .status { lastCommand = reply }
+            if request.action != .status {
+                lastCommand = reply
+            } else if let confirmation {
+                if lease != confirmation.command.lease || received >= confirmation.until {
+                    self.confirmation = nil
+                } else if let verified = reply.commandReceipt?.verified(for: confirmation.command, poll: request, response: reply) {
+                    lastCommand = verified
+                    self.confirmation = nil
+                    #if WATCH_TRANSPORT_ACCEPTANCE
+                    trace("confirmed", confirmation.command)
+                    #endif
+                }
+            }
         case .off: clearConnection("On iPhone, enable Apple Watch Remote in Song → Connect.")
         case .refresh:
             clearConnection("Refreshing the iPhone connection…")
             // An age-rejected status has no lease and cannot authorize Play or Stop.
             // Reuse its time only to request a fresh, timestamped lease on the next poll.
             phoneClock = clock
-        case .busy: clearConnection("The iPhone transport is busy.")
+        case .busy:
+            // The phone may still be finishing the original Stop. The regular poll can ask again.
+            if request.action == .status, let confirmation, received < confirmation.until {
+                playing = nil
+                status = "The iPhone transport is busy."
+            } else {
+                clearConnection("The iPhone transport is busy.")
+            }
         case .failed: clearConnection("The iPhone could not change playback.")
         case .unavailable: clearConnection("Open Echoelmusic on the paired iPhone.")
         }
     }
 
-    private func clearConnection(_ message: String) {
+    private func clearConnection(_ message: String, keepingStatusDelivery: Bool = false) {
+        if !keepingStatusDelivery { statusDelivery = nil }
         timeout?.cancel()
         timeout = nil
         pending = nil
         playing = nil
         lastCommand = nil
+        confirmation = nil
         lease = nil
         phoneClock = nil
         client = UUID()

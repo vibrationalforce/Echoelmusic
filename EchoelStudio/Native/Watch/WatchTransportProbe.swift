@@ -27,6 +27,7 @@ enum WatchTransportProbe {
     @discardableResult
     static func start(_ remote: WatchTransportRemote, arguments: [String] = ProcessInfo.processInfo.arguments)
         -> Task<Void, Never>? {
+        guard !arguments.contains("--register-watch-transport") else { return nil }
         do {
             let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                         appropriateFor: nil, create: true)

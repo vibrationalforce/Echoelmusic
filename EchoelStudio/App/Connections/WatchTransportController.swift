@@ -63,6 +63,12 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
     #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
     @ObservationIgnored private var probeMessages: [String] = []
 
+    private func traceSimulator(_ event: String) {
+        if probeMessages.count == 24 { probeMessages.removeFirst() }
+        probeMessages.append(event)
+        if let session { writeSimulatorState(session) }
+    }
+
     /// Fresh installations can be paired before the phone recognizes its companion app.
     private func writeSimulatorState(_ session: WCSession) {
         let arguments = ProcessInfo.processInfo.arguments
@@ -95,6 +101,9 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
         // reachability and installation reports govern initiating transfers in the other direction.
         let available = session.map { ObjectIdentifier($0) == sender && $0.activationState == .activated && $0.isPaired } ?? false
         let now = Date().timeIntervalSince1970
+        #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+        if request.action != .status { traceSimulator("received \(request.action.rawValue) \(request.id.uuidString)") }
+        #endif
         let reply: WatchTransportReply
         switch gate.begin(request, enabled: enabled, available: available, playing: running, now: now) {
         case .reply(let result): reply = result
@@ -109,9 +118,8 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
             reply = gate.finish(request, playing: running)
         }
         #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
-        if probeMessages.count == 24 { probeMessages.removeFirst() }
-        probeMessages.append("\(request.action.rawValue) \(request.id.uuidString) \(reply.result.rawValue) age=\(now - request.sentAt)")
-        if let session { writeSimulatorState(session) }
+        let proof = reply.commandReceipt.map { " confirmed=\($0.id.uuidString)" } ?? ""
+        traceSimulator("\(request.action.rawValue) \(request.id.uuidString) \(reply.result.rawValue) age=\(now - request.sentAt)\(proof)")
         #endif
         return WatchTransportWire.encode(reply)
     }
