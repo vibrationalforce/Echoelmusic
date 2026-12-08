@@ -100,6 +100,29 @@ final class GrooveAndCycleTests: XCTestCase {
         XCTAssertNil(StepEditing.repeatLaneCycle(in: before, pitch: 36, cycleSteps: 0, step: step))
     }
 
+    func testPadAccentVariationIsSeededAndDoesNotMoveOtherPads() throws {
+        var (project, id) = try song()
+        let kicks = (0..<8).map { Note(pitch: 36, velocity: 100, start: Tick($0) * step, length: 20) }
+        let snare = Note(pitch: 38, velocity: 127, start: 4 * step, length: 30)
+        try Command.addNotes(id, kicks + [snare]).apply(to: &project)
+        let before = try clip(project, id)
+        let first = try XCTUnwrap(StepEditing.varyLaneAccents(in: before, pitch: 36, seed: 42, percent: 20))
+        let second = try XCTUnwrap(StepEditing.varyLaneAccents(in: before, pitch: 36, seed: 42, percent: 20))
+        var a = project, b = project
+        try first.apply(to: &a)
+        try second.apply(to: &b)
+        let updated = try clip(a, id)
+        XCTAssertEqual(updated, try clip(b, id), "same seed and source must replay identically")
+        XCTAssertTrue(updated.notes.contains(snare))
+        let changed = updated.notes.filter { $0.pitch == 36 }.sorted { $0.start < $1.start }
+        XCTAssertEqual(changed.map(\.id), kicks.map(\.id))
+        XCTAssertEqual(changed.map(\.start), kicks.map(\.start))
+        XCTAssertEqual(changed.map(\.length), kicks.map(\.length))
+        XCTAssertTrue(changed.contains { $0.velocity != 100 })
+        XCTAssertTrue(changed.allSatisfy { (80...120).contains($0.velocity) })
+        XCTAssertNil(StepEditing.varyLaneAccents(in: before, pitch: 36, seed: 1, percent: 51))
+    }
+
     func testSixteenthStepCanProduceSixteenMIDIRetriggers() throws {
         var (project, id) = try song()
         let first = Note(pitch: 36, velocity: 91, start: 0, length: step)
