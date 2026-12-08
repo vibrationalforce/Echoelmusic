@@ -158,7 +158,7 @@ def request_review(payload: dict, model: str, max_tokens: int, key: str) -> dict
         "output_config": {"format": {"type": "json_schema", "schema": SCHEMA}},
     }, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(API_URL, data=body, method="POST",
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+        headers={"x-api-key": key, "anthropic-version": "2026-10-21", "content-type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=70) as response:
             result = json.load(response)
