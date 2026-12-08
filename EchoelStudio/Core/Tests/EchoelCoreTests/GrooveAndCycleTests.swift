@@ -1,0 +1,95 @@
+import XCTest
+@testable import EchoelCore
+
+/// Musician outcomes: copy a pad's timing/dynamics, repeat a lane in its own meter,
+/// and retrigger a sixteenth without introducing a second pattern document.
+final class GrooveAndCycleTests: XCTestCase {
+    private let step = NoteEditing.Grid.sixteenth.rawValue
+
+    private func song() throws -> (Project, ClipID) {
+        var project = Project()
+        let track = TrackID(), clip = ClipID()
+        try Command.addTrack(id: track, name: "Drums", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: clip, name: "Beat",
+                               length: MusicalTime.ticksPerBar(.common)).apply(to: &project)
+        return (project, clip)
+    }
+
+    private func clip(_ project: Project, _ id: ClipID) throws -> Clip {
+        try XCTUnwrap(project.clip(id))
+    }
+
+    func testExtractedGrooveTransfersTimingAndRelativeVelocityWithoutChangingSource() throws {
+        var (project, id) = try song()
+        let source = [
+            Note(pitch: 42, velocity: 80, start: 20, length: 10),
+            Note(pitch: 42, velocity: 120, start: step + 35, length: 10),
+            Note(pitch: 42, velocity: 80, start: 2 * step + 50, length: 10),
+            Note(pitch: 42, velocity: 120, start: 3 * step + 5, length: 10)
+        ]
+        let target = (0..<8).map { Note(pitch: 36, velocity: 100, start: Tick($0) * step, length: 30) }
+        try Command.addNotes(id, source + target).apply(to: &project)
+        let before = try clip(project, id)
+        let groove = try XCTUnwrap(StepEditing.extractGroove(in: before, from: 42, step: step, cycleSteps: 4))
+        let edit = try XCTUnwrap(StepEditing.applyGroove(groove, in: before, excluding: 42))
+        try edit.apply(to: &project)
+        let after = try clip(project, id)
+        XCTAssertEqual(after.notes.filter { $0.pitch == 42 }, before.notes.filter { $0.pitch == 42 })
+        let kicks = after.notes.filter { $0.pitch == 36 }.sorted { $0.start < $1.start }
+        XCTAssertEqual(kicks.map(\.start), [20, step + 35, 2 * step + 50, 3 * step + 5,
+                                             4 * step + 20, 5 * step + 35, 6 * step + 50, 7 * step + 5])
+        XCTAssertEqual(kicks.map(\.velocity), [80, 120, 80, 120, 80, 120, 80, 120])
+        XCTAssertEqual(Set(kicks.map(\.id)), Set(target.map(\.id)), "a groove must keep note identity")
+        XCTAssertNil(StepEditing.applyGroove(groove, in: after, excluding: 42), "reapplying should be a no-op")
+    }
+
+    func testGrooveLeavesEmptyStepsAndDenseRepeatsUntouched() throws {
+        var (project, id) = try song()
+        let notes = [
+            Note(pitch: 42, velocity: 100, start: 24, length: 12),
+            Note(pitch: 36, velocity: 80, start: 0, length: 10),
+            Note(pitch: 36, velocity: 80, start: 60, length: 10),
+            Note(pitch: 38, velocity: 110, start: step, length: 10)
+        ]
+        try Command.addNotes(id, notes).apply(to: &project)
+        let before = try clip(project, id)
+        let groove = try XCTUnwrap(StepEditing.extractGroove(in: before, from: 42, step: step, cycleSteps: 4))
+        XCTAssertNil(StepEditing.applyGroove(groove, in: before, excluding: 42),
+                     "repeater notes and steps not in the source groove must not be collapsed")
+        XCTAssertNil(StepEditing.extractGroove(in: before, from: 39, step: step, cycleSteps: 4))
+        XCTAssertNil(StepEditing.extractGroove(in: before, from: 42, step: 0, cycleSteps: 4))
+    }
+
+    func testIndependentFiveStepLaneCyclePersistsAsOrdinaryNotes() throws {
+        var (project, id) = try song()
+        let source = [Note(pitch: 36, velocity: 93, start: 0, length: 60),
+                      Note(pitch: 36, velocity: 71, start: 3 * step + 8, length: 28)]
+        let snare = Note(pitch: 38, velocity: 110, start: 4 * step, length: 30)
+        try Command.addNotes(id, source + [snare]).apply(to: &project)
+        let before = try clip(project, id)
+        let commands = try XCTUnwrap(StepEditing.repeatLaneCycle(in: before, pitch: 36, cycleSteps: 5, step: step))
+        for command in commands { try command.apply(to: &project) }
+        let after = try clip(project, id)
+        XCTAssertTrue(after.notes.contains(snare))
+        XCTAssertEqual(after.notes.filter { $0.pitch == 36 }.map(\.start),
+                       [0, 3 * step + 8, 5 * step, 8 * step + 8, 10 * step, 13 * step + 8, 15 * step])
+        XCTAssertEqual(Set(after.notes.filter { $0.pitch == 36 }.prefix(2).map(\.id)), Set(source.map(\.id)))
+        XCTAssertNil(StepEditing.repeatLaneCycle(in: after, pitch: 36, cycleSteps: 5, step: step))
+        XCTAssertNil(StepEditing.repeatLaneCycle(in: before, pitch: 36, cycleSteps: 0, step: step))
+    }
+
+    func testSixteenthStepCanProduceSixteenMIDIRetriggers() throws {
+        var (project, id) = try song()
+        let first = Note(pitch: 36, velocity: 91, start: 0, length: step)
+        try Command.addNotes(id, [first]).apply(to: &project)
+        let before = try clip(project, id)
+        let cell = StepEditing.Cell(pitch: 36, index: 0)
+        let commands = try XCTUnwrap(StepEditing.repeated(cell, count: 16, in: before, step: step))
+        for command in commands { try command.apply(to: &project) }
+        let hits = cell.hits(in: try clip(project, id), step: step)
+        XCTAssertEqual(hits.count, 16)
+        XCTAssertEqual(hits.reduce(Tick(0)) { $0 + $1.length }, step)
+        XCTAssertEqual(hits.last.map { $0.start + $0.length }, step)
+        XCTAssertTrue(hits.allSatisfy { $0.length > 0 && $0.velocity == 91 })
+    }
+}
