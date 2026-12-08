@@ -69,6 +69,15 @@ public struct SynthPatch: Equatable, Codable, Sendable {
     }
 }
 
+/// Expression for one addressed native MIDI 2.0 strike. A detached strike keeps its sound.
+public enum SynthNoteExpression: Equatable, Sendable {
+    case pitchBend(UInt32)
+    case pressure(UInt32)
+    case brightness(UInt32)
+    case reset
+    case detach
+}
+
 /// One note's signal path: oscillator → filter (opened by its own envelope) → amp envelope.
 public struct SynthVoice: Sendable {
     public private(set) var pitch: UInt8 = 0
@@ -89,6 +98,8 @@ public struct SynthVoice: Sendable {
     fileprivate var noteOwner: UInt64 = 0
     private var noteBend: Float = 1
     fileprivate var noteBendTarget: Float = 1
+    fileprivate var notePressureGain: Float = 1
+    fileprivate var noteBrightnessOctaves: Float = 0
     private let noteBendPole: Float
     /// While a slide glides: the increment it goes to (`slide(…)`), in octaves, and how far it
     /// moves each sample. `glideOctaves` is where it is.
@@ -249,6 +260,8 @@ public struct SynthVoice: Sendable {
         noteOwner = owner
         noteBend = 1
         noteBendTarget = 1
+        notePressureGain = 1
+        noteBrightnessOctaves = 0
     }
 
     /// The key is up but the pedal holds the note.
@@ -289,9 +302,9 @@ public struct SynthVoice: Sendable {
         let first = buffer.startIndex
         var amount = patch.filterEnvelopeAmount.isFinite ? Swift.min(Swift.max(patch.filterEnvelopeAmount, 0), 8) : 0
         if accented { amount += PolySynth.accentOctaves * Self.clampedAccent(patch.accent) }
-        let targetOctaves = Self.octaves(patch.cutoff)
+        let targetOctaves = Self.octaves(patch.cutoff) + noteBrightnessOctaves
         let targetResonance = Self.clampedResonance(patch.resonance)
-        let targetLevel = Self.voiceLevel(patch)
+        let targetLevel = Self.voiceLevel(patch) * notePressureGain
         let targetCharacter = Self.clampedCharacter(patch.character)
         let usesLadder = patch.filterModel == .ladder
         if patch.engine == .pluck { source.setPluckRing(decaySeconds: patch.ampEnvelope.decay, sustain: patch.ampEnvelope.sustain,
@@ -505,14 +518,29 @@ public struct PolySynth: Sendable {
     /// Native MIDI 2.0 per-note pitch bend. The built-in synth uses its two-semitone range.
     /// Validate the original address even when multiple physical keys map to one sounding pitch.
     public mutating func bendNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool = false) {
+        applyNoteExpression(detach ? .detach : .pitchBend(value), pitch: pitch, owner: owner)
+    }
+
+    /// Pressure adds up to 3 dB, and brightness moves the cutoff up to two octaves
+    /// either side of its patch setting. Both use the voice's existing parameter glides.
+    public mutating func applyNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64) {
         guard owner != 0 else { return }
         for i in voices.indices where voices[i].isHeld && voices[i].pitch == pitch && voices[i].noteOwner == owner {
-            if detach {
+            switch expression {
+            case .pitchBend(let value):
+                let centered = Float(Int64(value) - 0x8000_0000) / 2_147_483_648
+                voices[i].noteBendTarget = exp2f(centered * Self.bendRange / 12)
+            case .pressure(let value):
+                voices[i].notePressureGain = 1 + 0.41253754 * (Float(value) / Float(UInt32.max))
+            case .brightness(let value):
+                voices[i].noteBrightnessOctaves = Float(Int64(value) - 0x8000_0000) / 1_073_741_824
+            case .reset:
+                voices[i].noteBendTarget = 1
+                voices[i].notePressureGain = 1
+                voices[i].noteBrightnessOctaves = 0
+            case .detach:
                 voices[i].noteOwner = 0
-                return
             }
-            let centered = Float(Int64(value) - 0x8000_0000) / 2_147_483_648
-            voices[i].noteBendTarget = exp2f(centered * Self.bendRange / 12)
         }
     }
 

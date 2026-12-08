@@ -189,6 +189,11 @@ public enum LoopRecording {
 
     // MARK: - MIDI
 
+    public enum NoteControl: Equatable, Sendable {
+        case bend(UInt32)
+        case detach
+    }
+
     /// A message played while a MIDI take recorded, at the moment it was played.
     public struct Event: Equatable, Sendable {
         public var moment: Moment
@@ -196,7 +201,12 @@ public enum LoopRecording {
         public var data1: UInt8
         public var data2: UInt8
 
-        public init(moment: Moment, status: UInt8, data1: UInt8, data2: UInt8) {
+        public var owner: UInt64
+        public var noteControl: NoteControl?
+
+        public init(moment: Moment, status: UInt8, data1: UInt8, data2: UInt8, owner: UInt64 = 0, noteControl: NoteControl? = nil) {
+            self.owner = owner
+            self.noteControl = noteControl
             self.moment = moment
             self.status = status
             self.data1 = data1
@@ -228,15 +238,27 @@ public enum LoopRecording {
         for event in events {
             let (pass, sample) = passes.locate(event.moment, latency: latency)
             let at = tick(sample)
-            var take = takes[pass] ?? MIDITake()
+            if let control = event.noteControl {
+                switch control {
+                case .bend(let value):
+                    takes[pass, default: MIDITake()].noteBend(pitch: Int(event.data1), owner: event.owner, value: value, at: at)
+                case .detach:
+                    takes[pass, default: MIDITake()].detachNote(pitch: Int(event.data1), owner: event.owner)
+                }
+                continue
+            }
             switch event.status & 0xF0 {
-            case 0x90 where event.data2 > 0: take.noteOn(pitch: Int(event.data1), velocity: Int(event.data2), at: at)
-            case 0x80, 0x90: take.noteOff(pitch: Int(event.data1), at: at)
-            case 0xE0: take.control(.pitchBend, value: Int(event.data1 & 0x7F) | Int(event.data2 & 0x7F) << 7, at: at)
-            case 0xB0: take.control(.controller(number: Int(event.data1)), value: Int(event.data2), at: at)
+            case 0x90 where event.data2 > 0:
+                takes[pass, default: MIDITake()].noteOn(pitch: Int(event.data1), velocity: Int(event.data2), at: at, owner: event.owner)
+            case 0x80, 0x90:
+                takes[pass, default: MIDITake()].noteOff(pitch: Int(event.data1), at: at)
+            case 0xE0:
+                let value = Int(event.data1 & 0x7F) | Int(event.data2 & 0x7F) << 7
+                takes[pass, default: MIDITake()].control(.pitchBend, value: value, at: at)
+            case 0xB0:
+                takes[pass, default: MIDITake()].control(.controller(number: Int(event.data1)), value: Int(event.data2), at: at)
             default: break
             }
-            takes[pass] = take
         }
         let last = passes.locate(end, latency: latency)
         let first = passes.locate(start, latency: latency)

@@ -1,4 +1,4 @@
-# The Echoel song format (formats 5 and 6)
+# The Echoel song format (formats 5, 6 and 7)
 
 A song is a folder ending in `.echoel` — a package of the type `com.echoelmusic.song`, which the
 Files app shows as one file and opens in Echoel:
@@ -21,11 +21,11 @@ that would be larger fails, and the song on disk stays as it was.
 
 ## Versioning
 
-- `formatVersion` (integer) is required. This document describes **5 and 6**. The current reader opens formats 1 through 6.
-  Format 6 protects authored spatial objects. A song without one is saved as format 5.
+- `formatVersion` (integer) is required. This document describes **5, 6 and 7**. The current reader opens formats 1 through 7.
+  Format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
 - A file with a **newer** number is refused rather than opened with parts missing; a number below
   1 is refused as damaged.
-- Saving selects the version required by the song. Undoing the first 3D placement or removing the last one returns it to format 5.
+- Saving selects the version required by the song. Undo or removal restores the lowest version that can preserve the remaining song.
 - Where this document says what an earlier format-4 build does with a field added inside format 4
   (ignores it, opens the song without it), it speaks of files a format-4 build wrote. A song saved
   as format 5 opens in no format-4 build: each refuses it as newer by its `formatVersion`, before it
@@ -199,7 +199,7 @@ The three optional automation lanes use the existing track address and point for
 keys `object.azimuth`, `object.elevation` and `object.distance`. ADM-OSC and the exported
 ADM BWF use the same authored coordinates. An ADM BWF object ID uses the hexadecimal value
 0x1001 plus the assigned number. Absent an authored position, the stereo pan supplies the
-azimuth with zero elevation and unit distance as in earlier songs. Songs with an authored object are written as format 6, so earlier native readers
+azimuth with zero elevation and unit distance as in earlier songs. Songs with an authored object require at least format 6, so earlier native readers
 refuse them before editing. Removing the last object, including through Undo, restores format 5.
 
 **Plugin component:** `{type, subtype, manufacturer, name, manufacturerName}` — an Audio Unit by
@@ -346,6 +346,14 @@ adds their releases at that boundary. Source identity is local to the capture. T
 shared file contains the performance and never includes a device identifier.
 
 **Note:** `{id, pitch, velocity, start, length}`, start relative to the clip.
+
+**Note pitch curves (format 7).** A note with a recorded MIDI 2.0 pitch gesture contains an optional
+`pitchBends` array. Each point has an `offset` in whole ticks from the note attack and a `value`
+between 0 and 4,294,967,295 inclusive. The neutral value is 2,147,483,648. Offsets increase strictly,
+starting at zero or later and ending before the note length. A value holds until the next point or
+the end of the note. The built-in synth uses its existing ±2-semitone range. A single-channel MIDI 1
+file carries the notes and channel wheel. A native MIDI 2.0 performance can preserve its original
+addressed messages separately.
 
 **Control change:** `{id, kind, start, value}` where `kind` is `{"pitchBend": {}}` or
 `{"controller": {"number": n}}`. A placement that bends the wheel or holds the sustain pedal

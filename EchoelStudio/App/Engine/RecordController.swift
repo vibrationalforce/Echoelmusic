@@ -352,7 +352,7 @@ final class RecordController {
         let time = TimeConversion(tempoMap: engine.playedTempoMap(of: store.project), sampleRate: rate)
         let events = captured.map {
             LoopRecording.Event(moment: LoopRecording.Moment(sample: $0.sample, played: $0.played),
-                                status: $0.status, data1: $0.data1, data2: $0.data2)
+                                status: $0.status, data1: $0.data1, data2: $0.data2, owner: $0.owner, noteControl: $0.noteControl)
         }
         // The bars of the meter the take was played in (a jam host's while following one).
         let meter = engine.playedMeterMap(of: store.project)

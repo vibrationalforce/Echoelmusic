@@ -152,7 +152,11 @@ extension MPEPointEdit {
               try Self.boundedRead(oldFile) == original else { throw SaveError.changed }
         guard store.project.clip(id) == nil, let newFile = MPEPerformance.url(for: id, in: package) else { throw SaveError.occupied }
         let bytes = try edited(voiceID: voiceID, pointID: pointID, value: value)
-        let notes = source.notes.map { Note(pitch: $0.pitch, velocity: $0.velocity, start: $0.start, length: $0.length) }
+        let notes = source.notes.map { note in
+            var copy = note
+            copy.id = NoteID()
+            return copy
+        }
         let controls = source.controls.map { ControlChange(kind: $0.kind, start: $0.start, value: $0.value) }
         let name = Names.unique(Names.derived(source.name, suffix: " · MPE edit"), taken: owner.clips.map(\.name))
         var commands: [Command] = [.createClip(track: track, id: id, name: name, length: source.length)]

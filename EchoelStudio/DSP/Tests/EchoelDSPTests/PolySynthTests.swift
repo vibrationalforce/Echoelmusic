@@ -212,6 +212,40 @@ final class PolySynthTests: XCTestCase {
         XCTAssertEqual(cycles.reduce(0, +) / Float(cycles.count), temperament.frequency(of: 64), accuracy: 0.3)
     }
 
+    func testNativePressureAndBrightnessCannotAlterAReleasedOrReusedVoice() {
+        let patch = SynthPatch(waveform: .saw, cutoff: 600, filterEnvelopeAmount: 0,
+                               ampEnvelope: .init(attack: 0.001, decay: 0.01, sustain: 1, release: 0.01))
+        var reference = PolySynth(patch: patch, voiceCount: 1, sampleRate: rate)
+        var played = PolySynth(patch: patch, voiceCount: 1, sampleRate: rate)
+        reference.noteOn(pitch: 60, velocity: 80, owner: 11)
+        played.noteOn(pitch: 60, velocity: 80, owner: 11)
+        reference.applyNoteExpression(.pressure(.max), pitch: 60, owner: 11)
+        played.applyNoteExpression(.pressure(.max), pitch: 60, owner: 11)
+        XCTAssertEqual(render(&reference, frames: 512), render(&played, frames: 512))
+        reference.sustain(true)
+        played.sustain(true)
+        reference.noteOff(pitch: 60)
+        played.noteOff(pitch: 60)
+        played.applyNoteExpression(.pressure(0), pitch: 60, owner: 11)
+        played.applyNoteExpression(.brightness(0), pitch: 60, owner: 11)
+        XCTAssertEqual(render(&reference, frames: 1_024), render(&played, frames: 1_024),
+                       "pedalling keeps the release's timbre; the physical key is up")
+        reference.sustain(false)
+        played.sustain(false)
+        _ = render(&reference, seconds: 0.5)
+        _ = render(&played, seconds: 0.5)
+        reference.noteOn(pitch: 60, velocity: 80, owner: 22)
+        played.noteOn(pitch: 60, velocity: 80, owner: 22)
+        played.applyNoteExpression(.pressure(.max), pitch: 60, owner: 11)
+        played.applyNoteExpression(.brightness(.max), pitch: 60, owner: 11)
+        XCTAssertEqual(render(&reference, frames: 2_048), render(&played, frames: 2_048))
+        var fresh = PolySynth(patch: patch, voiceCount: 1, sampleRate: rate)
+        fresh.noteOn(pitch: 60, velocity: 80, owner: 22)
+        _ = render(&fresh, frames: 2_048)
+        XCTAssertEqual(render(&fresh, frames: 2_048), render(&played, frames: 2_048),
+                       "the new owner starts at the original patch level and cutoff")
+    }
+
     func testNativePerNoteBendDetachesAndCannotFollowAReassignedVoice() {
         var patch = SynthPatch(waveform: .sine, cutoff: 18_000, filterEnvelopeAmount: 0)
         patch.ampEnvelope = .init(attack: 0.001, decay: 0.01, sustain: 1, release: 0.05)

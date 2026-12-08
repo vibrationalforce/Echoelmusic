@@ -202,6 +202,10 @@ public final class SynthKernel: @unchecked Sendable {
         synth.noteOn(pitch: pitch, velocity: velocity, owner: owner)
     }
 
+    public func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64) {
+        synth.applyNoteExpression(expression, pitch: pitch, owner: owner)
+    }
+
     public func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool) {
         synth.bendNote(pitch: pitch, owner: owner, value: value, detach: detach)
     }

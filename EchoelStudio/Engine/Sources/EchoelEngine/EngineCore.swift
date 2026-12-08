@@ -81,9 +81,11 @@ public final class EngineCore: @unchecked Sendable {
     private let anchorTick = Atomic<UInt64>(0)
     private let anchorSamplesPerTick = Atomic<UInt64>(0)
     /// Both native and byte events use one fixed-size FIFO so a bend cannot overtake its note.
+    public typealias NoteExpression = SynthNoteExpression
+
     private enum LiveEvent: Sendable {
         case midi(slot: Int, status: UInt8, pitch: UInt8, value: UInt8, owner: UInt64)
-        case bend(slot: Int, pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool)
+        case expression(slot: Int, pitch: UInt8, owner: UInt64, NoteExpression)
     }
     private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0))
     /// Controller → render: a live event did not fit into `live` and was lost. It may have been
@@ -813,9 +815,16 @@ public final class EngineCore: @unchecked Sendable {
 
     /// Same serialized producer as `playLive`. Dropping a bend does not strand a note.
     public func bendLiveNote(slot: Int, pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool = false) {
+        applyLiveNoteExpression(detach ? .detach : .pitchBend(value), slot: slot, pitch: pitch, owner: owner)
+    }
+
+    public func applyLiveNoteExpression(_ expression: NoteExpression, slot: Int, pitch: UInt8, owner: UInt64) {
         guard slot >= 0, slot < slotCapacity, slot <= 0xFF, pitch < 128, owner != 0 else { return }
-        let event = LiveEvent.bend(slot: slot, pitch: pitch, owner: owner, value: value, detach: detach)
-        if !live.push(event, reserving: detach ? 0 : 1), detach { liveDropped.store(true, ordering: .releasing) }
+        let event = LiveEvent.expression(slot: slot, pitch: pitch, owner: owner, expression)
+        let managesVoice = expression == .detach || expression == .reset
+        if !live.push(event, reserving: managesVoice ? 0 : 1), managesVoice {
+            liveDropped.store(true, ordering: .releasing)
+        }
     }
 
     /// The playhead in samples, for a small leaf view — never for a view body that hosts menus.
@@ -1342,9 +1351,12 @@ public final class EngineCore: @unchecked Sendable {
             index.visit(before: cursor, releasingAfter: { off in
                 let event = events[off]
                 return snapshot.time.sample(at: base + event.tick, nudge: event.nudge) > sample
-            }, attack: { on in play(events[on], on: lane, offset: 0) })
+            }, attack: { on in play(events[on], on: lane, offset: 0) },
+               bend: { point in play(events[point], on: lane, offset: 0) })
         }
     }
+
+    private static let sequenceNoteOwner: UInt64 = 2
 
     private func play(_ event: PlaybackPlan.NoteEvent, on lane: EngineSnapshot.Lane, offset: Int) {
         // Every sequenced or arpeggiated event reaches an instrument here, so what the sequencer
@@ -1352,10 +1364,15 @@ public final class EngineCore: @unchecked Sendable {
         switch event.kind {
         case .noteOn: soundingNotes.sequencedOn(lane.slot, event.pitch)
         case .noteOff: soundingNotes.sequencedOff(lane.slot, event.pitch)
+        case let .notePitchBend(value):
+            // Live UMP owners are odd. The sequencer owns one resolved note per slot and pitch.
+            kernel(lane.slot, lane.builtInIndex)?.bendLiveNote(pitch: event.pitch, owner: Self.sequenceNoteOwner, value: value, detach: false)
+            return
         case .pitchBend, .control: soundingNotes.sequencerMovedControllers(lane.slot)
         }
         if lane.slot == noteOutSlot.load(ordering: .relaxed) {
             switch event.kind {
+            case .notePitchBend: break
             case .noteOn(let velocity): sendNote(0x90, event.pitch, velocity, at: offset)
             case .noteOff: sendNote(0x80, event.pitch, 0, at: offset)
             case let .pitchBend(value): sendNote(0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), at: offset)
@@ -1367,7 +1384,8 @@ public final class EngineCore: @unchecked Sendable {
         // and the pedal too).
         if let builtIn = kernel(lane.slot, lane.builtInIndex) {
             switch event.kind {
-            case .noteOn(let velocity): builtIn.receive(status: 0x90, event.pitch, velocity)
+            case .notePitchBend: break
+            case .noteOn(let velocity): builtIn.liveNoteOn(pitch: event.pitch, velocity: velocity, owner: Self.sequenceNoteOwner)
             case .noteOff: builtIn.receive(status: 0x80, event.pitch, 0)
             case let .pitchBend(value): builtIn.receive(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F))
             case let .control(number, value): builtIn.receive(status: 0xB0, number, value)
@@ -1378,6 +1396,7 @@ public final class EngineCore: @unchecked Sendable {
         // instrument from a later build is kept in the song and silent here.
         guard lane.device == .plugin, let unit = lane.unit else { return }
         switch event.kind {
+        case .notePitchBend: break
         case .noteOn(let velocity): unit.noteOn(pitch: event.pitch, velocity: velocity, offset: offset)
         case .noteOff: unit.noteOff(pitch: event.pitch, offset: offset)
         case let .pitchBend(value): unit.control(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), offset: offset)
@@ -1960,8 +1979,8 @@ public final class EngineCore: @unchecked Sendable {
 
     private func playLiveEvents() {
         while let event = live.pop() {
-            if case let .bend(slot, pitch, owner, value, detach) = event {
-                kernel(slot, deviceIndices[slot])?.bendLiveNote(pitch: pitch, owner: owner, value: value, detach: detach)
+            if case let .expression(slot, pitch, owner, expression) = event {
+                kernel(slot, deviceIndices[slot])?.applyLiveNoteExpression(expression, pitch: pitch, owner: owner)
                 continue
             }
             guard case let .midi(slot, status, pitch, value, owner) = event else { continue }

@@ -481,6 +481,58 @@ final class EngineCoreTests: XCTestCase {
         XCTAssertLessThan(amplitude(at: 987.7666), unchanged * 0.03, "this was not a channel-wide bend")
     }
 
+    func testNativePressureAndBrightnessAreAudibleOnlyOnTheirAddressedStrike() throws {
+        var tune = try song([[]])
+        for (parameter, value): (SynthParameter, Double) in [(.waveform, 0), (.cutoff, 200), (.resonance, 0.05), (.filterAmount, 0)] {
+            try Command.setInstrumentParameter(tune.tracks[0], key: parameter.key.rawValue, value: value).apply(to: &tune.project)
+        }
+
+        // Read the addressed gesture from the same UMP words delivered to a native input port.
+        // The other note shares its channel and the control sends the same key in a different group.
+        func chord(_ words: [(UInt32, UInt32)]) throws -> [Float] {
+            let engine = core()
+            publish(tune.project, to: engine)
+            for key: UInt8 in [69, 81] {
+                let strike = try XCTUnwrap(UMP.Message(0x4592_0000 | UInt32(key) << 8, 0xa000_0000))
+                engine.playLive(slot: 0, status: 0x92, key, 80, noteOwner: strike.liveNoteOwner(source: 8, key: key))
+            }
+            for (first, second) in words {
+                let message = try XCTUnwrap(UMP.Message(first, second))
+                let addressed = try XCTUnwrap(message.noteExpression)
+                engine.applyLiveNoteExpression(addressed.expression, slot: 0, pitch: addressed.key,
+                                               owner: message.liveNoteOwner(source: 8, key: addressed.key))
+            }
+            _ = render(engine, frames: 12_000)
+            return render(engine, frames: 12_000).left
+        }
+        func amplitude(_ samples: [Float], at frequency: Double) -> Double {
+            var real = 0.0, imaginary = 0.0
+            for (i, sample) in samples.enumerated() {
+                let phase = 2 * .pi * frequency * Double(i) / rate
+                real += Double(sample) * cos(phase)
+                imaginary += Double(sample) * sin(phase)
+            }
+            return 2 * hypot(real, imaginary) / Double(samples.count)
+        }
+        let reference = try chord([])
+        let pressure = try chord([(0x45a2_4500, .max)])
+        let bright = try chord([(0x4502_454a, .max)])
+        let dark = try chord([(0x4502_454a, 0)])
+        let lower = amplitude(reference, at: 440), upper = amplitude(reference, at: 880)
+        XCTAssertGreaterThan(lower, 0.001)
+        XCTAssertGreaterThan(upper, 0.001)
+        XCTAssertEqual(amplitude(pressure, at: 440) / lower, 1.4125, accuracy: 0.02)
+        XCTAssertGreaterThan(amplitude(bright, at: 440), lower * 1.2)
+        XCTAssertLessThan(amplitude(dark, at: 440), lower * 0.25)
+        for samples in [pressure, bright, dark] {
+            XCTAssertEqual(amplitude(samples, at: 880) / upper, 1, accuracy: 0.025)
+        }
+        XCTAssertEqual(try chord([(0x47a2_4500, .max), (0x4702_454a, 0)]), reference)
+        XCTAssertEqual(try chord([(0x45a2_4500, 0), (0x4502_454a, 0x8000_0000)]), reference)
+        XCTAssertEqual(try chord([(0x45a2_4500, .max), (0x4502_454a, 0), (0x45f2_4501, 0)]), reference)
+        XCTAssertEqual(try chord([(0x45a2_4500, .max), (0x45f2_4502, 0), (0x45a2_4500, 0)]), pressure)
+    }
+
     /// A live event the ring had no room for may have been a key's release: then everything
     /// sounding ends, so the key is not left hanging.
     func testAKeyWhoseReleaseWasLostInAFullRingDoesNotHang() throws {

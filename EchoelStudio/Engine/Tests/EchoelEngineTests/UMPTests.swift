@@ -43,6 +43,19 @@ final class UMPTests: XCTestCase {
         XCTAssertEqual(words.1, 0x8000_0000)
     }
 
+    func testOnlyRegisteredBrightnessAndPolyPressureAddressTheInternalVoice() throws {
+        let pressure = try XCTUnwrap(Message(0x47a3_4500, 0x1337_cafe)?.noteExpression)
+        XCTAssertEqual(pressure.key, 69)
+        XCTAssertEqual(pressure.expression, .pressure(0x1337_cafe))
+        let brightness = try XCTUnwrap(Message(0x4703_454a, 0x8765_4321)?.noteExpression)
+        XCTAssertEqual(brightness.key, 69)
+        XCTAssertEqual(brightness.expression, .brightness(0x8765_4321))
+        XCTAssertNil(Message(0x4713_454a, .max)?.noteExpression, "assignable 74 belongs to the controller")
+        XCTAssertNil(Message(0x4703_4549, .max)?.noteExpression, "a different registered dimension")
+        XCTAssertNil(Message(0x47b3_4a00, .max)?.noteExpression, "channel CC74 keeps its ordinary route")
+        XCTAssertNil(Message(0x47d3_0000, .max)?.noteExpression, "channel aftertouch has no note address")
+    }
+
     func testInvalidPacketsAreDropped() {
         XCTAssertNil(Message(0x2090_3C64, 0), "a MIDI 1.0 word is not a MIDI 2.0 message")
         XCTAssertNil(Message(0x4070_0000, 0), "opcode 7 is undefined")

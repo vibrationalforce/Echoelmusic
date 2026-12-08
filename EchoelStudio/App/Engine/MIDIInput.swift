@@ -35,6 +35,8 @@ final class LiveRouter: Sendable {
         let status: UInt8
         let data1: UInt8
         let data2: UInt8
+        var owner: UInt64 = 0
+        var noteControl: LoopRecording.NoteControl?
     }
 
     /// Nil while nothing records. The MIDI thread appends; never the render thread.
@@ -162,11 +164,22 @@ final class LiveRouter: Sendable {
 
     /// Resolve the physical key through the same scale lock and track selection as its strike.
     /// The render thread checks the owner again because its voice may since have been stolen.
-    func bendHeldKey(source: UInt8, channel: UInt8, key: UInt8, owner: UInt64, value: UInt32, detach: Bool = false) -> Bool {
+    func applyToHeldKey(_ expression: EngineCore.NoteExpression, source: UInt8, channel: UInt8, key: UInt8, owner: UInt64) -> Bool {
         target.withLock { state in
             guard let core = state.core, let held = state.keys.held(source: source, channel: channel, key: key, owner: owner),
                   state.directSynthSlots.contains(held.slot) else { return false }
-            core.bendLiveNote(slot: held.slot, pitch: held.pitch, owner: owner, value: value, detach: detach)
+            core.applyLiveNoteExpression(expression, slot: held.slot, pitch: held.pitch, owner: owner)
+            let control: LoopRecording.NoteControl
+            switch expression {
+            case .pitchBend(let value): control = .bend(value)
+            case .reset: control = .bend(0x8000_0000)
+            case .detach: control = .detach
+            default: return true
+            }
+            capture.withLock { events in
+                events?.append(Captured(sample: core.positionSample, played: core.playedFrames, status: 0, data1: held.pitch,
+                                        data2: 0, owner: owner, noteControl: control))
+            }
             return true
         }
     }
@@ -221,7 +234,7 @@ final class LiveRouter: Sendable {
                 guard events != nil else { return }
                 if isNote {
                     for note in decided.notes {
-                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity))
+                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner))
                     }
                 } else {
                     events?.append(Captured(sample: sample, played: played, status: status, data1: data1, data2: data2))
@@ -364,6 +377,17 @@ final class ControlInbox: Sendable {
         case 0xD0: return data1 == 0
         case 0xA0: return data2 == 0
         default: return false
+        }
+    }
+
+    /// During learn, only returns to neutral reach a sounding note.
+    func playsLive(_ expression: EngineCore.NoteExpression) -> Bool {
+        guard learning.load(ordering: .acquiring) else { return true }
+        switch expression {
+        case .pitchBend(let value), .brightness(let value):
+            return abs(Int(UMP.scaleDown(value, from: 32, to: 14)) - 8192) <= 128
+        case .pressure(let value): return UMP.scaleDown(value, from: 32, to: 7) == 0
+        case .reset, .detach: return true
         }
     }
 
@@ -1150,19 +1174,24 @@ final class MIDIInput {
                 } else if type == 0x4, i + 1 < words.count, let message = UMP.Message(word, words[i + 1]) {
                     router.recordOriginalMIDI2(source: originalSource, time: packet.pointee.timeStamp,
                                                first: word, second: words[i + 1])
-                    if case let .perNotePitchBend(key, value) = message.kind {
-                        let owner = message.liveNoteOwner(source: originalSource, key: key)
-                        // Match the learn mode's dead band for a wheel returning to centre.
-                        let bend = UMP.scaleDown(value, from: 32, to: 14)
-                        if inbox.playsLive(status: 0xE0, UInt8(bend & 127), UInt8(bend >> 7)),
-                           !router.bendHeldKey(source: source, channel: message.channel, key: key, owner: owner, value: value),
-                           unheard.post() { drainUnheard = true }
-                    } else if case let .perNoteManagement(key, detach, reset) = message.kind {
-                        if detach || reset {
-                            let owner = message.liveNoteOwner(source: originalSource, key: key)
-                            _ = router.bendHeldKey(source: source, channel: message.channel, key: key, owner: owner,
-                                                   value: UMP.centre32, detach: detach)
+                    if let addressed = message.noteExpression {
+                        let owner = message.liveNoteOwner(source: originalSource, key: addressed.key)
+                        if inbox.playsLive(addressed.expression),
+                           !router.applyToHeldKey(addressed.expression, source: source, channel: message.channel,
+                                                  key: addressed.key, owner: owner) {
+                            switch addressed.expression {
+                            case .pressure:
+                                // A hosted unit still receives its normal MIDI 1 poly-pressure event.
+                                if let byte = message.liveMIDI1?.first {
+                                    play(byte.status, byte.data1, byte.data2, normalized: Double(byte.data2) / 127, owner: owner)
+                                }
+                            case .pitchBend, .brightness:
+                                if unheard.post() { drainUnheard = true }
+                            case .reset, .detach: break
+                            }
                         }
+                    } else if case .perNoteManagement = message.kind {
+                        // Neither flag set: the message has no effect.
                     } else if let bytes = message.liveMIDI1 {
                         let normalized = message.normalizedControl
                         for byte in bytes {

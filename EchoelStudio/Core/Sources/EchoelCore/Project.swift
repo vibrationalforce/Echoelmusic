@@ -9,11 +9,13 @@ public struct Project: Codable, Equatable, Sendable {
     /// 4 (2026-10-29): video tracks and video media files; an older file has neither (wave W7).
     /// 5 (2026-11-27): `bodyTakes`, optional; an older file opens with none (body recording BR-2).
     /// 6: a track can carry an authored 3D object. Older writers would discard the object.
-    public static let currentFormatVersion = 6
+    /// 7: an editable note can carry its MIDI 2.0 pitch curve in note-relative ticks.
+    public static let currentFormatVersion = 7
     /// Songs without spatial objects remain editable on format-5 builds.
     public static let baselineFormatVersion = 5
     private static func version(for tracks: [Track]) -> Int {
-        tracks.contains { $0.spatialObject != nil } ? currentFormatVersion : baselineFormatVersion
+        if tracks.contains(where: { $0.clips.contains(where: \.hasPitchBends) }) { return 7 }
+        return tracks.contains { $0.spatialObject != nil } ? 6 : baselineFormatVersion
     }
 
     /// The reader version required by the current contents, including after undo or track removal.
@@ -169,8 +171,8 @@ public struct Project: Codable, Equatable, Sendable {
         storedSubtitles = subtitles.isEmpty ? nil : subtitles
         tracks = try c.decode([Track].self, forKey: .tracks)
         formatVersion = Self.version(for: tracks)
-        if stored < 6 && formatVersion == 6 {
-            throw DecodingError.dataCorruptedError(forKey: .tracks, in: c, debugDescription: "format 6 protects authored spatial objects")
+        if formatVersion > Self.baselineFormatVersion && stored < formatVersion {
+            throw DecodingError.dataCorruptedError(forKey: .tracks, in: c, debugDescription: "the stored tracks require format \(formatVersion)")
         }
         scenes = try c.decode([Scene].self, forKey: .scenes)
         master = try c.decode(MixerStrip.self, forKey: .master)
@@ -463,7 +465,11 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
     public var name: String
     /// Loop length. Notes are positioned relative to the clip start.
     public var length: Tick
-    public var notes: [Note]
+    public var notes: [Note] {
+        didSet { hasPitchBends = notes.contains { $0.pitchBends != nil } }
+    }
+    /// Keep document-version checks independent of note count when moving a fader.
+    private(set) var hasPitchBends: Bool
     /// Set for an audio clip, a session loop on an audio track: the stretch of a file it plays,
     /// from the start of each pass. An audio clip has no notes.
     public var audio: ClipAudio?
@@ -476,6 +482,7 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
         self.name = name
         self.length = length
         self.notes = notes
+        self.hasPitchBends = notes.contains { $0.pitchBends != nil }
         self.audio = audio
         self.controls = controls
     }
@@ -488,6 +495,7 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
         name = try c.decode(String.self, forKey: .name)
         length = try c.decode(Tick.self, forKey: .length)
         notes = try c.decode([Note].self, forKey: .notes)
+        hasPitchBends = notes.contains { $0.pitchBends != nil }
         audio = try c.decodeIfPresent(ClipAudio.self, forKey: .audio)
         controls = try c.decodeIfPresent([ControlChange].self, forKey: .controls) ?? []
     }
@@ -533,14 +541,45 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
     public var pitch: Int
     public var velocity: Int
     public var start: Tick
-    public var length: Tick
+    public var length: Tick {
+        didSet {
+            if let last = pitchBends?.last, last.offset >= length {
+                let kept = pitchBends?.prefix { $0.offset < length } ?? []
+                pitchBends = kept.isEmpty ? nil : Array(kept)
+            }
+        }
+    }
+    /// Nil in older songs. Each point holds its 32-bit MIDI value until the next point or release.
+    public var pitchBends: [PitchBend]?
 
-    public init(id: NoteID = NoteID(), pitch: Int, velocity: Int = 100, start: Tick, length: Tick) {
+    public struct PitchBend: Codable, Equatable, Sendable {
+        public var offset: Tick
+        public var value: UInt32
+        public init(offset: Tick, value: UInt32) {
+            self.offset = offset
+            self.value = value
+        }
+
+        /// Clip a note-relative step curve, carrying the sounding value into a cut note.
+        static func slice(_ points: [Self]?, from start: Tick, length: Tick) -> [Self]? {
+            guard let points else { return nil }
+            var kept = points.filter { $0.offset >= start && $0.offset - start < length }
+                .map { Self(offset: $0.offset - start, value: $0.value) }
+            if kept.first?.offset != 0, let previous = points.last(where: { $0.offset < start }),
+               previous.value != 0x8000_0000 {
+                kept.insert(Self(offset: 0, value: previous.value), at: 0)
+            }
+            return kept.isEmpty ? nil : kept
+        }
+    }
+
+    public init(id: NoteID = NoteID(), pitch: Int, velocity: Int = 100, start: Tick, length: Tick, pitchBends: [PitchBend]? = nil) {
         self.id = id
         self.pitch = pitch
         self.velocity = velocity
         self.start = start
         self.length = length
+        self.pitchBends = pitchBends
     }
 
     public static let pitchRange: ClosedRange<Int> = 0...127

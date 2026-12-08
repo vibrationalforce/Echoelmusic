@@ -1650,6 +1650,15 @@ extension Command {
         guard note.start >= 0, note.start < clip.length else {
             throw CommandError.invalidValue(parameter: "start", reason: "must lie inside the clip (0…\(clip.length - 1))")
         }
+        if let points = note.pitchBends {
+            var last: Tick = -1
+            guard !points.isEmpty, points.allSatisfy({ point in
+                defer { last = point.offset }
+                return point.offset > last && point.offset < note.length
+            }) else {
+                throw CommandError.invalidValue(parameter: "pitchBends", reason: "offsets must increase within the note")
+            }
+        }
         guard note.length > 0, note.length <= MusicalTime.maximumTick else {
             throw CommandError.invalidValue(parameter: "length", reason: "must be at least one tick")
         }
@@ -1672,6 +1681,7 @@ extension Command {
                 if end > point {
                     var rest = note
                     rest.start = 0
+                    rest.pitchBends = Note.PitchBend.slice(note.pitchBends, from: point - note.start, length: end - point)
                     rest.length = end - point
                     tailNotes.append(rest)
                 }
@@ -1716,7 +1726,7 @@ extension Command {
             for note in clip.notes where note.start < clip.length {
                 let end = Swift.min(note.start + note.length, clip.length)
                 intervals.append(PlaybackPlan.Interval(start: shift + note.start, end: shift + end,
-                                                       pitch: note.pitch, velocity: note.velocity))
+                                                       pitch: note.pitch, velocity: note.velocity, bends: note.pitchBends))
             }
             var moved: [ControlChange.Kind] = []
             for control in clip.controls where control.start < clip.length {
@@ -1732,7 +1742,8 @@ extension Command {
             }
         }
         let notes = PlaybackPlan.resolvingOverlaps(intervals).map { interval in
-            Note(pitch: interval.pitch, velocity: interval.velocity, start: interval.start, length: interval.end - interval.start)
+            Note(pitch: interval.pitch, velocity: interval.velocity, start: interval.start, length: interval.end - interval.start,
+                 pitchBends: Note.PitchBend.slice(interval.bends, from: 0, length: interval.end - interval.start))
         }
         // Stable: at one tick a return to rest comes before a new value, as in playback.
         let controls = (returns + changes).enumerated()

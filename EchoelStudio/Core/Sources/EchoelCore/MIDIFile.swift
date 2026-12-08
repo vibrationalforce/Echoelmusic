@@ -97,6 +97,7 @@ public enum MIDIFile {
                 events.append(Event(tick: event.tick, bytes: [0x80 | channel, pitch, 0x40]))
             case let .control(number, value):
                 events.append(Event(tick: event.tick, bytes: [0xB0 | channel, number & 0x7F, value & 0x7F]))
+            case .notePitchBend: break // A single-channel MIDI 1 track cannot address a bend to one note.
             case .pitchBend(let value):
                 events.append(Event(tick: event.tick, bytes: [0xE0 | channel, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F)]))
             }

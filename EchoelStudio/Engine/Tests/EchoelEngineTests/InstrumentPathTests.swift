@@ -110,7 +110,7 @@ final class InstrumentPathTests: XCTestCase {
             switch event.kind {
             case .noteOn(let velocity): voice.noteOn(pitch: event.pitch, velocity: velocity)
             case .noteOff: voice.noteOff(pitch: event.pitch)
-            case .control, .pitchBend: break
+            case .control, .pitchBend, .notePitchBend: break
             }
         }
         let from = at

@@ -285,6 +285,18 @@ public enum UMP {
             }
         }
 
+        /// The direct synth can play these gestures without changing other keys or the track patch.
+        public var noteExpression: (key: UInt8, expression: EngineCore.NoteExpression)? {
+            switch kind {
+            case let .perNotePitchBend(key, value): return (key, .pitchBend(value))
+            case let .polyPressure(key, value): return (key, .pressure(value))
+            case let .perNoteController(key, true, 74, value): return (key, .brightness(value))
+            case let .perNoteManagement(key, true, _): return (key, .detach)
+            case let .perNoteManagement(key, false, true): return (key, .reset)
+            default: return nil
+            }
+        }
+
         /// Tag of the physical key, before any scale lock. CoreMIDI connection tags in Studio
         /// use up to 42 bits. The low marker distinguishes even the untagged source's first
         /// key from the zero used by MIDI 1 and sequenced notes.

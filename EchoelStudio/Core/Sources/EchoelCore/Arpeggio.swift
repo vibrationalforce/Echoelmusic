@@ -288,7 +288,8 @@ extension PlaybackPlan {
                 stop = Swift.min(stop, cap)
                 if stop > start {
                     result.append(Interval(start: start, end: stop, pitch: ArpPattern.pitch(key.pitch, octave: choice.octave),
-                                           velocity: key.velocity))
+                                           velocity: key.velocity,
+                                           bends: Note.PitchBend.slice(key.bends, from: start - key.start, length: stop - start)))
                 }
                 stepIndex += 1
                 next = end
