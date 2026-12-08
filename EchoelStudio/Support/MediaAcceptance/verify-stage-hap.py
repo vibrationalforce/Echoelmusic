@@ -61,7 +61,25 @@ assert len(result) == int(fmt["duration_ts"])*2
 # AAC decoders can expose a partial packet of padding at the end. Compare the full delivered timeline.
 asset = json.loads(output("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(original)))
 assert abs(total - round(float(asset["format"]["duration"])*48000)) <= 1
-assert len(reference) >= len(result)-2
+# Independent diagnostic ONLY: retain the original pass/fail contract below.
+# When FFmpeg's AAC decoder returns fewer frames than AVAssetReader's PCM soundtrack,
+# record the exact shortfall and whether the corresponding WAV tail is audible.
+source_audio = metadata(original, "a:0")["streams"][0]
+reference_frames = len(reference)//2
+delta_frames = total-reference_frames
+extra = result[len(reference):] if delta_frames > 0 else array("f")
+observed = {
+    "sourceAACRateHz": int(source_audio["sample_rate"]),
+    "decodedReferenceFramesAt48k": reference_frames,
+    "deliveredStereoWAVFramesAt48k": total,
+    "decodedFrameShortfallAt48k": delta_frames,
+    "shortfallMilliseconds": round(delta_frames/48, 4),
+    "undecodedWAVTailPeak": max((abs(v) for v in extra), default=0.0),
+    "undecodedWAVTailRMS": math.sqrt(sum(v*v for v in extra)/len(extra)) if extra else 0.0,
+    "assetDurationSeconds": float(asset["format"]["duration"]),
+}
+print("STAGE_AUDIO_LENGTH_EVIDENCE " + json.dumps(observed, sort_keys=True), flush=True)
+assert len(reference) >= len(result)-2, ("AAC reference shorter than the delivered WAV", observed)
 compare = min(len(reference),len(result))//2*2
 def correlation(channel):
     x = reference[channel:compare:2]
