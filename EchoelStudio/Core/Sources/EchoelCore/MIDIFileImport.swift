@@ -110,11 +110,13 @@ public enum MIDIFileImport {
             for (tick, bpm) in track.tempos { tempos[tick] = bpm }
             if signatures.isEmpty { signatures = track.signatures }
         }
-        // The first names the song's signature (as it always did); the later ones are changes.
-        let signature = signatures.first?.signature
+        // A conductor that starts after tick zero uses the MIDI defaults until its first event.
+        // A file with no events of that kind leaves the importing song's setting alone.
+        let tempo = tempos.isEmpty ? nil : (tempos[0] ?? Tempo.defaultBPM)
+        let signature = signatures.first.map { $0.tick == 0 ? $0.signature : TimeSignature.common }
         var changes: [TimeSignatureChange] = []
         if let signature {
-            for later in signatures.dropFirst() where later.tick > 0 && later.tick <= MusicalTime.maximumTick {
+            for later in signatures where later.tick > 0 && later.tick <= MusicalTime.maximumTick {
                 let meter = MeterMap(signature: signature, changes: changes)
                 guard later.tick > (changes.last?.tick ?? 0), meter.isBarLine(later.tick),
                       later.signature != meter.signature(at: later.tick) else { continue }
@@ -130,7 +132,7 @@ public enum MIDIFileImport {
         }
         guard !tracks.isEmpty else { throw ReadError.noNotes }
         return Content(tracks: tracks,
-                       tempo: tempos[0],
+                       tempo: tempo,
                        tempoChanges: tempos.filter { $0.key > 0 }.sorted { $0.key < $1.key }
                            .map { TempoChange(tick: $0.key, bpm: $0.value) },
                        timeSignature: signature,

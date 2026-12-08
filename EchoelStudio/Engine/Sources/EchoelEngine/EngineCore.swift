@@ -110,6 +110,8 @@ public final class EngineCore: @unchecked Sendable {
     /// Render thread: the MTC generator and whether it ran last chunk.
     private var timecode = MTCGenerator(sampleRate: 48_000)
     private var timecodeWasOn = false
+    /// Render thread: the receiver still needs the current position after a full output FIFO.
+    private var timecodeNeedsLocate = false
     /// The slot whose notes `noteOut` carries; −1 for none.
     private let noteOutSlot = Atomic<Int>(-1)
 
@@ -2145,21 +2147,24 @@ public final class EngineCore: @unchecked Sendable {
 
     /// MTC's transport, before `wasPlaying` moves on: a full frame of where the song stands at a
     /// start, a locate (a seek, a jump, the loop's wrap), a stop, and when MTC out is switched on
-    /// or its rate or start changes; the quarter frames then start again from the playhead. True
-    /// while MTC out is on.
+    /// or its rate or start changes. True when quarter frames may follow the accepted position.
     private func sendTimecodeTransport(playing: Bool, sought: Bool) -> Bool {
         let setting = timecodeSetting.load(ordering: .relaxed)
         guard setting >= 0, let rate = MTCRate(rawValue: Int(setting & 3)) else {
             timecodeWasOn = false
+            timecodeNeedsLocate = false
             return false
         }
         let changed = timecode.configure(rate: rate, startFrames: setting >> 2) || !timecodeWasOn
         timecodeWasOn = true
         let starting = playing && !wasPlaying, stopping = wasPlaying && !playing
-        guard changed || sought || starting || stopping else { return true }
+        guard changed || sought || starting || stopping || timecodeNeedsLocate else { return true }
         timecode.locate()
-        timecode.sendFullFrame(atSample: playhead, into: timecodeOut, hostTime: callHostTime, frame: chunkStart)
-        return true
+        // Recompute the label on each attempt: playback, a newer seek or a new rate can
+        // supersede the failed locate. Resume quarter frames only after this position is queued.
+        timecodeNeedsLocate = !timecode.sendFullFrame(atSample: playhead, into: timecodeOut,
+                                                      hostTime: callHostTime, frame: chunkStart)
+        return !timecodeNeedsLocate
     }
 
     /// Times every clock due before `blockEnd`, or only counts past them while clock out is off.

@@ -28,4 +28,23 @@ final class ShakeTriggerTests: XCTestCase {
             XCTAssertTrue(trigger.take(reading(1.62, 1.6)))
         }
     }
+
+    func testDelayedReadingsCannotSupplyQuietTimeForANewStrike() {
+        var trigger = ShakeTrigger()
+        XCTAssertFalse(trigger.take(reading(1.00, 0)))
+        XCTAssertFalse(trigger.take(reading(1.20, 0)))
+        XCTAssertTrue(trigger.take(reading(1.21, 1.8)))
+
+        // The device is moving. Old quiet readings arrive after the strike.
+        XCTAssertFalse(trigger.take(reading(1.25, 0.7)))
+        XCTAssertFalse(trigger.take(reading(1.01, 0)))
+        XCTAssertFalse(trigger.take(reading(1.25, 0)))
+        XCTAssertFalse(trigger.take(reading(1.26, 0)))
+        XCTAssertFalse(trigger.take(reading(1.28, 1.8)))
+
+        XCTAssertFalse(trigger.take(reading(1.30, 0)))
+        XCTAssertFalse(trigger.take(reading(1.50, 0)))
+        XCTAssertTrue(trigger.take(reading(1.51, 1.8)))
+        XCTAssertFalse(trigger.take(reading(1.52, 1.8)))
+    }
 }

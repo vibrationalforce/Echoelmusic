@@ -67,6 +67,27 @@ final class MIDIFileImportTests: XCTestCase {
         XCTAssertNil(content.tempo, "a file without a tempo leaves the song's")
     }
 
+    func testLateFirstConductorEventsPreserveTheOpeningThroughImportAndExport() throws {
+        // 96 PPQ: the first bar is implicitly 4/4 at 120 BPM, followed by 3/4 at 100 BPM.
+        let conductor = join(vlq(384), [0xFF, 0x58, 4, 3, 2, 24, 8],
+                             [0, 0xFF, 0x51, 3, 0x09, 0x27, 0xC0])
+        let notes: [UInt8] = [0, 0x93, 60, 90, 96, 0x83, 60, 0]
+        let content = try MIDIFileImport.read(file(format: 1, division: 96, tracks: [conductor, notes]))
+        var song = Project(tempo: 75, timeSignature: TimeSignature(5, 4))
+        for command in try MIDIFileImport.commands(for: content, fileName: "Verse", in: song) {
+            try command.apply(to: &song)
+        }
+        XCTAssertEqual(song.tempo, 120)
+        XCTAssertEqual(song.timeSignature, .common)
+        XCTAssertEqual(song.timeSignatureChanges, [TimeSignatureChange(tick: bar, signature: TimeSignature(3, 4))])
+        let reread = try MIDIFileImport.read(MIDIFile.data(for: song))
+        XCTAssertEqual(reread.tempo, 120)
+        XCTAssertEqual(reread.tempoChanges, [TempoChange(tick: bar, bpm: 100)])
+        XCTAssertEqual(reread.timeSignature, .common)
+        XCTAssertEqual(reread.timeSignatureChanges, song.timeSignatureChanges)
+        XCTAssertEqual(reread.tracks.first?.channel, 3)
+    }
+
     func testRunningStatusAndANoteOnAtVelocityZeroEndANote() throws {
         // One status byte, then data only; the second "on" at velocity 0 is the off.
         let track = join([0x00, 0x91, 62, 80], vlq(480), [62, 0], [0x00, 64, 70], vlq(240), [64, 0])
