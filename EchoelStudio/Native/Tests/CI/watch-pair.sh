@@ -8,7 +8,7 @@ swiftc -swift-version 6 -parse-as-library \
   EchoelStudio/App/Connections/WatchTransportMessage.swift EchoelStudio/Native/WatchTests/WatchTransportAcceptance.swift \
   -o "$RUNNER_TEMP/watch-transport-check"
 "$RUNNER_TEMP/watch-transport-check"
-bash EchoelStudio/Native/WatchTests/StatusDelivery/check.sh
+bash EchoelStudio/Native/Tests/WatchStatusDelivery/check.sh
 sim=EchoelStudio/Native/Tests/CI/simulator.py
 phone=$(python3 "$sim" iOS iPhone --create)
 watch=$(python3 "$sim" watchOS 'Apple Watch' --create)
