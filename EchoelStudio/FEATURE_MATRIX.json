@@ -2385,7 +2385,7 @@
       "musician_action": "Sign a studio archive without revoking existing dev certificates",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr562",
-      "code_owner": "fastlane",
+      "code_owner": "fastlane/",
       "baseline_evidence": "pr562 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Validate on actual signing runner and account; offline tests are insufficient",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
