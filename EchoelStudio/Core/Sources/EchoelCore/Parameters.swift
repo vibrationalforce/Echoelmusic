@@ -301,6 +301,10 @@ extension Project {
 
     /// The descriptor for `address`, or nil when it names nothing in this project.
     public func descriptor(for address: ParameterAddress) -> ParameterDescriptor? {
+        if let axis = SpatialAxis(key: address.key), case .track(let id) = address.owner {
+            guard let track = track(id), track.spatialObject != nil else { return nil }
+            return axis.descriptor(track: track)
+        }
         if address.owner == .master, let parameter = address.key.pluginParameter {
             guard case .insert(let id) = parameter.unit, let insert = masterInserts.first(where: { $0.id == id })
             else { return nil }
@@ -347,6 +351,9 @@ extension Project {
         case (.project, .swing): return context.swing
         case (.master, .volume): return master.volumeDB
         case (.master, .pan): return master.pan
+        case (.track(let id), let key) where SpatialAxis(key: key) != nil:
+            guard let pose = track(id)?.spatialObject?.position else { return nil }
+            return SpatialAxis(key: key)?.value(in: pose)
         case (.track(let id), .volume): return track(id)?.mixer.volumeDB
         case (.track(let id), .pan): return track(id)?.mixer.pan
         case (.track(let id), let key) where key.sendTarget != nil:
@@ -418,6 +425,9 @@ extension Command {
         case (.project, .swing): return .setSwing(value)
         case (.master, .volume): return .setVolume(.master, db: value)
         case (.master, .pan): return .setPan(.master, pan: value)
+        case (.track(let id), let key) where SpatialAxis(key: key) != nil:
+            guard let axis = SpatialAxis(key: key) else { return nil }
+            return .setSpatialAxis(track: id, axis: axis, value: value)
         case (.track(let id), .volume): return .setVolume(.track(id), db: value)
         case (.track(let id), .pan): return .setPan(.track(id), pan: value)
         case (.track(let id), let key) where key.sendTarget != nil:

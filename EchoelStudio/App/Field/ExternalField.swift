@@ -27,8 +27,10 @@ final class ExternalFieldStage {
     nonisolated static let enabledKey = "field.external.enabled"
     nonisolated static let cornersKey = "field.external.corners"
 
-    /// An external display is connected and its scene is up.
-    private(set) var isConnected = false
+    /// The most recently attached scene owns the renderer. UIKit can deliver the old
+    /// scene's disconnect after a new scene has already claimed the projector.
+    private(set) var activeOutput: UUID?
+    var isConnected: Bool { activeOutput != nil }
     /// The musician's switch in the Field menu; on until turned off, because connecting a display
     /// is already the musician's own act.
     var isEnabled: Bool {
@@ -44,7 +46,7 @@ final class ExternalFieldStage {
             if let data = try? JSONEncoder().encode(cornerPin) {
                 UserDefaults.standard.set(data, forKey: Self.cornersKey)
             }
-            pinChanged?()
+            outputs.last?.applyPin()
         }
     }
 
@@ -52,11 +54,10 @@ final class ExternalFieldStage {
     var isShowing: Bool { isConnected && isEnabled }
 
     /// What the stage draws from: the scene is built by UIKit and inherits no SwiftUI environment.
-    @ObservationIgnored private(set) var store: ProjectStore?
-    @ObservationIgnored private(set) var engine: AudioEngine?
-    @ObservationIgnored private(set) var strap: HeartRateStrap?
-    /// The scene's corner-pin layer, told when the pin changes.
-    @ObservationIgnored var pinChanged: (@MainActor () -> Void)?
+    private(set) var store: ProjectStore?
+    private(set) var engine: AudioEngine?
+    private(set) var strap: HeartRateStrap?
+    @ObservationIgnored private var outputs: [(id: UUID, applyPin: @MainActor () -> Void)] = []
 
     private init() {
         let defaults = UserDefaults.standard
@@ -75,26 +76,33 @@ final class ExternalFieldStage {
         self.strap = strap
     }
 
-    func connected(width: Double, height: Double) {
+    func connected(_ id: UUID, width: Double, height: Double, applyPin: @escaping @MainActor () -> Void) {
         DiagnosticLog.app.note("extfield: connect", [("w", width), ("h", height)])
-        isConnected = true
+        outputs.removeAll { $0.id == id }
+        outputs.append((id, applyPin))
+        activeOutput = id
+        applyPin()
     }
 
-    func disconnected() {
+    func disconnected(_ id: UUID) {
+        outputs.removeAll { $0.id == id }
+        guard activeOutput == id else { return }
         DiagnosticLog.app.note("extfield: disconnect")
-        pinChanged = nil
-        isConnected = false
+        activeOutput = outputs.last?.id
+        outputs.last?.applyPin()
     }
 }
 
 /// What the external display shows: the Field, edge to edge, no controls — or the black ground
 /// while the musician has switched it off.
 struct ExternalFieldRoot: View {
+    let output: UUID
+
     var body: some View {
         let stage = ExternalFieldStage.shared
         ZStack {
             Theme.Color.background.ignoresSafeArea()
-            if stage.isEnabled, let store = stage.store, let engine = stage.engine, let strap = stage.strap {
+            if stage.activeOutput == output, stage.isEnabled, let store = stage.store, let engine = stage.engine, let strap = stage.strap {
                 FieldView(onStage: true)
                     .ignoresSafeArea()
                     .environment(store)
@@ -192,28 +200,38 @@ final class StudioAppDelegate: NSObject, UIApplicationDelegate {
 /// gone — a gap of one layout pass, never two renderers at once.
 final class ExternalFieldSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var output: UUID?
+    private weak var attachedScene: UIScene?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else {
             DiagnosticLog.app.note("extfield: connect", because: "not a window scene")
             return
         }
+        let stage = ExternalFieldStage.shared
+        if let previous = output { stage.disconnected(previous) }
+        let id = UUID()
+        output = id
+        attachedScene = scene
         let window = UIWindow(windowScene: windowScene)
-        let pinned = CornerPinnedController(content: UIHostingController(rootView: ExternalFieldRoot()))
+        let pinned = CornerPinnedController(content: UIHostingController(rootView: ExternalFieldRoot(output: id)))
         window.rootViewController = pinned
         // Nothing on a projector is touchable; the role says so, and this keeps it so.
         window.isUserInteractionEnabled = false
         window.isHidden = false
         self.window = window
         let size = windowScene.screen.bounds.size
-        let stage = ExternalFieldStage.shared
-        stage.pinChanged = { [weak pinned] in pinned?.applyPin() }
-        stage.connected(width: Double(size.width), height: Double(size.height))
+        stage.connected(id, width: Double(size.width), height: Double(size.height)) { [weak pinned] in
+            pinned?.applyPin()
+        }
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        guard let output, attachedScene === scene else { return }
         window = nil
-        ExternalFieldStage.shared.disconnected()
+        self.output = nil
+        attachedScene = nil
+        ExternalFieldStage.shared.disconnected(output)
     }
 }
 

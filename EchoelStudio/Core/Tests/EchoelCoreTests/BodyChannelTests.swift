@@ -31,6 +31,19 @@ final class BodyChannelTests: XCTestCase {
         }
     }
 
+    func testConsumerChecksCaptureDeadlineBetweenProducerTicks() throws {
+        var channel = BodyChannel(maximumAgeMilliseconds: 3_000)
+        _ = try channel.step(.start(.ble, .granted), at: 0)
+        _ = try channel.step(.sample(.init(source: .ble, epoch: channel.epoch, sequence: 1,
+                                          capturedMilliseconds: 100, value: 0.25, quality: 1)), at: 125)
+        XCTAssertNil(channel.freshValue(at: 124))
+        XCTAssertEqual(channel.freshValue(at: 3_100), 0.25)
+        XCTAssertNil(channel.freshValue(at: 3_101))
+        XCTAssertEqual(channel.state, .valid)
+        _ = try channel.step(.tick, at: 3_101)
+        XCTAssertEqual(channel.state, .stale)
+    }
+
     /// No opt-in means no value and no active producer.
     func testS01DefaultOff() throws {
         try replay([

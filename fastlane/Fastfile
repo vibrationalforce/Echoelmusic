@@ -89,8 +89,6 @@ end
 
 def setup_signing_certs(cert_platform: "ios")
   api_key = setup_api_key
-  keychain_path = "#{ENV['HOME']}/Library/Keychains/build.keychain-db"
-  keychain_password = ""
 
   UI.message("Revoking stale development certificates (clear Apple dev-cert limit)...")
   begin
@@ -111,13 +109,19 @@ def setup_signing_certs(cert_platform: "ios")
     UI.important("Cert revocation warning (continuing): #{e.message}")
   end
 
-  UI.message("Creating fresh Development certificate for platform: #{cert_platform}...")
+  install_development_identity(api_key, cert_platform)
+end
+
+# Fastlane cert reuses an installed signing identity or requests one. At Apple's limit it raises.
+# Keep Studio's archive on this path so other developers' identities remain usable.
+def install_development_identity(api_key, cert_platform)
+  UI.message("Preparing a development signing identity for #{cert_platform}")
   cert(
     development: true,
     api_key: api_key,
     generate_apple_certs: true,
-    keychain_path: keychain_path,
-    keychain_password: keychain_password,
+    keychain_path: File.join(ENV.fetch("HOME"), "Library/Keychains/build.keychain-db"),
+    keychain_password: "",
     platform: cert_platform
   )
   UI.success("#{cert_platform} Development certificate installed in keychain")
@@ -132,6 +136,11 @@ platform :ios do
   desc "Setup signing certificates (revoke stale, create fresh)"
   lane :setup_signing do
     setup_signing_certs(cert_platform: "ios")
+  end
+
+  desc "Prepare the Studio archive signing identity while preserving team certificates"
+  lane :setup_signing_studio do
+    install_development_identity(setup_api_key, "ios")
   end
 
   desc "Upload iOS IPA to TestFlight (archive built by xcodebuild in CI)"

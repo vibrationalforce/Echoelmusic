@@ -25,13 +25,15 @@ public extension StepEditing {
     /// inside the interval, including the last tick of a partial final step.
     private static func divided(_ span: Range<Tick>, count: Int, template: Note) -> [Note]? {
         let length = span.upperBound - span.lowerBound
-        guard (1...8).contains(count), Tick(count) <= length else { return nil }
+        guard (1...16).contains(count), Tick(count) <= length else { return nil }
         let n = Tick(count)
         func boundary(_ i: Tick) -> Tick { span.lowerBound + (length / n) * i + (length % n) * i / n }
         return (0..<count).map { i in
             let start = boundary(Tick(i))
+            let duration = boundary(Tick(i + 1)) - start
             return Note(id: i == 0 ? template.id : NoteID(), pitch: template.pitch, velocity: template.velocity,
-                        start: start, length: boundary(Tick(i + 1)) - start)
+                        start: start, length: duration,
+                        pitchBends: Note.PitchBend.slice(template.pitchBends, from: start - template.start, length: duration))
         }
     }
 

@@ -479,18 +479,20 @@ public struct MTCGenerator: Sendable {
         if nextQuarter < 0 || sample(ofQuarter: nextQuarter) < from - Int64(sampleRate / rate.framesPerSecond) {
             nextQuarter = quarter(atOrAfter: from)
         }
+        // Keep one slot for a full-frame locate in every FIFO large enough to carry both forms.
+        let reserved = Swift.min(1, ring.capacity - 1)
         while true {
             let due = sample(ofQuarter: nextQuarter)
             guard due < to else { break }
             ring.push(TimecodeMessage(hostTime: hostTime, frame: chunkStart + Int(Swift.max(due - from, 0)),
                                       status: MTCQuarterFrame.status, data: data(ofQuarter: nextQuarter),
-                                      frameCount: 0, rate: rate))
+                                      frameCount: 0, rate: rate), reserving: reserved)
             nextQuarter += 1
         }
     }
 
     /// Times a full frame of the position at song sample `sample`.
-    func sendFullFrame(atSample sample: Int64, into ring: TimecodeRing, hostTime: UInt64, frame: Int) {
+    func sendFullFrame(atSample sample: Int64, into ring: TimecodeRing, hostTime: UInt64, frame: Int) -> Bool {
         ring.push(TimecodeMessage(hostTime: hostTime, frame: frame, status: 0xF0, data: 0,
                                   frameCount: frameCount(atSample: sample), rate: rate))
     }
@@ -513,6 +515,15 @@ public final class MTCInbox: Sendable {
         }
     }
 
+    // One inbox belongs to one connection. Even a late packet completing the old port's full
+    // frame cannot use a partial SysEx from the new port (or the other way round).
+    private let sysex = Mutex(MTCSysExReader())
+
+    public func postSysEx(_ first: UInt32, _ second: UInt32, at hostTime: UInt64) -> Bool {
+        guard let frame = sysex.withLock({ $0.read(first, second) }) else { return false }
+        return post(Event(hostTime: hostTime, data: 0, fullFrame: frame))
+    }
+
     private let ring = SPSCRing<Event>(capacity: 512, filler: Event(hostTime: 0, data: 0, fullFrame: nil))
     private let scheduled = Atomic<Bool>(false)
 
@@ -530,4 +541,34 @@ public final class MTCInbox: Sendable {
         scheduled.store(false, ordering: .releasing)
         return ring.pop()
     }
+}
+
+/// Main-consumer ownership of the selected MTC input. Every reconnect gets a fresh inbox. A
+/// drain already posted by a retired callback can therefore never locate, start or stop the song.
+public struct MTCChaseReceiver: Sendable {
+    private var selected: MTCInbox?
+    private var follower: MTCChase
+
+    public init(start: Timecode) { follower = MTCChase(start: start) }
+
+    public mutating func select(_ input: MTCInbox?) {
+        selected = input
+        follower = MTCChase(start: follower.start)
+    }
+
+    public mutating func next(from input: MTCInbox, start: Timecode, seconds: (UInt64) -> Double)
+        -> (action: MTCChase.Action, hostTime: UInt64)? {
+        guard input === selected else { return nil }
+        follower.start = start
+        while let event = input.next() {
+            let action: MTCChase.Action?
+            if let frame = event.fullFrame { action = follower.receiveFullFrame(frame) }
+            else { action = follower.receiveQuarterFrame(event.data, at: seconds(event.hostTime)) }
+            if let action { return (action, event.hostTime) }
+        }
+        return nil
+    }
+
+    public mutating func check(at seconds: Double) -> MTCChase.Action? { follower.check(at: seconds) }
+    public func correction(gap: Double) -> MTCChase.Correction { follower.correction(gap: gap) }
 }

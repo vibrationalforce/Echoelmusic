@@ -2,6 +2,7 @@ import CoreMIDI
 import Darwin
 import EchoelCore
 import EchoelEngine
+import Foundation
 import Observation
 import Synchronization
 import os
@@ -12,6 +13,7 @@ final class LiveRouter: Sendable {
     private struct Target: @unchecked Sendable {
         var core: EngineCore?
         var slot: Int?
+        var directSynthSlots: Set<Int> = []
         /// The held keys, each with the slot and the pitch it sounds: a key released after the
         /// live track changed still ends the note it started.
         var keys = LiveKeys()
@@ -33,10 +35,81 @@ final class LiveRouter: Sendable {
         let status: UInt8
         let data1: UInt8
         let data2: UInt8
+        var owner: UInt64 = 0
+        var noteControl: LoopRecording.NoteControl?
     }
 
     /// Nil while nothing records. The MIDI thread appends; never the render thread.
     private let capture = Mutex<[Captured]?>(nil)
+    private struct OriginalTake: Sendable {
+        var captured = MPEPerformance()
+        var midi2 = MIDI2Performance()
+        let preferredSource: UInt64?
+        let origin = mach_absolute_time()
+        let framesPerHostTick: Double
+
+        init(preferredSource: UInt64?) {
+            self.preferredSource = preferredSource
+            var base = mach_timebase_info_data_t()
+            mach_timebase_info(&base)
+            framesPerHostTick = 48_000e-9 * Double(max(base.numer, 1)) / Double(max(base.denom, 1))
+        }
+        func frame(at time: UInt64) -> Int64 {
+            time > origin ? Int64((Double(time - origin) * framesPerHostTick).rounded()) : 0
+        }
+    }
+    private let performance = Mutex<OriginalTake?>(nil)
+    let originalThru = MPELiveThru()
+    private let nativeMIDI2Sources = Mutex<Set<UInt64>>([])
+
+    func setNativeMIDI2Sources(_ sources: Set<UInt64>) {
+        let removed = nativeMIDI2Sources.withLock { previous in
+            let removed = previous.subtracting(sources)
+            previous = sources
+            return removed
+        }
+        guard !removed.isEmpty else { return }
+        for source in removed { releaseKeys { $0.releaseNext(nativeSource: source) } }
+        performance.withLock { take in
+            guard let frame = take?.frame(at: mach_absolute_time()) else { return }
+            for source in removed { take?.midi2.disconnected(source, at: frame) }
+        }
+    }
+
+    func recordOriginalMIDI2(source: UInt64, time: UInt64, first: UInt32, second: UInt32) {
+        guard nativeMIDI2Sources.withLock({ $0.contains(source) }) else { return }
+        performance.withLock { take in
+            guard take?.preferredSource == nil,
+                  let frame = take?.frame(at: time == 0 ? mach_absolute_time() : time) else { return }
+            take?.midi2.receive(source: source, frame: frame, first: first, second: second)
+        }
+    }
+
+    struct OriginalRecordings: Sendable {
+        let midi1: MPEPerformance
+        let midi2: MIDI2Performance
+        let frames: Int64
+    }
+
+    /// The original keeps the wire channels, even when learn consumes a gesture or two
+    /// physical devices share one of LiveKeys' seven inexpensive monitor slots.
+    func recordOriginal(source: UInt64, time: UInt64, group: UInt8, status: UInt8, _ first: UInt8, _ second: UInt8) {
+        if group == 0 { originalThru.receive(source: source, status: status, first, second) }
+        performance.withLock { take in
+            guard let frame = take?.frame(at: time == 0 ? mach_absolute_time() : time) else { return }
+            if let preferred = take?.preferredSource, preferred != source || group != 0 { return }
+            take?.captured.receive(source: source, frame: frame, status: status, first, second)
+        }
+    }
+
+    func endOriginalSource(_ source: UInt64) {
+        releaseKeys { $0.releaseNext(nativeSource: source) }
+        performance.withLock { take in
+            guard let frame = take?.frame(at: mach_absolute_time()) else { return }
+            take?.captured.disconnected(source, at: frame)
+            take?.midi2.disconnected(source, at: frame)
+        }
+    }
 
     /// Set by the first note this router plays in the run, which goes into the diagnostics log
     /// (`receive`).
@@ -44,12 +117,13 @@ final class LiveRouter: Sendable {
 
     /// `lock` maps each key to the pitch it plays (`LiveKeys.lock(for:instrument:)`); nil plays every
     /// key as itself. A held key keeps the pitch it struck when the lock changes.
-    func set(core: EngineCore?, slot: Int?, lock: [UInt8]?) {
+    func set(core: EngineCore?, slot: Int?, lock: [UInt8]?, directSynthSlots: Set<Int>) {
         target.withLock { (state: inout Target) in
             // Another core has none of the old one's notes; the same core keeps them to release.
             if state.core !== core { state = Target() }
             state.core = core
             state.slot = slot
+            state.directSynthSlots = directSynthSlots
             state.keys.lock = lock
         }
     }
@@ -66,16 +140,47 @@ final class LiveRouter: Sendable {
     }
 
     /// Main thread: notes played from now on are kept for the take.
-    func startCapture() {
-        capture.withLock { $0 = [] }
+    func startCapture(keepingMPE: Bool) {
+        target.withLock { _ in
+            capture.withLock { $0 = [] }
+            performance.withLock { $0 = keepingMPE ? OriginalTake(preferredSource: originalThru.source) : nil }
+        }
     }
 
     /// Main thread: the notes played since `startCapture`, and capturing stops.
-    func stopCapture() -> [Captured] {
-        capture.withLock { (events: inout [Captured]?) -> [Captured] in
-            let taken = events ?? []
-            events = nil
-            return taken
+    func stopCapture() -> (events: [Captured], performance: OriginalRecordings?) {
+        target.withLock { _ in
+            let played = capture.withLock { events in
+                defer { events = nil }
+                return events ?? []
+            }
+            let original = performance.withLock { take in
+                defer { take = nil }
+                return take.map { OriginalRecordings(midi1: $0.captured, midi2: $0.midi2, frames: $0.frame(at: mach_absolute_time())) }
+            }
+            return (played, original)
+        }
+    }
+
+    /// Resolve the physical key through the same scale lock and track selection as its strike.
+    /// The render thread checks the owner again because its voice may since have been stolen.
+    func applyToHeldKey(_ expression: EngineCore.NoteExpression, source: UInt8, channel: UInt8, key: UInt8, owner: UInt64) -> Bool {
+        target.withLock { state in
+            guard let core = state.core, let held = state.keys.held(source: source, channel: channel, key: key, owner: owner),
+                  state.directSynthSlots.contains(held.slot) else { return false }
+            core.applyLiveNoteExpression(expression, slot: held.slot, pitch: held.pitch, owner: owner)
+            let control: LoopRecording.NoteControl
+            switch expression {
+            case .pitchBend(let value): control = .bend(value)
+            case .reset: control = .bend(0x8000_0000)
+            case .detach: control = .detach
+            default: return true
+            }
+            capture.withLock { events in
+                events?.append(Captured(sample: core.positionSample, played: core.playedFrames, status: 0, data1: held.pitch,
+                                        data2: 0, owner: owner, noteControl: control))
+            }
+            return true
         }
     }
 
@@ -88,22 +193,25 @@ final class LiveRouter: Sendable {
     /// `source` tells two keyboards apart (`LiveKeys`, Codex handover S5): two holding one key end
     /// its note only when both let go. The take keeps what was HEARD — the merged notes the engine
     /// got, a second press as an off and an on — never one voice per keyboard.
-    func receive(source: UInt8 = LiveKeys.defaultSource, status: UInt8, _ data1: UInt8, _ data2: UInt8) {
+    func receive(source: UInt8 = LiveKeys.defaultSource, status: UInt8, _ data1: UInt8, _ data2: UInt8, noteOwner: UInt64 = 0) {
         var struck = false
         target.withLock { (state: inout Target) in
             guard let core = state.core else { return }
-            let decided = Self.decide(&state, source: source, status: status, data1, data2)
+            let decided = Self.decide(&state, source: source, status: status, data1, data2, owner: noteOwner)
             let kind = status & 0xF0
             let isNote = kind == 0x80 || kind == 0x90
             if isNote {
                 // A note plays as the held keys decide, and the take keeps what was heard.
-                for note in decided.notes { core.playLive(slot: note.slot, status: note.status, note.pitch, note.velocity) }
+                for note in decided.notes {
+                    core.playLive(slot: note.slot, status: note.status, note.pitch, note.velocity,
+                                  noteOwner: note.velocity > 0 ? noteOwner : 0)
+                }
                 struck = decided.notes.contains { $0.velocity > 0 }
             } else if kind == 0xA0 {
                 // Poly pressure reaches the note its key sounds: under a key lock the pitch its press
                 // latched, in the slot the press went to, whatever is live now. A key that is up
                 // presses on the live slot, at the pitch the key would sound. Takes keep no pressure.
-                if let held = state.keys.held(source: source, channel: status & 0x0F, key: data1) {
+                if let held = state.keys.held(source: source, channel: status & 0x0F, key: data1, owner: noteOwner) {
                     core.playLive(slot: held.slot, status: status, held.pitch, data2)
                 } else if let slot = decided.slot {
                     core.playLive(slot: slot, status: status, state.keys.pitch(forKey: data1), data2)
@@ -126,7 +234,7 @@ final class LiveRouter: Sendable {
                 guard events != nil else { return }
                 if isNote {
                     for note in decided.notes {
-                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity))
+                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner))
                     }
                 } else {
                     events?.append(Captured(sample: sample, played: played, status: status, data1: data1, data2: data2))
@@ -144,11 +252,15 @@ final class LiveRouter: Sendable {
     /// another keyboard still holds keeps sounding — and a take records the offs, as it would
     /// the keyboard's own (Codex handover S5).
     func releaseSource(_ source: UInt8) {
+        releaseKeys { $0.releaseNext(source: source) }
+    }
+
+    private func releaseKeys(_ next: (inout LiveKeys) -> LiveKeys.Output?) {
         target.withLock { (state: inout Target) in
             let core = state.core
             let sample = core?.positionSample ?? 0
             let played = core?.playedFrames ?? 0
-            while let output = state.keys.releaseNext(source: source) {
+            while let output = next(&state.keys) {
                 guard let core else { continue }
                 for note in output { core.playLive(slot: note.slot, status: note.status, note.pitch, note.velocity) }
                 capture.withLock { events in
@@ -163,7 +275,7 @@ final class LiveRouter: Sendable {
 
     /// What a message does to the held keys: the notes to play, the slot it goes to, and the
     /// slots a lifted pedal releases besides.
-    private static func decide(_ state: inout Target, source: UInt8, status: UInt8, _ data1: UInt8, _ data2: UInt8)
+    private static func decide(_ state: inout Target, source: UInt8, status: UInt8, _ data1: UInt8, _ data2: UInt8, owner: UInt64)
         -> (slot: Int?, alsoReleased: UInt64, notes: LiveKeys.Output) {
         let kind = status & 0xF0
         let channel = status & 0x0F
@@ -171,13 +283,13 @@ final class LiveRouter: Sendable {
         // has no live track: dropped here, the key would stay latched and later hold another
         // key's note on (review 2026-10-22).
         if kind == 0x80 || (kind == 0x90 && data2 == 0) {
-            return (state.slot, 0, state.keys.release(source: source, channel: channel, key: data1))
+            return (state.slot, 0, state.keys.release(source: source, channel: channel, key: data1, owner: owner))
         }
         guard let slot = state.slot else { return (nil, 0, LiveKeys.Output()) }
         let bit: UInt64 = slot < 64 ? 1 << UInt64(slot) : 0
         switch kind {
         case 0x90:
-            return (slot, 0, state.keys.press(source: source, channel: channel, key: data1, velocity: data2, slot: slot))
+            return (slot, 0, state.keys.press(source: source, channel: channel, key: data1, velocity: data2, slot: slot, owner: owner))
         case 0xB0 where data1 == 120 || data1 == 123:
             // All sound off and all notes off end the slot's notes without their releases.
             state.keys.reset(slot: slot)
@@ -234,6 +346,8 @@ final class ControlInbox: Sendable {
         learning.store(on, ordering: .releasing)
     }
 
+    var learningParameters: Bool { learning.load(ordering: .acquiring) }
+
     /// MIDI thread: whether a controller also plays the live instrument. The sustain pedal
     /// always does, since it holds the notes being played. While learning, a pedal — sustain,
     /// sostenuto, soft, hold 2 — plays only when it is let go, so one held from before can still
@@ -263,6 +377,17 @@ final class ControlInbox: Sendable {
         case 0xD0: return data1 == 0
         case 0xA0: return data2 == 0
         default: return false
+        }
+    }
+
+    /// During learn, only returns to neutral reach a sounding note.
+    func playsLive(_ expression: EngineCore.NoteExpression) -> Bool {
+        guard learning.load(ordering: .acquiring) else { return true }
+        switch expression {
+        case .pitchBend(let value), .brightness(let value):
+            return abs(Int(UMP.scaleDown(value, from: 32, to: 14)) - 8192) <= 128
+        case .pressure(let value): return UMP.scaleDown(value, from: 32, to: 7) == 0
+        case .reset, .detach: return true
         }
     }
 
@@ -371,6 +496,7 @@ final class MIDIInput {
 
     private(set) var sourceNames: [String] = []
     private(set) var sources: [Source] = []
+    private(set) var mpeInputs: [MPEHardwareEndpoint] = []
     /// The source whose MIDI clock drives tempo and transport; kept on this device.
     private(set) var followedSource: MIDIUniqueID?
     /// The tempo the followed clock runs at, once known.
@@ -381,6 +507,10 @@ final class MIDIInput {
     private(set) var learnTarget: ParameterAddress?
     /// The control that moved last, for the learn banner.
     private(set) var lastControl: MIDIControl?
+    private(set) var learningScene: SceneID?
+    private(set) var sceneBindings: [SceneMIDIButtons.Binding] = []
+    @ObservationIgnored private let sceneInbox = SceneMIDIInbox()
+    private static let sceneButtonsKey = "midi.sceneButtons"
     /// MIDI over the network (RTP-MIDI): a Mac's Audio MIDI Setup, another iPad, any rtpMIDI host
     /// on Windows. While on, the session is one more source and destination like a cable, for the
     /// hosts in its contact list only (`NetworkMIDIAccess`).
@@ -403,6 +533,7 @@ final class MIDIInput {
     @ObservationIgnored private var port = MIDIPortRef()
     /// Every connected source, with the live-keys source number its packets carry.
     @ObservationIgnored private var connected: [MIDIEndpointRef: UInt8] = [:]
+    @ObservationIgnored private var originalSources: [MIDIEndpointRef: UInt64] = [:]
     @ObservationIgnored private let router: LiveRouter
     @ObservationIgnored private let store: ProjectStore
     @ObservationIgnored private let inbox = ControlInbox()
@@ -446,6 +577,11 @@ final class MIDIInput {
         self.store = store
         self.engine = engine
         self.writer = writer
+        if let data = UserDefaults.standard.data(forKey: Self.sceneButtonsKey),
+           let bindings = try? JSONDecoder().decode([SceneMIDIButtons.Binding].self, from: data) {
+            sceneInbox.restore(bindings)
+            sceneBindings = sceneInbox.bindings
+        }
         midi2Enabled = UserDefaults.standard.bool(forKey: Self.midi2Key)
         if let stored = UserDefaults.standard.object(forKey: Self.followKey) as? Int {
             followedSource = MIDIUniqueID(truncatingIfNeeded: stored)
@@ -489,6 +625,19 @@ final class MIDIInput {
     /// The sources that are grid controllers; their messages go to `onGridPress` only.
     func setGridSources(_ ids: Set<MIDIUniqueID>) {
         gridInbox.setTags(Set(ids.map(Self.tag)))
+        if let pair = engine.mpe.livePair, ids.contains(pair.input.id) { engine.mpe.stopLiveThru() }
+    }
+
+    func canMonitor(_ input: MPEHardwareEndpoint) -> Bool {
+        !midi2Enabled && !gridInbox.isGrid(Self.tag(input.id)) && mpeInputs.contains(input)
+    }
+
+    /// Identifies the existing Network MIDI port without enabling it or opening a connection.
+    static var networkDestinationEndpoint: MIDIEndpointRef { MIDINetworkSession.default().destinationEndpoint() }
+
+    func monitor(_ input: MPEHardwareEndpoint, on output: MPEHardwareEndpoint) {
+        guard canMonitor(input), let tag = originalSources[input.endpoint] else { return }
+        engine.mpe.monitor(input, source: tag, on: output, thru: router.originalThru)
     }
 
     private func drainGrid() {
@@ -573,9 +722,29 @@ final class MIDIInput {
     }
 
     func setLearning(_ on: Bool) {
+        if on { learnScene(nil) }
         isLearning = on
         learnTarget = nil
         inbox.setLearning(on)
+    }
+
+    func learnScene(_ scene: SceneID?) {
+        if scene != nil { setLearning(false) }
+        learningScene = scene
+        sceneInbox.learn(scene)
+    }
+
+    func forgetScene(_ scene: SceneID) {
+        sceneInbox.forget(scene)
+        if learningScene == scene { learningScene = nil }
+        saveSceneButtons()
+    }
+
+    private func saveSceneButtons() {
+        sceneBindings = sceneInbox.bindings
+        if let data = try? JSONEncoder().encode(sceneBindings) {
+            UserDefaults.standard.set(data, forKey: Self.sceneButtonsKey)
+        }
     }
 
     /// While learning: the parameter the next moved control will move.
@@ -596,7 +765,17 @@ final class MIDIInput {
 
     /// Main thread: applies every control that moved since the last drain.
     private func drainControls() {
-        for (control, value) in inbox.take() {
+        let sceneBatch = sceneInbox.take()
+        if sceneBatch.changed {
+            learningScene = sceneBatch.learning
+            saveSceneButtons()
+        }
+        for scene in sceneBatch.launches where store.project.scenes.contains(where: { $0.id == scene }) {
+            engine.launch(scene, in: store.project)
+        }
+        let movements = inbox.take()
+        guard !movements.isEmpty else { return }
+        for (control, value) in movements {
             lastControl = control
             if isLearning {
                 if let target = learnTarget {
@@ -624,14 +803,19 @@ final class MIDIInput {
     /// Main thread: called on every change to the song, so a newly learned control stops playing
     /// the instrument and a removed mapping lets it play again.
     func projectChanged(_ project: Project) {
-        inbox.setMapped(Set(project.midiMappings.map(\.control)))
+        let controls = Set(project.midiMappings.map(\.control))
+        inbox.setMapped(controls)
+        let scenes = Set(project.scenes.map(\.id))
+        if let learningScene, !scenes.contains(learningScene) { learnScene(nil) }
+        sceneInbox.project(scenes: scenes, parameters: controls)
     }
 
     func start() {
         guard client == 0 else { return }
         projectChanged(store.project)
         let status = MIDIClientCreateWithBlock("Echoelmusic" as CFString, &client) { @Sendable notification in
-            guard notification.pointee.messageID == .msgSetupChanged else { return }
+            let change = notification.pointee.messageID
+            guard change == .msgSetupChanged || change == .msgPropertyChanged else { return }
             Task { @MainActor [weak self] in self?.connectSources() }
         }
         guard status == noErr else { return fail("client", status) }
@@ -655,7 +839,7 @@ final class MIDIInput {
     /// The input port, in the protocol the switch chose. True when it exists.
     private func makePort() -> Bool {
         let router = self.router, inbox = self.inbox, clockInbox = self.clockInbox, gridInbox = self.gridInbox
-        let unheard = self.unheardInbox
+        let unheard = self.unheardInbox, sceneButtons = self.sceneInbox
         let midiProtocol: MIDIProtocolID = midi2Enabled ? ._2_0 : ._1_0
         let portStatus = MIDIInputPortCreateWithProtocol(client, "Echoelmusic In" as CFString, midiProtocol, &port) {
             @Sendable [weak self] list, tag in
@@ -668,7 +852,8 @@ final class MIDIInput {
             }
             let (controls, clock, unheardMoved) = Self.receive(list, router: router, inbox: inbox,
                                                                clock: fromFollowed ? clockInbox : nil,
-                                                               unheard: unheard, source: Self.liveSource(tag))
+                                                               unheard: unheard, source: Self.liveSource(tag),
+                                                               sceneButtons: sceneButtons, originalSource: UInt64(UInt(bitPattern: tag)))
             // One hop: two tasks would each send the captured `self` across actors.
             guard controls || clock || unheardMoved else { return }
             Task { @MainActor in
@@ -688,13 +873,17 @@ final class MIDIInput {
     /// every source reconnected. The keys held on the old port end first, so nothing hangs.
     func setMIDI2(_ on: Bool) {
         guard on != midi2Enabled else { return }
+        engine.mpe.stopLiveThru()
         midi2Enabled = on
         UserDefaults.standard.set(on, forKey: Self.midi2Key)
         unheardInbox.reset()
         unheardCount = 0
         log.info("midi: MIDI 2.0 in \(on ? "on" : "off", privacy: .public)")
         guard client != 0 else { return }
+        for source in sources { sceneInbox.disconnect(source.id) }
         for number in Set(connected.values) { router.releaseSource(number) }
+        for source in originalSources.values { router.endOriginalSource(source) }
+        originalSources = [:]
         connected = [:]
         if port != 0 {
             MIDIPortDispose(port)
@@ -848,31 +1037,46 @@ final class MIDIInput {
     private func connectSources() {
         var names: [String] = []
         var found: [Source] = []
+        var hardware: [MPEHardwareEndpoint] = []
         var seen: Set<MIDIEndpointRef> = []
+        var nativeMIDI2 = Set<UInt64>()
         for index in 0..<MIDIGetNumberOfSources() {
             let source = MIDIGetSource(index)
-            guard source != 0 else { continue }
+            guard source != 0, !engine.mpe.ownsVirtualSource(source) else { continue }
             seen.insert(source)
             var id: MIDIUniqueID = 0
             let hasID = MIDIObjectGetIntegerProperty(source, kMIDIPropertyUniqueID, &id) == noErr
             // The tag tells the receive block which source a packet came from.
-            let tag = hasID ? UnsafeMutableRawPointer(bitPattern: Self.tag(id)) : nil
+            let number = hasID ? Self.tag(id) : (Int(source) | 1 << 41)
+            let tag = UnsafeMutableRawPointer(bitPattern: number)
             if connected[source] == nil, MIDIPortConnectSource(port, source, tag) == noErr {
                 connected[source] = Self.liveSource(tag)
+                originalSources[source] = UInt64(number)
+            }
+            if midi2Enabled, connected[source] != nil, MIDIMPEOutput.isMIDI2(source) {
+                nativeMIDI2.insert(UInt64(number))
             }
             var name: Unmanaged<CFString>?
             let title = MIDIObjectGetStringProperty(source, kMIDIPropertyDisplayName, &name) == noErr
                 ? (name?.takeRetainedValue() as String?) : nil
             if let title { names.append(title) }
             if hasID { found.append(Source(id: id, name: title ?? "MIDI In")) }
+            if hasID, connected[source] != nil, source != MIDINetworkSession.default().sourceEndpoint(),
+               let input = MPEHardwareEndpoint(source, id: id, name: title ?? "MIDI In") { hardware.append(input) }
         }
+        router.setNativeMIDI2Sources(nativeMIDI2)
         // A source that went away ends the keys it held, so nothing it pressed hangs.
         for (source, number) in connected where !seen.contains(source) {
             connected[source] = nil
             router.releaseSource(number)
+            if let original = originalSources.removeValue(forKey: source) { router.endOriginalSource(original) }
         }
+        let present = Set(found.map(\.id))
+        for source in sources where !present.contains(source.id) { sceneInbox.disconnect(source.id) }
         sourceNames = names
         sources = found
+        mpeInputs = hardware
+        if let pair = engine.mpe.livePair, !hardware.contains(pair.input) { engine.mpe.stopLiveThru() }
         applyClockSource()
     }
 
@@ -889,7 +1093,7 @@ final class MIDIInput {
                     if let press, inbox.post(press) { drain = true }
                 } else if type == 0x4, i + 1 < words.count, let message = UMP.Message(word, words[i + 1]) {
                     // A grid on the MIDI 2.0 port: its presses scaled to the bytes it means.
-                    for byte in message.midi1 ?? [] {
+                    for byte in message.liveMIDI1 ?? [] {
                         if let press = Launchpad.press(status: byte.status, byte.data1, byte.data2), inbox.post(press) { drain = true }
                     }
                 }
@@ -906,29 +1110,44 @@ final class MIDIInput {
     /// as every device was before (no hanging note either way).
     nonisolated private static func liveSource(_ tag: UnsafeMutableRawPointer?) -> UInt8 {
         let value = UInt(bitPattern: tag)
-        guard value != 0 else { return LiveKeys.defaultSource }
+        guard value != 0, value & (1 << 41) == 0 else { return LiveKeys.defaultSource }
         return 1 + UInt8(truncatingIfNeeded: value % 7)
     }
 
     nonisolated private static func receive(_ list: UnsafePointer<MIDIEventList>, router: LiveRouter,
                                             inbox: ControlInbox, clock: ClockInbox?, unheard: UnheardInbox,
-                                            source: UInt8) -> (Bool, Bool, Bool) {
+                                            source: UInt8, sceneButtons: SceneMIDIInbox,
+                                            originalSource: UInt64) -> (Bool, Bool, Bool) {
+        // Only stable CoreMIDI unique IDs can be restored after reopening the app.
+        let endpoint = originalSource & (1 << 40) != 0 ? Int32(truncatingIfNeeded: originalSource) : nil
         var drain = false
         var drainClock = false
         var drainUnheard = false
         /// One MIDI 1.0 channel message into the controls or the live instrument; `normalized` is
         /// a controller's value at its full resolution.
-        func play(_ status: UInt8, _ data1: UInt8, _ data2: UInt8, normalized: Double) {
+        func play(_ status: UInt8, _ data1: UInt8, _ data2: UInt8, normalized: Double, owner: UInt64 = 0) {
             // All Sound Off, Reset All Controllers and All Notes Off are never learned.
             if status & 0xF0 == 0xB0, data1 != 120, data1 != 121, data1 != 123 {
                 let control = MIDIControl(channel: status & 0x0F, number: data1)
+                if let endpoint {
+                    let button = SceneMIDIButtons.Button(source: endpoint, control: control)
+                    if inbox.learningParameters {
+                        sceneButtons.followParameterLearn(button, normalized: normalized)
+                    } else {
+                        let result = sceneButtons.post(button, normalized: normalized)
+                        if result.consumed {
+                            if result.schedule { drain = true }
+                            return
+                        }
+                    }
+                }
                 if inbox.post(control, normalized: normalized) { drain = true }
                 // A controller the song does not map plays the live instrument — the mod
                 // wheel, expression, a filter knob — and a take records it. The sustain
                 // pedal always plays: it holds the live instrument's notes (S-16b).
                 if inbox.playsLive(control, value: data2) { router.receive(source: source, status: status, data1, data2) }
             } else if inbox.playsLive(status: status, data1, data2) {
-                router.receive(source: source, status: status, data1, data2)
+                router.receive(source: source, status: status, data1, data2, noteOwner: owner)
             }
         }
         for packet in list.unsafeSequence() {
@@ -949,14 +1168,36 @@ final class MIDIInput {
                     }
                 } else if type == 0x2 {
                     let status = UInt8((word >> 16) & 0xFF), data1 = UInt8((word >> 8) & 0x7F), data2 = UInt8(word & 0x7F)
+                    router.recordOriginal(source: originalSource, time: packet.pointee.timeStamp,
+                                          group: UInt8((word >> 24) & 15), status: status, data1, data2)
                     play(status, data1, data2, normalized: Double(data2) / 127)
                 } else if type == 0x4, i + 1 < words.count, let message = UMP.Message(word, words[i + 1]) {
-                    // MIDI 2.0 channel voice (the UMP switch): scaled to what the engine knows,
-                    // a controller's mapping at its full 32 bits; what has no MIDI 1.0 form is
-                    // counted, never dropped without a trace.
-                    if let bytes = message.midi1 {
+                    router.recordOriginalMIDI2(source: originalSource, time: packet.pointee.timeStamp,
+                                               first: word, second: words[i + 1])
+                    if let addressed = message.noteExpression {
+                        let owner = message.liveNoteOwner(source: originalSource, key: addressed.key)
+                        if inbox.playsLive(addressed.expression),
+                           !router.applyToHeldKey(addressed.expression, source: source, channel: message.channel,
+                                                  key: addressed.key, owner: owner) {
+                            switch addressed.expression {
+                            case .pressure:
+                                // A hosted unit still receives its normal MIDI 1 poly-pressure event.
+                                if let byte = message.liveMIDI1?.first {
+                                    play(byte.status, byte.data1, byte.data2, normalized: Double(byte.data2) / 127, owner: owner)
+                                }
+                            case .pitchBend, .brightness:
+                                if unheard.post() { drainUnheard = true }
+                            case .reset, .detach: break
+                            }
+                        }
+                    } else if case .perNoteManagement = message.kind {
+                        // Neither flag set: the message has no effect.
+                    } else if let bytes = message.liveMIDI1 {
                         let normalized = message.normalizedControl
-                        for byte in bytes { play(byte.status, byte.data1, byte.data2, normalized: normalized ?? Double(byte.data2) / 127) }
+                        for byte in bytes {
+                            let owner = message.liveNoteOwner(source: originalSource, key: byte.data1)
+                            play(byte.status, byte.data1, byte.data2, normalized: normalized ?? Double(byte.data2) / 127, owner: owner)
+                        }
                         if message.hasUnheardAttribute, unheard.post() { drainUnheard = true }
                     } else if unheard.post() {
                         drainUnheard = true

@@ -2,8 +2,8 @@
  * Echoelmusic Service Worker
  * Enables offline functionality and caching for PWA
  *
- * Future-proof for: WebXR (glasses), Web Bluetooth (wearables),
- * Background Sync, Push Notifications
+ * It sends nothing to other servers: no push, no background sync. A version check is never
+ * cached, and a page is cached under its path alone: the cache holds its latest copy, no history.
  */
 
 const CACHE_NAME = 'echoelmusic-v10.36.0';
@@ -16,7 +16,6 @@ const STATIC_ASSETS = [
   '/favicon.svg',
   '/app-icon.svg',
   '/manifest.json',
-  '/version.json',
   '/fonts/atkinson-regular.woff2',
   '/fonts/atkinson-bold.woff2',
   '/fonts/atkinson-italic.woff2',
@@ -64,6 +63,17 @@ self.addEventListener('activate', (event) => {
           })
       );
     }).then(() => {
+      // Drop entries stored under a query (earlier version checks with their time) and the
+      // version file an earlier worker precached: a version check is never answered from here.
+      return caches.open(CACHE_NAME).then((cache) =>
+        cache.keys().then((reqs) => Promise.all(
+          reqs.filter((r) => {
+            const u = new URL(r.url);
+            return u.search !== '' || u.pathname === '/version.json';
+          }).map((r) => cache.delete(r))
+        ))
+      );
+    }).then(() => {
       // Re-cache fresh copies of all static assets (network fetch, bypass old cache)
       return caches.open(CACHE_NAME).then((cache) => {
         return Promise.all(
@@ -89,12 +99,16 @@ self.addEventListener('activate', (event) => {
 
 function fetchBypassCache(request, timeout = 5000) {
   // Create a no-cache request to bypass browser HTTP cache AND CDN edge cache
+  // A navigation cannot be rebuilt with mode 'navigate' (the Request constructor throws),
+  // so a page load is fetched as a same-origin request. Its redirects stay manual: the
+  // browser then follows a redirect itself, also one to another site.
+  const isNavigation = request.mode === 'navigate';
   const noCacheRequest = new Request(request.url, {
     method: request.method,
     headers: request.headers,
-    mode: request.mode,
+    mode: isNavigation ? 'same-origin' : request.mode,
     credentials: request.credentials,
-    redirect: request.redirect,
+    redirect: isNavigation ? 'manual' : request.redirect,
     cache: 'no-store'
   });
   return Promise.race([
@@ -141,21 +155,32 @@ self.addEventListener('fetch', (event) => {
   const isHTML = event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
   const isVersionCheck = url.pathname === '/version.json';
 
-  if (isHTML || isVersionCheck) {
+  if (isVersionCheck) {
+    event.respondWith(
+      fetchBypassCache(event.request)
+    );
+    return;
+  }
+
+  if (isHTML) {
+    // One entry per page, keyed by its path without query, so the cache holds a page's
+    // latest copy and nothing about when it was opened.
+    const key = url.origin + url.pathname;
     event.respondWith(
       fetchBypassCache(event.request)
         .then((response) => {
+          if (response.redirected) return Response.redirect(response.url, 302);
           if (response.status === 200) {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, clone));
           }
           return response;
         })
         .catch(() => {
-          return caches.match(event.request).then((cached) => {
-            if (cached) return cached;
-            if (isHTML) return caches.match('/404.html');
-          });
+          // Kept copy first; without one, a slow network still gets its answer, and only a
+          // failed network shows the not-found page.
+          return caches.match(key).then((cached) => cached ||
+            fetch(event.request).catch(() => caches.match('/404.html')));
         })
     );
     return;
@@ -197,64 +222,12 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Background Sync (future: sync bio data when back online)
-self.addEventListener('sync', (event) => {
-  if (event.tag === 'sync-biodata') {
-    console.log('[SW] Background sync: biodata');
-    // Future: Sync accumulated biometric data
-  }
-});
-
-// Push Notifications (future: coherence reminders)
-self.addEventListener('push', (event) => {
-  if (event.data) {
-    const data = event.data.json();
-    event.waitUntil(
-      self.registration.showNotification(data.title || 'Echoelmusic', {
-        body: data.body || 'Time for your coherence session',
-        icon: '/favicon.svg',
-        badge: '/favicon.svg',
-        vibrate: [100, 50, 100],
-        tag: 'echoelmusic-notification',
-        data: data
-      })
-    );
-  }
-});
-
-// Notification click handler
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  event.waitUntil(
-    clients.matchAll({ type: 'window' }).then((clientList) => {
-      // Focus existing window or open new
-      for (const client of clientList) {
-        if ('focus' in client) {
-          return client.focus();
-        }
-      }
-      if (clients.openWindow) {
-        return clients.openWindow('/');
-      }
-    })
-  );
-});
-
-// Message handler for future WebXR/Bluetooth coordination
+// Message handler: a page may ask a waiting worker to take over
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
 
-  // Future: Handle WebXR session state
-  if (event.data && event.data.type === 'XR_SESSION_START') {
-    console.log('[SW] WebXR session started');
-  }
-
-  // Future: Handle Web Bluetooth device connection
-  if (event.data && event.data.type === 'BLUETOOTH_CONNECTED') {
-    console.log('[SW] Bluetooth device connected:', event.data.device);
-  }
 });
 
 console.log('[SW] Echoelmusic Service Worker loaded');

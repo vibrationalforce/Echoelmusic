@@ -32,13 +32,46 @@ final class PhoneMotionSource {
     }
 
     private(set) var status: Status = .off
-    /// The sources this class feeds right now: all four or none. Changes only when samples start
-    /// or stop arriving.
+    /// The channels whose latest sample supplies a usable value.
     private(set) var measuring: Set<ModulationSource> = []
 
     nonisolated static let sampleInterval = 1.0 / 60
     /// No sample for this long and the four sources are absent until samples come back.
     nonisolated static let staleSeconds = 0.5
+
+    private(set) var pointingStatus = PointingCalibration.Status()
+
+    /// A separate, explicitly captured musical gesture. The continuous tilt routes and recorded
+    /// takes keep using their existing channels. Both clocks count seconds since boot.
+    func setPointingNeutral() -> Bool {
+        guard let processor else { return false }
+        let set = processor.pointing.withLock { $0.setNeutral(at: ProcessInfo.processInfo.systemUptime) }
+        refreshPointing()
+        return set
+    }
+
+    func forgetPointingNeutral() {
+        processor?.pointing.withLock { $0.forgetNeutral() }
+        refreshPointing()
+    }
+
+    func pointingPosition() -> PointingCalibration.Position? {
+        processor?.pointing.withLock { $0.position(at: ProcessInfo.processInfo.systemUptime) }
+    }
+
+    func objectPosition(keeping position: SpatialPosition) -> (UUID, SpatialPosition)? {
+        processor?.pointing.withLock { $0.objectPosition(at: ProcessInfo.processInfo.systemUptime, keeping: position) }
+    }
+
+    func roomBearing() -> RoomBearing? {
+        processor?.pointing.withLock { $0.roomBearing(at: ProcessInfo.processInfo.systemUptime) }
+    }
+
+    private func refreshPointing() {
+        let status = processor?.pointing.withLock { $0.status(at: ProcessInfo.processInfo.systemUptime) }
+            ?? PointingCalibration.Status()
+        if pointingStatus != status { pointingStatus = status }
+    }
 
     @ObservationIgnored var output: ModulationInputs?
     @ObservationIgnored private let motion = CMMotionManager()
@@ -51,6 +84,29 @@ final class PhoneMotionSource {
     }()
     @ObservationIgnored private var processor: PhoneMotionProcessor?
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    private var take: MotionTake?
+    private(set) var takeMessage: String?
+    private(set) var shakeTrack: TrackID?
+    @ObservationIgnored private var playShake: ((TrackID) -> Void)?
+    @ObservationIgnored private var shakeEnabledSince = 0.0
+
+    func selectShakeTrack(_ track: TrackID?, in store: ProjectStore, on engine: AudioEngine) {
+        shakeTrack = track
+        shakeEnabledSince = ProcessInfo.processInfo.systemUptime
+        playShake = nil
+        guard track != nil else { return }
+        let generation = store.documentGeneration
+        playShake = { [weak self, weak store, weak engine] id in
+            guard let store, store.documentGeneration == generation,
+                  store.project.track(id)?.instrument.device == .drums else {
+                self?.shakeTrack = nil
+                self?.playShake = nil
+                return
+            }
+            engine?.audition(track: id, pitch: 36, velocity: 100)
+        }
+    }
+    @ObservationIgnored private var takeTimer: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: "com.echoelmusic.studio", category: "body")
     @ObservationIgnored private let started = ContinuousClock.now
     /// Phone Motion's life in the diagnostics log (BR-8): on, lost, measured again, off. Fixed words
@@ -58,6 +114,107 @@ final class PhoneMotionSource {
     @ObservationIgnored private var lifecycle = BodySourceLog(.motion)
 
     var isOn: Bool { status != .off }
+    var isRecording: Bool { take != nil }
+
+    /// Only the four Phone Motion channels are saved, after this explicit choice.
+    func beginMotionTake(in store: ProjectStore, engine: AudioEngine) {
+        guard take == nil, status == .measuring, engine.isPlaying else { return }
+        takeMessage = nil
+        take = MotionTake(store: store, engine: engine)
+        sampleMotionTake()
+        takeTimer = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(17))
+                guard !Task.isCancelled, let self, self.take != nil else { return }
+                self.sampleMotionTake()
+            }
+        }
+    }
+
+    func finishMotionTake() {
+        guard let take else { return }
+        self.take = nil
+        takeTimer?.cancel()
+        takeTimer = nil
+        guard take.store.documentGeneration == take.generation else {
+            takeMessage = "Motion recording ended when the song changed."
+            return
+        }
+        do {
+            let result = try take.recording.commit(to: take.store)
+            if result.reachedLimit {
+                takeMessage = "Motion saved up to the song’s point limit."
+            } else {
+                takeMessage = result.channels == 0 ? "No motion was captured." : "Motion saved. Enabled takes follow their routes in audio exports."
+            }
+        } catch {
+            takeMessage = "Motion could not be saved: " + error.localizedDescription
+        }
+    }
+
+    private func sampleMotionTake() {
+        guard let take else { return }
+        let engine = take.engine
+        guard engine.isPlaying, take.generation == take.store.documentGeneration else {
+            finishMotionTake()
+            return
+        }
+        let host = mach_absolute_time()
+        // What sounds now, as the musician moves to it: after the loop's wrap the end of the pass
+        // before, for the output latency (a quarter of a second on Bluetooth), not the bar before the loop.
+        guard let heard = engine.soundingPosition(atHostTime: host), heard.tick >= 0,
+              let rate = engine.sampleRate else {
+            take.interrupted = true
+            return
+        }
+        let time = engine.hostSeconds(host)
+        let speed = rate / heard.samplesPerTick
+        let wraps = engine.loopWrapCount
+        if let last = take.last {
+            let elapsed = time - last.time
+            let travelled = heard.tick - last.tick
+            // A locate, lost render anchor or delayed poll must not draw a line over unvisited time.
+            if take.interrupted || elapsed > PhoneMotion.maximumGapSeconds {
+                // A jump also absorbs any wrap the render made meanwhile; a later seek back
+                // inside the loop must not be read as that wrap and fill time that never played.
+                take.wrapsHandled = wraps
+                take.recording.jump(from: last.tick, to: heard.tick)
+            } else if travelled < -1, wraps != take.wrapsHandled, let loop = engine.activeLoop,
+                      loop.contains(MusicalTime.integer(heard.tick.rounded(.down))) {
+                // The render wrapped up to an output latency before the speaker does, so the wrap
+                // is matched to any the render made since the last one heard, not to the last poll.
+                take.wrapsHandled = wraps
+                take.recording.jump(from: Double(loop.upperBound - 1), to: Double(loop.lowerBound))
+            } else if travelled < -1 || travelled > (elapsed + 0.05) * max(speed, last.speed) {
+                take.wrapsHandled = wraps
+                take.recording.jump(from: last.tick, to: heard.tick)
+            }
+        }
+        take.interrupted = false
+        take.last = (heard.tick, time, speed, wraps)
+        take.recording.record(at: heard.tick) { source in
+            status == .measuring ? output?.shareableValue(source) : nil
+        }
+    }
+
+    @MainActor
+    private final class MotionTake {
+        let store: ProjectStore
+        let engine: AudioEngine
+        let generation: Int
+        var recording = PhoneMotionRecording()
+        var last: (tick: Double, time: Double, speed: Double, wraps: Int64)?
+        var interrupted = false
+        /// The render's wrap count when the last wrap was heard.
+        var wrapsHandled: Int64
+
+        init(store: ProjectStore, engine: AudioEngine) {
+            self.store = store
+            self.engine = engine
+            generation = store.documentGeneration
+            wrapsHandled = engine.loopWrapCount
+        }
+    }
 
     /// The musician turned Phone Motion on.
     func start() {
@@ -68,7 +225,14 @@ final class PhoneMotionSource {
             log.notice("motion: no device motion on this device")
             return
         }
-        let processor = PhoneMotionProcessor(output: output)
+        let processor = PhoneMotionProcessor(output: output) { [weak self] sampleTime in
+            Task { @MainActor [weak self] in
+                guard let self, let track = self.shakeTrack, sampleTime >= self.shakeEnabledSince else { return }
+                let age = ProcessInfo.processInfo.systemUptime - sampleTime
+                guard (0...0.15).contains(age) else { return }
+                self.playShake?(track)
+            }
+        }
         self.processor = processor
         status = .waiting
         motion.deviceMotionUpdateInterval = Self.sampleInterval
@@ -80,7 +244,7 @@ final class PhoneMotionSource {
             var quietTicks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
-                guard let self, let processor = self.processor else { return }
+                guard !Task.isCancelled, let self, let processor = self.processor else { return }
                 let count = processor.sampleCount
                 quietTicks = count == seen ? quietTicks + 1 : 0
                 seen = count
@@ -92,6 +256,9 @@ final class PhoneMotionSource {
     /// The musician turned it off, or chose Off: the sensor stops and the four values are gone.
     func stop() {
         guard isOn else { return }
+        finishMotionTake()
+        shakeTrack = nil
+        playShake = nil
         noteLifecycle(lifecycle.stop(at: nowMilliseconds))
         ticker?.cancel()
         ticker = nil
@@ -103,6 +270,7 @@ final class PhoneMotionSource {
             queue.addOperation { @Sendable in processor.clear() }
         }
         processor = nil
+        refreshPointing()
         for source in PhoneMotion.sources { output?.set(source, nil) }
         measuring = []
         status = .off
@@ -110,19 +278,20 @@ final class PhoneMotionSource {
 
     private func samplesArrive(_ fresh: Bool, count: UInt64) {
         guard isOn, let processor else { return }
-        if fresh, count > 0 {
-            if status != .measuring { status = .measuring }
-            if measuring.isEmpty {
-                measuring = Set(PhoneMotion.sources)
-                noteLifecycle(lifecycle.measures(true, at: nowMilliseconds))
-            }
-        } else {
-            if status == .measuring { status = .waiting }
-            if !measuring.isEmpty {
-                measuring = []
-                noteLifecycle(lifecycle.measures(false, at: nowMilliseconds))
-                // The cells belong to the queue while it runs; it clears them, and starts afresh.
-                queue.addOperation { @Sendable in processor.clear() }
+        refreshPointing()
+        let channels = PhoneMotion.measuredSources(fresh: fresh && count > 0) { output?.value($0) }
+        guard channels != measuring else { return }
+        let wasMeasuring = !measuring.isEmpty
+        measuring = channels
+        let isMeasuring = !channels.isEmpty
+        if wasMeasuring != isMeasuring {
+            status = isMeasuring ? .measuring : .waiting
+            noteLifecycle(lifecycle.measures(isMeasuring, at: nowMilliseconds))
+        }
+        if !fresh {
+            // A resumed sample can reach the serial queue before this cleanup.
+            queue.addOperation { @Sendable in
+                if processor.sampleCount == count { processor.clear() }
             }
         }
     }
@@ -145,12 +314,16 @@ final class PhoneMotionSource {
 final class PhoneMotionProcessor: @unchecked Sendable {
     private let output: ModulationInputs?
     private var motion = PhoneMotion()
+    let pointing = Mutex(PointingCalibration())
+    private var shake = ShakeTrigger()
+    private let onShake: @Sendable (Double) -> Void
     private let run = Atomic<UInt64>(1)
     private let samples = Atomic<UInt64>(0)
     /// Measured on this device, like the camera and the strap.
     private let mayLeaveDevice = BioEgressPolicy.allowsEgress(.motion)
 
-    init(output: ModulationInputs?) {
+    init(output: ModulationInputs?, onShake: @escaping @Sendable (Double) -> Void) {
+        self.onShake = onShake
         self.output = output
     }
 
@@ -163,9 +336,11 @@ final class PhoneMotionProcessor: @unchecked Sendable {
     }
 
     /// One sample, on the queue.
-    func take(_ reading: PhoneMotion.Reading, run token: UInt64) {
+    func take(_ reading: PhoneMotion.Reading, direction: PointingDirection?, run token: UInt64) {
         guard run.load(ordering: .relaxed) == token else { return }
+        pointing.withLock { $0.observe(direction, seconds: reading.seconds) }
         let values = motion.take(reading)
+        if shake.take(reading) { onShake(reading.seconds) }
         for source in PhoneMotion.sources {
             output?.set(source, values.value(for: source), mayLeaveDevice: mayLeaveDevice)
         }
@@ -175,6 +350,7 @@ final class PhoneMotionProcessor: @unchecked Sendable {
     /// The four sources absent, and the next sample starts afresh. On the queue.
     func clear() {
         motion.reset()
+        shake = ShakeTrigger()
         for source in PhoneMotion.sources { output?.set(source, nil) }
     }
 
@@ -183,13 +359,20 @@ final class PhoneMotionProcessor: @unchecked Sendable {
     /// (`.claude/rules/swift-audio.md`); it hands plain numbers to `take` and nothing else.
     nonisolated static func handler(_ processor: PhoneMotionProcessor, run token: UInt64) -> CMDeviceMotionHandler {
         let handler: @Sendable (CMDeviceMotion?, (any Error)?) -> Void = { data, _ in
-            guard let data else { return }
+            guard let data else {
+                processor.pointing.withLock { $0.observe(nil, seconds: ProcessInfo.processInfo.systemUptime) }
+                return
+            }
             let reading = PhoneMotion.Reading(seconds: data.timestamp, roll: data.attitude.roll,
                                               pitch: data.attitude.pitch, yawRate: data.rotationRate.z,
                                               accelerationX: data.userAcceleration.x,
                                               accelerationY: data.userAcceleration.y,
                                               accelerationZ: data.userAcceleration.z)
-            processor.take(reading, run: token)
+            let m = data.attitude.rotationMatrix, g = data.gravity
+            let direction = PointingDirection(zRow: SIMD3(m.m31, m.m32, m.m33),
+                                              zColumn: SIMD3(m.m13, m.m23, m.m33),
+                                              gravity: SIMD3(g.x, g.y, g.z))
+            processor.take(reading, direction: direction, run: token)
         }
         return handler
     }

@@ -44,6 +44,18 @@ public struct MusicalContext: Codable, Equatable, Sendable {
     public static let concertPitchRange: ClosedRange<Double> = 400...480
     public static let swingRange: ClosedRange<Double> = 0...1
 
+    /// A typed A4 reference in hertz. Both decimal separators are accepted. The song
+    /// keeps the same range and hundredth-hertz grid as the Studio number pad.
+    public static func typedConcertPitch(_ text: String) -> Double? {
+        let digits = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        let parts = digits.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count), !parts[0].isEmpty,
+              parts.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              parts.count == 1 || parts[1].count <= 2,
+              let hertz = Double(digits), concertPitchRange.contains(hertz) else { return nil }
+        return hertz
+    }
+
     /// Concert pitches a musician can pick by name; a song stores only the number.
     public static let concertPitchPresets: [ConcertPitchPreset] = [
         ConcertPitchPreset("Standard 440 (ISO 16)", hertz: 440),

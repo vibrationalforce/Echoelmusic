@@ -27,6 +27,37 @@ final class LiveKeysTests: XCTestCase {
         XCTAssertTrue(keys.endPreview().isEmpty)
     }
 
+    func testReleasingAnOlderNativeGroupDoesNotEndTheNewerUnisonStrike() {
+        var keys = LiveKeys()
+        let groupA = UMP.Message(group: 1, channel: 3, .pitchBend(value: 0))
+        let groupB = UMP.Message(group: 2, channel: 3, .pitchBend(value: 0))
+        let a = groupA.liveNoteOwner(source: 9, key: 60), b = groupB.liveNoteOwner(source: 9, key: 60)
+        XCTAssertEqual(Array(keys.press(source: 1, channel: 3, key: 60, velocity: 100, slot: 2, owner: a)),
+                       [on(60, slot: 2, channel: 3)])
+        XCTAssertEqual(Array(keys.press(source: 1, channel: 3, key: 60, velocity: 100, slot: 2, owner: b)),
+                       [off(60, slot: 2, channel: 3), on(60, slot: 2, channel: 3)])
+        XCTAssertTrue(keys.release(source: 1, channel: 3, key: 60, owner: a).isEmpty)
+        XCTAssertNil(keys.held(source: 1, channel: 3, key: 60, owner: a))
+        XCTAssertEqual(keys.held(source: 1, channel: 3, key: 60, owner: b)?.slot, 2)
+        XCTAssertEqual(Array(keys.release(source: 1, channel: 3, key: 60, owner: b)), [off(60, slot: 2, channel: 3)])
+    }
+
+    func testNativeDisconnectLeavesOtherEndpointsAndTheScreenHoldingTheirKeys() throws {
+        var keys = LiveKeys()
+        let packet = UMP.Message(group: 2, channel: 0, .pitchBend(value: 0))
+        for endpoint: UInt64 in [7, 14] {
+            _ = keys.press(source: 1, channel: 0, key: 60, velocity: 100, slot: 3,
+                           owner: packet.liveNoteOwner(source: endpoint, key: 60))
+        }
+        _ = keys.press(source: 1, channel: 0, key: 62, velocity: 100, slot: 3, owner: packet.liveNoteOwner(source: 7, key: 62))
+        _ = keys.press(channel: 0, key: 60, velocity: 100, slot: 3)
+        var releases: [Message] = []
+        while let batch = keys.releaseNext(nativeSource: 7) { releases.append(contentsOf: batch) }
+        XCTAssertEqual(releases, [off(62, slot: 3)])
+        XCTAssertTrue(try XCTUnwrap(keys.releaseNext(nativeSource: 14)).isEmpty)
+        XCTAssertEqual(Array(keys.release(channel: 0, key: 60)), [off(60, slot: 3)])
+    }
+
     func testEndingAPreviewDoesNotReleaseAHeldControllerKeyAtTheSamePitch() {
         var keys = LiveKeys()
         _ = keys.press(source: 1, channel: 0, key: 60, velocity: 80, slot: 1)

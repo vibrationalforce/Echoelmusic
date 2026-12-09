@@ -70,6 +70,9 @@ final class MIDIClockOutput {
         core.setClockOutEnabled(!pump.endpointsAreEmpty)
     }
 
+    /// The route changed: what follows is scheduled with the latency of the output that sounds now.
+    func setLatency(_ latency: TimeInterval) { pump.setLatency(latency) }
+
     func isChosen(_ destination: Destination) -> Bool { chosen.contains(destination.id) }
 
     /// A clock leaves this device now: a chosen output is there.
@@ -144,6 +147,11 @@ final class ClockPump: Sendable {
             $0.sampleRate = sampleRate > 0 ? sampleRate : 48_000
             $0.latency = Swift.max(0, latency.isFinite ? latency : 0)
         }
+    }
+
+    /// Only the output latency: a route change moved it, nothing else about the output changed.
+    func setLatency(_ latency: TimeInterval) {
+        state.withLock { $0.latency = Swift.max(0, latency.isFinite ? latency : 0) }
     }
 
     /// Bounded so a stored value can never schedule a clock seconds away.

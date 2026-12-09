@@ -3,14 +3,40 @@ import EchoelEngine
 import Foundation
 import Observation
 
-/// Arming and recording. One audio track is armed at a time; arming opens the input,
-/// disarming closes it. Record starts a take on the armed track (and the song, if it is not
+/// Arming and recording. A second stereo pair can be armed with the first; arming opens the input,
+/// disarming releases its monitoring selection. Record starts a take on the armed track (and the song, if it is not
 /// playing); stopping turns the take into a region in one undo step. Arm state belongs to the
 /// session, not to the song, so it is not saved.
 @MainActor
 @Observable
 final class RecordController {
+    /// Opt-in original MIDI file alongside the editable notes, local to this recording session.
+    var keepsMPEPerformance = false
     private(set) var armedTrack: TrackID?
+    private(set) var secondAudioTrack: TrackID?
+
+    func isArmed(_ track: TrackID) -> Bool { track == armedTrack || track == secondAudioTrack }
+
+    /// The ordinary arm button still selects one track. Its contextual action adds a second
+    /// complete, distinct stereo pair from the open interface to this take.
+    func canArmTogether(_ id: TrackID) -> Bool {
+        !isRecording && !isCommitting && availableTogether(id)
+    }
+
+    private func availableTogether(_ id: TrackID) -> Bool {
+        guard let primary = armedTrack, primary != id,
+              let a = store.project.track(primary), let b = store.project.track(id),
+              a.kind == .audio, b.kind == .audio, a.inputChannels == 2, b.inputChannels == 2 else { return false }
+        let first = a.input ?? 0, second = b.input ?? 0
+        return abs(first - second) >= 2 && max(first, second) + 1 < engine.inputChannels
+    }
+
+    func armTogether(_ id: TrackID) {
+        guard canArmTogether(id) else { return }
+        _ = inputRequests.chooseArm(id, document: store.documentGeneration)
+        secondAudioTrack = id
+        engine.setArmedTrack(armedTrack, togetherWith: id)
+    }
     /// A take records now, audio or MIDI (a count-in included).
     var isRecording: Bool {
         switch takePhase {
@@ -40,7 +66,7 @@ final class RecordController {
     private enum TakePhase {
         case none
         /// An audio take onto `track`, into `file`.
-        case audio(track: TrackID, file: DocumentController.TakeTarget)
+        case audio([DocumentController.RecordingLane])
         /// A MIDI take onto the instrument track `track`, begun at `start` on the engine's two
         /// clocks: its passes of the loop are counted from there. `latency` is the output latency
         /// in samples at its start, the output's measured offset included — read then, as an audio
@@ -56,10 +82,13 @@ final class RecordController {
     /// a pause and an edit can all ask at once, and each would rebuild the graph again.
     @ObservationIgnored private var openingForSong = false
 
+    @ObservationIgnored private var inputRequests = AudioInputRequests()
+
     init(engine: AudioEngine, documents: DocumentController, store: ProjectStore) {
         self.engine = engine
         self.documents = documents
         self.store = store
+        engine.documentGeneration = { [weak store] in store?.documentGeneration ?? 0 }
         // A call, lost headphones, a rebuilt graph (a route change, a new rate, a reset) or a
         // followed clock's Stop pause the song: a take ends with it and keeps what it captured,
         // instead of resuming out of time after the pause (R10). The engine stopped the take's
@@ -94,44 +123,46 @@ final class RecordController {
     /// Arms `track`, or disarms it when it is the armed one. An instrument track records what is
     /// played on MIDI and plays it live; it needs no audio input.
     func toggleArm(_ track: TrackID) async {
+        let request = inputRequests.chooseArm(track, document: store.documentGeneration)
         if isRecording {
             let asked = armedTrack
             await stopRecording()
             // Another toggle ran while the take was ending (a second deletion, say): this one
             // was asked of an arm state that is gone, and acting on it would re-arm a deleted
             // track and reopen the input.
-            guard armedTrack == asked else { return }
+            guard armedTrack == asked, inputRequests.isCurrent(request, document: store.documentGeneration) else { return }
         }
-        // An armed track that is gone (deleted, or another song opened) counts as audio: its kind
-        // cannot be read any more, and closing an input nothing else wants is always right. Read
-        // from the project alone, it left the microphone open, and every recovery reopened it.
+        // A deleted audio arm also releases its monitoring selection.
         let wasAudio = armedTrack.map { store.project.track($0)?.kind ?? .audio } == .audio
+        if secondAudioTrack == track {
+            secondAudioTrack = nil
+            engine.setArmedTrack(armedTrack)
+            return
+        }
         if armedTrack == track {
-            armedTrack = nil
-            engine.setArmedTrack(nil)
-            if wasAudio, !monitorsAlways { engine.closeInput() }
+            armedTrack = secondAudioTrack
+            secondAudioTrack = nil
+            engine.setArmedTrack(armedTrack)
             return
         }
         if store.project.track(track)?.kind == .instrument {
             if wasAudio {
                 engine.setArmedTrack(nil)
-                if !monitorsAlways { engine.closeInput() }
             }
+            secondAudioTrack = nil
             armedTrack = track
             engine.setLiveTrack(track)
             return
         }
-        let generation = store.documentGeneration
-        guard await engine.openInput() else { return }
-        guard store.documentGeneration == generation, store.project.track(track) != nil else {
-            // Another song opened during the microphone question: the track asked for is not in
-            // it, and the input opened for it is asked again for the song that is (fifth night
-            // review, 2026-10-23).
-            await inputFollowsSong()
-            return
-        }
+        guard await engine.openInput(while: { !self.isRecording && self.stillNeeds(request) }),
+              !isRecording, stillNeeds(request) else { return }
+        secondAudioTrack = nil
         armedTrack = track
         engine.setArmedTrack(track)
+    }
+
+    private func stillNeeds(_ request: AudioInputRequests.Request) -> Bool {
+        inputRequests.stillNeeds(request, in: store.project, document: store.documentGeneration)
     }
 
     /// Whether Record can start: an armed instrument track, or an armed audio track with the input open.
@@ -141,6 +172,7 @@ final class RecordController {
         guard !isCommitting else { return false }
         guard let armedTrack else { return engine.liveTrackID(in: store.project) != nil }
         guard let track = store.project.track(armedTrack) else { return false }
+        if let secondAudioTrack { return engine.isInputOpen && availableTogether(secondAudioTrack) }
         return track.kind == .instrument || engine.isInputOpen
     }
 
@@ -149,18 +181,16 @@ final class RecordController {
         store.project.tracks.contains { $0.kind == .audio && $0.monitor == .input }
     }
 
-    /// When an audio track hears its input. `in` opens the input now; leaving the last `in`
-    /// closes it again unless a track is armed. Only on this choice — never on any edit, because
-    /// opening the input reconfigures the session and stops the song.
+    /// Always-on monitoring requests the input immediately. Once the input is open, monitor and
+    /// arm changes reuse it until the musician explicitly closes it or the app suspends the graph.
     func setMonitor(_ mode: MonitorMode, on track: TrackID) async {
         do { try store.perform(.setMonitor(track, mode)) } catch { return }
         if monitorsAlways {
             let generation = store.documentGeneration
-            _ = await engine.openInput()
+            let request = inputRequests.monitoring(document: generation)
+            _ = await engine.openInput(while: { self.stillNeeds(request) })
             // Another song opened during the microphone question: the input follows that one.
             if store.documentGeneration != generation { await inputFollowsSong() }
-        } else if armedTrack == nil, !isRecording {
-            engine.closeInput()
         }
     }
 
@@ -180,23 +210,34 @@ final class RecordController {
         guard engine.canPlay() else { return }
         if store.project.track(track)?.kind == .instrument {
             let start = engine.beginLoopCapture()
-            engine.live.startCapture()
+            engine.live.startCapture(keepingMPE: keepsMPEPerformance)
             takePhase = .midi(track: track, start: start, latency: engine.outputLatencySamples)
             beginLoopStatus()
             // Notes played during a count-in land on its downbeat: the playhead waits there.
             if !engine.isPlaying { engine.playForRecording() }
             return
         }
+        if let secondAudioTrack, !canArmTogether(secondAudioTrack) { return }
         guard let file = documents.newTakeTarget() else { return }
+        var lanes = [DocumentController.RecordingLane(track: track, file: file)]
+        var other: (url: URL, channel: Int)?
+        if let secondAudioTrack {
+            guard let second = documents.newTakeTarget() else {
+                documents.takeAbandoned(file)
+                return
+            }
+            lanes.append(.init(track: secondAudioTrack, file: second))
+            other = (second.url, store.project.track(secondAudioTrack)?.input ?? 0)
+        }
         do {
             let held = store.project.track(track)
             try engine.beginTake(url: file.url, channel: held?.input ?? 0,
-                                 stereo: held?.inputChannels == Track.maximumInputChannels)
+                                 stereo: held?.inputChannels == Track.maximumInputChannels, other: other)
         } catch {
-            documents.takeAbandoned(file)
+            for lane in lanes { documents.discardEmptyTake(lane.file) }
             return
         }
-        takePhase = .audio(track: track, file: file)
+        takePhase = .audio(lanes)
         beginLoopStatus()
         // The recorder records nothing until the count-in's downbeat (`EngineCore.countsIn`).
         if !engine.isPlaying { engine.playForRecording() }
@@ -209,8 +250,7 @@ final class RecordController {
     /// An audio take the engine has let go of, on its way into the song.
     private struct EndedTake {
         let take: RecordedTake
-        let file: DocumentController.TakeTarget
-        let track: TrackID
+        let lanes: [DocumentController.RecordingLane]
     }
 
     /// Ends the running take as far as the engine: a count-in is called off, a MIDI take is
@@ -219,13 +259,14 @@ final class RecordController {
     /// transport's Stop does not wait for that.
     private func takeEnds() async -> EndedTake? {
         guard isRecording else { return nil }
+        engine.mpe.stopLiveThru()
         // Record or Stop pressed while the count-in still clicks: nothing was recorded, and the
         // song does not start.
         if engine.countsIn {
             await callOffCountIn()
             return nil
         }
-        guard case .audio(let track, let file) = takePhase else {
+        guard case .audio(let lanes) = takePhase else {
             endMIDITake()
             return nil
         }
@@ -238,10 +279,10 @@ final class RecordController {
         guard let take = closed else {
             // Nothing to commit, so this take no longer holds the package (a rename waits while
             // a take runs).
-            documents.takeAbandoned(file)
+            for lane in lanes { documents.discardEmptyTake(lane.file) }
             return nil
         }
-        return EndedTake(take: take, file: file, track: track)
+        return EndedTake(take: take, lanes: lanes)
     }
 
     /// Places an ended take in the song.
@@ -250,7 +291,7 @@ final class RecordController {
         // map at the stop: a followed clock drifts, the engine keeps the song's musical position
         // across each change, and so the take's start sample names a later tick under the later
         // map, bars off on a long set (review 2026-10-28, 2.2).
-        await documents.commitTake(ended.take, target: ended.file, onto: ended.track, tempoMap: ended.take.tempoMap)
+        await documents.commitRecording(ended.take, lanes: ended.lanes)
     }
 
     /// The take Record began before its count-in's downbeat is dropped whole — an audio take's
@@ -263,11 +304,11 @@ final class RecordController {
             takePhase = .none
             _ = engine.live.stopCapture()
             _ = engine.endLoopCapture()
-        case .audio(_, let file):
+        case .audio(let lanes):
             takePhase = .committing
             _ = await engine.endTake()
             takePhase = .none
-            documents.takeAbandoned(file)
+            for lane in lanes { documents.discardEmptyTake(lane.file) }
         case .none, .committing:
             break
         }
@@ -287,12 +328,16 @@ final class RecordController {
 
     /// Ends a running MIDI take at once and commits it. Synchronous, so it reads the rate and the
     /// position of the core the take was played on.
-    private func endMIDITake() {
+    func endMIDITake() {
         guard case .midi(let track, let start, let latency) = takePhase else { return }
         takePhase = .none
         isLoopRecording = false
         let events = engine.live.stopCapture()
-        commitMIDI(events, from: start, loop: engine.endLoopCapture(), latency: latency, onto: track)
+        let loop = engine.endLoopCapture()
+        // The graph is stopped during a rate change. Its count-in may still be waiting for
+        // the first downbeat, in which case even keys touched during the clicks are discarded.
+        guard !engine.countsIn else { return }
+        commitMIDI(events.events, original: events.performance, from: start, loop: loop, latency: latency, onto: track)
     }
 
     /// The notes of a MIDI take as one new clip on `track`, placed on the bar it began in —
@@ -300,14 +345,14 @@ final class RecordController {
     /// song looped while the take recorded, each pass of the loop is a clip of its own, folded
     /// with the ones before it so the newest sounds — the whole loop record still one undo step,
     /// as one take always was (Loop record, `LoopRecording`).
-    private func commitMIDI(_ captured: [LiveRouter.Captured], from start: LoopRecording.Moment,
+    private func commitMIDI(_ captured: [LiveRouter.Captured], original: LiveRouter.OriginalRecordings?, from start: LoopRecording.Moment,
                             loop: (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment),
                             latency: Int64, onto track: TrackID) {
         guard let rate = engine.sampleRate, let held = store.project.track(track) else { return }
         let time = TimeConversion(tempoMap: engine.playedTempoMap(of: store.project), sampleRate: rate)
         let events = captured.map {
             LoopRecording.Event(moment: LoopRecording.Moment(sample: $0.sample, played: $0.played),
-                                status: $0.status, data1: $0.data1, data2: $0.data2)
+                                status: $0.status, data1: $0.data1, data2: $0.data2, owner: $0.owner, noteControl: $0.noteControl)
         }
         // The bars of the meter the take was played in (a jam host's while following one).
         let meter = engine.playedMeterMap(of: store.project)
@@ -321,8 +366,13 @@ final class RecordController {
         let number = Names.number(after: "Take", taken: held.clips.map(\.name))
         // A take over earlier ones joins them as a lane of their take folder and sounds over its
         // span (Recovery 4); the earlier takes stay, to be comped. Over nothing it stays a clip.
-        try? store.perform(LoopRecording.midiCommands(passes, track: track, firstNumber: number),
-                           title: passes.count > 1 ? "Loop Record MIDI" : "Record MIDI")
+        let commands = LoopRecording.midiCommands(passes, track: track, firstNumber: number)
+        let title = passes.count > 1 ? "Loop Record MIDI" : "Record MIDI"
+        guard documents.attempt(commands, title: title) else { return }
+        // One continuous original spans every pass. Associate it with the first retained clip.
+        if let original, case let .createClip(_, id, _, _) = commands.first {
+            documents.keepMPEPerformance(original, clip: id)
+        }
     }
 
     /// The transport's Stop: ends a take first, so the take never outlives the song playing.
@@ -343,31 +393,17 @@ final class RecordController {
         await inputFollowsSong()
     }
 
-    /// A pause from outside — a followed clock's Stop, a call, lost headphones, a rate change — is a
-    /// stop too: a song that monitors always and was opened while playing opens its input here, as
-    /// it does at the transport's Stop (second night review, 2026-10-23: only the on-screen Stop
-    /// did). It only ever opens, never closes: the same callback runs while an arm opens the input,
-    /// before the arm is recorded. The song stays where the pause left it — Play or a clock's
-    /// Continue goes on from there — and opening waits while a call or a lost audio system holds
-    /// the session: the song stays unseen, so the next Stop or edit opens it once the audio is back.
-    /// It counts as seen only when the input really opened (third night review, 2026-10-23: it
-    /// rewound to bar 1, and a call marked the song seen and then failed, leaving it deaf) — or
-    /// when it was tried with the audio running and refused: no permission, an input at another
-    /// rate. Tried again at every pause, each locate of a followed clock would stop and restart
-    /// the audio (fourth night review, 2026-10-23). A song that waits for the audio — a call, the
-    /// background — is opened by its return (`AudioEngine.onAudioBack`), and by every Stop and
-    /// edit (`inputFollowsSong`), here too.
-    /// One at a time: a second ask while the first waits for the microphone answer is the same ask
-    /// (fifth night review, 2026-10-23: the launch alone asked twice, and a refusal rebuilt the
-    /// graph twice over).
+    /// One permission request per document. A refused input waits for the next document or
+    /// an explicit request. An interrupted or background session waits for the audio to return.
     private func inputOpensForUnseenSong() async {
-        guard !openingForSong, !engine.isPlaying, !isRecording, monitorsAlways,
+        guard !openingForSong, !isRecording, monitorsAlways,
               store.documentGeneration != seenGeneration, engine.canOpenInputNow else { return }
         let generation = store.documentGeneration
         var opened = engine.isInputOpen
         if !opened {
             openingForSong = true
-            opened = await engine.openInputKeepingPosition()
+            let request = inputRequests.monitoring(document: generation)
+            opened = await engine.openInput(while: { self.stillNeeds(request) })
             openingForSong = false
         }
         guard store.documentGeneration == generation else {
@@ -377,20 +413,14 @@ final class RecordController {
             await inputFollowsSong()
             return
         }
-        guard opened || (engine.canOpenInputNow && !engine.isPlaying) else { return }
+        guard opened || engine.canOpenInputNow else { return }
         seenGeneration = generation
     }
 
-    /// The input is open while something wants it: an armed audio track, a take, a track that
-    /// monitors always. A song opened, an undo or a deleted track can change that without going
-    /// through `setMonitor`: the microphone stayed live for a song that uses none, and a song
-    /// that monitors always opened deaf (audit 2026-10-23). Run on every song change. Never while
-    /// playing: opening or closing reconfigures the session and stops the song, so it waits for
-    /// Stop. It opens only for an opened song, never on an ordinary edit (`setMonitor`).
+    /// A newly opened song can request monitoring during playback. Ordinary edits and disarming
+    /// leave the shared input alone.
     func inputFollowsSong() async {
-        guard !engine.isPlaying, !isRecording else { return }
-        // Read only past the wait: a song opened while playing is still news at Stop, or a song
-        // that monitors always stays deaf after it (review 2026-10-23).
+        guard !isRecording else { return }
         let opened = store.documentGeneration != seenGeneration
         if monitorsAlways {
             // Where the song stands — after a call it is paused, and an edit must not send it to
@@ -400,10 +430,18 @@ final class RecordController {
             return
         }
         seenGeneration = store.documentGeneration
-        // Also while suspended in the background: an input that would reopen at the return is
-        // closed for a song that no longer wants it.
-        guard engine.holdsInput else { return }
-        if let armed = armedTrack, store.project.track(armed)?.kind == .audio { return }
+    }
+
+    /// The musician explicitly releases the shared microphone input. A take must finish first.
+    func closeInput() {
+        guard !isRecording, !isCommitting else { return }
+        inputRequests.closeInput()
+        if let track = armedTrack, store.project.track(track)?.kind == .audio {
+            armedTrack = nil
+            secondAudioTrack = nil
+            engine.setArmedTrack(nil)
+        }
+        seenGeneration = store.documentGeneration
         engine.closeInput()
     }
 
@@ -417,7 +455,7 @@ final class RecordController {
 
     /// A deleted track cannot stay armed.
     func trackRemoved(from project: Project) async {
-        guard let armed = armedTrack, project.track(armed) == nil else { return }
-        await toggleArm(armed)
+        if let secondAudioTrack, project.track(secondAudioTrack) == nil { await toggleArm(secondAudioTrack) }
+        if let armedTrack, project.track(armedTrack) == nil { await toggleArm(armedTrack) }
     }
 }

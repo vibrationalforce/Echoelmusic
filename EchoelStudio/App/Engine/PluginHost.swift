@@ -2,8 +2,10 @@ import AVFoundation
 import CoreAudioKit
 import UIKit
 import EchoelCore
+import EchoelDSP
 import EchoelEngine
 import EchoelHost
+import EchoelKernels
 import Observation
 import os
 
@@ -325,7 +327,7 @@ final class PluginHost {
             if track.kind == .instrument, track.instrument.device == .plugin, let plugin = track.instrument.plugin {
                 wanted[.instrument(track.id)] = Wanted(component: plugin, state: track.instrument.pluginState)
             }
-            for insert in track.inserts {
+            for insert in track.inserts where insert.plugin != ConvolutionInsert.component {
                 wanted[.insert(insert.id)] = Wanted(component: insert.plugin, state: insert.state)
             }
         }
@@ -715,7 +717,8 @@ final class PluginHost {
     func followerLevel(in project: Project) -> Double? {
         let inserts = project.tracks.flatMap(\.inserts) + project.masterInserts
         for insert in inserts where !insert.isBypassed {
-            if let level = standardEffect(.insert(insert.id))?.modulationLevel { return level }
+            if let loaded = loaded[.insert(insert.id)], loaded.sampleRate == liveSampleRate,
+               let level = loaded.effect?.modulationLevel { return level }
         }
         return nil
     }
@@ -734,6 +737,20 @@ final class PluginHost {
     /// Fresh units for an export: the live ones belong to the render thread. Each is loaded with
     /// the song's saved settings at `sampleRate`; one that cannot load is left out, and its track
     /// or insert is silent (or passes its sound through) in the file. The names of those are returned.
+    func stemUnits(for project: Project, sampleRate: Double, samples: [MediaID: SampleBuffer]) async -> OfflineUnits {
+        let reference = await offlineUnits(for: project, sampleRate: sampleRate)
+        let follower = await Task.detached {
+            OfflineMasterFollower(project: project, sampleRate: sampleRate, samples: samples, units: reference.units,
+                                  effects: reference.chains.mapValues { $0 as [any HostedProcessor] },
+                                  master: reference.masterChain)
+        }.value
+        guard let follower else { return reference }
+        var separate = await offlineUnits(for: project, sampleRate: sampleRate)
+        separate.preMaster = [follower]
+        for name in reference.missing where !separate.missing.contains(name) { separate.missing.append(name) }
+        return separate
+    }
+
     func offlineUnits(for project: Project, sampleRate: Double) async -> OfflineUnits {
         madeOfflineUnits = true
         var units: [TrackID: HostedUnit] = [:]
@@ -749,7 +766,7 @@ final class PluginHost {
                 }
             }
             var chain: [HostedEffect] = []
-            for insert in track.inserts where !insert.isBypassed {
+            for insert in track.inserts where !insert.isBypassed && insert.plugin != ConvolutionInsert.component {
                 if let made = await Self.instantiate(insert.plugin, isEffect: true, sampleRate: sampleRate, state: insert.state) {
                     chain.append(Self.effect(made.unit, insert: insert.id, sampleRate: sampleRate, clock: made.clock))
                 } else {
@@ -838,7 +855,7 @@ final class PluginHost {
                                      make: { .setPluginState(track.id, $0) }) {
                 commands.append(command)
             }
-            for insert in track.inserts {
+            for insert in track.inserts where insert.plugin != ConvolutionInsert.component {
                 if let command = capture(.insert(insert.id), expected: insert.plugin, stored: insert.state, only: only,
                                          make: { .setInsertState(track: track.id, insert.id, $0) }) {
                     commands.append(command)
@@ -932,6 +949,37 @@ final class PluginHost {
         return true
     }
 
+    /// Moves the sound of one of Echoel's own effects in `slot` a random step
+    /// (`EffectPresets.vary`) and stores it in the song as one undo step, as a chosen preset is.
+    /// The values are set as our own, so the automation observer does not record them as moves;
+    /// the preset row stops naming a preset. False when no unit is loaded there.
+    @discardableResult
+    func vary(_ effect: StandardEffect, in slot: Slot, into songStore: ProjectStore) -> Bool {
+        guard let entry = loaded[slot] else { return false }
+        let named = entry.unit.currentPreset != nil
+        guard EffectPresets.vary(effect, on: entry.unit, seed: UInt64.random(in: .min ... .max),
+                                 originator: entry.observer) else { return true }
+        if named { presetRevision += 1 }
+        store(into: songStore, only: slot, title: "Vary")
+        return true
+    }
+
+    /// The sound of one of Echoel's own effects in `slot`, a value per parameter by address; nil
+    /// when no unit is loaded there. What the XY pad sets its corners up from.
+    func effectValues(_ effect: StandardEffect, in slot: Slot) -> [Float]? {
+        guard let tree = loaded[slot]?.unit.parameterTree else { return nil }
+        return EffectPresets.values(of: effect, in: tree)
+    }
+
+    /// Sets the effect in `slot` to `values` (by address), as the XY pad moves it, as our own
+    /// values: the automation observer does not record them and MIDI learn does not take them.
+    /// The song takes the sound when the finger lets go (`store(into:only:title:)`).
+    func setEffectValues(_ values: [Float], in slot: Slot) {
+        guard let entry = loaded[slot] else { return }
+        let named = entry.unit.currentPreset != nil
+        if EffectPresets.set(values, on: entry.unit, originator: entry.observer) > 0, named { presetRevision += 1 }
+    }
+
     /// Saves the sound of the unit in `slot` as a preset of the musician's own. The system keeps it
     /// for that plugin, in every host; the song keeps the sound itself, as always. Nil when nothing
     /// was saved.
@@ -1007,14 +1055,15 @@ struct OfflineUnits: @unchecked Sendable {
     let chains: [TrackID: [HostedEffect]]
     let masterChain: [HostedEffect]
     /// Plugins that could not load; the export is made without them.
-    let missing: [String]
+    var missing: [String]
+    var preMaster: [any HostedProcessor] = []
 
     /// Blocks these units refused during the render so far: more than 0 means the file has
     /// silence where a plugin's sound belonged (Codex handover S6).
     var renderFailures: Int {
         units.values.reduce(0) { $0 + $1.renderFailures }
             + chains.values.joined().reduce(0) { $0 + $1.renderFailures }
-            + masterChain.reduce(0) { $0 + $1.renderFailures }
+            + masterChain.reduce(0) { $0 + $1.renderFailures } + preMaster.reduce(0) { $0 + $1.renderFailures }
     }
 }
 

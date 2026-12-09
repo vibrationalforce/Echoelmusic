@@ -77,6 +77,13 @@ public struct PhoneMotion: Equatable, Sendable {
     /// The sources this type feeds, in their order in `ModulationSource`.
     public static let sources: [ModulationSource] = [.motionTiltX, .motionTiltY, .motionRotation, .motionEnergy]
 
+    /// Which channels can drive a mapping now. A still, measured channel can read zero.
+    /// Once the sample stream expires, none of its previous values is available.
+    public static func measuredSources(fresh: Bool, reading: (ModulationSource) -> Double?) -> Set<ModulationSource> {
+        guard fresh else { return [] }
+        return Set(sources.filter { reading($0) != nil })
+    }
+
     /// One full swing of the rotation channel: half a turn per second.
     public static let fullRotationRadiansPerSecond = Double.pi
     /// Below this the sensor's own noise on a phone lying still (a few thousandths of a g) and a

@@ -89,7 +89,8 @@ final class PluginCatalogFilterTests: XCTestCase {
         let found = PluginCatalogFilter.sections(installed: [amp], own: own, recents: [compressor],
                                                 query: "echoelmusic dynamics compressor")
         XCTAssertEqual(found.map(\.kind), [.effects(.dynamics), .recent])
-        XCTAssertEqual(found.first?.components, [compressor, StandardEffect.multibandCompressor.component])
+        XCTAssertEqual(found.first?.components,
+                       [StandardEffect.compressor, .multibandCompressor, .busCompressor, .valveCompressor].map(\.component))
     }
 
     func testEchoelComesFirstThenTheMakersAlphabetically() {

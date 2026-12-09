@@ -463,6 +463,32 @@ final class DiagnosticReportTests: XCTestCase {
         XCTAssertTrue(report.markdown.contains("| Song opened | 1000000000 bars | – |"), report.markdown)
     }
 
+    func testMissingAudioMeasurementsAreDistinctFromMeasuredZero() {
+        let report = DiagnosticReport(log: """
+        == run before ==
+        2026-12-05T21:19:22.000Z  app: launch v11.0.0 (10098), times in UTC
+        2026-12-06T03:49:22.000Z  app: background
+        == latest run ==
+        2026-12-07T10:32:09.000Z  app: launch v11.0.0 (10098), times in UTC
+        2026-12-07T10:32:17.000Z  engine: render load callbacks=1 peak=0.1 over100=0 gaps=0
+        """).markdown
+        XCTAssertTrue(report.contains("| Audio windows of 10 s | 1 | 0 |"), report)
+        XCTAssertTrue(report.contains("| Callbacks that missed their time | 0 | – |"), report)
+        XCTAssertTrue(report.contains("| Sample-time jumps | 0 | – |"), report)
+        XCTAssertTrue(report.contains("| Highest load | 10 % | – |"), report)
+        XCTAssertTrue(report.contains("390 min"), report)
+        XCTAssertFalse(report.contains(", 0 min,"), report)
+    }
+
+    func testPartialWindowsIdentifyWhichMetricsWerePresent() {
+        let report = DiagnosticReport(log: log([launch, load("10:26:10", peak: 0.3),
+            "2026-11-27T10:26:20.000Z  engine: render load callbacks=1 peak=nan over100=1"
+        ])).markdown
+        XCTAssertTrue(report.contains("| Callbacks that missed their time | 1 | – |"), report)
+        XCTAssertTrue(report.contains("| Sample-time jumps | 0 (1/2 windows) | – |"), report)
+        XCTAssertTrue(report.contains("| Highest load | 30 % (1/2 windows) | – |"), report)
+    }
+
     func testAQuietLogSaysNothingPointsToAFault() {
         let report = DiagnosticReport(log: log([launch, "2026-11-27T10:26:05.000Z  app: active", load("10:26:10", peak: 0.3)]))
         XCTAssertTrue(report.findings.isEmpty)
@@ -499,6 +525,7 @@ final class DiagnosticReportTests: XCTestCase {
         XCTAssertEqual(DiagnosticReport.seconds(of: "1969-12-31T23:59:59.000Z"), -1)
         XCTAssertEqual(DiagnosticReport.seconds(of: "2000-02-29T12:00:00.000Z"), 951_825_600)
         XCTAssertEqual(DiagnosticReport.seconds(of: "2026-11-27T10:26:00.250Z"), 1_795_775_160.25)
+        XCTAssertEqual(DiagnosticReport.seconds(of: "2100-01-01T00:00:00.000Z"), 4_102_444_800)
         XCTAssertNil(DiagnosticReport.seconds(of: "2026-11-27T10:26:00Z"))
         XCTAssertNil(DiagnosticReport.seconds(of: "2026-11-27T25:00:00.000Z"))
     }

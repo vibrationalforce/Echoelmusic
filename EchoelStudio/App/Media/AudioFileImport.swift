@@ -49,9 +49,11 @@ enum AudioFileImport {
         case tooLong(maximumSeconds: Double)
         /// The memory to decode it was not there: the file is fine, the device is full right now.
         case noMemory
+        case impulseChannels
 
         var errorDescription: String? {
             switch self {
+            case .impulseChannels: "Choose a mono or stereo impulse response."
             case .unreadable: "This file is not an audio format Echoelmusic can read."
             case .empty: "This file holds no audio."
             case .noMemory: "There is not enough free memory to load this file right now."
@@ -74,7 +76,7 @@ enum AudioFileImport {
     /// Copies `source` into the `Media` folder of the song package at `package` under the fresh
     /// `id`, decodes the copy, and describes it for `media.add`. Nothing is left behind when the
     /// file turns out to be unreadable.
-    static func importFile(_ source: URL, into package: URL, id: MediaID = MediaID()) throws -> Imported {
+    static func importFile(_ source: URL, into package: URL, id: MediaID = MediaID(), impulse: Bool = false) throws -> Imported {
         let path = "\(MediaFile.directory)/\(id).\(fileExtension(of: source))"
         let name = displayName(of: source)
         let probe = MediaFile(id: id, name: name, path: path, frameCount: 1, sampleRate: 1)
@@ -84,7 +86,10 @@ enum AudioFileImport {
         try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.copyItem(at: source, to: destination)
         do {
-            let decoded = try decodeKeepingChannels(destination)
+            let decoded = try decodeKeepingChannels(destination,
+                maximumSeconds: impulse ? ConvolutionInsert.maximumSeconds : maximumSeconds,
+                maximumFrames: impulse ? ConvolutionInsert.maximumSourceFrames : maximumFrames,
+                stereoOnly: impulse)
             let file = MediaFile(id: id, name: name, path: path, frameCount: decoded.buffer.frameCount,
                                  sampleRate: decoded.buffer.sampleRate)
             return Imported(file: file, buffer: decoded.buffer, channels: decoded.channels)
@@ -112,10 +117,11 @@ enum AudioFileImport {
     /// `decode`, and the channels the decode kept as the file's header has them (see `Imported`).
     private static func decodeKeepingChannels(_ url: URL, maximumSeconds: Double = AudioFileImport.maximumSeconds,
                                               maximumFrames: Int = AudioFileImport.maximumFrames,
-                                              maximumValues: Int = .max) throws -> (buffer: SampleBuffer, channels: Int) {
+                                              maximumValues: Int = .max, stereoOnly: Bool = false) throws -> (buffer: SampleBuffer, channels: Int) {
         do {
             let reader = try SampleFile.Reader(url, maximumSeconds: maximumSeconds, maximumFrames: maximumFrames,
                                                maximumValues: maximumValues)
+            if stereoOnly && reader.channelCount > 2 { throw ImportError.impulseChannels }
             guard let buffer = try SampleBuffer(capacity: reader.frameCount, channels: reader.keptChannels,
                                                 sampleRate: reader.sampleRate,
                                                 fill: { try reader.read(sidesInto: $0) }) else { throw ImportError.empty }

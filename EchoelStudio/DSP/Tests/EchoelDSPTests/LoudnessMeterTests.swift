@@ -67,6 +67,82 @@ final class LoudnessMeterTests: XCTestCase {
         XCTAssertEqual(meter.truePeak, 20 * Foundation.log10(0.5), accuracy: 0.3)
     }
 
+    /// A stereo 1 kHz sine whose level in dBFS changes at the given seconds, as in EBU Tech 3342.
+    private func steps(_ levels: [(Double, Double)], rate: Double) -> (Int) -> (Float, Float) {
+        var bounds: [(end: Int, amplitude: Float)] = []
+        var end = 0
+        for level in levels {
+            end += Int(level.1 * rate)
+            bounds.append((end: end, amplitude: Float(pow(10, level.0 / 20))))
+        }
+        let table = bounds
+        return { (index: Int) -> (Float, Float) in
+            let amplitude = table.first(where: { index < $0.end })?.amplitude ?? 0
+            let phase = 2 * Double.pi * 1_000 * Double(index) / rate
+            let value = amplitude * Float(sin(phase))
+            return (value, value)
+        }
+    }
+
+    /// EBU Tech 3342 test cases 1 to 4: the loudness range of level steps reads 10, 5, 20 and
+    /// 15 LU within the standard's ±1 LU.
+    func testTheLoudnessRangeReadsTheFourEBUTech3342Steps() throws {
+        let rate = 16_000.0
+        let cases: [([(Double, Double)], Double)] = [
+            ([(-20, 20), (-30, 20)], 10),
+            ([(-20, 20), (-15, 20)], 5),
+            ([(-40, 20), (-20, 20)], 20),
+            ([(-50, 20), (-35, 20), (-20, 20), (-35, 20), (-50, 20)], 15),
+        ]
+        for item in cases {
+            let levels: [(Double, Double)] = item.0
+            let seconds = levels.reduce(0.0) { (sum: Double, level: (Double, Double)) -> Double in sum + level.1 }
+            let meter = measure(seconds: seconds, rate: rate, steps(levels, rate: rate))
+            let range = try XCTUnwrap(meter.loudnessRange)
+            XCTAssertEqual(range, item.1, accuracy: 1, "levels \(levels.map { $0.0 })")
+        }
+    }
+
+    /// One value every 100 ms: momentary from the first full 400 ms, short-term from the first
+    /// full 3 s, and a steady −23 dBFS sine reads −23 LUFS in both.
+    func testMomentaryAndShortTermReadASteadySineEveryHundredMilliseconds() {
+        let rate = 16_000.0
+        let meter = measure(seconds: 5, rate: rate,
+                            sine(amplitude: Float(pow(10, -23.0 / 20)), frequency: 1_000, rate: rate))
+        XCTAssertEqual(meter.momentaryLoudness.count, 47)
+        XCTAssertEqual(meter.shortTermLoudness.count, 21)
+        for value in meter.momentaryLoudness.dropFirst(5) { XCTAssertEqual(value, -23, accuracy: 0.1) }
+        for value in meter.shortTermLoudness { XCTAssertEqual(value, -23, accuracy: 0.1) }
+        XCTAssertEqual(meter.loudnessRange ?? -1, 0, accuracy: 0.1)
+    }
+
+    /// Short-term follows a step within its 3 s window: the window that ends 3 s after the step
+    /// reads the new level.
+    func testShortTermFollowsALevelStepAfterThreeSeconds() {
+        let rate = 16_000.0
+        let meter = measure(seconds: 8, rate: rate, steps([(-20, 4), (-30, 4)], rate: rate))
+        let values = meter.shortTermLoudness
+        XCTAssertEqual(values.count, 51)
+        // Index k is the window ending at 3 s + k × 100 ms.
+        XCTAssertEqual(values[10], -20, accuracy: 0.1)
+        XCTAssertEqual(values[40], -30, accuracy: 0.1)
+        XCTAssertLessThan(values[25], -20.5)
+        XCTAssertGreaterThan(values[25], -29.5)
+    }
+
+    func testTooShortOrSilentFilesHaveNoRange() {
+        let rate = 16_000.0
+        let brief = measure(seconds: 2.9, rate: rate,
+                            sine(amplitude: 0.5, frequency: 1_000, rate: rate))
+        XCTAssertTrue(brief.shortTermLoudness.isEmpty)
+        XCTAssertNil(brief.loudnessRange)
+        XCTAssertTrue(measure(seconds: 0.3, rate: rate) { _ in (0.5, 0.5) }.momentaryLoudness.isEmpty)
+        let silence = measure(seconds: 4, rate: rate) { _ in (0, 0) }
+        XCTAssertEqual(silence.shortTermLoudness.count, 11)
+        XCTAssertTrue(silence.shortTermLoudness.allSatisfy { $0 == LoudnessMeter.silent })
+        XCTAssertNil(silence.loudnessRange)
+    }
+
     func testNonFiniteSamplesCountAsSilence() {
         let meter = measure(seconds: 1) { _ in (.nan, .infinity) }
         XCTAssertEqual(meter.truePeak, LoudnessMeter.silent)

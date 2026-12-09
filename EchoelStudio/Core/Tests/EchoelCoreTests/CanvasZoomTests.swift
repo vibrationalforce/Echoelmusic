@@ -25,6 +25,30 @@ final class CanvasZoomTests: XCTestCase {
         XCTAssertEqual(limited.y, CanvasZoom.notes.yRange.lowerBound)
     }
 
+    func testPinchesKeepTheContentAnchorAtTheClampedScaleInAllFourEditors() {
+        let start = CanvasZoom.Scale(x: 2, y: 2)
+        let span = CanvasZoom.Scale(x: 100, y: 100)
+        // Horizontal expansion, vertical contraction, then diagonal contraction/expansion.
+        let gestures = [CanvasZoom.Scale(x: 1000, y: 101), .init(x: 99, y: 20), .init(x: 25, y: 250)]
+        let cases: [(CanvasZoom, [CanvasZoom.Scale])] = [
+            (.arrange, [.init(x: 8, y: 2), .init(x: 2, y: 0.75), .init(x: 0.5, y: 3)]),
+            (.notes,   [.init(x: 6, y: 2), .init(x: 2, y: 1),    .init(x: 0.5, y: 3.5)]),
+            (.steps,   [.init(x: 3, y: 2), .init(x: 2, y: 0.75), .init(x: 0.75, y: 3)]),
+            (.session, [.init(x: 3, y: 2), .init(x: 2, y: 0.8),  .init(x: 0.8, y: 3)])
+        ]
+        for (editor, targets) in cases {
+            for (gesture, target) in zip(gestures, targets) {
+                let next = editor.scaled(start, by: CanvasZoom.factors(from: span, to: gesture))
+                XCTAssertEqual(next, target, "\(editor), span \(gesture)")
+                // At scroll (500, 300) the fingers are at viewport (80, 60), with a 20-pt header.
+                let x = CanvasZoom.offset(start: 500, finger: 80, fixed: 0, ratio: next.x / start.x)
+                let y = CanvasZoom.offset(start: 300, finger: 60, fixed: 20, ratio: next.y / start.y)
+                XCTAssertEqual((x + 80) / next.x, 290, accuracy: 1e-9, "\(editor) column")
+                XCTAssertEqual((y + 60 - 20) / next.y, 170, accuracy: 1e-9, "\(editor) row")
+            }
+        }
+    }
+
     func testTouchAnchorSurvivesZoomAtANonzeroOffsetAndFixedHeader() {
         XCTAssertEqual(CanvasZoom.offset(start: 200, finger: 30, fixed: 10, ratio: 2), 420)
         XCTAssertEqual(CanvasZoom.offset(start: 0, finger: 5, fixed: 10, ratio: 3), 0)

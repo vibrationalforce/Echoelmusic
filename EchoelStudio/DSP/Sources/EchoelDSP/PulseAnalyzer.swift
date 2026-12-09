@@ -85,6 +85,8 @@ public struct PulseAnalyzer: Sendable {
     public static let nominalSampleRate: Double = 15
     /// The analysis window.
     public static let windowSeconds: Double = 10
+    /// Three seconds without usable camera samples ends the current measurement window.
+    public static let maximumCaptureGapSeconds = 3.0
     /// The rolling buffers hold about 40 s at 15 Hz.
     public static let maxSignalLength = 600
     /// Frames in the finger-detection window (2 s at 15 Hz).
@@ -161,6 +163,16 @@ public struct PulseAnalyzer: Sendable {
     private struct BandpassState: Sendable {
         var hpX1: Float = 0, hpX2: Float = 0, hpY1: Float = 0, hpY2: Float = 0
         var lpX1: Float = 0, lpX2: Float = 0, lpY1: Float = 0, lpY2: Float = 0
+    }
+
+    /// Capture time of the latest trusted rate. Polls and frames that yielded no new rate
+    /// cannot extend its deadline. Both times use the frame capture clock in seconds.
+    public func trustedMeasurementTime(at now: Double) -> Double? {
+        guard isDetecting, lastEstimateTimestamp > 0, now.isFinite,
+              now >= lastEstimateTimestamp, now - lastEstimateTimestamp <= Self.maximumCaptureGapSeconds,
+              PulseTrust.shouldPublish(bpm: estimatedBPM, confidence: confidence, autoStrength: autoStrength)
+        else { return nil }
+        return lastEstimateTimestamp
     }
 
     // MARK: - Lifecycle
@@ -299,6 +311,12 @@ public struct PulseAnalyzer: Sendable {
     }
 
     private mutating func processPulseSignal(red: Float, timestamp: Double) {
+        if let previous = signalTimestamps.last {
+            guard timestamp > previous else { return }
+            if timestamp - previous > Self.maximumCaptureGapSeconds {
+                resetPulseState(keepEstimate: false)
+            }
+        }
         // DC removal: seeded with the first sample (a start from 0 put a step the size of the red
         // level into the window, which the motion gate then refused for a whole window), fast
         // warm-up for the first second so the baseline settles in ~1 s instead of ~6 s, then slow

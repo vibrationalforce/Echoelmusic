@@ -18,12 +18,19 @@ final class InputRecorder: @unchecked Sendable {
     private let startPlayedFrames = Atomic<Int64>(-1)
     private let channel = Atomic<Int>(0)
     private let paired = Atomic<Bool>(false)
+    /// Reserved only on an interface with two stereo pairs. Two seconds at the graph rate.
+    let simultaneous: PairedInputTake?
+    private let secondChannel = Atomic<Int>(-1)
+    /// Skip the optional group owner on ordinary inputs. The recorder waits for any block that
+    /// already borrowed the group, even after this fast-path flag has been cleared.
+    private let groupEnabled = Atomic<Bool>(false)
     private let scratch: UnsafeMutablePointer<Float>
     private static let scratchFrames = 8_192
 
     /// Ten seconds of headroom for a pair: the writer drains every 50 ms, so only a stalled disk
     /// drops audio. The capacity is even, so a full ring drops whole stereo frames, never a side.
-    init(core: EngineCore, sampleRate: Double) {
+    init(core: EngineCore, sampleRate: Double, inputChannels: Int) {
+        simultaneous = inputChannels >= 4 ? PairedInputTake(capacityFrames: Int(sampleRate * 2)) : nil
         self.core = core
         ring = AudioRing(capacity: Int(Swift.max(sampleRate, 8_000) * 10) * 2)
         scratch = .allocate(capacity: Self.scratchFrames)
@@ -36,30 +43,63 @@ final class InputRecorder: @unchecked Sendable {
 
     /// Main thread: the next input block starts a take, from input `channel` (0-based) — with
     /// `pair`, from it and the input after it, interleaved left, right in the ring.
-    func arm(channel: Int, pair: Bool) {
+    func arm(channel: Int, pair: Bool, second: Int? = nil) {
+        secondChannel.store(second ?? -1, ordering: .relaxed)
         self.channel.store(Swift.max(0, channel), ordering: .releasing)
         paired.store(pair, ordering: .releasing)
         start.store(-1, ordering: .releasing)
         startPlayedFrames.store(-1, ordering: .releasing)
-        armed.store(true, ordering: .releasing)
+        if second != nil {
+            simultaneous?.arm()
+            groupEnabled.store(true, ordering: .releasing)
+        } else {
+            armed.store(true, ordering: .releasing)
+        }
     }
 
     /// Main thread: input after this is no longer recorded. Idempotent.
     func disarm() {
         armed.store(false, ordering: .releasing)
+        groupEnabled.store(false, ordering: .releasing)
+        simultaneous?.stop()
     }
 
     /// The output sample the playhead stood at when the take's first frame arrived; −1 before.
-    var startSample: Int64 { start.load(ordering: .acquiring) }
+    var truncatedGroup: Bool { secondChannel.load(ordering: .acquiring) >= 0 && simultaneous?.isTruncated == true }
+
+    var startSample: Int64 { secondChannel.load(ordering: .acquiring) >= 0 ? simultaneous?.startSample ?? -1 : start.load(ordering: .acquiring) }
 
     /// `EngineCore.playedFrames` when the take's first frame arrived: the clock a loop's wraps are
     /// counted on, so the file can be cut into passes (Loop record).
-    var startPlayed: Int64 { startPlayedFrames.load(ordering: .acquiring) }
+    var startPlayed: Int64 { secondChannel.load(ordering: .acquiring) >= 0 ? simultaneous?.startPlayed ?? -1 : startPlayedFrames.load(ordering: .acquiring) }
 
     /// Render thread.
     func receive(_ list: UnsafePointer<AudioBufferList>, frames: Int) {
         guard frames > 0 else { return }
         monitor(list, frames: frames)
+        if groupEnabled.load(ordering: .acquiring), let group = simultaneous, group.beginBlock() {
+            defer { group.endBlock() }
+            guard core.transportPlays, !core.countsIn else { return }
+            let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+            let first = channel.load(ordering: .relaxed), second = secondChannel.load(ordering: .relaxed)
+            func input(_ index: Int) -> PairedInputTake.Source? {
+                // Core Audio can describe four mono buffers, two stereo buffers or one interleaved block.
+                var lane = index
+                for buffer in 0..<min(buffers.count, Track.inputChannelLimit) {
+                    let width = Int(buffers[buffer].mNumberChannels)
+                    if lane < width {
+                        guard let s = source(buffers, .init(buffer: buffer, lane: lane), frames: frames) else { return nil }
+                        return .init(first: UnsafePointer(s.data + s.lane), stride: s.stride, frames: s.held)
+                    }
+                    lane -= width
+                }
+                return nil
+            }
+            let lead = group.startSample < 0 ? Int(min(max(core.countInLeadFrames, 0), Int64(frames))) : 0
+            group.append(input(first), input(first + 1), input(second), input(second + 1), frames: frames,
+                         skipping: lead, positionAfterBlock: core.positionSample, playedAfterBlock: core.playedFrames)
+            return
+        }
         guard armed.load(ordering: .acquiring) else { return }
         // While a count-in clicks nothing is recorded: the take starts on its downbeat.
         guard !core.countsIn else { return }
@@ -177,11 +217,14 @@ final class InputRecorder: @unchecked Sendable {
 /// Writes a take to a 32-bit float CAF file of one or two channels from the recorder's ring —
 /// a pair arrives left, right side by side — off the main thread.
 actor TakeWriter {
-    enum WriterError: Error { case noFormat }
+    enum WriterError: Error { case noFormat, writeFailed }
 
     /// 1 for one input, 2 for a pair.
     nonisolated let channels: Int
     private var file: AVAudioFile?
+    private var otherFile: AVAudioFile?
+    private let group: PairedInputTake?
+    private var writeFailed = false
     private let chunk: AVAudioPCMBuffer
     /// A pair's samples as the ring holds them, before they are split into the two channels;
     /// empty for one input.
@@ -195,7 +238,8 @@ actor TakeWriter {
     /// Whether the take reached the length limit and later input was dropped.
     private(set) var reachedLimit = false
 
-    init(url: URL, sampleRate: Double, channels: Int, ring: AudioRing) throws {
+    init(url: URL, sampleRate: Double, channels: Int, ring: AudioRing, other: (URL, PairedInputTake)? = nil) throws {
+        group = other?.1
         let width = channels == 2 ? 2 : 1
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate,
                                          channels: AVAudioChannelCount(width), interleaved: false),
@@ -204,9 +248,13 @@ actor TakeWriter {
         }
         file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32,
                                interleaved: false)
+        if let other {
+            otherFile = try AVAudioFile(forWriting: other.0, settings: format.settings, commonFormat: .pcmFormatFloat32,
+                                        interleaved: false)
+        }
         self.chunk = chunk
         self.channels = width
-        woven = [Float](repeating: 0, count: width == 2 ? 2 * Int(chunk.frameCapacity) : 0)
+        woven = [Float](repeating: 0, count: width == 2 ? (other == nil ? 2 : 4) * Int(chunk.frameCapacity) : 0)
         self.ring = ring
         maximumFrames = Int(AudioFileImport.longestSeconds(atRate: sampleRate) * sampleRate)
         // A block that arrived as the previous take was stopped would otherwise open this one.
@@ -215,13 +263,19 @@ actor TakeWriter {
 
     /// Writes whatever is waiting in the ring.
     func drain() throws {
+        guard !writeFailed else { throw WriterError.writeFailed }
         guard let file, let channelData = chunk.floatChannelData else { return }
         let data = channelData[0]
         let capacity = Int(chunk.frameCapacity)
         while true {
             // In frames: the ring holds whole ones, so a pair always reads an even count.
             let n: Int
-            if channels == 2 {
+            if let group {
+                n = woven.withUnsafeMutableBufferPointer { values in
+                    guard let base = values.baseAddress else { return 0 }
+                    return group.read(into: base, frames: capacity)
+                }
+            } else if channels == 2 {
                 let right = channelData[1]
                 let ring = ring
                 n = woven.withUnsafeMutableBufferPointer { pair -> Int in
@@ -241,7 +295,25 @@ actor TakeWriter {
             if kept < n { reachedLimit = true }
             guard kept > 0 else { continue }
             chunk.frameLength = AVAudioFrameCount(kept)
-            try file.write(from: chunk)
+            do {
+                if let otherFile {
+                    for i in 0..<kept {
+                        data[i] = woven[4 * i]
+                        channelData[1][i] = woven[4 * i + 1]
+                    }
+                    try file.write(from: chunk)
+                    for i in 0..<kept {
+                        data[i] = woven[4 * i + 2]
+                        channelData[1][i] = woven[4 * i + 3]
+                    }
+                    try otherFile.write(from: chunk)
+                } else {
+                    try file.write(from: chunk)
+                }
+            } catch {
+                writeFailed = true
+                throw error
+            }
             frames += kept
         }
     }
@@ -250,6 +322,7 @@ actor TakeWriter {
     func finish() throws -> Int {
         try drain()
         file = nil
+        otherFile = nil
         return frames
     }
 }

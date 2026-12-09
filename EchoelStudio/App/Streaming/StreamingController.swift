@@ -30,7 +30,13 @@ final class StreamingController {
     /// Each destination's reading while live. Changes about once a second: read it in a leaf.
     private(set) var reports: [UUID: StreamPublisher.Report] = [:]
 
-    @ObservationIgnored private let publisher = StreamPublisher()
+    @ObservationIgnored private var publisher: StreamPublisher?
+    @ObservationIgnored var picturesPaused = false {
+        didSet {
+            if picturesPaused { picture?.pauseFrames() }
+            else { picture?.resumeFrames() }
+        }
+    }
     @ObservationIgnored private var picture: FieldStreamSource?
     @ObservationIgnored private var sound: MasterAudioTap?
     @ObservationIgnored private weak var engine: AudioEngine?
@@ -130,14 +136,18 @@ final class StreamingController {
         self.engine = engine
         engine.setStreamTap(sound)
         picture.start(formats: plan.enabledFormats)
-        let publisher = publisher
-        await publisher.setOnUpdate { [weak self] id, report in
-            Task { @MainActor in self?.received(id, report) }
-        }
+        if picturesPaused { picture.pauseFrames() }
+        let publisher = StreamPublisher()
+        self.publisher = publisher
         // Two ordered pumps off the main actor: every frame and every block in the order made.
         let frames = picture.frames
         let blocks = sound.blocks
         pumps = [
+            Task { [weak self] in
+                for await (id, report) in publisher.updates {
+                    self?.received(id, report, attempt: attempt)
+                }
+            },
             Task.detached {
                 for await frame in frames { await publisher.append(frame) }
             },
@@ -158,8 +168,11 @@ final class StreamingController {
             // Go Live since then is not this attempt.
             guard lifecycle.isStarting(attempt) else { return }
         }
-        guard opened > 0 else {
-            await end(because: notice ?? "No destination accepted the stream. Check each destination's server address and key.")
+        let connected = await publisher.isOpen
+        guard lifecycle.isStarting(attempt) else { return }
+        guard opened > 0, connected else {
+            await end(because: notice ?? "No destination accepted the stream. Check each destination's server address and key.",
+                      attempt: attempt)
             return
         }
         guard lifecycle.wentLive(attempt, at: Date()) else { return }
@@ -167,14 +180,12 @@ final class StreamingController {
     }
 
     /// The musician's Stop.
-    func stop() async {
-        await end(because: nil)
+    func stop(attempt: UInt64) async {
+        await end(because: nil, attempt: attempt)
     }
 
-    private func end(because reason: String?) async {
-        // Closing until everything below is done, so a Go Live meanwhile waits instead of having
-        // its update handler removed by this Stop.
-        guard lifecycle.beginStopping() else { return }
+    private func end(because reason: String?, attempt: UInt64) async {
+        guard lifecycle.acceptsEvents(from: attempt), lifecycle.beginStopping() else { return }
         if reason == nil { DiagnosticLog.app.note("stream: stop") } else { DiagnosticLog.app.note("stream: ended") }
         if let reason { notice = reason }
         picture?.stop()
@@ -184,15 +195,15 @@ final class StreamingController {
         sound = nil
         for pump in pumps { pump.cancel() }
         pumps = []
-        await publisher.closeAll()
-        await publisher.setOnUpdate(nil)
+        let closing = publisher
+        publisher = nil
+        await closing?.closeAll()
         reports = [:]
         lifecycle.stopped()
     }
 
-    private func received(_ id: UUID, _ report: StreamPublisher.Report) {
-        // A reading that hops over after the last stream closed belongs to no stream.
-        guard lifecycle.isOn else { return }
+    private func received(_ id: UUID, _ report: StreamPublisher.Report, attempt: UInt64) {
+        guard lifecycle.acceptsEvents(from: attempt) else { return }
         reports[id] = report
         if case .failed(let reason) = report.state, let name = plan.targets.first(where: { $0.id == id })?.name {
             notice = "\(name): \(reason)"
@@ -200,7 +211,12 @@ final class StreamingController {
         // Every destination that was live has dropped: the stream is over.
         guard lifecycle.isLive else { return }
         let stillLive = reports.values.contains { $0.state == .live || $0.state == .connecting }
-        if !stillLive { Task { await end(because: notice ?? "The stream ended.") } }
+        guard !stillLive, let publisher else { return }
+        Task {
+            // Reports can already be queued for another destination that has since connected.
+            guard await !publisher.isOpen else { return }
+            await end(because: notice ?? "The stream ended.", attempt: attempt)
+        }
     }
 
     // MARK: - What iOS forces
@@ -211,7 +227,8 @@ final class StreamingController {
                                             queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.lifecycle.canStop else { return }
-                Task { await self.end(because: "The stream ended: Echoelmusic left the screen, and iOS stops video in the background.") }
+                let attempt = self.lifecycle.attempt
+                Task { await self.end(because: "The stream ended: Echoelmusic left the screen, and iOS stops video in the background.", attempt: attempt) }
             }
         })
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil,
@@ -220,7 +237,8 @@ final class StreamingController {
             let began = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .began
             MainActor.assumeIsolated {
                 guard began, let self, self.lifecycle.canStop else { return }
-                Task { await self.end(because: "The stream ended: a call or another app took the audio.") }
+                let attempt = self.lifecycle.attempt
+                Task { await self.end(because: "The stream ended: a call or another app took the audio.", attempt: attempt) }
             }
         })
     }

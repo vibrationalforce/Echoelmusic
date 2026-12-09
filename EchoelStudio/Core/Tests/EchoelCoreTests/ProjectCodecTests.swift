@@ -49,7 +49,7 @@ final class ProjectCodecTests: XCTestCase {
 
     /// A saved empty song whose format number is replaced by `number`.
     private func withFormatNumber(_ number: Int) throws -> Data {
-        let today = "\"formatVersion\" : \(Project.currentFormatVersion)"
+        let today = "\"formatVersion\" : \(Project.baselineFormatVersion)"
         let json = try XCTUnwrap(String(data: ProjectCodec.encode(Project()), encoding: .utf8))
         XCTAssertTrue(json.contains(today), "the encoder's spacing changed; the replacement would not land")
         return Data(json.replacingOccurrences(of: today, with: "\"formatVersion\" : \(number)").utf8)

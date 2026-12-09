@@ -1,16 +1,32 @@
-11.0.0 — The work of builds 10092 to 10094 on the main line
+1.0 — Classic-style effects, a Compressor that hears another track, more drum models, clips that follow the song's tempo
 
-No new capability since build 10094. This build carries the same app code as 10094; the only
-change is this file. The work of 10092 (bass articulation, effect browser), 10093 (touch
-arrangement, MIDI editing, local sample browsing) and 10094 (touch zoom, looped AUv3 chords,
-MIDI lasso) reaches the main line through the Echoel Studio gate, so the next build starts from
-it. Nothing here is device-verified yet.
+This build carries the main line plus the plug-in work of the last days. The version is now 1.0, the
+number of the first store version; builds up to 10098 carried 11.0.0. Nothing below is verified on a
+device yet, and this file is a test list, not a promise. (Second cut of the same list.)
 
-Five device checks (families from 10092 to 10094 combined)
-1. On an instrument track choose Bass → Pocket Pulse, play detached sixteenths and turn Onset Softness from zero to full. Does the name appear in the inspector and does the attack soften?
-2. With a third-party AUv3 instrument such as Sunrizer, place a chord exactly on beat one and loop four passes in Arrange, then in Session. Do you hear every opening chord after each wrap, and silence when you stop?
-3. Lasso three notes in the piano roll, set Velocity, choose Repeat Each Note, then undo twice. Do the original velocities and note lengths return, with the other notes untouched?
-4. Pinch horizontally, vertically and diagonally in Arrange, Notes, Steps and Session, lifting the fingers in either order. Do headers and waveforms stay aligned and the music unedited?
-5. On a supported iPhone, enable Device haptics in Field during playback, adjust the intensity limit and mute. Do pulses start only after you opt in and stop immediately when muted?
+New since 10098
+- Effects: Bus Compressor, Tube EQ, Valve Compressor, Console Channel, Multiband Limiter and Granular
+  Freeze are free effects in every host. Harmonizer can follow the song's key.
+- Key Input on Compressor and Squish: choose another track as the key the compressor listens to.
+- Squish has its twelve programs; effect pages show factory presets (Deepmaster has seven).
+- On an effect's page: XY Pad, Vary and Randomize. Each is one undo step.
+- Drums: second models for kick, snare and clap; a rim on note 37 chosen per kit; mid tom and ride by
+  choice; cowbell and clave stay silent until the kit's row says "Cowbell, Clave".
+- Loops: Loop Points… for an audio clip, and Follow Song Tempo so an imported clip plays at the song's
+  tempo. Editing the loop of a playing clip crossfades.
+- Note editor: Idea… rolls new pitches or a new rhythm for the chosen notes; Delete, arrows, Copy and
+  Paste work; chosen notes can be moved, lengthened and pasted by a step. VoiceOver's Magic Tap plays
+  and stops. A small line under the transport shows the render load.
 
-Open checks of 10092 to 10094 that are not listed here stay open in those builds' notes.
+Five device checks
+1. Put Bus Compressor, Console Channel and Valve Compressor on a playing track one after another, then
+   switch between them and bypass each while the song plays. Is there no click, no silence that stays
+   and no jump louder than the bypassed sound?
+2. On a track with a Compressor open Key Input and choose the kick track. Does the compression follow the
+   kick, and does choosing no key go back to normal compression without a click?
+3. On a drum kit play the second kick, snare and clap models and the rim on note 37. Does an older song
+   with notes 56 and 75 still sound exactly as before, with cowbell and clave silent until you choose them?
+4. Place an imported audio clip in Session, open Loop Points…, move the loop while it plays, then turn on
+   Follow Song Tempo and change the song's tempo. Does the sound fade without a click and follow the tempo?
+5. On an effect's page use XY Pad, Vary and Randomize, each followed by one undo. Does the sound return to
+   what it was before? In the note editor, does Idea… then undo return the original notes?

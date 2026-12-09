@@ -21,10 +21,11 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    # One version for the app and its extension (App Store Connect rejects a mismatch). The
-    # record already shipped 10.79.x builds to TestFlight, so this one must be higher. The build
-    # number is set by the release workflow, which replaces the literal below with the run number.
-    MARKETING_VERSION: "11.0.0"
+    # One version for the app and its extension (App Store Connect rejects a mismatch). Since
+    # 2026-12-04 it matches the first App Store version, 1.0, which was never released; builds up
+    # to 10098 carried 11.0.0 and stay internal TestFlight builds. The build number is set by the
+    # release workflow, which replaces the literal below with the run number.
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "${BUILD_NUMBER:=1}"
 
 packages:
@@ -105,12 +106,12 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UIBackgroundModes: audio
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Echoelmusic reads the heart rate of a Bluetooth chest strap when you turn the strap on as a body source."
-        INFOPLIST_KEY_NSCameraUsageDescription: "Echoelmusic measures your pulse from the rear camera when you choose Camera as a body source, and films a video take when you record one. Pulse frames are never stored; a take is saved only in your song, and nothing leaves the device."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Echoelmusic uses the rear camera to measure pulse when you choose Camera as a body source, and the front or rear camera when you open it to film a video take. Once access is given, the sky view can show the rear camera behind the drawn sky. Pulse and sky frames are discarded. A video take stays in your song unless you choose to export or share it."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Echoelmusic saves a video you export to your photo library when you choose Save Video."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Echoelmusic records your microphone or audio interface onto the audio track you arm."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Echoelmusic turns the speech in a part you choose to transcribe into subtitles. Recognition runs on this device; the audio does not leave it."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Echoelmusic uses your approximate location once to draw the sky above you in the Sky view. It stays on this device."
-        INFOPLIST_KEY_NSMotionUsageDescription: "Echoelmusic uses the phone's orientation to turn the Sky view with the direction you point the phone, and, when you turn on Phone Motion as a body source, the phone's tilt, turning and movement to modulate sound. The readings are never stored in your song."
+        INFOPLIST_KEY_NSMotionUsageDescription: "Echoelmusic uses your phone's orientation to point the Sky view and its tilt, turning and movement to modulate sound when Phone Motion is on. If you choose Record Phone Motion in Song, those motion control values are saved with your song."
         # Apple Health (REC-1): read heart rate only, when the musician chooses Apple Health as the
         # body source. Nothing is written to Health and the value never leaves the device. The
         # entitlement is in Support/App/EchoelStudio.entitlements. App Store Connect still requires
@@ -123,7 +124,7 @@ targets:
         # it comes from the small Info.plist below and the two are merged. So do the song type
         # (com.echoelmusic.song, a package: Files shows a song as one file) and the document type
         # that opens a tapped song in the app (E4).
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Echoelmusic sends and receives MIDI over your local network when you turn on Network MIDI, sends OSC, ADM-OSC, Art-Net or sACN to the devices you enter when you switch a connection on, and shares the tempo, Play and Stop with phones nearby when you host or join a Jam."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Echoelmusic sends and receives MIDI over your local network when you turn on Network MIDI, sends OSC, ADM-OSC, Art-Net or sACN to the devices you enter when you switch a connection on, and shares tempo and transport when you host or join a Jam. When you connect an Apple TV stage monitor, it receives the song title and transport status. You can also send it a movie you select."
         INFOPLIST_FILE: Support/Info.plist
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES

@@ -35,6 +35,36 @@ final class InsertTests: XCTestCase {
         XCTAssertEqual(p.track(track)?.inserts.map(\.id), [delay, comp])
     }
 
+    func testAnInsertTakesAKeyFromAnyTrackOfTheSongAndLosesItWithThatTrack() throws {
+        var (p, bass) = try project()
+        let kick = TrackID(), comp = InsertID(), limiter = InsertID()
+        try Command.addTrack(id: kick, name: "Kick", kind: .instrument, index: nil).apply(to: &p)
+        try Command.addInsert(track: bass, id: comp, plugin: effect("Comp"), index: nil).apply(to: &p)
+        try Command.addMasterInsert(id: limiter, plugin: effect("Limt"), index: nil).apply(to: &p)
+        XCTAssertNil(p.track(bass)?.inserts.first?.keyInput, "a new insert hears itself")
+
+        try Command.setInsertKeyInput(track: bass, comp, key: kick).apply(to: &p)
+        XCTAssertEqual(p.track(bass)?.inserts.first?.keyInput, Insert.KeyInput(track: kick))
+        // Its own track is a key too: the detector then hears the track before the chain.
+        try Command.setInsertKeyInput(track: bass, comp, key: bass).apply(to: &p)
+        XCTAssertEqual(p.track(bass)?.inserts.first?.keyInput?.track, bass)
+        try Command.setInsertKeyInput(track: bass, comp, key: nil).apply(to: &p)
+        XCTAssertNil(p.track(bass)?.inserts.first?.keyInput)
+
+        // The door refuses a key from no track, and an insert that is not on the track named.
+        let before = p
+        XCTAssertThrowsError(try Command.setInsertKeyInput(track: bass, comp, key: TrackID()).apply(to: &p))
+        XCTAssertThrowsError(try Command.setInsertKeyInput(track: kick, comp, key: kick).apply(to: &p))
+        XCTAssertThrowsError(try Command.setInsertKeyInput(track: bass, limiter, key: kick).apply(to: &p))
+        XCTAssertEqual(p, before)
+
+        // The track that keys goes: the effect hears itself again, and the song still opens.
+        try Command.setInsertKeyInput(track: bass, comp, key: kick).apply(to: &p)
+        try Command.removeTrack(kick).apply(to: &p)
+        XCTAssertNil(p.track(bass)?.inserts.first?.keyInput)
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
+    }
+
     func testTheDoorRefusesWhatAChainCannotHold() throws {
         var (p, track) = try project()
         let before = p

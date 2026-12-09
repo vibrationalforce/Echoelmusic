@@ -12,26 +12,74 @@ public enum MIDIFile {
 
     public static func data(for project: Project) -> Data {
         let instrumentTracks = project.tracks.filter { $0.kind == .instrument }
-        var out = Data()
-        out.append(contentsOf: Array("MThd".utf8))
-        append32(6, to: &out)
-        append16(1, to: &out)
-        append16(UInt16(Swift.min(instrumentTracks.count + 1, Int(UInt16.max))), to: &out)
-        append16(division, to: &out)
+        var out = header(format: 1, tracks: UInt16(clamping: instrumentTracks.count + 1))
         chunk(conductor(project), to: &out)
-        var melodic = 0
-        for track in instrumentTracks.prefix(Int(UInt16.max) - 1) {
-            // General MIDI: drums play on channel 10; the others take 1–16 in turn around it.
-            let channel: UInt8
-            if track.instrument.device == .drums {
-                channel = 9
-            } else {
-                let next = melodic % 15
-                channel = UInt8(next < 9 ? next : next + 1)
-                melodic += 1
-            }
+        for (track, channel) in zip(instrumentTracks.prefix(Int(UInt16.max) - 1), channels(for: instrumentTracks)) {
             chunk(events(of: track, channel: channel), to: &out)
         }
+        return out
+    }
+
+    /// Preserve an imported channel. Native melodic tracks take the remaining channels in
+    /// song order, leaving channel 10 for drums, even when sharing just one of those tracks.
+    static func channels(for tracks: [Track]) -> [UInt8] {
+        let reserved = Set(tracks.compactMap(\.midiFileChannel))
+        let melodic = (UInt8(0)...15).filter { $0 != 9 }
+        let free = melodic.filter { !reserved.contains($0) }
+        let automatic = free.isEmpty ? melodic : free
+        var next = 0
+        return tracks.map { track in
+            if let original = track.midiFileChannel { return original }
+            if track.instrument.device == .drums { return 9 }
+            defer { next += 1 }
+            return automatic[next % automatic.count]
+        }
+    }
+
+    /// A single performance for a MIDI instrument or another DAW, including a clip that
+    /// only lives in Session. Notes and controllers are written on the clip's own grid.
+    /// Its earliest placement supplies the conductor. Session-only clips use song time zero.
+    public static func data(forClip id: ClipID, in project: Project) -> Data? {
+        guard let location = project.clipLocation(id) else { return nil }
+        let owner = project.tracks[location.track]
+        let clip = owner.clips[location.clip]
+        guard owner.kind == .instrument, clip.audio == nil, clip.length > 0 else { return nil }
+        let anchor = owner.placements.filter { $0.clip == id }.map(\.start).min() ?? 0
+        let end = anchor + clip.length
+        let tempoMap = project.tempoMap
+        var changes = project.tempoChanges.filter { $0.tick > anchor && $0.tick <= end }
+            .map { TempoChange(tick: $0.tick - anchor, bpm: $0.bpm, curve: $0.curve) }
+        // A clip can end inside a ramp. Its final fractional ramp still needs an endpoint.
+        if let next = project.tempoChanges.first(where: { $0.tick > end }),
+           next.curve == .linear, changes.last?.tick != clip.length {
+            changes.append(TempoChange(tick: clip.length, bpm: tempoMap.bpm(at: end), curve: .linear))
+        }
+        let meter = project.meterMap
+        let conductorSong = Project(name: clip.name, tempo: tempoMap.bpm(at: anchor), tempoChanges: changes,
+                                    timeSignature: meter.signature(at: anchor))
+        var events = conductor(conductorSong).filter { $0.tick < clip.length }
+        // A clip may begin between song barlines. Keep each meter change at its exact
+        // relative tick, even when that tick is not a barline measured from the clip start.
+        for segment in meter.segments where segment.startTick > anchor && segment.startTick < end {
+            events.append(meterEvent(segment.signature, at: segment.startTick - anchor))
+        }
+        let isolated = Track(name: clip.name, kind: .instrument, clips: [clip],
+                             placements: [Placement(clip: id, start: 0)])
+        let tracks = project.tracks.filter { $0.kind == .instrument }
+        guard let index = tracks.firstIndex(where: { $0.id == owner.id }) else { return nil }
+        let channel = channels(for: tracks)[index]
+        events.append(contentsOf: Self.events(of: isolated, channel: channel).dropFirst())
+        var out = header(format: 0, tracks: 1)
+        chunk(events, to: &out, endingAt: clip.length)
+        return out
+    }
+
+    private static func header(format: UInt16, tracks: UInt16) -> Data {
+        var out = Data("MThd".utf8)
+        append32(6, to: &out)
+        append16(format, to: &out)
+        append16(tracks, to: &out)
+        append16(division, to: &out)
         return out
     }
 
@@ -44,9 +92,7 @@ public enum MIDIFile {
     static func conductor(_ project: Project) -> [Event] {
         var events = [Event(tick: 0, bytes: meta(0x03, Array(project.name.utf8)))]
         for segment in project.meterMap.segments {
-            let signature = segment.signature
-            let power = UInt8(Swift.max(0, Int(Foundation.log2(Double(Swift.max(1, signature.denominator))).rounded())))
-            events.append(Event(tick: segment.startTick, bytes: meta(0x58, [UInt8(clamping: signature.numerator), power, 24, 8])))
+            events.append(meterEvent(segment.signature, at: segment.startTick))
         }
         let map = project.tempoMap
         for (index, segment) in map.segments.enumerated() {
@@ -77,6 +123,11 @@ public enum MIDIFile {
     /// The length of one tempo step a ramp is written as: a sixteenth note.
     static let rampStep: Tick = MusicalTime.ticksPerQuarter / 4
 
+    private static func meterEvent(_ signature: TimeSignature, at tick: Tick) -> Event {
+        let power = UInt8(Swift.max(0, Int(Foundation.log2(Double(Swift.max(1, signature.denominator))).rounded())))
+        return Event(tick: tick, bytes: meta(0x58, [UInt8(clamping: signature.numerator), power, 24, 8]))
+    }
+
     static func tempo(_ bpm: Double, at tick: Tick) -> Event {
         let micros = UInt32(Swift.min(Swift.max((60_000_000 / bpm).rounded(), 1), 0xFF_FFFF))
         return Event(tick: tick, bytes: meta(0x51, [UInt8(micros >> 16 & 0xFF), UInt8(micros >> 8 & 0xFF), UInt8(micros & 0xFF)]))
@@ -93,6 +144,7 @@ public enum MIDIFile {
                 events.append(Event(tick: event.tick, bytes: [0x80 | channel, pitch, 0x40]))
             case let .control(number, value):
                 events.append(Event(tick: event.tick, bytes: [0xB0 | channel, number & 0x7F, value & 0x7F]))
+            case .notePitchBend: break // A single-channel MIDI 1 track cannot address a bend to one note.
             case .pitchBend(let value):
                 events.append(Event(tick: event.tick, bytes: [0xE0 | channel, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F)]))
             }
@@ -102,7 +154,7 @@ public enum MIDIFile {
 
     /// Writes `events` as one MTrk chunk in tick order (stable, so a meta event stays before a
     /// note at the same tick), closed with End of Track.
-    static func chunk(_ events: [Event], to out: inout Data) {
+    static func chunk(_ events: [Event], to out: inout Data, endingAt end: Tick = 0) {
         let ordered = events.enumerated().sorted {
             $0.element.tick != $1.element.tick ? $0.element.tick < $1.element.tick : $0.offset < $1.offset
         }
@@ -114,7 +166,8 @@ public enum MIDIFile {
             body += event.bytes
             last = tick
         }
-        body += [0x00, 0xFF, 0x2F, 0x00]
+        body += variableLength(UInt32(clamping: Swift.max(0, end - last)))
+        body += [0xFF, 0x2F, 0x00]
         out.append(contentsOf: Array("MTrk".utf8))
         append32(UInt32(clamping: body.count), to: &out)
         out.append(contentsOf: body)

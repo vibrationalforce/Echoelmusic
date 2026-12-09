@@ -79,17 +79,32 @@ extension InstrumentDevice {
 
 /// The drum kit's note map as one line, for every place that explains it — the Drums page in
 /// the Studio and the Drums plugin in a host say the same thing. One note per piece, in note
-/// order; `DrumMapTests` (EchoelKernelsTests) plays each one through the kit and checks it sounds
-/// as the piece it names, so the line cannot drift from what the kit plays.
+/// order, and the rim in a sentence of its own, because it plays only where it is chosen;
+/// `DrumMapTests` (EchoelKernelsTests) plays each one through the kit and checks it sounds as the
+/// piece it names, so the line cannot drift from what the kit plays.
 public enum DrumNoteMap {
     public static let pieces: [(name: String, note: Int)] = [
         ("Kick", 36), ("Snare", 38), ("Clap", 39), ("Closed Hat", 42),
         ("Low Tom", 45), ("Open Hat", 46), ("Crash", 49), ("High Tom", 50),
     ]
 
-    /// "General MIDI drum map: Kick 36 · Snare 38 · … · High Tom 50."
+    /// The piece note 37 plays where the row "Note 37" says Rim; the clap otherwise.
+    public static let sideStick = "Note 37 plays the clap, or the rim where Note 37 is set to Rim."
+
+    /// What notes 47 and 48 play: the high tom, or the mid tom where their row says so.
+    public static let midTom = "Notes 47 and 48 play the high tom, or the mid tom where Notes 47, 48 is set to Mid Tom."
+
+    /// What notes 51, 53 and 59 play: the crash on 51 and 59, or the ride on all three where their
+    /// row says so.
+    public static let ride = "Notes 51 and 59 play the crash; where Notes 51, 53, 59 is set to Ride, they and 53 play the ride."
+
+    /// What notes 56 and 75 play: nothing, or the cowbell and the clave where their row says so.
+    public static let percussion = "Notes 56 and 75 are silent; where Notes 56, 75 is set to Cowbell, Clave, 56 plays the cowbell and 75 the clave."
+
+    /// "General MIDI drum map: Kick 36 · Snare 38 · … · Clave 75. Note 37 plays the clap, …"
     public static var line: String {
-        "General MIDI drum map: " + pieces.map { "\($0.name) \($0.note)" }.joined(separator: " · ") + "."
+        "General MIDI drum map: " + pieces.map { "\($0.name) \($0.note)" }.joined(separator: " · ") + ". "
+            + [sideStick, midTom, ride, percussion].joined(separator: " ")
     }
 }
 
@@ -100,7 +115,7 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
     // A new effect goes at the end: a saved insert names its component, never this order.
     case equalizer, compressor, delay, reverb, chorus, phaser, flanger, limiter, saturation, tremolo, bitcrusher, tape, stereoWidth, ringModulator, frequencyShifter,
         pitchCorrection, harmonizer, granular, formantFilter, transientDesigner, midSide, multibandCompressor,
-        dynamicEQ, multibandClipper, deEsser, squish, deepmaster, duck, envelopeFollower, harmonics, whirltool, tubeStage, granularFreeze
+        dynamicEQ, multibandClipper, deEsser, squish, deepmaster, duck, envelopeFollower, harmonics, whirltool, tubeStage, granularFreeze, busCompressor, tubeEQ, valveCompressor, consoleChannel, multibandLimiter, liveEQ, deepmasterLive
 
     public var id: String { rawValue }
 
@@ -159,6 +174,13 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
         case .whirltool: ("Whirltool", "Whl", .modulation)
         case .tubeStage: ("Tube Stage", "Tub", .colour)
         case .granularFreeze: ("Granular Freeze", "GFr", .pitch)
+        case .busCompressor: ("Bus Compressor", "Bus", .dynamics)
+        case .tubeEQ: ("Tube EQ", "TEq", .tone)
+        case .valveCompressor: ("Valve Compressor", "VCp", .dynamics)
+        case .consoleChannel: ("Console Channel", "Con", .colour)
+        case .multibandLimiter: ("Multiband Limiter", "MbL", .dynamics)
+        case .liveEQ: ("Live EQ", "LEQ", .tone)
+        case .deepmasterLive: ("Deepmaster Live", "DpL", .dynamics)
         }
     }
 

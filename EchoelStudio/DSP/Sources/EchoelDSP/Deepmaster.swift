@@ -18,6 +18,13 @@ import Foundation
 /// - the vinyl premaster route as an alternative output: bass side high-pass, a high-frequency
 ///   reduction with a floor, transfer trim, taken from the signal before the clipper.
 ///
+/// **Live** (`init(sampleRate:settings:live:)` with `live: true`, the original's `ECHOEL_LIVE`): the same
+/// chain with no wait at all. It runs at the host's rate (no oversampling), the limiter is a
+/// sample ceiling that reacts at once (`ceiling` is then a sample ceiling in dBFS, `lookahead` is not
+/// used) and gives its gain back over `limiterRelease`, and the band clipper is left out of the
+/// path, with a 10 ms crossfade in and out, while every band's mix is 0 and none is soloed. With
+/// every stage neutral the sound leaves as it came, bit for bit, and `latency` is 0.
+///
 /// Left out of the port: the analyser and its suggestions, the host bypass, the audition of what
 /// the limiter removes. Every setting is in the original's unit. The settings are a value type
 /// without collections, so setting them on the render thread allocates nothing; nothing
@@ -417,6 +424,8 @@ public final class Deepmaster: @unchecked Sendable {
     // MARK: - State
 
     public let sampleRate: Double
+    /// Whether this is the variant with no latency: no oversampling, a limiter that reacts at once.
+    public let isLive: Bool
     private let internalRate: Double
     private static let factor = 8
     private static let audioTaps = 49
@@ -529,15 +538,25 @@ public final class Deepmaster: @unchecked Sendable {
     private let discHighK: Double, discAttack: Double, discRelease: Double
     private var preClip = (0.0, 0.0)
     private var firstConfiguration = true
+    private var firstLiveConfiguration = true
+    // Live: the sample limiter (gain, the ceiling gliding to its target over 10 ms, the release
+    // coefficient), the push, the band crossfade, the meter.
+    private var drive = 1.0, limiterGain = 1.0, liveCeiling = 1.0, ceilingTarget = 1.0, limiterRelease = 0.0
+    private var bandBlend = 0.0, bandTarget = 0.0, liveReduction = 0.0
+    private var colourBlend = (0.0, 0.0)
+    private let ceilingK: Double, bandStep: Double
 
-    public init(sampleRate: Double, settings: Settings = Settings()) {
+    public init(sampleRate: Double, settings: Settings = Settings(), live: Bool = false) {
         let rate = sampleRate.isFinite ? Swift.min(Swift.max(sampleRate, 1000), 1_536_000) : 48_000
         self.sampleRate = rate
-        internalRate = Double(Self.factor) * rate
+        isLive = live
+        internalRate = live ? rate : Double(Self.factor) * rate
+        ceilingK = -Foundation.expm1(-1 / (rate * 0.01))
+        bandStep = 1 / (rate * 0.01)
         let held = settings.clamped
         // The limiter starts at the ceiling it is given, as the original's first configuration does.
         limiter = TruePeakLimiter(sampleRate: rate, settings: Self.limiterSettings(held))
-        latency = limiter.latency + 48
+        latency = live ? 0 : limiter.latency + 48
         audioKernel = TruePeakLimiter.kernel(taps: Self.audioTaps, factor: Self.factor)
         histories = .allocate(capacity: Self.historyCount * 2 * Self.audioTaps)
         histories.initialize(repeating: 0, count: Self.historyCount * 2 * Self.audioTaps)
@@ -590,7 +609,7 @@ public final class Deepmaster: @unchecked Sendable {
     }
 
     /// The limiter's gain reduction in dB (0 or less), for a meter.
-    public var reduction: Double { limiter.reduction }
+    public var reduction: Double { isLive ? liveReduction : limiter.reduction }
 
     /// Empties every line, filter and follower; the settings stay.
     public func reset() {
@@ -619,6 +638,10 @@ public final class Deepmaster: @unchecked Sendable {
         discLow = (0, 0)
         discEnvelope = 0
         preClip = (0, 0)
+        limiterGain = 1
+        liveCeiling = ceilingTarget
+        bandBlend = bandTarget
+        liveReduction = 0
     }
 
     /// Processes `frames` samples in place. The output is the input `latency` samples ago.
@@ -681,6 +704,20 @@ public final class Deepmaster: @unchecked Sendable {
         solo = (0..<6).contains { bands[$0].solo }
         limiter.settings = Self.limiterSettings(s)
         outGain = Self.gain(s.output)
+        if isLive {
+            drive = Self.gain(s.push)
+            ceilingTarget = Self.gain(s.ceiling)
+            let character = s.limiterStyle == 1 ? 0.7 : s.limiterStyle == 2 ? 0.42 : 1
+            limiterRelease = -Foundation.expm1(-1000 / (sampleRate * s.limiterRelease * character))
+            bandTarget = solo || (0..<6).contains { bands[$0].mix > 0 } ? 1 : 0
+            if firstLiveConfiguration {
+                liveCeiling = ceilingTarget
+                bandBlend = bandTarget
+                let neutral = circuit == 0 && even == 0 && odd == 0
+                colourBlend = neutral ? (0, 0) : (1, 1)
+                firstLiveConfiguration = false
+            }
+        }
     }
 
     /// The limiter's settings for Deepmaster's: the character scales the release.
@@ -826,6 +863,25 @@ public final class Deepmaster: @unchecked Sendable {
         return blockers[channel].tick(z, dcPole)
     }
 
+    /// Live's console stage. Neutral (circuit 0, no even, no odd) it is the input itself, bit for bit; the
+    /// curve and the DC blocker keep running behind it, and going in or out of neutral crossfades over
+    /// 10 ms: the blocker's phase turn (about a degree at 220 Hz) would otherwise step the sound at the
+    /// instant the last harmonic reached zero.
+    private func liveColor(_ x: Double, _ channel: Int) -> Double {
+        let y = x * consoleDrive
+        let bias = circuit == 2 ? 0.23 : circuit == 3 ? 0.09 : 0
+        let shaped = circuit == 0 ? y : Foundation.tanh(y + bias) - Foundation.tanh(bias)
+        let z = shaped + even * y * y / (1 + y * y) - odd * y * y * y / (1 + y * y)
+        let processed = blockers[channel].tick(z, dcPole)
+        let neutral = circuit == 0 && even == 0 && odd == 0
+        var blend = channel == 0 ? colourBlend.0 : colourBlend.1
+        blend += Self.clamp((neutral ? 0 : 1) - blend, -bandStep, bandStep)
+        if channel == 0 { colourBlend.0 = blend } else { colourBlend.1 = blend }
+        if blend <= 0 { return y }
+        if blend >= 1 { return processed }
+        return y + blend * (processed - y)
+    }
+
     private func tape(_ input: Double, _ channel: Int) -> Double {
         let base = 72 + 3 * channel
         let flux = sections[base].tick(input, coefficients[23]) * tapeDrive
@@ -925,8 +981,14 @@ public final class Deepmaster: @unchecked Sendable {
 
     private func oversampled(_ input: (Double, Double)) -> (Double, Double) {
         let l = input.0, r = input.1
-        var x = (color((l + cross * r) / (1 + cross), 0), color((r + cross * l) / (1 + cross), 1))
-        x = (tape(x.0, 0), tape(x.1, 1))
+        let colored = (color((l + cross * r) / (1 + cross), 0), color((r + cross * l) / (1 + cross), 1))
+        let x = preClipStages(colored)
+        return (clipBands(x.0, 0), clipBands(x.1, 1))
+    }
+
+    /// The stages shared by the oversampled chain and the host-rate Live chain.
+    private func preClipStages(_ colored: (Double, Double)) -> (Double, Double) {
+        var x = (tape(colored.0, 0), tape(colored.1, 1))
         x = (passive(x.0, 0), passive(x.1, 1))
         for i in 0..<hpCount {
             x.0 = sections[25 + i].tick(x.0, coefficients[21])
@@ -948,10 +1010,23 @@ public final class Deepmaster: @unchecked Sendable {
         x = (mid + side, mid - side)
         x = variMu(glue(x))
         preClip = x
-        return (clipBands(x.0, 0), clipBands(x.1, 1))
+        return x
     }
 
-    private func transfer(_ input: (Double, Double)) -> (Double, Double) {
+    private func liveChain(_ l: Double, _ r: Double) -> (Double, Double) {
+        let colored = (liveColor((l + cross * r) / (1 + cross), 0), liveColor((r + cross * l) / (1 + cross), 1))
+        let x = preClipStages(colored)
+        let split = (clipBands(x.0, 0), clipBands(x.1, 1))
+        // Live leaves the band split out of the path while every mix is 0 and nothing is soloed, so
+        // the neutral path is the input itself; the split keeps running, and going in or out of it
+        // crossfades over 10 ms rather than switching to a filter output with another phase.
+        bandBlend += Self.clamp(bandTarget - bandBlend, -bandStep, bandStep)
+        if bandBlend <= 0 { return x }
+        if bandBlend >= 1 { return split }
+        return (x.0 + bandBlend * (split.0 - x.0), x.1 + bandBlend * (split.1 - x.1))
+    }
+
+    private func vinylPremaster(_ input: (Double, Double)) -> (Double, Double) {
         var x = input
         let side = (x.0 - x.1) * 0.5
         discSideLow += discSideK * (side - discSideLow)
@@ -964,7 +1039,11 @@ public final class Deepmaster: @unchecked Sendable {
         let level = Swift.max(Swift.abs(hi0), Swift.abs(hi1))
         discEnvelope += (level > discEnvelope ? discAttack : discRelease) * (level - discEnvelope)
         let scale = Self.clamp(0.18 / Swift.max(discEnvelope, 1e-12), discHighFloor, 1)
-        x = ((discLow.0 + scale * hi0) * discGain, (discLow.1 + scale * hi1) * discGain)
+        return ((discLow.0 + scale * hi0) * discGain, (discLow.1 + scale * hi1) * discGain)
+    }
+
+    private func transfer(_ input: (Double, Double)) -> (Double, Double) {
+        let x = vinylPremaster(input)
         let aligned = (discLeft[discPosition], discRight[discPosition])
         discLeft[discPosition] = x.0
         discRight[discPosition] = x.1
@@ -972,8 +1051,32 @@ public final class Deepmaster: @unchecked Sendable {
         return aligned
     }
 
+    /// One stereo sample of Live: the chain at the host's rate, the push, a limiter that holds the
+    /// sample ceiling at once and lets go over its release, then the output trim and the monitor match.
+    private func liveTick(_ inLeft: Double, _ inRight: Double) -> (Double, Double) {
+        liveCeiling += ceilingK * (ceilingTarget - liveCeiling)
+        let dry = (inLeft, inRight)
+        var out = liveChain(inLeft * inGain, inRight * inGain)
+        let vinyl = vinylPremaster(preClip)
+        out = (out.0 * drive, out.1 * drive)
+        let peak = Swift.max(Swift.abs(out.0), Swift.abs(out.1))
+        let required = Swift.min(1, liveCeiling / Swift.max(peak, 1e-12))
+        limiterGain = Swift.min(required, limiterGain + limiterRelease * (1 - limiterGain))
+        liveReduction = Swift.min(0, Self.db(limiterGain))
+        let level = limiterGain * outGain
+        refPower += matchK * (dry.0 * dry.0 + dry.1 * dry.1 - refPower)
+        wetPower += matchK * ((out.0 * out.0 + out.1 * out.1) * level * level - wetPower)
+        let match = Swift.min(1, Foundation.sqrt((refPower + 1e-10) / (wetPower + 1e-10)))
+        if !offline { matchGain += matchK * ((matched ? match : 1) - matchGain) }
+        var result = (out.0 * (level * matchGain), out.1 * (level * matchGain))
+        route += Self.clamp(routeTarget - route, -routeStep, routeStep)
+        if route > 0 { result = (Self.lerp(result.0, vinyl.0, route), Self.lerp(result.1, vinyl.1, route)) }
+        return result
+    }
+
     /// One stereo sample, in double precision: the step the C++ original takes per sample.
     public func tick(_ inLeft: Double, _ inRight: Double) -> (Double, Double) {
+        if isLive { return liveTick(inLeft, inRight) }
         let factor = Self.factor
         push(inLeft * inGain, 0)
         push(inRight * inGain, 1)
@@ -1001,5 +1104,62 @@ public final class Deepmaster: @unchecked Sendable {
         route += Self.clamp(routeTarget - route, -routeStep, routeStep)
         if route > 0 { out = (Self.lerp(out.0, vinyl.0, route), Self.lerp(out.1, vinyl.1, route)) }
         return out
+    }
+}
+
+extension Deepmaster {
+    /// One of the desktop plug-in's factory voicings: its name and its settings.
+    public struct Preset: Equatable, Sendable {
+        public let name: String
+        public let settings: Settings
+    }
+
+    /// The desktop plug-in's factory presets (`Suggestions.h` `voicing`, `Editor.mm`'s preset list)
+    /// in its order, in this port's units (% and ms, as `Settings`): Neutral, the defaults; the four
+    /// genre voicings; and two finishing settings. Each is the defaults plus what it sets, as the
+    /// desktop loads it (which also sets its suggestion profile: no part of the sound, and nothing
+    /// this port has). Three of the desktop's names are products of other makers and are named
+    /// anew here (Basalt, Fjord, Cairn); the two presets that only add to another (an overlay, not
+    /// a whole sound) are left out. `DeepmasterTests` holds each one's desktop output as reference.
+    public static let presets: [Preset] = {
+        let names = ["Neutral", "Basalt", "Fjord", "Caldera", "Cairn", "Tessera", "Vela"]
+        return names.enumerated().map { Preset(name: $0.element, settings: voicing($0.offset)) }
+    }()
+
+    /// The settings of preset `index`; the defaults for Neutral and for a number past the list.
+    private static func voicing(_ index: Int) -> Settings {
+        var s = Settings()
+        switch index {
+        case 1:
+            s.monoBelow = 120; s.mud = -1.25; s.glueAttack = 32
+            s.bass.shape = 3; s.bass.threshold = -8; s.bass.mix = 12
+            s.glueThreshold = -15; s.glueMix = 25; s.console = 3; s.consoleDrive = 0.4
+        case 2:
+            s.glueFeedback = true; s.tapeMix = 12; s.tapeSpeed = 1; s.console = 1; s.consoleDrive = 1
+            s.eqDomain = 2; s.air = 0.6; s.body.shape = 1; s.body.mix = 15
+            s.glueThreshold = -16; s.glueAutoRelease = true; s.glueRatio = 1.5; s.glueMix = 40
+        case 3:
+            s.tapeMix = 30; s.tapeSpeed = 0; s.lowBoost = 1.5; s.lowAttenuation = 0.6; s.highAttenuation = 0.5
+            s.console = 2; s.consoleDrive = 1.6
+            s.sub.shape = 0; s.sub.drive = 1.5; s.sub.mix = 25
+            s.airBand.shape = 1; s.bass.shape = 1; s.bass.drive = 1.2; s.bass.mix = 18
+            s.airBand.drive = 1; s.airBand.mix = 20; s.air = -0.7
+        case 4:
+            s.presence = 1
+            s.lowMids.shape = 3; s.lowMids.drive = 2.5; s.lowMids.mix = 45
+            s.airBand.shape = 3; s.airBand.drive = 1.5; s.airBand.mix = 25
+            s.limiterStyle = 1
+            s.bass.shape = 3; s.bass.threshold = -8; s.bass.mix = 28
+            s.body.shape = 4; s.body.threshold = -12; s.body.mix = 20
+            s.presenceBand.shape = 3; s.presenceBand.threshold = -14; s.presenceBand.mix = 25
+        case 5:
+            s.monoBelow = 95; s.mud = -0.6; s.glueAttack = 38; s.glueMix = 16; s.bass.threshold = -6; s.bass.mix = 20
+        case 6:
+            s.monoBelow = 65; s.glueAttack = 45; s.glueMix = 12; s.presence = 0.5
+            s.lowMids.threshold = -7; s.lowMids.mix = 12
+        default:
+            break
+        }
+        return s
     }
 }

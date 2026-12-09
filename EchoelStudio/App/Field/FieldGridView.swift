@@ -346,6 +346,9 @@ private final class FieldGridTouchView: UIView {
         accessibilityLabel = StudioPlace.noteGrid.title
         accessibilityHint = "Touch a cell to play its note. With Hold on, a note sounds until its cell is touched again."
         accessibilityTraits = .allowsDirectInteraction
+        // VoiceOver passes a touch straight to the grid without speaking, so it never talks over
+        // the note the touch plays.
+        accessibilityDirectTouchOptions = .silentOnTouch
     }
 
     @available(*, unavailable)

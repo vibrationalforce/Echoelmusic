@@ -158,11 +158,33 @@ public final class ChannelVocoder: @unchecked Sendable {
 
     // MARK: State
 
+    private var storedSettings: Settings
     public var settings: Settings {
-        didSet {
-            settings = settings.clamped
+        get { storedSettings }
+        set {
+            storedSettings = newValue.clamped
             update()
         }
+    }
+
+    /// The one-pole coefficient for a specific sample rate; compute while preparing a preset.
+    public struct PreparedRelease: Sendable {
+        fileprivate let rate: Double
+        fileprivate let seconds: Double
+        fileprivate let coefficient: Float
+
+        public init(seconds: Double, sampleRate: Double) {
+            rate = sampleRate.isFinite && sampleRate > 0 ? sampleRate : 48_000
+            self.seconds = Settings(release: seconds).clamped.release
+            coefficient = Float(1 - Foundation.exp(-1 / (self.seconds * rate)))
+        }
+    }
+
+    /// Only the falling envelope changes; both filter banks retain all their histories.
+    public func setRelease(_ prepared: PreparedRelease) {
+        guard prepared.rate == sampleRate else { return }
+        storedSettings.release = prepared.seconds
+        releaseCoefficient = prepared.coefficient
     }
 
     public let sampleRate: Double
@@ -175,7 +197,8 @@ public final class ChannelVocoder: @unchecked Sendable {
     private let modulatorStages: UnsafeMutablePointer<ZDFStage>
     private let carrierStages: UnsafeMutablePointer<ZDFStage>
     private let levels: UnsafeMutablePointer<Float>
-    private let modulatorG: UnsafeMutablePointer<Float>
+    private let modulatorCoefficients: UnsafeMutablePointer<ZDFStage.Coefficients>
+    private let carrierCoefficients: UnsafeMutablePointer<ZDFStage.Coefficients>
     private let carrierG: UnsafeMutablePointer<Float>
     private let carrierTarget: UnsafeMutablePointer<Float>
     private let gains: UnsafeMutablePointer<Float>
@@ -207,8 +230,11 @@ public final class ChannelVocoder: @unchecked Sendable {
         carrierStages.initialize(repeating: ZDFStage(), count: stages)
         levels = .allocate(capacity: bands)
         levels.initialize(repeating: 0, count: bands)
-        modulatorG = .allocate(capacity: bands)
-        modulatorG.initialize(repeating: 0, count: bands)
+        let zero = ZDFStage.Coefficients(g: 0, k: 1)
+        modulatorCoefficients = .allocate(capacity: bands)
+        modulatorCoefficients.initialize(repeating: zero, count: bands)
+        carrierCoefficients = .allocate(capacity: bands)
+        carrierCoefficients.initialize(repeating: zero, count: bands)
         carrierG = .allocate(capacity: bands)
         carrierG.initialize(repeating: 0, count: bands)
         carrierTarget = .allocate(capacity: bands)
@@ -223,7 +249,7 @@ public final class ChannelVocoder: @unchecked Sendable {
         fadeSamples = Swift.max(1, Int((Self.fadeSeconds * self.sampleRate).rounded()))
         glide = Float(1 - Foundation.exp(-1 / (Compressor.gainGlideSeconds * self.sampleRate)))
         let start = settings.clamped
-        self.settings = start
+        storedSettings = start
         bandCount = start.bandCount
         configure(bank: 0, count: start.bandCount)
         update()
@@ -237,7 +263,8 @@ public final class ChannelVocoder: @unchecked Sendable {
         carrierStages.deinitialize(count: 2 * Self.capacity * 2)
         carrierStages.deallocate()
         levels.deallocate()
-        modulatorG.deallocate()
+        modulatorCoefficients.deallocate()
+        carrierCoefficients.deallocate()
         carrierG.deallocate()
         carrierTarget.deallocate()
         gains.deallocate()
@@ -282,9 +309,10 @@ public final class ChannelVocoder: @unchecked Sendable {
             levels[index] = 0
             guard band < held else { continue }
             let hertz = Self.centre(ofBand: band, bandCount: held)
-            modulatorG[index] = ZDFStage.g(hertz, sampleRate: sampleRate)
+            modulatorCoefficients[index] = .init(g: ZDFStage.g(hertz, sampleRate: sampleRate), k: dampings[which])
             carrierTarget[index] = ZDFStage.g(hertz * ratio, sampleRate: sampleRate)
             carrierG[index] = carrierTarget[index]
+            carrierCoefficients[index] = .init(g: carrierG[index], k: dampings[which])
             // Too close to Nyquist to be a band of its own: silent (see the type).
             guard hertz < 0.45 * sampleRate else {
                 gains[index] = 0
@@ -308,6 +336,7 @@ public final class ChannelVocoder: @unchecked Sendable {
         for band in 0..<Self.capacity {
             let index = live * Self.capacity + band
             carrierG[index] = carrierTarget[index]
+            carrierCoefficients[index] = .init(g: carrierG[index], k: dampings[live])
         }
         highG = highTarget
         sibilanceNow = sibilanceTarget
@@ -411,8 +440,9 @@ public final class ChannelVocoder: @unchecked Sendable {
         for band in 0..<count {
             let i = base + band
             let s = 2 * i
-            let gm = modulatorG[i]
-            let heard = modulatorStages[s + 1].process(modulatorStages[s].process(m, g: gm, k: k).band * k, g: gm, k: k)
+            let modulator = modulatorCoefficients[i]
+            let modulated = modulatorStages[s].process(m, coefficients: modulator, k: k).band * k
+            let heard = modulatorStages[s + 1].process(modulated, coefficients: modulator, k: k)
             let inPhase = heard.band * k
             let power = 0.5 * (inPhase * inPhase - squared * heard.low * heard.high)
             let envelope = power > 0 ? power.squareRoot() : 0
@@ -425,8 +455,11 @@ public final class ChannelVocoder: @unchecked Sendable {
             if gc != target {
                 gc = Compressor.glided(gc, toward: target, by: step)
                 carrierG[i] = gc
+                carrierCoefficients[i] = .init(g: gc, k: k)
             }
-            let tone = carrierStages[s + 1].process(carrierStages[s].process(c, g: gc, k: k).band * k, g: gc, k: k).band * k
+            let carrier = carrierCoefficients[i]
+            let carried = carrierStages[s].process(c, coefficients: carrier, k: k).band * k
+            let tone = carrierStages[s + 1].process(carried, coefficients: carrier, k: k).band * k
             sum += tone * level * gains[i]
         }
         return sum

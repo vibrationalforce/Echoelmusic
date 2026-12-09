@@ -2,10 +2,9 @@
 # =============================================================================
 # APP STORE CONNECT — HAND A VALID BUILD TO THE TESTERS, AND READ WHAT THEY SENT BACK
 # =============================================================================
-# The Studio upload ends at "build VALID" (scripts/asc-build-state.rb): the build reaches the
-# internal testers only, with no "What to Test" and no notice. This is the other half
-# (founder 2026-11-09: "Wenn ein neuer TestFlight herauskommt, sollen die Testerinnen eine
-# Nachricht bekommen … Feedback bzw. Crashreport direkt senden").
+# The Studio upload confirms Apple's processing state (scripts/asc-build-state.rb).
+# The platforms command checks tester-group access separately. The founder requested the
+# distribution and feedback commands on 2026-11-09.
 #
 #   ruby scripts/asc-beta.rb distribute <build> <version> <group name> <release file>
 #       1. "What to Test" (en-US) from the release file: the part above "Bump this file" plus the
@@ -29,8 +28,8 @@
 #
 # ⚠️ Written 2026-11-09 against Apple's documented resources (betaBuildLocalizations,
 # buildBetaDetails, betaGroups, betaAppReviewSubmissions, betaFeedbackScreenshotSubmissions,
-# betaFeedbackCrashSubmissions). It has NOT run against App Store Connect yet: no key exists in a
-# cloud session. Its first real run is the measurement; read the step log before trusting it.
+# betaFeedbackCrashSubmissions). Studio run 101 confirmed the upload and exposed an unsupported
+# group lookup in the device report. Group reads below use the documented betaGroups collection.
 # `platforms` runs after every upload since 2026-12-03 (studio-testflight.yml, founder: "Plattform-Schritt
 # ja"), as a report that never fails the upload; the other subcommands are still wired nowhere.
 # =============================================================================
@@ -70,6 +69,7 @@ ISSUER = env!('ASC_ISSUER_ID')
 KEY = env!('ASC_KEY_CONTENT')
 APP_ID = env!('APP_ID')
 WHATS_NEW_LIMIT = 4000
+ASC_ORIGIN = 'https://api.appstoreconnect.apple.com'
 
 def token
   key = OpenSSL::PKey.read(KEY)
@@ -82,7 +82,8 @@ end
 
 # One request; answers [HTTP status, parsed body or {}]. A transport error is status 0.
 def call(method, path, body = nil)
-  uri = URI(path.start_with?('http') ? path : "https://api.appstoreconnect.apple.com#{path}")
+  uri = URI.join(ASC_ORIGIN, path)
+  return [0, {}] unless uri.is_a?(URI::HTTPS) && uri.origin == ASC_ORIGIN && uri.userinfo.nil?
   http = Net::HTTP.new(uri.host, uri.port)
   http.use_ssl = true
   http.open_timeout = 15
@@ -100,9 +101,12 @@ rescue StandardError => e
   [0, { 'transport' => e.class.to_s }]
 end
 
-# Apple's own error titles, never the request: they name the reason without echoing data.
+# Apple's error codes and titles distinguish permission errors from other refusals.
 def reason(parsed)
-  (parsed['errors'] || []).map { |e| e['title'] || e['code'] }.compact.join('; ')
+  errors = parsed['errors'] if parsed.is_a?(Hash)
+  return '' unless errors.is_a?(Array)
+
+  errors.grep(Hash).map { |e| [e['code'], e['title']].compact.join(': ') }.join('; ')
 end
 
 def summary(lines)
@@ -124,16 +128,19 @@ def whats_new(path)
   out.length > WHATS_NEW_LIMIT ? out[0, WHATS_NEW_LIMIT - 1] + '…' : out
 end
 
-def find_build(build, version)
-  query = "filter%5Bapp%5D=#{APP_ID}&filter%5Bversion%5D=#{build}" \
-          "&filter%5BpreReleaseVersion.version%5D=#{URI.encode_www_form_component(version)}&limit=1"
+def find_build(build, version, platform: nil)
+  filters = { 'filter[app]' => APP_ID, 'filter[version]' => build,
+              'filter[preReleaseVersion.version]' => version, 'limit' => 1 }
+  filters['filter[preReleaseVersion.platform]'] = platform if platform
+  query = URI.encode_www_form(filters)
   code, parsed = call(:get, "/v1/builds?#{query}")
-  data = parsed['data'] || []
-  unless code == 200 && !data.empty?
+  data = parsed['data'] if parsed.is_a?(Hash)
+  id = data.first['id'] if data.is_a?(Array) && data.first.is_a?(Hash)
+  unless code == 200 && id.is_a?(String) && !id.empty?
     puts "::error title=ASC::build #{build} (#{version}) not found (HTTP #{code}) #{reason(parsed)}"
     exit ERROR_EXIT
   end
-  data[0]['id']
+  id
 end
 
 def distribute(build, version, group_name, release_file)
@@ -204,19 +211,46 @@ end
 
 PRIVATE = /email|name|tester/i
 
-# strict: a 200 whose body is not a list of records is an error, not an empty list.
-def listed(path, strict: false)
+def beta_group?(record)
+  return false unless record.is_a?(Hash) && record['type'] == 'betaGroups'
+  return false unless record['id'].is_a?(String) && !record['id'].empty?
+
+  record['attributes'].nil? || record['attributes'].is_a?(Hash)
+end
+
+# With a block, preserve already-read pages and report why the list is incomplete.
+def listed(path, groups: false)
   items = []
+  seen = {}
   url = path
   while url
     code, parsed = call(:get, url)
-    unless code == 200 && (!strict || parsed['data'].is_a?(Array))
-      why = code == 200 ? 'answer is not a list' : reason(parsed)
-      puts "::error title=ASC::#{path.split('?').first} HTTP #{code} #{why}"
-      exit ERROR_EXIT
+    records = parsed.is_a?(Hash) ? parsed['data'] : nil
+    why = if code != 200
+            reason(parsed)
+          elsif !records.is_a?(Array)
+            'answer is not a list'
+          elsif groups && !records.all? { |record| beta_group?(record) }
+            'invalid beta group record'
+          end
+    if why.nil?
+      items.concat(records)
+      seen[url] = true
+      links = parsed.fetch('links', {})
+      if links.is_a?(Hash)
+        url = links['next']
+        break if url.nil?
+        next if url.is_a?(String) && !url.empty? && !seen[url]
+      end
+      why = 'invalid pagination link'
     end
-    items.concat(parsed['data'] || [])
-    url = parsed.dig('links', 'next')
+    message = "#{path.split('?').first} HTTP #{code} #{why}".strip
+    if block_given?
+      yield message
+      break
+    end
+    puts "::error title=ASC::#{message}"
+    exit ERROR_EXIT
   end
   items
 end
@@ -249,26 +283,45 @@ end
 # writes them.
 def platforms(build, version)
   require_relative 'asc_platforms'
-  build_id = find_build(build, version)
+  build_id = find_build(build, version, platform: 'IOS')
   code, parsed = call(:get, "/v1/builds/#{build_id}")
-  unless code == 200
-    puts "::error title=ASC::build #{build} HTTP #{code} #{reason(parsed)}"
+  resource = parsed['data'] if parsed.is_a?(Hash)
+  unless code == 200 && resource.is_a?(Hash) && resource['attributes'].is_a?(Hash)
+    message = "build #{build} information unavailable (HTTP #{code}) #{reason(parsed)}".strip
+    puts "::error title=ASC::#{message}"
+    summary(["## TestFlight group availability", message])
     exit ERROR_EXIT
   end
-  build_attrs = parsed.dig('data', 'attributes') || {}
+  build_attrs = resource['attributes']
   code, parsed = call(:get, "/v1/builds/#{build_id}/buildBetaDetail")
-  detail_attrs = code == 200 ? (parsed.dig('data', 'attributes') || {}) : nil
-  if detail_attrs.nil? && AscPlatforms.build_state(build_attrs)[0] == :yes
-    puts "::warning title=ASC::buildBetaDetail HTTP #{code} #{reason(parsed)}: every device stays open"
-  end
-  linked = listed("/v1/builds/#{build_id}/betaGroups?limit=50", strict: true).map { |g| g['id'] }
-  groups = listed("/v1/apps/#{APP_ID}/betaGroups?limit=50", strict: true)
-  rows = AscPlatforms.rows(build_attrs, detail_attrs, groups, linked)
+  detail = parsed['data'] if code == 200 && parsed.is_a?(Hash)
+  detail_attrs = detail['attributes'] if detail.is_a?(Hash) && detail['attributes'].is_a?(Hash)
+  notes = []
+  notes << "buildBetaDetail HTTP #{code}: beta states unavailable" unless detail_attrs
+
+  # Explicit links and automatic access for internal groups are independent evidence.
+  fields = 'name,isInternalGroup,hasAccessToAllBuilds,iosBuildsAvailableForAppleSiliconMac,iosBuildsAvailableForAppleVision'
+  options = { 'fields[betaGroups]' => fields, 'limit' => 200 }
+  filter = options.merge('filter[app]' => APP_ID, 'filter[builds]' => build_id)
+  link_error = app_error = nil
+  linked = listed("/v1/betaGroups?#{URI.encode_www_form(filter)}", groups: true) { |error| link_error = error }
+  groups = listed("/v1/apps/#{APP_ID}/betaGroups?#{URI.encode_www_form(options)}", groups: true) { |error| app_error = error }
+  notes.concat([link_error, app_error].compact)
+  known = (groups + linked).uniq { |g| g['id'] }
+  rows = AscPlatforms.rows(build_attrs, detail_attrs, known, linked.map { |g| g['id'] },
+                           groups_complete: app_error.nil?, links_complete: link_error.nil?)
   table = AscPlatforms.table(build, rows)
+  table << ''
+  table << "- Apple processing: #{build_attrs['processingState'] || 'unknown'}"
+  table << "- Internal testing: #{detail_attrs&.dig('internalBuildState') || 'unknown'}"
+  table << "- External testing: #{detail_attrs&.dig('externalBuildState') || 'unknown'}"
+  notes.each { |note| table << "- Incomplete Apple response: #{note}" }
   puts table
   summary(table)
   verdict = AscPlatforms.exit_code(rows)
-  puts "::warning title=TestFlight devices::build #{build}: #{verdict == 1 ? %q(not offered on every device) : %q(not proven on every device, Apple left an answer open)}" unless verdict.zero?
+  if verdict != 0
+    puts "::warning title=TestFlight groups::See group availability by device for build #{build}."
+  end
   exit verdict
 end
 

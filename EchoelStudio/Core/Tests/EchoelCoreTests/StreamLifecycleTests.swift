@@ -66,4 +66,22 @@ final class StreamLifecycleTests: XCTestCase {
         life.stopped()
         XCTAssertEqual(life.phase, .off)
     }
+
+    func testDelayedDestinationFailureAndSystemStopCannotAffectTheNextGoLive() throws {
+        var life = StreamLifecycle()
+        let first = try XCTUnwrap(life.begin())
+        XCTAssertTrue(life.acceptsEvents(from: first))
+        XCTAssertTrue(life.wentLive(first, at: noon))
+        XCTAssertTrue(life.acceptsEvents(from: first))
+        life.beginStopping()
+        XCTAssertFalse(life.acceptsEvents(from: first))
+        life.stopped()
+        XCTAssertFalse(life.acceptsEvents(from: first))
+
+        let next = try XCTUnwrap(life.begin())
+        XCTAssertFalse(life.acceptsEvents(from: first))
+        XCTAssertTrue(life.wentLive(next, at: noon))
+        XCTAssertFalse(life.acceptsEvents(from: first))
+        XCTAssertTrue(life.acceptsEvents(from: next))
+    }
 }

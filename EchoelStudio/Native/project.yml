@@ -1,0 +1,223 @@
+# Unsigned workstation targets. The iOS release project stays independent.
+name: EchoelNative
+options:
+  deploymentTarget:
+    macOS: '15.0'
+    visionOS: '2.0'
+    tvOS: '18.0'
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGNING_ALLOWED: NO
+    MARKETING_VERSION: '1.0'
+    CURRENT_PROJECT_VERSION: 1
+packages:
+  EchoelCore:
+    path: ../Core
+  EchoelDSP:
+    path: ../DSP
+  EchoelEngine:
+    path: ../Engine
+
+targets:
+  EchoelMac:
+    type: application
+    platform: macOS
+    sources:
+      - Mac
+      - Shared
+      - ../App/Media/AudioFileImport.swift
+      - ../Plugins/Shared/NumberText.swift
+      - path: ../Support/App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EchoelCore
+      - package: EchoelDSP
+      - package: EchoelEngine
+      - package: EchoelEngine
+        product: EchoelHost
+      - target: EchoelMacPlugins
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app
+        PRODUCT_NAME: Echoelmusic
+        PRODUCT_MODULE_NAME: EchoelMac
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: SongTypes.plist
+  EchoelMacPlugins:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: ../Plugins/AUv3
+        excludes: [Info.plist]
+      - ../Plugins/Shared
+      - path: ../App/Design/Fonts
+        buildPhase: resources
+      - path: ../Support/Plugins/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EchoelCore
+      - package: EchoelDSP
+      - package: EchoelEngine
+        product: EchoelKernels
+      - package: EchoelEngine
+        product: EchoelHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.auv3
+        PRODUCT_NAME: EchoelMacPlugins
+        PRODUCT_MODULE_NAME: EchoelMacPlugins
+        INFOPLIST_FILE: ../Plugins/AUv3/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+
+  EchoelVision:
+    type: application
+    platform: visionOS
+    sources:
+      - Vision
+      - Shared
+      - path: ../Support/App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EchoelCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app
+        PRODUCT_NAME: Echoelmusic
+        PRODUCT_MODULE_NAME: EchoelVision
+        TARGETED_DEVICE_FAMILY: "7"
+        SDKROOT: xros
+        SUPPORTED_PLATFORMS: "xros xrsimulator"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: SongTypes.plist
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+
+  EchoelTV:
+    type: application
+    platform: tvOS
+    sources:
+      - TV
+      - ../App/Connections/StageMonitorLink.swift
+      - path: ../Support/App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: EchoelCore
+    settings:
+      base:
+        PRODUCT_NAME: Echoelmusic
+        PRODUCT_MODULE_NAME: EchoelTV
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: TV-Info.plist
+        TARGETED_DEVICE_FAMILY: "3"
+        SDKROOT: appletvos
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
+
+  EchoelTVPlaybackTests:
+    type: bundle.unit-test
+    platform: tvOS
+    sources:
+      - Tests/StageMoviePlaybackTests.swift
+      - Tests/StageLinkRoundTripTests.swift
+      - ../App/Connections/StageMonitorLink.swift
+      - TV/StageMovieView.swift
+      - path: Tests/Resources/StageReference.mp4
+        buildPhase: resources
+    dependencies:
+      - target: EchoelTV
+        link: false
+      - package: EchoelCore
+    settings:
+      base:
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Echoelmusic.app/Echoelmusic"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"]
+        PRODUCT_NAME: EchoelTVPlaybackTests
+        PRODUCT_MODULE_NAME: EchoelTVPlaybackTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.tv-playback-tests
+        TARGETED_DEVICE_FAMILY: "3"
+        SDKROOT: appletvos
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ECHOEL_STAGE_LINK_TEST"
+        GENERATE_INFOPLIST_FILE: YES
+
+  EchoelVisionEditingTests:
+    type: bundle.unit-test
+    platform: visionOS
+    sources:
+      - Tests/NativeDocumentTests.swift
+      - Tests/VisionSongTests.swift
+      - Shared
+      - Vision/SpatialPlacement.swift
+      - Vision/VisionSong.swift
+    dependencies:
+      - target: EchoelVision
+        link: false
+      - package: EchoelCore
+    settings:
+      base:
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Echoelmusic.app/Echoelmusic"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks"]
+        PRODUCT_NAME: EchoelVisionEditingTests
+        PRODUCT_MODULE_NAME: EchoelVisionEditingTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.vision-editing-tests
+        TARGETED_DEVICE_FAMILY: "7"
+        SDKROOT: xros
+        SUPPORTED_PLATFORMS: "xros xrsimulator"
+        GENERATE_INFOPLIST_FILE: YES
+
+  EchoelNativeDocumentTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests/NativeDocumentTests.swift
+      - Vision/SpatialPlacement.swift
+      - Shared
+    dependencies:
+      - package: EchoelCore
+    settings:
+      base:
+        PRODUCT_NAME: EchoelNativeDocumentTests
+        PRODUCT_MODULE_NAME: EchoelNativeDocumentTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.native-document-tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  EchoelMac:
+    build:
+      targets:
+        EchoelMac: all
+  EchoelVision:
+    build:
+      targets:
+        EchoelVision: all
+  EchoelTV:
+    build:
+      targets:
+        EchoelTV: all
+  EchoelTVPlayback:
+    build:
+      targets:
+        EchoelTV: [test]
+        EchoelTVPlaybackTests: [test]
+    test:
+      targets: [EchoelTVPlaybackTests]
+  EchoelVisionEditing:
+    build:
+      targets:
+        EchoelVision: [test]
+        EchoelVisionEditingTests: [test]
+    test:
+      targets: [EchoelVisionEditingTests]
+  EchoelNativeDocuments:
+    build:
+      targets:
+        EchoelNativeDocumentTests: [test]
+    test:
+      targets:
+        - EchoelNativeDocumentTests

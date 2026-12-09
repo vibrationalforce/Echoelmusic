@@ -56,6 +56,35 @@ public struct MeterMap: Equatable, Sendable {
         self.segments = segments
     }
 
+    /// The last segment of a meter that grows one change at a time, for a reader that checks each
+    /// change against the changes before it (a song file, a MIDI file). It answers the same as a
+    /// `MeterMap` rebuilt from those changes would for every tick at or after the last change,
+    /// in constant time — rebuilding per change made a file with many changes cost the square of
+    /// their number (a crafted song froze opening it).
+    struct Tail {
+        private(set) var start: Tick = 0
+        private(set) var segment: Segment
+
+        init(signature: TimeSignature) { segment = MeterMap.segment(at: 0, bar: 0, signature) }
+
+        /// The signature playing at any tick from the last change on.
+        var signature: TimeSignature { segment.signature }
+
+        /// Whether `tick`, at or after the last change, is a bar line.
+        func isBarLine(_ tick: Tick) -> Bool {
+            tick >= start && (tick - start) % segment.barTicks == 0
+        }
+
+        /// A change on a bar line after the last one, as `MeterMap.init` appends it: an invalid
+        /// signature keeps the one playing.
+        mutating func append(_ change: TimeSignatureChange) {
+            let signature = change.signature.isValid ? change.signature : segment.signature
+            let bars = (change.tick - start) / segment.barTicks
+            segment = MeterMap.segment(at: change.tick, bar: segment.startBar + bars, signature)
+            start = change.tick
+        }
+    }
+
     private static func segment(at tick: Tick, bar: Int64, _ signature: TimeSignature) -> Segment {
         let valid = signature.isValid ? signature : .common
         return Segment(startTick: tick, startBar: bar, signature: valid,

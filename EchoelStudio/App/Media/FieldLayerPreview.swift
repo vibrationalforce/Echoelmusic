@@ -27,24 +27,21 @@ struct FieldLayerPicture: UIViewRepresentable {
 
     func makeCoordinator() -> FieldLayerPreview { FieldLayerPreview() }
 
-    func makeUIView(context: Context) -> MTKView {
+    @Environment(\.scenePhase) private var phase
+
+    func makeUIView(context: Context) -> UIView {
+        guard let pass = FieldLayerPass.make() else { return CheckedVideoView(frame: .zero) }
         let view = MTKView()
         let preview = context.coordinator
-        if let pass = FieldLayerPass.make() {
-            view.device = pass.device
-            preview.pass = pass
-        } else {
-            // No pass (a shader that did not build, the log says why): this view stands aside and
-            // the player's own picture under it shows, so the video is never hidden by the layer.
-            view.isHidden = true
-        }
+        view.device = pass.device
+        preview.pass = pass
         view.delegate = preview
         view.clearColor = MetalFieldRenderer.ground
         // The pass computes linear light; the sRGB drawable encodes it on write.
         view.colorPixelFormat = .bgra8Unorm_srgb
         view.framebufferOnly = true
         view.preferredFramesPerSecond = FieldLayerPreview.framesPerSecond
-        view.isPaused = preview.pass == nil
+        view.isPaused = phase == .background || preview.pass == nil
         view.enableSetNeedsDisplay = false
         view.isOpaque = true
         // The preview sizes its drawable itself, capped (see `FieldLayerPreview.settleDrawable`).
@@ -53,7 +50,13 @@ struct FieldLayerPicture: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: MTKView, context: Context) {
+    func updateUIView(_ container: UIView, context: Context) {
+        if let plain = container as? CheckedVideoView {
+            plain.follow(monitor.player, frames: monitor.frames) { monitor.orientation }
+            return
+        }
+        guard let view = container as? MTKView else { return }
+        view.isPaused = phase == .background || context.coordinator.pass == nil
         // References and cold settings only; the playhead, the meter and the frames are read in
         // the draw loop.
         let preview = context.coordinator
@@ -65,7 +68,7 @@ struct FieldLayerPicture: UIViewRepresentable {
     }
 
     /// The view goes: the preview stops asking the engine for the spectrum.
-    static func dismantleUIView(_ view: MTKView, coordinator: FieldLayerPreview) {
+    static func dismantleUIView(_ view: UIView, coordinator: FieldLayerPreview) {
         coordinator.letGo()
     }
 }
@@ -95,8 +98,7 @@ final class FieldLayerPreview: NSObject, MTKViewDelegate {
     private var platePattern: FieldPattern?
     private weak var listeningTo: AudioEngine?
     private var lastFrameTime = CFAbsoluteTimeGetCurrent()
-    /// The newest frame the player handed over, kept until a newer one comes.
-    private var picture: CVPixelBuffer?
+    private var lastPicture: CVPixelBuffer?
     /// What the last drawn frame showed: the same again is not drawn again.
     private var lastDrawn: Drawn?
 
@@ -105,7 +107,8 @@ final class FieldLayerPreview: NSObject, MTKViewDelegate {
         let look: FieldLookMotion.Shown
         let plate: ChladniMotion.Shown?
         let layer: FieldLayer
-        let picture: ObjectIdentifier?
+        let gain: Double
+        let orientation: CGAffineTransform
         let width: Int
         let height: Int
     }
@@ -126,15 +129,9 @@ final class FieldLayerPreview: NSObject, MTKViewDelegate {
     private func drawFrame(in view: MTKView, after seconds: Double) {
         guard let pass, let store, let engine else { return }
         settleDrawable(of: view)
-        if let output = monitor?.output {
-            let time = output.itemTime(forHostTime: CACurrentMediaTime())
-            if output.hasNewPixelBuffer(forItemTime: time),
-               let pixel = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
-                picture = pixel
-            }
-        } else {
-            picture = nil
-        }
+        guard let monitor else { return }
+        let frameForDisplay = monitor.frames.frame(from: monitor.player.currentItem, at: CACurrentMediaTime(), blended: true)
+        let picture = frameForDisplay.picture
         // The film the export will write: the song as it plays, without the body (`FieldExport`).
         let frame = FieldFrame.current(store: store, engine: engine).withoutBody
         let still = reduceMotion || Self.deviceAsksForStillness()
@@ -160,27 +157,29 @@ final class FieldLayerPreview: NSObject, MTKViewDelegate {
         let size = view.drawableSize
         // Compared as drawn: what no shown look reads (an unshown moiré's drift) does not wake the GPU.
         let drawn = Drawn(shown: shown, look: look.onScreen, plate: plate, layer: layer,
-                          picture: picture.map { ObjectIdentifier($0) },
+                          gain: frameForDisplay.gain, orientation: monitor.orientation,
                           width: Int(size.width), height: Int(size.height))
         // Nothing changed: the last frame stays on the layer, and the GPU rests.
-        if drawn == lastDrawn { return }
+        if drawn == lastDrawn, picture === lastPicture { return }
         guard let drawable = view.currentDrawable, let buffer = pass.queue.makeCommandBuffer() else { return }
         let wrapped = picture.flatMap { pass.texture($0) }
+        if picture != nil, wrapped == nil { return }
         let placement = picture.flatMap { pixel -> FieldLayerPlacement? in
             let natural = CGSize(width: CVPixelBufferGetWidth(pixel), height: CVPixelBufferGetHeight(pixel))
-            let placing = VideoExport.placement(natural: natural, transform: monitor?.orientation ?? .identity,
+            let placing = VideoExport.placement(natural: natural, transform: monitor.orientation,
                                                 in: size, fit: .fit)
             return FieldLayerPlacement(placing: placing, sourceWidth: Double(natural.width),
                                        sourceHeight: Double(natural.height))
         }
         guard pass.encode(field: shown, look: look, plate: plate, over: wrapped.flatMap { CVMetalTextureGetTexture($0) },
-                          placement: placement, layer: layer, into: drawable.texture, on: buffer) else { return }
+                          placement: placement, layer: layer, gain: frameForDisplay.gain, into: drawable.texture, on: buffer) else { return }
         // The frame's texture stays alive until the GPU has read it.
         let held = HeldTexture(texture: wrapped)
         buffer.addCompletedHandler { @Sendable _ in _ = held }
         buffer.present(drawable)
         buffer.commit()
         lastDrawn = drawn
+        lastPicture = picture
     }
 
     /// Asks `engine` for the master's spectrum (nil: no one), letting go of the one asked before.

@@ -12,7 +12,7 @@ import Foundation
 /// An Echoel track whose regions overlap becomes as many OTIO tracks as it needs ("Drums",
 /// "Drums 2"), each region on the first that is free at its start — a later-starting region lands
 /// on a higher track, which is the one an editor shows, as Echoel does. A region that follows the
-/// song's tempo carries a `LinearTimeWarp.1` with the speed it plays at over its stretch.
+/// song's tempo carries linear time warps split at tempo changes and along ramps.
 /// A folder of takes is exported as what it plays (`Track.playedRegions`), the comp's pieces on
 /// one track; an overlap of a few frames — a crossfade's rounding — is a `Transition.1` dissolve
 /// cut at its middle. Nothing here touches a file; the app writes the text and the bundle.
@@ -33,7 +33,9 @@ public enum OTIOExport {
         public let name: String
         public let recordIn: Int
         public let recordOut: Int
-        public let sourceIn: Int
+        /// Source position in the export frame rate. The file may start between picture frames.
+        public let sourcePosition: Double
+        public var sourceIn: Int { Int(sourcePosition.rounded()) }
         /// The file's whole length, in frames.
         public let available: Int
         /// The speed the file plays at, 1 for a region at the file's own speed.
@@ -44,6 +46,7 @@ public enum OTIOExport {
         /// a plain cut.
         public var dissolveIn = 0
         public var dissolveOut = 0
+        fileprivate var retime: FilmTempoRetime?
     }
 
     /// One OTIO track: an Echoel track, or one of the extra lanes its overlapping regions need.
@@ -70,10 +73,13 @@ public enum OTIOExport {
                 guard let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
                       let stop = Arranging.end(of: region, in: project),
                       let recordIn = frames(map.seconds(at: region.start)),
-                      let recordOut = frames(map.seconds(at: stop)),
-                      let sourceIn = frames(Double(region.offset) / file.sampleRate),
-                      recordOut > recordIn else { continue }
-                let recordSeconds = map.seconds(at: stop) - map.seconds(at: region.start)
+                      let sourceIn = frames(Double(region.offset) / file.sampleRate) else { continue }
+                // The renderer follows the fractional end tick. Rounding down to a whole tick
+                // before rounding to a picture frame can drop the final frame of a retime.
+                let retime = track.kind == .audio ? FilmTempoRetime(region, file: file, map: map, fps: rate.actual) : nil
+                let endSeconds = retime?.endSeconds ?? map.seconds(at: stop)
+                guard let recordOut = frames(endSeconds), recordOut > recordIn else { continue }
+                let recordSeconds = endSeconds - map.seconds(at: region.start)
                 let fileSeconds = Double(region.length) / file.sampleRate
                 var speed = 1.0
                 if region.warpBPM != nil, recordSeconds > 0 {
@@ -81,8 +87,8 @@ public enum OTIOExport {
                     if ratio.isFinite, ratio > 0 { speed = ratio }
                 }
                 cuts.append(Cut(media: file.id, name: file.name, recordIn: recordIn, recordOut: recordOut,
-                                sourceIn: sourceIn, available: frames(file.duration) ?? 0,
-                                speed: speed, followsTempo: region.warpBPM != nil))
+                                sourcePosition: Double(sourceIn), available: frames(file.duration) ?? 0,
+                                speed: speed, followsTempo: region.warpBPM != nil, retime: retime))
             }
             // Stable by start: at one start, the order the track holds them in.
             let ordered = cuts.enumerated().sorted { a, b in
@@ -99,13 +105,13 @@ public enum OTIOExport {
                    cut.recordIn > last.recordIn {
                     let middle = (cut.recordIn + last.recordOut) / 2
                     let outgoing = Cut(media: last.media, name: last.name, recordIn: last.recordIn, recordOut: middle,
-                                   sourceIn: last.sourceIn, available: last.available, speed: last.speed,
+                                   sourcePosition: last.sourcePosition, available: last.available, speed: last.speed,
                                    followsTempo: last.followsTempo, dissolveIn: last.dissolveIn,
-                                   dissolveOut: last.dissolveOut)
+                                   dissolveOut: last.dissolveOut, retime: last.retime)
                     let incoming = Cut(media: cut.media, name: cut.name, recordIn: middle, recordOut: cut.recordOut,
-                                   sourceIn: cut.sourceIn + middle - cut.recordIn, available: cut.available,
+                                   sourcePosition: cut.sourcePosition + Double(middle - cut.recordIn) * cut.speed, available: cut.available,
                                    speed: cut.speed, followsTempo: cut.followsTempo,
-                                   dissolveIn: middle - cut.recordIn, dissolveOut: last.recordOut - middle)
+                                   dissolveIn: middle - cut.recordIn, dissolveOut: last.recordOut - middle, retime: cut.retime)
                     packed[0][packed[0].count - 1] = outgoing
                     packed[0].append(incoming)
                     continue
@@ -118,7 +124,16 @@ public enum OTIOExport {
             }
             for (index, lane) in packed.enumerated() {
                 let name = index == 0 ? track.name : "\(track.name) \(index + 1)"
-                let item = Lane(name: name, isVideo: track.kind == .video, cuts: lane)
+                let timedCuts = lane.flatMap { cut -> [Cut] in
+                    guard let retime = cut.retime else { return [cut] }
+                    return retime.spans(from: cut.recordIn, to: cut.recordOut).map { span in
+                        Cut(media: cut.media, name: cut.name, recordIn: span.recordIn, recordOut: span.recordOut,
+                            sourcePosition: span.sourceIn, available: cut.available, speed: span.speed, followsTempo: true,
+                            dissolveIn: span.recordIn == cut.recordIn ? cut.dissolveIn : 0,
+                            dissolveOut: span.recordIn == cut.recordIn ? cut.dissolveOut : 0)
+                    }
+                }
+                let item = Lane(name: name, isVideo: track.kind == .video, cuts: timedCuts)
                 if track.kind == .video { video.append(item) } else { audio.append(item) }
             }
         }
@@ -249,7 +264,7 @@ public enum OTIOExport {
             ("OTIO_SCHEMA", .string("Clip.2")),
             ("metadata", metadata),
             ("name", .string(EDLExport.clean(cut.name, fallback: "Clip"))),
-            ("source_range", range(start: Double(cut.sourceIn), duration: Double(cut.recordOut - cut.recordIn), rate: rate)),
+            ("source_range", range(start: cut.sourcePosition, duration: Double(cut.recordOut - cut.recordIn), rate: rate)),
             ("effects", .array(effects)),
             ("markers", .array([])),
             ("enabled", .bool(true)),

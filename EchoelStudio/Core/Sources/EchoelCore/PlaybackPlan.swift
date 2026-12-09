@@ -53,31 +53,37 @@ public struct PlaybackPlan: Equatable, Sendable {
     /// in playback order, so a wrap needs at most one binary search per used MIDI pitch.
     public struct HeldNotes: Equatable, Sendable {
         private struct Span: Equatable, Sendable { let on: Int, off: Int }
-        private let pitches: [[Span]]
+        private struct Pitch: Equatable, Sendable {
+            var spans: [Span] = []
+            var bends: [Int] = []
+        }
+        private let pitches: [Pitch]
 
         fileprivate init(_ events: [NoteEvent]) {
             guard !events.isEmpty else { pitches = []; return }
             var open = Array(repeating: -1, count: 128)
-            var spans = Array(repeating: [Span](), count: 128)
+            var indexed = Array(repeating: Pitch(), count: 128)
             for (index, event) in events.enumerated() {
                 let key = Int(event.pitch)
                 guard key < 128 else { continue }
                 switch event.kind {
                 case .noteOn: open[key] = index
+                case .notePitchBend where open[key] >= 0: indexed[key].bends.append(index)
                 case .noteOff where open[key] >= 0:
-                    spans[key].append(Span(on: open[key], off: index))
+                    indexed[key].spans.append(Span(on: open[key], off: index))
                     open[key] = -1
                 default: break
                 }
             }
-            pitches = spans.filter { !$0.isEmpty }
+            pitches = indexed.filter { !$0.spans.isEmpty }
         }
 
         /// Only notes already attacked before the next event, whose release is strictly after
         /// the wrap sample. Events on the boundary are left to the regular event scheduler.
-        public func visit(before cursor: Int, releasingAfter: (Int) -> Bool, attack: (Int) -> Void) {
+        public func visit(before cursor: Int, releasingAfter: (Int) -> Bool, attack: (Int) -> Void, bend: (Int) -> Void = { _ in }) {
             guard cursor > 0 else { return }
-            for spans in pitches {
+            for pitch in pitches {
+                let spans = pitch.spans
                 var low = 0, high = spans.count
                 while low < high {
                     let mid = low + (high - low) / 2
@@ -85,7 +91,16 @@ public struct PlaybackPlan: Equatable, Sendable {
                 }
                 guard low > 0 else { continue }
                 let span = spans[low - 1]
-                if span.off >= cursor && releasingAfter(span.off) { attack(span.on) }
+                guard span.off >= cursor && releasingAfter(span.off) else { continue }
+                attack(span.on)
+                // Restore just the last bend of this strike. All indices were built outside render.
+                low = 0
+                high = pitch.bends.count
+                while low < high {
+                    let mid = low + (high - low) / 2
+                    if pitch.bends[mid] < cursor { low = mid + 1 } else { high = mid }
+                }
+                if low > 0, pitch.bends[low - 1] > span.on { bend(pitch.bends[low - 1]) }
             }
         }
     }
@@ -98,6 +113,8 @@ public struct PlaybackPlan: Equatable, Sendable {
             case control(number: UInt8, value: UInt8)
             /// 14-bit, centre 8192; `pitch` is unused.
             case pitchBend(UInt16)
+            /// For this sounding pitch only. Full MIDI 2.0 precision, midway at 0x80000000.
+            case notePitchBend(UInt32)
         }
 
         public var tick: Tick
@@ -188,6 +205,7 @@ public struct PlaybackPlan: Equatable, Sendable {
         var velocity: Int
         /// Where the placement playing this note ends: a latched arpeggio holds its keys no further.
         var limit: Tick = .max
+        var bends: [Note.PitchBend]?
     }
 
     /// Every note of every placement in song time. A note is cut at its clip's end, as in
@@ -206,7 +224,7 @@ public struct PlaybackPlan: Equatable, Sendable {
                 let end = Swift.min(note.start + note.length, clip.length)
                 var interval = Interval(start: placement.start + note.start, end: placement.start + end,
                                         pitch: note.pitch, velocity: note.velocity,
-                                        limit: placement.start + clip.length)
+                                        limit: placement.start + clip.length, bends: note.pitchBends)
                 if let chosen {
                     guard let window = chosen.first(where: { $0.contains(interval.start) }) else { continue }
                     interval.end = Swift.min(interval.end, window.upperBound)
@@ -284,7 +302,7 @@ public struct PlaybackPlan: Equatable, Sendable {
         var intervals = clip.notes.compactMap { note -> Interval? in
             guard note.start < clip.length else { return nil }
             return Interval(start: note.start, end: Swift.min(note.start + note.length, clip.length),
-                            pitch: note.pitch, velocity: note.velocity, limit: clip.length)
+                            pitch: note.pitch, velocity: note.velocity, limit: clip.length, bends: note.pitchBends)
         }
         intervals = resolvingOverlaps(intervals)
         // A launched clip arpeggiates in its own time; every pass starts its phrase again.
@@ -325,6 +343,12 @@ public struct PlaybackPlan: Equatable, Sendable {
         for interval in intervals {
             events.append(NoteEvent(tick: interval.start, pitch: UInt8(interval.pitch),
                                     kind: .noteOn(velocity: UInt8(interval.velocity))))
+            if let bends = interval.bends {
+                for point in bends where point.offset < interval.end - interval.start {
+                    events.append(NoteEvent(tick: interval.start + point.offset, pitch: UInt8(interval.pitch),
+                                            kind: .notePitchBend(point.value)))
+                }
+            }
             events.append(NoteEvent(tick: interval.end, pitch: UInt8(interval.pitch), kind: .noteOff))
         }
         for control in controls {
@@ -359,6 +383,7 @@ extension PlaybackPlan.NoteEvent.Kind {
         case .noteOff: 0
         case .control, .pitchBend: 1
         case .noteOn: 2
+        case .notePitchBend: 3
         }
     }
 }

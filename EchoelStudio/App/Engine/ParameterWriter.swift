@@ -58,6 +58,19 @@ final class ParameterWriter {
         return nil
     }
 
+    /// One edit of several insert controls, including when a running take writes their lanes.
+    func setGroup(_ moves: [(ParameterAddress, Double)], in slot: PluginHost.Slot, title: String) {
+        endGesture()
+        defer { endGesture() }
+        if isWriting, engine.isPlaying {
+            for (address, position) in moves { _ = write(address, position, group: title) }
+        } else {
+            guard engine.plugins.store(into: store, only: slot) else { return }
+            for (address, position) in moves { engine.plugins.setPosition(address, to: position) }
+            _ = engine.plugins.store(into: store, only: slot, title: title)
+        }
+    }
+
     /// A control in a plugin's own interface moved. With writing armed and the transport
     /// running, the movement is written like any other; letting go ends the pass.
     func pluginMoved(_ address: ParameterAddress, to position: Double, phase: PluginHost.ParameterPhase) {
@@ -82,7 +95,7 @@ final class ParameterWriter {
     /// Writes one point at the playhead and returns its value, nil when nothing was written. A
     /// new lane first holds the parameter's set value up to where writing began, so nothing
     /// before it changes.
-    private func write(_ address: ParameterAddress, _ value: Double) -> Double? {
+    private func write(_ address: ParameterAddress, _ value: Double, group: String? = nil) -> Double? {
         let project = store.project
         guard let descriptor = project.descriptor(for: address),
               let current = project.value(of: address) ?? engine.plugins.position(of: address) else { return nil }
@@ -100,7 +113,7 @@ final class ParameterWriter {
         points.insert(AutomationPoint(tick: now, value: clamped), at: index)
         written[address] = now
         do {
-            try store.perform(.setAutomation(address, points: points), coalescingKey: "automation.\(address)")
+            try store.perform(.setAutomation(address, points: points), coalescingKey: group ?? "automation.\(address)")
             return clamped
         } catch {
             return nil

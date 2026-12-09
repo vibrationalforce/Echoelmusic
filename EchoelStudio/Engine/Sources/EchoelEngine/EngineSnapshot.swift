@@ -9,6 +9,7 @@ import Foundation
 /// copied — so a fader move publishes a new snapshot without recompiling any notes.
 public struct EngineSnapshot: Sendable {
     public struct Lane: Sendable {
+        let object: SpatialObjectPath?
         public let track: TrackID
         public let slot: Int
         public let events: [PlaybackPlan.NoteEvent]
@@ -37,7 +38,9 @@ public struct EngineSnapshot: Sendable {
         public var slices = SampleSlices.none
         /// The track's insert effects, in order, held like the unit.
         public let inserts: [any HostedProcessor]
-        public let sends: [SendTap]
+        /// Those of `inserts` that hear another track (`KeyTap`).
+        public var keyed: [KeyTap] = []
+        public internal(set) var sends: [SendTap]
         /// First interface channel of the pair the lane plays on, or −1 for the master mix.
         public let output: Int
         /// The track's clips as loops, for the session.
@@ -47,7 +50,7 @@ public struct EngineSnapshot: Sendable {
         public let eventsRevision: UInt64
         /// Set when automation moves the lane's level or pan (or the master's): the gains above
         /// are then only the value at the playhead.
-        public let mix: MovingMix?
+        public internal(set) var mix: MovingMix?
         /// Values of the track's built-in instrument that the song automates.
         public let patchLanes: [PatchAutomation]
         /// Values of the track's built-in instrument that routes move (W2).
@@ -62,7 +65,7 @@ public struct EngineSnapshot: Sendable {
     public struct PatchModulation: Sendable {
         public let index: Int
         public let lane: PatchAutomation?
-        public let routes: MixModulation
+        public internal(set) var routes: MixModulation
     }
 
     /// A value of a built-in instrument and its lane, compiled for the render thread.
@@ -125,15 +128,20 @@ public struct EngineSnapshot: Sendable {
     }
 
     /// A track's gains that move with automation. Pure, render-safe.
-    public struct MovingMix: GainCurve {
+    public struct MovingMix: RecordedGainCurve {
         public let strip: MixerStrip
         public let volume: AutomationLane?
         public let pan: AutomationLane?
         /// Nil when the lane skips the master (its own output pair, or a send's pre-master tap).
-        public let master: MasterMix?
+        public internal(set) var master: MasterMix?
         /// Routes on the track's volume and pan (W2), nil without one.
         public var volumeRoutes: MixModulation? = nil
         public var panRoutes: MixModulation? = nil
+
+        var usesRecordedTime: Bool {
+            volumeRoutes?.usesRecordedTime == true || panRoutes?.usesRecordedTime == true
+                || master?.volumeRoutes?.usesRecordedTime == true || master?.panRoutes?.usesRecordedTime == true
+        }
 
         public func gains(at position: Double) -> (Float, Float) {
             var track = strip
@@ -154,12 +162,14 @@ public struct EngineSnapshot: Sendable {
     }
 
     /// A send whose level, or whose track's level, moves — by a lane, by routes (W2), or both.
-    public struct MovingSend: GainCurve {
-        public let mix: MovingMix
+    public struct MovingSend: RecordedGainCurve {
+        public internal(set) var mix: MovingMix
         public let levelDB: Double
         public let level: AutomationLane?
         /// Routes on the send's level; the lane's value, or the stored one, is their base.
         public var levelRoutes: MixModulation? = nil
+
+        var usesRecordedTime: Bool { levelRoutes?.usesRecordedTime == true || mix.usesRecordedTime }
 
         public func gains(at position: Double) -> (Float, Float) {
             let (left, right) = mix.gains(at: position)
@@ -174,7 +184,16 @@ public struct EngineSnapshot: Sendable {
         public let bus: Int
         public let gainLeft: Float
         public let gainRight: Float
-        public let moving: MovingSend?
+        public internal(set) var moving: MovingSend?
+    }
+
+    /// An insert that hears another track (`Insert.keyInput`): the effect, and the slot of the
+    /// instrument track whose sound it hears. The engine copies that slot's bus before the track's
+    /// own inserts and fader touch it, so a muted track still keys, and hands the copy to the
+    /// effect for each run of its chain.
+    public struct KeyTap: Sendable {
+        public let effect: any HostedProcessor
+        public let slot: Int
     }
 
     /// A return track: its own bus, effects and fader. Solo does not silence it — the soloed
@@ -187,11 +206,12 @@ public struct EngineSnapshot: Sendable {
         public let gainRight: Float
         public let inserts: [any HostedProcessor]
         public let output: Int
-        public let mix: MovingMix?
+        public internal(set) var mix: MovingMix?
     }
 
     /// An audio track: its regions, each resolved to the buffer it plays and to output samples.
     public struct AudioLane: Sendable {
+        let object: SpatialObjectPath?
         public let track: TrackID
         /// The session slot the track's clips launch in, or −1 without one.
         public internal(set) var slot: Int
@@ -202,9 +222,11 @@ public struct EngineSnapshot: Sendable {
         /// Sorted by `startSample`. Overlapping regions both sound.
         public let regions: [Region]
         public let inserts: [any HostedProcessor]
-        public let sends: [SendTap]
+        /// Those of `inserts` that hear another track (`KeyTap`).
+        public var keyed: [KeyTap] = []
+        public internal(set) var sends: [SendTap]
         public let output: Int
-        public let mix: MovingMix?
+        public internal(set) var mix: MovingMix?
         /// The interface input the lane plays through its strip, or −1.
         public let monitor: Int
         /// The right side's input when the lane monitors a stereo pair, −1 when it monitors one
@@ -227,7 +249,7 @@ public struct EngineSnapshot: Sendable {
     public struct Region: Sendable {
         public let startSample: Int64
         /// One past the last output sample the region writes.
-        public let endSample: Int64
+        public internal(set) var endSample: Int64
         public let buffer: SampleBuffer
         /// First frame of the buffer that plays, and how many play.
         public let offset: Double
@@ -236,11 +258,14 @@ public struct EngineSnapshot: Sendable {
         public let step: Double
         /// The region's own level and fades, in buffer frames (AUD-2).
         public var envelope: RegionEnvelope = .unity
+        /// The exact song time before quantization to the output sample grid.
+        var startSeconds: Double = 0
     }
 
     /// Rises with every published snapshot; the render thread re-seeks when it changes.
     public let generation: UInt64
     public let time: TimeConversion
+    let rendersRecordedMotion: Bool
     /// The first bar's time signature.
     public let timeSignature: TimeSignature
     /// Every bar's: where the click accents, a launch waits for, a host's downbeat falls.
@@ -253,6 +278,8 @@ public struct EngineSnapshot: Sendable {
     public let temperament: Temperament
     public private(set) var lanes: [Lane]
     public private(set) var audioLanes: [AudioLane]
+    /// The slots whose bus some insert hears (`KeyTap`), each once, ascending.
+    public private(set) var keySlots: [Int]
     /// The interface inputs the audio lanes monitor, a bit per input, in sets the render reads
     /// together each chunk (`InputMonitor.read(group:into:stride:frames:)`): the two sides of a
     /// stereo pair, and every input linked to them through another pair, stay lined up sample for
@@ -272,7 +299,9 @@ public struct EngineSnapshot: Sendable {
     /// one: then the engine renders in pieces that end on the song's grid of
     /// `EngineCore.followerSegment` frames (longer only where a piece carries a fade), so the level
     /// is read at the same points live and in an export.
-    public let readsFollower: Bool
+    public private(set) var readsFollower: Bool
+    public private(set) var selectedFollower: (any HostedProcessor)?
+    private let followerTracks: [(track: TrackID, unit: any HostedProcessor)]
     /// The song's lanes on parameters of loaded, playing units. A lane on a unit that is not
     /// loaded, bypassed, or does not have that parameter (another version) does nothing.
     public let unitAutomation: [UnitAutomation]
@@ -300,15 +329,15 @@ public struct EngineSnapshot: Sendable {
     /// other one's own output is quiet, and every send still arrives, so the return a track feeds
     /// carries its reverb. Isolating a track quiets every return; the stems of one song add up
     /// to its mix.
-    /// `warped` holds the stretch of every warped region (`RegionWarp`); one whose stretch is not
-    /// there yet is silent.
+    /// `warped` holds the stretch of every warped region and of every session clip that follows the
+    /// tempo (`RegionWarp`); one whose stretch is not there yet is silent.
     public init(plan: PlaybackPlan, project: Project, slots: [TrackID: Int], sampleRate: Double, generation: UInt64,
                 samples: [MediaID: SampleBuffer] = [:], units: [TrackID: any HostedInstrument] = [:],
                 effects: [TrackID: [any HostedProcessor]] = [:], outputChannels: Int = 2,
                 revisions: [TrackID: UInt64] = [:], monitoring: [TrackID: Int] = [:],
                 monitoringRight: [TrackID: Int] = [:],
                 masterEffects: [any HostedProcessor] = [], isolating: TrackID? = nil,
-                modulation: ModulationInputs? = nil, warped: [RegionWarp.Key: SampleBuffer] = [:],
+                modulation: ModulationInputs? = nil, renderRecordedMotion: Bool = false, warped: [RegionWarp.Key: SampleBuffer] = [:],
                 wavetables: [WavetableSource: WavetableBank] = [:]) {
         /// Whether a track's own output reaches the mix in this render.
         let heard = { (track: TrackID) in isolating == nil || isolating == track }
@@ -332,21 +361,27 @@ public struct EngineSnapshot: Sendable {
         let automation = Dictionary(project.automation.map { ($0.target, $0) }, uniquingKeysWith: { first, _ in first })
         /// The song's Envelope Follower, which `envelope.1` reads: the first one playing, tracks in
         /// their order, then the master.
-        let follower = project.tracks.lazy.flatMap { inserts($0.id) }
-            .first { !$0.isBypassed && $0.modulationLevel != nil }
-            ?? masterChain.first { !$0.isBypassed && $0.modulationLevel != nil }
+        followerTracks = project.tracks.compactMap { track in
+            guard track.kind == .audio || track.kind == .returnTrack || (track.kind == .instrument && slots[track.id] != nil),
+                  let unit = inserts(track.id).first(where: { !$0.isBypassed && $0.modulationLevel != nil }) else { return nil }
+            return (track.id, unit)
+        }
+        let follower = followerTracks.first?.unit ?? masterChain.first { !$0.isBypassed && $0.modulationLevel != nil }
+        selectedFollower = follower
         readsFollower = follower != nil && project.modRoutes.contains { $0.enabled && $0.source == .envelope1 }
         var masterMix = MasterMix(strip: master, volume: automation[.masterVolume], pan: automation[.masterPan])
-        masterMix.volumeRoutes = MixModulation(.masterVolume, in: project, inputs: modulation, follower: follower)
-        masterMix.panRoutes = MixModulation(.masterPan, in: project, inputs: modulation, follower: follower)
+        let recordings = MixModulation.Recordings(renderRecordedMotion ? project : nil)
+        rendersRecordedMotion = !recordings.takes.isEmpty
+        masterMix.volumeRoutes = MixModulation(.masterVolume, in: project, inputs: modulation, follower: follower, recordings: recordings)
+        masterMix.panRoutes = MixModulation(.masterPan, in: project, inputs: modulation, follower: follower, recordings: recordings)
         let masterMoves = masterMix.moves
         /// Nil when nothing moves the track's gains, so the render thread keeps the fixed ones.
         /// A route moves them as a lane does; an offline render passes no inputs, so only a route on
         /// the song clock (`lfo.1`) does there.
         let moving = { (track: Track, throughMaster: Bool) -> MovingMix? in
             let volume = automation[.volume(track.id)], pan = automation[.pan(track.id)]
-            let volumeRoutes = MixModulation(.volume(track.id), in: project, inputs: modulation, follower: follower)
-            let panRoutes = MixModulation(.pan(track.id), in: project, inputs: modulation, follower: follower)
+            let volumeRoutes = MixModulation(.volume(track.id), in: project, inputs: modulation, follower: follower, recordings: recordings)
+            let panRoutes = MixModulation(.pan(track.id), in: project, inputs: modulation, follower: follower, recordings: recordings)
             guard volume != nil || pan != nil || volumeRoutes != nil || panRoutes != nil || (throughMaster && masterMoves)
             else { return nil }
             var mix = MovingMix(strip: track.mixer, volume: volume, pan: pan, master: throughMaster ? masterMix : nil)
@@ -378,7 +413,7 @@ public struct EngineSnapshot: Sendable {
                 guard let bus = busOf[send.target], audible || soloedReturns.contains(send.target) else { return nil }
                 let level = Self.linear(send.levelDB)
                 let lane = automation[.send(track.id, to: send.target)]
-                let routes = MixModulation(.send(track.id, to: send.target), in: project, inputs: modulation, follower: follower)
+                let routes = MixModulation(.send(track.id, to: send.target), in: project, inputs: modulation, follower: follower, recordings: recordings)
                 let pre = moving(track, false)
                 guard level > 0 || lane != nil || routes != nil else { return nil }
                 var movingSend: MovingSend?
@@ -390,27 +425,75 @@ public struct EngineSnapshot: Sendable {
                 return SendTap(bus: bus, gainLeft: left * level, gainRight: right * level, moving: movingSend)
             }
         }
+        func loadedSample(_ track: Track) -> SampleBuffer? {
+            track.instrument.device == .sampler ? track.instrument.sample.flatMap { samples[$0] } : nil
+        }
+        func loadedUnit(_ track: Track) -> (any HostedInstrument)? {
+            guard track.instrument.device == .plugin, let unit = units[track.id], unit.sampleRate == sampleRate else { return nil }
+            return unit
+        }
+        var keySources: [TrackID: (slot: Int, carrierAvailable: Bool)] = [:]
+        for events in plan.tracks {
+            guard let source = project.track(events.track), let slot = slots[events.track] else { continue }
+            // An available carrier may be intentionally silent between notes. A missing carrier
+            // leaves the vocoder dry until its instrument or media becomes available again.
+            let available = switch source.instrument.device {
+            case .synth, .drums: true
+            case .sampler: loadedSample(source) != nil
+            case .plugin: loadedUnit(source) != nil
+            case .unrecognized: false
+            }
+            keySources[events.track] = (slot, available)
+        }
+        let keyed = { (track: Track, chain: [any HostedProcessor]) -> [KeyTap] in
+            track.inserts.compactMap { insert -> KeyTap? in
+                guard let key = insert.keyInput, let source = keySources[key.track],
+                      insert.plugin != StudioVocoder.component || source.carrierAvailable,
+                      let effect = chain.first(where: { $0.insert == insert.id }) else { return nil }
+                return KeyTap(effect: effect, slot: source.slot)
+            }
+        }
+        let clipSong = RegionWarp.song(forClipsOf: project)
         audioLanes = project.tracks.filter { $0.kind == .audio }.map { track in
             let audible = !track.mixer.isMuted && (!anySolo || track.mixer.isSoloed)
             let outward = audible && heard(track.id)
             let (output, into) = route(track)
             let (left, right) = outward ? Self.gains(track: track.mixer, master: into) : (0, 0)
             // What the comp of the track's take folders chooses, crossfaded at its cuts (Recovery 4).
-            let regions = track.playedRegions(in: project).compactMap { region in
+            var regions = track.playedRegions(in: project).compactMap { region in
                 Self.resolve(region, samples: samples, time: conversion, sampleRate: sampleRate,
                              project: project, warped: warped)
             }
+            Self.connectContinuousRegions(&regions)
             let inputs = Self.monitored(monitoring[track.id], right: monitoringRight[track.id])
             let loops = track.clips.compactMap { clip -> AudioLoop? in
                 guard let audio = clip.audio, let buffer = samples[audio.media], sampleRate > 0, sampleRate.isFinite else { return nil }
+                if let region = RegionWarp.region(of: clip) {
+                    // A clip that follows the tempo plays its stretch, which already runs at the
+                    // song's tempo; never at the wrong speed. Until the stretch for this key is in
+                    // (a new clip, a new tempo) it is a loop of no frames: silent, but the session
+                    // keeps it, so a launched clip stays launched on its beat and sounds from the
+                    // snapshot that brings the stretch. A missing loop would read as a deleted clip
+                    // and stop it. A clip with nothing to stretch (its part past the end of the
+                    // file as loaded) has no key, and no loop. One whose stretch cannot be made at
+                    // all, longer than `RegionWarp.maximumFrames`, waits silent like one not in yet.
+                    guard let key = RegionWarp.key(of: region, in: clipSong, buffer: buffer) else { return nil }
+                    guard let stretched = warped[key], stretched.frameCount > 0 else {
+                        return AudioLoop(clip: clip.id, buffer: buffer, offset: 0, length: 0, step: 1, loopLength: clip.length)
+                    }
+                    return AudioLoop(clip: clip.id, buffer: stretched, offset: 0, length: Double(stretched.frameCount),
+                                     step: stretched.sampleRate / sampleRate, loopLength: clip.length)
+                }
                 let length = Swift.min(audio.length, buffer.frameCount - audio.offset)
                 guard audio.offset >= 0, length > 0 else { return nil }
                 return AudioLoop(clip: clip.id, buffer: buffer, offset: Double(audio.offset), length: Double(length),
                                  step: buffer.sampleRate / sampleRate, loopLength: clip.length)
             }
-            return AudioLane(track: track.id, slot: slots[track.id] ?? -1, loops: loops,
+            let chain = inserts(track.id)
+            return AudioLane(object: SpatialObjectPath(track: track) { automation[$0] },
+                             track: track.id, slot: slots[track.id] ?? -1, loops: loops,
                              gainLeft: left, gainRight: right, regions: regions,
-                             inserts: inserts(track.id), sends: sends(track, audible), output: output,
+                             inserts: chain, keyed: keyed(track, chain), sends: sends(track, audible), output: output,
                              mix: outward ? moving(track, output < 0) : nil,
                              monitor: inputs.left, monitorRight: inputs.right)
         }
@@ -429,7 +512,7 @@ public struct EngineSnapshot: Sendable {
                 let address = ParameterAddress(.track(track.id), parameter.key)
                 let lane = automation[address].map { PatchAutomation(parameter, lane: $0) }
                 if let lane { patchLanes.append(lane) }
-                if let routes = MixModulation(address, in: project, inputs: modulation, follower: follower) {
+                if let routes = MixModulation(address, in: project, inputs: modulation, follower: follower, recordings: recordings) {
                     patchRoutes.append(PatchModulation(index: PatchAutomation.index(of: parameter), lane: lane, routes: routes))
                 }
             }
@@ -439,15 +522,17 @@ public struct EngineSnapshot: Sendable {
                 device.parameters.map { (parameter: InstrumentParameter) -> Float in Float(track.instrument.value(parameter)) }
             }
             let device = track.instrument.device
-            var lane = Lane(track: events.track, slot: slot, events: events.events, heldNotes: events.heldNotes, gainLeft: left, gainRight: right,
+            var lane = Lane(object: SpatialObjectPath(track: track) { automation[$0] },
+                        track: events.track, slot: slot, events: events.events, heldNotes: events.heldNotes,
+                        gainLeft: left, gainRight: right,
                         values: values, device: device,
                         builtInIndex: InstrumentDevice.builtIn.firstIndex(of: device) ?? -1,
-                        sample: track.instrument.device == .sampler ? track.instrument.sample.flatMap { samples[$0] } : nil,
-                        unit: track.instrument.device == .plugin ? units[events.track].flatMap { $0.sampleRate == sampleRate ? $0 : nil } : nil,
+                        sample: loadedSample(track), unit: loadedUnit(track),
                         inserts: inserts(events.track), sends: sends(track, audible), output: output,
                         clips: events.clips, eventsRevision: revisions[events.track] ?? generation,
                         mix: outward ? moving(track, output < 0) : nil, patchLanes: patchLanes, patchRoutes: patchRoutes)
             lane.arpeggio = track.playingArpeggio.map(ArpSettings.init)
+            lane.keyed = keyed(track, lane.inserts)
             if let buffer = lane.sample, let cut = track.instrument.slices, !cut.isEmpty {
                 lane.slices = SampleSlices(starts: cut.map(\.start), frameCount: buffer.frameCount,
                                            tunes: cut.map { Float($0.tune) }, reversed: cut.map(\.reverse))
@@ -457,6 +542,7 @@ public struct EngineSnapshot: Sendable {
             return lane
         }
         lanes = compiled
+        keySlots = Set((compiled.flatMap(\.keyed) + audioLanes.flatMap(\.keyed)).map(\.slot)).sorted()
         automatesPatches = compiled.contains { !$0.patchLanes.isEmpty }
         modulatesPatches = compiled.contains { !$0.patchRoutes.isEmpty }
         clocksPatches = compiled.contains { $0.patchRoutes.contains { $0.routes.followsSongClock } }
@@ -494,7 +580,32 @@ public struct EngineSnapshot: Sendable {
         for index in copy.audioLanes.indices where copy.audioLanes[index].slot >= capacity {
             copy.audioLanes[index].slot = -1
         }
+        // A key from a lane that is gone is no key: the insert hears itself.
+        copy.keySlots.removeAll { $0 < 0 || $0 >= capacity }
+        for index in copy.lanes.indices { copy.lanes[index].keyed.removeAll { $0.slot < 0 || $0.slot >= capacity } }
+        for index in copy.audioLanes.indices { copy.audioLanes[index].keyed.removeAll { $0.slot < 0 || $0.slot >= capacity } }
         copy.returns.removeAll { $0.bus < 0 || $0.bus >= returnCapacity }
+        if let previous = selectedFollower, !followerTracks.isEmpty {
+            let present = Set(copy.lanes.map(\.track) + copy.audioLanes.map(\.track) + copy.returns.map(\.track))
+            let next = followerTracks.first { present.contains($0.track) }?.unit
+                ?? masterEffects.first { !$0.isBypassed && $0.modulationLevel != nil }
+            if previous !== next {
+                copy.selectedFollower = next
+                copy.readsFollower = readsFollower && next != nil
+                for index in copy.lanes.indices {
+                    copy.lanes[index].mix?.useFollower(next)
+                    for route in copy.lanes[index].patchRoutes.indices {
+                        copy.lanes[index].patchRoutes[route].routes.follower = next
+                    }
+                    copy.lanes[index].sends.useFollower(next)
+                }
+                for index in copy.audioLanes.indices {
+                    copy.audioLanes[index].mix?.useFollower(next)
+                    copy.audioLanes[index].sends.useFollower(next)
+                }
+                for index in copy.returns.indices { copy.returns[index].mix?.useFollower(next) }
+            }
+        }
         copy.compensation = Self.compensate(lanes: copy.lanes, audioLanes: copy.audioLanes, returns: copy.returns,
                                             master: copy.masterEffects, feeds: copy.feeds)
         return copy
@@ -551,6 +662,7 @@ public struct EngineSnapshot: Sendable {
             envelope.fadeIn *= scale
             envelope.fadeOut *= scale
             resolved.envelope = envelope
+            resolved.startSeconds = time.seconds(at: region.start)
             return resolved
         }
         let length = Swift.min(region.length, buffer.frameCount - region.offset)
@@ -561,7 +673,68 @@ public struct EngineSnapshot: Sendable {
         var resolved = Region(startSample: start, endSample: end, buffer: buffer, offset: Double(region.offset),
                               length: Double(length), step: step)
         resolved.envelope = envelope(of: region, playing: length)
+        resolved.startSeconds = time.seconds(at: region.start)
         return resolved
+    }
+
+    /// Extend only the automatic click guards across edits which keep the same source phase
+    /// and level. This runs while compiling the snapshot; each region retains its own identity
+    /// for gain edits, take selection and the playback cursor.
+    private static func connectContinuousRegions(_ regions: inout [Region]) {
+        guard regions.count > 1 else { return }
+        struct Edge: Hashable {
+            let source: ObjectIdentifier
+            let frame: Double
+            let gain: Float
+            let clock: Double
+        }
+        var heads: [Edge: Int] = [:]
+        for (i, r) in regions.enumerated() where r.envelope.fadeIn == 0 {
+            let key = Edge(source: ObjectIdentifier(r.buffer), frame: r.offset, gain: r.envelope.gain,
+                           clock: (r.startSeconds * r.buffer.sampleRate).rounded())
+            heads[key] = heads[key] == nil ? i : -1
+        }
+        var candidates: [Int: Int] = [:], predecessors: [Int: Int] = [:]
+        for (i, a) in regions.enumerated() where a.envelope.fadeOut == 0 {
+            let rate = a.buffer.sampleRate
+            let endClock = (a.startSeconds * rate + a.length).rounded()
+            var match: Int?
+            // The editor rounds the *relative* file time at the cut. Independent rounding
+            // of the two absolute clock times can place the matching head one bucket away.
+            for shift in -1...1 {
+                let key = Edge(source: ObjectIdentifier(a.buffer), frame: a.offset + a.length,
+                               gain: a.envelope.gain, clock: endClock + Double(shift))
+                guard let j = heads[key] else { continue }
+                guard j >= 0 else { match = nil; break }
+                let b = regions[j]
+                guard b.step == a.step, b.startSample > a.startSample,
+                      ((b.startSeconds - a.startSeconds) * rate).rounded() == a.length else { continue }
+                guard match == nil else { match = nil; break }
+                match = j
+            }
+            if let j = match {
+                candidates[i] = j
+                predecessors[j] = predecessors[j] == nil ? i : -1
+            }
+        }
+        let next = candidates.filter { predecessors[$0.value] == $0.key }
+        let joined = Set(next.values)
+        for first in next.keys where !joined.contains(first) {
+            let startFrame = regions[first].offset
+            var last = first
+            while let index = next[last] { last = index }
+            let endFrame = regions[last].offset + regions[last].length
+            let startSample = regions[first].startSample
+            let endSample = startSample + Int64(((endFrame - startFrame) / regions[first].step).rounded(.up))
+            var index: Int? = first
+            while let i = index {
+                regions[i].envelope.continuousBefore = regions[i].offset - startFrame
+                regions[i].envelope.continuousAfter = endFrame - (regions[i].offset + regions[i].length)
+                regions[i].envelope.continuousElapsed = regions[i].startSample - startSample
+                regions[i].endSample = next[i].map { regions[$0].startSample } ?? endSample
+                index = next[i]
+            }
+        }
     }
 
     /// A region's level and fades as the buffer plays them: the fades held inside the frames that
@@ -698,4 +871,27 @@ public struct EventRevisions: Sendable {
 public protocol GainCurve: Sendable {
     /// The gains at a fractional tick.
     func gains(at position: Double) -> (Float, Float)
+}
+
+/// A recorded take must consult the absolute grid sample so its run boundaries agree at every buffer size.
+protocol RecordedGainCurve: GainCurve {
+    var usesRecordedTime: Bool { get }
+}
+
+private extension EngineSnapshot.MovingMix {
+    mutating func useFollower(_ source: (any HostedProcessor)?) {
+        volumeRoutes?.follower = source
+        panRoutes?.follower = source
+        master?.volumeRoutes?.follower = source
+        master?.panRoutes?.follower = source
+    }
+}
+
+private extension Array where Element == EngineSnapshot.SendTap {
+    mutating func useFollower(_ source: (any HostedProcessor)?) {
+        for index in indices {
+            self[index].moving?.mix.useFollower(source)
+            self[index].moving?.levelRoutes?.follower = source
+        }
+    }
 }

@@ -17,19 +17,39 @@ struct StandardEffectPanel: View {
     let owner: ParameterAddress.Owner
     let insert: InsertID
     let effect: StandardEffect
+    @State private var randomizeError: String?
     /// The narrowest column, as on the Sound page: it grows with the text, so the fields go to one
     /// column at large sizes instead of cutting their words (W18, M10).
     @ScaledMetric(relativeTo: .body) private var columnWidth: CGFloat = 150
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            if effect == .compressor || effect == .limiter || effect == .multibandCompressor {
+            // The effect's factory presets (Squish's programs); nothing for an effect without any.
+            HostedPresetRow(slot: .insert(insert))
+            varyButton
+            EffectXYPad(insert: insert, effect: effect)
+            if effect == .compressor || effect == .limiter || effect == .multibandCompressor || effect == .busCompressor
+                || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
             }
-            if effect == .pitchCorrection { songKeyButton }
-            if effect == .harmonizer, let style = shownParameters.first, style.identifier == "style" {
-                HarmonyStyleNote(address: insertAddress(of: style), parameter: style)
+            if effect == .compressor || effect == .squish, case .track(let track) = owner {
+                KeyInputField(track: track, insert: insert)
             }
+            if effect == .pitchCorrection || effect == .harmonizer { songKeyButton }
+            if effect == .harmonizer, let style = shownParameters.first, style.identifier == "style" {
+                HarmonyStyleNote(address: insertAddress(of: style), parameter: style, insert: insert)
+            }
+            Button {
+                guard engine.plugins.store(into: store, only: .insert(insert), title: "Plugin Settings") else { return }
+                do {
+                    try StandardEffectSettings.randomize(insert, owner: owner, in: store, seed: UInt64.random(in: .min ... .max))
+                    randomizeError = nil
+                } catch {
+                    randomizeError = error.localizedDescription
+                }
+            } label: { Label("Randomize", systemImage: "dice") }
+            .disabled(!engine.plugins.isLoaded(.insert(insert)))
+            if let randomizeError { Text(randomizeError).font(Theme.Font.caption) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
                       alignment: .leading, spacing: Theme.Space.s) {
                 ForEach(shownParameters, id: \.address) { parameter in
@@ -62,6 +82,18 @@ extension StandardEffectPanel {
         return [style] + all.filter { $0.identifier != "style" }
     }
 
+    /// The preset generator: a new sound a random step from this one (`EffectVariation`), one undo
+    /// step. Only numbers move; the effect's levels, its solo and listen switches, the song's key,
+    /// its choices and its switches stay as they are.
+    var varyButton: some View {
+        Button("Vary") {
+            engine.plugins.vary(effect, in: .insert(insert), into: store)
+        }
+        .buttonStyle(ToolButtonStyle())
+        .disabled(!engine.plugins.isLoaded(.insert(insert)))
+        .accessibilityHint("Moves the numbers of this effect's sound a random step. Levels, solos, the key, choices and switches stay.")
+    }
+
     /// Where a parameter of this insert is automated and learned.
     func insertAddress(of parameter: EffectParameter) -> ParameterAddress {
         ParameterAddress(owner, .plugin(PluginParameter(.insert(insert), address: UInt64(parameter.address))))
@@ -84,24 +116,251 @@ extension StandardEffectPanel {
                     .strokeBorder(Theme.Color.borderStrong, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Sets key, scale, tone system and concert A from the song.")
+        .disabled(!engine.plugins.isLoaded(.insert(insert)))
+        .accessibilityHint(effect == .harmonizer ? "Follows the song’s key." : "Copies the song’s tuning and key.")
     }
 
     private func useSongKey(_ context: MusicalContext) {
         let wanted: [String: Float] = [
-            "key": Float(context.root),
+            "keySource": 0, "key": Float(context.root),
             "scale": Float(Scale.allCases.firstIndex(of: context.scale) ?? 0),
             "tuning": Float(TuningSystem.library.firstIndex { $0.id == context.tuning } ?? 0),
             "reference": Float(context.concertPitch),
         ]
-        for parameter in EffectKernel.parameters(for: .pitchCorrection) {
-            guard let value = wanted[parameter.identifier] else { continue }
+        let moves: [(ParameterAddress, Double)] = EffectKernel.parameters(for: effect).compactMap { parameter in
+            guard let value = wanted[parameter.identifier] else { return nil }
             let low = parameter.range.lowerBound, high = parameter.range.upperBound
             let position = high > low ? Swift.min(Swift.max((value - low) / (high - low), 0), 1) : 0
-            let address = ParameterAddress(owner, .plugin(PluginParameter(.insert(insert),
-                                                                          address: UInt64(parameter.address))))
-            writer.set(address, normalized: Double(position), gesture: false)
+            return (insertAddress(of: parameter), Double(position))
         }
+        writer.setGroup(moves, in: .insert(insert), title: "Use Song Key")
+    }
+}
+
+/// Which track the compressor's detector hears in place of its own sound (`Insert.keyInput`), the
+/// Compressor's or Squish's (`EffectKernel.hearsKey`): none, or an instrument track of the song.
+/// Shown on instrument and audio tracks, where the engine hands a key. A pick is one undo step;
+/// the song is read in this leaf, not in the panel.
+struct KeyInputField: View {
+    @Environment(ProjectStore.self) private var store
+    let track: TrackID
+    let insert: InsertID
+    var isCarrier = false
+
+    var body: some View {
+        let project = store.project
+        if let owner = project.track(track), owner.kind == .instrument || owner.kind == .audio {
+            let key = owner.inserts.first { $0.id == insert }?.keyInput?.track
+            let name = key.flatMap { project.track($0)?.name } ?? "None"
+            if isCarrier {
+                LabeledContent("Voice", value: owner.name)
+                if key == nil {
+                    Text("Select an instrument as the carrier. With no carrier assigned, the voice passes through.")
+                        .font(Theme.Font.caption)
+                }
+            }
+            Menu {
+                Button { pick(nil) } label: {
+                    if key == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
+                }
+                ForEach(project.tracks.filter { $0.kind == .instrument && $0.id != track }, id: \.id) { source in
+                    Button { pick(source.id) } label: {
+                        if source.id == key { Label(source.name, systemImage: "checkmark") } else { Text(source.name) }
+                    }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(isCarrier ? "Synth Carrier" : "Key Input")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(Theme.Color.textSecondary)
+                        .lineLimit(1)
+                    Text(name)
+                        .font(Theme.Font.value)
+                        .foregroundStyle(key == nil ? Theme.Color.textSecondary : Theme.Color.text)
+                        .lineLimit(1)
+                }
+                .padding(Theme.Space.s)
+                .frame(maxWidth: .infinity, minHeight: Theme.Size.touch, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(Theme.Color.surface))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium)
+                    .strokeBorder(Theme.Color.borderStrong, lineWidth: 1))
+            }
+            .accessibilityLabel(isCarrier ? "Synth Carrier" : "Key Input")
+            .accessibilityValue(name)
+            .accessibilityHint(isCarrier ? "Uses this instrument to carry the voice." : "The compressor follows this track's level in place of its own.")
+        }
+    }
+
+    private func pick(_ key: TrackID?) {
+        try? store.perform(.setInsertKeyInput(track: track, insert, key: key))
+    }
+}
+
+/// A named AU choice. The writer captures the pre-edit state, moves the live AU and creates
+/// one undo step, or writes the normalized choice to its automation lane during a write pass.
+struct VocoderReleaseField: View {
+    @Environment(AudioEngine.self) private var engine
+    @Environment(ParameterWriter.self) private var writer
+    let insert: InsertID
+
+    var body: some View {
+        let slot = PluginHost.Slot.insert(insert)
+        if let address = engine.plugins.parameterAddress(StudioVocoder.releaseAddress, in: slot) {
+            Menu {
+                ForEach(StudioVocoder.Release.allCases, id: \.rawValue) { value in
+                    Button(value.title) {
+                        writer.setGroup([(address, Double(value.rawValue) / 2)], in: slot, title: "Vocoder Release")
+                    }
+                }
+            } label: {
+                ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
+                    let position = engine.plugins.position(of: address) ?? 0
+                    LabeledContent("Articulation Release", value: StudioVocoder.Release(value: Float(position * 2)).title)
+                }
+            }
+            .disabled(!engine.plugins.isLoaded(slot))
+            .midiLearnable(address, title: "Vocoder Release")
+        }
+    }
+}
+
+/// The effect's XY pad (`EffectMorph`): four sounds at its corners, the effect's own sound at the
+/// bottom left and three variations of it, and a drag blends them. Only numbers move; choices,
+/// switches, levels and solos are the ones the effect plays. Letting go, or a drag the system
+/// cancels, stores the sound in the song as one undo step. The corners are set up at the first
+/// touch from the sound the effect plays then, again by New Corners, and again at a touch after
+/// anything else moved the sound (a field, Vary, a preset, Undo, automation), so a touch never
+/// takes back an edit. They live on this page, not in the song.
+private struct EffectXYPad: View {
+    @Environment(AudioEngine.self) private var engine
+    @Environment(ProjectStore.self) private var store
+    let insert: InsertID
+    let effect: StandardEffect
+    @State private var corners: [[Float]]?
+    /// The sound the pad set last, or set its corners up from.
+    @State private var lastSet: [Float]?
+    /// Across and up, each 0 … 1; the bottom left is the effect's own sound.
+    @State private var point = CGPoint.zero
+    /// Whether this touch moved the sound, so letting go has a step to store.
+    @State private var moved = false
+    /// A drag under way; the system resets it when the drag ends and when it is cancelled.
+    @GestureState private var dragging = false
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 200
+
+    private var slot: PluginHost.Slot { .insert(insert) }
+    private var rows: [EffectParameter] { EffectKernel.parameters(for: effect) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            pad
+            Button("New Corners") {
+                if let playing = engine.plugins.effectValues(effect, in: slot) { setUp(from: playing) }
+            }
+                .buttonStyle(ToolButtonStyle())
+                .accessibilityHint("Sets the XY pad up again from the sound the effect plays now.")
+        }
+        .disabled(!engine.plugins.isLoaded(slot))
+    }
+
+    /// The pad in pieces: one long chain of drawing, gesture and accessibility modifiers in one
+    /// expression is more than the compiler type-checks in reasonable time.
+    private var pad: some View {
+        padLabelled
+            .accessibilityAction(named: "Right") { step(x: 0.1, y: 0) }
+            .accessibilityAction(named: "Left") { step(x: -0.1, y: 0) }
+            .accessibilityAction(named: "Up") { step(x: 0, y: 0.1) }
+            .accessibilityAction(named: "Down") { step(x: 0, y: -0.1) }
+    }
+
+    private var padLabelled: some View {
+        padReader
+            .onChange(of: dragging) { _, active in if !active { letGo() } }
+            .frame(width: Swift.min(side, 320), height: Swift.min(side, 320))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("XY Pad")
+            .accessibilityValue(padValue)
+            .accessibilityHint("Blends four sounds: the effect's own at the bottom left and three variations of it.")
+    }
+
+    private var padValue: String {
+        let across = Int((point.x * 100).rounded())
+        let up = Int((point.y * 100).rounded())
+        return "\(across) percent across, \(up) percent up"
+    }
+
+    private var padReader: some View {
+        GeometryReader { geometry in
+            padSurface(geometry.size)
+        }
+    }
+
+    private func padSurface(_ size: CGSize) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(Theme.Color.surface)
+            RoundedRectangle(cornerRadius: Theme.Radius.medium).strokeBorder(Theme.Color.borderStrong, lineWidth: 1)
+            padHandle(size)
+        }
+        .contentShape(Rectangle())
+        .gesture(padDrag(size))
+    }
+
+    private func padHandle(_ size: CGSize) -> some View {
+        let across: CGFloat = point.x * size.width
+        let up: CGFloat = (1 - point.y) * size.height
+        return Circle()
+            .fill(Theme.Color.text)
+            .frame(width: 14, height: 14)
+            .position(x: across, y: up)
+    }
+
+    private func padDrag(_ size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 1)
+            .updating($dragging) { _, active, _ in active = true }
+            .onChanged { drag in
+                guard size.width > 0, size.height > 0 else { return }
+                let across: CGFloat = drag.location.x / size.width
+                let up: CGFloat = 1 - drag.location.y / size.height
+                move(to: CGPoint(x: across, y: up))
+            }
+    }
+
+    /// Moves the point to `target` (across and up, 0 … 1 each, clamped) and plays the sound there.
+    /// The first move of a touch sets the corners up again when the effect plays another sound
+    /// than the pad set last.
+    private func move(to target: CGPoint) {
+        guard let playing = engine.plugins.effectValues(effect, in: slot) else { return }
+        if corners == nil || (!moved && playing != lastSet) { setUp(from: playing) }
+        guard let corners else { return }
+        point = CGPoint(x: Swift.min(Swift.max(target.x, 0), 1), y: Swift.min(Swift.max(target.y, 0), 1))
+        let sound = EffectMorph.blend(rows, corners: corners, playing: playing, x: Float(point.x), y: Float(point.y))
+        engine.plugins.setEffectValues(sound, in: slot)
+        lastSet = sound
+        moved = true
+    }
+
+    /// One VoiceOver step, a tenth of the pad, kept in the song like a drag let go. A step from a
+    /// sound the pad did not set starts from the bottom left of new corners around it.
+    private func step(x: CGFloat, y: CGFloat) {
+        if let playing = engine.plugins.effectValues(effect, in: slot), corners == nil || playing != lastSet {
+            setUp(from: playing)
+        }
+        move(to: CGPoint(x: point.x + x, y: point.y + y))
+        letGo()
+    }
+
+    /// Stores the sound in the song as one undo step, once per touch that moved it.
+    private func letGo() {
+        guard moved else { return }
+        moved = false
+        engine.plugins.store(into: store, only: slot, title: "XY Pad")
+    }
+
+    /// New corners from `sound`, the one the effect plays now, with the point back at the bottom
+    /// left.
+    private func setUp(from sound: [Float]) {
+        corners = EffectMorph.corners(rows, sound: sound, seed: UInt64.random(in: .min ... .max))
+        lastSet = sound
+        point = .zero
     }
 }
 
@@ -112,7 +371,7 @@ private struct ReductionMeter: View {
     @ScaledMetric(relativeTo: .caption) private var readoutWidth: CGFloat = 64
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             let reduction = engine.plugins.standardEffect(slot)?.gainReduction ?? 0
             HStack(spacing: Theme.Space.s) {
                 Text("Reduction")
@@ -148,9 +407,10 @@ private struct HarmonyStyleNote: View {
     @Environment(ProjectStore.self) private var store
     let address: ParameterAddress
     let parameter: EffectParameter
+    let insert: InsertID
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             let low = parameter.range.lowerBound, high = parameter.range.upperBound
             let value = engine.plugins.position(of: address).map { low + Float($0) * (high - low) } ?? parameter.defaultValue
             Text(sentences(for: HarmonyStyle(index: value), in: store.project.context))
@@ -163,7 +423,8 @@ private struct HarmonyStyleNote: View {
 
     private func sentences(for style: HarmonyStyle, in context: MusicalContext) -> String {
         var text = style.summary
-        if style.followsKey {
+        let source = ParameterAddress(address.owner, .plugin(PluginParameter(.insert(insert), address: 6)))
+        if style.followsKey, (engine.plugins.position(of: source) ?? 0) < 0.5 {
             if context.scale == .chromatic, MusicalContext.rootNames.indices.contains(context.root) {
                 text += " The song sets no scale, so the voices sing in \(MusicalContext.rootNames[context.root]) Major."
             } else {
@@ -244,7 +505,7 @@ private struct EffectChoiceLabel: View {
     let parameter: EffectParameter
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             let low = parameter.range.lowerBound, high = parameter.range.upperBound
             let position = engine.plugins.position(of: address)
             let value = position.map { low + Float($0) * (high - low) } ?? parameter.defaultValue
@@ -289,7 +550,7 @@ private struct EffectParameterField: View {
     var body: some View {
         // The value lives in the unit, not the song: read it in this leaf, often enough to follow
         // automation, MIDI and the plugin itself.
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             field(position: engine.plugins.position(of: address))
         }
     }

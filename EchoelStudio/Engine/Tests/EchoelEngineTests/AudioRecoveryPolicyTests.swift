@@ -2,6 +2,23 @@ import XCTest
 @testable import EchoelEngine
 
 final class AudioRecoveryPolicyTests: XCTestCase {
+    func testIdleInputWaitsAcrossBackgroundWakesAndOnlyReturnsToItsDocument() {
+        var input = IdleInputRestoration()
+        XCTAssertFalse(input.waiting)
+        input.suspended(document: 1)
+        XCTAssertTrue(input.waiting)
+        input.suspended(document: 2)
+        XCTAssertEqual(input.foreground(document: 2, microphoneGranted: true), false)
+        XCTAssertFalse(input.waiting)
+        XCTAssertNil(input.foreground(document: 2, microphoneGranted: true))
+        input.suspended(document: 3)
+        XCTAssertEqual(input.foreground(document: 3, microphoneGranted: true), true)
+        XCTAssertNil(input.foreground(document: 3, microphoneGranted: true))
+        input.suspended(document: 4)
+        XCTAssertEqual(input.foreground(document: 4, microphoneGranted: false), false)
+        XCTAssertFalse(input.waiting)
+    }
+
     func testAFailedStartIsTriedAgainAFewTimesEachWaitLonger() {
         var policy = AudioRecoveryPolicy()
         var waits: [Duration] = []
@@ -18,6 +35,39 @@ final class AudioRecoveryPolicyTests: XCTestCase {
         while policy.failed() != nil {}
         policy.reset()
         XCTAssertEqual(policy.failures, 0)
+        XCTAssertEqual(policy.failed(), AudioRecoveryPolicy.settle)
+    }
+
+    func testBackgroundActivityAndInterruptedPlayback() {
+        for active in 0..<4 {
+            XCTAssertTrue(AudioRecoveryPolicy.needsAudio(playing: active == 0, recording: active == 1,
+                                                        monitoring: active == 2, following: active == 3))
+        }
+        XCTAssertFalse(AudioRecoveryPolicy.needsAudio(playing: false, recording: false, monitoring: false, following: false))
+        var state = InterruptionPlayback()
+        state.began(playing: true, recording: false)
+        XCTAssertFalse(state.ended(shouldResume: false))
+        XCTAssertFalse(state.ended(shouldResume: true))
+        state.began(playing: true, recording: true)
+        XCTAssertFalse(state.ended(shouldResume: true))
+        state.began(playing: true, recording: false)
+        XCTAssertTrue(state.ended(shouldResume: true))
+        XCTAssertFalse(state.ended(shouldResume: true))
+    }
+
+    func testDeniedBackgroundStartWaitsUntilForeground() {
+        var policy = AudioRecoveryPolicy()
+        XCTAssertFalse(policy.deferIfStartDenied(inBackground: false, startDenied: true))
+        XCTAssertFalse(policy.deferIfStartDenied(inBackground: true, startDenied: false))
+        XCTAssertFalse(policy.waitingForForeground)
+        XCTAssertEqual(policy.failed(), AudioRecoveryPolicy.settle)
+        XCTAssertTrue(policy.deferIfStartDenied(inBackground: true, startDenied: true))
+        XCTAssertTrue(policy.waitingForForeground)
+        for _ in 0..<AudioRecoveryPolicy.retryLimit { XCTAssertNil(policy.failed()) }
+        XCTAssertEqual(policy.failures, 1, "a denied start spends no further retries")
+
+        policy.reset()
+        XCTAssertFalse(policy.waitingForForeground)
         XCTAssertEqual(policy.failed(), AudioRecoveryPolicy.settle)
     }
 }

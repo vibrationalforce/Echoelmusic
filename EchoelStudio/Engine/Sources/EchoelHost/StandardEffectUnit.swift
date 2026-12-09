@@ -42,6 +42,10 @@ public final class StandardEffectUnit: AUAudioUnit {
         /// `allocateRenderResources`, never in the render.
         var bypassLine = LatencyLine(frames: 0)
         var demoFrame: Int64 = 0
+        /// The key the app's engine handed for the next render block (`KeyInputHearing`), or nil.
+        /// Written and read on the render thread only; another host never sets it.
+        var keyLeft: UnsafePointer<Float>?
+        var keyRight: UnsafePointer<Float>?
         /// The host's blocks for where the song is, taken when the resources are allocated (a host
         /// sets them before that), never read from the unit on the render thread, and only for an
         /// effect that counts in the song's tempo (`EffectKernel.followsTempo`) or keeps time with
@@ -124,6 +128,11 @@ public final class StandardEffectUnit: AUAudioUnit {
 
     public let effect: StandardEffect
     private let render: RenderState
+    /// The effect's factory presets (`EffectKernelPreset.factory`) and the menu a host reads.
+    private let presets: [EffectKernelPreset]
+    private let presetMenu: [AUAudioUnitPreset]
+    /// The preset chosen last, while the effect offers presets; nil once a saved state replaced it.
+    private var selectedPreset: AUAudioUnitPreset?
     private var inputBus: AUAudioUnitBus?
     private var outputBus: AUAudioUnitBus?
     private var inputs: AUAudioUnitBusArray?
@@ -140,6 +149,8 @@ public final class StandardEffectUnit: AUAudioUnit {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_InvalidProperty))
         }
         self.effect = effect
+        presets = EffectKernelPreset.factory(for: effect)
+        presetMenu = EffectPresets.menu(presets)
         render = RenderState(kernel: EffectKernel(effect: effect, sampleRate: 48_000),
                              guardsOutput: StandardEffect(component: component) == nil)
         try super.init(componentDescription: componentDescription, options: options)
@@ -163,6 +174,8 @@ public final class StandardEffectUnit: AUAudioUnit {
             state.kernel.parameter(Int(parameter.address))
         }
         maximumFramesToRender = 4_096
+        // The tree starts at the parameters' defaults, which is the first preset ("Init").
+        selectedPreset = presetMenu.first
     }
 
     /// The tree a host reaches: `.flag_CanRamp` exactly where the kernel runs a host's ramp over
@@ -243,12 +256,45 @@ public final class StandardEffectUnit: AUAudioUnit {
             // names no unit and holds no blob.
             if let newValue, newValue[InstrumentState.baseSnapshotKey] != nil { super.fullState = newValue }
             guard let newValue else { return }
+            // A saved sound is not known to be a preset any more.
+            selectedPreset = nil
             for setting in StandardEffectSettings.values(in: newValue, for: effect) {
                 if let parameter = tree?.parameter(withAddress: AUParameterAddress(setting.address)) {
                     parameter.value = setting.value
                 }
                 render.kernel.setParameter(setting.address, setting.value)
             }
+        }
+    }
+
+    /// This effect's starting sounds, numbered by their place (`EffectKernelPreset.factory`): Squish's
+    /// programs. Nil for an effect that offers none, as before.
+    public override var factoryPresets: [AUAudioUnitPreset]? { presetMenu.isEmpty ? nil : presetMenu }
+
+    /// A host, or the app's preset row, chooses a preset from its own interface, never on the render
+    /// thread. A factory preset sets every value through the parameter tree, so the controls and the
+    /// automation follow. A number this effect does not list changes nothing and keeps the preset
+    /// chosen before. An effect without presets leaves the choice to the base unit, as before.
+    public override var currentPreset: AUAudioUnitPreset? {
+        get { presets.isEmpty ? super.currentPreset : selectedPreset }
+        set {
+            guard !presets.isEmpty else {
+                super.currentPreset = newValue
+                return
+            }
+            guard let newValue else {
+                selectedPreset = nil
+                return
+            }
+            if newValue.number < 0 {
+                guard let saved = try? presetState(for: newValue) else { return }
+                fullState = saved
+                selectedPreset = newValue
+                return
+            }
+            guard let listed = EffectPresets.factory(newValue.number, in: presets), let tree else { return }
+            EffectPresets.apply(listed, to: tree)
+            selectedPreset = newValue
         }
     }
 
@@ -316,7 +362,7 @@ public final class StandardEffectUnit: AUAudioUnit {
         try super.allocateRenderResources()
         let old = render.kernel
         render.kernel = EffectKernel(effect: effect, sampleRate: format.sampleRate, values: old.allValues)
-        render.kernel.follow(key: old.key)
+        if let key = old.receivedKey { render.kernel.follow(key: key) }
         render.kernel.follow(tempo: old.tempo)
         render.bypassLine = LatencyLine(frames: Int((render.kernel.latencySeconds * format.sampleRate).rounded()))
         render.maximumFrames = Int(maximumFramesToRender)
@@ -381,13 +427,18 @@ public final class StandardEffectUnit: AUAudioUnit {
             // The host's numbers are read without arithmetic that can stop the process
             // (`RenderEvents`): in another app's host that process runs every Echoelmusic unit.
             let start = RenderEvents.start(sampleTime: timestamp.pointee.mSampleTime)
+            // The key covers the whole block; each piece between two events hears its own frames.
+            let keyLeft = state.keyLeft, keyRight = state.keyRight
             var done = 0
             var event = eventList
             while let current = event {
                 let header = current.pointee.head
                 let offset = RenderEvents.offset(eventTime: header.eventSampleTime, start: start, done: done, frames: frames)
                 if offset > done {
-                    if !bypassed { kernel.process(left: left + done, right: right + done, frames: offset - done) }
+                    if !bypassed {
+                        if let keyLeft, let keyRight { kernel.hear(keyLeft: keyLeft + done, keyRight: keyRight + done) }
+                        kernel.process(left: left + done, right: right + done, frames: offset - done)
+                    }
                     done = offset
                 }
                 if header.eventType == .parameter {
@@ -413,7 +464,10 @@ public final class StandardEffectUnit: AUAudioUnit {
                 if line.length > 0 { flags.pointee.remove(.unitRenderAction_OutputIsSilence) }
                 return noErr
             }
-            if done < frames { kernel.process(left: left + done, right: right + done, frames: frames - done) }
+            if done < frames {
+                if let keyLeft, let keyRight { kernel.hear(keyLeft: keyLeft + done, keyRight: keyRight + done) }
+                kernel.process(left: left + done, right: right + done, frames: frames - done)
+            }
             // A flanger at feedback −0.9 still rings above full scale (audit 2026-11-04).
             if state.guardsOutput { OutputSafety.apply(left: left, right: right, frames: frames) }
             // The pull may have reported a silent input; a delay or reverb tail is not silent, so the
@@ -433,6 +487,15 @@ extension StandardEffectUnit: ModulationLevelReading {
     /// The Envelope Follower's level (`EffectKernel.followerLevel`); nil for every other effect.
     public var modulationLevel: Double? {
         render.kernel.followerLevel
+    }
+}
+
+extension StandardEffectUnit: KeyInputHearing {
+    /// The key from the app's engine for the next render block. Only the Compressor's and Squish's
+    /// kernels read it (`EffectKernel.hearsKey`); every other effect is handed it and plays as without.
+    public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {
+        render.keyLeft = keyLeft
+        render.keyRight = keyRight
     }
 }
 
