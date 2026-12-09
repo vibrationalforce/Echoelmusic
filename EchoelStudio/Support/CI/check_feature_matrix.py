@@ -2,7 +2,8 @@
 """Read-only, stdlib-only contract check for Studio's public feature handover.
 
 Run from repository root:
-  python3 EchoelStudio/Support/CI/check_feature_matrix.py
+  python3 EchoelStudio/Support/CI/check_feature_matrix.py [--paths]
+  (--paths: every mapped owner path must exist in this checkout)
   python3 EchoelStudio/Support/CI/test_feature_matrix.py
 
 Does NOT verify real device behavior or private repo permissions. No filesystem writes.
@@ -20,6 +21,7 @@ MD_PATH = STUDIO / "FEATURE_MATRIX.md"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 ID = re.compile(r"^ST-\d{3}$")
 VISIBLE_ID = re.compile(r"^\|\s*(ST-\d{3})\s*\|", re.MULTILINE)
+MD_ROW_STATUS = re.compile(r"^\|\s*(ST-\d{3})\s*\|[^\n]*?\|\s*`([A-Z_]+)`\s*\|", re.MULTILINE)
 VALID_STATUS = {
     "SOURCE_CANDIDATE", "DRAFT_ONLY", "INDEPENDENT_REFERENCE_CANDIDATE",
     "CI_PASS_CANDIDATE", "PROPOSED", "RESEARCH_ONLY", "MIXED",
@@ -28,7 +30,8 @@ VALID_STATUS = {
 OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "UNMAPPED"}
 
 
-def validate(data: dict, markdown: str) -> list[str]:
+def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
+    """`root` (the repository root) also checks that every mapped owner path exists there."""
     errors: list[str] = []
     if data.get("schema") != "echoelmusic-studio-feature-evidence-v1":
         errors.append("schema: wrong or missing version")
@@ -101,6 +104,14 @@ def validate(data: dict, markdown: str) -> list[str]:
             errors.append(f"{id_}: this dated audit has no proof for shipped row status")
     if len(domains) < 20:
         errors.append("domain coverage unexpectedly shrank")
+    md_status = {m.group(1): m.group(2) for m in MD_ROW_STATUS.finditer(markdown)}
+    for row in rows:
+        shown = md_status.get(row.get("id"))
+        if shown is not None and shown != row.get("status"):
+            errors.append(f"{row.get('id')}: Markdown status differs from JSON ({shown} vs {row.get('status')})")
+        if root is not None and row.get("ownership_check") != "UNMAPPED" \
+                and not (root / str(row.get("code_owner", ""))).exists():
+            errors.append(f"{row.get('id')}: owner path missing in this tree: {row.get('code_owner')}")
     md_ids = VISIBLE_ID.findall(markdown)
     if len(md_ids) != len(rows) or set(md_ids) != ids or len(md_ids) != len(set(md_ids)):
         errors.append("Markdown/JSON mismatch: IDs absent, extra or duplicated")
@@ -116,7 +127,8 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         print(f"Matrix could not be read: {exc}", file=sys.stderr)
         return 2
-    errors = validate(data, md)
+    root = STUDIO.parent if "--paths" in sys.argv[1:] else None
+    errors = validate(data, md, root)
     if errors:
         print("\n".join(f"FAIL: {error}" for error in errors), file=sys.stderr)
         return 1

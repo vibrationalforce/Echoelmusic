@@ -66,5 +66,18 @@ class StudioMatrixContractTests(unittest.TestCase):
         self.assertTrue(any("device claim" in x for x in VALIDATE(d, MD)))
 
 
+    def test_markdown_status_must_match_json(self):
+        d = copy.deepcopy(DATA)
+        row = d["rows"][0]
+        row["status"] = "PROPOSED" if row["status"] != "PROPOSED" else "DRAFT_ONLY"
+        self.assertTrue(any("status differs" in x for x in VALIDATE(d, MD)))
+
+    def test_missing_owner_path_fails_when_tree_is_given(self):
+        d = copy.deepcopy(DATA)
+        mapped = next(r for r in d["rows"] if r["ownership_check"] != "UNMAPPED")
+        mapped["code_owner"] = "EchoelStudio/Core/Sources/EchoelCore/DoesNotExist.swift"
+        self.assertTrue(any("owner path missing" in x for x in VALIDATE(d, MD, STUDIO.parent)))
+        self.assertFalse(any("owner path missing" in x for x in VALIDATE(d, MD)))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
