@@ -1,0 +1,77 @@
+{
+  "schema": "echoelmusic-beta-platforms-v1",
+  "about": "The one source of the device table on beta.html. scripts/beta_platforms.py writes the table from here and refuses a status that the three gates do not carry. Edit this file, then run: python3 scripts/beta_platforms.py --write",
+  "gates": {
+    "build_reaches_testers": "A TestFlight build that supports this kind of device is offered to the team's tester group (App Store Connect; asc-beta.rb platforms reports it per device).",
+    "device_acceptance": "The current build passed its device tests on this kind of device.",
+    "release_approval": "The developer approved giving the build to testers outside the team on this kind of device."
+  },
+  "states": {
+    "AVAILABLE": "Testers outside the team can install it. Needs all three gates YES.",
+    "CLOSED_BETA": "A build reaches the team's testers. Needs build_reaches_testers YES.",
+    "NOT_SUPPORTED": "The system could run it, but nobody has tested it there.",
+    "NONE": "No app for this device exists."
+  },
+  "platforms": [
+    {
+      "id": "iphone",
+      "device": "iPhone, iOS&nbsp;18 or later",
+      "status": "CLOSED_BETA",
+      "status_text": "Closed beta in TestFlight",
+      "how_text": "Request access by e-mail (below)",
+      "gates": {
+        "build_reaches_testers": {"state": "YES", "evidence": "TestFlight builds up to 10088 installed from TestFlight on an iPhone and played"},
+        "device_acceptance": {"state": "NOT_TESTED", "evidence": "No device test of the current candidate yet"},
+        "release_approval": {"state": "NO", "evidence": "No approval for testers outside the team"}
+      }
+    },
+    {
+      "id": "ipad",
+      "device": "iPad, iPadOS&nbsp;18 or later",
+      "status": "CLOSED_BETA",
+      "status_text": "Closed beta in TestFlight, the same app as on iPhone; not yet tried on an iPad",
+      "how_text": "Request access by e-mail (below)",
+      "gates": {
+        "build_reaches_testers": {"state": "YES", "evidence": "The same TestFlight build supports iPad (EchoelStudio/project.yml TARGETED_DEVICE_FAMILY 1,2); it has not yet been installed on an iPad"},
+        "device_acceptance": {"state": "NOT_TESTED", "evidence": "No iPad device test of the current candidate yet"},
+        "release_approval": {"state": "NO", "evidence": "No approval for testers outside the team"}
+      }
+    },
+    {
+      "id": "mac-vision",
+      "device": "Mac with Apple silicon, Apple Vision Pro",
+      "status": "NOT_SUPPORTED",
+      "status_text": "Not supported. Apple can run an iPad app there, but Echoelmusic has not been tested on either.",
+      "how_text": "&mdash;",
+      "gates": {
+        "build_reaches_testers": {"state": "NOT_TESTED", "evidence": "asc-beta.rb platforms has not yet reported a tester group for these devices"},
+        "device_acceptance": {"state": "NOT_TESTED", "evidence": "Never installed on either"},
+        "release_approval": {"state": "NO", "evidence": "No approval"}
+      }
+    },
+    {
+      "id": "watch",
+      "device": "Apple Watch",
+      "status": "NONE",
+      "status_text": "No Watch app in the build",
+      "how_text": "Not available",
+      "gates": {
+        "build_reaches_testers": {"state": "NO", "evidence": "The TestFlight build carries no Watch app"},
+        "device_acceptance": {"state": "NOT_TESTED", "evidence": "No Watch app"},
+        "release_approval": {"state": "NO", "evidence": "No approval"}
+      }
+    },
+    {
+      "id": "other",
+      "device": "Android, Windows, Linux, a web browser",
+      "status": "NONE",
+      "status_text": "No app exists",
+      "how_text": "Not available",
+      "gates": {
+        "build_reaches_testers": {"state": "NO", "evidence": "No app"},
+        "device_acceptance": {"state": "NOT_TESTED", "evidence": "No app"},
+        "release_approval": {"state": "NO", "evidence": "No approval"}
+      }
+    }
+  ]
+}

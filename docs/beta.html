@@ -86,17 +86,19 @@
         <section class="block">
             <h2>Where it runs today</h2>
             <p class="note">A device is listed as available only when testers can install the app on it. Code that compiles for a platform does not count.</p>
+            <!-- beta-platforms:begin (generated from docs/beta-platforms.json by scripts/beta_platforms.py) -->
             <table class="spec-table" data-layout="stack" role="table">
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Device</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">How to get it</th></tr></thead>
                 <tbody role="rowgroup">
-                <tr role="row"><td role="cell">iPhone, iOS&nbsp;18 or later</td><td role="cell">Closed beta in TestFlight</td><td role="cell">Request access by e-mail (below)</td></tr>
-                <tr role="row"><td role="cell">iPad, iPadOS&nbsp;18 or later</td><td role="cell">Closed beta in TestFlight, the same app as on iPhone</td><td role="cell">Request access by e-mail (below)</td></tr>
-                <tr role="row"><td role="cell">Mac with Apple silicon, Apple Vision Pro</td><td role="cell">Not supported. Apple can run an iPad app there, but Echoelmusic has not been tested on either.</td><td role="cell">&mdash;</td></tr>
-                <tr role="row"><td role="cell">Apple Watch</td><td role="cell">No Watch app in the build</td><td role="cell">Not available</td></tr>
-                <tr role="row"><td role="cell">Android, Windows, Linux, a web browser</td><td role="cell">No app exists</td><td role="cell">Not available</td></tr>
+                <tr role="row" data-status="CLOSED_BETA"><td role="cell">iPhone, iOS&nbsp;18 or later</td><td role="cell">Closed beta in TestFlight</td><td role="cell">Request access by e-mail (below)</td></tr>
+                <tr role="row" data-status="CLOSED_BETA"><td role="cell">iPad, iPadOS&nbsp;18 or later</td><td role="cell">Closed beta in TestFlight, the same app as on iPhone; not yet tried on an iPad</td><td role="cell">Request access by e-mail (below)</td></tr>
+                <tr role="row" data-status="NOT_SUPPORTED"><td role="cell">Mac with Apple silicon, Apple Vision Pro</td><td role="cell">Not supported. Apple can run an iPad app there, but Echoelmusic has not been tested on either.</td><td role="cell">&mdash;</td></tr>
+                <tr role="row" data-status="NONE"><td role="cell">Apple Watch</td><td role="cell">No Watch app in the build</td><td role="cell">Not available</td></tr>
+                <tr role="row" data-status="NONE"><td role="cell">Android, Windows, Linux, a web browser</td><td role="cell">No app exists</td><td role="cell">Not available</td></tr>
                 </tbody>
             </table>
-            <p>What comes later, and in which order, is on the <a class="text-link" href="roadmap.html">roadmap</a>. A device moves up in this table only after a build for it has reached testers.</p>
+            <!-- beta-platforms:end -->
+            <p>What comes later, and in which order, is on the <a class="text-link" href="roadmap.html">roadmap</a>. A device moves up in this table only after a build for it has reached testers; it is open to everyone only once that build has also passed its device tests there and been approved for release.</p>
         </section>
 
         <section class="block">
