@@ -1542,7 +1542,7 @@ final class EngineCoreTests: XCTestCase {
         block()
         let anchor = try XCTUnwrap(core.timelineAnchor())
         XCTAssertEqual(anchor.departures.count, 2, "both lines left are kept")
-        XCTAssertEqual(anchor.departures.map(\.frames), [512, 40 * 512])
+        XCTAssertEqual(anchor.departures.map(\.frames), [512, 40 * 512] as [Int64])
         XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -256).tick, Double(2 * bar) + 256 / perTick, accuracy: 1e-6)
         XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -612).tick, Double(6 * bar) + 412 / perTick, accuracy: 1e-6,
                        "the second cue sounds for its one buffer")
