@@ -13,9 +13,14 @@ final class OnDeviceModelStatusTests: XCTestCase {
     func testEveryReasonHasItsOwnSentenceAndNoneNamesACase() {
         let sentences = OnDeviceModelStatus.allCases.map(\.sentence)
         XCTAssertEqual(Set(sentences).count, sentences.count, "two reasons read the same")
-        for (status, sentence) in zip(OnDeviceModelStatus.allCases, sentences) {
+        // Every sentence against every case name, in any letter case: "available" hides inside
+        // "unavailable", and a sentence may name a reason other than its own.
+        let names = OnDeviceModelStatus.allCases.map { String(describing: $0).lowercased() }
+        for sentence in sentences {
             XCTAssertTrue(sentence.hasSuffix("."), sentence)
-            XCTAssertFalse(sentence.contains(String(describing: status)), "a Swift case name is spoken: \(sentence)")
+            for name in names {
+                XCTAssertFalse(sentence.lowercased().contains(name), "a Swift case name is spoken: \(sentence)")
+            }
         }
     }
 }
