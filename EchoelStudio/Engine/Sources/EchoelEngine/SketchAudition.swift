@@ -40,9 +40,17 @@ public enum SketchAudition {
         let count = Int(min(Int64(maximumFrames), fixed))
         let rendered = OfflineRender.render(song, sampleRate: sampleRate, tailSeconds: 0,
                                             ringOutSeconds: 0, effects: effects, frameCount: count)
-        guard rendered.frameCount == count, rendered.right.count == count,
-              rendered.peak.isFinite, rendered.peak > 0 else { return nil }
-        // Never normalize a quiet result up. Only attenuate peaks for safe isolated listening.
+        guard rendered.frameCount == count, rendered.right.count == count else { return nil }
+        return listenable(rendered)
+    }
+
+    /// The rendered sketch as a buffer safe to play, or nil. Every sample must be finite: the
+    /// render's peak skips a NaN level (`max(peak, NaN)` keeps `peak`), so a finite peak alone
+    /// does not prove the buffer holds no NaN. Never normalizes a quiet result up; only
+    /// attenuates peaks above 0.85 for safe isolated listening.
+    static func listenable(_ rendered: OfflineRender.Result) -> SampleBuffer? {
+        guard rendered.peak.isFinite, rendered.peak > 0,
+              rendered.left.allSatisfy(\.isFinite), rendered.right.allSatisfy(\.isFinite) else { return nil }
         let gain: Float = rendered.peak > 0.85 ? 0.85 / rendered.peak : 1
         return SampleBuffer(left: rendered.left.map { $0 * gain }, right: rendered.right.map { $0 * gain },
                             sampleRate: rendered.sampleRate)
