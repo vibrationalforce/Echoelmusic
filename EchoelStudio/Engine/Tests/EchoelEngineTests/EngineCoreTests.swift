@@ -1513,6 +1513,136 @@ final class EngineCoreTests: XCTestCase {
         XCTAssertLessThan(anchor.onLine(samplesAfterBuffer: -latency).tick, 0, "the line itself reaches back before the loop")
     }
 
+    /// Two jumps inside the output latency: a cue pressed twice in a row, or a seek right after the
+    /// loop's wrap. What sounds goes back through both lines the song left, in the order they
+    /// played, and never along a line the song did not play (the bar before the first cue).
+    func testTwoJumpsInsideTheOutputLatencySoundInTheOrderTheyPlayed() throws {
+        let s = try song([[Note(pitch: 48, start: 0, length: 8 * bar)]])
+        let core = core()
+        publish(s.project, to: core)
+        let time = TimeConversion(tempoMap: s.project.tempoMap, sampleRate: rate)
+        let perTick = time.samplesPerTick(at: 0)
+        var left = [Float](repeating: 0, count: 512), right = left
+        var host: UInt64 = 1_000
+        func block() {
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    guard let a = l.baseAddress, let b = r.baseAddress else { return }
+                    core.render(frameCount: 512, left: a, right: b, hostTime: host)
+                }
+            }
+            host += 512
+        }
+        core.play()
+        for _ in 0..<40 { block() }
+        let firstLineEnd = try XCTUnwrap(core.timelineAnchor()).tick
+        core.seek(toSample: time.sample(at: 6 * bar))
+        block()
+        core.seek(toSample: time.sample(at: 2 * bar))
+        block()
+        let anchor = try XCTUnwrap(core.timelineAnchor())
+        XCTAssertEqual(anchor.departures.count, 2, "both lines left are kept")
+        XCTAssertEqual(anchor.departures.map(\.frames), [512, 40 * 512])
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -256).tick, Double(2 * bar) + 256 / perTick, accuracy: 1e-6)
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -612).tick, Double(6 * bar) + 412 / perTick, accuracy: 1e-6,
+                       "the second cue sounds for its one buffer")
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -1_124).tick, firstLineEnd - 100 / perTick, accuracy: 1e-6,
+                       "before the second cue began, the first line sounds, not the bar before the second cue")
+        XCTAssertEqual(anchor.sounding(samplesAfterBuffer: -12_000).tick, firstLineEnd - (12_000 - 1_024) / perTick,
+                       accuracy: 1e-6)
+    }
+
+    /// A loop shorter than the output latency wraps several times before the speaker plays the
+    /// first wrap. What sounds is every pass in turn, inside the loop, exactly where the render
+    /// played it: at a wired latency, at 150 ms and at the 250 ms of Bluetooth headphones, and at
+    /// every buffer size, also when the loop wraps more than once inside one buffer.
+    func testALoopShorterThanTheOutputLatencySoundsEachPassInTurn() throws {
+        let s = try song([[Note(pitch: 48, start: 0, length: 8 * bar)]])
+        let time = TimeConversion(tempoMap: s.project.tempoMap, sampleRate: rate)
+        let perTick = time.samplesPerTick(at: 0)
+        let loopTicks: Tick = 120
+        let loopFrames = time.sample(at: loopTicks)
+        XCTAssertEqual(loopFrames, 3_000, "an eighth of a quarter at 120 BPM")
+        let played: Int64 = 24_576
+        for size in [64, 512, 1_024, 4_096] {
+            let core = core()
+            publish(s.project, to: core)
+            core.setLoop(0..<loopTicks)
+            core.seek(toSample: 0)
+            core.play()
+            var left = [Float](repeating: 0, count: size), right = left
+            var host: UInt64 = 1_000
+            for _ in 0..<(Int(played) / size) {
+                left.withUnsafeMutableBufferPointer { l in
+                    right.withUnsafeMutableBufferPointer { r in
+                        guard let a = l.baseAddress, let b = r.baseAddress else { return }
+                        core.render(frameCount: size, left: a, right: b, hostTime: host)
+                    }
+                }
+                host += UInt64(size)
+            }
+            let anchor = try XCTUnwrap(core.timelineAnchor())
+            for latency in [256, 7_200, 12_000] {
+                for back in stride(from: 1, through: latency, by: 37) {
+                    let frame = played - Int64(back)
+                    let expected = Double(frame % loopFrames) / perTick
+                    let heard = anchor.sounding(samplesAfterBuffer: -Double(back)).tick
+                    XCTAssertEqual(heard, expected, accuracy: 1e-6, "buffer \(size), latency \(latency), \(back) back")
+                    XCTAssertTrue((0...Double(loopTicks)).contains(heard), "inside the loop")
+                }
+            }
+        }
+    }
+
+    /// A loop shorter than an eighth of the output latency wraps more often than the anchor keeps
+    /// lines. Back through the lines kept it is exact; before them it holds on the first frame of
+    /// the oldest line kept, the loop's start: never outside the loop, never a number that is not
+    /// one. A start in the meantime forgets every line, since nothing played before it.
+    func testMoreWrapsThanTheAnchorKeepsHoldInsideTheLoop() throws {
+        let s = try song([[Note(pitch: 48, start: 0, length: 8 * bar)]])
+        let time = TimeConversion(tempoMap: s.project.tempoMap, sampleRate: rate)
+        let perTick = time.samplesPerTick(at: 0)
+        let loopTicks: Tick = 24
+        let loopFrames = time.sample(at: loopTicks)
+        let core = core()
+        publish(s.project, to: core)
+        core.setLoop(0..<loopTicks)
+        core.seek(toSample: 0)
+        core.play()
+        var left = [Float](repeating: 0, count: 512), right = left
+        var host: UInt64 = 1_000
+        func block() {
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    guard let a = l.baseAddress, let b = r.baseAddress else { return }
+                    core.render(frameCount: 512, left: a, right: b, hostTime: host)
+                }
+            }
+            host += 512
+        }
+        for _ in 0..<60 { block() }
+        let played: Int64 = 60 * 512
+        let anchor = try XCTUnwrap(core.timelineAnchor())
+        XCTAssertEqual(anchor.departures.count, EngineCore.departureCapacity)
+        let traced = anchor.framesOnLine + anchor.departures.reduce(0) { $0 + $1.frames }
+        XCTAssertLessThan(traced, 12_000, "the latency reaches past the lines kept")
+        for back in 1...12_000 {
+            let heard = anchor.sounding(samplesAfterBuffer: -Double(back)).tick
+            XCTAssertTrue(heard.isFinite)
+            XCTAssertTrue((0...Double(loopTicks)).contains(heard), "\(back) back: \(heard)")
+            if Int64(back) <= traced {
+                XCTAssertEqual(heard, Double((played - Int64(back)) % loopFrames) / perTick, accuracy: 1e-6)
+            } else {
+                XCTAssertEqual(heard, 0, accuracy: 1e-9, "held on the oldest line's first frame")
+            }
+        }
+        core.stop()
+        block()
+        core.play()
+        block()
+        XCTAssertEqual(try XCTUnwrap(core.timelineAnchor()).departures, [], "a start forgets the lines")
+    }
+
     /// The diagnostic log's sign of life: every render call counts once, stopped or playing,
     /// stereo or multichannel, however many chunks it takes.
     func testEveryRenderCallIsCountedOnceWhateverItsSize() throws {
