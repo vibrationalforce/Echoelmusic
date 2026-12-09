@@ -160,7 +160,9 @@ final class PhoneMotionSource {
             return
         }
         let host = mach_absolute_time()
-        guard let heard = engine.heardPosition(atHostTime: host), heard.tick >= 0,
+        // What sounds now, as the musician moves to it: after the loop's wrap the end of the pass
+        // before, for the output latency (a quarter of a second on Bluetooth), not the bar before the loop.
+        guard let heard = engine.soundingPosition(atHostTime: host), heard.tick >= 0,
               let rate = engine.sampleRate else {
             take.interrupted = true
             return
@@ -174,8 +176,11 @@ final class PhoneMotionSource {
             // A locate, lost render anchor or delayed poll must not draw a line over unvisited time.
             if take.interrupted || elapsed > PhoneMotion.maximumGapSeconds {
                 take.recording.jump(from: last.tick, to: heard.tick)
-            } else if travelled < -1, wraps != last.wraps, let loop = engine.activeLoop,
+            } else if travelled < -1, wraps != take.wrapsHandled, let loop = engine.activeLoop,
                       loop.contains(MusicalTime.integer(heard.tick.rounded(.down))) {
+                // The render wrapped up to an output latency before the speaker does, so the wrap
+                // is matched to any the render made since the last one heard, not to the last poll.
+                take.wrapsHandled = wraps
                 take.recording.jump(from: Double(loop.upperBound - 1), to: Double(loop.lowerBound))
             } else if travelled < -1 || travelled > (elapsed + 0.05) * max(speed, last.speed) {
                 take.recording.jump(from: last.tick, to: heard.tick)
@@ -196,11 +201,14 @@ final class PhoneMotionSource {
         var recording = PhoneMotionRecording()
         var last: (tick: Double, time: Double, speed: Double, wraps: Int64)?
         var interrupted = false
+        /// The render's wrap count when the last wrap was heard.
+        var wrapsHandled: Int64
 
         init(store: ProjectStore, engine: AudioEngine) {
             self.store = store
             self.engine = engine
             generation = store.documentGeneration
+            wrapsHandled = engine.loopWrapCount
         }
     }
 
