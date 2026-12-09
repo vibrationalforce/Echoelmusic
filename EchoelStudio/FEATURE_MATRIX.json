@@ -1293,7 +1293,7 @@
       "baseline_evidence": "C #556 #558",
       "independent_acceptance": "opt-in and older peers",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; the routing JamSession.share delegates to (JamCueEndpoint.delivery, Engine/Sources/EchoelEngine/JamMessage.swift:94) is tested for all seven sender/role cases in JamTests.testOnlyAdmittedPlayersCanRelayACueAndGuestsOnlyDisplayTheHostsWord; remaining: the App glue (link.send, groupCue) has no test target, and no real two-device transport test",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1302,7 +1302,7 @@
         "verdict": "PARTIAL",
         "tree": "pr569",
         "found": "entry=JamView.swift:221 path=JamSession.share (:310) tests=JamTests (4, names only); no test of JamSession.share itself",
-        "remaining": ""
+        "remaining": "App glue untested (no App test target); no real two-device transport test"
       }
     },
     {

@@ -382,7 +382,7 @@ Counts: NOT_FOUND 2, PARTIAL 23, PINNED 10, PINNED_CORE 2.
 - ST-055 `PINNED` — entry=App/Views/IdeaView.swift:87, ClipCompositionView.swift:66 tests=InterferencePulseTests (4), ClipCompositionTests testInterferenceAccentsUseMeterAndSeedAndChangeOnlySelectedVelocities; "simulated" wording untested.
 - ST-056 `PARTIAL` — developer tool Core/Evaluation/compare.py replay; not in CI.
 - ST-057 `PARTIAL` — entry=App/Jam/JamView.swift:70/73/164 tests=Engine JamTests (simulated link, 4); no real transport or device test.
-- ST-058 `PARTIAL` — entry=JamView.swift:221 path=JamSession.share (:310) tests=JamTests (4, names only); no test of JamSession.share itself.
+- ST-058 `PARTIAL` — entry=JamView.swift:221 path=JamSession.share (:310) -> JamCueEndpoint.delivery (Engine JamMessage.swift:94) tests=JamTests testOnlyAdmittedPlayersCanRelayACueAndGuestsOnlyDisplayTheHostsWord (7 sender/role cases); App glue untested (no App test target), no real two-device transport test.
 - ST-059 `NOT_FOUND` — nearby only (JamLink.swift:28).
 - ST-062 `PARTIAL` — entry=docs/one-clock.html button#sound :118; no tests; page cannot display time deviation.
 
