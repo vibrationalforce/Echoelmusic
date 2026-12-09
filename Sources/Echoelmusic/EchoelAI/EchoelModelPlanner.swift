@@ -17,11 +17,9 @@
 // "Make it a little quieter" therefore asks how many decibels — the product has no hidden
 // default for "a little", and the prompt says so.
 //
-// ⚠️ THE LIMITS, stated so a green is not read as more than it is. NO DOOR yet: nothing in the
-// app constructs this planner (the next slice gives it one). Plain text in and out through
-// `BrainBackend` — not Foundation Models' guided generation, whose SDK surface no gate here has
-// compiled. A real model's hit rate is unmeasured: the acceptance in the GSIDMMW audit (§8, 30
-// tasks × 3 runs on the device) is a DEVICE PROBE. Foundation only; never on the audio thread.
+// Ask Echoel (typed request or intent) passes the banner's on-device brain through the desk.
+// The desk owns proposal, explicit Apply, and Undo. The model returns text containing JSON;
+// these checks and the command parser decide whether it becomes a proposal.
 
 import Foundation
 
@@ -62,9 +60,13 @@ struct EchoelModelPlanner: EchoelActionPlanning {
     static let questionLimit = 240
 
     func propose(_ request: String, state: EchoelProjectSnapshot) async throws -> [EchoelProposedAction] {
-        guard await brain.isAvailable else { throw EchoelPlannerRefusal.unavailable }
+        try Task.checkCancellation()
+        let available = await brain.isAvailable
+        try Task.checkCancellation()
+        guard available else { throw EchoelPlannerRefusal.unavailable }
         let answer = try await brain.respond(to: Self.prompt(request: request,
                                                              facts: EchoelStateText.describe(state)))
+        try Task.checkCancellation()
         return try Self.read(answer)
     }
 
