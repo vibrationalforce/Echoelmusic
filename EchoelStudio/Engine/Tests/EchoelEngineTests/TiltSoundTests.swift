@@ -68,6 +68,27 @@ final class TiltSoundTests: XCTestCase {
         XCTAssertNil(MixModulation(own, in: project, inputs: inputs, handFilter: binding))
     }
 
+    func testASongMotionRouteOnTheCutoffKeepsTheHandOut() throws {
+        let project = try Self.fixture()
+        let track = try XCTUnwrap(project.tracks.first).id
+        let cutoff = ParameterAddress(.track(track), SynthParameter.cutoff.key)
+        let binding = HandFilterBinding(track: track)
+        binding.update(0.9)
+        for source in PhoneMotion.sources {
+            var song = project
+            let route = ModulationRoute(source: source, target: cutoff, depth: 0.25, polarity: .bipolar)
+            try Command.setModRoute(route).apply(to: &song)
+            // No live motion arrives, so the route adds nothing: what is left is the hand alone.
+            XCTAssertEqual(render(song, tilt: 0.9), render(song, tilt: nil, bound: false),
+                           "With a song route from \(source) on the cutoff the hand must not move it.")
+            var off = route
+            off.enabled = false
+            try Command.setModRoute(off).apply(to: &song)
+            XCTAssertNotNil(MixModulation(cutoff, in: song, inputs: ModulationInputs(), handFilter: binding),
+                            "A switched-off route leaves the cutoff to the hand.")
+        }
+    }
+
 
     private static func fixture() throws -> Project {
         var song = Project()

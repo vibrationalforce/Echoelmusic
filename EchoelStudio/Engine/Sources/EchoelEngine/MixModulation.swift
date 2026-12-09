@@ -86,10 +86,14 @@ public struct MixModulation: Sendable {
             }
             return Route(source: source, depth: route.depth, curve: route.curve, polarity: route.polarity)
         }
-        // The hand reaches only the cutoff of the internal synth it was bound to.
+        // The hand reaches only the cutoff of the internal synth it was bound to. A route the song
+        // itself makes from phone motion onto that cutoff wins: the session's hand steps aside
+        // rather than move the same knob a second time from the same sensor.
+        let songMovesItByMotion = ordered.contains { PhoneMotion.sources.contains($0.source) }
         let hand = handFilter.flatMap { binding -> HandFilterBinding? in
             guard target == ParameterAddress(.track(binding.track), SynthParameter.cutoff.key),
-                  project.track(binding.track)?.instrument.device == .synth else { return nil }
+                  project.track(binding.track)?.instrument.device == .synth,
+                  !songMovesItByMotion else { return nil }
             return binding
         }
         guard !compiled.isEmpty || hand != nil else { return nil }
