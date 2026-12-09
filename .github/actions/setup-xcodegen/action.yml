@@ -19,7 +19,7 @@ runs:
   steps:
     - name: Cache XcodeGen
       id: cache-xcodegen
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/xcodegen-bin
         key: xcodegen-${{ runner.os }}-${{ inputs.version }}-v2
