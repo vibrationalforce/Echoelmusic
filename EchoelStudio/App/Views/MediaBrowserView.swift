@@ -26,6 +26,7 @@ struct MediaBrowserView: View {
     @State private var category: MediaBrowser.Category?
     @State private var query = ""
     @State private var sort: MediaBrowser.Sort = .name
+    @State private var similarTo: String?
     @State private var isPicking = false
     /// The listening level, the browser's own — never the master's (a device setting, not the song's).
     @AppStorage("browser.listeningLevelDB") private var listeningLevel = -6
@@ -61,7 +62,9 @@ struct MediaBrowserView: View {
             if phase == .active { model.reload(songs: documents.songs, current: documents.currentURL) }
         }
         .onChange(of: streaming.isOn) { _, on in if on { model.stopListening(engine.preview) } }
-        .onChange(of: kind) { _, next in if let next, next != .audio { category = nil } }
+        .onChange(of: kind) { _, next in
+            if let next, next != .audio { category = nil; similarTo = nil }
+        }
         .onChange(of: listeningLevel) { _, level in engine.preview.setLevel(decibels: Double(level)) }
         .onChange(of: listensOnCue) { _, on in engine.preview.setCueOutput(on) }
         .task(id: indexInput) {
@@ -121,9 +124,15 @@ struct MediaBrowserView: View {
     private var list: some View {
         let all = allItems
         let analysis = model.readings.mapValues { MediaBrowser.Analysis(pitch: $0.pitch?.note, bpm: $0.bpm) }
-        let shown = MediaBrowser.shown(all, kind: kind, query: query, sort: sort, category: category, analysis: analysis)
+        let filtered = MediaBrowser.shown(all, kind: kind, query: query, sort: sort, category: category, analysis: analysis)
+        let shown = similarTo.map { matching(filtered, reference: $0) } ?? filtered
         return List {
             EchoelSection {
+                if let similarTo {
+                    NoteText("Similar to " + (all.first { $0.id == similarTo }?.name ?? "unavailable sound"))
+                    NoteText("Up to 64 indexed sounds ranked by measured opening spectrum and peak/RMS shape, not by key or tempo. Listen to decide.")
+                    Button("Clear Similar Sounds") { self.similarTo = nil }
+                }
                 kindPicker(counts: MediaBrowser.counts(all), total: all.count)
                 if kind == nil || kind == .audio {
                     Picker("Sound category", selection: $category) {
@@ -137,7 +146,7 @@ struct MediaBrowserView: View {
                     NoteText("Put your samples into the Files app, in Echoelmusic › Samples, in folders if you like. They show here to hear and to place.")
                 }
                 if model.isIndexing {
-                    Text("Analysing pitch and tempo on this device…").font(Theme.Font.label)
+                    Text("Analysing pitch, tempo and sound shape on this device…").font(Theme.Font.label)
                 }
                 if model.samplesCapped {
                     NoteText("The Samples folder holds more than \(MediaBrowserModel.samplesLimit) sounds; the browser lists \(MediaBrowserModel.samplesLimit) of them. Fewer folders in Samples bring the rest in.")
@@ -151,7 +160,7 @@ struct MediaBrowserView: View {
             if let watching, let file = url(of: watching) { watchingSection(watching, file: file) }
             EchoelSection(footer: footer(shown: shown.count, total: all.count)) {
                 if shown.isEmpty {
-                    NoteText(emptyText(total: all.count))
+                    NoteText(similarTo == nil ? emptyText(total: all.count) : "No measured matches yet. Clear filters or let indexing finish.")
                 } else {
                     ForEach(shown) { row($0) }
                 }
@@ -160,6 +169,18 @@ struct MediaBrowserView: View {
         .echoelList()
         .refreshable { model.reload(songs: documents.songs, current: documents.currentURL) }
         .numberPadHost()
+    }
+
+    /// No decoding or file access here: the existing indexing worker produced each fingerprint.
+    private func matching(_ items: [MediaBrowser.Item], reference: String) -> [MediaBrowser.Item] {
+        guard let source = model.readings[reference]?.fingerprint else { return [] }
+        let candidates = items.enumerated().compactMap { index, item -> (index: Int, item: MediaBrowser.Item, distance: Double)? in
+            guard item.kind == .audio, item.id != reference, let target = model.readings[item.id]?.fingerprint else { return nil }
+            return (index, item, source.distance(to: target))
+        }
+        return candidates.sorted { a, b in
+            a.distance == b.distance ? a.index < b.index : a.distance < b.distance
+        }.prefix(64).map(\.item)
     }
 
     /// The listening level and, on an interface with four outputs or more, the cue pair. Listening
@@ -216,6 +237,16 @@ struct MediaBrowserView: View {
             listenButton(item)
         } place: {
             placeMenu(item)
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            if item.kind == .audio, model.readings[item.id]?.fingerprint != nil {
+                Button("Similar", systemImage: "waveform") {
+                    kind = .audio
+                    category = nil
+                    query = ""
+                    similarTo = item.id
+                }
+            }
         }
         .swipeActions {
             if item.origin == .imported {
