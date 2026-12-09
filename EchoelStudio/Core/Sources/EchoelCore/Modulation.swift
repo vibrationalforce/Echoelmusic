@@ -60,6 +60,26 @@ public struct ModulationRoute: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+extension Project {
+    /// A disabled route or one with a newer curve still owns its source and target.
+    public func hasModulationRoute(from source: ModulationSource, to target: ParameterAddress) -> Bool {
+        if modRoutes.contains(where: { $0.source == source && $0.target == target }) { return true }
+        return storedRoutes.kept.contains { part in
+            guard part.target == target, case .object(let fields) = part.raw else { return false }
+            return fields["source"] == .string(source.rawValue)
+        }
+    }
+
+    /// The track shortcut adds a centered gesture around its existing pan. A flat phone
+    /// leaves the pan alone, and either tilt direction can add up to a quarter of its travel.
+    public func newTiltPanRoute(on id: TrackID) -> ModulationRoute? {
+        let target = ParameterAddress.pan(id)
+        guard let track = track(id), track.kind != .video,
+              !hasModulationRoute(from: .motionTiltX, to: target) else { return nil }
+        return ModulationRoute(source: .motionTiltX, target: target, depth: 0.25, polarity: .bipolar)
+    }
+}
+
 /// The rules every route follows, as the G-A contract and its vectors (`ModulationTests`) fix them:
 /// - the base is the automated value where there is one, else the stored one, both 0 … 1;
 /// - a missing, out-of-range or disabled source adds exactly nothing — never a centred stand-in,
