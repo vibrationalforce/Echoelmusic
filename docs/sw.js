@@ -2,7 +2,8 @@
  * Echoelmusic Service Worker
  * Enables offline functionality and caching for PWA
  *
- * It sends nothing anywhere: no push, no background sync.
+ * It sends nothing to other servers: no push, no background sync. A version check is never
+ * cached, and a page is cached under its path alone: the cache holds its latest copy, no history.
  */
 
 const CACHE_NAME = 'echoelmusic-v10.36.0';
@@ -61,6 +62,13 @@ self.addEventListener('activate', (event) => {
             console.log('[SW] Removing old cache:', key);
             return caches.delete(key);
           })
+      );
+    }).then(() => {
+      // Drop entries stored under a query, e.g. earlier version checks with their time.
+      return caches.open(CACHE_NAME).then((cache) =>
+        cache.keys().then((reqs) => Promise.all(
+          reqs.filter((r) => new URL(r.url).search !== '').map((r) => cache.delete(r))
+        ))
       );
     }).then(() => {
       // Re-cache fresh copies of all static assets (network fetch, bypass old cache)
@@ -140,21 +148,28 @@ self.addEventListener('fetch', (event) => {
   const isHTML = event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/';
   const isVersionCheck = url.pathname === '/version.json';
 
-  if (isHTML || isVersionCheck) {
+  if (isVersionCheck) {
+    event.respondWith(
+      fetchBypassCache(event.request).catch(() => caches.match('/version.json'))
+    );
+    return;
+  }
+
+  if (isHTML) {
+    // One entry per page, keyed by its path without query, so the cache holds a page's
+    // latest copy and nothing about when it was opened.
+    const key = url.origin + url.pathname;
     event.respondWith(
       fetchBypassCache(event.request)
         .then((response) => {
           if (response.status === 200) {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, clone));
           }
           return response;
         })
         .catch(() => {
-          return caches.match(event.request).then((cached) => {
-            if (cached) return cached;
-            if (isHTML) return caches.match('/404.html');
-          });
+          return caches.match(key).then((cached) => cached || caches.match('/404.html'));
         })
     );
     return;
@@ -196,21 +211,12 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Message handler for future WebXR/Bluetooth coordination
+// Message handler: a page may ask a waiting worker to take over
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
 
-  // Future: Handle WebXR session state
-  if (event.data && event.data.type === 'XR_SESSION_START') {
-    console.log('[SW] WebXR session started');
-  }
-
-  // Future: Handle Web Bluetooth device connection
-  if (event.data && event.data.type === 'BLUETOOTH_CONNECTED') {
-    console.log('[SW] Bluetooth device connected:', event.data.device);
-  }
 });
 
 console.log('[SW] Echoelmusic Service Worker loaded');
