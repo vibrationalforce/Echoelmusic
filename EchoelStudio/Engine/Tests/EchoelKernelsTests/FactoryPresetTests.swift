@@ -6,6 +6,19 @@ import XCTest
 final class FactoryPresetTests: XCTestCase {
     /// The synth plugin lists the app's presets under their names, in the app's order — the
     /// number a host stores for a preset is its place.
+    func testEveryEffectOffersDistinctCompleteInRangeSounds() throws {
+        for effect in StandardEffect.allCases {
+            let rows = EffectKernel.parameters(for: effect)
+            let sounds = EffectSounds.presets(for: effect)
+            XCTAssertEqual(sounds.count, 2)
+            XCTAssertEqual(sounds.first?.values, rows.map(\.defaultValue))
+            let second = try XCTUnwrap(sounds.last)
+            XCTAssertNotEqual(second.values, sounds.first?.values, effect.title)
+            XCTAssertEqual(second.values.count, rows.count)
+            for row in rows { XCTAssertTrue(row.range.contains(second.values[row.address])) }
+        }
+    }
+
     func testTheSynthOffersTheAppsPresetsInTheirOrder() {
         XCTAssertEqual(SynthKernel.factoryPresets.map(\.name), InstrumentPreset.all.map(\.name))
         XCTAssertFalse(SynthKernel.factoryPresets.isEmpty)

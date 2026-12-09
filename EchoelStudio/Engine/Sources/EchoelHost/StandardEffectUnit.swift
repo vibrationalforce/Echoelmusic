@@ -228,6 +228,21 @@ public final class StandardEffectUnit: AUAudioUnit {
     /// The base state (the parameter tree by address) plus the same values by identifier
     /// (`StandardEffectSettings`). A state Echoel wrote without loading the unit — the master
     /// suggestion's — carries only the identifiers; a state with both plays the identifiers.
+    private var selectedPreset: AUAudioUnitPreset?
+
+    public override var factoryPresets: [AUAudioUnitPreset]? { InstrumentPresets.menu(EffectSounds.presets(for: effect)) }
+
+    public override var currentPreset: AUAudioUnitPreset? {
+        get { selectedPreset }
+        set {
+            guard let newValue else { selectedPreset = nil; return }
+            if InstrumentPresets.choose(newValue, from: EffectSounds.presets(for: effect), tree: tree,
+                                        restoreUser: { preset in self.fullState = try self.presetState(for: preset) }) {
+                selectedPreset = newValue
+            }
+        }
+    }
+
     public override var fullState: [String: Any]? {
         get {
             var state = super.fullState ?? [:]

@@ -31,7 +31,7 @@ public struct MixModulation: Sendable {
     let routes: [Route]
     let inputs: ModulationInputs?
     /// The song's Envelope Follower, which `envelope.1` reads.
-    let follower: (any HostedProcessor)?
+    var follower: (any HostedProcessor)?
     let meter: MeterMap
     /// The Weave's first row, from the song's key, for `weave.1`.
     let weaveSeed: UInt64

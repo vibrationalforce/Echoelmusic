@@ -2,8 +2,10 @@ import AVFoundation
 import CoreAudioKit
 import UIKit
 import EchoelCore
+import EchoelDSP
 import EchoelEngine
 import EchoelHost
+import EchoelKernels
 import Observation
 import os
 
@@ -715,7 +717,8 @@ final class PluginHost {
     func followerLevel(in project: Project) -> Double? {
         let inserts = project.tracks.flatMap(\.inserts) + project.masterInserts
         for insert in inserts where !insert.isBypassed {
-            if let level = standardEffect(.insert(insert.id))?.modulationLevel { return level }
+            if let loaded = loaded[.insert(insert.id)], loaded.sampleRate == liveSampleRate,
+               let level = loaded.effect?.modulationLevel { return level }
         }
         return nil
     }
@@ -734,6 +737,20 @@ final class PluginHost {
     /// Fresh units for an export: the live ones belong to the render thread. Each is loaded with
     /// the song's saved settings at `sampleRate`; one that cannot load is left out, and its track
     /// or insert is silent (or passes its sound through) in the file. The names of those are returned.
+    func stemUnits(for project: Project, sampleRate: Double, samples: [MediaID: SampleBuffer]) async -> OfflineUnits {
+        let reference = await offlineUnits(for: project, sampleRate: sampleRate)
+        let follower = await Task.detached {
+            OfflineMasterFollower(project: project, sampleRate: sampleRate, samples: samples, units: reference.units,
+                                  effects: reference.chains.mapValues { $0 as [any HostedProcessor] },
+                                  master: reference.masterChain)
+        }.value
+        guard let follower else { return reference }
+        var separate = await offlineUnits(for: project, sampleRate: sampleRate)
+        separate.preMaster = [follower]
+        for name in reference.missing where !separate.missing.contains(name) { separate.missing.append(name) }
+        return separate
+    }
+
     func offlineUnits(for project: Project, sampleRate: Double) async -> OfflineUnits {
         madeOfflineUnits = true
         var units: [TrackID: HostedUnit] = [:]
@@ -1007,14 +1024,15 @@ struct OfflineUnits: @unchecked Sendable {
     let chains: [TrackID: [HostedEffect]]
     let masterChain: [HostedEffect]
     /// Plugins that could not load; the export is made without them.
-    let missing: [String]
+    var missing: [String]
+    var preMaster: [any HostedProcessor] = []
 
     /// Blocks these units refused during the render so far: more than 0 means the file has
     /// silence where a plugin's sound belonged (Codex handover S6).
     var renderFailures: Int {
         units.values.reduce(0) { $0 + $1.renderFailures }
             + chains.values.joined().reduce(0) { $0 + $1.renderFailures }
-            + masterChain.reduce(0) { $0 + $1.renderFailures }
+            + masterChain.reduce(0) { $0 + $1.renderFailures } + preMaster.reduce(0) { $0 + $1.renderFailures }
     }
 }
 
