@@ -76,6 +76,9 @@ final class AudioEngine {
     @ObservationIgnored private var captureLoop: Range<Tick>?
     /// Which reading of the engine's meters shows each track, as of the last snapshot.
     @ObservationIgnored private var meterIndices: [TrackID: Int] = [:]
+    /// The master meter's recent readings, so a picture or a light can read it as the speaker
+    /// plays it (`heardMasterLevel()`). A few seconds at the rates the Field and the Connections poll.
+    @ObservationIgnored private var heardMaster = HeardHistory<MeterBank.Level>(capacity: 512, forgetAfter: 0.5)
     @ObservationIgnored private var core: EngineCore?
     @ObservationIgnored private var slots = SlotAssigner(capacity: Track.limit(for: .instrument))
     @ObservationIgnored private var generation: UInt64 = 0
@@ -1615,14 +1618,30 @@ final class AudioEngine {
     /// Where the song is heard at host time `now`, in fractional ticks, and how many samples a
     /// tick lasts there. Taken from the position the render thread published with the host time
     /// of its last buffer, so it does not depend on when in that buffer it is asked, and it is
-    /// in the time base that buffer was actually rendered with. Nil while stopped.
+    /// in the time base that buffer was actually rendered with. It is the line the song plays on
+    /// now, also in the output latency after a jump: what a clock is kept in phase with and what a
+    /// take is stamped with. A picture or a light asks `heardTick(in:)`. Nil while stopped.
     func heardPosition(atHostTime now: UInt64) -> (tick: Double, samplesPerTick: Double)? {
+        reading(atHostTime: now) { anchor, samples in anchor.onLine(samplesAfterBuffer: samples) }
+    }
+
+    /// What sounds at host time `now`, for a picture or a light: `heardPosition`, except in the
+    /// output latency after a start or a jump (`TimelineAnchor.sounding`). Nil while stopped.
+    private func soundingPosition(atHostTime now: UInt64) -> (tick: Double, samplesPerTick: Double)? {
+        reading(atHostTime: now) { anchor, samples in anchor.sounding(samplesAfterBuffer: samples) }
+    }
+
+    /// The render thread's last anchor, read at the frame the speaker plays at host time `now`:
+    /// frames after the end of that buffer, output latency taken off.
+    private func reading(atHostTime now: UInt64,
+                         _ read: (EngineCore.TimelineAnchor, Double) -> (tick: Double, samplesPerTick: Double))
+        -> (tick: Double, samplesPerTick: Double)? {
         guard let core, isPlaying, let anchor = core.timelineAnchor() else { return nil }
         let rate = core.sampleRate
         let elapsed = (Double(now) - Double(anchor.hostTime)) * Double(Self.timebase.numer) / Double(Self.timebase.denom) / 1e9
         let samples = elapsed * rate - Double(anchor.frames) - Self.outputLatency * rate
-        let tick = anchor.tick + samples / anchor.samplesPerTick
-        return tick.isFinite ? (tick, anchor.samplesPerTick) : nil
+        let position = read(anchor, samples)
+        return position.tick.isFinite ? position : nil
     }
 
     private static let timebase: (numer: UInt32, denom: UInt32) = {
@@ -1895,15 +1914,17 @@ final class AudioEngine {
         playing(project).meterMap
     }
 
-    /// Where the song is heard now, in fractional ticks — for a leaf that polls it (the playhead
-    /// line, the position readout), never a view body. While playing it runs on between buffers
-    /// from the render thread's last anchor (`heardPosition`), so a line polled at 30 Hz moves
-    /// smoothly and sits on what the speaker plays, output latency taken off; without an anchor it
-    /// is the render thread's playhead. Stopped, it is where the transport rests. Not clamped:
-    /// `TimelineGeometry` sanitises what it draws (just after Play it can be a little negative).
+    /// Where the song is heard now, in fractional ticks — for a leaf or a loop that polls it (the
+    /// playhead line, the position readout, the Field, the lights), never a view body. While
+    /// playing it runs on between buffers from the render thread's last anchor, so a line polled
+    /// at 30 Hz moves smoothly and sits on what the speaker plays, output latency taken off. In
+    /// that latency after a start or a jump it stays on what the speaker still plays: the start,
+    /// or the line the song left, such as the end of the pass before a loop's wrap
+    /// (`TimelineAnchor.sounding`). Without an anchor it is the render thread's playhead. Stopped,
+    /// it is where the transport rests. Not clamped: `TimelineGeometry` sanitises what it draws.
     func heardTick(in project: Project) -> Double {
         guard isPlaying else { return Double(restingTick) }
-        if let heard = heardPosition(atHostTime: mach_absolute_time()) { return heard.tick }
+        if let heard = soundingPosition(atHostTime: mach_absolute_time()) { return heard.tick }
         return Double(playheadTick(in: project))
     }
 
@@ -2037,6 +2058,18 @@ final class AudioEngine {
         guard let track else { return core.meters.level(core.masterMeter) }
         guard let index = meterIndices[track] else { return .silent }
         return core.meters.level(index)
+    }
+
+    /// The master's peak meter as the speaker plays it: the reading taken the output latency ago,
+    /// so a picture or a light moves with what is heard — on Bluetooth headphones about a quarter
+    /// of a second after the render. Each call notes the live reading; until the history reaches
+    /// back that far (just after a pause in asking) it is the oldest reading noted since. For a
+    /// leaf or a loop that polls it, never a view body.
+    func heardMasterLevel() -> MeterBank.Level {
+        let live = meterLevel(nil)
+        let now = ProcessInfo.processInfo.systemUptime
+        heardMaster.record(live, at: now)
+        return heardMaster.reading(at: now - Self.outputLatency) ?? live
     }
 
     /// The track that plays live: the chosen one while it exists, else the first instrument track.

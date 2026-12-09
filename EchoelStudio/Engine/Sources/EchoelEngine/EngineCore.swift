@@ -74,12 +74,15 @@ public final class EngineCore: @unchecked Sendable {
     /// Render → main: every wrap of the loop since the core was made, for a status line.
     private let wraps = Atomic<Int64>(0)
     /// Where the song stood at the end of the last rendered buffer, written under a sequence
-    /// counter (odd while writing) so the main thread reads the four values consistently.
+    /// counter (odd while writing) so the main thread reads the values consistently.
     private let anchorSequence = Atomic<UInt64>(0)
     private let anchorHostTime = Atomic<UInt64>(0)
     private let anchorFrames = Atomic<Int64>(0)
     private let anchorTick = Atomic<UInt64>(0)
     private let anchorSamplesPerTick = Atomic<UInt64>(0)
+    private let anchorFramesOnLine = Atomic<Int64>(0)
+    private let anchorDepartureTick = Atomic<UInt64>(0)
+    private let anchorDepartureSamplesPerTick = Atomic<UInt64>(0)
     /// Controller → render: notes played live, each packed as slot · status · data1 · data2.
     private let live = EventRing()
     /// Controller → render: a live event did not fit into `live` and was lost. It may have been
@@ -350,6 +353,18 @@ public final class EngineCore: @unchecked Sendable {
     /// Host time of the current render call, and where the current chunk starts in it.
     private var callHostTime: UInt64 = 0
     private var chunkStart = 0
+    /// The frame of the current call at which the transport started or jumped (a seek, a relock,
+    /// the loop's wrap), or −1. `publishAnchor` counts the frames on the new line from it.
+    private var lineStartFrame = -1
+    /// Frames played on the current line by the end of the last call; `longAgo` and more when
+    /// nothing started or jumped since the engine began.
+    private var framesOnLine: Int64 = EngineCore.longAgo
+    /// Where the song was when it jumped onto the current line, and the samples per tick there;
+    /// NaN when the line began at a start.
+    private var departureTick = Double.nan
+    private var departureSamplesPerTick = Double.nan
+    /// Frames on a line past which no reader looks back: about 265 days at 48 kHz.
+    static let longAgo: Int64 = 1 << 40
     /// The slot the note out played last chunk (render thread), or −1.
     private var noteOutHeard = -1
 
@@ -642,6 +657,36 @@ public final class EngineCore: @unchecked Sendable {
         /// The position in fractional ticks after that buffer.
         public let tick: Double
         public let samplesPerTick: Double
+        /// Frames the song has played on its current line by the end of that buffer: since the
+        /// transport started, or since it last jumped (a seek, a relock, the loop's wrap).
+        public let framesOnLine: Int64
+        /// Where the song was when it jumped onto that line; nil when the line began at a start,
+        /// with nothing played before it.
+        public let departure: Departure?
+
+        /// A place the song jumped away from, in fractional ticks, and the samples per tick there.
+        public struct Departure: Equatable, Sendable {
+            public let tick: Double
+            public let samplesPerTick: Double
+        }
+
+        /// The position `samples` frames after the end of that buffer (negative: before it) on the
+        /// line the song plays now, straight on from `tick`, and the samples per tick there. What a
+        /// clock is kept in phase with.
+        public func onLine(samplesAfterBuffer samples: Double) -> (tick: Double, samplesPerTick: Double) {
+            (tick + samples / samplesPerTick, samplesPerTick)
+        }
+
+        /// What sounded `samples` frames after the end of that buffer: what a picture or a light
+        /// shows. On the line, except before the line began: there it is the line the song left,
+        /// back from where it jumped (the end of the pass before a loop's wrap, the place a seek
+        /// left), and before a start the start itself, since nothing played before it.
+        public func sounding(samplesAfterBuffer samples: Double) -> (tick: Double, samplesPerTick: Double) {
+            let lineBegan = -Double(framesOnLine)
+            guard samples < lineBegan else { return onLine(samplesAfterBuffer: samples) }
+            guard let departure else { return onLine(samplesAfterBuffer: lineBegan) }
+            return (departure.tick + (samples - lineBegan) / departure.samplesPerTick, departure.samplesPerTick)
+        }
     }
 
     /// Main thread: where the song stood after the last buffer, or nil while stopped or when the
@@ -651,10 +696,15 @@ public final class EngineCore: @unchecked Sendable {
         for _ in 0..<4 {
             let before = anchorSequence.load(ordering: .acquiring)
             guard before & 1 == 0 else { continue }
+            let departed = Double(bitPattern: anchorDepartureTick.load(ordering: .acquiring))
+            let departedRate = Double(bitPattern: anchorDepartureSamplesPerTick.load(ordering: .acquiring))
             let anchor = TimelineAnchor(hostTime: anchorHostTime.load(ordering: .acquiring),
                                         frames: anchorFrames.load(ordering: .acquiring),
                                         tick: Double(bitPattern: anchorTick.load(ordering: .acquiring)),
-                                        samplesPerTick: Double(bitPattern: anchorSamplesPerTick.load(ordering: .acquiring)))
+                                        samplesPerTick: Double(bitPattern: anchorSamplesPerTick.load(ordering: .acquiring)),
+                                        framesOnLine: anchorFramesOnLine.load(ordering: .acquiring),
+                                        departure: departed.isFinite && departedRate.isFinite && departedRate > 0
+                                            ? TimelineAnchor.Departure(tick: departed, samplesPerTick: departedRate) : nil)
             guard anchorSequence.load(ordering: .acquiring) == before else { continue }
             guard anchor.hostTime != 0, anchor.samplesPerTick > 0, anchor.tick.isFinite else { return nil }
             return anchor
@@ -670,8 +720,27 @@ public final class EngineCore: @unchecked Sendable {
         return Tick(position)
     }
 
+    /// Render thread: the transport starts, or jumps away from `sample`, at this chunk's first
+    /// frame. The anchor then tells readers where the new line began and where the old one left.
+    private func beginLine(leaving sample: Int64?) {
+        lineStartFrame = chunkStart
+        guard let sample, let time = current?.snapshot.time else {
+            departureTick = .nan
+            departureSamplesPerTick = .nan
+            return
+        }
+        let tick = time.position(atSample: sample)
+        departureTick = tick
+        departureSamplesPerTick = time.samplesPerTick(at: Self.songTick(Swift.max(0, tick)))
+    }
+
     /// Render thread, after a whole buffer.
     private func publishAnchor(frames: Int) {
+        if lineStartFrame >= 0 {
+            framesOnLine = Int64(Swift.max(0, frames - lineStartFrame))
+        } else if framesOnLine < Self.longAgo {
+            framesOnLine += Int64(frames)
+        }
         anchorSequence.add(1, ordering: .acquiringAndReleasing)
         if callHostTime != 0, wasPlaying, let time = current?.snapshot.time {
             let tick = time.position(atSample: playhead)
@@ -679,6 +748,9 @@ public final class EngineCore: @unchecked Sendable {
             anchorFrames.store(Int64(frames), ordering: .releasing)
             anchorTick.store(tick.bitPattern, ordering: .releasing)
             anchorSamplesPerTick.store(time.samplesPerTick(at: Self.songTick(Swift.max(0, tick))).bitPattern, ordering: .releasing)
+            anchorFramesOnLine.store(framesOnLine, ordering: .releasing)
+            anchorDepartureTick.store(departureTick.bitPattern, ordering: .releasing)
+            anchorDepartureSamplesPerTick.store(departureSamplesPerTick.bitPattern, ordering: .releasing)
         } else {
             anchorHostTime.store(0, ordering: .releasing)
         }
@@ -802,6 +874,7 @@ public final class EngineCore: @unchecked Sendable {
     public func render(frameCount: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>,
                        hostTime: UInt64 = 0) {
         callHostTime = hostTime
+        lineStartFrame = -1
         countInLead = 0
         var done = 0
         while done < frameCount {
@@ -830,6 +903,7 @@ public final class EngineCore: @unchecked Sendable {
                        hostTime: UInt64 = 0) {
         guard channelCount > 0 else { return }
         callHostTime = hostTime
+        lineStartFrame = -1
         countInLead = 0
         let used = Swift.min(channelCount, Track.outputChannelLimit)
         for c in used..<channelCount { channels[c].update(repeating: 0, count: frameCount) }
@@ -1011,8 +1085,10 @@ public final class EngineCore: @unchecked Sendable {
         let transportMoved = stopping || (playing && !wasPlaying) || seek >= 0
         if playing, !wasPlaying {
             movedFrom = Self.nothingToFade
+            beginLine(leaving: nil)
         } else if playing, seek >= 0 {
             movedFrom = heardAt
+            beginLine(leaving: heardAt)
         } else {
             movedFrom = nil
         }
