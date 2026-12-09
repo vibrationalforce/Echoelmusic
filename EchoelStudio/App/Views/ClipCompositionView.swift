@@ -10,6 +10,10 @@ struct ClipCompositionView: View {
     @State private var styleID: String?
     @State private var laneIndex: Int?
     @State private var variation: UInt64 = 0
+    @State private var phraseTranspose = 0
+    @State private var phraseVelocity = 100
+    @State private var phraseReversed = false
+    @State private var phraseSpeed: ClipComposition.PhraseSpeed = .normal
     @State private var proposal: ClipComposition.Preview?
     @State private var message: String?
 
@@ -66,6 +70,7 @@ struct ClipCompositionView: View {
                 Button("Preview Interference Accents") { preview(.interferenceAccents(seed: variation), style: nil, vary: true) }
                     .disabled(clip.notes.isEmpty)
             }
+            phraseSection(for: track, clip: clip)
             EchoelSection("Phrase continuation", footer: "Learns from the whole clip’s 3–512 monophonic notes. Apply adds a new clip at the end of this track.") {
                 Button("Preview Phrase Continuation") { preview(.continuation(seed: variation), style: nil, vary: true) }
                     .disabled(!PhraseContinuation.noteCounts.contains(clip.notes.count))
@@ -85,6 +90,45 @@ struct ClipCompositionView: View {
         .echoelList()
     }
 
+    /// Phrase controls live in the regular Compose surface; preview becomes a canonical clip
+    /// only after Apply. Every changed setting invalidates the previously checked proposal.
+    private func phraseSection(for track: Track, clip: Clip) -> some View {
+        let fixedPads = track.instrument.device == .drums ||
+            (track.instrument.device == .sampler && track.instrument.slices != nil)
+        return EchoelSection("Phrase variation", footer:
+            "Create an editable MIDI clip after the track's last placement. Tempo follows the song; speed changes note timing, not the global BPM. Preview, Apply and Undo use the normal song commands.") {
+            if !fixedPads {
+                Stepper("Transpose: \(phraseTranspose) semitones",
+                        value: Binding(get: { phraseTranspose }, set: { phraseTranspose = $0; reset() }),
+                        in: -24...24)
+            } else {
+                Text("Drum and sliced-sample pad notes stay fixed.").font(.caption)
+            }
+            Picker("Phrase speed", selection: Binding(get: { phraseSpeed }, set: { phraseSpeed = $0; reset() })) {
+                ForEach(ClipComposition.PhraseSpeed.allCases, id: \.self) { speed in
+                    Text(speed.rawValue).tag(speed)
+                }
+            }
+            Stepper("Velocity: \(phraseVelocity)%",
+                    value: Binding(get: { phraseVelocity }, set: { phraseVelocity = $0; reset() }),
+                    in: 25...200, step: 5)
+            Toggle("Reverse note order", isOn: Binding(get: { phraseReversed },
+                                                        set: { phraseReversed = $0; reset() }))
+                .disabled(!clip.controls.isEmpty)
+            if !clip.controls.isEmpty {
+                Text("Reverse is disabled while this clip contains MIDI controllers or sustain.")
+                    .font(.caption)
+            }
+            Button("Preview Phrase Variation") {
+                preview(.phraseVariation(semitones: fixedPads ? 0 : phraseTranspose,
+                                         velocityPercent: phraseVelocity, reverse: phraseReversed,
+                                         speed: phraseSpeed), style: nil)
+            }
+            .disabled(clip.notes.isEmpty)
+            .accessibilityIdentifier("clip.compose.phraseVariation")
+        }
+    }
+
     private func previewSection(_ proposal: ClipComposition.Preview) -> some View {
         EchoelSection("Preview") {
             Text(proposal.edit.detail)
@@ -102,7 +146,7 @@ struct ClipCompositionView: View {
                 .echoelList()
                 .navigationTitle("Note events")
             }
-            Button(proposal.addsClip ? "Add Continuation Clip" : "Apply to Clip") { apply(proposal) }
+            Button(proposal.addsClip ? "Add Previewed Clip" : "Apply to Clip") { apply(proposal) }
                 .accessibilityIdentifier("clip.compose.apply")
             Button("Discard Preview") { reset() }
         }
@@ -153,7 +197,7 @@ struct ClipCompositionView: View {
         reset()
         do {
             try draft.edit.apply(to: store)
-            message = draft.addsClip ? "Continuation clip added to this track." : "Applied to clip."
+            message = draft.addsClip ? "Previewed clip added to this track." : "Applied to clip."
         } catch { message = String(describing: error) }
     }
 }
