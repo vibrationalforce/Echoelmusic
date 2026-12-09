@@ -1751,7 +1751,8 @@ final class AudioEngine {
     /// of its last buffer, so it does not depend on when in that buffer it is asked, and it is
     /// in the time base that buffer was actually rendered with. It is the line the song plays on
     /// now, also in the output latency after a jump: what a clock is kept in phase with and what a
-    /// take is stamped with. A picture or a light asks `heardTick(in:)`. Nil while stopped.
+    /// take is stamped with. The Field, the lights and the playhead line ask `heardTick(in:)`;
+    /// the video monitor still reads this line. Nil while stopped.
     func heardPosition(atHostTime now: UInt64) -> (tick: Double, samplesPerTick: Double)? {
         reading(atHostTime: now) { anchor, samples in anchor.onLine(samplesAfterBuffer: samples) }
     }
