@@ -148,6 +148,8 @@ struct EchoelStudioApp: App {
                     engine.timecode.begin()
                     engine.timecodeChase.begin()
                 }
+                // A song opened that equals the one before changes no value above, only this.
+                .onChange(of: store.documentGeneration) { phoneMotion.songChanged(store) }
                 .onChange(of: store.project) { _, project in
                     phoneMotion.songChanged(store)
                     documents.projectChanged()
