@@ -117,18 +117,21 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
     /// its server's scheme. `customSRT` names the removed transport so it can say so.
     public var transport: StreamTransport {
         switch self {
-        case .youtube, .youtubeShorts, .facebook, .instagram, .kick, .x, .linkedin, .vimeo: .rtmps
-        case .twitch, .tiktok, .restream, .owncast, .peertube, .customRTMP: .rtmp
+        case .youtube, .youtubeShorts, .twitch, .facebook, .instagram, .kick, .x, .linkedin, .vimeo: .rtmps
+        case .tiktok, .restream, .owncast, .peertube, .customRTMP: .rtmp
         case .customSRT: .srt
         }
     }
 
     /// The ingest server where it is the same for every account; nil where each account or each
-    /// live session gets its own (and for the self-hosted and custom ones).
+    /// live session gets its own (and for the self-hosted and custom ones). Twitch's is the TLS
+    /// address its ingest list names (`url_template_secure`, read 2026-12-09): over plain RTMP
+    /// the stream key crosses the network unencrypted. Restream names no RTMPS ingest, so its
+    /// preset stays plain and says so (`StreamTarget.plaintextNote`).
     public var defaultServer: String? {
         switch self {
         case .youtube, .youtubeShorts: "rtmps://a.rtmps.youtube.com/live2"
-        case .twitch: "rtmp://live.twitch.tv/app"
+        case .twitch: "rtmps://ingest.global-contribute.live-video.net:443/app"
         case .facebook: "rtmps://live-api-s.facebook.com:443/rtmp"
         case .vimeo: "rtmps://rtmp-global.cloud.vimeo.com:443/live"
         case .restream: "rtmp://live.restream.io/live"
@@ -285,6 +288,14 @@ public struct StreamTarget: Codable, Hashable, Identifiable, Sendable {
         // stream name; without both, the server refuses the publish after connecting.
         if url.pathComponents.filter({ $0 != "/" }).count < 2 { throw .noStreamName }
         return url
+    }
+
+    /// Said under the server field when the address is plain RTMP: the stream key, the sound and
+    /// the picture then travel unencrypted, and anyone on the way can read the key and stream
+    /// with it. Nil for RTMPS and for anything that is not an RTMP address (its own error says why).
+    public var plaintextNote: String? {
+        guard transport == .rtmp else { return nil }
+        return "This address is not encrypted (rtmp://): the stream key, sound and picture travel in plain text. Use an rtmps:// address where the service offers one."
     }
 
     /// The server's scheme and host only — what a log line or a status may show. Never the path
