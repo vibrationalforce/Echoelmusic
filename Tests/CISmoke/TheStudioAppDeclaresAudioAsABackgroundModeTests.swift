@@ -2,8 +2,8 @@
 import Foundation
 import XCTest
 
-final class StudioBackgroundAudioModeTests: XCTestCase {
-    func testAppManifestDeclaresAudioAsABackgroundMode() throws {
+final class TheStudioAppDeclaresAudioAsABackgroundModeTests: XCTestCase {
+    func testTheStudioAppDeclaresAudioAsABackgroundMode() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let app = root.appendingPathComponent("EchoelStudio")
