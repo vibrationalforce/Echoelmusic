@@ -85,6 +85,20 @@ final class ShortcutCommandsTests: XCTestCase {
         XCTAssertEqual(ShortcutCommands.sentence(for: Unknown()), "Not done: the song did not take that.")
     }
 
+    func testATrackRequestIsANumberOrPartOfANameAndNoNumberCrashes() throws {
+        var project = Project()
+        for name in ["Bass", "Drums", "Bass Synth"] {
+            try Command.addTrack(id: TrackID(), name: name, kind: .instrument, index: nil).apply(to: &project)
+        }
+        XCTAssertEqual(ShortcutCommands.tracks(matching: " 2 ", in: project).map(\.name), ["Drums"])
+        XCTAssertEqual(ShortcutCommands.tracks(matching: "bass", in: project).map(\.name), ["Bass", "Bass Synth"])
+        XCTAssertEqual(ShortcutCommands.tracks(matching: "", in: project).count, 3)
+        // Before this moved here, the query computed `number - 1` unguarded: Int.min trapped.
+        for edge in ["-9223372036854775808", "9223372036854775807", "0", "-1", "4"] {
+            XCTAssertEqual(ShortcutCommands.tracks(matching: edge, in: project), [], edge)
+        }
+    }
+
     func testASceneIsNamedByItsNumber() throws {
         var project = Project()
         let first = SceneID(), second = SceneID()

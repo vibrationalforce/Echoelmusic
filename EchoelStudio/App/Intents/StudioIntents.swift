@@ -86,10 +86,8 @@ struct TrackQuery: EntityStringQuery {
 
     func entities(matching string: String) async throws -> [TrackEntity] {
         await MainActor.run {
-            let tracks = StudioIntentBridge.shared.store?.project.tracks ?? []
-            let wanted = string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if let number = Int(wanted), tracks.indices.contains(number - 1) { return [TrackEntity(tracks[number - 1])] }
-            return tracks.filter { $0.name.lowercased().contains(wanted) }.map(TrackEntity.init)
+            guard let project = StudioIntentBridge.shared.store?.project else { return [] }
+            return ShortcutCommands.tracks(matching: string, in: project).map(TrackEntity.init)
         }
     }
 

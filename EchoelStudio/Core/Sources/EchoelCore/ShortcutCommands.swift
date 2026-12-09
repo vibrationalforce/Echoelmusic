@@ -90,6 +90,19 @@ public enum ShortcutCommands {
         }
     }
 
+    /// The tracks a spoken or typed request may mean, for Siri to offer: the track with that number
+    /// (1-based), else every track whose name contains the words, ignoring case. Any number is safe,
+    /// however large or negative; one with no track is matched as text.
+    public static func tracks(matching request: String, in project: Project) -> [Track] {
+        let wanted = request.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // `number >= 1` before `number - 1`: "-9223372036854775808" would overflow it (as in `AgentTools.track`).
+        if let number = Int(wanted), number >= 1, number <= project.tracks.count {
+            return [project.tracks[number - 1]]
+        }
+        guard !wanted.isEmpty else { return project.tracks }
+        return project.tracks.filter { $0.name.lowercased().contains(wanted) }
+    }
+
     /// The scene a spoken number names, 1-based in the session's order.
     public static func scene(number: Int, in project: Project) throws -> SceneID {
         guard number >= 1, number <= project.scenes.count else {
