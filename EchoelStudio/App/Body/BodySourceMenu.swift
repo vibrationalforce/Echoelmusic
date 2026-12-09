@@ -117,6 +117,15 @@ struct BodySourceMenu: View {
                     _ = documents.attempt(edits, title: "Recorded Motion in Exports")
                 }
                 .disabled(phoneMotion.isRecording)
+                // Excluding keeps the takes in the song file; this is the one way to take them out of it.
+                Button("Delete Recorded Motion", systemImage: "trash", role: .destructive) {
+                    guard document == store.documentGeneration else { return }
+                    let edits: [Command] = store.project.bodyTakes
+                        .filter { PhoneMotion.sources.contains($0.source) }
+                        .map { .removeBodyTake($0.source) }
+                    _ = documents.attempt(edits, title: "Delete Recorded Motion")
+                }
+                .disabled(phoneMotion.isRecording)
             }
             if let message = phoneMotion.takeMessage { Text(message) }
         }
