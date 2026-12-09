@@ -1529,12 +1529,28 @@ struct SongMenu: View {
                 Button("Song Settings…", systemImage: "slider.horizontal.3") { router.sheet = .renameSong }
                     .disabled(documents.packageIsBusy)
                 // The song itself, with its audio, for another device running Echoel Studio.
-                Button("Share Song…", systemImage: "square.and.arrow.up.on.square") {
+                Button(store.project.hasRecordedBodyData ? "Share Song without Recorded Body Data…" : "Share Song…",
+                       systemImage: "square.and.arrow.up.on.square") {
                     Task {
                         if let url = await documents.shareSong(plugins: engine.plugins) { router.share(url) }
                     }
                 }
                 .disabled(documents.isExporting)
+                if store.project.hasRecordedPhoneMotion {
+                    Button("Share Song Including Recorded Phone Motion…", systemImage: "square.and.arrow.up.on.square") {
+                        // Consent applies to the song the user selected, never a later document.
+                        let generation = store.documentGeneration
+                        Task { @MainActor in
+                            guard generation == store.documentGeneration else { return }
+                            if let url = await documents.shareSong(plugins: engine.plugins,
+                                                                   recordedBodyData: .includePhoneMotion) {
+                                router.share(url)
+                            }
+                        }
+                    }
+                    .accessibilityHint("Includes saved movement control curves in the shared project. Other recorded body sources stay out.")
+                    .disabled(documents.isExporting)
+                }
                 // Every sound, video and picture the device holds for Echoel, to hear and place (Recovery 7).
                 Button("Browser…", systemImage: "square.grid.2x2") { router.sheet = .browser }
                 // A Standard MIDI File as new instrument tracks; an empty song takes its tempo and meter.
