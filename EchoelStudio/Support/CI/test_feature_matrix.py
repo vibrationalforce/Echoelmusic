@@ -66,11 +66,40 @@ class StudioMatrixContractTests(unittest.TestCase):
         self.assertTrue(any("device claim" in x for x in VALIDATE(d, MD)))
 
 
-    def test_markdown_status_must_match_json(self):
+    def test_markdown_must_be_the_rendering_of_the_json(self):
         d = copy.deepcopy(DATA)
         row = d["rows"][0]
-        row["status"] = "PROPOSED" if row["status"] != "PROPOSED" else "DRAFT_ONLY"
-        self.assertTrue(any("status differs" in x for x in VALIDATE(d, MD)))
+        row["feature"] = row["feature"] + " (edited only in JSON)"
+        self.assertTrue(any("not the rendering" in x for x in VALIDATE(d, MD)))
+
+    def test_hand_edited_markdown_fails(self):
+        md = MD.replace("NEVER_TESTED_ON_RECORD", "DEVICE_VERIFIED", 1)
+        self.assertTrue(any("not the rendering" in x for x in VALIDATE(DATA, md)))
+
+    def test_undeclared_dimension_state_fails(self):
+        d = copy.deepcopy(DATA)
+        d["rows"][0]["dimensions"]["automated_tests"]["state"] = "GREEN"
+        self.assertTrue(any("not declared" in x for x in VALIDATE(d, MD)))
+
+    def test_current_candidate_cannot_claim_a_device_result(self):
+        d = copy.deepcopy(DATA)
+        d["rows"][0]["dimensions"]["device_host_acceptance"]["current_candidate"] = "PASS"
+        self.assertTrue(any("current_candidate must stay NOT_TESTED" in x for x in VALIDATE(d, MD)))
+
+    def test_device_history_entry_needs_build_and_verdict(self):
+        d = copy.deepcopy(DATA)
+        dev = d["rows"][0]["dimensions"]["device_host_acceptance"]
+        dev["history"] = [{"date": "2026-12-01", "build": "latest", "device": "iPhone",
+                           "observed": "x", "verdict": "OK"}]
+        self.assertTrue(any("numeric build" in x for x in VALIDATE(d, MD)))
+
+    def test_never_tested_contradicts_a_recorded_result(self):
+        d = copy.deepcopy(DATA)
+        dev = d["rows"][0]["dimensions"]["device_host_acceptance"]
+        dev["state"] = "NEVER_TESTED_ON_RECORD"
+        dev["history"] = [{"date": "2026-12-01", "build": 10098, "commit": "0" * 9,
+                           "device": "iPhone", "observed": "x", "verdict": "PASS"}]
+        self.assertTrue(any("contradicts NEVER_TESTED_ON_RECORD" in x for x in VALIDATE(d, MD)))
 
     def test_missing_owner_path_fails_when_tree_is_given(self):
         d = copy.deepcopy(DATA)

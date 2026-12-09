@@ -1,18 +1,18 @@
 {
-  "schema": "echoelmusic-studio-feature-evidence-v1",
-  "snapshot_date": "2026-12-08",
+  "schema": "echoelmusic-studio-feature-evidence-v2",
+  "snapshot_date": "2026-12-09",
   "metadata": {
     "purpose": "Trace known functionality and concepts for Claude Code without treating drafts as shipped. This is a finite audit snapshot, not an exhaustive proof of all future requirements.",
     "primary_repo": "vibrationalforce/Echoelmusic",
     "default_branch": "main",
-    "main_sha": "071d3f86a43a72d84e810a422e8ec6e172f9e18b",
-    "integrated_candidate_pr": 569,
-    "integrated_candidate_sha": "8d95307b6557866163b743b35bbb79a1cdb7fd73",
+    "main_sha": "034665ba74aeed02d8570b29101f5e60408d1662",
+    "integrated_candidate_pr": 601,
+    "integrated_candidate_sha": "28295d2652c8e862e0d861708c1c29d173f71a86",
     "baseline_matrix_pr": 561,
     "baseline_matrix_sha": "cafe4d036cda6a9e46760e1ad483c0a3e239ab9e",
     "private_governance_repo": "vibrationalforce/echoelmusic-intern",
     "private_governance_condition": "DEFAULT_BRANCH_README_ONLY; private PR #3 on separate head; must authorize and inspect, never copy its contents",
-    "release_note": "Studio 1.0 (10101) App Store Connect VALID for the upload run on pr563 (9d0e02f9, run 47701353809) but user device still reports 10098. Group access unconfirmed.",
+    "release_note": "TestFlight 10098 is version 11.0.0 (run 47176834203) and 10101 is version 1.0 (run 47701353809, source 9d0e02f9); both App Store Connect VALID, both iOS only. The version moved to 1.0 in commit 6487b81db, which is on the #601 candidate and not on main (main still says 11.0.0). TestFlight lists builds per version, so 1.0 (10101) is a separate version from 11.0.0 (10098). The platform step of run 47701353809 could not read the tester groups (betaGroups HTTP 403 for the API key), and no workflow assigns a build to an external group. Installation by a musician is unconfirmed.",
     "format_note": "Base source from #561 referred to format 5; integration #569 browser work supports format 1–7. Validate exact schema and tests on each candidate SHA.",
     "no_side_effects": "Documentation-only branch; does not merge, sign, run a release marker or upload.",
     "owner_path_audit": "Exact path existence checked against complete Git trees of #569, #574 and #575 on 2026-12-08. A present path does not prove a feature or normal UI route. UNMAPPED indicates no proven file owner.",
@@ -21,7 +21,7 @@
     "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass."
   },
   "provenance_refs": {
-    "main": "071d3f86a43a72d84e810a422e8ec6e172f9e18b",
+    "main": "034665ba74aeed02d8570b29101f5e60408d1662",
     "pr561": "cafe4d036cda6a9e46760e1ad483c0a3e239ab9e",
     "pr563": "9d0e02f95e15a306c2eef6aea031277685022467",
     "pr565": "4b5c2a986dfdb59df7bfeaeb88b7fccdb6aaf305",
@@ -36,7 +36,9 @@
     "pr573": "fa4bff8924eaf89a7e7d32e9e66614f228a7d5da",
     "pr468": "5d2a5f60b701407818ae0fe91a23bc06bff4a20e",
     "pr476": "3f57d9f71280324b9d2400221ca61c5924507553",
-    "pr572": "571e05c32899e7b6620a1add8d1cc096fa656240"
+    "pr572": "571e05c32899e7b6620a1add8d1cc096fa656240",
+    "pr601": "28295d2652c8e862e0d861708c1c29d173f71a86",
+    "build10101": "9d0e02f95e15a306c2eef6aea031277685022467"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -46,7 +48,9 @@
     "#569 → #574 Nerve-inspired groove@2ecfa446 (sibling draft)",
     "#569 → #575 Redux-inspired phrase@8b2041a1 (sibling draft)",
     "#561 feature register@cafe4d03 is separate and not automatically included in #569",
-    "private echoelmusic-intern PR #3 is open; not merged into its default README-only branch"
+    "#590 watch-lost-status@e673a817d (contains #569) → #601 release convergence",
+    "#601 merges #600, #591, #596, #598, #593, #594, #595, #597, #589 (+#588), #574, #575, #592 (+#576); #599 cherry-picked",
+    "#601 head @28295d265 is the integration baseline of this snapshot; main @034665ba7 does not contain it"
   ],
   "ci_evidence": [
     {
@@ -129,6 +133,36 @@
         "tree": "pr569",
         "found": "entry=App/Views/SoundPanel.swift:234 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests (3)",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "InstrumentPathTests",
+            "SynthEngineTests",
+            "SynthKernelTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -152,6 +186,35 @@
         "tree": "pr569",
         "found": "entry=SoundPanel.swift:213 preset menu path=.loadInstrumentPreset tests=BassLineTests (4), InstrumentTests (2); no own-preset save for built-in synth, no save/recall test",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "BassLineTests",
+            "InstrumentTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -169,7 +232,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-004",
@@ -192,6 +281,34 @@
         "tree": "pr569",
         "found": "entry=App/Views/IdeaView.swift:69/72/178 path=IdeaEngine.swift:135 -> documents.attempt -> store.perform tests=IdeaEngineTests testRecordedKickTimingAndAccentsDriveEditableBassWithOneUndo (+3); owner is IdeaEngine not CreativeSongTool; audition untested",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "IdeaEngineTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -209,7 +326,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-006",
@@ -226,7 +369,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-007",
@@ -249,6 +418,37 @@
         "tree": "pr569",
         "found": "entry=App/Views/StandardEffectPanel.swift:36 KeyInputField path=.setInsertKeyInput tests=KeyInputTests (4, >10 dB duck), CompressorKeyKernelTests, SquishKeyKernelTests, InsertTests",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "CompressorKeyKernelTests",
+            "InsertTests",
+            "KeyInputTests",
+            "SquishKeyKernelTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -272,6 +472,38 @@
         "tree": "pr569",
         "found": "entry=StandardEffectPanel.swift:89 Vary, :45 Randomize, :64 XY Pad tests=RandomizeEffectTests, EffectPresetGeneratorTests, EffectPadTests (2), EffectVariationTests, EffectPresetsTests",
         "remaining": "Vary and preset choose + undo untested (PluginHost in App)"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "EffectPadTests",
+            "EffectPresetGeneratorTests",
+            "EffectPresetsTests",
+            "EffectVariationTests",
+            "RandomizeEffectTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -295,6 +527,37 @@
         "tree": "pr569",
         "found": "entry=App/Views/EffectsView.swift:254 add, :210 bypass tests=GranularFreezeKernelTests (2), MultibandLimiterKernelTests (2), StoredNamesTests, InsertTests",
         "remaining": "no audible bypass test, no freeze state reload test"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "GranularFreezeKernelTests",
+            "InsertTests",
+            "MultibandLimiterKernelTests",
+            "StoredNamesTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -318,6 +581,38 @@
         "tree": "pr569",
         "found": "entry=StandardEffectPanel.swift:110/136 Use Song Key path=writer.setGroup tests=StandardEffectUnitTests testTheHarmonizerTakesTheSongsKeyThroughItsHost, EffectKernelTests (4), PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "EffectKernelTests",
+            "HarmonizerTests",
+            "HarmonyStyleTests",
+            "PitchCorrectorTests",
+            "StandardEffectUnitTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -335,7 +630,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-012",
@@ -352,7 +673,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-013",
@@ -369,7 +716,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-014",
@@ -386,7 +759,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-015",
@@ -403,7 +802,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-016",
@@ -426,6 +851,37 @@
         "tree": "pr569",
         "found": "entry=StudioView.swift:1041 record path=RecordController.record :197 tests=RecordingTests (2), LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "CountInTests",
+            "LoopRecordingTests",
+            "RecordingTests",
+            "TakeCompTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -449,6 +905,38 @@
         "tree": "pr569",
         "found": "entry=StudioView.swift:1990/1994 MIDI 2.0 toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests (5), MPEPerformanceTests (5), UMPTests (18), MPELiveThruTests, MPEZoneTests",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "MIDI2PerformanceTests",
+            "MPELiveThruTests",
+            "MPEPerformanceTests",
+            "MPEZoneTests",
+            "UMPTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
       }
     },
     {
@@ -472,6 +960,37 @@
         "tree": "pr569",
         "found": "entry=App/Views/ClipEditorView.swift:599 Lasso, AutomationViews.swift:184/199 tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests",
         "remaining": "automation add/delete/nudge point logic and keyboard bindings untested"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "AutomationTests",
+            "NoteEditingTests",
+            "NoteSelectionTests",
+            "StepEditingTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -495,6 +1014,37 @@
         "tree": "pr569",
         "found": "entry=App/Views/SessionView.swift:230 Loop Points -> LoopPointsView.swift:143 path=documents.attempt \"Change Loop Points\" tests=LoopPointsTests (3), ClipWarpTests, AudioClipLoopPointsTests (2), ClipWarpPlaybackTests (3)",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "AudioClipLoopPointsTests",
+            "ClipWarpPlaybackTests",
+            "ClipWarpTests",
+            "LoopPointsTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -518,6 +1068,38 @@
         "tree": "pr569",
         "found": "entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests (4), EngineCoreTests (3), StemRenderTests, DelayCompensationTests, MixModulationTests",
         "remaining": "reset action and master fader audio change untested"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "DelayCompensationTests",
+            "EngineCoreTests",
+            "MixModulationTests",
+            "SendTests",
+            "StemRenderTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -535,7 +1117,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-022",
@@ -558,6 +1166,36 @@
         "tree": "pr569",
         "found": "entry=StudioView.swift:1565 Export WAV, :1649 Stems, ArrangeView.swift:1700 Bake path=DocumentController.exportWAV :1064, bakeEffects :2661 -> RegionBake.render tests=ExportTests (3), RegionBakeTests (2), RegionBakingTests (2), harness reference.py:286 mix=sum stems",
         "remaining": "no reopen-baked sample equality; no freeze action"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ExportTests",
+            "RegionBakeTests",
+            "RegionBakingTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -581,6 +1219,36 @@
         "tree": "pr569",
         "found": "entry=StudioView.swift:582/588 undo/redo, :1480 open path=ProjectStore.undo/redo, DocumentController.open :586/saveNow :761 tests=ProjectStoreTests testEveryCommandIsOneUndoStepWithItsTitle, ProjectLibraryTests (2), ProjectCodecTests",
         "remaining": "DocumentController only via harness"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ProjectCodecTests",
+            "ProjectLibraryTests",
+            "ProjectStoreTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -598,7 +1266,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-025",
@@ -615,7 +1309,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-026",
@@ -632,7 +1352,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-027",
@@ -649,7 +1395,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-028",
@@ -672,6 +1444,34 @@
         "tree": "pr569",
         "found": "entry=App/Views/MappingPresetView.swift:79/87/101/105 path=MappingPreset.preview -> Preview.apply -> store.perform tests=MappingPresetTests (5, 12 presets)",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "MappingPresetTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -689,7 +1489,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-030",
@@ -706,7 +1532,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-031",
@@ -729,6 +1581,34 @@
         "tree": "pr569",
         "found": "entry=BodySourceMenu.swift:87 Shake to Play Kick path=PhoneMotionSource.selectShakeTrack :93, ShakeTrigger.take tests=ShakeTriggerTests (3, detector only); no freeze option",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ShakeTriggerTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -752,6 +1632,35 @@
         "tree": "pr569",
         "found": "entry=MappingPresetView.swift:46/55, SpatialObjectView.swift:35 tests=PointingCalibrationTests (3), BodyChannelTests S03; multi-source fusion NOT_FOUND (sources exclusive)",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "BodyChannelTests",
+            "PointingCalibrationTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -775,6 +1684,38 @@
         "tree": "pr569",
         "found": "entry=BodySourceMenu.swift:46 path=HeartRateStrap.swift tests=HeartRateMeasurementTests, HRVCoherenceTests, BreathEstimatorTests, StrapBeatHistoryTests, BodySourceLogTests; no end-to-end CoreBluetooth test",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "BodySourceLogTests",
+            "BreathEstimatorTests",
+            "HRVCoherenceTests",
+            "HeartRateMeasurementTests",
+            "StrapBeatHistoryTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -792,7 +1733,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-035",
@@ -809,7 +1776,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "DEFERRED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-036",
@@ -832,6 +1825,32 @@
         "tree": "pr569",
         "found": "entry=Native/Watch/EchoelWatchApp.swift:29/32, App/Connections/WatchRemoteMenu.swift path=WatchTransportRemote.command -> WatchTransportController.receive tests=WatchTransportAcceptance (watch-pair.sh), WatchStatusDelivery/check.sh (+lost, #590); hand tracking NOT_FOUND",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "TESTS_NOT_RESOLVED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
       }
     },
     {
@@ -849,7 +1868,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-038",
@@ -866,7 +1911,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-039",
@@ -889,6 +1960,34 @@
         "tree": "pr569",
         "found": "entry=MixerView.swift:96 -> SpatialObjectView :53/54/57 tests=SpatialObjectTests (3); no VBAP, no trajectory editor",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "SpatialObjectTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
       }
     },
     {
@@ -906,7 +2005,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-041",
@@ -923,7 +2048,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-042",
@@ -943,7 +2094,33 @@
       "ownership_ref": "pr569",
       "supporting_refs": [
         "pr476"
-      ]
+      ],
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-043",
@@ -966,6 +2143,36 @@
         "tree": "pr569",
         "found": "entry=StudioView.swift:1681, IAMFExportView.swift:71 path=exportImmersive :1397 tests=ADMExportTests (3), IAMFExportTests (2), ADMBWFTests, iamf-reference.sh iamfdec decode; no ADM external renderer, no multichannel monitor",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ADMBWFTests",
+            "ADMExportTests",
+            "IAMFExportTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
       }
     },
     {
@@ -989,6 +2196,34 @@
         "tree": "pr569",
         "found": "entry=FieldWindow.swift:159 Beat Haptics tests=FieldHapticsTests (4, fake output); breath/audio haptics NOT_FOUND",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "FieldHapticsTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1012,6 +2247,35 @@
         "tree": "pr569",
         "found": "entry=VideoWindow StudioView.swift:232 path=VideoMonitor.step (heardPosition) tests=VideoPlanTests (2), FieldTests; no measured A/V sync",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "FieldTests",
+            "VideoPlanTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1035,6 +2299,35 @@
         "tree": "pr569",
         "found": "entry=VideoExportView.swift:61/81, StreamingView.swift:48 tests=StreamLifecycleTests (2), StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "StreamLifecycleTests",
+            "StreamingTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1058,6 +2351,32 @@
         "tree": "pr569",
         "found": "entry=EchoelStudio/App/Agent/FilmDirectorView.swift:215 path=FilmHapExport.render (App/Agent/FilmHapExport.swift:48) tests=acceptance runner only (Support/MediaAcceptance/FilmDirectorAcceptance.swift:81, verify-stage-hap.py); NDI/Dante/AES67/VTX not found",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "TESTS_NOT_RESOLVED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
       }
     },
     {
@@ -1081,6 +2400,35 @@
         "tree": "pr569",
         "found": "entry=App/Agent/AgentView.swift:21 PhraseContinuationView; ClipCompositionView.swift:70 path=PhraseContinuation.preview -> CreativeSongTool.Preview.apply -> store.perform tests=PhraseContinuationTests (3), ClipCompositionTests testContinuationLearnsFromAddressedClipAndAddsOneUndoableClipToItsTrack",
         "remaining": "PhraseContinuationView preview is text only, no audition test"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ClipCompositionTests",
+            "PhraseContinuationTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1104,6 +2452,34 @@
         "tree": "pr569",
         "found": "entry=App/Agent/SongToolsView.swift (Preview :21 Apply :40 Undo :52) path=CreativeSongTool.preview -> Preview.apply -> store.perform tests=CreativeSongToolTests (5); NOTE 15 tools in CreativeSongTool, matrix says 16",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "CreativeSongToolTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1127,6 +2503,35 @@
         "tree": "pr569",
         "found": "entry=App/Agent/EchoelAILanguageView.swift:30/49/61 (iOS 26, model available) path=EchoelAIRequest.prepare -> Preview.apply tests=EchoelAIProposalTests (10), EchoelAIWireTests",
         "remaining": "fixed JSON, no real model run in CI"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "EchoelAIProposalTests",
+            "EchoelAIWireTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1150,6 +2555,35 @@
         "tree": "pr569",
         "found": "tests=EchoelAIProposalTests testDependentSongPlanPreviewsEveryStepAndUndoesAsOneEdit (+3), EchoelAIWireTests testPlanBoundsPreserveOrderingAndRejectMalformedOrUnsupportedSteps",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "EchoelAIProposalTests",
+            "EchoelAIWireTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1173,6 +2607,35 @@
         "tree": "pr569",
         "found": "path=EchoelAIWire.prompt (Core EchoelAIWire.swift:102) tests=EchoelAIWireTests testSongAndRequestCannotBreakDataDelimiters, AgentToolsTests testSongNamesStayInsideSingleLineJSONStringValues",
         "remaining": "escaping proven, not model behaviour; AgentTools.describe/songDataBlock unused in App"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "AgentToolsTests",
+            "EchoelAIWireTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1191,7 +2654,33 @@
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "UNMAPPED",
       "ownership_ref": null,
-      "origin_note": "Legacy experimental model probe only, not active Studio language proposal"
+      "origin_note": "Legacy experimental model probe only, not active Studio language proposal",
+      "dimensions": {
+        "implementation": {
+          "state": "RESEARCH"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-054",
@@ -1214,6 +2703,32 @@
         "tree": "pr569",
         "found": "no route selection, only on-device SystemLanguageModel",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NO_ENTRY",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
       }
     },
     {
@@ -1237,6 +2752,35 @@
         "tree": "pr569",
         "found": "entry=App/Views/IdeaView.swift:87, ClipCompositionView.swift:66 tests=InterferencePulseTests (4), ClipCompositionTests testInterferenceAccentsUseMeterAndSeedAndChangeOnlySelectedVelocities; \"simulated\" wording untested",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PINNED",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ClipCompositionTests",
+            "InterferencePulseTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1260,6 +2804,32 @@
         "tree": "pr569",
         "found": "developer tool Core/Evaluation/compare.py replay; not in CI",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
       }
     },
     {
@@ -1283,6 +2853,34 @@
         "tree": "pr569",
         "found": "entry=App/Jam/JamView.swift:70/73/164 tests=Engine JamTests (simulated link, 4); no real transport or device test",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "JamTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1306,6 +2904,34 @@
         "tree": "pr569",
         "found": "entry=JamView.swift:221 path=JamSession.share (:310) tests=JamTests (4, names only); no test of JamSession.share itself",
         "remaining": "App glue untested (no App test target); no real two-device transport test"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "JamTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1329,6 +2955,32 @@
         "tree": "pr569",
         "found": "nearby only (JamLink.swift:28)",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NO_ENTRY",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
       }
     },
     {
@@ -1346,7 +2998,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-061",
@@ -1363,7 +3041,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-062",
@@ -1386,6 +3090,32 @@
         "tree": "pr569",
         "found": "entry=docs/one-clock.html button#sound :118; no tests; page cannot display time deviation",
         "remaining": ""
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr569"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
       }
     },
     {
@@ -1403,7 +3133,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Pads and native MIDI export",
       "ownership_check": "PR574_TREE",
-      "ownership_ref": "pr574"
+      "ownership_ref": "pr574",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-064",
@@ -1420,7 +3176,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Pads",
       "ownership_check": "PR574_TREE",
-      "ownership_ref": "pr574"
+      "ownership_ref": "pr574",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-065",
@@ -1437,7 +3219,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Pads",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-066",
@@ -1454,7 +3262,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Drums",
       "ownership_check": "PR574_TREE",
-      "ownership_ref": "pr574"
+      "ownership_ref": "pr574",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-067",
@@ -1471,7 +3305,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-068",
@@ -1488,7 +3348,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-069",
@@ -1505,7 +3391,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-070",
@@ -1523,7 +3435,33 @@
       "target": "AUv3/standalone",
       "ownership_check": "UNMAPPED",
       "ownership_ref": null,
-      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed"
+      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed",
+      "dimensions": {
+        "implementation": {
+          "state": "RESEARCH"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-071",
@@ -1540,7 +3478,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Sampler",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "RESEARCH"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-072",
@@ -1557,7 +3521,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-073",
@@ -1574,7 +3564,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-074",
@@ -1591,7 +3607,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI2",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-075",
@@ -1608,7 +3650,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Desktop DAW",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-076",
@@ -1625,7 +3693,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "REAPER",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "FILE_REFERENCE_HOST_OPEN"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-077",
@@ -1642,7 +3736,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "AAF",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "FILE_REFERENCE_HOST_OPEN"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-078",
@@ -1659,7 +3779,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Browser",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "CI_PASS_EARLIER_CANDIDATE",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-079",
@@ -1676,7 +3822,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Film",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-080",
@@ -1693,7 +3865,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Film",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-081",
@@ -1710,7 +3908,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Film",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-082",
@@ -1727,7 +3951,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Film",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-083",
@@ -1744,7 +3994,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Video",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-084",
@@ -1761,7 +4037,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "HAP",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "CI_FAILING",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-085",
@@ -1778,7 +4080,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "HEVC alpha",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-086",
@@ -1795,7 +4123,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Spatial video",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-087",
@@ -1812,7 +4166,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Live/Export",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-088",
@@ -1829,7 +4209,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "ADM-OSC",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-089",
@@ -1846,7 +4252,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "iPhone",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-090",
@@ -1863,7 +4295,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "iPhone",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-091",
@@ -1880,7 +4338,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "On-device AI",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-092",
@@ -1897,7 +4381,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "iOS 26+",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-093",
@@ -1914,7 +4424,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "AI security",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-094",
@@ -1931,7 +4467,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Composer",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-095",
@@ -1948,7 +4510,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "DAWproject",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-096",
@@ -1965,7 +4553,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "EDL",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-097",
@@ -1983,7 +4597,33 @@
       "target": "Resolve",
       "ownership_check": "UNMAPPED",
       "ownership_ref": null,
-      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed"
+      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed",
+      "dimensions": {
+        "implementation": {
+          "state": "RESEARCH"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-098",
@@ -2001,7 +4641,33 @@
       "target": "Houdini",
       "ownership_check": "UNMAPPED",
       "ownership_ref": null,
-      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed"
+      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed",
+      "dimensions": {
+        "implementation": {
+          "state": "RESEARCH"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-099",
@@ -2018,7 +4684,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "macOS AUv3",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "CI_PASS_EARLIER_CANDIDATE",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-100",
@@ -2035,7 +4727,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "macOS",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "CI_PASS_EARLIER_CANDIDATE",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-101",
@@ -2052,7 +4770,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "visionOS",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "CI_PASS_EARLIER_CANDIDATE",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-102",
@@ -2069,7 +4813,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "tvOS",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "CI_PASS_EARLIER_CANDIDATE",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-103",
@@ -2086,7 +4856,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "watchOS",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "CI_FAILING",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-104",
@@ -2103,7 +4899,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "watchOS",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "CI_FAILING",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-105",
@@ -2120,7 +4942,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "iPadOS",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-106",
@@ -2137,7 +4985,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Android",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-107",
@@ -2154,7 +5028,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Windows",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-108",
@@ -2171,7 +5071,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Linux",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-109",
@@ -2188,7 +5114,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Web",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-110",
@@ -2205,7 +5157,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "VST3",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-111",
@@ -2222,7 +5200,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "CLAP",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-112",
@@ -2239,7 +5243,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "DAW hosts",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-113",
@@ -2260,7 +5290,33 @@
       "supporting_refs": [
         "pr569"
       ],
-      "origin_note": "Separate two-Link-SDK-peer diagnostic #572, not an embedded Ableton Live/iOS Link integration"
+      "origin_note": "Separate two-Link-SDK-peer diagnostic #572, not an embedded Ableton Live/iOS Link integration",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-114",
@@ -2277,7 +5333,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "USB/DIN",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-115",
@@ -2294,7 +5376,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Spatial rigs",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-116",
@@ -2311,7 +5419,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "DMX",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-117",
@@ -2328,7 +5462,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "iPhone",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-118",
@@ -2345,7 +5505,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Engine",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-119",
@@ -2362,7 +5548,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Engine",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-120",
@@ -2379,7 +5591,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "TestFlight",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-121",
@@ -2396,7 +5634,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Signing",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "DRAFT_UNMAPPED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-122",
@@ -2413,7 +5677,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Xcode",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-123",
@@ -2430,7 +5720,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Private",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "UNMEASURED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-124",
@@ -2448,7 +5764,33 @@
       "target": "Research",
       "ownership_check": "UNMAPPED",
       "ownership_ref": null,
-      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed"
+      "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed",
+      "dimensions": {
+        "implementation": {
+          "state": "RESEARCH"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-125",
@@ -2465,7 +5807,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "AirPods",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-126",
@@ -2482,7 +5850,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "AirPlay",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-127",
@@ -2499,7 +5893,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "CarPlay",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "DEFERRED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-128",
@@ -2516,7 +5936,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Stage",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     },
     {
       "id": "ST-129",
@@ -2533,7 +5979,33 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Whole product",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     },
     {
       "id": "ST-130",
@@ -2550,7 +6022,102 @@
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Cross-platform",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "NOT_TRACED",
+          "tree": null
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     }
-  ]
+  ],
+  "narrative": {
+    "preamble": [
+      "**Snapshot 2026-12-09.** A handover for Claude Code and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
+      "**Baseline:** the release candidate [#601](https://github.com/vibrationalforce/Echoelmusic/pull/601) (branch `claude/release-convergence-20261209`). Exact SHAs are in `provenance_refs`. Entry-point pins were read on the earlier #569 tree, which #601 contains.",
+      "**Not a completion percentage.** Each action carries six separate dimensions. A step in one dimension never implies another: a file is not a feature, a green test is not a device result, and a VALID upload is not an installed app.",
+      "**Privacy boundary:** the private repository holds founder decisions and research. This public matrix holds only public technical facts and opaque references."
+    ],
+    "dimensions_intro": "Every action is described in six dimensions. The states and their counts below are computed from the JSON; the rule that sets each state is written next to it.",
+    "history_intro": "Results from devices and host apps, each with its TestFlight build and, where recorded, the source commit. `current_candidate` is separate: the #601 candidate has not been built for a device, so a result on an earlier build says nothing about it, and `NEVER_TESTED_ON_RECORD` means no result for any build was found.",
+    "legacy_intro": "The single evidence label from the 2026-12-08 audit is kept for continuity. It summarises; the six dimensions above decide.",
+    "release_blockers": [
+      "**#601 candidate**: Linux (Core, DSP, Engine), the offline browser mixer in three engines and the secret scan passed on the head. Every Apple job (app, packages, Mac, Watch pair, tv, vision, media export) was still queued when this snapshot was taken.",
+      "**#569 (contained in #601)**: Apple platforms run [48086358816](https://github.com/vibrationalforce/Echoelmusic/actions/runs/48086358816) failed in two jobs: the paired Watch/iPhone transport test and the Apple media decoded-reference check.",
+      "**TestFlight**: 10098 is version 11.0.0 and 10101 is version 1.0; both VALID, iOS only. The version change is commit `6487b81db`, on the candidate and not on main. The tester groups could not be read (HTTP 403 for the API key), and no workflow gives a build to an external group, so installation by a musician is unconfirmed.",
+      "**Private context**: founder decisions live in a private repository. Never claim implicit access."
+    ],
+    "rows_intro": "Columns: the six dimensions, then the legacy evidence label and the branch the evidence came from. A row stays open until the ordinary UI path, the canonical song flow, the clock and an externally observed output have been checked.",
+    "pins_intro": "Read on the #569 tree, which #601 contains. PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. A pin is not a replay, not CI on that tree and not a device result.",
+    "trace_contract": [
+      "Identify the **exact** checkout, PR head, code owner and compiler/CI run. `main` is never inferred from a green draft job.",
+      "Reproduce the musician action via the ordinary UI. Every edit goes through `ProjectStore.perform`, the canonical song format, command catalog and undo chain.",
+      "Correlate the musical timebase with audio sample time, MIDI timestamps, film frame PTS, ADM/OSC/DMX output and haptics *when involved*. Missing clocks are an explicit blocker.",
+      "Check the actual output with a separate decoder or receiver. Do not equate unit tests or unsigned builds with hardware acceptance.",
+      "Keep real-time render free of allocations, locks, ObjC, network and file I/O. Preserve the stable song schema; migrate, never silently change a golden test.",
+      "Privacy: this public matrix contains **only public technical facts and opaque references**. Do not copy private documents or expose credentials.",
+      "Promotion is per dimension and auditable: record the exact SHA, build, command, output and date for each step. A device result names its build; a result on an earlier build never promotes the current candidate.",
+      "Audio-tool inspirations are workflow research only unless source, rights, implementation and a named PR are demonstrated; no proprietary DSP, samples or presets are copied."
+    ],
+    "closing": "See the [full Claude Code handover](FEATURE_MATRIX_HANDOVER.md) for branch selection, verification commands and the open integration tasks. TestFlight availability is confirmed only by an installation on a device."
+  },
+  "dimension_semantics": {
+    "implementation": {
+      "OWNER_PATH_ON_MAIN": "The mapped owner file exists on main. A file is not the feature; see integration.",
+      "OWNER_PATH_ON_CANDIDATE": "The mapped owner file exists on the #601 candidate tree, not on main.",
+      "DRAFT_UNMAPPED": "Draft work without a proven owner file on the candidate tree.",
+      "PROPOSED": "Requirement or architecture intention only.",
+      "RESEARCH": "Research or feasibility only; no implementation intended yet.",
+      "DEFERRED": "Explicitly disabled or deferred for product safety.",
+      "UNMEASURED": "Not measurable from this checkout (access missing)."
+    },
+    "integration": {
+      "ENTRY_PINNED": "A reachable UI entry, the canonical action path and behaviour tests were read in code.",
+      "ENTRY_PARTIAL": "An entry exists, but part of the action or its tests is missing.",
+      "NO_ENTRY": "No entry point found for the musician action.",
+      "NOT_TRACED": "The entry path has not been traced yet. Not a negative result."
+    },
+    "automated_tests": {
+      "LINUX_CI_PASS_ON_CANDIDATE": "Every named test class lives in Core, DSP or Engine, and the Linux CI job on the #601 head passed. The app layer that calls them has no test target.",
+      "TESTS_NOT_RESOLVED": "A test was named in the entry pin but no test class could be resolved to a file on the candidate.",
+      "CI_FAILING": "A CI job covering this action failed on an earlier candidate; see release blockers.",
+      "CI_PASS_EARLIER_CANDIDATE": "CI passed on an earlier candidate; not re-run on #601 for this action.",
+      "NOT_TRACED": "No named test was traced to this action."
+    },
+    "independent_validation": {
+      "FILE_REFERENCE_HOST_OPEN": "A separate decoder or reference read the output file on a candidate; host and device remain.",
+      "NONE": "No independent check of the result yet."
+    },
+    "device_host_acceptance": {
+      "PASS_EARLIER_BUILD": "Passed on a device or in a host with an earlier TestFlight build; not repeated on the current candidate.",
+      "PARTIAL_EARLIER_BUILD": "Partly passed on a device with an earlier build.",
+      "FAIL_EARLIER_BUILD": "Failed on a device with an earlier build; a fix has to be re-checked on a device.",
+      "NEVER_TESTED_ON_RECORD": "No device or host result recorded for any build."
+    },
+    "distribution": {
+      "OWNER_PATH_IN_UPLOADED_BUILD": "The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed). A file is not proof the feature was in it.",
+      "NOT_IN_UPLOADED_BUILD": "The owner file did not exist in the source of the newest VALID build.",
+      "NOT_DISTRIBUTED": "Proposed, research, deferred or unmapped: not in any build."
+    }
+  }
 }

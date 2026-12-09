@@ -15,13 +15,15 @@ import re
 import sys
 from pathlib import Path, PurePosixPath
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from feature_matrix_views import DIMENSIONS, render  # noqa: E402
+
 STUDIO = Path(__file__).resolve().parents[2]
 JSON_PATH = STUDIO / "FEATURE_MATRIX.json"
 MD_PATH = STUDIO / "FEATURE_MATRIX.md"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 ID = re.compile(r"^ST-\d{3}$")
 VISIBLE_ID = re.compile(r"^\|\s*(ST-\d{3})\s*\|", re.MULTILINE)
-MD_ROW_STATUS = re.compile(r"^\|\s*(ST-\d{3})\s*\|[^\n]*?\|\s*`([A-Z_]+)`\s*\|", re.MULTILINE)
 VALID_STATUS = {
     "SOURCE_CANDIDATE", "DRAFT_ONLY", "INDEPENDENT_REFERENCE_CANDIDATE",
     "CI_PASS_CANDIDATE", "PROPOSED", "RESEARCH_ONLY", "MIXED",
@@ -33,24 +35,25 @@ OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "UNMAPPED"}
 def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
     """`root` (the repository root) also checks that every mapped owner path exists there."""
     errors: list[str] = []
-    if data.get("schema") != "echoelmusic-studio-feature-evidence-v1":
+    if data.get("schema") != "echoelmusic-studio-feature-evidence-v2":
         errors.append("schema: wrong or missing version")
-    if data.get("snapshot_date") != "2026-12-08":
+    if data.get("snapshot_date") != "2026-12-09":
         errors.append("snapshot: must be independently re-dated when this ledger changes")
     refs = data.get("provenance_refs")
     if not isinstance(refs, dict):
         return errors + ["provenance_refs: missing map"]
-    for key in ("main", "pr561", "pr563", "pr565", "pr569", "pr574", "pr575"):
+    for key in ("main", "pr561", "pr563", "pr565", "pr569", "pr574", "pr575", "pr601", "build10101"):
         if not SHA.fullmatch(str(refs.get(key, ""))):
             errors.append(f"provenance_refs.{key}: expected a full 40-digit Git SHA")
     meta = data.get("metadata") or {}
-    if meta.get("main_sha") != refs.get("main") or meta.get("integrated_candidate_sha") != refs.get("pr569"):
+    if meta.get("main_sha") != refs.get("main") or meta.get("integrated_candidate_sha") != refs.get("pr601"):
         errors.append("metadata: main/integrated candidate SHA differs from provenance")
     if "private" not in (meta.get("private_governance_condition") or "").lower():
         errors.append("metadata: explicit private-repo access boundary missing")
     rows = data.get("rows")
     if not isinstance(rows, list) or len(rows) < 120:
         return errors + ["rows: expected at least 120 independently indexed actions"]
+    semantics = data.get("dimension_semantics") or {}
     ids: set[str] = set()
     domains: set[str] = set()
     for i, row in enumerate(rows, 1):
@@ -102,13 +105,10 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
             errors.append(f"{id_}: blocked status lacks a reproducible failing criterion")
         if row.get("status") == "RELEASED" or row.get("device_status") == "SHIPPED":
             errors.append(f"{id_}: this dated audit has no proof for shipped row status")
+        errors.extend(_dimension_errors(id_, row.get("dimensions"), semantics))
     if len(domains) < 20:
         errors.append("domain coverage unexpectedly shrank")
-    md_status = {m.group(1): m.group(2) for m in MD_ROW_STATUS.finditer(markdown)}
     for row in rows:
-        shown = md_status.get(row.get("id"))
-        if shown is not None and shown != row.get("status"):
-            errors.append(f"{row.get('id')}: Markdown status differs from JSON ({shown} vs {row.get('status')})")
         if root is not None and row.get("ownership_check") != "UNMAPPED" \
                 and not (root / str(row.get("code_owner", ""))).exists():
             errors.append(f"{row.get('id')}: owner path missing in this tree: {row.get('code_owner')}")
@@ -117,6 +117,46 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
         errors.append("Markdown/JSON mismatch: IDs absent, extra or duplicated")
     if "TestFlight" not in markdown or "private" not in markdown.lower():
         errors.append("public matrix must preserve release and private access caveats")
+    if not errors:
+        try:
+            if render(data) != markdown:
+                errors.append("FEATURE_MATRIX.md is not the rendering of the JSON; "
+                              "run Support/CI/feature_matrix_views.py --write")
+        except (KeyError, TypeError) as exc:
+            errors.append(f"views cannot be rendered from the JSON: {exc!r}")
+    return errors
+
+
+HISTORY_VERDICTS = {"PASS", "PARTIAL", "FAIL"}
+
+
+def _dimension_errors(id_: str, dims: object, semantics: dict) -> list[str]:
+    """Six dimensions, each in a declared state; device results name their build."""
+    if not isinstance(dims, dict):
+        return [f"{id_}: dimensions missing"]
+    errors: list[str] = []
+    for key, _ in DIMENSIONS:
+        state = (dims.get(key) or {}).get("state")
+        if state not in (semantics.get(key) or {}):
+            errors.append(f"{id_}: {key} state {state!r} is not declared in dimension_semantics")
+    device = dims.get("device_host_acceptance") or {}
+    if device.get("current_candidate") != "NOT_TESTED":
+        errors.append(f"{id_}: no device result exists for the current candidate; current_candidate must stay NOT_TESTED")
+    history = device.get("history")
+    if not isinstance(history, list):
+        errors.append(f"{id_}: device history must be a list")
+        history = []
+    for h in history:
+        if not (isinstance(h, dict) and str(h.get("build", "")).isdigit() and h.get("verdict") in HISTORY_VERDICTS
+                and h.get("date") and h.get("device") and h.get("observed")):
+            errors.append(f"{id_}: a device result needs date, numeric build, device, observed and PASS/PARTIAL/FAIL")
+    if history and device.get("state") == "NEVER_TESTED_ON_RECORD":
+        errors.append(f"{id_}: recorded device result contradicts NEVER_TESTED_ON_RECORD")
+    if not history and device.get("state") != "NEVER_TESTED_ON_RECORD":
+        errors.append(f"{id_}: device state claims a result that has no history entry")
+    dist = dims.get("distribution") or {}
+    if dist.get("state") == "OWNER_PATH_IN_UPLOADED_BUILD" and not str(dist.get("build", "")).isdigit():
+        errors.append(f"{id_}: distribution names no build")
     return errors
 
 

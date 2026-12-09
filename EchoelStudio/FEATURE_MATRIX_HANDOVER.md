@@ -1,13 +1,13 @@
 # Claude Code — Echoelmusic Studio Feature Matrix Handover
-**Snapshot: 2026-12-08 · Public technical handover only. No private strategy copied.**
+**Snapshot: 2026-12-09 · Public technical handover only. No private strategy copied.**
 
 ## Mission and stopping condition
 
 Carry the musician's normal action from UI through `ProjectStore.perform`, the canonical serialized song, tempo/sample/media clocks and the correct audio/MIDI/video/spatial/haptic/network outputs, then prove it with independent decoding, actual receiver packets or device results. The **matrix is fully indexed** when every known action has a status and independent acceptance criterion; the **product is not complete** until those tests and actual platform deliveries pass. Never promote a row because a draft exists or a CI job was green.
 
 1. Audit the current checkout and latest remote PR state before doing any work.
-2. Run `python3 EchoelStudio/Support/CI/check_feature_matrix.py` and `python3 EchoelStudio/Support/CI/test_feature_matrix.py`; correct matrix drift before coding features.
-3. Read `EchoelStudio/FEATURE_MATRIX.md` (human), `EchoelStudio/FEATURE_MATRIX.json` (structured), `EchoelStudio/CLAUDE.md` and the root `CLAUDE.md` plus `.claude/rules/*`.
+2. Run `python3 EchoelStudio/Support/CI/check_feature_matrix.py --paths` and `python3 EchoelStudio/Support/CI/test_feature_matrix.py`; correct matrix drift before coding features.
+3. Read `EchoelStudio/FEATURE_MATRIX.json` (the one source) and `EchoelStudio/FEATURE_MATRIX.md` (its generated view; never edit it by hand, run `python3 EchoelStudio/Support/CI/feature_matrix_views.py --write` after changing the JSON), `EchoelStudio/CLAUDE.md` and the root `CLAUDE.md` plus `.claude/rules/*`.
 4. Read private `echoelmusic-intern` **only if authorized and checked out**. Its default `Syng-merge-1` was README-only; pending private PR #3 has the memory and control plane. If absent, record inaccessible context. Do not publish, echo or infer private content.
 5. For each row, check source ownership and exact candidate ref, then reproduce UI → song → clock → output, note independent evidence and device limit. Update rows only with dated test command, commit SHA and artifact. One bounded writer, reviewers read-only. Protected workflows, signing, release markers and merge require their own authorization.
 
@@ -22,7 +22,8 @@ Carry the musician's normal action from UI through `ProjectStore.perform`, the c
 | Integrated candidate | [PR #569](https://github.com/vibrationalforce/Echoelmusic/pull/569) `8d95307b6557866163b743b35bbb79a1cdb7fd73` | REAPER/AAF/Watch/browser additions; our documentation branch is stacked here |
 | Drum groove work | [PR #574](https://github.com/vibrationalforce/Echoelmusic/pull/574) `2ecfa446d56faadc0fc5c2011e1e804bdbe09fe1` | sibling branch, NOT included in #569 |
 | MIDI phrase work | [PR #575](https://github.com/vibrationalforce/Echoelmusic/pull/575) `8b2041a1051e2558542e2fb67b6096932a6b6efb` | sibling branch, NOT included in #569 |
-| Apple processing | [PR #564](https://github.com/vibrationalforce/Echoelmusic/pull/564) | 1.0 (10101) VALID but tester-group availability and user installation unconfirmed |
+| Release convergence | [PR #601](https://github.com/vibrationalforce/Echoelmusic/pull/601) `28295d265` | integrated candidate since 2026-12-09; contains #569, #574, #575, #576, #588–#600; does not contain main's #548, #551, #602 |
+| Apple processing | [PR #564](https://github.com/vibrationalforce/Echoelmusic/pull/564) | build 10098 is version 11.0.0, build 10101 is version 1.0 (`MARKETING_VERSION` changed on the candidate branch), so TestFlight lists them under two versions; 10101 VALID, its tester-group step failed with HTTP 403, user installation unconfirmed |
 | Private governance | [private PR #3](https://github.com/vibrationalforce/echoelmusic-intern/pull/3) | private access, no implicit default-branch context |
 
 ## Read the source before claims
@@ -76,8 +77,12 @@ The historical `docs/dev/FEATURE_MATRIX.md` is a v10 matrix. The present feature
 4. Write behavioral regression, patch one bounded cause.
 5. Run exact build+tests and compare the external output to an independent reader.
 6. If physical device/host absent: mark DEVICE_OPEN, preserve exact criterion, immediately take next independent row.
-7. Update JSON status and the human matrix with tested evidence; check validator, review diff.
+7. Update the row's six dimensions in the JSON with tested evidence (a device result goes into `device_host_acceptance.history` with date, build, commit, device, verdict, observation), regenerate the view, check validator, review diff.
 8. Stop the integration cycle at an explicit release/signing/gated-file boundary. Do not invent green results or auto-merge.
 ```
 
 **Definition of transparency done:** all known 130 rows are uniquely listed with musician action, evidence source, code-owner status or explicit missing mapping, exact candidate reference, status, independent acceptance and unresolved device/host gap. This does **not** mean all 130 abilities are implemented. The machine ledger is designed for later measured updates; do not hardcode a success percentage.
+
+## Six dimensions per row (schema v2, 2026-12-09)
+
+Each row carries `dimensions` with exactly these keys: `implementation`, `integration`, `automated_tests`, `independent_validation`, `device_host_acceptance`, `distribution`. Every state used must be declared in `dimension_semantics`. `device_host_acceptance.current_candidate` stays `NOT_TESTED` until a device run of the current candidate exists; earlier builds go into `history`, so "never tested on a device" and "not yet tested on this candidate" stay different states. The validator fails when the Markdown is not exactly the rendering of the JSON.
