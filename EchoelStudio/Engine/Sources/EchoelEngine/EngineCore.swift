@@ -762,7 +762,8 @@ public final class EngineCore: @unchecked Sendable {
             guard var oldest = departures.first else { return onLine(samplesAfterBuffer: lineBegan) }
             for departure in departures {
                 oldest = departure
-                // That line ran for its frames up to where the later one began.
+                // That line ran for its frames up to where the later one began, at the samples per
+                // tick it left with: a tempo change inside it makes this approximate, enough for lights.
                 let began = lineBegan - Double(departure.frames)
                 if samples >= began {
                     return (departure.tick + (samples - lineBegan) / departure.samplesPerTick, departure.samplesPerTick)

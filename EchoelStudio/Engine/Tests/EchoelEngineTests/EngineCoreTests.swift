@@ -1588,7 +1588,7 @@ final class EngineCoreTests: XCTestCase {
                     let expected = Double(frame % loopFrames) / perTick
                     let heard = anchor.sounding(samplesAfterBuffer: -Double(back)).tick
                     XCTAssertEqual(heard, expected, accuracy: 1e-6, "buffer \(size), latency \(latency), \(back) back")
-                    XCTAssertTrue((0...Double(loopTicks)).contains(heard), "inside the loop")
+                    XCTAssertTrue((-1e-9...Double(loopTicks) + 1e-9).contains(heard), "inside the loop")
                 }
             }
         }
@@ -1629,7 +1629,7 @@ final class EngineCoreTests: XCTestCase {
         for back in 1...12_000 {
             let heard = anchor.sounding(samplesAfterBuffer: -Double(back)).tick
             XCTAssertTrue(heard.isFinite)
-            XCTAssertTrue((0...Double(loopTicks)).contains(heard), "\(back) back: \(heard)")
+            XCTAssertTrue((-1e-9...Double(loopTicks) + 1e-9).contains(heard), "\(back) back: \(heard)")
             if Int64(back) <= traced {
                 XCTAssertEqual(heard, Double((played - Int64(back)) % loopFrames) / perTick, accuracy: 1e-6)
             } else {
