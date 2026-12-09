@@ -1,5 +1,6 @@
 #if canImport(FoundationModels)
 import EchoelCore
+import EchoelKernels
 import Foundation
 import FoundationModels
 import SwiftUI
@@ -83,10 +84,15 @@ struct EchoelAILanguageView: View {
         work = Task { @MainActor in
             defer { if token == current { work = nil } }
             do {
-                let session = LanguageModelSession(tools: [], instructions: EchoelAIRequest.instructions)
+                let session = LanguageModelSession(tools: [], instructions: EchoelAIRequest.fieldInstructions)
                 let result = try await session.respond(to: proposal.prompt).content
                 guard !Task.isCancelled, token == current else { return }
-                prepared = try proposal.prepare(response: result, in: store)
+                prepared = try proposal.prepareWithField(response: result, in: store) { intent, target in
+                    try CreativeFieldSketch.preview(in: target, bars: intent.bars, seed: intent.seed,
+                        feel: intent.feel, fallback: intent.fallbackMinor ? .minor : .major,
+                        interferencePulse: intent.interferencePulse, distance: intent.distance,
+                        targetSeconds: intent.targetSeconds, targetInterval: intent.targetInterval)
+                }
                 if let prepared, voiceOver { AccessibilityNotification.Announcement(prepared.preview.detail).post() }
             } catch {
                 guard !Task.isCancelled, token == current else { return }

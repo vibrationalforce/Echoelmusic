@@ -114,3 +114,26 @@ public struct EchoelAIRequest {
         return Prepared(preview: preview, requiresDestructiveConfirmation: destructive)
     }
 }
+
+extension EchoelAIRequest {
+    /// Only the app that supplies the typed planner advertises this extra operation. The original
+    /// schema and ordinary song-plan entry point remain unchanged for every other caller.
+    public static var fieldInstructions: String { instructions + "\n" + EchoelAIFieldIntent.instructions }
+
+    @MainActor public func prepareWithField(response: String, in store: ProjectStore,
+        planner: @MainActor (EchoelAIFieldIntent, ProjectStore) throws -> CreativeSketch.Proposal) throws -> Prepared {
+        guard source === store, generation == store.documentGeneration, original == store.project else {
+            throw EchoelAIWire.Failure.staleProject
+        }
+        var allowed = Self.schema
+        allowed[EchoelAIFieldIntent.operation] = EchoelAIFieldIntent.fields
+        let intents = try EchoelAIWire.decodePlan(response, schema: allowed)
+        guard let field = intents.first(where: { $0.operation == EchoelAIFieldIntent.operation }) else {
+            return try prepare(response: response, in: store)
+        }
+        guard intents.count == 1 else { throw EchoelAIFieldIntent.Failure.mustBeSingleOperation }
+        let arguments = try EchoelAIFieldIntent.parse(field.arguments)
+        let proposal = try planner(arguments, store)
+        return Prepared(preview: proposal.edit, requiresDestructiveConfirmation: false)
+    }
+}
