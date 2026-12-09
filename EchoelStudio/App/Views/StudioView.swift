@@ -903,8 +903,40 @@ struct TransportBar: View {
                     .foregroundStyle(loudness.truePeak > -1 || !loudness.reachedTarget
                                      ? Theme.Color.warning : Theme.Color.textSecondary)
                     .padding(.bottom, Theme.Space.xxs)
+                if !loudness.sections.isEmpty { sectionsList(loudness.sections) }
             }
         }
+    }
+
+    /// What the exported file measures between the song's markers, folded away until asked for.
+    private func sectionsList(_ sections: [MixLoudness.SectionReading]) -> some View {
+        DisclosureGroup("Sections") {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                    Text(Self.sectionText(section))
+                        .font(Theme.Font.caption.monospacedDigit())
+                        .foregroundStyle((section.reading.truePeakDBTP ?? -.infinity) > -1
+                                         ? Theme.Color.warning : Theme.Color.textSecondary)
+                        .accessibilityLabel(Self.sectionText(section, separator: ", "))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(Theme.Font.caption)
+        .foregroundStyle(Theme.Color.textSecondary)
+        .padding(.bottom, Theme.Space.xxs)
+    }
+
+    /// One section's line: "Verse  −14.2 LUFS · −1.3 dBTP"; a stretch that is silent or too short says so.
+    static func sectionText(_ section: MixLoudness.SectionReading, separator: String = " · ") -> String {
+        let loudness: String
+        switch section.reading.integrated {
+        case .measured(let value): loudness = NumberText.string(value, decimals: 1, unit: "LUFS")
+        case .belowGate: loudness = "silent"
+        case .insufficientDuration: loudness = "too short"
+        }
+        let peak = section.reading.truePeakDBTP.map { NumberText.string($0, decimals: 1, unit: "dBTP") } ?? "silent"
+        return section.name + "  " + loudness + separator + peak
     }
 
     /// Still true after a Play or another song, so it stays until the musician hides it.
