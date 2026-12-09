@@ -13,7 +13,7 @@ import UIKit
 /// the engine plays the host's tempo and time signature in place of the song's
 /// (`AudioEngine.externalTempo`, `externalSignature`), the song itself is never written, and the
 /// same `PhaseLock` keeps the bars together (`JamFollower`). One external clock at a time: joining
-/// turns Follow MIDI Clock off. Only timing travels — no audio, no song, no body value.
+/// turns Follow MIDI Clock off. Players can also share a musical direction using the cue controls.
 ///
 /// Nothing here moves at the rate it measures where a view can see it: the page and the transport
 /// read `role`, `nearby`, `members`, the followed tempo and time signature and `followPhase`, which
@@ -41,10 +41,17 @@ final class JamSession {
     private(set) var members: [String] = []
     /// While hosting: phones that asked to join and wait for the host to let them in or not.
     private(set) var waiting: [JamPeer] = []
+    /// The latest direction confirmed by this jam's host. Lives only for this session.
+    private(set) var groupCue: JamCue?
+    private var cuePeers: Set<JamPeer> = []
     /// While a guest follows: the host's tempo and time signature, which this phone plays.
     private(set) var followedTempo: Double?
     private(set) var followedSignature: TimeSignature?
     private(set) var followPhase: JamFollower.Phase = .waiting
+    /// Updated only when the guest asks, cleared when its connection changes.
+    private(set) var linkQuality: JamProbeWindow.Summary?
+    private(set) var canInspectLink = false
+    @ObservationIgnored private var probeWindow: JamProbeWindow?
     /// The host pressed Play with phones in the jam and waits for the next bar line
     /// (`playOnTheNextBar`): the transport shows Stop, which calls the start off.
     private(set) var startIsPending = false
@@ -52,7 +59,7 @@ final class JamSession {
     private(set) var problem: String?
     /// The problem when iOS refused the Local Network: only Settings can allow it again.
     static let localNetworkRefused =
-        "Echoelmusic cannot reach phones nearby. Allow Local Network for Echoelmusic in Settings, Privacy & Security, then try again."
+        "Echoelmusic cannot reach nearby devices. Allow Local Network for Echoelmusic in Settings, Privacy & Security, then try again."
     /// The problem is one Settings can solve (the page offers Open Settings with it).
     var problemNeedsSettings: Bool { problem == Self.localNetworkRefused }
 
@@ -74,6 +81,7 @@ final class JamSession {
     @ObservationIgnored private var store: ProjectStore?
     @ObservationIgnored private var midi: MIDIInput?
     @ObservationIgnored private var link: JamLink?
+    @ObservationIgnored private var currentLinkID: UUID?
     @ObservationIgnored private var follower = JamFollower()
     @ObservationIgnored private var beacon = JamBeacon()
     @ObservationIgnored private var guests: [JamPeer] = []
@@ -92,11 +100,9 @@ final class JamSession {
         self.midi = midi
     }
 
-    /// This phone's name for the others. iOS gives an app "iPhone" unless it holds a special
-    /// entitlement; `JamPeer.labels` tells two of them apart.
+    /// The device name shown to other players. `JamPeer.labels` tells identical names apart.
     private var myName: String {
-        let name = UIDevice.current.name
-        return name.isEmpty ? JamPeer.fallbackName : name
+        JamPeer.displayName(UIDevice.current.name)
     }
 
     // MARK: - Host, look, join, leave
@@ -147,6 +153,7 @@ final class JamSession {
     /// song plays its own tempo and time signature again.
     func leave() {
         let closing = link
+        currentLinkID = nil
         link = nil
         if role == .hosting, let closing {
             closing.send(.leave, reliably: true)
@@ -169,18 +176,26 @@ final class JamSession {
         joinTimer?.cancel()
         joinTimer = nil
         stopFollowing()
+        measureHost(nil)
         role = .off
         nearby = []
         members = []
         waiting = []
         guests = []
+        groupCue = nil
+        cuePeers.removeAll()
         DiagnosticLog.app.note("jam: leave")
     }
 
     private func makeLink() -> JamLink {
-        let token = String(UUID().uuidString.prefix(6))
+        let id = UUID()
+        currentLinkID = id
+        let token = String(id.uuidString.prefix(6))
         let link = JamLink(linkName: JamPeer.linkName(name: myName, token: token), onEvent: { [weak self] event in
-            Task { @MainActor [weak self] in self?.handle(event) }
+            Task { @MainActor [weak self] in
+                guard let self, self.currentLinkID == id else { return }
+                self.handle(event)
+            }
         })
         self.link = link
         return link
@@ -195,7 +210,7 @@ final class JamSession {
 
     private func joinFailed(_ host: JamPeer) {
         role = .looking
-        problem = "\(host.name) did not let this phone in. Try again, or ask whether the jam is still open."
+        problem = "Couldn't join the jam hosted by \(host.name). Try again, or ask whether the jam is still open."
     }
 
     // MARK: - What the link says
@@ -212,10 +227,13 @@ final class JamSession {
             disconnected(peer)
         case .received(let message, from: let peer, at: let time):
             received(message, from: peer, at: time)
-        case .newer:
-            guard role != .hosting else { return }
+        case .newer(let peer):
+            switch role {
+            case .joining(let host), .joined(let host): guard peer == host else { return }
+            default: return
+            }
             leave()
-            problem = "This jam runs a newer Echoelmusic. Update Echoelmusic on this phone to join it."
+            problem = "This jam runs a newer version of Echoelmusic. Update Echoelmusic on this device to join it."
         case .waiting(let peers):
             let shown = role == .hosting ? peers : []
             if waiting != shown { waiting = shown }
@@ -231,6 +249,7 @@ final class JamSession {
         case .hosting:
             if !guests.contains(peer) { guests.append(peer) }
             rosterChanged()
+            link?.send(.supportsCues, reliably: true, to: peer)
             beacon.reset()
             DiagnosticLog.app.note("jam: a phone joined", [("phones", Double(guests.count + 1))])
         case .joining(let host) where host == peer:
@@ -239,6 +258,8 @@ final class JamSession {
             link?.stopBrowsing()
             nearby = []
             role = .joined(host)
+            measureHost(host)
+            link?.send(.supportsCues, reliably: true, to: host)
             members = JamPeer.labels([host.name, myName])
             // One external clock at a time: the jam's.
             if midi?.followedSource != nil { midi?.follow(nil) }
@@ -247,12 +268,17 @@ final class JamSession {
             publishPhase()
             startLoop()
             DiagnosticLog.app.note("jam: joined")
+        case .joined(let host) where host == peer && probeWindow == nil && follower.phase != .ended:
+            measureHost(host)
+            link?.send(.supportsCues, reliably: true, to: host)
         default:
             break
         }
     }
 
     private func disconnected(_ peer: JamPeer) {
+        cuePeers.remove(peer)
+        if cuePeers.isEmpty { groupCue = nil }
         switch role {
         case .hosting:
             guests.removeAll { $0 == peer }
@@ -262,6 +288,7 @@ final class JamSession {
             joinTimer = nil
             joinFailed(host)
         case .joined(let host) where host == peer:
+            measureHost(nil)
             follower.linkDropped()
             publishPhase()
             DiagnosticLog.app.note("jam: host lost", because: "link")
@@ -270,9 +297,56 @@ final class JamSession {
         }
     }
 
+    private var cueEndpoint: JamCueEndpoint? {
+        switch role {
+        case .hosting where !cuePeers.isEmpty: .host(guests: cuePeers)
+        case .joined(let host) where cuePeers.contains(host) && !hostIsGone: .guest(host: host)
+        default: nil
+        }
+    }
+
+    var canShareCue: Bool { cueEndpoint != nil }
+
+    func share(_ cue: JamCue) { routeCue(cue, from: nil) }
+
+    private func routeCue(_ cue: JamCue, from sender: JamPeer?) {
+        guard let link, let delivery = cueEndpoint?.delivery(from: sender) else { return }
+        switch delivery {
+        case .sendToHost(let host):
+            link.send(JamMessage(cue: cue), reliably: true, to: host)
+        case .displayAndBroadcast:
+            groupCue = cue
+            for peer in cuePeers { link.send(JamMessage(cue: cue), reliably: true, to: peer) }
+        case .display:
+            groupCue = cue
+        }
+    }
+
+    /// Both ends introduce themselves after connecting. Echo the first introduction once so
+    /// either endpoint can finish joining first. Older builds ignore the optional message.
+    private func acceptCues(from peer: JamPeer) {
+        switch role {
+        case .hosting: guard guests.contains(peer) else { return }
+        case .joined(let host): guard peer == host else { return }
+        default: return
+        }
+        guard cuePeers.insert(peer).inserted else { return }
+        link?.send(.supportsCues, reliably: true, to: peer)
+        if role == .hosting, let groupCue { link?.send(JamMessage(cue: groupCue), reliably: true, to: peer) }
+    }
+
     private func received(_ message: JamMessage, from peer: JamPeer, at time: Double) {
-        // A host hears pings, answered on the link already, and a guest's leave, which the link's
-        // disconnect reports too: only a guest acts on what arrives.
+        // Deliveries already queued when the host disconnects or ends the jam cannot
+        // restart its transport or restore a cue. A fresh connection opens a new window.
+        if case .joined(let host) = role, peer != host || probeWindow?.host != host { return }
+        if message.kind == .supportsCues {
+            acceptCues(from: peer)
+            return
+        }
+        if message.kind == .cue, let cue = message.cue {
+            routeCue(cue, from: peer)
+            return
+        }
         guard case .joined(let host) = role, host == peer, let engine else { return }
         switch message.kind {
         case .state:
@@ -281,16 +355,17 @@ final class JamSession {
             followHostClock()
             apply(action)
         case .pong:
-            guard let pong = message.pong else { return }
+            guard let pong = message.pong, probeWindow?.received(pong, from: peer, at: time) == true else { return }
             follower.received(pong, at: time)
         case .roster:
             guard let roster = message.roster else { return }
             let labels = JamPeer.labels(roster)
             if labels != members { members = labels }
         case .leave:
+            measureHost(nil)
             follower.hostLeft()
             DiagnosticLog.app.note("jam: host ended the jam")
-        case .ping:
+        case .ping, .cue, .supportsCues:
             break
         }
         publishPhase()
@@ -515,12 +590,27 @@ final class JamSession {
     }
 
     private func ping() {
+        guard let host = probeWindow?.host else { return }
         pings &+= 1
-        link?.send(JamMessage(ping: JamPing(id: pings, sentAt: JamTime.now())), reliably: false)
+        let ping = JamPing(id: pings, sentAt: JamTime.now())
+        if link?.send(JamMessage(ping: ping), reliably: false, to: host) == true {
+            probeWindow?.sent(ping)
+        }
+    }
+
+    private func measureHost(_ host: JamPeer?) {
+        probeWindow = host.map(JamProbeWindow.init(host:))
+        canInspectLink = host != nil
+        linkQuality = nil
+    }
+
+    func inspectLinkQuality() {
+        linkQuality = probeWindow?.summary(at: JamTime.now())
     }
 
     private func publishPhase() {
         if followPhase != follower.phase { followPhase = follower.phase }
+        if hostIsGone { groupCue = nil }
     }
 
     private static func bounded(_ seconds: Double, _ most: Double) -> Double {

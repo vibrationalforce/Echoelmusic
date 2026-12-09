@@ -82,17 +82,20 @@ public struct ProjectLibrary: Sendable {
         try data.write(to: document, options: .atomic)
     }
 
-    /// Writes `project` as a new package at `target` to hand to someone: its document as passed,
+    /// Writes `project` as a new package at `target` to hand to someone: its document with the chosen recorded-body scope,
     /// and each media file the song names, read from `package` and placed at the same path. Files
     /// the song does not name (a take being recorded, an import the song let go) stay out. Returns
     /// the names of media files that are not in `package`; their entries stay in the song, which
     /// then opens without them on the other side, as it would here. A `target` already there is
     /// replaced; a copy that fails leaves nothing behind.
-    public static func shareableCopy(of project: Project, mediaIn package: URL?, at target: URL) throws -> [String] {
+    /// Normal Share Song copies omit recorded body takes. A separate explicit choice can include
+    /// only the reviewed phone-motion channels; no source project or recording is changed.
+    public static func shareableCopy(of project: Project, mediaIn package: URL?, at target: URL,
+                                     recordedBodyData: RecordedBodySharing = .omit) throws -> [String] {
         let files = FileManager.default
         if files.fileExists(atPath: target.path) { try files.removeItem(at: target) }
         do {
-            try writeDocument(project, to: target)
+            try writeDocument(project.copyForSharing(recordedBodyData: recordedBodyData), to: target)
             var missing: [String] = []
             for file in project.media {
                 guard let package, let source = file.url(in: package), let destination = file.url(in: target),
@@ -104,6 +107,18 @@ public struct ProjectLibrary: Sendable {
                 guard !files.fileExists(atPath: destination.path) else { continue }
                 try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try files.copyItem(at: source, to: destination)
+            }
+            if let package {
+                for format in MPEPerformance.Format.allCases {
+                    for clip in MPEPerformance.savedClips(in: project, package: package, format: format) {
+                        guard let source = MPEPerformance.url(for: clip, in: package, format: format),
+                              let destination = MPEPerformance.url(for: clip, in: target, format: format) else {
+                            throw CocoaError(.fileReadInvalidFileName)
+                        }
+                        try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try files.copyItem(at: source, to: destination)
+                    }
+                }
             }
             return missing
         } catch {

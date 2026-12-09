@@ -43,7 +43,7 @@ public enum BodyTones {
         + "device, and a song's tempo can. Choose the heart rate strap or the rear camera in the Song menu, Body Source."
 
     /// What the page says while the tempo leaves the device and Share Body Data is off (gate 2).
-    public static let sharingOff = "A MIDI clock, a jam you host, OSC or the lights (Art-Net, sACN) carry the tempo off "
+    public static let sharingOff = "A MIDI clock, a jam you host, an Apple TV stage monitor, OSC or the lights (Art-Net, sACN) carry the tempo off "
         + "this device, and Share Body Data is off, so no pulse is taken into the song, and one you took is put aside. Turn "
         + "on Share Body Data under Connections to take one or to bring it back."
 }

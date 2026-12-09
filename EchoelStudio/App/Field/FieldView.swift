@@ -8,8 +8,9 @@ import UIKit
 /// The Field (wave W3): the picture that moves with the music and the body. On a device with Metal
 /// the GPU draws it (`MetalFieldView`, the earlier app's proven renderer); anywhere else the Canvas
 /// does (`FieldCanvasView`). Both draw from the ONE `FieldFrame` snapshot, built by
-/// `FieldFrame.current(store:engine:)` from the engine's playhead — one timebase, no second clock —
-/// and every brightness passes the `FlashLimit`, so neither flashes more than three times a second.
+/// `FieldFrame.current(store:engine:)` from where the speaker plays the song — one timebase, no
+/// second clock — and every brightness passes the `FlashLimit`, so neither flashes more than three
+/// times a second.
 /// Calm by design: nothing on screen that the song or the body does not carry.
 ///
 /// The picture is the musician's choice (`FieldPattern`, kept on this device): the rings, the
@@ -135,34 +136,48 @@ private struct FieldSpokenValue: View {
 }
 
 extension FieldFrame {
-    /// The one snapshot every Field renderer draws: the song from the engine's playhead, master
-    /// meter and musical context, the body from the engine's modulation inputs. Built on the main
-    /// actor, in the renderer's own loop or a `TimelineView` leaf, never in an ancestor body.
+    /// The one snapshot every Field on this device's screens draws: the song where the speaker
+    /// plays it (`AudioEngine.heardTick(in:)`) with the master meter as heard then
+    /// (`heardMasterLevel()`) — on Bluetooth headphones about a quarter of a second behind the
+    /// render — the musical context, and the body from the engine's modulation inputs. Built on the
+    /// main actor, in the renderer's own loop or a `TimelineView` leaf, never in an ancestor body.
     @MainActor
     static func current(store: ProjectStore, engine: AudioEngine) -> FieldFrame {
         let project = store.project
-        let meter = engine.meterLevel(nil)
-        let peak = Double(Swift.max(meter.left, meter.right))
-        let inputs = engine.modulation
-        return FieldFrame.at(tick: Double(engine.playheadTick(in: project)), meter: engine.playedMeterMap(of: project),
-                             context: project.context, level: peak.squareRoot(),
-                             pulse: inputs.value(.heartRate), hrv: inputs.value(.hrv),
-                             coherence: inputs.value(.coherence), isPlaying: engine.isPlaying,
-                             breath: inputs.value(.breath))
+        return snapshot(of: project, engine: engine, tick: engine.heardTick(in: project), meter: engine.heardMasterLevel())
     }
 
-    /// The snapshot a picture that LEAVES the device is drawn from — the live stream (wave W14):
-    /// `current`, its body cut to what may leave (`FieldFrame.leavingDevice`). Two gates, as for
-    /// every other wire: the body moves the streamed picture only while body sharing is on
+    /// The snapshot a picture that LEAVES the device is drawn from — the live stream (wave W14).
+    /// The stream carries the mix as the engine renders it, stamped on the host clock like this
+    /// picture, so it follows the render position and the live meter, not the speaker. Its body is
+    /// cut to what may leave (`FieldFrame.leavingDevice`). Two gates, as for every other wire: the
+    /// body moves the streamed picture only while body sharing is on
     /// (`BioEgressPolicy.allowsLeaving`), and a heart rate read from Apple Health never does
     /// (`ModulationInputs.shareableValue`). Every Field on this device's own screens draws `current`.
     @MainActor
     static func streamed(store: ProjectStore, engine: AudioEngine) -> FieldFrame {
+        let project = store.project
         let inputs = engine.modulation
         let consent = engine.bodyConsent
-        return current(store: store, engine: engine).leavingDevice { (source: ModulationSource) -> Double? in
+        let rendered = snapshot(of: project, engine: engine, tick: Double(engine.playheadTick(in: project)),
+                                meter: engine.meterLevel(nil))
+        return rendered.leavingDevice { (source: ModulationSource) -> Double? in
             BioEgressPolicy.allowsLeaving(of: source, consent: consent) ? inputs.shareableValue(source) : nil
         }
+    }
+
+    /// The frame at `tick` with the master at `meter`: the song's bars and context, the body from
+    /// the engine's modulation inputs.
+    @MainActor
+    private static func snapshot(of project: Project, engine: AudioEngine, tick: Double,
+                                 meter: MeterBank.Level) -> FieldFrame {
+        let peak = Double(Swift.max(meter.left, meter.right))
+        let inputs = engine.modulation
+        return FieldFrame.at(tick: tick, meter: engine.playedMeterMap(of: project),
+                             context: project.context, level: peak.squareRoot(),
+                             pulse: inputs.value(.heartRate), hrv: inputs.value(.hrv),
+                             coherence: inputs.value(.coherence), isPlaying: engine.isPlaying,
+                             breath: inputs.value(.breath))
     }
 }
 
@@ -175,9 +190,9 @@ struct FieldCanvasView: View {
     @State private var light = FieldLight()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+        ForegroundTimeline(.animation(minimumInterval: 1.0 / 30)) { date in
             let frame = FieldFrame.current(store: store, engine: engine)
-            let shown = light.shown(frame, at: context.date)
+            let shown = light.shown(frame, at: date)
             Canvas { canvas, size in
                 FieldCanvasView.draw(frame, shown, in: &canvas, size: size)
             }

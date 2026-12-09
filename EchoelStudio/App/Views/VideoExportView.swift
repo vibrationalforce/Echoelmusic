@@ -34,11 +34,15 @@ struct VideoExportView: View {
                 exportStatus
                 EchoelSection("Frame") {
                     EchoelSegments("Frame", selection: $options.shape, options: shapeOptions)
-                    EchoelSegments("Picture", selection: $options.fit, options: [
-                        SegmentOption(VideoExportPlan.Fit.fill, "Fill"),
-                        SegmentOption(VideoExportPlan.Fit.fit, "Fit"),
-                    ])
-                    NoteText("Fill crops the picture to the frame in the export only; Fit shows all of it on black.")
+                    if options.shape == .spherical {
+                        NoteText("Use stitched 2:1 equirectangular footage. The 360° movie opens in a spherical player.")
+                    } else {
+                        EchoelSegments("Picture", selection: $options.fit, options: [
+                            SegmentOption(VideoExportPlan.Fit.fill, "Fill"),
+                            SegmentOption(VideoExportPlan.Fit.fit, "Fit"),
+                        ])
+                        NoteText("Fill crops the picture to the frame in the export only; Fit shows all of it on black.")
+                    }
                 }
                 fieldSection
                 EchoelSection("Length") {

@@ -19,7 +19,9 @@ import os
 @Observable
 final class AudioEngine {
     private(set) var isRunning = false
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false { didSet { updateLockScreen() } }
+    @ObservationIgnored private var interrupted = InterruptionPlayback()
+    @ObservationIgnored private var lockScreen: LockScreenTransport?
     /// Where the transport stands while it does not play: set by Stop, a pause and a locate, so
     /// the playhead line and the position readout show it without polling (Law 6). While playing
     /// it says nothing; the leaves poll `heardTick(in:)` then.
@@ -41,6 +43,11 @@ final class AudioEngine {
     private(set) var inputChannels = 0
     /// Stopped for the background (nothing to play, record or follow); the input it had, to reopen.
     @ObservationIgnored private var suspendedInput: Bool?
+    /// An idle background suspension releases the microphone. A remote Play may wake playback first.
+    @ObservationIgnored private var idleInput = IdleInputRestoration()
+    @ObservationIgnored var documentGeneration: () -> Int = { 0 }
+    /// Kept through retries until a graph starts. Commands issued while it is down update this cue.
+    @ObservationIgnored private var inputPosition: InputGraphPosition?
     /// The last start failed and no automatic try is left: Play becomes "Restart audio" (R1).
     private(set) var isStalled = false
     /// Audio was started and not given up: a failed start is tried again, not left for good.
@@ -54,6 +61,19 @@ final class AudioEngine {
     /// Looks at the render count once a second while the song plays (`watchRendering`).
     @ObservationIgnored private var watchdog = RenderWatchdog()
     @ObservationIgnored private var watchTask: Task<Void, Never>?
+    /// The last second's render load with the route's buffer and output latency, once a second
+    /// while the song plays; nil from Play until a whole second has been measured, and again once
+    /// the watch sees the song stopped (within a second). Only the load line under the transport
+    /// reads it, and only while the song plays (`RenderLoadLine`, Law 6).
+    private(set) var loadShown: LoadShown?
+
+    /// A second of render load as the load line shows it.
+    struct LoadShown: Equatable {
+        var reading: RenderLoad.Reading
+        /// The session's I/O buffer and output latency, in seconds, as it reported them then.
+        var bufferSeconds: Double
+        var outputSeconds: Double
+    }
 
     /// Replaced, never restarted, after the media services reset (`replaceEngine`).
     @ObservationIgnored private var engine = AVAudioEngine()
@@ -76,6 +96,9 @@ final class AudioEngine {
     @ObservationIgnored private var captureLoop: Range<Tick>?
     /// Which reading of the engine's meters shows each track, as of the last snapshot.
     @ObservationIgnored private var meterIndices: [TrackID: Int] = [:]
+    /// The master meter's recent readings, so a picture or a light can read it as the speaker
+    /// plays it (`heardMasterLevel()`). A few seconds at the rates the Field and the Connections poll.
+    @ObservationIgnored private var heardMaster = HeardHistory<MeterBank.Level>(capacity: 512, forgetAfter: 0.5)
     @ObservationIgnored private var core: EngineCore?
     @ObservationIgnored private var slots = SlotAssigner(capacity: Track.limit(for: .instrument))
     @ObservationIgnored private var generation: UInt64 = 0
@@ -364,7 +387,10 @@ final class AudioEngine {
     /// The armed audio track; with `auto` monitoring it hears its input.
     @ObservationIgnored private var armedTrack: TrackID?
 
-    func setArmedTrack(_ track: TrackID?) {
+    @ObservationIgnored private var otherArmedTrack: TrackID?
+
+    func setArmedTrack(_ track: TrackID?, togetherWith other: TrackID? = nil) {
+        otherArmedTrack = other
         armedTrack = track
         if let project { publish(project) }
     }
@@ -438,7 +464,7 @@ final class AudioEngine {
         for track in project.tracks where track.kind == .audio {
             switch track.monitor {
             case .input: result[track.id] = track.input ?? 0
-            case .auto: if track.id == armedTrack { result[track.id] = track.input ?? 0 }
+            case .auto: if track.id == armedTrack || track.id == otherArmedTrack { result[track.id] = track.input ?? 0 }
             case .off: break
             }
         }
@@ -491,23 +517,30 @@ final class AudioEngine {
         timecodeChase.start = { timecode.start }
         observeConfiguration()
         loadKeptClickSound()
-        // A call or Siri takes the audio away. The transport stops where it is, so the song does
-        // not carry on by itself when the call ends; the graph comes back, silent, ready to play.
+        // Pause where the interruption began. Only ordinary playback can resume, and only when
+        // the session allows it; a recording stays ended.
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let type = raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             MainActor.assumeIsolated {
                 guard let self else { return }
                 switch type {
                 case .began:
+                    self.mpe.stopLiveThru()
+                    let wasPlaying = self.isPlaying
+                    let wasRecording = self.take != nil || self.hasRecordingIntent?() == true
                     self.outputBreaks &+= 1
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
                     self.pauseFromOutside(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
+                    self.interrupted.began(playing: wasPlaying, recording: wasRecording)
                 case .ended:
+                    let restart = self.interrupted.ended(shouldResume: options.contains(.shouldResume))
                     self.step("engine: interruption ended", [("buffers", self.renderedBuffers)])
-                    self.resume(after: "interruption ended")
+                    if restart { self.play() }
+                    else if options.contains(.shouldResume) { self.resume(after: "interruption ended") }
                 default: break
                 }
             }
@@ -524,11 +557,13 @@ final class AudioEngine {
                 guard let self else { return }
                 if reason != .categoryChange { self.outputBreaks &+= 1 }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
+                if lost { self.interrupted = InterruptionPlayback() }
                 if lost, self.isPlaying {
                     self.step("route: output device gone while playing, pausing")
                     self.pauseFromOutside("Paused: the headphones or the audio interface were disconnected.")
                 }
                 self.hintWirelessOutput()
+                self.reattachOutputLatency()
                 if let project = self.project { self.publish(project) }
             }
         }
@@ -556,6 +591,19 @@ final class AudioEngine {
                 self.pauseFromOutside(self.isPlaying ? "Paused: the audio system stopped. Press Play to go on once it is back." : nil)
             }
         }
+    }
+
+    /// A route change can move the output latency without reconfiguring the engine (the speaker to
+    /// Bluetooth at the same rate): the MIDI clock, the timecode and MPE Out are scheduled with the
+    /// latency of the output that sounds now, so they land with the sound, not a quarter second early.
+    /// Only the latency moves: the timecode's start and MPE's slot stay as they are, mid-song too.
+    private func reattachOutputLatency() {
+        guard core != nil else { return }
+        let latency = AVAudioSession.sharedInstance().outputLatency
+        clock.setLatency(latency)
+        timecode.setLatency(latency)
+        mpe.setLatency(latency)
+        step("route: latency reattached", [("out_ms", latency * 1_000)])
     }
 
     /// Plugging an interface in or out stops the engine and may change its channels and rate.
@@ -690,10 +738,16 @@ final class AudioEngine {
         if isUp { onAudioBack?() }
     }
 
-    /// In the foreground, or in the background while a followed clock keeps the engine running
-    /// (`enterBackground` leaves it up for that): a suspended app would never hear the next Start.
+    /// Playing, recording, monitoring or following a clock can keep the audio graph active
+    /// while the app is in the background.
     private var mayRebuildNow: Bool {
-        !isInBackground || followsExternalClock && (clockSourceConnected || clockSourceGone != nil)
+        !isInBackground || needsBackgroundAudio
+    }
+
+    private var needsBackgroundAudio: Bool {
+        AudioRecoveryPolicy.needsAudio(playing: isPlaying, recording: take != nil,
+                                      monitoring: project.map { !monitoring(in: $0).isEmpty } ?? false,
+                                      following: followsExternalClock && (clockSourceConnected || clockSourceGone != nil))
     }
 
     /// Rebuilds the graph for the interface now attached, unless it already matches and runs.
@@ -725,6 +779,7 @@ final class AudioEngine {
 
     /// The user asks for audio again after the automatic tries ran out.
     func restartAudio() {
+        guard !isInBackground || !recovery.waitingForForeground else { return }
         step("engine: restart asked")
         wantsAudio = true
         suspendedInput = nil
@@ -735,6 +790,7 @@ final class AudioEngine {
 
     /// The graph as it was before the background, or rebuilt when iOS stopped it underneath.
     private func wake(_ reason: StaticString) {
+        guard !isInBackground || !recovery.waitingForForeground else { return }
         guard let input = suspendedInput else {
             healIfStopped(reason)
             return
@@ -773,31 +829,55 @@ final class AudioEngine {
                 guard self.isPlaying else {
                     _ = self.watchdog.look(count: 0, at: ContinuousClock.now - origin, playing: false)
                     self.watchTask = nil
+                    self.loadShown = nil
                     return
                 }
                 self.lookAtRendering(at: ContinuousClock.now - origin)
+                self.updateLockScreen()
             }
         }
     }
 
-    /// Seconds of play since the render load was last written to the diagnostics log.
+    /// Seconds of play since the render load was last written to the diagnostics log, and the
+    /// seconds read since then, merged.
     @ObservationIgnored private var loadSeconds = 0
+    @ObservationIgnored private var loadWindow = RenderLoad.Reading()
+    /// When the window started: a watch already running when Play came keeps its own tick, so
+    /// its first tick can come a moment after Play.
+    @ObservationIgnored private var loadWindowStart = ContinuousClock.now
 
     /// Play starts a fresh window of render load.
     private func startLoadWindow() {
         loadSeconds = 0
+        loadWindow = RenderLoad.Reading()
+        loadShown = nil
+        loadWindowStart = ContinuousClock.now
         _ = core?.load.take()
     }
 
-    /// Every ten seconds of play, the render load of that window goes to the diagnostics log —
-    /// as an error when the engine's render alone overran its frames' time or its sample time
-    /// jumped, so a shared log shows trouble where it happened instead of a guess. A window
-    /// starts at Play (`startLoadWindow`): a pause's idle callbacks are not counted.
+    /// Each second of play, the load of that second goes to the load line (`loadShown`). Every
+    /// ten, the ten seconds merged go to the diagnostics log — as an error when the engine's
+    /// render alone overran its frames' time or its sample time jumped, so a shared log shows
+    /// trouble where it happened instead of a guess. A window starts at Play
+    /// (`startLoadWindow`): a pause's idle callbacks are not counted.
     private func reportLoad(of core: EngineCore) {
+        let second = core.load.take()
+        // A tick soon after Play (a Stop and Play within one second keeps the watch's tick) has
+        // measured only a moment, maybe no callback at all: the log keeps it, the line waits for
+        // the next whole second instead of calling it one.
+        guard ContinuousClock.now - loadWindowStart >= .milliseconds(900) || loadShown != nil else {
+            loadWindow = loadWindow.merging(second)
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
+        loadShown = LoadShown(reading: second, bufferSeconds: session.ioBufferDuration,
+                              outputSeconds: session.outputLatency)
+        loadWindow = loadWindow.merging(second)
         loadSeconds += 1
         guard loadSeconds >= 10 else { return }
         loadSeconds = 0
-        let load = core.load.take()
+        let load = loadWindow
+        loadWindow = RenderLoad.Reading()
         guard load.callbacks > 0 || load.isTroubled else { return }
         step("engine: render load", [("callbacks", Double(load.callbacks)), ("peak", load.peak),
                                       ("over50", Double(load.overHalf)), ("over75", Double(load.overThreeQuarters)),
@@ -833,9 +913,25 @@ final class AudioEngine {
         }
     }
 
-    /// The app went to the background. With nothing playing, recording or following a connected
-    /// clock the audio stops, so a silent app does not keep the device awake (App Review 2.5.4).
-    /// The playhead, the voices and the song stay; `enterForeground` or a play brings it back.
+    /// The controller also knows about MIDI takes, which do not own an audio input recorder.
+    @ObservationIgnored var hasRecordingIntent: (() -> Bool)?
+
+    func installLockScreen() {
+        guard lockScreen == nil else { return }
+        lockScreen = LockScreenTransport(play: { [weak self] in
+            guard let self, !self.isPlaying else { return }
+            self.play()
+        }, pause: { [weak self] in self?.pauseFromOutside(nil) })
+        updateLockScreen()
+    }
+
+    private func updateLockScreen(at requested: Tick? = nil) {
+        guard let lockScreen, let project else { return }
+        let tick = requested ?? (isPlaying ? playheadTick(in: project) : restingTick)
+        lockScreen.update(title: project.name, seconds: playedTempoMap(of: project).seconds(at: tick), playing: isPlaying)
+    }
+
+    /// Suspend an idle graph and preserve its transport for the foreground return.
     func enterBackground() {
         isInBackground = true
         suspendIfIdleInBackground()
@@ -844,11 +940,11 @@ final class AudioEngine {
     /// Stops the audio while in the background with nothing to play, record or follow. Also when
     /// a pause from outside or the end of a take leaves the app that idle after it went there.
     private func suspendIfIdleInBackground() {
-        guard isInBackground, isRunning, !isPlaying, take == nil,
-              !(followsExternalClock && (clockSourceConnected || clockSourceGone != nil)) else { return }
+        guard isInBackground, isRunning, !needsBackgroundAudio else { return }
         step("engine: suspend in background", [("buffers", renderedBuffers)])
         tellSuspending()
         suspendedInput = wantsInput
+        if wantsInput { idleInput.suspended(document: documentGeneration()) }
         engine.stop()
         isRunning = false
         // A stopped graph hears no input: said here like every other stop (`configure`,
@@ -866,6 +962,19 @@ final class AudioEngine {
     func enterForeground() {
         let stayedUp = isUp
         isInBackground = false
+        if recovery.waitingForForeground { recovery.reset() }
+        if let restore = idleInput.foreground(document: documentGeneration(),
+                                              microphoneGranted: AVAudioApplication.shared.recordPermission == .granted) {
+            wantsInput = restore
+            if suspendedInput != nil {
+                suspendedInput = restore
+            } else if restore && !isInputOpen {
+                // Remote Play already woke the output. Restore the input without interrupting the song.
+                configure(input: true, preservingTransport: true)
+                cameBack()
+                return
+            }
+        }
         wake("foreground")
         if stayedUp { cameBack() }
     }
@@ -876,25 +985,11 @@ final class AudioEngine {
     /// The input can be opened now: the audio runs, and the app is in front — iOS does not let an
     /// app start recording from the background, so the foreground return opens it (`onAudioBack`).
     var canOpenInputNow: Bool { isUp && !isInBackground }
-    /// The input is open, or opens again when the app returns from the background suspended with it.
-    var holdsInput: Bool { isInputOpen || suspendedInput == true }
 
     /// Opens the input for recording, asking for microphone permission first. False when it is
     /// denied or the interface cannot be used; playback keeps running either way.
-    func openInput() async -> Bool {
-        await openInput(keepingPosition: false)
-    }
-
-    /// The same, for a song already paused where it is (a pause from outside) with no take
-    /// running: the song stays at its position instead of going back to the start, and the pause
-    /// is not announced a second time. False, and nothing opened, when the song plays again by
-    /// the time the permission answer comes (third night review, 2026-10-23: the input opened
-    /// after a call or a followed clock's Stop rewound the song to bar 1).
-    func openInputKeepingPosition() async -> Bool {
-        await openInput(keepingPosition: true)
-    }
-
-    private func openInput(keepingPosition: Bool) async -> Bool {
+    func openInput(while stillNeeded: () -> Bool) async -> Bool {
+        guard !isInBackground, stillNeeded() else { return false }
         // Suspended in the background: the graph stays down, and iOS does not let an app start
         // recording from there. An input that was open comes back at the return (`wake`); a closed
         // one stays closed until it is asked for in front.
@@ -906,32 +1001,19 @@ final class AudioEngine {
             wantsInput = true
             return true
         }
-        guard await AVAudioApplication.requestRecordPermission() else {
+        let permitted = await AVAudioApplication.requestRecordPermission()
+        guard !Task.isCancelled, !isInBackground, stillNeeded() else { return false }
+        guard permitted else {
             lastError = "Echoelmusic may not use the microphone. Allow it in Settings."
             microphoneDenied = true
             return false
         }
         microphoneDenied = false
-        if keepingPosition {
-            // The answer can take a moment: the song may play again, or the input be open by now,
-            // or a call or the background may have taken the audio — then it waits for its return
-            // (`onAudioBack`) instead of raising the session under them (fourth night review).
-            guard !isPlaying, canOpenInputNow || isInputOpen else { return false }
-            if isInputOpen {
-                wantsInput = true
-                return true
-            }
-            pause()
-        } else {
-            // Opening the input stops the song: a running take ends here, once it is certain the
-            // input opens — its input capture at once, its file through the controller — instead of
-            // recording on over a stopped, rewound transport and a rebuilt graph.
-            endTakeFromOutside()
-            onPausedFromOutside?()
-            stop()
-        }
+        // A permission sheet may have outlived a route, a call or another request that opened the input.
+        if isInputOpen { return true }
+        guard canOpenInputNow else { return false }
         wantsInput = true
-        configure(input: true)
+        configure(input: true, preservingTransport: true)
         if let project { publish(project) }
         // Refused now: nothing is armed, so nothing asks for it again.
         wantsInput = isInputOpen
@@ -939,6 +1021,7 @@ final class AudioEngine {
     }
 
     func closeInput() {
+        idleInput = IdleInputRestoration()
         wantsInput = false
         // Suspended in the background: the return builds the graph without the input, instead of
         // a rebuild — and a start — in the background now.
@@ -947,20 +1030,25 @@ final class AudioEngine {
             return
         }
         guard isInputOpen else { return }
-        stop()
-        configure(input: false)
+        configure(input: false, preservingTransport: true)
         if let project { publish(project) }
     }
 
     /// Builds the graph from scratch for playback, or playback plus input. A take recording until
     /// here ends first, with what it captured (`endTakeBeforeRebuild`).
-    private func configure(input: Bool) {
+    private func configure(input requestedInput: Bool, preservingTransport: Bool = false) {
+        guard !isInBackground || !recovery.waitingForForeground else { return }
+        discardInputPositionFromAnotherSong()
+        let input = requestedInput && !(isInBackground && idleInput.waiting)
         outputBreaks &+= 1
         retryTask?.cancel()
         retryTask = nil
         endTakeBeforeRebuild()
         step("engine: stop for configure", [("input", input ? 1 : 0)])
         engine.stop()
+        if preservingTransport, inputPosition == nil, let core {
+            inputPosition = InputGraphPosition(core: core, playing: isPlaying, document: documentGeneration())
+        }
         isRunning = false
         isInputOpen = false
         if let sinkNode {
@@ -1058,7 +1146,7 @@ final class AudioEngine {
                 // R6). A take ended at the top of this rebuild, and the song paused with it.
                 var resumeTick: Tick?
                 if let old = core {
-                    if isPlaying {
+                    if isPlaying, inputPosition == nil {
                         pauseFromOutside("The song stopped: the audio interface changed its sample rate. Press Play to go on.")
                     }
                     if let fresh = beforeRateChange?() { project = fresh }
@@ -1066,7 +1154,7 @@ final class AudioEngine {
                         TimeConversion(tempoMap: playing($0).tempoMap, sampleRate: old.sampleRate).tick(atSample: old.positionSample)
                     }
                 }
-                defer { if let resumeTick { seek(toTick: resumeTick) } }
+                defer { if inputPosition == nil, let resumeTick { seek(toTick: resumeTick) } }
                 current = EngineCore(sampleRate: sampleRate, preview: preview)
                 current.setClickEnabled(clickEnabled)
                 current.setClickLevel(ClickLevel.gain(decibels: clickLevelDB))
@@ -1079,9 +1167,10 @@ final class AudioEngine {
                 core = current
                 slots = SlotAssigner(capacity: current.slotCapacity)
                 heard = nil                  // a new core plays nothing yet, so nothing to fade
-                isPlaying = false
+                isPlaying = inputPosition?.playing ?? false
                 runningCountIn = nil
                 if let project { publish(project) }
+                inputPosition?.restore(on: current)
             }
 
             current.load.restart()
@@ -1115,7 +1204,7 @@ final class AudioEngine {
                 guard inputFormat.channelCount > 0, inputFormat.sampleRate == sampleRate else {
                     throw EngineError.inputUnusable(inputFormat.sampleRate, sampleRate)
                 }
-                let recorder = InputRecorder(core: current, sampleRate: sampleRate)
+                let recorder = InputRecorder(core: current, sampleRate: sampleRate, inputChannels: Int(inputFormat.channelCount))
                 let sink = InputRecorder.makeSinkNode(recorder)
                 step("graph: attach sink node", [("ch", Double(inputFormat.channelCount))])
                 engine.attach(sink)
@@ -1142,6 +1231,7 @@ final class AudioEngine {
                                      ("in_ms", session.inputLatency * 1_000),
                                      ("out_ms", session.outputLatency * 1_000),
                                      ("buffers", Double(current.renderCount))])
+            inputPosition = nil
             isRunning = true
             isInputOpen = input
             if input { step("graph: read input channels") }
@@ -1158,6 +1248,20 @@ final class AudioEngine {
         } catch {
             failed("engine: configure failed", error)
             lastError = error.localizedDescription
+            let systemError = error as NSError
+            let startDenied = systemError.domain == NSOSStatusErrorDomain
+                && systemError.code == AVAudioSession.ErrorCode.cannotStartPlaying.rawValue
+            if recovery.deferIfStartDenied(inBackground: isInBackground, startDenied: startDenied) {
+                step("engine: playback start denied in background, waiting for foreground", level: .error)
+                tellSuspending()
+                suspendedInput = wantsInput
+                if isPlaying {
+                    pauseFromOutside("Audio paused in the background. Return to the app, then press Play.")
+                }
+                isStalled = false
+                lastError = "Audio could not start in the background. Return to the app to restart it."
+                return
+            }
             // A rebuild that failed in the background with nothing playing leaves an idle app the
             // system may suspend: the lights hear it as they would a suspend.
             if isInBackground && !isPlaying { tellSuspending() }
@@ -1198,12 +1302,22 @@ final class AudioEngine {
     /// `channel` is the input to record, 0-based; one the input lacks records the first. With
     /// `stereo` the take records `channel` and the input after it into a two-channel file, left and
     /// right — when the interface has both; otherwise one channel, as a mono track would.
-    func beginTake(url: URL, channel: Int, stereo: Bool) throws {
+    func beginTake(url: URL, channel: Int, stereo: Bool, other: (url: URL, channel: Int)? = nil) throws {
         // Not while the last take is still being written out: a second writer would drain the same
         // ring, arming would reset the start that take still reads, and its drain task would be lost.
         guard takeLife.canBegin, let recorder, let core else { throw EngineError.inputClosed }
         let pair = stereo && channel >= 0 && channel + 1 < inputChannels
-        let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1, ring: recorder.ring)
+        var second: (URL, PairedInputTake)?
+        if let other {
+            guard pair, other.channel >= 0, other.channel + 1 < inputChannels,
+                  abs(other.channel - channel) >= 2, let group = recorder.simultaneous else {
+                lastError = "Choose two different stereo input pairs available on this interface."
+                throw EngineError.inputClosed
+            }
+            second = (other.url, group)
+        }
+        let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1,
+                                    ring: recorder.ring, other: second)
         let session = AVAudioSession.sharedInstance()
         // The musician plays to what the headphones play, so a pair that plays later than it reports
         // (its measured offset, `outputOffsetSeconds`) moves the take earlier by as much.
@@ -1219,15 +1333,35 @@ final class AudioEngine {
         take = (url, writer, recorder, core.sampleRate, Swift.max(0, latency), tempoMap, core,
                 recordsLoopPasses ? activeLoop : nil)
         takeLife.begin()
-        recorder.arm(channel: channel, pair: pair)
+        recorder.arm(channel: channel, pair: pair, second: other?.channel)
         applyLoop()
-        drainTask = Task.detached(priority: .userInitiated) {
+        let recordsTwoTracks = other != nil
+        drainTask = Task.detached(priority: .userInitiated) { [weak self] in
             while !Task.isCancelled {
-                try? await writer.drain()
+                do {
+                    try await writer.drain()
+                    if recordsTwoTracks, await writer.reachedLimit {
+                        await self?.recordingStopped(url, message: "Both tracks reached the recording length limit.")
+                        return
+                    }
+                    if recorder.truncatedGroup {
+                        await self?.recordingStopped(url, message: "The two-track recording ended at the last complete frame.")
+                        return
+                    }
+                } catch {
+                    await self?.recordingStopped(url, message: "The recording stopped because its file could not be written.")
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
         step("record: take started")
+    }
+
+    /// A delayed writer must never pause another take that already owns this graph.
+    private func recordingStopped(_ url: URL, message: String) {
+        guard take?.url == url else { return }
+        pauseFromOutside(message)
     }
 
     /// Stops the take and closes its file. Nil when nothing was captured; the empty file is gone.
@@ -1248,6 +1382,10 @@ final class AudioEngine {
         await drainTask?.value
         drainTask = nil
         step("record: take stopped")
+        // A two-track block accepted before stop must publish all four channels before the final drain.
+        if let group = recorder.simultaneous {
+            while !group.isStopped { await Task.yield() }
+        }
         let frames: Int
         do {
             frames = try await current.writer.finish()
@@ -1259,6 +1397,9 @@ final class AudioEngine {
         if await current.writer.reachedLimit {
             let longest = AudioFileImport.spoken(AudioFileImport.longestSeconds(atRate: current.sampleRate))
             lastError = "The take stopped at \(longest), the longest the song can hold at this sample rate."
+        }
+        if recorder.truncatedGroup {
+            lastError = "The two-track recording ended at the last complete frame because the input or disk could not keep up."
         }
         let firstSample = recorder.startSample
         guard frames > 0, firstSample >= 0 else {
@@ -1306,6 +1447,7 @@ final class AudioEngine {
     /// cheap (the note events are shared, not copied).
     func update(_ project: Project) {
         self.project = project
+        updateLockScreen()
         publish(project)
     }
 
@@ -1477,6 +1619,8 @@ final class AudioEngine {
 
     /// Stops where it is (an external clock's Stop; Continue goes on from here).
     func pause() {
+        inputPosition?.pause()
+        interrupted = InterruptionPlayback()
         endCountIn()
         core?.pause()
         isPlaying = false
@@ -1485,7 +1629,10 @@ final class AudioEngine {
 
     func seek(toTick tick: Tick) {
         guard let core, let project else { return }
-        core.seek(toSample: TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).sample(at: tick))
+        let sample = TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).sample(at: tick)
+        inputPosition?.seek(to: sample, rate: core.sampleRate)
+        core.seek(toSample: sample)
+        if isPlaying { updateLockScreen(at: tick) }
         if !isPlaying { rest(at: tick) }
     }
 
@@ -1493,7 +1640,7 @@ final class AudioEngine {
     /// leaves that observe it redraw only when it moved.
     private func rest(at tick: Tick) {
         let at = Swift.min(Swift.max(0, tick), MusicalTime.maximumTick)
-        if restingTick != at { restingTick = at }
+        if restingTick != at { restingTick = at; updateLockScreen() }
     }
 
     /// Moves the playhead to `seconds` of the song's clock time (MTC chase). Any tempo map: the
@@ -1501,6 +1648,7 @@ final class AudioEngine {
     func seek(toSeconds seconds: Double) {
         guard let core, seconds.isFinite else { return }
         let sample = Int64(Swift.min(Swift.max(seconds, 0), 86_400) * core.sampleRate)
+        inputPosition?.seek(to: sample, rate: core.sampleRate)
         core.seek(toSample: sample)
         if !isPlaying, let project {
             rest(at: TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).tick(atSample: sample))
@@ -1615,14 +1763,31 @@ final class AudioEngine {
     /// Where the song is heard at host time `now`, in fractional ticks, and how many samples a
     /// tick lasts there. Taken from the position the render thread published with the host time
     /// of its last buffer, so it does not depend on when in that buffer it is asked, and it is
-    /// in the time base that buffer was actually rendered with. Nil while stopped.
+    /// in the time base that buffer was actually rendered with. It is the line the song plays on
+    /// now, also in the output latency after a jump: what a clock is kept in phase with and what a
+    /// MIDI, audio or video take is stamped with. The Field, the lights, the playhead line, the video
+    /// monitor and a recorded motion take read `soundingPosition` instead. Nil while stopped.
     func heardPosition(atHostTime now: UInt64) -> (tick: Double, samplesPerTick: Double)? {
+        reading(atHostTime: now) { anchor, samples in anchor.onLine(samplesAfterBuffer: samples) }
+    }
+
+    /// What sounds at host time `now`, for a picture or a light: `heardPosition`, except in the
+    /// output latency after a start or a jump (`TimelineAnchor.sounding`). Nil while stopped.
+    func soundingPosition(atHostTime now: UInt64) -> (tick: Double, samplesPerTick: Double)? {
+        reading(atHostTime: now) { anchor, samples in anchor.sounding(samplesAfterBuffer: samples) }
+    }
+
+    /// The render thread's last anchor, read at the frame the speaker plays at host time `now`:
+    /// frames after the end of that buffer, output latency taken off.
+    private func reading(atHostTime now: UInt64,
+                         _ read: (EngineCore.TimelineAnchor, Double) -> (tick: Double, samplesPerTick: Double))
+        -> (tick: Double, samplesPerTick: Double)? {
         guard let core, isPlaying, let anchor = core.timelineAnchor() else { return nil }
         let rate = core.sampleRate
         let elapsed = (Double(now) - Double(anchor.hostTime)) * Double(Self.timebase.numer) / Double(Self.timebase.denom) / 1e9
         let samples = elapsed * rate - Double(anchor.frames) - Self.outputLatency * rate
-        let tick = anchor.tick + samples / anchor.samplesPerTick
-        return tick.isFinite ? (tick, anchor.samplesPerTick) : nil
+        let position = read(anchor, samples)
+        return position.tick.isFinite ? position : nil
     }
 
     private static let timebase: (numer: UInt32, denom: UInt32) = {
@@ -1682,10 +1847,14 @@ final class AudioEngine {
 
     /// Stops the core and rests at `target`; at bar 1 the core's own stop rewinds it.
     private func halt(at target: Tick) {
+        mpe.stopLiveThru()
+        inputPosition?.pause()
+        interrupted = InterruptionPlayback()
         if target > 0, let core, project != nil {
             core.pause()
             seek(toTick: target)
         } else {
+            if let core { inputPosition?.seek(to: 0, rate: core.sampleRate) }
             core?.stop()
             rest(at: 0)
         }
@@ -1707,7 +1876,16 @@ final class AudioEngine {
 
     /// Another song opened: Play starts and Stop returns at its bar 1 again.
     func forgetCue() {
+        discardInputPositionFromAnotherSong()
         if cue.tick != nil { cue.clear() }
+    }
+
+    private func discardInputPositionFromAnotherSong() {
+        guard let position = inputPosition, position.document != documentGeneration() else { return }
+        inputPosition = nil
+        core?.stop()
+        isPlaying = false
+        rest(at: 0)
     }
 
     // MARK: - Session
@@ -1895,15 +2073,17 @@ final class AudioEngine {
         playing(project).meterMap
     }
 
-    /// Where the song is heard now, in fractional ticks — for a leaf that polls it (the playhead
-    /// line, the position readout), never a view body. While playing it runs on between buffers
-    /// from the render thread's last anchor (`heardPosition`), so a line polled at 30 Hz moves
-    /// smoothly and sits on what the speaker plays, output latency taken off; without an anchor it
-    /// is the render thread's playhead. Stopped, it is where the transport rests. Not clamped:
-    /// `TimelineGeometry` sanitises what it draws (just after Play it can be a little negative).
+    /// Where the song is heard now, in fractional ticks — for a leaf or a loop that polls it (the
+    /// playhead line, the position readout, the Field, the lights), never a view body. While
+    /// playing it runs on between buffers from the render thread's last anchor, so a line polled
+    /// at 30 Hz moves smoothly and sits on what the speaker plays, output latency taken off. In
+    /// that latency after a start or a jump it stays on what the speaker still plays: the start,
+    /// or the line the song left, such as the end of the pass before a loop's wrap
+    /// (`TimelineAnchor.sounding`). Without an anchor it is the render thread's playhead. Stopped,
+    /// it is where the transport rests. Not clamped: `TimelineGeometry` sanitises what it draws.
     func heardTick(in project: Project) -> Double {
         guard isPlaying else { return Double(restingTick) }
-        if let heard = heardPosition(atHostTime: mach_absolute_time()) { return heard.tick }
+        if let heard = soundingPosition(atHostTime: mach_absolute_time()) { return heard.tick }
         return Double(playheadTick(in: project))
     }
 
@@ -1911,7 +2091,8 @@ final class AudioEngine {
     func playheadTick(in project: Project) -> Tick {
         guard let core else { return 0 }
         // The tempo the engine plays: an external clock's, not the song's, while following one.
-        return TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).tick(atSample: core.positionSample)
+        let frame = inputPosition?.frame(at: core.sampleRate) ?? core.positionSample
+        return TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).tick(atSample: frame)
     }
 
     /// Every song goes through here. A deleted track, or one switched to another instrument,
@@ -1942,7 +2123,11 @@ final class AudioEngine {
         let project = playing(song)
         slots.update(for: project)
         session.retain(Set(slots.slots.keys))
-        live.set(core: core, slot: liveSlot(in: project), lock: liveLock(in: project))
+        let directSynthSlots = project.tracks.compactMap { track -> Int? in
+            guard track.kind == .instrument, track.instrument.device == .synth, track.playingArpeggio == nil else { return nil }
+            return slots.slots[track.id]
+        }
+        live.set(core: core, slot: liveSlot(in: project), lock: liveLock(in: project), directSynthSlots: Set(directSynthSlots))
         mpe.setSlot(liveSlot(in: project))
         plugins.sync(project, sampleRate: core.sampleRate)
         generation += 1
@@ -1977,9 +2162,9 @@ final class AudioEngine {
         applyLoop()
     }
 
-    /// The stretches the song's warped regions need that are ready, starting the ones that are not:
-    /// each is made in a detached task, and the song is sent again when it is in. Until then the
-    /// region is silent — never heard at the wrong speed. Stretches no region needs any more go,
+    /// The stretches the song's warped regions and tempo-following clips need that are ready,
+    /// starting the ones that are not: each is made in a detached task, and the song is sent again
+    /// when it is in. Until then the region or clip is silent — never heard at the wrong speed. Stretches no region needs any more go,
     /// and the ones still being made for them are cancelled: each typed Transpose value is a new
     /// key, and without this every earlier one would keep rendering beside the newest.
     private func stretches(for project: Project) -> [RegionWarp.Key: SampleBuffer] {
@@ -1988,8 +2173,7 @@ final class AudioEngine {
         warped = warped.filter { needed.contains($0.key) }
         for (key, task) in warping where !needed.contains(key) { task.cancel() }
         warping = warping.filter { needed.contains($0.key) }
-        for (key, region, buffer) in pending where warped[key] == nil && warping[key] == nil {
-            let song = project
+        for (key, region, buffer, song) in pending where warped[key] == nil && warping[key] == nil {
             warping[key] = Task.detached(priority: .userInitiated) { [weak self] in
                 let stretched = RegionWarp.render(region, in: song, buffer: buffer, isCancelled: { Task.isCancelled })
                 await self?.storeStretch(stretched, for: key)
@@ -2037,6 +2221,18 @@ final class AudioEngine {
         guard let track else { return core.meters.level(core.masterMeter) }
         guard let index = meterIndices[track] else { return .silent }
         return core.meters.level(index)
+    }
+
+    /// The master's peak meter as the speaker plays it: the reading taken the output latency ago,
+    /// so a picture or a light moves with what is heard — on Bluetooth headphones about a quarter
+    /// of a second after the render. Each call notes the live reading; until the history reaches
+    /// back that far (just after a pause in asking) it is the live one. For a leaf or a loop that
+    /// polls it, never a view body.
+    func heardMasterLevel() -> MeterBank.Level {
+        let live = meterLevel(nil)
+        let now = ProcessInfo.processInfo.systemUptime
+        heardMaster.record(live, at: now)
+        return heardMaster.reading(at: now - Self.outputLatency) ?? live
     }
 
     /// The track that plays live: the chosen one while it exists, else the first instrument track.

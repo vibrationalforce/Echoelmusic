@@ -1,0 +1,217 @@
+import Foundation
+import Observation
+import WatchConnectivity
+
+@MainActor @Observable
+final class WatchTransportRemote: NSObject, WCSessionDelegate {
+    private(set) var status = "Open Echoelmusic on the iPhone."
+    private(set) var playing: Bool?
+    private(set) var pending: UUID?
+    private(set) var lastCommand: WatchTransportReply?
+    @ObservationIgnored private var session: WCSession?
+    @ObservationIgnored private var lease: UUID?
+    @ObservationIgnored private var phoneClock: WatchTransportClock?
+    @ObservationIgnored private var client = UUID()
+    @ObservationIgnored private var sequence: UInt64 = 0
+    @ObservationIgnored private var active = false
+    @ObservationIgnored private var timeout: Task<Void, Never>?
+    // An application timeout does not cancel sendMessageData. Do not queue another poll
+    // on this connection until WatchConnectivity returns the first reply or error, or until
+    // `abandonLimit` has passed: a message lost in transit returns neither, and waiting for it
+    // for ever left the remote silent until relaunch (CI job 147547817060, 2026-12-08).
+    @ObservationIgnored private var statusDelivery: (id: UUID, abandonAt: ContinuousClock.Instant)?
+    /// Three reply windows after sending, an unanswered poll no longer blocks the next one.
+    static let abandonLimit = WatchTransportClock.replyLimit * 3
+    /// A lost acknowledgement can be queried for one more reply window without resending the action.
+    @ObservationIgnored private var confirmation: (command: WatchTransportRequest, until: ContinuousClock.Instant)?
+
+    #if WATCH_TRANSPORT_ACCEPTANCE
+    @ObservationIgnored private let registrationOnly = ProcessInfo.processInfo.arguments.contains("--register-watch-transport")
+    @ObservationIgnored private(set) var probeMessages: [String] = []
+    private func trace(_ event: String, _ request: WatchTransportRequest) {
+        if probeMessages.count == 24 { probeMessages.removeFirst() }
+        probeMessages.append("\(event) \(request.action.rawValue) \(request.id.uuidString)")
+    }
+    var probeConnection: [String: Bool] {
+        ["sceneActive": active, "sessionActivated": session?.activationState == .activated,
+         "sessionReachable": session?.isReachable == true, "requestPending": pending != nil]
+    }
+    #endif
+
+    func setActive(_ value: Bool) {
+        if !value {
+            active = false
+            clearConnection("Open Echoelmusic on the iPhone.")
+            return
+        }
+        active = true
+        guard WCSession.isSupported() else { status = "Paired iPhone connection unavailable."; return }
+        if session == nil {
+            let session = WCSession.default
+            self.session = session
+            session.delegate = self
+        }
+        if session?.activationState != .activated { session?.activate() }
+        refresh()
+    }
+
+    func refresh() {
+        guard active else { return }
+        guard let session, session.activationState == .activated, session.isReachable else {
+            clearConnection("On iPhone, open Echoelmusic and enable Apple Watch Remote in Song → Connect.")
+            return
+        }
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        if registrationOnly { return }
+        #endif
+        let delivering = statusDelivery.map { ContinuousClock.now < $0.abandonAt } ?? false
+        if pending == nil, !delivering { send(.status, session: session) }
+    }
+
+    @discardableResult
+    func command(_ action: WatchTransportAction) -> UUID? {
+        guard action != .status, active, pending == nil, lease != nil, let playing,
+              playing != (action == .play), let session, session.activationState == .activated,
+              session.isReachable else { return nil }
+        return send(action, session: session)
+    }
+
+    @discardableResult
+    private func send(_ action: WatchTransportAction, session: WCSession) -> UUID {
+        sequence += 1
+        let sent = ContinuousClock.now
+        let timestamp = phoneClock?.timestamp(at: sent, for: lease) ?? Date().timeIntervalSince1970
+        if action != .status || confirmation.map({ sent >= $0.until }) == true { confirmation = nil }
+        var message = WatchTransportRequest(action, client: client, sequence: sequence, lease: lease, now: timestamp)
+        if action == .status { message.confirmationID = confirmation?.command.id }
+        let request = message
+        pending = request.id
+        if action == .status { statusDelivery = (request.id, sent + Self.abandonLimit) }
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        trace("send", request)
+        #endif
+        if action != .status { lastCommand = nil; status = "Waiting for the iPhone…" }
+        timeout?.cancel()
+        timeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: WatchTransportClock.replyLimit)
+            guard !Task.isCancelled, let self, self.pending == request.id else { return }
+            #if WATCH_TRANSPORT_ACCEPTANCE
+            self.trace("timeout", request)
+            #endif
+            if request.action == .status {
+                self.clearConnection("No reply from the iPhone.", keepingStatusDelivery: true)
+            } else {
+                self.pending = nil
+                self.playing = nil
+                self.confirmation = (request, .now + WatchTransportClock.replyLimit)
+                self.status = "Checking the command with the iPhone…"
+                self.refresh()
+            }
+        }
+        // WatchConnectivity calls both handlers on its own queue. In a main-actor method an
+        // unannotated closure inherits isolation and traps before it can hop to the actor.
+        session.sendMessageData(WatchTransportWire.encode(request), replyHandler: { @Sendable [weak self] data in
+            Task { @MainActor in self?.received(data, for: request, sent: sent) }
+        }, errorHandler: { @Sendable [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.statusDelivery?.id == request.id { self.statusDelivery = nil }
+                guard self.pending == request.id else { return }
+                self.clearConnection("Could not reach the iPhone. Check Apple Watch Remote in Song → Connect.")
+            }
+        })
+        return request.id
+    }
+
+    private func received(_ data: Data, for request: WatchTransportRequest, sent: ContinuousClock.Instant) {
+        if statusDelivery?.id == request.id { statusDelivery = nil }
+        let received = ContinuousClock.now
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        trace("callback", request)
+        #endif
+        guard active, pending == request.id, sent.duration(to: received) < WatchTransportClock.replyLimit else { return }
+        guard let reply = WatchTransportWire.decode(WatchTransportReply.self, data), reply.id == request.id else {
+            clearConnection("Unreadable reply from the iPhone.")
+            return
+        }
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        trace(reply.result.rawValue, request)
+        #endif
+        let clock = WatchTransportClock(reply: reply, to: request, pending: pending, sent: sent, received: received)
+        timeout?.cancel()
+        pending = nil
+        switch reply.result {
+        case .ready:
+            guard let playing = reply.playing, let lease = reply.lease else {
+                clearConnection("Incomplete reply from the iPhone.")
+                return
+            }
+            if request.action == .status { phoneClock = clock }
+            self.lease = lease
+            self.playing = playing
+            status = playing ? "Playing on iPhone" : "Stopped on iPhone"
+            if request.action != .status {
+                lastCommand = reply
+            } else if let confirmation {
+                if lease != confirmation.command.lease || received >= confirmation.until {
+                    self.confirmation = nil
+                } else if let verified = reply.commandReceipt?.verified(for: confirmation.command, poll: request, response: reply) {
+                    lastCommand = verified
+                    self.confirmation = nil
+                    #if WATCH_TRANSPORT_ACCEPTANCE
+                    trace("confirmed", confirmation.command)
+                    #endif
+                }
+            }
+        case .off: clearConnection("On iPhone, enable Apple Watch Remote in Song → Connect.")
+        case .refresh:
+            clearConnection("Refreshing the iPhone connection…")
+            // An age-rejected status has no lease and cannot authorize Play or Stop.
+            // Reuse its time only to request a fresh, timestamped lease on the next poll.
+            phoneClock = clock
+        case .busy:
+            // The phone may still be finishing the original Stop. The regular poll can ask again.
+            if request.action == .status, let confirmation, received < confirmation.until {
+                playing = nil
+                status = "The iPhone transport is busy."
+            } else {
+                clearConnection("The iPhone transport is busy.")
+            }
+        case .failed: clearConnection("The iPhone could not change playback.")
+        case .unavailable: clearConnection("Open Echoelmusic on the paired iPhone.")
+        }
+    }
+
+    private func clearConnection(_ message: String, keepingStatusDelivery: Bool = false) {
+        if !keepingStatusDelivery { statusDelivery = nil }
+        timeout?.cancel()
+        timeout = nil
+        pending = nil
+        playing = nil
+        lastCommand = nil
+        confirmation = nil
+        lease = nil
+        phoneClock = nil
+        client = UUID()
+        sequence = 0
+        status = message
+    }
+
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        let failed = error != nil
+        Task { @MainActor [weak self] in
+            guard let self, self.active else { return }
+            if failed { self.clearConnection("Could not connect. Reopen the watch app to retry.") }
+            else { self.refresh() }
+        }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        let lost = !session.isReachable
+        Task { @MainActor [weak self] in
+            guard let self, self.active else { return }
+            if lost { self.clearConnection("Connection lost. Check the iPhone.") }
+            self.refresh()
+        }
+    }
+}

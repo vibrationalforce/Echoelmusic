@@ -73,6 +73,15 @@ final class FieldStreamSource {
             renderer.engine = engine
             lanes[format] = Lane(renderer: renderer, pool: pool)
         }
+        resumeFrames()
+    }
+
+    func pauseFrames() {
+        ticker?.cancel()
+        ticker = nil
+    }
+
+    func resumeFrames() {
         guard ticker == nil, !lanes.isEmpty else { return }
         ticker = Task { [weak self] in
             let clock = ContinuousClock()

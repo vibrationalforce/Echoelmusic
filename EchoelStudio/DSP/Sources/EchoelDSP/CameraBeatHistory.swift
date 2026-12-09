@@ -1,0 +1,59 @@
+/// Beat-derived camera modulation uses the closing beats of overlapping analysis windows.
+/// The capture clock advances independently of polls and of BPM estimates from autocorrelation.
+public struct CameraBeatHistory: Sendable {
+    public private(set) var readings = BeatDerivedSources.Readings(hrv: nil, coherence: nil)
+    public var breath: Double? { breathing.breath }
+
+    private let maximumAge: Double
+    private var intervals: [Double] = []
+    private var lastSeen: Double?
+    private var lastAccepted: Double?
+    private var breathing = BreathEstimator()
+
+    public init(maximumAgeSeconds: Double) {
+        precondition(maximumAgeSeconds.isFinite && maximumAgeSeconds > 0)
+        maximumAge = maximumAgeSeconds
+    }
+
+    /// A later scan may repeat an expired window. Keep the cursor when discarding the old run.
+    private mutating func clearRun() {
+        intervals.removeAll(keepingCapacity: true)
+        lastAccepted = nil
+        readings = .init(hrv: nil, coherence: nil)
+        breathing.reset()
+    }
+
+    public mutating func age(to now: Double) {
+        guard let lastAccepted else { return }
+        if !now.isFinite || now < lastAccepted || now - lastAccepted > maximumAge {
+            clearRun()
+        } else {
+            breathing.age(to: now)
+        }
+    }
+
+    public mutating func receive(intervals incoming: [Double], endingAt times: [Double],
+                                 frameMilliseconds: Double, now: Double) {
+        guard now.isFinite, frameMilliseconds.isFinite, frameMilliseconds > 0,
+              incoming.count == times.count else {
+            age(to: now)
+            return
+        }
+        var changed = false
+        for (interval, time) in zip(incoming, times) {
+            guard time.isFinite, time >= 0, time <= now, lastSeen.map({ time > $0 }) ?? true else { continue }
+            lastSeen = time
+            guard interval > 250, interval < 2_000 else { continue }
+            if let lastAccepted, time - lastAccepted > maximumAge { clearRun() }
+            lastAccepted = time
+            intervals.append(interval)
+            breathing.add(intervalMilliseconds: interval, endingAt: time, resolutionMilliseconds: frameMilliseconds)
+            changed = true
+        }
+        if changed {
+            if intervals.count > 64 { intervals.removeFirst(intervals.count - 64) }
+            readings = BeatDerivedSources.readings(rrMs: intervals)
+        }
+        age(to: now)
+    }
+}

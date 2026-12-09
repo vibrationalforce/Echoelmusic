@@ -201,7 +201,9 @@ final class TakeCompTests: XCTestCase {
         try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &p)
         for (clip, pitch) in [(one, 60), (two, 72)] {
             try Command.createClip(track: track, id: clip, name: "Take", length: 3_840).apply(to: &p)
-            try Command.addNotes(clip, [Note(pitch: pitch, start: 0, length: 900), Note(pitch: pitch + 1, start: 1_920, length: 1_200)])
+            let bends: [Note.PitchBend] = [.init(offset: 120, value: 0xC000_0123), .init(offset: 600, value: 0)]
+            try Command.addNotes(clip, [Note(pitch: pitch, start: 0, length: 900),
+                                        Note(pitch: pitch + 1, start: 1_920, length: 1_200, pitchBends: bends)])
                 .apply(to: &p)
         }
         try Command.placeClip(track: track, id: a, clip: one, start: 0).apply(to: &p)
@@ -216,6 +218,9 @@ final class TakeCompTests: XCTestCase {
         XCTAssertEqual(ons.map(\.pitch), [72, 61])
         let off = plan.tracks[0].events.first { $0.pitch == 61 && $0.kind == .noteOff }
         XCTAssertEqual(off?.tick, 2_400, "a note is ended where its stretch ends")
+        let bends = plan.tracks[0].events.filter { if case .notePitchBend = $0.kind { true } else { false } }
+        XCTAssertEqual(bends.map(\.tick), [2_040], "neither the superseded take nor the truncated tail changes pitch")
+        XCTAssertEqual(bends.map(\.pitch), [61])
         XCTAssertNotEqual(PlaybackPlan.Source(p), PlaybackPlan.Source(try {
             var q = p
             try Command.compTake(track: track, group: group, take: b.rawValue, start: 1_920, end: 2_400).apply(to: &q)

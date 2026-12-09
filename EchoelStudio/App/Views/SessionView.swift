@@ -124,6 +124,7 @@ struct SessionTrackHeader: View {
 
 /// Launches every clip of its row.
 struct SceneButton: View {
+    @Environment(MIDIInput.self) private var midi
     @Environment(\.sessionZoom) private var zoom
     @Environment(ArrangeContacts.self) private var contacts
     @Environment(ProjectStore.self) private var store
@@ -138,7 +139,8 @@ struct SceneButton: View {
                 Image(systemName: "play.fill").font(Theme.Font.caption)
                 // Shrunk before it is cut at the largest text sizes, where the cell keeps its 56 pt
                 // (audit 2026-11-19, UX #11).
-                Text(scene.name).font(Theme.Font.label).lineLimit(1).minimumScaleFactor(0.7)
+                Text(midi.learningScene == scene.id ? "Press MIDI button…" : scene.name)
+                    .font(Theme.Font.label).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Theme.Color.text)
@@ -149,12 +151,21 @@ struct SceneButton: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if midi.learningScene == scene.id {
+                Button("Cancel MIDI Button Learn") { midi.learnScene(nil) }
+            } else {
+                Button("Learn MIDI CC Button…", systemImage: "switch.2") { midi.learnScene(scene.id) }
+            }
+            if let binding = midi.sceneBindings.first(where: { $0.scene == scene.id }) {
+                Button("Forget \(binding.button.control.description)") { midi.forgetScene(scene.id) }
+            }
             Button("Rename Scene…", systemImage: "pencil") { router.sheet = .rename(.scene(scene.id)) }
             Button("Delete Scene", systemImage: "trash", role: .destructive) {
                 documents.attempt(.removeScene(scene.id))
             }
         }
         .accessibilityLabel("Launch \(scene.name)")
+        .accessibilityValue(midi.learningScene == scene.id ? "Waiting for a MIDI CC button" : "")
         .accessibilityAction { engine.launch(scene.id, in: store.project) }
         .accessibilityAction(named: "Rename Scene") { router.sheet = .rename(.scene(scene.id)) }
     }
@@ -216,6 +227,7 @@ struct SessionCell: View {
                 Button("Edit Notes", systemImage: "pianokeys") { open(track.id, clip.id) }
             } else {
                 loopMenu(clip)
+                Button("Loop Points…", systemImage: "arrow.left.and.right") { router.sheet = .loopPoints(clip.id) }
             }
             Button("Rename Clip…", systemImage: "pencil") { router.sheet = .rename(.clip(clip.id)) }
             Button("Remove from Slot", systemImage: "minus.circle") {
@@ -231,7 +243,11 @@ struct SessionCell: View {
         .accessibilityHint("Launches the clip.")
         .accessibilityAction { engine.launch(clip.id, on: track.id) }
         .accessibilityActions {
-            if clip.audio == nil { Button("Edit Notes") { open(track.id, clip.id) } }
+            if clip.audio == nil {
+                Button("Edit Notes") { open(track.id, clip.id) }
+            } else {
+                Button("Loop Points") { router.sheet = .loopPoints(clip.id) }
+            }
             Button("Rename Clip") { router.sheet = .rename(.clip(clip.id)) }
             Button("Delete Clip Everywhere") { documents.attempt(.deleteClip(clip.id)) }
         }
@@ -302,7 +318,7 @@ private struct LaunchCountdownLabel: View {
     var body: some View {
         // Read outside the timeline: a stop redraws it.
         let playing = engine.isPlaying
-        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
             if playing, let text = countdown() {
                 Text(text)
                     .font(Theme.Font.caption.monospacedDigit())

@@ -145,10 +145,7 @@ jobs:
     needs: [gate]
     runs-on: macos-26
     timeout-minutes: 90
-    # ONE signing job at a time across BOTH upload workflows (ultra-audit TF-8/CI-06):
-    # fastlane setup_signing revokes every development certificate of the team, and its own
-    # note (Fastfile) says that is safe only with one archive job at a time. testflight.yml
-    # uses the same group. ⚠️ It also revokes a development certificate on the founder's Mac.
+    # Serialize with the legacy archive, which can still revoke development certificates.
     concurrency:
       group: apple-signing
       cancel-in-progress: false
@@ -218,7 +215,7 @@ jobs:
         run: gem install fastlane:2.225.0 -N --no-document
 
       # Presence was all "Check secrets" proved (ultra-audit TF-9). This signs a token and asks
-      # App Store Connect for the app once, BEFORE the step that revokes certificates, so a
+      # App Store Connect for the app once, before preparing the signing identity, so a
       # wrong or revoked key fails here with its HTTP status instead of deep in an archive log.
       - name: "Sign in to App Store Connect"
         env:
@@ -234,12 +231,8 @@ jobs:
           ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          # Revokes stale development certificates so automatic signing can mint fresh profiles
-          # for the app and the extension (the legacy workflow learned this the hard way).
-          set +eo pipefail
-          fastlane ios setup_signing 2>&1 | tee /tmp/signing.log
-          [ ${PIPESTATUS[0]} -ne 0 ] && echo "::warning title=Signing setup non-zero::falling back to automatic signing"
-          exit 0
+          set -euo pipefail
+          fastlane ios setup_signing_studio 2>&1 | tee /tmp/signing.log
 
       - name: "Archive"
         env:

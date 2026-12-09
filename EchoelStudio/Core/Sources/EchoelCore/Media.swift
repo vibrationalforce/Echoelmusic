@@ -84,8 +84,8 @@ public struct MediaFile: Codable, Equatable, Sendable, Identifiable {
     /// The rates an audio file can have. A file claiming a rate outside it is refused: the
     /// arrangement turns frames into ticks through it, and an absurd rate overflows that sum.
     public static let sampleRateRange: ClosedRange<Double> = 1_000...768_000
-    /// At most a day of audio at the highest rate.
-    public static let maximumFrameCount = 768_000 * 60 * 60 * 24
+    /// At most a day at the highest rate, limited to frame counts this device can store.
+    public static let maximumFrameCount = Int(clamping: Int64(768_000) * 60 * 60 * 24)
 
     /// Frames and rate a song can lay out on its timeline.
     public var hasUsableFormat: Bool {
@@ -167,9 +167,15 @@ extension Project {
 
     /// What decoding `file` costs in memory, from the frame count the song stores and the channels
     /// the decode keeps — 1, or 2 for any file of more (`channels` comes from the file's header:
-    /// the song does not store it, W17).
+    /// the song does not store it, W17). Costs above Int.max return Int.max on narrow platforms.
     public static func decodedBytes(_ file: MediaFile, channels: Int = 1) -> Int {
-        Swift.min(Swift.max(0, file.frameCount), MediaFile.maximumFrameCount) * (channels > 1 ? 2 : 1) * decodedBytesPerFrame
+        Int(clamping: decodedByteCount(file, channels: channels))
+    }
+
+    private static func decodedByteCount(_ file: MediaFile, channels: Int) -> Int64 {
+        let frames = Swift.min(Swift.max(0, file.frameCount), MediaFile.maximumFrameCount)
+        let bytesPerFrame = (channels > 1 ? 2 : 1) * decodedBytesPerFrame
+        return Int64(frames) * Int64(bytesPerFrame)
     }
 
     /// The files to decode within `budget` bytes. What the song plays comes first — the audio
@@ -190,10 +196,10 @@ extension Project {
         }
         let files = Dictionary(media.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var plan = MediaLoadPlan()
-        var left = Swift.max(0, budget)
+        var left = Int64(Swift.max(0, budget))
         for id in order {
             guard let file = files[id] else { continue }
-            let cost = Self.decodedBytes(file, channels: channels[id] ?? 1)
+            let cost = Self.decodedByteCount(file, channels: channels[id] ?? 1)
             if cost <= left {
                 left -= cost
                 plan.load.append(file)
@@ -221,7 +227,10 @@ extension Project {
         let tables: [MediaID] = tracks.compactMap { (track: Track) -> MediaID? in
             track.kind == .instrument ? track.instrument.heardWavetable : nil
         }
-        return played + samples + tables
+        let impulses = tracks.flatMap { track in
+            track.inserts.filter { !$0.isBypassed }.compactMap(ConvolutionInsert.media(of:))
+        }
+        return played + samples + tables + impulses
     }
 
     /// Of the decoded files in `loaded`, the ones nothing in the song plays — a sample kept for a

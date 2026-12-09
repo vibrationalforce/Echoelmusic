@@ -106,6 +106,11 @@ public protocol HostedProcessor: ParameterScheduling {
     /// The song's key for the next `process` call, from the snapshot: the harmonizer's choir styles
     /// sing in it (VOX). Render thread, must not allocate.
     func follow(key: SongKey)
+    /// The sound the effect's detector hears in place of its own (`Insert.keyInput`), for the next
+    /// `process` call: as many samples a side as that call has frames, in memory the caller owns
+    /// and keeps until it hands nil. Nil on both sides: the effect hears itself. The engine hands
+    /// the sound before the chain runs and nil after it. Render thread, must not allocate.
+    func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?)
     /// Replaces `frames` of the bus with the effect's output.
     func process(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>)
     /// The blocks the effect refused to process since it was made (see `HostedInstrument`).
@@ -145,6 +150,8 @@ extension HostedProcessor {
     public func follow(_ transport: HostTransport) {}
     /// A unit that is not one of Echoel's effects knows no song key.
     public func follow(key: SongKey) {}
+    /// Only Echoel's Compressor and Squish hear a key; every other unit hears itself.
+    public func hear(keyLeft: UnsafePointer<Float>?, keyRight: UnsafePointer<Float>?) {}
     public var renderFailures: Int { 0 }
     public var latencyFrames: Int { 0 }
     /// Only Echoel's Envelope Follower reads a level.

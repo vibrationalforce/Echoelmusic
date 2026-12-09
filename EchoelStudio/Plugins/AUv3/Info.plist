@@ -759,6 +759,146 @@
 				</dict>
 				<dict>
 					<key>name</key>
+					<string>Echoelmusic: Bus Compressor</string>
+					<key>description</key>
+					<string>Bus Compressor from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xBus</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Tube EQ</string>
+					<key>description</key>
+					<string>Tube EQ from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xTEq</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Valve Compressor</string>
+					<key>description</key>
+					<string>Valve Compressor from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xVCp</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Console Channel</string>
+					<key>description</key>
+					<string>Console Channel from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xCon</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Multiband Limiter</string>
+					<key>description</key>
+					<string>Multiband Limiter from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xMbL</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Live EQ</string>
+					<key>description</key>
+					<string>Live EQ from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xLEQ</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Deepmaster Live</string>
+					<key>description</key>
+					<string>Deepmaster Live from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xDpL</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
 					<string>Echoelmusic: Synth (earlier sessions)</string>
 					<key>description</key>
 					<string>Opens sessions saved with the earlier Echoelmusic instrument; plays Echoel Synth from Echoelmusic</string>

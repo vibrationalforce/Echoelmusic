@@ -35,6 +35,13 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
     private let glideAddress: Int
     private let hatAddress: Int
     private let tomAddress: Int
+    private let kickAddress: Int
+    private let snareAddress: Int
+    private let clapAddress: Int
+    private let sideStickAddress: Int
+    private let midTomNotesAddress: Int
+    private let rideNotesAddress: Int
+    private let percussionNotesAddress: Int
     /// Per piece (kit order): tune, decay, level.
     private let pieceAddresses: UnsafeMutablePointer<SIMD4<Int32>>
     /// How many pieces the kit has, counted once in `init`: the render thread walks the pieces by
@@ -77,12 +84,33 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
         glideAddress = address(SynthParameter.drumsKickGlide.key.rawValue)
         hatAddress = address(SynthParameter.drumsHatModel.key.rawValue)
         tomAddress = address(SynthParameter.drumsTomModel.key.rawValue)
+        kickAddress = address(SynthParameter.drumsKickModel.key.rawValue)
+        snareAddress = address(SynthParameter.drumsSnareModel.key.rawValue)
+        clapAddress = address(SynthParameter.drumsClapModel.key.rawValue)
+        sideStickAddress = address(SynthParameter.drumsSideStick.key.rawValue)
+        midTomNotesAddress = address(SynthParameter.drumsMidTomNotes.key.rawValue)
+        rideNotesAddress = address(SynthParameter.drumsRideNotes.key.rawValue)
+        percussionNotesAddress = address(SynthParameter.drumsPercussionNotes.key.rawValue)
         pieceCount = DrumKit.Piece.allCases.count
         pieceAddresses = .allocate(capacity: pieceCount)
         pieceAddresses.initialize(repeating: SIMD4(repeating: -1), count: pieceCount)
         for (index, piece) in SynthParameter.drumPieces.enumerated() where index < pieceCount {
             pieceAddresses[index] = SIMD4(Int32(address("drums.\(piece.key).tune")), Int32(address("drums.\(piece.key).decay")),
                                           Int32(address("drums.\(piece.key).level")), -1)
+        }
+        // The rim's rows sit after the models, not among the pieces' (`SynthParameter.drumsRimTune`).
+        let rim = DrumKit.Piece.rim.rawValue
+        if rim < pieceCount {
+            pieceAddresses[rim] = SIMD4(Int32(address(SynthParameter.drumsRimTune.key.rawValue)),
+                                        Int32(address(SynthParameter.drumsRimDecay.key.rawValue)),
+                                        Int32(address(SynthParameter.drumsRimLevel.key.rawValue)), -1)
+        }
+        // The pieces after the rim, their rows after its own, each named here with its piece.
+        let later = SynthParameter.drumsLaterPieces + SynthParameter.drumsChosenPieces
+        for (key, piece) in zip(later.map(\.key), [DrumKit.Piece.cowbell, .clave, .midTom, .ride])
+        where piece.rawValue < pieceCount {
+            pieceAddresses[piece.rawValue] = SIMD4(Int32(address("drums.\(key).tune")), Int32(address("drums.\(key).decay")),
+                                                   Int32(address("drums.\(key).level")), -1)
         }
         applySound()
     }
@@ -133,6 +161,13 @@ public final class DrumKernel: InstrumentKernel, @unchecked Sendable {
         kit.setKickGlide(value(Int32(glideAddress), 1))
         kit.setHatModel(value(Int32(hatAddress), 0).rounded() == 1 ? .metal : .noise)
         kit.setTomModel(value(Int32(tomAddress), 0).rounded() == 1 ? .modal : .sine)
+        kit.setKickModel(value(Int32(kickAddress), 0).rounded() == 1 ? .punch : .sine)
+        kit.setSnareModel(value(Int32(snareAddress), 0).rounded() == 1 ? .shell : .noise)
+        kit.setClapModel(value(Int32(clapAddress), 0).rounded() == 1 ? .hands : .noise)
+        kit.setSideStick(value(Int32(sideStickAddress), 0).rounded() == 1 ? .rim : .clap)
+        kit.setMidTomNotes(value(Int32(midTomNotesAddress), 0).rounded() == 1 ? .midTom : .highTom)
+        kit.setRideNotes(value(Int32(rideNotesAddress), 0).rounded() == 1 ? .ride : .crash)
+        kit.setPercussionNotes(value(Int32(percussionNotesAddress), 0).rounded() == 1 ? .played : .silent)
     }
 
     // MARK: - Render thread

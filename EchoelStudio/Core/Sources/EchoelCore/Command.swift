@@ -44,7 +44,7 @@ public enum Command: Codable, Equatable, Sendable {
     case removeCuePlacement(at: Tick)
 
     // Tracks
-    case addTrack(id: TrackID, name: String, kind: TrackKind, index: Int?)
+    case addTrack(id: TrackID, name: String, kind: TrackKind, index: Int?, midiFileChannel: UInt8? = nil)
     case removeTrack(TrackID)
     case renameTrack(TrackID, name: String)
     case moveTrack(TrackID, toIndex: Int)
@@ -71,6 +71,8 @@ public enum Command: Codable, Equatable, Sendable {
     case moveInsert(track: TrackID, InsertID, toIndex: Int)
     case setInsertBypass(track: TrackID, InsertID, Bool)
     case setInsertState(track: TrackID, InsertID, Data?)
+    /// The track whose sound keys this insert's detector (`Insert.keyInput`); nil: none.
+    case setInsertKeyInput(track: TrackID, InsertID, key: TrackID?)
     /// The master's insert chain, after the master fader. Same rules as a track's.
     case addMasterInsert(id: InsertID, plugin: PluginComponent, index: Int?)
     case removeMasterInsert(InsertID)
@@ -83,6 +85,8 @@ public enum Command: Codable, Equatable, Sendable {
     // Mixer
     case setVolume(MixerTarget, db: Double)
     case setPan(MixerTarget, pan: Double)
+    case setSpatialPosition(track: TrackID, position: SpatialPosition?)
+    case setSpatialAxis(track: TrackID, axis: SpatialAxis, value: Double)
     case setMute(TrackID, Bool)
     case setSolo(TrackID, Bool)
     /// Sets a track's send into a return track; nil removes the send.
@@ -124,6 +128,11 @@ public enum Command: Codable, Equatable, Sendable {
     case deleteClip(ClipID)
     case renameClip(ClipID, name: String)
     case setClipLength(ClipID, length: Tick)
+    /// An audio clip's loop points: `length` frames of its file from `offset` play in each pass.
+    case setClipAudio(ClipID, offset: Int, length: Int)
+    /// Whether an audio clip follows the song's tempo, and the tempo its file was played at
+    /// (`AudioRegion.nativeBPMRange`). Following, it keeps its pitch and spans its beats.
+    case setClipWarp(ClipID, nativeBPM: Double, followsTempo: Bool)
 
     // Notes
     case addNotes(ClipID, [Note])
@@ -564,14 +573,16 @@ extension Command {
             }
             project.markers.removeAll { $0.tick == tick }
 
-        case let .addTrack(id, name, kind, index):
+        case let .addTrack(id, name, kind, index, midiFileChannel):
             guard project.trackIndex(id) == nil else { throw CommandError.duplicateID(id.description) }
             guard project.canAddTrack(kind) else {
                 throw CommandError.invalidValue(parameter: "kind",
                                                 reason: "a song holds at most \(Track.limit(for: kind)) tracks of this kind")
             }
-            let track = Track(id: id, name: try Names.validated(name, parameter: "name"), kind: kind,
+            try Self.validateMIDIFileChannel(midiFileChannel, for: kind)
+            var track = Track(id: id, name: try Names.validated(name, parameter: "name"), kind: kind,
                               colorIndex: Palette.colorIndexForNewTrack(in: project))
+            track.midiFileChannel = midiFileChannel
             let at = index ?? project.tracks.count
             guard (0...project.tracks.count).contains(at) else {
                 throw CommandError.invalidValue(parameter: "index", reason: "must be within 0…\(project.tracks.count)")
@@ -588,6 +599,15 @@ extension Command {
             // A route on a parameter that is gone would refuse the song when it next opens.
             project.modRoutes.removeAll { $0.target.involves(id) }
             project.storedRoutes.kept.removeAll { $0.target?.involves(id) == true }
+            // An effect keyed by the track that is gone hears itself again.
+            for i in project.tracks.indices {
+                for j in project.tracks[i].inserts.indices where project.tracks[i].inserts[j].keyInput?.track == id {
+                    project.tracks[i].inserts[j].keyInput = nil
+                }
+            }
+            for j in project.masterInserts.indices where project.masterInserts[j].keyInput?.track == id {
+                project.masterInserts[j].keyInput = nil
+            }
 
         case let .renameTrack(id, name):
             let t = try project.requireTrack(id)
@@ -797,12 +817,28 @@ extension Command {
             if let state, state.count > PluginComponent.maximumStateBytes {
                 throw CommandError.invalidValue(parameter: "state", reason: "larger than \(PluginComponent.maximumStateBytes) bytes")
             }
+            if project.tracks[t].inserts[i].plugin == ConvolutionInsert.component {
+                var updated = project.tracks[t].inserts[i]
+                updated.state = state
+                guard let media = ConvolutionInsert.media(of: updated), let file = project.mediaFile(media),
+                      ConvolutionInsert.accepts(file) else {
+                    throw CommandError.invalidValue(parameter: "state", reason: "requires an audio impulse response of up to one second")
+                }
+            }
             project.tracks[t].inserts[i].state = state
+
+        case let .setInsertKeyInput(trackID, id, key):
+            let (t, i) = try project.requireInsert(id, on: trackID)
+            if let key { _ = try project.requireTrack(key) }
+            project.tracks[t].inserts[i].keyInput = key.map { Insert.KeyInput(track: $0) }
 
         case let .addMasterInsert(id, plugin, index):
             guard !project.hasInsert(id) else { throw CommandError.duplicateID(id.description) }
             guard plugin.role == .effect else {
                 throw CommandError.invalidValue(parameter: "plugin", reason: "must be an effect (type aufx)")
+            }
+            guard plugin != ConvolutionInsert.component else {
+                throw CommandError.invalidValue(parameter: "master", reason: "render impulse responses belong to a track")
             }
             guard project.storedMasterInserts.count < Insert.maximumPerTrack else {
                 throw CommandError.invalidValue(parameter: "master", reason: "has \(Insert.maximumPerTrack) inserts already")
@@ -857,6 +893,10 @@ extension Command {
             project.media.remove(at: m)
             // Nothing may point at a file the song no longer has.
             for t in project.tracks.indices {
+                let trackID = project.tracks[t].id
+                for insert in project.tracks[t].inserts where ConvolutionInsert.media(of: insert) == id {
+                    try Command.removeInsert(track: trackID, insert.id).apply(to: &project)
+                }
                 if project.tracks[t].instrument.sample == id {
                     project.tracks[t].instrument.sample = nil
                     project.tracks[t].instrument.slices = nil
@@ -877,6 +917,31 @@ extension Command {
                 throw CommandError.invalidValue(parameter: "db", reason: "must be within \(MixerStrip.volumeRange)")
             }
             try project.withMixer(target) { $0.volumeDB = db }
+
+        case let .setSpatialAxis(id, axis, value):
+            guard var position = project.track(id)?.spatialObject?.position else {
+                throw CommandError.invalidValue(parameter: "position", reason: "place the spatial object first")
+            }
+            position[keyPath: axis.field] = value
+            try Command.setSpatialPosition(track: id, position: position).apply(to: &project)
+
+        case let .setSpatialPosition(id, position):
+            let index = try project.requireTrack(id)
+            let track = project.tracks[index]
+            guard track.kind == .audio || track.kind == .instrument else {
+                throw CommandError.invalidValue(parameter: "track", reason: "spatial objects use an audio or instrument track")
+            }
+            if let position {
+                guard position.isValid, let number = project.spatialNumbers[id], (1...0xeffe).contains(number) else {
+                    throw CommandError.invalidValue(parameter: "position", reason: "outside the ADM polar coordinate range")
+                }
+                project.tracks[index].spatialObject = SpatialObject(number: number, position: position)
+            } else {
+                project.tracks[index].spatialObject = nil
+                project.automation.removeAll { $0.target.owner == .track(id) && SpatialAxis(key: $0.target.key) != nil }
+                project.midiMappings.removeAll { $0.target.owner == .track(id) && SpatialAxis(key: $0.target.key) != nil }
+                project.modRoutes.removeAll { $0.target.owner == .track(id) && SpatialAxis(key: $0.target.key) != nil }
+            }
 
         case let .setPan(target, pan):
             guard pan.isFinite, MixerStrip.panRange.contains(pan) else {
@@ -1058,6 +1123,7 @@ extension Command {
             guard project.clipLocation(id) == nil else { throw CommandError.duplicateID(id.description) }
             try Self.validateLength(length)
             try project.validate(audio)
+            if let nativeBPM = audio.nativeBPM { try Self.validateNativeBPM(nativeBPM) }
             project.tracks[t].clips.append(Clip(id: id, name: try Names.validated(name, parameter: "name"),
                                                 length: length, audio: audio))
 
@@ -1079,6 +1145,26 @@ extension Command {
             project.tracks[t].clips[c].length = length
             project.tracks[t].clips[c].notes.removeAll { $0.start >= length }
             project.tracks[t].clips[c].controls.removeAll { $0.start >= length }
+
+        case let .setClipAudio(id, offset, length):
+            let (t, c) = try project.requireClip(id)
+            guard var audio = project.tracks[t].clips[c].audio else {
+                throw CommandError.invalidValue(parameter: "clip", reason: "only an audio clip has loop points")
+            }
+            audio.offset = offset
+            audio.length = length
+            try project.validate(audio)
+            project.tracks[t].clips[c].audio = audio
+
+        case let .setClipWarp(id, nativeBPM, followsTempo):
+            let (t, c) = try project.requireClip(id)
+            guard var audio = project.tracks[t].clips[c].audio else {
+                throw CommandError.invalidValue(parameter: "clip", reason: "only an audio clip follows the tempo")
+            }
+            try Self.validateNativeBPM(nativeBPM)
+            audio.nativeBPM = nativeBPM
+            audio.followsTempo = followsTempo ? true : nil
+            project.tracks[t].clips[c].audio = audio
 
         case let .addNotes(id, notes):
             let (t, c) = try project.requireClip(id)
@@ -1385,6 +1471,9 @@ extension Command {
                 throw CommandError.invalidValue(parameter: "bake", reason: "a region is baked from the file it was made from")
             }
             guard let source = project.mediaFile(bake.source), source.kind == .audio else { throw CommandError.unknownMedia(bake.source) }
+            guard bake.pitchCorrection?.notesEnd(within: source.frameCount) ?? true else {
+                throw CommandError.invalidValue(parameter: "bake", reason: "a moved note ends past its original")
+            }
             guard file.kind == .audio, file.sampleRate == source.sampleRate else {
                 throw CommandError.invalidValue(parameter: "media", reason: "a baked file is audio at its original's rate")
             }
@@ -1507,6 +1596,14 @@ extension Command {
         }
     }
 
+    /// The tempo a file was played at, as a region and an audio clip store it.
+    static func validateNativeBPM(_ nativeBPM: Double) throws {
+        guard nativeBPM.isFinite, AudioRegion.nativeBPMRange.contains(nativeBPM) else {
+            throw CommandError.invalidValue(parameter: "nativeBPM",
+                                            reason: "must be within \(AudioRegion.nativeBPMRange.lowerBound)…\(AudioRegion.nativeBPMRange.upperBound) BPM")
+        }
+    }
+
     /// Holds a region's stored fades inside its length, the fade-in first ("in wins"); a fade that
     /// no longer fits any of is no fade.
     static func holdFades(_ region: inout AudioRegion) {
@@ -1518,6 +1615,12 @@ extension Command {
     static func validateMarkerTick(_ tick: Tick) throws {
         guard tick >= 0, tick <= MusicalTime.maximumTick else {
             throw CommandError.invalidValue(parameter: "tick", reason: "must be within 0…\(MusicalTime.maximumTick) ticks")
+        }
+    }
+
+    static func validateMIDIFileChannel(_ channel: UInt8?, for kind: TrackKind) throws {
+        if let channel, channel >= 16 || kind != .instrument {
+            throw CommandError.invalidValue(parameter: "midiFileChannel", reason: "only an instrument track has a MIDI file channel 0…15")
         }
     }
 
@@ -1547,6 +1650,15 @@ extension Command {
         guard note.start >= 0, note.start < clip.length else {
             throw CommandError.invalidValue(parameter: "start", reason: "must lie inside the clip (0…\(clip.length - 1))")
         }
+        if let points = note.pitchBends {
+            var last: Tick = -1
+            guard !points.isEmpty, points.allSatisfy({ point in
+                defer { last = point.offset }
+                return point.offset > last && point.offset < note.length
+            }) else {
+                throw CommandError.invalidValue(parameter: "pitchBends", reason: "offsets must increase within the note")
+            }
+        }
         guard note.length > 0, note.length <= MusicalTime.maximumTick else {
             throw CommandError.invalidValue(parameter: "length", reason: "must be at least one tick")
         }
@@ -1569,6 +1681,7 @@ extension Command {
                 if end > point {
                     var rest = note
                     rest.start = 0
+                    rest.pitchBends = Note.PitchBend.slice(note.pitchBends, from: point - note.start, length: end - point)
                     rest.length = end - point
                     tailNotes.append(rest)
                 }
@@ -1613,7 +1726,7 @@ extension Command {
             for note in clip.notes where note.start < clip.length {
                 let end = Swift.min(note.start + note.length, clip.length)
                 intervals.append(PlaybackPlan.Interval(start: shift + note.start, end: shift + end,
-                                                       pitch: note.pitch, velocity: note.velocity))
+                                                       pitch: note.pitch, velocity: note.velocity, bends: note.pitchBends))
             }
             var moved: [ControlChange.Kind] = []
             for control in clip.controls where control.start < clip.length {
@@ -1629,7 +1742,8 @@ extension Command {
             }
         }
         let notes = PlaybackPlan.resolvingOverlaps(intervals).map { interval in
-            Note(pitch: interval.pitch, velocity: interval.velocity, start: interval.start, length: interval.end - interval.start)
+            Note(pitch: interval.pitch, velocity: interval.velocity, start: interval.start, length: interval.end - interval.start,
+                 pitchBends: Note.PitchBend.slice(interval.bends, from: 0, length: interval.end - interval.start))
         }
         // Stable: at one tick a return to rest comes before a new value, as in playback.
         let controls = (returns + changes).enumerated()

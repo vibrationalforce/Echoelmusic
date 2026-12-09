@@ -15,6 +15,9 @@ import Foundation
 /// · **not the body.** The song's modulation routes are left out, so a live pulse or breath can
 ///   never change a bake: two bakes of the same song give the same frames (offline-export freeze).
 ///   MIDI mappings are left out for the same reason.
+/// · **not a key from another track.** The cut song holds this one track, so its inserts hear
+///   themselves. A track with an insert that hears another one would not play as the original
+///   did: `hearsAnotherTrack` says so, and the app does not bake it.
 ///
 /// The region keeps its place on the timeline during the render, so a tempo-synced effect sees the
 /// beat it sees in playback. The frames start at the region's start and run on while the effects
@@ -35,6 +38,7 @@ public enum RegionBake {
         track.output = nil
         track.input = nil
         track.inputChannels = nil
+        for index in track.inserts.indices { track.inserts[index].keyInput = nil }
         let inserts = Set(track.inserts.map(\.id))
         var cut = song
         cut.tracks = [track]
@@ -54,6 +58,17 @@ public enum RegionBake {
             }
         }
         return cut
+    }
+
+    /// Whether an insert of the track that is not bypassed hears another track of the song
+    /// (`Insert.keyInput`). A bake cannot hear that track: the caller refuses instead of baking a
+    /// region that would play differently.
+    public static func hearsAnotherTrack(_ song: Project, track id: TrackID) -> Bool {
+        guard let track = song.track(id) else { return false }
+        return track.inserts.contains { insert in
+            guard !insert.isBypassed, let key = insert.keyInput else { return false }
+            return key.track != id
+        }
     }
 
     /// Two sides closer than this, relative to their level, are the same: the centre pan's two
@@ -84,7 +99,8 @@ public enum RegionBake {
     public static func render(_ song: Project, track: TrackID, region: RegionID, sampleRate: Double,
                               samples: [MediaID: SampleBuffer], effects: [any HostedProcessor]) -> Baked? {
         guard let cut = project(song, track: track, region: region),
-              let start = cut.track(track)?.regions.first?.start else { return nil }
+              let start = cut.track(track)?.regions.first?.start,
+              OfflineRender.unavailableImpulseResponses(in: cut, samples: samples).isEmpty else { return nil }
         let result = OfflineRender.render(cut, sampleRate: sampleRate, tailSeconds: 0, samples: samples,
                                           effects: effects.isEmpty ? [:] : [track: effects])
         let time = TimeConversion(tempoMap: cut.tempoMap, sampleRate: result.sampleRate)

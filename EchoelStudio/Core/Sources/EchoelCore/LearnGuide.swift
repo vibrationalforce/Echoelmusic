@@ -11,8 +11,8 @@ import Foundation
 /// button that is not there.
 public enum StudioPlace: String, CaseIterable, Sendable {
     // The song menu and its sections.
-    case songMenu, songSection, exportSection, playAndSyncSection, connectSection, appSection
-    case songSettings, browser, importMIDI, learn
+    case songMenu, songSection, composeSection, exportSection, playAndSyncSection, connectSection, appSection
+    case newSong, songSettings, browser, importMIDI, jam, learn
     // The bar of views at the bottom.
     case instrument, tracks, arrange, session, mixer, field, cycleTones, sky
     // The transport and its switches.
@@ -51,7 +51,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     // The note grid over the Field: its switch, and Hold while the grid shows.
     case noteGrid, hold
     // Connections and the light show.
-    case connections, artNet, sACN, admOSC, lightShow, fixturesAndCues, addFixture, addCue
+    case connections, artNet, sACN, admOSC, lightShow, lightShowMenu, fixturesAndCues, addFixture, addCue
     case go, blackout, look, snapshot, goThisCue, placeAtPlayhead, onTheTimeline, renderDMX, shareDMX
     // Export, and the submenu that holds the formats not in sight.
     case exportWAV, exportSpatialHeadphoneMix, exportStems, exportMIDI, exportEDL, exportOTIO
@@ -66,10 +66,13 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         switch self {
         case .songMenu: "Song menu"
         case .songSection: "Song"
+        case .composeSection: "Compose"
         case .exportSection: "Export"
         case .playAndSyncSection: "Play and Sync"
         case .connectSection: "Connect"
         case .appSection: "App"
+        case .newSong: "New Song"
+        case .jam: "Jam…"
         case .songSettings: "Song Settings…"
         case .browser: "Browser…"
         case .importMIDI: "Import MIDI…"
@@ -202,6 +205,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .sACN: "sACN (E1.31)"
         case .admOSC: "ADM-OSC"
         case .lightShow: "Light Show"
+        case .lightShowMenu: "\(Self.lightShow.title)…"
         case .fixturesAndCues: "Fixtures and Cues…"
         case .addFixture: "Add Fixture"
         case .addCue: "Add Cue"
@@ -296,13 +300,23 @@ public enum LearnGuide {
             id: "firstTrack", title: "Your First Track and Recording",
             summary: "Add a track, play it on the keys, and record.",
             paragraphs: [
+                "Tap the song name at the top and choose “New Song”. \(StarterProject.empty.title) starts with one instrument track. \(StarterProject.fourTracks.title) sets up keys, bass, lead and drums for you to play.",
                 "Open “Tracks” in the bar of views at the bottom and use “Add Track”: “Instrument”, “Drums”, “Audio”, “Video” or “Return”. Tap an instrument track to open its editor. The length menu at the bottom of the editor repeats a clip or sets its length, from one bar to sixteen.",
                 "The “Keys” under the views play the live track. “Record” in the transport starts the song and records the armed track; with nothing armed, it records the track the keys play. A MIDI take becomes a new clip, as one undo step.",
                 "To record audio, arm an audio track with the round record button on its row and choose its input on the “Mixer”: the input menu of its strip also holds “Monitor”. Takes stay on the device.",
                 "Every edit is one undo step: Undo and Redo sit beside the “Song menu”. Songs save on their own.",
             ],
-            paths: [[.tracks, .addTrack], [.record], [.mixer, .monitor]],
+            paths: [[.songMenu, .songSection, .newSong], [.tracks, .addTrack], [.record], [.mixer, .monitor]],
             keywords: ["start", "begin", "microphone", "input", "arm", "undo", "save"]),
+        LearnChapter(
+            id: "jam", title: "Play Together in a Nearby Jam",
+            summary: "Play your own song in time with another musician on iPhone or iPad.",
+            paragraphs: [
+                "Open “Jam…” under “Connect” in the “Song menu”. One player hosts. On each other device, choose to join, tap the host’s name and wait for the host to let you in.",
+                "The host sets the tempo and time signature and controls when playback starts and stops. Each device plays its own song and audio. You can close the Jam page to play your instrument and return to it to leave.",
+            ],
+            paths: [[.songMenu, .connectSection, .jam]],
+            keywords: ["collaboration", "sync", "host", "join"]),
         LearnChapter(
             id: "sixteenBars", title: "From One Bar to Sixteen",
             summary: "Repeat a short clip into a longer part, or set its length.",
@@ -405,23 +419,23 @@ public enum LearnGuide {
             id: "light", title: "Light Cues",
             summary: "Patch fixtures, build cues and run a light show with the song.",
             paragraphs: [
-                "Open “Song menu” › “Connections…” › “Fixtures and Cues…”. “Add Fixture” patches a fixture from its profile; “Add Cue” makes a new cue with the values of the cue showing now.",
+                "Open “Light Show…” under “Connect” in the “Song menu”. From “Connections…” you can also choose “Fixtures and Cues…”. “Add Fixture” patches a fixture from its profile; “Add Cue” makes a new cue with the values of the cue showing now.",
                 "“GO” starts the next cue with a fade, “GO This Cue” a chosen one, and “Blackout” fades every light to dark. A cue's “Look” is a “Snapshot” or follows the song's key, level and beat.",
                 "“Place at Playhead” puts a cue on the song; the placed ones are listed “On the Timeline” and start where they stand. The light goes out through the “Art-Net” and “sACN (E1.31)” connections, which are off until you switch one on. “Render DMX” writes the show as a file to share with “Share DMX (CSV)”.",
             ],
-            paths: [[.songMenu, .connections, .fixturesAndCues]],
+            paths: [[.songMenu, .connectSection, .lightShowMenu], [.songMenu, .connectSection, .connections, .fixturesAndCues]],
             keywords: ["dmx", "lighting", "fixture", "cue", "artnet", "show"]),
         LearnChapter(
             id: "keyAndStyle", title: "Key, Styles and the Tempo Calculator",
             summary: "Help with a song's frame: its key, what a style is made of, exact lengths.",
             paragraphs: [
-                "“Find Key…” in the “Song menu” under “Song” reads the notes on the tracks played on keys and names the major or minor key they fit best, with the runner-up. It is a proposal: nothing is set until “Use for Song”, and one Undo takes that back. Drum kits and sliced samplers are left out, because their notes pick a sound, not a pitch.",
+                "“Find Key…” in the “Song menu” under “Compose” reads the notes on the tracks played on keys and names the major or minor key they fit best, with the runner-up. It is a proposal: nothing is set until “Use for Song”, and one Undo takes that back. Drum kits and sliced samplers are left out, because their notes pick a sound, not a pitch.",
                 "“Styles…”, there too, lists styles by family. A style's page shows what it is usually made of: a tempo, a time signature, a scale, a tone system and a swing. Tick the parts you want, and “Use Style” sets them in one step; the key's root stays yours and no note is written. The lines on sound and mix under it are reference notes, not rules.",
                 "“Tempo Calculator…” shows bar and note lengths at the song's tempo, or at one you type or tap, in seconds, milliseconds and hertz, with samples and video frames. No value is rounded: a long one is shortened with three dots, and a long press shows it whole, as on every value field of the app.",
                 "“Idea…”, there too, proposes chords for the song's key, one a bar, with a bass line if you want one. “Another” gives the next idea. Nothing is written until “Add to Track”, which puts the idea on the track as a new clip after its last one, and one Undo takes it back. The key, the tempo and the sound stay yours.",
             ],
-            paths: [[.songMenu, .songSection, .findKey], [.songMenu, .songSection, .styles],
-                    [.songMenu, .songSection, .tempoCalculator], [.songMenu, .songSection, .idea]],
+            paths: [[.songMenu, .composeSection, .findKey], [.songMenu, .composeSection, .styles],
+                    [.songMenu, .composeSection, .tempoCalculator], [.songMenu, .composeSection, .idea]],
             keywords: ["key", "scale", "style", "genre", "tempo", "calculator", "delay", "hertz", "swing", "exact",
                        "idea", "chords", "compose", "progression"]),
         LearnChapter(

@@ -60,16 +60,21 @@ final class EffectClickHuntTests: XCTestCase {
     /// second later.
     private static let upBlock = 16, downBlock = 35
 
+    /// How far a render goes past the last sample read: far enough that the detector sees the
+    /// samples a step leaves after it (`ClickDetector.guardBand`, and one more to tell a step from
+    /// a kink). Its neighbourhood of the last samples read is cut short there, which can only make
+    /// it hear more: a shorter neighbourhood is quieter, so it masks less and its floor is lower.
+    private static var pastTheRead: Int { ClickDetector().guardBand + 2 }
+
     /// One parameter thrown from the low end of its range to the high end and back inside one
     /// render, each throw read from the second half of the block before it to a tenth of a second
-    /// after. The render ends where the detector's neighbourhood of the last sample read does
-    /// (`ClickDetector.window`).
+    /// after. The render ends just past the last sample read (`pastTheRead`).
     private func bothWays(_ effect: StandardEffect, _ parameter: EffectParameter) -> [String] {
         let low = parameter.range.lowerBound, high = parameter.range.upperBound
         let kernel = EffectKernel(effect: effect, sampleRate: rate)
         kernel.setParameter(parameter.address, low)
         let read = (Self.downBlock - Self.upBlock) * 256
-        let out = play(kernel, frames: Self.downBlock * 256 + read + ClickDetector().window) { block in
+        let out = play(kernel, frames: Self.downBlock * 256 + read + Self.pastTheRead) { block in
             if block == Self.upBlock { kernel.setParameter(parameter.address, high) }
             if block == Self.downBlock { kernel.setParameter(parameter.address, low) }
         }
@@ -92,9 +97,9 @@ final class EffectClickHuntTests: XCTestCase {
                            (parameter.range.upperBound, parameter.range.lowerBound)] {
             let kernel = EffectKernel(effect: effect, sampleRate: rate)
             kernel.setParameter(parameter.address, from)
-            // The render ends where the detector's neighbourhood of the last sample read does.
+            // The render ends just past the last sample read (`pastTheRead`).
             let window = (94 * 256 - 128)..<(94 * 256 + 9_600)
-            let out = play(kernel, frames: window.upperBound + ClickDetector().window, changeAt: 94) {
+            let out = play(kernel, frames: window.upperBound + Self.pastTheRead, changeAt: 94) {
                 kernel.setParameter(parameter.address, to)
             }
             let clicks = ClickDetector().clicks(in: Array(out.left)).filter { window.contains($0.index) }
@@ -106,8 +111,9 @@ final class EffectClickHuntTests: XCTestCase {
     }
 
     /// Every (effect, parameter, direction) whose throw clicks, as text — empty when none does.
-    /// Each parameter's renders have kernels of their own and run side by side (`sideBySide`);
-    /// what they find is read in the order they would have run in one after another.
+    /// Each parameter's renders have kernels of their own and run side by side (`sideBySide`),
+    /// the mastering chain's first, as the longest; what they find is read in the order they
+    /// would have run in one after another.
     private func sweep(_ effects: [StandardEffect]) -> [String] {
         var all: [(effect: StandardEffect, parameter: EffectParameter)] = []
         for effect in effects {
@@ -118,7 +124,8 @@ final class EffectClickHuntTests: XCTestCase {
         let thrown = all
         // The test case is only read by the renders: the rate, and the tone they play.
         let test = Apart(value: self)
-        return sideBySide(thrown.count) { index -> [String] in
+        let longest = thrown.indices.filter { EffectClickHuntTests.thrownBothWaysInOneRender.contains(thrown[$0].effect) }
+        return sideBySide(thrown.count, startingWith: longest) { index -> [String] in
             let (effect, parameter) = thrown[index]
             return EffectClickHuntTests.thrownBothWaysInOneRender.contains(effect)
                 ? test.value.bothWays(effect, parameter) : test.value.eachWay(effect, parameter)
@@ -136,30 +143,36 @@ final class EffectClickHuntTests: XCTestCase {
         let kernel = EffectKernel(effect: .harmonizer, sampleRate: rate)
         let style = try XCTUnwrap(kernel.parameters.first { $0.identifier == "style" })
         let level = try XCTUnwrap(kernel.parameters.first { $0.identifier == "level" })
-        var found: [String] = []
-        for index in 0..<style.choices.count {
-            let held = EffectKernel(effect: .harmonizer, sampleRate: rate)
+        // Each style has a kernel of its own; they run side by side and are read in order.
+        let test = Apart(value: self)
+        let found = sideBySide(style.choices.count) { index -> [String] in
+            let held = EffectKernel(effect: .harmonizer, sampleRate: test.value.rate)
             held.setParameter(level.address, 1)
             held.setParameter(style.address, Float(index))
             let next = (index + 1) % style.choices.count
-            let out = play(held, frames: 48_000, changeAt: 94) { held.setParameter(style.address, Float(next)) }
+            let out = test.value.play(held, frames: 48_000, changeAt: 94) { held.setParameter(style.address, Float(next)) }
             let clicks = ClickDetector().clicks(in: out.left).filter { $0.index > 4_800 }
-            if let first = clicks.first {
-                found.append("\(style.choices[index]) → \(style.choices[next]): \(clicks.count) — \(first)")
-            }
-        }
+            guard let first = clicks.first else { return [] }
+            return ["\(style.choices[index]) → \(style.choices[next]): \(clicks.count) — \(first)"]
+        }.flatMap { $0 }
         XCTAssertEqual(found, [], found.joined(separator: "\n"))
     }
 
-    /// Each effect at its defaults plays the tone through without a click of its own.
+    /// Each effect at its defaults plays the tone through without a click of its own. Each has a
+    /// kernel of its own and they run side by side, the mastering chain first: its two seconds
+    /// are the longest render. What they find is read in the effects' order.
     func testEveryEffectPlaysAToneThroughWithoutAClick() {
-        var found: [String] = []
-        for effect in StandardEffect.allCases where effect != .bitcrusher {
-            let kernel = EffectKernel(effect: effect, sampleRate: rate)
-            let out = play(kernel, frames: 96_000, changeAt: -1) {}
+        let effects = StandardEffect.allCases.filter { $0 != .bitcrusher }
+        let longest = effects.indices.filter { EffectClickHuntTests.thrownBothWaysInOneRender.contains(effects[$0]) }
+        let test = Apart(value: self)
+        let found = sideBySide(effects.count, startingWith: longest) { index -> [String] in
+            let effect = effects[index]
+            let kernel = EffectKernel(effect: effect, sampleRate: test.value.rate)
+            let out = test.value.play(kernel, frames: 96_000, changeAt: -1) {}
             let clicks = ClickDetector().clicks(in: out.left).filter { $0.index > 4_800 }
-            if let first = clicks.first { found.append("\(effect.rawValue): \(clicks.count) — \(first)") }
-        }
+            guard let first = clicks.first else { return [] }
+            return ["\(effect.rawValue): \(clicks.count) — \(first)"]
+        }.flatMap { $0 }
         XCTAssertEqual(found, [], found.joined(separator: "\n"))
     }
 }

@@ -179,3 +179,57 @@ final class MIDIFileTests: XCTestCase {
         XCTAssertEqual(MIDIFile.variableLength(.max), [0xFF, 0xFF, 0xFF, 0x7F], "clamped to the 28 bits the format holds")
     }
 }
+
+extension MIDIFileTests {
+    func testSharingASessionClipKeepsItsChannelControllersAndTheWholeLoop() throws {
+        let clip = Clip(name: "Kick phrase", length: 3840, notes: [Note(pitch: 36, velocity: 113, start: 96, length: 240)],
+                        controls: [ControlChange(kind: .controller(number: 11), start: 96, value: 84)])
+        var track = Track(name: "Kit", kind: .instrument, clips: [clip])
+        track.instrument.device = .drums
+        let project = Project(tempo: 150, tracks: [track], markers: [Marker(tick: 24, name: "Private marker")])
+        let file = try read(XCTUnwrap(MIDIFile.data(forClip: clip.id, in: project)))
+        XCTAssertEqual(file.format, 0)
+        XCTAssertEqual(file.division, 960)
+        let result = try XCTUnwrap(file.tracks.first)
+        XCTAssertEqual(result.notes, ["96 on ch10 36 v113", "336 off ch10 36"])
+        XCTAssertTrue(result.events.contains { $0.tick == 96 && $0.bytes == [0xb9, 11, 84] })
+        XCTAssertEqual(result.meta(0x03).first?.payload, Array("Kick phrase".utf8))
+        XCTAssertTrue(result.meta(0x06).isEmpty)
+        XCTAssertEqual(result.meta(0x2f).first?.tick, 3840)
+        XCTAssertNil(MIDIFile.data(forClip: ClipID(), in: project))
+        XCTAssertNil(MIDIFile.data(forClip: clip.id, in: Project(tracks: [Track(name: "Audio", kind: .audio, clips: [clip])])))
+    }
+
+    func testASharedNativeClipUsesTheSameAssignedChannelAsTheFullArrangement() throws {
+        let clip = Clip(name: "Keys", length: 960, notes: [Note(pitch: 60, start: 0, length: 90)])
+        let source = Track(name: "Keys", kind: .instrument, clips: [clip], placements: [Placement(clip: clip.id, start: 0)])
+        let song = Project(tracks: [Track(name: "Bass", kind: .instrument), source])
+        let clipNotes = try read(XCTUnwrap(MIDIFile.data(forClip: clip.id, in: song))).tracks[0].notes
+        XCTAssertEqual(clipNotes, try read(MIDIFile.data(for: song)).tracks[2].notes)
+        XCTAssertEqual(clipNotes, ["0 on ch2 60 v100", "90 off ch2 60"])
+    }
+
+    func testSharedClipFollowsItsFirstPlacementAcrossMeterChangesAndTempoRamps() throws {
+        let clip = Clip(name: "Horns", length: 3000, notes: [Note(pitch: 64, start: 128, length: 120)])
+        let other = Clip(name: "Other", length: 960, notes: [Note(pitch: 20, start: 0, length: 960)])
+        var track = Track(name: "Orchestra", kind: .instrument, clips: [clip, other],
+                          placements: [Placement(clip: clip.id, start: 9000), Placement(clip: clip.id, start: 3000),
+                                       Placement(clip: other.id, start: 3000)])
+        track.midiFileChannel = 5
+        let project = Project(tempo: 120, tempoChanges: [TempoChange(tick: 7680, bpm: 180, curve: .linear)],
+                              tracks: [track], timeSignatureChanges: [TimeSignatureChange(tick: 3840, signature: TimeSignature(3, 4))])
+        let parsed = try read(XCTUnwrap(MIDIFile.data(forClip: clip.id, in: project))).tracks[0]
+        XCTAssertEqual(parsed.notes, ["128 on ch6 64 v100", "248 off ch6 64"])
+        XCTAssertEqual(parsed.meta(0x58).map(\.tick), [0, 840])
+        XCTAssertEqual(parsed.meta(0x58).last?.payload, [3, 2, 24, 8])
+        let tempos = parsed.meta(0x51)
+        var duration = 0.0
+        for (i, event) in tempos.enumerated() {
+            let b = event.payload, micros = Int(b[0]) << 16 | Int(b[1]) << 8 | Int(b[2])
+            let end = i + 1 < tempos.count ? tempos[i + 1].tick : 3000
+            duration += Double(end - event.tick) * Double(micros) / 960_000_000
+        }
+        XCTAssertEqual(duration, project.tempoMap.seconds(at: 6000) - project.tempoMap.seconds(at: 3000), accuracy: 0.000004)
+        XCTAssertEqual(parsed.meta(0x2f).first?.tick, 3000)
+    }
+}

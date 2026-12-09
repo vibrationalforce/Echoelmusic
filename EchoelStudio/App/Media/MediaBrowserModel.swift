@@ -31,6 +31,7 @@ final class MediaBrowserModel {
     struct SoundReading: Sendable {
         let pitch: SamplePitch.Reading?
         let bpm: Double?
+        let fingerprint: SoundFingerprint?
     }
 
     private(set) var isIndexing = false
@@ -241,7 +242,10 @@ final class MediaBrowserModel {
         let duration = job.duration ?? Double(buffer.frameCount) / buffer.sampleRate
         let bpm = duration >= TempoDetector.minimumSeconds
             ? TempoDetector.detect(buffer, mediaDurationSeconds: duration, isCancelled: { Task.isCancelled })?.bpm : nil
-        return SoundReading(pitch: pitch, bpm: bpm)
+        guard !Task.isCancelled else { return nil }
+        let fingerprint = SoundFingerprint.measure(buffer, isCancelled: { Task.isCancelled })
+        guard !Task.isCancelled else { return nil }
+        return SoundReading(pitch: pitch, bpm: bpm, fingerprint: fingerprint)
     }
 
     /// A file's identity for the cache: its path, size and date, so a changed file is measured again.

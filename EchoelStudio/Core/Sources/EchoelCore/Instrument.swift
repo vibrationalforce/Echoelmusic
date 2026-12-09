@@ -302,11 +302,58 @@ public struct SynthParameter: Sendable, Equatable {
         ("closedHat", "Closed Hat"), ("openHat", "Open Hat"), ("crash", "Crash"),
     ]
     /// Per piece: tune in semitones, decay as a factor on the piece's own length, level as a factor.
-    public static let drumsPieceRows: [SynthParameter] = drumPieces.flatMap { piece in
+    public static let drumsPieceRows: [SynthParameter] = drumPieces.flatMap(drumsRows)
+
+    /// A piece's three rows under its key: `drums.<key>.tune`, `.decay` and `.level`.
+    static func drumsRows(_ piece: (key: String, title: String)) -> [SynthParameter] {
         [SynthParameter("drums.\(piece.key).tune", "\(piece.title) Tune", .amount, -24...24, 0, .linear),
          SynthParameter("drums.\(piece.key).decay", "\(piece.title) Decay", .amount, 0.1...4, 1, .exponential),
          SynthParameter("drums.\(piece.key).level", "\(piece.title) Level", .amount, 0...1, 1, .linear)]
     }
+    /// The kick's model, appended after the pieces' rows (2026-12-04): index 0 is the kick as it
+    /// always sounded. A song stores the index, so a further model goes at the end.
+    public static let drumsKickModel = SynthParameter("drums.kickModel", "Kick", .choice, 0...1, 0, .stepped,
+                                                      choices: ["Sine", "Punch"])
+    /// The snare's model, after the kick's: index 0 is the snare as it always sounded.
+    public static let drumsSnareModel = SynthParameter("drums.snareModel", "Snare", .choice, 0...1, 0, .stepped,
+                                                       choices: ["Noise", "Shell"])
+    /// The clap's model, after the snare's: index 0 is the clap as it always sounded.
+    public static let drumsClapModel = SynthParameter("drums.clapModel", "Clap", .choice, 0...1, 0, .stepped,
+                                                      choices: ["Noise", "Hands"])
+    /// What note 37, the General MIDI side stick, plays, after the clap's model: index 0 the clap
+    /// as it always did, so a song that has always heard a clap there still does; index 1 the rim.
+    public static let drumsSideStick = SynthParameter("drums.sideStick", "Note 37", .choice, 0...1, 0, .stepped,
+                                                      choices: ["Clap", "Rim"])
+    /// The rim's tune, decay and level, after the side stick's row and under the keys the other
+    /// pieces' rows have (`drums.<piece>.tune`); not in `drumPieces`, whose rows sit before the
+    /// models and whose order is the plugin's addresses.
+    public static let drumsRimTune = SynthParameter("drums.rim.tune", "Rim Tune", .amount, -24...24, 0, .linear)
+    public static let drumsRimDecay = SynthParameter("drums.rim.decay", "Rim Decay", .amount, 0.1...4, 1, .exponential)
+    public static let drumsRimLevel = SynthParameter("drums.rim.level", "Rim Level", .amount, 0...1, 1, .linear)
+    /// The pieces added after the rim (2026-12-04), the cowbell on note 56 and the clave on note
+    /// 75, in their order. Their rows come after the rim's under the keys every piece's rows have;
+    /// a host finds a row by its place, so a further piece's rows go at the end.
+    public static let drumsLaterPieces: [(key: String, title: String)] = [("cowbell", "Cowbell"), ("clave", "Clave")]
+    public static let drumsLaterPieceRows: [SynthParameter] = drumsLaterPieces.flatMap(drumsRows)
+    /// What notes 47 and 48, the General MIDI low-mid and high-mid toms, play: index 0 the high tom
+    /// as they always did, index 1 the mid tom.
+    public static let drumsMidTomNotes = SynthParameter("drums.midTomNotes", "Notes 47, 48", .choice, 0...1, 0, .stepped,
+                                                        choices: ["High Tom", "Mid Tom"])
+    /// What notes 51 and 59, the General MIDI ride cymbals, and 53, the ride bell, play: index 0
+    /// the crash on 51 and 59 and nothing on 53 as always, index 1 the ride on all three.
+    public static let drumsRideNotes = SynthParameter("drums.rideNotes", "Notes 51, 53, 59", .choice, 0...1, 0, .stepped,
+                                                      choices: ["Crash", "Ride"])
+    /// The pieces behind those choices (2026-12-04), the mid tom and the ride, in their order.
+    public static let drumsChosenPieces: [(key: String, title: String)] = [("midTom", "Mid Tom"), ("ride", "Ride")]
+    /// After the clave's rows: the two choices, then the mid tom's three rows and the ride's. A host
+    /// finds a row by its place, so whatever comes next goes after these.
+    public static let drumsChosenPieceRows: [SynthParameter] = [drumsMidTomNotes, drumsRideNotes]
+        + drumsChosenPieces.flatMap(drumsRows)
+    /// Whether notes 56 and 75, the General MIDI cowbell and claves, sound: index 0 nothing, as they
+    /// never did before the cowbell and the clave existed, so an old song or MIDI file stays as it
+    /// sounded; index 1 the cowbell and the clave. After every other drum row.
+    public static let drumsPercussionNotes = SynthParameter("drums.percussionNotes", "Notes 56, 75", .choice, 0...1, 0, .stepped,
+                                                            choices: ["Silent", "Cowbell, Clave"])
     public static let samplerRoot = SynthParameter("sampler.root", "Root key", .amount, 0...127, 60, .stepped)
     public static let samplerAttack = SynthParameter("sampler.attack", "Attack", .seconds, 0.001...2, 0.001, .exponential)
     public static let samplerRelease = SynthParameter("sampler.release", "Release", .seconds, 0.01...5, 0.15, .exponential)
@@ -357,6 +404,8 @@ extension InstrumentDevice {
         switch self {
         case .synth: SynthParameter.all
         case .drums: [.drumsLevel, .drumsKickGlide, .drumsHatModel, .drumsTomModel] + SynthParameter.drumsPieceRows
+            + [.drumsKickModel, .drumsSnareModel, .drumsClapModel, .drumsSideStick, .drumsRimTune, .drumsRimDecay, .drumsRimLevel]
+            + SynthParameter.drumsLaterPieceRows + SynthParameter.drumsChosenPieceRows + [.drumsPercussionNotes]
         case .sampler: [.samplerRoot, .samplerAttack, .samplerRelease, .samplerLevel, .samplerMode]
         case .plugin, .unrecognized: []
         }

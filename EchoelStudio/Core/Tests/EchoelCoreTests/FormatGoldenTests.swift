@@ -828,6 +828,87 @@ final class FormatGoldenTests: XCTestCase {
     }
     """.utf8)
 
+    /// A compressor on the bass keyed by the kick (`keyInput`, optional inside format 5), next to
+    /// an effect with no key.
+    static let formatFiveKeyInput = Data("""
+    {
+      "formatVersion": 5,
+      "name": "Keyed",
+      "tempo": 120,
+      "timeSignature": { "numerator": 4, "denominator": 4 },
+      "master": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+      "scenes": [],
+      "modRoutes": [],
+      "tracks": [
+        {
+          "id": "7A000000-0000-4000-8000-0000000000A1",
+          "name": "Kick",
+          "kind": "instrument",
+          "colorIndex": 0,
+          "mixer": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+          "clips": [], "placements": [], "slots": [],
+          "instrument": { "device": "drums", "preset": "Init", "values": {} }
+        },
+        {
+          "id": "7A000000-0000-4000-8000-0000000000A2",
+          "name": "Bass",
+          "kind": "instrument",
+          "colorIndex": 1,
+          "mixer": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+          "clips": [], "placements": [], "slots": [],
+          "instrument": { "device": "synth", "preset": "Init", "values": {} },
+          "inserts": [
+            { "id": "15E00000-0000-4000-8000-0000000000A3",
+              "plugin": { "type": 1635083896, "subtype": 1698917744, "manufacturer": 1164142703,
+                          "name": "Echoel Compressor", "manufacturerName": "Echoel" },
+              "isBypassed": false,
+              "keyInput": { "track": "7A000000-0000-4000-8000-0000000000A1" } },
+            { "id": "15E00000-0000-4000-8000-0000000000A4",
+              "plugin": { "type": 1635083896, "subtype": 1684368505, "manufacturer": 1096967012,
+                          "name": "Delay", "manufacturerName": "Maker" },
+              "isBypassed": false }
+          ]
+        }
+      ]
+    }
+    """.utf8)
+
+    /// An audio clip that follows the song's tempo from 100 BPM (`nativeBPM` and `followsTempo`
+    /// inside its `audio`, optional inside format 5, 2026-12-04), next to one that plays its file
+    /// as it is.
+    static let formatFiveClipWarp = Data("""
+    {
+      "formatVersion": 5,
+      "name": "Following",
+      "tempo": 120,
+      "timeSignature": { "numerator": 4, "denominator": 4 },
+      "master": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+      "media": [
+        { "id": "3ED10000-0000-4000-8000-0000000000B1", "name": "Break",
+          "path": "Media/3ED10000-0000-4000-8000-0000000000B1.wav", "frameCount": 96000, "sampleRate": 48000 }
+      ],
+      "scenes": [],
+      "modRoutes": [],
+      "tracks": [
+        {
+          "id": "7A000000-0000-4000-8000-0000000000B2",
+          "name": "Break",
+          "kind": "audio",
+          "colorIndex": 0,
+          "mixer": { "volumeDB": 0, "pan": 0, "isMuted": false, "isSoloed": false },
+          "clips": [
+            { "id": "C11B0000-0000-4000-8000-0000000000B3", "name": "Follows", "length": 3840, "notes": [],
+              "audio": { "media": "3ED10000-0000-4000-8000-0000000000B1", "offset": 0, "length": 96000,
+                         "nativeBPM": 100, "followsTempo": true } },
+            { "id": "C11B0000-0000-4000-8000-0000000000B4", "name": "As It Is", "length": 3840, "notes": [],
+              "audio": { "media": "3ED10000-0000-4000-8000-0000000000B1", "offset": 0, "length": 96000 } }
+          ],
+          "placements": [], "slots": []
+        }
+      ]
+    }
+    """.utf8)
+
     /// Format 5 (body recording BR-2, 2026-11-27): two body takes beside the routes on their sources —
     /// the pulse switched off and stating 0.2 %, the breath in two stretches with a gap between them,
     /// each stretch its ticks and its values in two lists, and among the values one that needs all
@@ -898,7 +979,8 @@ final class FormatGoldenTests: XCTestCase {
         for data in [earliest, current, formatOneAddresses, formatTwo, laterNames, formatTwoMedia, formatThree, formatFour,
                      formatFourRegionEdits, formatFourArpeggio, formatFourMarkers, formatFourTakes, formatFourLighting,
                      formatFourTexture, formatFourBake, formatFourMotion, formatFourGrade, formatFourSubtitles,
-                     formatFourDDSPProfile, formatFourStereoInput, Self.formatFourFromTheFuture, Self.formatFiveBodyTakes] {
+                     formatFourDDSPProfile, formatFourStereoInput, Self.formatFourFromTheFuture, Self.formatFiveBodyTakes,
+                     Self.formatFiveKeyInput, Self.formatFiveClipWarp] {
             let project = try ProjectCodec.decode(data)
             XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(project)), project)
         }
@@ -957,7 +1039,7 @@ final class FormatGoldenTests: XCTestCase {
                        ["body.motion.tiltX", "body.motion.tiltY", "body.motion.rotation", "body.motion.energy"])
         // The names were added inside format 4 and needed no number of their own; the song is saved
         // in today's format, as every older song is.
-        XCTAssertEqual(root["formatVersion"] as? Int, Project.currentFormatVersion)
+        XCTAssertEqual(root["formatVersion"] as? Int, Project.baselineFormatVersion)
     }
 
     /// F08 and F09: format 3 without routes, and an older file that carries some, are refused.
@@ -997,7 +1079,7 @@ final class FormatGoldenTests: XCTestCase {
 
     func testAFormatOneFileKeepsItsControllersAndLanes() throws {
         let project = try ProjectCodec.decode(formatOneAddresses)
-        XCTAssertEqual(project.formatVersion, Project.currentFormatVersion, "an older file is read into today's shape")
+        XCTAssertEqual(project.formatVersion, Project.baselineFormatVersion, "an older file is read into today's shape")
         XCTAssertEqual(project.midiMappings.map(\.target), [.masterVolume, ParameterAddress(.track(pad), SynthParameter.cutoff.key)])
         XCTAssertEqual(project.midiMappings.map(\.control), [MIDIControl(channel: 0, number: 7), MIDIControl(channel: 0, number: 74)])
         XCTAssertEqual(project.automation.map(\.target), [.volume(pad), .send(pad, to: room), .masterPan])
@@ -1016,7 +1098,7 @@ final class FormatGoldenTests: XCTestCase {
         struct Saved: Decodable { let formatVersion: Int; let midiMappings: [Target]; let automation: [Target] }
         let data = try ProjectCodec.encode(ProjectCodec.decode(formatOneAddresses))
         let saved = try JSONDecoder().decode(Saved.self, from: data)
-        XCTAssertEqual(saved.formatVersion, Project.currentFormatVersion)
+        XCTAssertEqual(saved.formatVersion, Project.baselineFormatVersion)
         XCTAssertEqual(saved.midiMappings.map(\.target),
                        ["master/mixer.volume", "track/7A000000-0000-4000-8000-000000000004/synth.cutoff"])
         XCTAssertEqual(saved.automation.map(\.target), [
@@ -1596,6 +1678,48 @@ final class FormatGoldenTests: XCTestCase {
          formatFourMotion, formatFourLighting, formatFourSubtitles, formatFourTakes, Self.formatFourFromTheFuture]
     }
 
+    /// An insert opens with the track that keys it and writes it back as `{track}`; an insert
+    /// without one writes no key, so every older song is saved as before. A key that names no
+    /// track of the song refuses it.
+    func testAnInsertOpensWithItsKeyInputAndAnOlderOneWritesNoKey() throws {
+        let project = try ProjectCodec.decode(Self.formatFiveKeyInput)
+        let kick = try XCTUnwrap(project.tracks.first?.id)
+        XCTAssertEqual(project.tracks.last?.inserts.map(\.keyInput), [Insert.KeyInput(track: kick), nil])
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: ProjectCodec.encode(project)) as? [String: Any])
+        let inserts = try XCTUnwrap((root["tracks"] as? [[String: Any]])?.last?["inserts"] as? [[String: Any]])
+        XCTAssertEqual(inserts.first?["keyInput"] as? [String: String], ["track": kick.description])
+        XCTAssertEqual(Set(inserts[0].keys), ["id", "plugin", "isBypassed", "keyInput"])
+        XCTAssertEqual(Set(inserts[1].keys), ["id", "plugin", "isBypassed"], "no key: no field")
+        for data in [formatTwoMedia, Self.formatFourFromTheFuture] {
+            let older = try ProjectCodec.decode(data)
+            XCTAssertTrue((older.masterInserts + older.tracks.flatMap(\.inserts)).allSatisfy { $0.keyInput == nil })
+            let written = String(decoding: try ProjectCodec.encode(older), as: UTF8.self)
+            XCTAssertFalse(written.contains("keyInput"), "an older song is saved without the field")
+        }
+        let text = String(decoding: Self.formatFiveKeyInput, as: UTF8.self)
+        let stray = text.replacingOccurrences(of: "\"keyInput\": { \"track\": \"7A000000-0000-4000-8000-0000000000A1\" }",
+                                              with: "\"keyInput\": { \"track\": \"7A000000-0000-4000-8000-0000000000FF\" }")
+        XCTAssertNotEqual(stray, text, "the replacement must land")
+        XCTAssertThrowsError(try ProjectCodec.decode(Data(stray.utf8)), "a key from no track of the song")
+    }
+
+    /// A clip that follows the tempo opens with it and writes back exactly the five keys of its
+    /// `audio`; one that does not writes the three it always had.
+    func testAClipOpensWithItsWarpAndWritesBackExactlyItsKeys() throws {
+        let project = try ProjectCodec.decode(Self.formatFiveClipWarp)
+        let clips = try XCTUnwrap(project.tracks.first?.clips)
+        XCTAssertEqual(clips.map { $0.audio?.nativeBPM }, [100, nil])
+        XCTAssertEqual(clips.map { $0.audio?.followsTempo }, [true, nil])
+        XCTAssertEqual(clips.map { $0.audio?.warpBPM }, [100, nil])
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: ProjectCodec.encode(project)) as? [String: Any])
+        let stored = try XCTUnwrap((root["tracks"] as? [[String: Any]])?.first?["clips"] as? [[String: Any]])
+        XCTAssertEqual(stored.count, 2)
+        XCTAssertEqual(Set(try XCTUnwrap(stored[0]["audio"] as? [String: Any]).keys),
+                       ["media", "offset", "length", "nativeBPM", "followsTempo"])
+        XCTAssertEqual(Set(try XCTUnwrap(stored[1]["audio"] as? [String: Any]).keys), ["media", "offset", "length"],
+                       "a clip that does not follow writes no warp key")
+    }
+
     func testAFormatFiveFileOpensWithItsBodyTakesAndSavesThemByteForByte() throws {
         let project = try ProjectCodec.decode(Self.formatFiveBodyTakes)
         XCTAssertEqual(project.bodyTakes.map(\.source), [.heartRate, .breath])
@@ -1632,7 +1756,7 @@ final class FormatGoldenTests: XCTestCase {
             XCTAssertEqual(project.keptBodyTakeCount, 0)
             let root = try XCTUnwrap(JSONSerialization.jsonObject(with: ProjectCodec.encode(project)) as? [String: Any])
             XCTAssertNil(root["bodyTakes"], "a song without a take writes no key")
-            XCTAssertEqual(root["formatVersion"] as? Int, Project.currentFormatVersion, "it is saved in today's format")
+            XCTAssertEqual(root["formatVersion"] as? Int, Project.baselineFormatVersion, "it is saved in today's format")
         }
         for data in formatFourFiles {
             let text = String(decoding: data, as: UTF8.self)

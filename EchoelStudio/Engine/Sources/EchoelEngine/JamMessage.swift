@@ -12,6 +12,10 @@ public enum JamProtocol {
     /// The version this build writes and reads. A message from a newer build is refused whole,
     /// never half read: a field it adds could change what the others mean.
     public static let version = 1
+    /// One host and seven guests. The wire roster and the link use the same limit.
+    public static let maximumPlayers = 8
+    /// Even eight 63-byte names escaped as six-byte JSON sequences fit with room for the envelope.
+    public static let maximumMessageBytes = 4_096
     /// The Bonjour service a jam is found under (`_echoel-jam._tcp` and `_echoel-jam._udp` in the
     /// app's NSBonjourServices): at most 15 characters, lowercase letters, digits and hyphens.
     public static let serviceType = "echoel-jam"
@@ -71,11 +75,42 @@ public struct JamPong: Codable, Equatable, Sendable {
     }
 }
 
+/// A direction a musician selects for the ensemble. The receiver displays the choice.
+public enum JamCue: String, CaseIterable, Codable, Hashable, Sendable {
+    case makeSpace, hold, build
+}
+
+/// Only the host publishes the ensemble's current direction. A nil sender is a local button press.
+public enum JamCueEndpoint: Sendable {
+    case host(guests: Set<JamPeer>)
+    case guest(host: JamPeer)
+
+    public enum Delivery: Equatable, Sendable {
+        case sendToHost(JamPeer)
+        case displayAndBroadcast
+        case display
+    }
+
+    public func delivery(from sender: JamPeer?) -> Delivery? {
+        switch self {
+        case .host(let guests):
+            guard !guests.isEmpty else { return nil }
+            if let sender, !guests.contains(sender) { return nil }
+            return .displayAndBroadcast
+        case .guest(let host):
+            guard let sender else { return .sendToHost(host) }
+            return sender == host ? .display : nil
+        }
+    }
+}
+
 /// One message on the jam's link, with the version it was written in. Flat on purpose: the kind
 /// says which one field is set, and a message whose field is missing is not read at all.
 public struct JamMessage: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case ping, pong, state, roster, leave
+        // An optional display-only message. Older v1 receivers ignore unknown kinds.
+        case cue, supportsCues
     }
 
     public let version: Int
@@ -85,21 +120,26 @@ public struct JamMessage: Codable, Equatable, Sendable {
     public let state: JamState?
     /// Everyone in the jam by name, the host first.
     public let roster: [String]?
+    public let cue: JamCue?
 
     private init(kind: Kind, ping: JamPing? = nil, pong: JamPong? = nil, state: JamState? = nil,
-                 roster: [String]? = nil) {
+                 roster: [String]? = nil, cue: JamCue? = nil) {
         self.version = JamProtocol.version
         self.kind = kind
         self.ping = ping
         self.pong = pong
         self.state = state
         self.roster = roster
+        self.cue = cue
     }
 
+    public init(cue: JamCue) { self.init(kind: .cue, cue: cue) }
     public init(ping: JamPing) { self.init(kind: .ping, ping: ping) }
     public init(pong: JamPong) { self.init(kind: .pong, pong: pong) }
     public init(state: JamState) { self.init(kind: .state, state: state) }
     public init(roster: [String]) { self.init(kind: .roster, roster: roster) }
+
+    public static let supportsCues = JamMessage(kind: .supportsCues)
 
     /// The host ends the jam, or a guest leaves it.
     public static let leave = JamMessage(kind: .leave)
@@ -115,13 +155,16 @@ public struct JamMessage: Codable, Equatable, Sendable {
 
     /// The bytes for the link; nil when a number cannot be written (JSON has no NaN).
     public func encoded() -> Data? {
-        try? JSONEncoder().encode(self)
+        guard isWhole, let data = try? JSONEncoder().encode(self),
+              data.count <= JamProtocol.maximumMessageBytes else { return nil }
+        return data
     }
 
     public static func decode(_ data: Data) -> Decoded {
         struct Header: Decodable {
             let version: Int
         }
+        guard data.count <= JamProtocol.maximumMessageBytes else { return .unreadable }
         guard let header = try? JSONDecoder().decode(Header.self, from: data), header.version >= 1 else {
             return .unreadable
         }
@@ -138,23 +181,23 @@ public struct JamMessage: Codable, Equatable, Sendable {
         case .ping: ping != nil
         case .pong: pong != nil
         case .state: state != nil
-        case .roster: roster != nil
-        case .leave: true
+        case .roster: roster.map { (1...JamProtocol.maximumPlayers).contains($0.count) } ?? false
+        case .cue: cue != nil
+        case .leave, .supportsCues: true
         }
     }
 }
 
-/// A phone in the jam: the name the others see, and the name it is found under on the link, which
-/// carries a short token after the device name, so two phones both called "iPhone" — the name iOS
-/// gives every app without a special entitlement — are still two (the earlier app's #1435).
+/// A device in the jam. Its link name carries a short token after the visible device name so
+/// two players with the same name can be invited separately.
 public struct JamPeer: Hashable, Identifiable, Sendable {
     /// The name on the link: unique for one run of one phone's jam.
     public let id: String
     /// The device name, shown.
     public let name: String
 
-    /// Shown for a phone whose name is empty.
-    public static let fallbackName = "iPhone"
+    /// Shown when the device supplies no name.
+    public static let fallbackName = "Unnamed device"
     static let separator: Character = "#"
     static let tokenLength = 6
     /// MultipeerConnectivity refuses a name longer than this many bytes of UTF-8 (and stops the app).
@@ -176,18 +219,33 @@ public struct JamPeer: Hashable, Identifiable, Sendable {
     public static func linkName(name: String, token: String) -> String {
         let letters = String(token.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.lowercased())
         let padded = String((letters + "000000").prefix(tokenLength))
-        var shown = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if shown.isEmpty { shown = fallbackName }
-        let budget = maximumBytes - tokenLength - 1
-        while shown.utf8.count > budget { shown.removeLast() }
-        return shown + String(separator) + padded
+        return boundedName(name, within: maximumBytes - tokenLength - 1) + String(separator) + padded
+    }
+
+    /// The host of an older version can send its full device name in a roster. Fit the displayed
+    /// name to the same 63-byte budget as peer names, keeping complete characters.
+    public static func displayName(_ name: String) -> String {
+        boundedName(name, within: maximumBytes)
+    }
+
+    private static func boundedName(_ name: String, within budget: Int) -> String {
+        var shown = ""
+        var bytes = 0
+        for character in name.trimmingCharacters(in: .whitespacesAndNewlines) {
+            let count = character.utf8.count
+            guard count <= budget - bytes else { break }
+            bytes += count
+            shown.append(character)
+        }
+        return shown.isEmpty ? fallbackName : shown
     }
 
     /// The names of a list as it reads, so two phones of one name are told apart: "iPhone",
     /// "iPhone 2".
     public static func labels(_ names: [String]) -> [String] {
         var seen: [String: Int] = [:]
-        return names.map { (name: String) -> String in
+        return names.map { rawName in
+            let name = displayName(rawName)
             let count = (seen[name] ?? 0) + 1
             seen[name] = count
             return count == 1 ? name : "\(name) \(count)"

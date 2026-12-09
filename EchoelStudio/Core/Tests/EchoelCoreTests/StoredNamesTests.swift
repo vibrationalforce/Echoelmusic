@@ -35,8 +35,56 @@ final class StoredNamesTests: XCTestCase {
                              "synth.textureRule", "synth.textureDensity", "synth.textureRate", "synth.textureSeed",
                              "synth.ddspProfile", "synth.onsetSoftness"]
     // The kit's sound appended after its level (EchoelTools A11, 2026-11-04).
-    private let drumsKeys = ["drums.level", "drums.kickGlide", "drums.hatModel", "drums.tomModel", "drums.kick.tune", "drums.kick.decay", "drums.kick.level", "drums.snare.tune", "drums.snare.decay", "drums.snare.level", "drums.clap.tune", "drums.clap.decay", "drums.clap.level", "drums.lowTom.tune", "drums.lowTom.decay", "drums.lowTom.level", "drums.highTom.tune", "drums.highTom.decay", "drums.highTom.level", "drums.closedHat.tune", "drums.closedHat.decay", "drums.closedHat.level", "drums.openHat.tune", "drums.openHat.decay", "drums.openHat.level", "drums.crash.tune", "drums.crash.decay", "drums.crash.level"]
+    private let drumsKeys = ["drums.level", "drums.kickGlide", "drums.hatModel", "drums.tomModel", "drums.kick.tune", "drums.kick.decay", "drums.kick.level", "drums.snare.tune", "drums.snare.decay", "drums.snare.level", "drums.clap.tune", "drums.clap.decay", "drums.clap.level", "drums.lowTom.tune", "drums.lowTom.decay", "drums.lowTom.level", "drums.highTom.tune", "drums.highTom.decay", "drums.highTom.level", "drums.closedHat.tune", "drums.closedHat.decay", "drums.closedHat.level", "drums.openHat.tune", "drums.openHat.decay", "drums.openHat.level", "drums.crash.tune", "drums.crash.decay", "drums.crash.level", "drums.kickModel", "drums.snareModel", "drums.clapModel", "drums.sideStick", "drums.rim.tune", "drums.rim.decay", "drums.rim.level", "drums.cowbell.tune", "drums.cowbell.decay", "drums.cowbell.level", "drums.clave.tune", "drums.clave.decay", "drums.clave.level", "drums.midTomNotes", "drums.rideNotes", "drums.midTom.tune", "drums.midTom.decay", "drums.midTom.level", "drums.ride.tune", "drums.ride.decay", "drums.ride.level", "drums.percussionNotes"]
     private let samplerKeys = ["sampler.root", "sampler.attack", "sampler.release", "sampler.level", "sampler.mode"]
+
+    func testFactoryNumbersAndTheNamesAHostStores() {
+        XCTAssertEqual(EffectFactorySlot.allCases.map(\.rawValue), [0, 1])
+        let names = [
+            "equalizer": "Low Cut",
+            "compressor": "Gentle Peaks",
+            "delay": "Short Echo",
+            "reverb": "Small Room",
+            "chorus": "Slow Motion",
+            "phaser": "Slow Sweep",
+            "flanger": "Fast Sweep",
+            "limiter": "Bus Lift",
+            "saturation": "Soft Colour",
+            "tremolo": "Slow Pulse",
+            "bitcrusher": "Coarse Steps",
+            "tape": "Soft Drift",
+            "stereoWidth": "Narrow Field",
+            "ringModulator": "Low Ring",
+            "frequencyShifter": "Small Shift",
+            "pitchCorrection": "Slow Correction",
+            "harmonizer": "Diatonic Thirds",
+            "granular": "Short Grains",
+            "formantFilter": "Open Vowel",
+            "transientDesigner": "Soft Attack",
+            "midSide": "Narrow Sides",
+            "multibandCompressor": "Low Bass Split",
+            "dynamicEQ": "Low Mid Focus",
+            "multibandClipper": "Driven Bands",
+            "deEsser": "Upper Sibilance",
+            "duck": "Slow Swell",
+            "envelopeFollower": "Slow Tracking",
+            "harmonics": "Even Colour",
+            "whirltool": "Dark Sweep",
+            "tubeStage": "Valve Colour",
+            "multibandLimiter": "Low Band Control",
+            "granularFreeze": "Fine Grains",
+            "busCompressor": "Gentle Glue",
+            "tubeEQ": "Low Shelf Lift",
+            "valveCompressor": "Light Compression",
+            "consoleChannel": "Low Cut",
+            "liveEQ": "Bass Lift",
+            "deepmasterLive": "Live Headroom",
+        ]
+        for effect in StandardEffect.allCases where effect != .squish && effect != .deepmaster {
+            XCTAssertEqual(EffectFactorySlot.initial.name(for: effect), "Initial")
+            XCTAssertEqual(EffectFactorySlot.variation.name(for: effect), names[effect.rawValue])
+        }
+    }
 
     func testEveryStoredNameStillReadsAsTheSameThing() {
         XCTAssertEqual(Scale.allCases.map(\.rawValue), scales, "never rename or reorder; a new scale goes at the end")
@@ -61,11 +109,15 @@ final class StoredNamesTests: XCTestCase {
             XCTFail("a take folder encodes")
         }
         // A region's bake stores its fields by these names (W3); it names its original by id.
-        let bake = RegionBaking(source: MediaID(), sourceOffset: 0, pitchCorrection: .init(), texture: .init())
+        // The pitch editor's moved notes sit inside the correction (2026-12-04).
+        let moved = RegionBaking.PitchCorrection(notes: [.init(start: 0, length: 1, cents: 100)])
+        let bake = RegionBaking(source: MediaID(), sourceOffset: 0, pitchCorrection: moved, texture: .init())
         if let data = try? JSONEncoder().encode(bake),
            let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             XCTAssertEqual(Set(stored.keys), ["source", "sourceOffset", "pitchCorrection", "texture"])
-            XCTAssertEqual(Set((stored["pitchCorrection"] as? [String: Any] ?? [:]).keys), ["strength", "retune"])
+            let correction = stored["pitchCorrection"] as? [String: Any] ?? [:]
+            XCTAssertEqual(Set(correction.keys), ["strength", "retune", "notes"])
+            XCTAssertEqual(Set(((correction["notes"] as? [[String: Any]])?.first ?? [:]).keys), ["start", "length", "cents"])
             XCTAssertEqual(Set((stored["texture"] as? [String: Any] ?? [:]).keys), ["size", "density", "scatter", "pitch", "seed"])
         } else {
             XCTFail("a bake encodes")
@@ -174,10 +226,20 @@ final class StoredNamesTests: XCTestCase {
         XCTAssertEqual(SynthParameter.samplerMode.choices, ["Gate", "One-shot"], "the song stores the mode's index")
         XCTAssertEqual(SynthParameter.drumsHatModel.choices, ["Noise", "Metal"], "the song stores the hats' index")
         XCTAssertEqual(SynthParameter.drumsTomModel.choices, ["Sine", "Modal"], "the song stores the toms' index")
+        XCTAssertEqual(SynthParameter.drumsKickModel.choices, ["Sine", "Punch"], "the song stores the kick's index")
+        XCTAssertEqual(SynthParameter.drumsSnareModel.choices, ["Noise", "Shell"], "the song stores the snare's index")
+        XCTAssertEqual(SynthParameter.drumsClapModel.choices, ["Noise", "Hands"], "the song stores the clap's index")
+        XCTAssertEqual(SynthParameter.drumsSideStick.choices, ["Clap", "Rim"], "the song stores note 37's index")
+        XCTAssertEqual(SynthParameter.drumsMidTomNotes.choices, ["High Tom", "Mid Tom"], "the song stores notes 47 and 48's index")
+        XCTAssertEqual(SynthParameter.drumsRideNotes.choices, ["Crash", "Ride"], "the song stores notes 51, 53 and 59's index")
+        XCTAssertEqual(SynthParameter.drumsPercussionNotes.choices, ["Silent", "Cowbell, Clave"], "the song stores notes 56 and 75's index")
         // A harmonizer voice is an indexed parameter of its insert: the song stores the index.
         XCTAssertEqual(HarmonyInterval.allCases.map(\.semitones),
                        [nil, -12, -9, -8, -7, -5, -4, -3, 0, 3, 4, 5, 7, 8, 9, 12], "a new interval goes at the end")
         // The harmonizer's style is the insert's last indexed parameter (VOX): the song stores its index.
+        XCTAssertEqual(HarmonyKeySource.allCases.map(\.rawValue), [0, 1])
+        XCTAssertEqual(HarmonyKeySource.allCases.map(\.title), ["Song", "Own"])
+        XCTAssertEqual(HarmonyKeyParameter.allCases.map(\.rawValue), ["keySource", "key", "scale"])
         XCTAssertEqual(HarmonyStyle.allCases.map(\.title),
                        ["Free", "Organum", "Organum at the Fourth", "Fauxbourdon", "Diatonic Thirds", "Ison"],
                        "a new style goes at the end")
@@ -185,7 +247,7 @@ final class StoredNamesTests: XCTestCase {
         // position — so a standard effect's id is never changed; a new effect adds its own at the end.
         XCTAssertEqual(StandardEffect.allCases.map(\.component.subtype),
                        ["eEQ5", "eCmp", "eDly", "eRvb", "eCho", "ePhs", "eFlg", "eLim", "eSat", "eTrm", "eBit", "eTap",
-                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr"].map(PluginComponent.code),
+                        "eWid", "eRng", "eFsh", "eTun", "eHrm", "eGrn", "eFmt", "eTrn", "eMSd", "eMbc", "eDEQ", "eMCl", "eDes", "eSqh", "eDpm", "eDck", "eEnv", "eHmc", "eWhl", "eTub", "eGFr", "eBus", "eTEq", "eVCp", "eCon", "eMbL", "eLEQ", "eDpL"].map(PluginComponent.code),
                        "never change a standard effect's id; a new effect goes at the end")
     }
 

@@ -24,14 +24,14 @@ final class HeadphoneSpatialTests: XCTestCase {
     }
 
     private func live(_ project: Project, frames: Int, block: Int, spatial: Bool,
-                      switchAt: Int? = nil) -> (left: [Float], right: [Float]) {
+                      switchAt: Int? = nil, samples: [MediaID: SampleBuffer] = [:]) -> (left: [Float], right: [Float]) {
         let core = EngineCore(sampleRate: rate)
         core.setClickEnabled(false)
         core.setHeadphoneSpatial(spatial)
         var slots = SlotAssigner(capacity: core.slotCapacity)
         slots.update(for: project)
         core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
-                                    sampleRate: rate, generation: 1))
+                                    sampleRate: rate, generation: 1, samples: samples))
         core.play()
         var left = [Float](repeating: 0, count: frames), right = left
         let l = UnsafeMutablePointer<Float>.allocate(capacity: block)
@@ -141,5 +141,105 @@ final class HeadphoneSpatialTests: XCTestCase {
         }
         XCTAssertEqual(EngineCore.pan(of: (.nan, .infinity)), 0)
         XCTAssertEqual(EngineCore.centre((.nan, 1)), 0)
+    }
+
+    private func peakDifference(_ a: [Float], _ b: [Float], from start: Int = 0) -> Float {
+        var peak: Float = 0
+        for frame in start..<a.count { peak = max(peak, abs(a[frame] - b[frame])) }
+        return peak
+    }
+
+    /// Direct DSP oracle from the ordinary dry mix of a centred mono source. The monitor's
+    /// intentional 10 ms fade at startup is compared only after it has finished.
+    private func reference(_ project: Project, track: Track, dry: OfflineRender.Result) -> ([Float], [Float]) {
+        let unit = HeadphoneSpatializer(sampleRate: rate)
+        let time = TimeConversion(tempoMap: project.tempoMap, sampleRate: rate)
+        var left = [Float](repeating: 0, count: dry.left.count), right = left
+        dry.left.withUnsafeBufferPointer { sourceL in
+            dry.right.withUnsafeBufferPointer { sourceR in
+                left.withUnsafeMutableBufferPointer { outputL in
+                    right.withUnsafeMutableBufferPointer { outputR in
+                        guard let l = sourceL.baseAddress, let r = sourceR.baseAddress,
+                              let ol = outputL.baseAddress, let or = outputR.baseAddress else { return }
+                        for frame in stride(from: 0, to: dry.left.count, by: 64) {
+                            let pose = project.spatialPosition(of: track, at: time.position(atSample: Int64(frame)))
+                            unit.setPosition(.init(azimuth: pose.azimuth, elevation: pose.elevation, distance: pose.distance))
+                            unit.process(left: l + frame, right: r + frame, outLeft: ol + frame, outRight: or + frame,
+                                         frames: min(64, dry.left.count - frame))
+                        }
+                    }
+                }
+            }
+        }
+        return (left, right)
+    }
+
+    func testExplicitAudioObjectsAtSixDirectionsAndTwoNormalizedRadii() throws {
+        let frames = 8192
+        let media = MediaFile(name: "Tones", path: "Media/tones.wav", frameCount: frames, sampleRate: rate)
+        let track = Track(name: "Centred tones", kind: .audio, regions: [.init(media: media.id, start: 0, length: frames)])
+        let plain = Project(tempo: 120, tracks: [track], media: [media])
+        let tones = (0..<frames).map { index in
+            Float(0.13 * sin(Double(index) * 2.41) + 0.05 * cos(Double(index) * 0.064))
+        }
+        let samples = [media.id: try XCTUnwrap(SampleBuffer(samples: tones, sampleRate: rate))]
+        let dry = OfflineRender.render(plain, sampleRate: rate, samples: samples, frameCount: frames)
+        var directions = [[Float]]()
+        for (azimuth, elevation) in [(0.0, 0.0), (90, 0), (-90, 0), (180, 0), (0, 90), (0, -90)] {
+            var inner: [Float]?
+            for distance in [0.25, 1.0] {
+                var project = plain
+                let pose = SpatialPosition(azimuth: azimuth, elevation: elevation, distance: distance)
+                try Command.setSpatialPosition(track: track.id, position: pose).apply(to: &project)
+                let encodedTrack = try XCTUnwrap(project.track(track.id))
+                let expected = reference(project, track: encodedTrack, dry: dry)
+                let mix = OfflineRender.render(project, sampleRate: rate, samples: samples, frameCount: frames, headphoneSpatial: true)
+                let monitor = live(project, frames: frames, block: 137, spatial: true, samples: samples)
+                XCTAssertLessThan(peakDifference(mix.left, expected.0, from: 1024), 0.000002)
+                XCTAssertLessThan(peakDifference(mix.right, expected.1, from: 1024), 0.000002)
+                XCTAssertLessThan(peakDifference(mix.left, monitor.left), 0.000002)
+                XCTAssertLessThan(peakDifference(mix.right, monitor.right), 0.000002)
+                let off = OfflineRender.render(project, sampleRate: rate, samples: samples, frameCount: frames)
+                XCTAssertTrue(off.left == dry.left && off.right == dry.right)
+                if let inner {
+                    XCTAssertTrue(inner == mix.left, "The model has unity gain through normalized radius one")
+                } else { inner = mix.left }
+            }
+            let signal = try XCTUnwrap(inner)
+            for previous in directions {
+                XCTAssertGreaterThan(peakDifference(signal, previous, from: 1024), 0.0001, "Different directional cues")
+            }
+            directions.append(signal)
+        }
+    }
+
+    func testInstrumentAutomationUsesAllThreeAxesAndTheSongGridAcrossCallbacks() throws {
+        let plain = try song(pan: 0)
+        let frames = 48_000
+        let id = try XCTUnwrap(plain.tracks.first?.id)
+        var project = plain
+        for (tick, azimuth, elevation, distance) in [(0, 90.0, 0.0, 0.1), (300, -47, 80, 0.7),
+                                                   (600, 175, -52, 0.4), (960, 0, -90, 1)] {
+            let pose = SpatialPosition(azimuth: azimuth, elevation: elevation, distance: distance)
+            for command in project.spatialCommands(track: id, position: pose, at: Tick(tick)) {
+                try command.apply(to: &project)
+            }
+        }
+        let track = try XCTUnwrap(project.track(id))
+        let path = try XCTUnwrap(SpatialObjectPath(track: track, automation: project.automation(for:)))
+        for tick in [0.0, 115.5, 300, 440.25, 600, 960, 1_200] {
+            XCTAssertEqual(path.value(at: tick), project.spatialPosition(of: track, at: tick))
+        }
+        let dry = export(plain, spatial: false, frames: frames)
+        let expected = reference(project, track: track, dry: dry)
+        let mix = export(project, spatial: true, frames: frames)
+        for block in [64, 137, 511] {
+            let monitor = live(project, frames: frames, block: block, spatial: true)
+            XCTAssertLessThan(peakDifference(mix.left, monitor.left), 0.000002)
+            XCTAssertLessThan(peakDifference(mix.right, monitor.right), 0.000002)
+        }
+        XCTAssertLessThan(peakDifference(mix.left, expected.0, from: 1024), 0.000002)
+        XCTAssertLessThan(peakDifference(mix.right, expected.1, from: 1024), 0.000002)
+        XCTAssertGreaterThan(peakDifference(mix.left, dry.left, from: 1024), 0.005)
     }
 }

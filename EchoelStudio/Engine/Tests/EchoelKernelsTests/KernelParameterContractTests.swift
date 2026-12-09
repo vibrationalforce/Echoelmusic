@@ -80,6 +80,34 @@ final class KernelParameterContractTests: XCTestCase {
             entry("drums_crash_tune", "Crash Tune", .amount, -24...24, 0),
             entry("drums_crash_decay", "Crash Decay", .amount, 0.1...4, 1),
             entry("drums_crash_level", "Crash Level", .amount, 0...1, 1),
+            // Appended 2026-12-04: the kick's model.
+            entry("drums_kickModel", "Kick", .choice, 0...1, 0, ["Sine", "Punch"]),
+            entry("drums_snareModel", "Snare", .choice, 0...1, 0, ["Noise", "Shell"]),
+            entry("drums_clapModel", "Clap", .choice, 0...1, 0, ["Noise", "Hands"]),
+            // Appended 2026-12-04: what note 37 plays, and the rim's sound.
+            entry("drums_sideStick", "Note 37", .choice, 0...1, 0, ["Clap", "Rim"]),
+            entry("drums_rim_tune", "Rim Tune", .amount, -24...24, 0),
+            entry("drums_rim_decay", "Rim Decay", .amount, 0.1...4, 1),
+            entry("drums_rim_level", "Rim Level", .amount, 0...1, 1),
+            // Appended 2026-12-04: the cowbell's and the clave's sound.
+            entry("drums_cowbell_tune", "Cowbell Tune", .amount, -24...24, 0),
+            entry("drums_cowbell_decay", "Cowbell Decay", .amount, 0.1...4, 1),
+            entry("drums_cowbell_level", "Cowbell Level", .amount, 0...1, 1),
+            entry("drums_clave_tune", "Clave Tune", .amount, -24...24, 0),
+            entry("drums_clave_decay", "Clave Decay", .amount, 0.1...4, 1),
+            entry("drums_clave_level", "Clave Level", .amount, 0...1, 1),
+            // Appended 2026-12-04: what notes 47 and 48 and notes 51, 53 and 59 play, and the mid
+            // tom's and the ride's sound.
+            entry("drums_midTomNotes", "Notes 47, 48", .choice, 0...1, 0, ["High Tom", "Mid Tom"]),
+            entry("drums_rideNotes", "Notes 51, 53, 59", .choice, 0...1, 0, ["Crash", "Ride"]),
+            entry("drums_midTom_tune", "Mid Tom Tune", .amount, -24...24, 0),
+            entry("drums_midTom_decay", "Mid Tom Decay", .amount, 0.1...4, 1),
+            entry("drums_midTom_level", "Mid Tom Level", .amount, 0...1, 1),
+            entry("drums_ride_tune", "Ride Tune", .amount, -24...24, 0),
+            entry("drums_ride_decay", "Ride Decay", .amount, 0.1...4, 1),
+            entry("drums_ride_level", "Ride Level", .amount, 0...1, 1),
+            // Appended 2026-12-04: whether notes 56 and 75 sound (silent until chosen, as they were).
+            entry("drums_percussionNotes", "Notes 56, 75", .choice, 0...1, 0, ["Silent", "Cowbell, Clave"]),
         ])
     }
 

@@ -162,7 +162,7 @@ public final class MultibandCompressor: @unchecked Sendable {
 
     /// One side's three bands of one sample: stages `base ..< base + 7`.
     @inline(__always)
-    private static func split(_ input: Float, _ stage: UnsafeMutableBufferPointer<ZDFStage>, base: Int,
+    static func split(_ input: Float, _ stage: UnsafeMutableBufferPointer<ZDFStage>, base: Int,
                               g1: Float, g2: Float) -> (Float, Float, Float) {
         let k = ZDFStage.butterworth
         let first = stage[base].process(input, g: g1, k: k)

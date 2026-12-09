@@ -83,6 +83,9 @@ public struct DiagnosticReport: Equatable, Sendable {
         public var sampleJumps = 0
         /// The largest share of its time one callback used, 1 = all of it.
         public var highestLoad = 0.0
+        fileprivate var deadlineWindows = 0
+        fileprivate var jumpWindows = 0
+        fileprivate var peakWindows = 0
         /// Songs opened (`Event.songOpened`), and the length of the last of them in the bars Arrange
         /// counts; nil before one.
         public var songsOpened = 0
@@ -103,12 +106,24 @@ public struct DiagnosticReport: Equatable, Sendable {
         public var followsPlayhead: Bool?
         public var followSwitches = 0
 
-        /// Whole minutes from the first line to the last; nil without two readable times.
-        public var minutes: Int? {
+        private var elapsedSeconds: Double? {
             guard let firstTime, let lastTime,
                   let first = DiagnosticReport.seconds(of: firstTime),
                   let last = DiagnosticReport.seconds(of: lastTime), last >= first else { return nil }
-            return Int(((last - first) / 60).rounded())
+            return last - first
+        }
+
+        /// Elapsed wall time between log entries includes time in the background.
+        public var minutes: Int? { elapsedSeconds.map { Int(clamping: Int64(($0 / 60).rounded())) } }
+
+        fileprivate var elapsedText: String? {
+            guard let elapsedSeconds else { return nil }
+            return elapsedSeconds < 60 ? DiagnosticReport.seconds(elapsedSeconds) : minutes.map { "\($0) min" }
+        }
+
+        fileprivate func audioMeasurement(_ value: String, windows: Int) -> String {
+            guard windows > 0 else { return "–" }
+            return windows == audioWindows ? value : "\(value) (\(windows)/\(audioWindows) windows)"
         }
     }
 
@@ -230,7 +245,7 @@ public struct DiagnosticReport: Equatable, Sendable {
         let dayOfYear = (153 * ((month + 9) % 12) + 2) / 5 + day - 1
         let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
         let days = era * 146_097 + dayOfEra - 719_468
-        return Double(days * 86_400 + hour * 3_600 + minute * 60 + second) + Double(milli) / 1_000
+        return Double(days) * 86_400 + Double(hour * 3_600 + minute * 60 + second) + Double(milli) / 1_000
     }
 
     // MARK: - Numbers
@@ -246,9 +261,18 @@ public struct DiagnosticReport: Equatable, Sendable {
         }
         for line in lines where line.event == "engine: render load" {
             summary.audioWindows += 1
-            summary.missedTime += whole(line.number("over100"))
-            summary.sampleJumps += whole(line.number("gaps"))
-            summary.highestLoad = Swift.max(summary.highestLoad, line.number("peak") ?? 0)
+            if let missed = line.number("over100"), missed >= 0 {
+                summary.missedTime = addingCount(missed, to: summary.missedTime)
+                summary.deadlineWindows += 1
+            }
+            if let gaps = line.number("gaps"), gaps >= 0 {
+                summary.sampleJumps = addingCount(gaps, to: summary.sampleJumps)
+                summary.jumpWindows += 1
+            }
+            if let peak = line.number("peak"), peak >= 0 {
+                summary.highestLoad = Swift.max(summary.highestLoad, peak)
+                summary.peakWindows += 1
+            }
         }
         var follow: Bool?
         for line in lines {
@@ -370,8 +394,8 @@ public struct DiagnosticReport: Equatable, Sendable {
             "The picture works without the GPU look. Sharing the report names the step that failed.")
 
         let windows = lines.filter { $0.event == "engine: render load" }
-        let missed = windows.reduce(0) { $0 + whole($1.number("over100")) }
-        let jumps = windows.reduce(0) { $0 + whole($1.number("gaps")) }
+        let missed = windows.reduce(0) { addingCount($1.number("over100"), to: $0) }
+        let jumps = windows.reduce(0) { addingCount($1.number("gaps"), to: $0) }
         let peak = windows.compactMap { $0.number("peak") }.max() ?? 0
         if missed > 0 {
             let late = windows.filter { ($0.number("over100") ?? 0) > 0 }
@@ -402,7 +426,7 @@ public struct DiagnosticReport: Equatable, Sendable {
             "The song paused; press Play to go on. If it recurs, note what ran at the same time.")
         let warnings = lines.filter { $0.event == "memory: warning" }
         if !warnings.isEmpty {
-            let released = warnings.reduce(0) { $0 + whole($1.number("released")) }
+            let released = warnings.reduce(0) { addingCount($1.number("released"), to: $0) }
             let noun = released == 1 ? "sample that was" : "samples that were"
             let freed = released > 0 ? "The app released \(released) \(noun) not playing. " : ""
             out.append(Finding(weight: .notice, run: run,
@@ -575,6 +599,12 @@ public struct DiagnosticReport: Equatable, Sendable {
     static func whole(_ value: Double?) -> Int {
         guard let value, value.isFinite else { return 0 }
         return Int(Swift.min(Swift.max(value.rounded(), -1_000_000_000), 1_000_000_000))
+    }
+
+    /// Log counters are nonnegative. Several individually valid counters can overflow a 32-bit Int.
+    private static func addingCount(_ value: Double?, to total: Int) -> Int {
+        let (result, overflow) = total.addingReportingOverflow(Swift.max(0, whole(value)))
+        return overflow ? .max : result
     }
 
     // MARK: - Body sources (BR-8)
@@ -804,12 +834,12 @@ public struct DiagnosticReport: Equatable, Sendable {
             text += "| \(name) | \(value(latest)) | \(before == nil ? "–" : value(other)) |\n"
         }
         row("Version") { summary in summary.version.map { "\($0) (\(summary.build ?? "?"))" } ?? "–" }
-        row("Length") { $0.minutes.map { "\($0) min" } ?? "–" }
+        row("Elapsed log time") { $0.elapsedText ?? "–" }
         row("Lines") { "\($0.lines)" }
         row("Audio windows of 10 s") { "\($0.audioWindows)" }
-        row("Callbacks that missed their time") { "\($0.missedTime)" }
-        row("Sample-time jumps") { "\($0.sampleJumps)" }
-        row("Highest load") { $0.audioWindows > 0 ? Self.percent($0.highestLoad) : "–" }
+        row("Callbacks that missed their time") { $0.audioMeasurement("\($0.missedTime)", windows: $0.deadlineWindows) }
+        row("Sample-time jumps") { $0.audioMeasurement("\($0.sampleJumps)", windows: $0.jumpWindows) }
+        row("Highest load") { $0.audioMeasurement(Self.percent($0.highestLoad), windows: $0.peakWindows) }
         row("Song opened") { Self.songsPhrase($0, inTable: true) ?? "–" }
         row("First sound after launch") { summary in summary.firstSound.map { Self.seconds($0) } ?? "–" }
         row("First note after launch") { summary in summary.firstNote.map { Self.seconds($0) } ?? "–" }
@@ -826,7 +856,7 @@ public struct DiagnosticReport: Equatable, Sendable {
         if let first = summary.firstTime, let last = summary.lastTime {
             parts.append("\(Self.day(first)) \(Self.clock(first)) to \(Self.clock(last)) UTC")
         }
-        if let minutes = summary.minutes { parts.append("\(minutes) min") }
+        if let elapsed = summary.elapsedText { parts.append(elapsed) }
         parts.append("\(summary.lines) \(summary.lines == 1 ? "line" : "lines")")
         if let songs = Self.songsPhrase(summary, inTable: false) { parts.append(songs) }
         if let sound = summary.firstSound { parts.append("first sound \(Self.seconds(sound)) after launch") }

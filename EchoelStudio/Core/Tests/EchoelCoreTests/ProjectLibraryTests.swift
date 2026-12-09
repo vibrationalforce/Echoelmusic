@@ -30,6 +30,24 @@ final class ProjectLibraryTests: XCTestCase {
         XCTAssertEqual(try library.read(url), project)
     }
 
+    func testAFourTrackSongSurvivesSavingAndReopening() throws {
+        var project = Project(name: "Four Tracks", tempo: 120)
+        for index in 0..<4 {
+            let track = TrackID(), clip = ClipID()
+            try Command.addTrack(id: track, name: "Track \(index + 1)", kind: .instrument, index: nil).apply(to: &project)
+            try Command.createClip(track: track, id: clip, name: "Part \(index + 1)", length: 3_840).apply(to: &project)
+            try Command.addNotes(clip, [Note(pitch: 48 + index * 5, start: 0, length: 960)]).apply(to: &project)
+            try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+        }
+
+        let url = library.newURL(for: project.name)
+        try library.write(project, to: url)
+
+        let reopened = try library.read(url)
+        XCTAssertEqual(reopened, project)
+        XCTAssertEqual(reopened.tracks.filter { $0.kind == .instrument }.count, 4)
+    }
+
     func testNewNamesNeverOverwriteAnExistingSong() throws {
         let first = library.newURL(for: "Song")
         try library.write(try song("Song"), to: first)
@@ -102,7 +120,7 @@ final class ProjectLibraryTests: XCTestCase {
         try Command.setTempo(bpm: 128).apply(to: &project)
         try library.write(project, to: url)
         let document = url.appendingPathComponent(ProjectLibrary.documentName)
-        let today = "\"formatVersion\" : \(Project.currentFormatVersion)"
+        let today = "\"formatVersion\" : \(Project.baselineFormatVersion)"
         let json = try XCTUnwrap(String(data: Data(contentsOf: document), encoding: .utf8))
         XCTAssertTrue(json.contains(today), "the encoder's spacing changed; the replacement would not land")
         try Data(json.replacingOccurrences(of: today, with: "\"formatVersion\" : 99").utf8).write(to: document)

@@ -20,7 +20,7 @@ final class RegionFadePlaybackTests: XCTestCase {
     private func song(_ buffer: SampleBuffer) throws -> Song {
         var project = Project(tempo: 120)
         let track = TrackID(), region = RegionID()
-        let media = MediaFile(name: "Tone", path: "Media/tone.wav", frameCount: buffer.frameCount, sampleRate: rate)
+        let media = MediaFile(name: "Tone", path: "Media/tone.wav", frameCount: buffer.frameCount, sampleRate: buffer.sampleRate)
         try Command.addTrack(id: track, name: "Audio", kind: .audio, index: nil).apply(to: &project)
         try Command.addMedia(media).apply(to: &project)
         try Command.placeAudio(track: track, id: region, media: media.id, start: 0).apply(to: &project)
@@ -69,6 +69,78 @@ final class RegionFadePlaybackTests: XCTestCase {
         try Command.setRegionFades(track: s.track, s.region, fadeIn: fadeIn, fadeOut: fadeOut,
                                    fadeInCurve: curves.0, fadeOutCurve: curves.1).apply(to: &s.project)
         try Command.setRegionGain(track: s.track, s.region, gainDB: gainDB).apply(to: &s.project)
+    }
+
+    func testLosslessSplitsKeepEveryRenderedSampleIncludingTheOriginalOuterFade() throws {
+        for stereo in [false, true] {
+            var s = try song(try constant(0.5, frames: 48_137, stereo: stereo))
+            // One unrelated overlapping region sorts between the second and third pieces
+            // of the cut. Splitting the first recording must preserve their mixed signal.
+            let overlay = try sine(seconds: 0.25, stereo: stereo)
+            let media = MediaFile(name: "Overlay", path: "Media/overlay.wav", frameCount: overlay.frameCount, sampleRate: rate)
+            try Command.addMedia(media).apply(to: &s.project)
+            try Command.placeAudio(track: s.track, id: RegionID(), media: media.id, start: 800).apply(to: &s.project)
+            s.samples[media.id] = overlay
+            let original = live(s, frames: 48_200)
+            let inner = RegionID(), end = RegionID()
+            // The first cut is only 25 output frames from the edge of the source.
+            try Command.splitRegion(track: s.track, s.region, at: 1, newID: inner).apply(to: &s.project)
+            try Command.splitRegion(track: s.track, inner, at: 1_199, newID: end).apply(to: &s.project)
+            s.project = try ProjectCodec.decode(ProjectCodec.encode(s.project))
+            let cut = live(s, frames: 48_200)
+            XCTAssertEqual(cut.left, original.left)
+            XCTAssertEqual(cut.right, original.right)
+            let offline = OfflineRender.render(s.project, sampleRate: rate, samples: s.samples, frameCount: 48_200)
+            XCTAssertEqual(offline.left, original.left)
+            XCTAssertEqual(offline.right, original.right)
+        }
+    }
+
+    func testLosslessSplitsShareTheOriginalInterpolationClockAcrossSampleRates() throws {
+        for fileRate in [44_100.0, 48_000.0] {
+            let left = (0..<50_137).map { Float(sin(Double($0) * 0.071)) * 0.34 }
+            let right = (0..<50_137).map { Float(cos(Double($0) * 0.049)) * 0.23 }
+            let buffer = try XCTUnwrap(SampleBuffer(left: left, right: right, sampleRate: fileRate))
+            var s = try song(buffer)
+            try Command.setTempo(bpm: 137).apply(to: &s.project)
+            try Command.moveRegion(track: s.track, s.region, start: 137).apply(to: &s.project)
+            try Command.trimRegion(track: s.track, s.region, offset: 231, length: 49_753).apply(to: &s.project)
+            let original = s.project
+            let middle = RegionID()
+            try Command.splitRegion(track: s.track, s.region, at: 364, newID: middle).apply(to: &s.project)
+            try Command.splitRegion(track: s.track, middle, at: 1_371, newID: RegionID()).apply(to: &s.project)
+            s.project = try ProjectCodec.decode(ProjectCodec.encode(s.project))
+            for outputRate in [44_100.0, 48_000.0, 96_000.0] {
+                let reference = OfflineRender.render(original, sampleRate: outputRate, samples: s.samples)
+                let divided = OfflineRender.render(s.project, sampleRate: outputRate, samples: s.samples)
+                XCTAssertEqual(reference.frameCount, divided.frameCount)
+                XCTAssertTrue(reference.left == divided.left, "left from \(fileRate) to \(outputRate)")
+                XCTAssertTrue(reference.right == divided.right, "right from \(fileRate) to \(outputRate)")
+            }
+        }
+    }
+
+    func testGapsSourceDiscontinuitiesGainChangesAndAuthoredFadesKeepTheirGuards() throws {
+        let original = try song(try constant(0.5, frames: 48_000))
+        let tail = RegionID(), boundary = 24_000
+        var split = original
+        try Command.splitRegion(track: split.track, split.region, at: 960, newID: tail).apply(to: &split.project)
+        var gap = split
+        try Command.moveRegion(track: gap.track, tail, start: 961).apply(to: &gap.project)
+        var offset = split
+        try Command.trimRegion(track: offset.track, tail, offset: boundary + 1, length: boundary - 1).apply(to: &offset.project)
+        var level = split
+        try Command.setRegionGain(track: level.track, tail, gainDB: -6).apply(to: &level.project)
+        var fade = split
+        try Command.setRegionFades(track: fade.track, tail, fadeIn: 400, fadeOut: 0,
+                                   fadeInCurve: .linear, fadeOutCurve: .linear).apply(to: &fade.project)
+        for s in [gap, offset, level, fade] {
+            let samples = live(s, frames: boundary + 512).left
+            XCTAssertEqual(samples[boundary], 0)
+            XCTAssertLessThan(samples[boundary - 1], 0.02, "the discontinuous outgoing source keeps its fade")
+        }
+        let faded = live(fade, frames: boundary + 512).left
+        XCTAssertEqual(faded[boundary + 200], 0.5 * centre * 0.5, accuracy: 1e-5)
     }
 
     func testAFadeInRisesAndAFadeOutFallsOnTheirOwnSamples() throws {

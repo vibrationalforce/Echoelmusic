@@ -11,12 +11,12 @@ struct EchoelStudioApp: App {
     @State private var store: ProjectStore
     @State private var engine: AudioEngine
     @State private var documents: DocumentController
+    @State private var watchTransport: WatchTransportController
     @State private var recording: RecordController
     @State private var plugins: StoreController
     @State private var midi: MIDIInput
     @State private var writer: ParameterWriter
     @State private var launchpad: LaunchpadController
-    @State private var agent: AgentSession
     /// The A/B comparisons of the open song's devices, for the session only (PRO-W1).
     @State private var comparisons = DeviceABStore()
     /// The chest strap and the rear camera, off until the musician chooses one in the Song menu
@@ -46,6 +46,7 @@ struct EchoelStudioApp: App {
         CrashReports.shared.start()
         // The standard effects load like any Audio Unit once they are registered in this process.
         StandardEffectUnit.register()
+        StudioVocoderUnit.register()
         let store = ProjectStore(project: .starter())
         let engine = AudioEngine()
         let documents = DocumentController(store: store)
@@ -73,27 +74,31 @@ struct EchoelStudioApp: App {
         StudioIntentBridge.shared.documents = documents
         // The external display's Field draws from the same store, engine and strap (REC-1).
         ExternalFieldStage.shared.attach(store: store, engine: engine, strap: strap)
-        _recording = State(initialValue: RecordController(engine: engine, documents: documents, store: store))
+        let recording = RecordController(engine: engine, documents: documents, store: store)
+        _recording = State(initialValue: recording)
+        _watchTransport = State(initialValue: WatchTransportController(engine: engine, recording: recording))
         let writer = ParameterWriter(store: store, engine: engine)
         _writer = State(initialValue: writer)
         let midi = MIDIInput(router: engine.live, store: store, engine: engine, writer: writer)
         _midi = State(initialValue: midi)
         _launchpad = State(initialValue: LaunchpadController(store: store, engine: engine, midi: midi))
-        _agent = State(initialValue: AgentSession(store: store))
         // Not a property default: that would run before `beginApp()` (review 008).
         _plugins = State(initialValue: StoreController())
-        // A new sample rate reloads every plugin: their settings since the last save go into the
-        // song first, so the reload does not take them back (ultra-audit R6).
-        engine.beforeRateChange = { [weak store, weak engine] in
+        // Both the MIDI take and the plug-in settings belong to the old core. Commit them
+        // before the replacement reads the song, even when opening input keeps playback running.
+        engine.beforeRateChange = { [weak store, weak engine, weak recording, weak phoneMotion] in
             guard let store, let engine else { return nil }
+            phoneMotion?.finishMotionTake()
+            recording?.endMIDITake()
             engine.plugins.store(into: store)
             return store.project
         }
         // Play starts a fresh status line: the last export's loudness is no longer news.
         engine.onPlay = { [weak documents] in documents?.playStarted() }
         // Opening another song saves this one first, with the plugins' settings in it.
-        documents.beforeLeavingSong = { [weak store, weak engine] in
+        documents.beforeLeavingSong = { [weak store, weak engine, weak phoneMotion] in
             guard let store, let engine else { return }
+            phoneMotion?.finishMotionTake()
             engine.plugins.store(into: store)
         }
         // A control moved in a plugin's own interface: the learn target while learning, else written.
@@ -113,10 +118,10 @@ struct EchoelStudioApp: App {
                 .environment(engine)
                 .environment(documents)
                 .environment(recording)
+                .environment(watchTransport)
                 .environment(plugins)
                 .environment(midi)
                 .environment(writer)
-                .environment(agent)
                 .environment(comparisons)
                 .environment(strap)
                 .environment(camera)
@@ -132,7 +137,10 @@ struct EchoelStudioApp: App {
                     documents.restore()
                     // Before the engine starts, so no sync loads a plugin of another maker first.
                     if documents.startsSafe { engine.plugins.holdPlugins() }
+                    engine.hasRecordingIntent = { [weak recording] in recording?.isRecording == true }
+                    engine.installLockScreen()
                     engine.start()
+                    watchTransport.startIfEnabled()
                     midi.start()
                     launchpad.start()
                     engine.clock.start()
@@ -164,6 +172,7 @@ struct EchoelStudioApp: App {
                 documents.sceneEntered()
             case .background:
                 DiagnosticLog.app.note("app: background")
+                phoneMotion.finishMotionTake()
                 engine.enterBackground()
                 documents.sceneLeft()
             case .inactive:

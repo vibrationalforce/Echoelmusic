@@ -98,6 +98,33 @@ final class StreamingTests: XCTestCase {
         }
     }
 
+    /// Twitch starts on its TLS ingest, so the key never crosses the network in plain text; the
+    /// address carries the key as the stream name over RTMPS.
+    func testTwitchStartsEncrypted() throws {
+        let twitch = StreamTarget(platform: .twitch)
+        XCTAssertEqual(twitch.transport, .rtmps)
+        XCTAssertNil(twitch.plaintextNote)
+        let url = try twitch.publishURL(key: "live_123_abc")
+        XCTAssertEqual(url.scheme, "rtmps")
+        XCTAssertEqual(url.host, "ingest.global-contribute.live-video.net")
+        XCTAssertEqual(url.port, 443)
+        XCTAssertEqual(url.pathComponents.filter { $0 != "/" }, ["app", "live_123_abc"])
+    }
+
+    /// Every plain rtmp:// address says it is unencrypted — a preset (Restream), a custom server, and
+    /// a Twitch destination an earlier build stored with the old plain address. RTMPS and a
+    /// non-RTMP address say nothing here.
+    func testAPlainRTMPAddressSaysItIsUnencrypted() {
+        XCTAssertNotNil(StreamTarget(platform: .restream).plaintextNote)
+        XCTAssertNotNil(StreamTarget(platform: .customRTMP, server: "rtmp://relay.local/live").plaintextNote)
+        XCTAssertNotNil(StreamTarget(platform: .twitch, server: "rtmp://live.twitch.tv/app").plaintextNote)
+        XCTAssertNotNil(StreamTarget(platform: .customRTMP, server: "  RTMP://relay.local/live ").plaintextNote)
+        XCTAssertNil(StreamTarget(platform: .youtube).plaintextNote)
+        XCTAssertNil(StreamTarget(platform: .customRTMP, server: "rtmps://relay.local/live").plaintextNote)
+        XCTAssertNil(StreamTarget(platform: .customRTMP, server: "https://example.com/live").plaintextNote)
+        XCTAssertNil(StreamTarget(platform: .instagram).plaintextNote)
+    }
+
     /// A log may name the server's host, never its path (some carry the key) and never the key.
     func testTheRedactedServerIsSchemeAndHostOnly() {
         let target = StreamTarget(platform: .customRTMP, server: "rtmp://relay.local:1935/live/secret")

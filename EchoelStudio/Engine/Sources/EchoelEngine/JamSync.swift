@@ -30,14 +30,22 @@ public struct JamClockEstimate: Equatable, Sendable {
     /// zero or longer than `longestRoundTrip`.
     @discardableResult
     public mutating func add(_ pong: JamPong, receivedAt: Double) -> Bool {
-        let sent = pong.guestSentAt, arrived = pong.hostReceivedAt, answered = pong.hostSentAt
-        guard sent.isFinite, arrived.isFinite, answered.isFinite, receivedAt.isFinite,
-              answered >= arrived, receivedAt >= sent else { return false }
-        let roundTrip = (receivedAt - sent) - (answered - arrived)
-        guard roundTrip >= 0, roundTrip <= Self.longestRoundTrip else { return false }
-        samples.append(Sample(offset: ((arrived - sent) + (answered - receivedAt)) / 2, roundTrip: roundTrip))
+        guard let sample = Self.sample(pong, receivedAt: receivedAt), sample.roundTrip <= Self.longestRoundTrip else { return false }
+        samples.append(sample)
         if samples.count > Self.capacity { samples.removeFirst(samples.count - Self.capacity) }
         return true
+    }
+
+    /// Round trip excludes the host's turnaround time. A slow valid reply can still
+    /// describe link quality even when it is unsuitable for a musical clock estimate.
+    static func sample(_ pong: JamPong, receivedAt: Double) -> Sample? {
+        let sent = pong.guestSentAt, arrived = pong.hostReceivedAt, answered = pong.hostSentAt
+        guard sent.isFinite, arrived.isFinite, answered.isFinite, receivedAt.isFinite,
+              answered >= arrived, receivedAt >= sent else { return nil }
+        let roundTrip = (receivedAt - sent) - (answered - arrived)
+        let offset = ((arrived - sent) + (answered - receivedAt)) / 2
+        guard roundTrip.isFinite, roundTrip >= 0, offset.isFinite else { return nil }
+        return Sample(offset: offset, roundTrip: roundTrip)
     }
 
     /// Host time minus guest time, in seconds; nil before `minimumSamples` answers came back. The
@@ -66,6 +74,65 @@ public struct JamClockEstimate: Equatable, Sendable {
         let sorted = values.sorted()
         let middle = sorted.count / 2
         return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+    }
+}
+
+/// The last 32 unreliable clock probes sent to the host the guest joined. The
+/// page takes a snapshot on demand, so network traffic never drives a view.
+public struct JamProbeWindow: Sendable {
+    public struct Summary: Equatable, Sendable {
+        public let answered: Int
+        public let unanswered: Int
+        /// Median round trip in seconds, excluding time spent answering on the host.
+        public let roundTrip: Double?
+        /// Median absolute change in RTT between consecutive answered probes in send order.
+        public let variation: Double?
+    }
+
+    private struct Probe: Sendable {
+        let ping: JamPing
+        var roundTrip: Double?
+    }
+
+    public static let capacity = 32
+    public static let timeout: Double = 2
+    public let host: JamPeer
+    private var probes: [Probe] = []
+
+    public init(host: JamPeer) { self.host = host }
+
+    public mutating func sent(_ ping: JamPing) {
+        guard ping.sentAt.isFinite else { return }
+        probes.append(Probe(ping: ping))
+        if probes.count > Self.capacity { probes.removeFirst() }
+    }
+
+    /// Match both the local send stamp and ID once, on the same connection. The
+    /// local deadline includes delays on either leg and the host's own turnaround.
+    public mutating func received(_ pong: JamPong, from peer: JamPeer, at now: Double) -> Bool {
+        guard peer == host, let i = probes.firstIndex(where: { $0.ping.id == pong.id && $0.ping.sentAt == pong.guestSentAt }),
+              probes[i].roundTrip == nil, now - pong.guestSentAt < Self.timeout,
+              let sample = JamClockEstimate.sample(pong, receivedAt: now) else { return false }
+        probes[i].roundTrip = sample.roundTrip
+        return true
+    }
+
+    public func summary(at now: Double) -> Summary {
+        var times: [Double] = [], changes: [Double] = []
+        var previous: Double?
+        var unanswered = 0
+        for probe in probes {
+            if let time = probe.roundTrip {
+                times.append(time)
+                if let previous { changes.append(abs(time - previous)) }
+                previous = time
+            } else {
+                if now - probe.ping.sentAt >= Self.timeout { unanswered += 1 }
+                previous = nil
+            }
+        }
+        return Summary(answered: times.count, unanswered: unanswered,
+                       roundTrip: JamClockEstimate.median(times), variation: JamClockEstimate.median(changes))
     }
 }
 

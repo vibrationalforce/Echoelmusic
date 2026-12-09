@@ -41,13 +41,13 @@ extension Command {
         case setInstrumentParameter, loadInstrumentPreset, setInstrumentDevice, setInstrumentSample
         case setSamplerSlices
         case setInstrumentPlugin, setPluginState
-        case addInsert, removeInsert, moveInsert, setInsertBypass, setInsertState
+        case addInsert, removeInsert, moveInsert, setInsertBypass, setInsertState, setInsertKeyInput
         case addMasterInsert, removeMasterInsert, moveMasterInsert, setMasterInsertBypass, setMasterInsertState
         case addMedia, removeMedia
-        case setVolume, setPan, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
+        case setVolume, setPan, setSpatialPosition, setMute, setSolo, setSend, setOutput, setInput, setMonitor, setArpeggio
         case mapMIDI, unmapMIDI, setAutomation
         case setModRoute, removeModRoute
-        case createClip, createAudioClip, deleteClip, renameClip, setClipLength
+        case createClip, createAudioClip, deleteClip, renameClip, setClipLength, setClipAudio
         case addNotes, updateNotes, removeNotes, setControls
         case placeClip, movePlacement, removePlacement
         case placeAudio, moveRegion, trimRegion, removeRegion
@@ -67,6 +67,7 @@ extension Command {
         case makePlacementUnique
         case placeSubtitles, setSubtitleText, setSubtitleTiming, removeSubtitle
         case setBodyTake, removeBodyTake
+        case setClipWarp
     }
 
     public var kind: Kind {
@@ -102,6 +103,7 @@ extension Command {
         case .moveInsert: .moveInsert
         case .setInsertBypass: .setInsertBypass
         case .setInsertState: .setInsertState
+        case .setInsertKeyInput: .setInsertKeyInput
         case .addMasterInsert: .addMasterInsert
         case .removeMasterInsert: .removeMasterInsert
         case .moveMasterInsert: .moveMasterInsert
@@ -111,6 +113,7 @@ extension Command {
         case .removeMedia: .removeMedia
         case .setVolume: .setVolume
         case .setPan: .setPan
+        case .setSpatialPosition, .setSpatialAxis: .setSpatialPosition
         case .setMute: .setMute
         case .setSolo: .setSolo
         case .setSend: .setSend
@@ -130,6 +133,8 @@ extension Command {
         case .deleteClip: .deleteClip
         case .renameClip: .renameClip
         case .setClipLength: .setClipLength
+        case .setClipAudio: .setClipAudio
+        case .setClipWarp: .setClipWarp
         case .addNotes: .addNotes
         case .updateNotes: .updateNotes
         case .removeNotes: .removeNotes
@@ -339,6 +344,11 @@ public enum CommandCatalog {
                                summary: "Stores the settings an effect reported, so the song reopens with them. Written by the app, not typed.",
                                parameters: [P("track", .trackID, "The track."), P("insert", .insertID, "The insert."),
                                             P("state", .string, "The effect's saved state, at most 8 MB; null to forget it.")])
+        case .setInsertKeyInput:
+            return CommandSpec(name: "insert.keyInput", title: "Key Input",
+                               summary: "Lets another track's sound decide an effect's gain: the Compressor on a bass, keyed by the kick, makes room for it. The key is taken before that track's own effects and fader.",
+                               parameters: [P("track", .trackID, "The track."), P("insert", .insertID, "The insert."),
+                                            P("key", .trackID, "The track whose sound is the key; null for none.", optional: true)])
         case .addMasterInsert:
             return CommandSpec(name: "master.insert.add", title: "Add Master Effect",
                                summary: "Adds an effect to the master's insert chain, after the master fader — where a final limiter goes.",
@@ -375,6 +385,11 @@ public enum CommandCatalog {
             return CommandSpec(name: "mixer.volume", title: "Change Volume",
                                summary: "Sets a fader level in dB (−144 is silence, +6 is the maximum).",
                                parameters: [P("target", .mixerTarget, "A track or the master."), P("db", .number, "Level in dB.")])
+        case .setSpatialPosition:
+            return CommandSpec(name: "object.position", title: "Place Spatial Object",
+                               summary: "Sets an audio object's ADM polar position or restores stereo pan.",
+                               parameters: [P("track", .trackID, "The audio or instrument track."),
+                                            P("position", .string, "ADM azimuth, elevation and distance, or nil.")])
         case .setPan:
             return CommandSpec(name: "mixer.pan", title: "Change Pan",
                                summary: "Sets the stereo position from −1 (left) to +1 (right).",
@@ -484,6 +499,18 @@ public enum CommandCatalog {
             return CommandSpec(name: "clip.length", title: "Change Clip Length",
                                summary: "Sets a clip's loop length in ticks.",
                                parameters: [P("clip", .clipID, "The clip."), P("length", .ticks, "New length in ticks.")])
+        case .setClipAudio:
+            return CommandSpec(name: "clip.audio", title: "Change Loop Points",
+                               summary: "Sets which part of its file an audio clip plays in each pass of its loop.",
+                               parameters: [P("clip", .clipID, "An audio clip."),
+                                            P("offset", .integer, "First frame of the file that plays."),
+                                            P("frames", .integer, "How many frames of the file play.")])
+        case .setClipWarp:
+            return CommandSpec(name: "clip.warp", title: "Set Clip Warp",
+                               summary: "Sets whether an audio clip follows the song's tempo, keeping its pitch, and the tempo its file was played at (20 to 999 BPM).",
+                               parameters: [P("clip", .clipID, "An audio clip."),
+                                            P("nativeBPM", .number, "The tempo the file was played at."),
+                                            P("followsTempo", .boolean, "True: the clip follows the song's tempo.")])
         case .addNotes:
             return CommandSpec(name: "notes.add", title: "Add Notes",
                                summary: "Adds notes to a MIDI clip.",
@@ -584,7 +611,7 @@ public enum CommandCatalog {
                                             P("grade", .string, "exposure, contrast, saturation, temperature, tint, lift, gamma, gain.")])
         case .bakeRegion:
             return CommandSpec(name: "audio.bake", title: "Pitch & Texture",
-                               summary: "Points an audio region at a file the app rendered from its original with pitch correction, a granular texture or both; the original stays in the song. Written by the app, not typed.",
+                               summary: "Points an audio region at a file the app rendered from its original with pitch correction (toward the key, notes moved by hand or both), a granular texture or both; the original stays in the song. Written by the app, not typed.",
                                parameters: [P("track", .trackID, "The audio track."), P("region", .regionID, "The region."),
                                             P("media", .string, "The rendered file: id, name, path inside Media/, frame count, sample rate."),
                                             P("bake", .string, "The original, its first frame and the settings.")])

@@ -17,6 +17,7 @@ struct ModulateMenu: View {
     @Environment(HealthHeartRate.self) private var health
     @Environment(PhoneMotionSource.self) private var phoneMotion
     let owner: ParameterAddress.Owner
+    @State private var showPresets = false
 
     /// The sources a route can be made from today, with the words the menu uses: a body source's
     /// pulse and what its beat-to-beat intervals carry. HRV needs 8 beats and coherence 16
@@ -54,6 +55,9 @@ struct ModulateMenu: View {
         let measuring = strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
         Menu("Modulate", systemImage: "waveform.path.ecg") {
             Text(Self.measuringLine(measuring, sourceOn: strap.isOn || camera.isOn || health.isOn || phoneMotion.isOn))
+            if case .track(let id) = owner, project.track(id)?.kind != .video {
+                Button("Mapping Presets…") { showPresets = true }
+            }
             ForEach(routable, id: \.self) { target in
                 if let descriptor = project.descriptor(for: target) {
                     Menu(descriptor.title) {
@@ -81,6 +85,9 @@ struct ModulateMenu: View {
             }
         }
         .disabled(routable.isEmpty)
+        .sheet(isPresented: $showPresets) {
+            if case .track(let id) = owner { MappingPresetView(track: id) }
+        }
     }
 
     /// The menu's first line: which sources a route would follow right now. HRV, coherence and

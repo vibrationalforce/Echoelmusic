@@ -1,0 +1,174 @@
+name: Studio Apple platforms
+
+on:
+  pull_request:
+    paths:
+      - 'EchoelStudio/**'
+      - '.github/workflows/studio-platforms.yml'
+      - '.github/actions/setup-xcodegen/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-platforms-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Shared libraries (${{ matrix.platform }})
+    runs-on: macos-26
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macOS, sdk: macosx }
+          - { platform: watchOS, sdk: watchos }
+          - { platform: tvOS, sdk: appletvos }
+          - { platform: visionOS, sdk: xros }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - name: Build Core, DSP, kernels and Engine for the target SDK
+        working-directory: EchoelStudio/Engine
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET_SDK: ${{ matrix.sdk }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          xcodebuild -version
+          xcrun --sdk "$TARGET_SDK" --show-sdk-version
+          schemes=(EchoelEngine)
+          if [[ "$PLATFORM" == macOS ]]; then
+            schemes+=(EchoelHost)
+          fi
+          for scheme in "${schemes[@]}"; do
+            xcodebuild build -scheme "$scheme" -destination "generic/platform=$PLATFORM" \
+              -derivedDataPath "$RUNNER_TEMP/packages" CODE_SIGNING_ALLOWED=NO \
+              2>&1 | tee "$RUNNER_TEMP/$scheme.log" | tail -50
+          done
+      - name: Report build errors
+        if: failure()
+        run: grep -n 'error:' "$RUNNER_TEMP"/Echoel*.log | head -80 || true
+
+  mac-app:
+    name: Native Mac app and AUv3 (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Generate and build the Mac app with its Audio Units
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          xcodegen generate --spec EchoelStudio/Native/project.yml
+          xcodebuild build -project EchoelStudio/Native/EchoelNative.xcodeproj -scheme EchoelMac \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/native" \
+            -configuration Debug ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/mac-app.log" | tail -60
+      - name: Render a reference through the built Mac application
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/native/Build/Products/Debug/Echoelmusic.app"
+          extension="$app/Contents/PlugIns/EchoelMacPlugins.appex/Contents"
+          test -x "$extension/MacOS/EchoelMacPlugins"
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:AudioComponents:0:subtype' "$extension/Info.plist" | grep -Fx eSyn
+          python3 EchoelStudio/Native/Tests/check_mac_mix.py "$app/Contents/MacOS/Echoelmusic"
+      - name: Test native document save, reload and conflict handling
+        run: |
+          set -euo pipefail
+          xcodebuild test -project EchoelStudio/Native/EchoelNative.xcodeproj -scheme EchoelNativeDocuments \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/native" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/mac-documents.log" | tail -65
+      - name: Report build errors
+        if: failure()
+        run: grep -n 'error:' "$RUNNER_TEMP"/mac-*.log | head -80 || true
+
+  media-export:
+    name: Apple media export and decoded reference (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Prepare the decoder and identify iOS simulators
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          xcodebuild -version
+          xcrun simctl list runtimes available
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
+      - name: Render and decode the Apple reference
+        run: bash EchoelStudio/Support/MediaAcceptance/run.sh
+
+  native-role:
+    name: Native ${{ matrix.role }} role (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [vision, tv]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Build the device role and exercise it on its simulator
+        env:
+          ROLE: ${{ matrix.role }}
+        run: bash EchoelStudio/Native/Tests/CI/native-role.sh "$ROLE"
+      - name: Report build or test errors
+        if: failure()
+        run: grep -nE 'error:|failed|Failed' "$RUNNER_TEMP"/role-*.log | tail -60 || true
+
+  watch-pair:
+    name: Native Watch and paired iPhone (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Build the companion and verify transport on a paired simulator
+        run: bash EchoelStudio/Native/Tests/CI/watch-pair.sh
+      - name: Report build or test errors
+        if: failure()
+        run: grep -nE 'error:|failed|Failed' "$RUNNER_TEMP"/watch-*.log | tail -60 || true

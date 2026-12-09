@@ -198,6 +198,101 @@ final class MIDITimecodeTests: XCTestCase {
         XCTAssertNil(engine.timecodeOut.pop(), "off again: nothing")
     }
 
+    func testStopDeliversTheHomeLabelEvenAfterQuarterFramesFilledTheOutput() {
+        let engine = timecodeEngine()
+        _ = drainTimecode(engine)
+        engine.seek(toSample: 96_000)
+        engine.play()
+        render(engine, frames: 12 * 48_000)
+        engine.stop()
+        render(engine, frames: 256)
+
+        let queued = drainTimecode(engine)
+        XCTAssertEqual(queued.count, engine.timecodeOut.capacity)
+        XCTAssertEqual(queued.first?.fullFrame?.timecode, Timecode(hours: 1, minutes: 0, seconds: 2, frames: 0))
+        XCTAssertEqual(queued.last?.fullFrame?.timecode, Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0),
+                       "The last slot carries Stop's home locate before any subsequent callback.")
+        render(engine, frames: 256)
+        XCTAssertTrue(drainTimecode(engine).isEmpty)
+    }
+
+    func testFullLocateQueueRetriesTheLatestStoppedPositionOnlyOnce() {
+        let engine = timecodeEngine()
+        fillWithLocates(engine)
+        engine.seek(toSample: 96_000)
+        render(engine, frames: 1)
+        engine.seek(toSample: 144_000)
+        render(engine, frames: 1)
+        XCTAssertEqual(drainTimecode(engine).count, engine.timecodeOut.capacity)
+
+        render(engine, frames: 256)
+        let retried = drainTimecode(engine)
+        XCTAssertEqual(retried.count, 1)
+        XCTAssertEqual(retried.first?.fullFrame?.timecode, Timecode(hours: 1, minutes: 0, seconds: 3, frames: 0))
+        render(engine, frames: 256)
+        XCTAssertTrue(drainTimecode(engine).isEmpty)
+    }
+
+    func testRestartWhileBackloggedResumesAtCurrentPositionBeforeQuarterFrames() {
+        let engine = timecodeEngine()
+        fillWithLocates(engine)
+        engine.stop()
+        render(engine, frames: 1)
+        engine.seek(toSample: 96_000)
+        engine.play()
+        render(engine, frames: 24_000)
+        XCTAssertEqual(drainTimecode(engine).count, engine.timecodeOut.capacity)
+
+        render(engine, frames: 1_920)
+        let resumed = drainTimecode(engine)
+        XCTAssertEqual(resumed.first?.fullFrame?.timecode, Timecode(hours: 1, minutes: 0, seconds: 2, frames: 12))
+        XCTAssertTrue(resumed.dropFirst().allSatisfy { $0.status == MTCQuarterFrame.status })
+        XCTAssertTrue(resumed.contains { $0.status == MTCQuarterFrame.status })
+    }
+
+    func testDisablingBackloggedTimecodeDiscardsItsPendingLocate() {
+        let engine = timecodeEngine()
+        fillWithLocates(engine)
+        engine.seek(toSample: 96_000)
+        render(engine, frames: 1)
+        engine.setTimecodeOut(rate: nil, startFrames: 0)
+        render(engine, frames: 1)
+        XCTAssertEqual(drainTimecode(engine).count, engine.timecodeOut.capacity)
+        render(engine, frames: 256)
+        XCTAssertTrue(drainTimecode(engine).isEmpty)
+        engine.setTimecodeOut(rate: .fps30, startFrames: 0)
+        render(engine, frames: 256)
+        let enabled = drainTimecode(engine)
+        XCTAssertEqual(enabled.count, 1)
+        XCTAssertEqual(enabled.first?.fullFrame, MTCFullFrame(
+            timecode: Timecode(hours: 0, minutes: 0, seconds: 2, frames: 0), rate: .fps30))
+    }
+
+    private func timecodeEngine() -> EngineCore {
+        let engine = EngineCore(sampleRate: rate)
+        let project = Project(tempo: 120)
+        let slots = SlotAssigner(capacity: engine.slotCapacity)
+        engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
+                                      sampleRate: rate, generation: 1, outputChannels: 2))
+        engine.setTimecodeOut(rate: .fps25, startFrames: 90_000)
+        render(engine, frames: 1)
+        return engine
+    }
+
+    private func fillWithLocates(_ engine: EngineCore) {
+        // The initial locate and these seeks fill the normal production FIFO entirely with full frames.
+        for frame in 1..<engine.timecodeOut.capacity {
+            engine.seek(toSample: Int64(frame) * 1_920)
+            render(engine, frames: 1)
+        }
+    }
+
+    private func drainTimecode(_ engine: EngineCore) -> [TimecodeMessage] {
+        var messages: [TimecodeMessage] = []
+        while let message = engine.timecodeOut.pop() { messages.append(message) }
+        return messages
+    }
+
     private func render(_ engine: EngineCore, frames: Int) {
         var left = [Float](repeating: 0, count: 256), right = [Float](repeating: 0, count: 256)
         var done = 0
@@ -223,6 +318,51 @@ final class MIDITimecodeTests: XCTestCase {
             let quarter = frame * 4 + Int64(index)
             return (generator.data(ofQuarter: quarter), Double(quarter) / (4 * mtc.framesPerSecond))
         }
+    }
+
+    func testChangingMTCSourceCannotJoinFragmentsOrDrainThePreviousPort() throws {
+        let start = Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0)
+        let frame = MTCFullFrame(timecode: Timecode(hours: 1, minutes: 0, seconds: 10, frames: 0), rate: .fps25)
+        let words = frame.universalPackets
+        let old = MTCInbox(), fresh = MTCInbox()
+        var receiver = MTCChaseReceiver(start: start)
+        receiver.select(old)
+        XCTAssertFalse(old.postSysEx(words.0, words.1, at: 10))
+        receiver.select(fresh)
+        XCTAssertFalse(fresh.postSysEx(words.2, words.3, at: 11), "a suffix on the new port owns no prefix")
+        XCTAssertTrue(old.postSysEx(words.2, words.3, at: 12))
+        XCTAssertNil(receiver.next(from: old, start: start, seconds: Double.init))
+        XCTAssertNil(receiver.next(from: fresh, start: start, seconds: Double.init))
+        XCTAssertFalse(fresh.postSysEx(words.0, words.1, at: 13))
+        XCTAssertTrue(fresh.postSysEx(words.2, words.3, at: 14))
+        let locate = try XCTUnwrap(receiver.next(from: fresh, start: start, seconds: Double.init))
+        XCTAssertEqual(locate.hostTime, 14)
+        XCTAssertEqual(locate.action, .locate(seconds: 10))
+        receiver.select(nil)
+        _ = fresh.post(.init(hostTime: 15, data: 0, fullFrame: frame))
+        XCTAssertNil(receiver.next(from: fresh, start: start, seconds: Double.init))
+    }
+
+    func testReconnectedChaseNeedsItsOwnQuarterFrameSeriesAndTimesOutOnce() throws {
+        let start = Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0)
+        var receiver = MTCChaseReceiver(start: start)
+        let old = MTCInbox(), fresh = MTCInbox()
+        let parts = quarterFrames(fromFrame: 90_250, quarters: 16)
+        func post(_ index: Int, _ inbox: MTCInbox) {
+            _ = inbox.post(.init(hostTime: UInt64(index + 1), data: parts[index].0, fullFrame: nil))
+        }
+        receiver.select(old)
+        for index in 0..<7 { post(index, old) }
+        XCTAssertNil(receiver.next(from: old, start: start, seconds: { Double($0) / 100 }))
+        receiver.select(fresh)
+        post(7, fresh)
+        XCTAssertNil(receiver.next(from: fresh, start: start, seconds: { Double($0) / 100 }))
+        for index in 8..<16 { post(index, fresh) }
+        let arrived = try XCTUnwrap(receiver.next(from: fresh, start: start, seconds: { Double($0) / 100 }))
+        guard case .follow = arrived.action else { return XCTFail("fresh complete series starts the new clock") }
+        XCTAssertEqual(arrived.hostTime, 16)
+        XCTAssertEqual(receiver.check(at: 1), .stop)
+        XCTAssertNil(receiver.check(at: 2))
     }
 
     func testTheChaseLocatesAtAFullFrame() {

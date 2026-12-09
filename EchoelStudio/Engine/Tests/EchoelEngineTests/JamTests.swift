@@ -35,6 +35,7 @@ final class JamTests: XCTestCase {
             JamMessage(pong: JamPong(id: 7, guestSentAt: 1.25, hostReceivedAt: 9.5, hostSentAt: 9.75)),
             JamMessage(state: Self.playing),
             JamMessage(roster: ["iPhone", "iPad"]),
+            JamMessage.supportsCues,
             JamMessage.leave,
         ]
         for message in messages {
@@ -43,6 +44,60 @@ final class JamTests: XCTestCase {
         }
         let written = Data(#"{"version":1,"kind":"state","state":{"tempo":100.25,"signature":{"numerator":4,"denominator":4},"isPlaying":true,"anchorTick":3840,"anchorTime":12.5}}"#.utf8)
         XCTAssertEqual(JamMessage.decode(written), .message(JamMessage(state: Self.playing)))
+    }
+
+    func testSharedDirectionsAreFixedMusicalChoices() throws {
+        for cue in JamCue.allCases {
+            let message = JamMessage(cue: cue)
+            let data = try XCTUnwrap(message.encoded())
+            XCTAssertEqual(JamMessage.decode(data), .message(message))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(Set(json.keys), ["kind", "version", "cue"])
+            XCTAssertEqual(json["cue"] as? String, cue.rawValue)
+        }
+        for invalid in [#"{"version":1,"kind":"cue"}"#,
+                        #"{"version":1,"kind":"cue","cue":"write arbitrary text"}"#] {
+            XCTAssertEqual(JamMessage.decode(Data(invalid.utf8)), .unreadable)
+        }
+    }
+
+    func testOnlyAdmittedPlayersCanRelayACueAndGuestsOnlyDisplayTheHostsWord() {
+        let host = JamPeer(linkName: "Host")
+        let first = JamPeer(linkName: "Player1")
+        let second = JamPeer(linkName: "Player2")
+        let stranger = JamPeer(linkName: "Another session")
+        let ensemble = JamCueEndpoint.host(guests: [first, second])
+        let guest = JamCueEndpoint.guest(host: host)
+        XCTAssertEqual(guest.delivery(from: nil), .sendToHost(host))
+        XCTAssertEqual(ensemble.delivery(from: first), .displayAndBroadcast)
+        XCTAssertEqual(ensemble.delivery(from: nil), .displayAndBroadcast)
+        XCTAssertEqual(guest.delivery(from: host), .display)
+        XCTAssertNil(guest.delivery(from: second))
+        XCTAssertNil(ensemble.delivery(from: stranger))
+        XCTAssertNil(JamCueEndpoint.host(guests: []).delivery(from: nil))
+    }
+
+    func testJamBoundsAreCheckedBeforeDispatchAndKeepVersionOneRostersReadable() throws {
+        let leave = try XCTUnwrap(JamMessage.leave.encoded())
+        let atLimit = leave + Data(repeating: 0x20, count: JamProtocol.maximumMessageBytes - leave.count)
+        XCTAssertEqual(JamMessage.decode(atLimit), .message(.leave))
+        XCTAssertEqual(JamMessage.decode(atLimit + Data([0x20])), .unreadable)
+
+        let room = Array(repeating: String(repeating: "🎹", count: 15), count: JamProtocol.maximumPlayers)
+        let roster = JamMessage(roster: room)
+        XCTAssertEqual(JamMessage.decode(try XCTUnwrap(roster.encoded())), .message(roster))
+        for names in [[], room + ["One more"]] {
+            let outside = JamMessage(roster: names)
+            XCTAssertNil(outside.encoded())
+            XCTAssertEqual(JamMessage.decode(try JSONEncoder().encode(outside)), .unreadable)
+        }
+
+        let long = String(repeating: "🎹", count: 20)
+        let oldHost = JamMessage(roster: [long, long])
+        XCTAssertEqual(JamMessage.decode(try JSONEncoder().encode(oldHost)), .message(oldHost))
+        let shown = String(repeating: "🎹", count: 15)
+        XCTAssertEqual(JamPeer.labels([long, long]), [shown, shown + " 2"])
+        XCTAssertEqual(JamPeer.displayName("  "), JamPeer.fallbackName)
     }
 
     func testANewerVersionIsRefusedWholeAndNoiseIsNotRead() {
@@ -68,7 +123,9 @@ final class JamTests: XCTestCase {
         let long = JamPeer.linkName(name: String(repeating: "ö", count: 80), token: "ZZ")
         XCTAssertLessThanOrEqual(long.utf8.count, 63, "MultipeerConnectivity takes 63 bytes at most")
         XCTAssertTrue(long.hasSuffix("#zz0000"))
-        XCTAssertEqual(JamPeer(linkName: JamPeer.linkName(name: "  ", token: "abcdef")).name, JamPeer.fallbackName)
+        XCTAssertEqual(JamPeer(linkName: JamPeer.linkName(name: "  ", token: "abcdef")).name, "Unnamed device")
+        XCTAssertEqual(JamPeer(linkName: "#abcdef").name, "Unnamed device")
+        XCTAssertEqual(JamPeer(linkName: "iPhone#abcdef").name, "iPhone")
         XCTAssertEqual(JamPeer(linkName: "Studio").name, "Studio", "a name without a token reads whole")
     }
 
@@ -139,6 +196,58 @@ final class JamTests: XCTestCase {
 
     /// A follower that has measured the clocks (the host's clock equals this phone's) and heard the
     /// host play from tick 0 at its second 10.
+    func testGuestMeasuresOnlyItsHostAndCountsCompletedProbesInSendOrder() throws {
+        let host = JamPeer(linkName: "Host#123abc"), stranger = JamPeer(linkName: "Host#321cba")
+        var window = JamProbeWindow(host: host)
+        for id in 0..<6 { window.sent(JamPing(id: UInt32(id), sentAt: Double(id))) }
+        // The host's monotonic clock has a different origin. Each reply spent 50 ms on the host.
+        func pong(_ id: UInt32, stamp: Double? = nil) -> JamPong {
+            JamPong(id: id, guestSentAt: stamp ?? Double(id), hostReceivedAt: 512, hostSentAt: 512.05)
+        }
+        XCTAssertFalse(window.received(pong(0), from: stranger, at: 0.1))
+        XCTAssertFalse(window.received(pong(0, stamp: 0.001), from: host, at: 0.1))
+        XCTAssertTrue(window.received(pong(1), from: host, at: 1.13))
+        XCTAssertTrue(window.received(pong(0), from: host, at: 0.09))
+        XCTAssertFalse(window.received(pong(0), from: host, at: 0.10))
+        XCTAssertTrue(window.received(pong(2), from: host, at: 2.15))
+        // A late reply counts as unanswered, and an in-flight probe has no denominator yet.
+        XCTAssertFalse(window.received(pong(3), from: host, at: 5))
+        XCTAssertTrue(window.received(pong(4), from: host, at: 5.25))
+        let result = window.summary(at: 5.3)
+        XCTAssertEqual(result.answered, 4)
+        XCTAssertEqual(result.unanswered, 1)
+        XCTAssertEqual(try XCTUnwrap(result.roundTrip), 0.090, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(result.variation), 0.030, accuracy: 1e-9)
+        // The slow answer still measures the link even though the musical clock rejects it.
+        var clock = JamClockEstimate()
+        XCTAssertFalse(clock.add(pong(4), receivedAt: 5.25))
+        XCTAssertEqual(window.summary(at: 7).unanswered, 2)
+    }
+
+    func testLinkTimingForgetsOldSessionsAndBoundsTheWindowAcrossIDWrap() throws {
+        let host = JamPeer(linkName: "Host#123abc")
+        var window = JamProbeWindow(host: host)
+        let before = JamPing(id: .max, sentAt: 7)
+        window.sent(before)
+        window = JamProbeWindow(host: host)
+        window.sent(JamPing(id: .max, sentAt: 8))
+        let stale = JamPong(id: .max, guestSentAt: 7, hostReceivedAt: 100, hostSentAt: 100)
+        XCTAssertFalse(window.received(stale, from: host, at: 8.1))
+        let valid = JamPong(id: .max, guestSentAt: 8, hostReceivedAt: 100, hostSentAt: 100)
+        var broken = valid
+        broken.hostSentAt = .infinity
+        XCTAssertFalse(window.received(broken, from: host, at: 8.1))
+        broken.hostSentAt = 102
+        XCTAssertFalse(window.received(broken, from: host, at: 8.1))
+        XCTAssertTrue(window.received(valid, from: host, at: 8.1))
+        for id in 0..<JamProbeWindow.capacity { window.sent(JamPing(id: UInt32(id), sentAt: 9 + Double(id))) }
+        let summary = window.summary(at: 500)
+        XCTAssertEqual(summary.answered, 0)
+        XCTAssertEqual(summary.unanswered, JamProbeWindow.capacity)
+        XCTAssertNil(summary.roundTrip)
+        XCTAssertNil(summary.variation)
+    }
+
     private func joinedFollower() -> JamFollower {
         var follower = JamFollower()
         follower.joined(at: 0)

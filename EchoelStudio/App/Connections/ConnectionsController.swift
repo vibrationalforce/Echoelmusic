@@ -478,24 +478,27 @@ final class ConnectionsController {
         let elapsed = Swift.min(lastTick.map { Self.seconds(now - $0) } ?? Self.seconds(Self.tickInterval),
                                 Self.longestLightStep)
         lastTick = now
-        // In the background with the song standing — or a transport left set over an engine that
-        // stopped — the app may be suspended at any moment and stop sending: the lights are left
-        // dark, and stay so until the song plays again. OSC and ADM-OSC go on meanwhile.
-        let parked = inBackground && !(engine.isPlaying && engine.isRunning)
+        // Park lighting as soon as every studio window is in the background. Enabled OSC and
+        // ADM-OSC connections can carry transport while the audio remains active.
+        let parked = inBackground
         if parked {
             letGo(now: now)
+            if !enabled.contains(.osc) && !enabled.contains(.admOSC) { return }
         } else if leftDark {
             comeBack()
         }
 
         let project = store.project
-        let playhead = engine.playheadTick(in: project)
-        let master = engine.meterLevel(nil)
+        // The lights and the beat phase follow what the speaker plays, not the render: on Bluetooth
+        // headphones that is about a quarter of a second later (`AudioEngine.heardTick(in:)`).
+        let heard = engine.heardTick(in: project)
+        let playhead = MusicalTime.integer(Swift.max(0, heard).rounded(.down))
+        let master = engine.heardMasterLevel()
         let level = Double(Swift.max(master.left, master.right)).squareRoot()
-        let body = bodyReading()
+        let body = consent.sharesBody ? strap?.connectionReading : nil
         // The body reaches a frame only shared AND from a source that may leave the device.
         let bodyMayLeave = consent.sharesBody && (body.map { BioEgressPolicy.allowsEgress($0.source) } ?? false)
-        let frame = FieldFrame.at(tick: Double(playhead), meter: engine.playedMeterMap(of: project), context: project.context,
+        let frame = FieldFrame.at(tick: heard, meter: engine.playedMeterMap(of: project), context: project.context,
                                   level: level, pulse: nil, hrv: nil,
                                   coherence: bodyMayLeave ? body?.coherence : nil, isPlaying: engine.isPlaying)
 
@@ -505,7 +508,7 @@ final class ConnectionsController {
             sendBody(body, now: now)
         }
         if enabled.contains(.admOSC) {
-            sendObjects(project: project, engine: engine, now: now)
+            sendObjects(project: project, engine: engine, position: heard, now: now)
         }
         if !parked, enabled.contains(.artNet) || enabled.contains(.sacn) {
             if project.lighting.fixtures.isEmpty {
@@ -515,17 +518,6 @@ final class ConnectionsController {
             }
         }
         refreshActivity(now: now)
-    }
-
-    /// The strap's values, each nil while not measured, with their source. The strap is the one
-    /// body producer of this build; a camera or Health source joins here, not at the senders.
-    private func bodyReading() -> BodyEgressReading? {
-        guard let strap, let engine, strap.isOn else { return nil }
-        let inputs = engine.modulation
-        return BodyEgressReading(source: strap.pulse.source ?? .ble,
-                                 beatsPerMinute: strap.beatsPerMinute.map(Double.init),
-                                 hrv: strap.measuring.contains(.hrv) ? inputs.value(.hrv) : nil,
-                                 coherence: strap.measuring.contains(.coherence) ? inputs.value(.coherence) : nil)
     }
 
     private func sendMusic(tempo: Double, root: Int, frame: FieldFrame, now: ContinuousClock.Instant) {
@@ -548,19 +540,23 @@ final class ConnectionsController {
         lastBodySent = now
     }
 
-    private func sendObjects(project: Project, engine: AudioEngine, now: ContinuousClock.Instant) {
+    private func sendObjects(project: Project, engine: AudioEngine, position: Double, now: ContinuousClock.Instant) {
         let restate = isDue(lastObjectsSent, now: now, after: Self.restateSeconds)
         var current: [Int: ADMObject] = [:]
         var messages: [OSCMessage] = []
-        for (offset, track) in project.tracks.enumerated() {
-            let meter = engine.meterLevel(track.id)
+        let objects = ADMObject.tracks(in: project, atPosition: position) { track in
+            let meter = engine.meterLevel(track)
             // In steps of 1/200, so a meter's flicker is not a message on every tick.
-            let level = (Double(Swift.max(meter.left, meter.right)).squareRoot() * 200).rounded() / 200
-            let object = ADMObject.track(index: offset + 1, pan: track.mixer.pan, level: level)
+            return (Double(Swift.max(meter.left, meter.right)).squareRoot() * 200).rounded() / 200
+        }
+        for object in objects {
             current[object.index] = object
             let previous = lastObjects[object.index]
             if restate || previous.map({ !$0.hasSamePosition(as: object) }) ?? true { messages.append(object.positionMessage) }
             if restate || previous?.gain != object.gain { messages.append(object.gainMessage) }
+        }
+        for index in lastObjects.keys.sorted() where current[index] == nil {
+            messages.append(OSCMessage("/adm/obj/\(index)/gain", [0]))
         }
         guard !messages.isEmpty else { return }
         send(.admOSC, messages)
@@ -613,11 +609,10 @@ final class ConnectionsController {
         if away { enterBackground() } else { enterForeground() }
     }
 
-    /// The app went to the background: its last window left the foreground. Audio may run on
-    /// there; the lights follow the song while it plays and are left dark when it stands (`tick`).
+    /// The last studio window left the foreground. Park the lights immediately.
     private func enterBackground() {
         inBackground = true
-        if let engine, !(engine.isPlaying && engine.isRunning) { letGo() }
+        letGo()
     }
 
     private func enterForeground() {

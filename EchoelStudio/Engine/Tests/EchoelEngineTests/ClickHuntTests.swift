@@ -218,6 +218,72 @@ final class ClickHuntTests: XCTestCase {
         assertNoClicks(out, "seek while playing", detector: smooth)
     }
 
+    func testOpeningInputRestoresRunningPositionAtTheNewSampleRate() throws {
+        let song = try instrumentSong([Note(pitch: 60, start: 0, length: 1920)]).project
+        let old = core()
+        publish(song, to: old)
+        old.play()
+        _ = render(old, frames: 12347)
+        let position = InputGraphPosition(core: old, playing: true)
+        for newRate in [rate, rate * 2] {
+            let new = EngineCore(sampleRate: newRate)
+            var slots = SlotAssigner(capacity: new.slotCapacity)
+            slots.update(for: song)
+            new.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: slots.slots,
+                                       sampleRate: newRate, generation: 1))
+            position.restore(on: new)
+            _ = render(new, frames: 64)
+            XCTAssertEqual(new.positionSample, Int64((12347 * newRate / rate).rounded()) + 64)
+        }
+    }
+
+    func testInputRetryKeepsSongTimeUntilANewSeekOrPauseOverridesIt() throws {
+        let song = try instrumentSong([Note(pitch: 60, start: 0, length: 1920)]).project
+        let original = core()
+        publish(song, to: original)
+        original.play()
+        _ = render(original, frames: 12_347)
+        var position = InputGraphPosition(core: original, playing: true, document: 10)
+        let failed = EngineCore(sampleRate: rate * 2)
+        position.restore(on: failed)
+        // This graph never rendered its queued seek before the failure.
+        XCTAssertEqual(failed.positionSample, 0)
+        let resumed = core()
+        publish(song, to: resumed)
+        position.restore(on: resumed)
+        _ = render(resumed, frames: 128)
+        XCTAssertEqual(resumed.positionSample, 12_475)
+        // A locate on the 96 kHz graph supersedes the saved location. Pause wins over autoplay.
+        position.seek(to: 19_200, rate: rate * 2)
+        position.pause()
+        position.restore(on: resumed)
+        _ = render(resumed, frames: 128)
+        XCTAssertFalse(resumed.transportPlays)
+        XCTAssertEqual(resumed.positionSample, 9_600)
+        XCTAssertEqual(position.document, 10)
+    }
+
+    func testRearmingAnOpenInputKeepsThePlayingCoreSampleContinuous() throws {
+        var (song, keys) = try instrumentSong([Note(pitch: 60, start: 0, length: 1920)])
+        let input = TrackID()
+        try Command.addTrack(id: input, name: "Input", kind: .audio, index: nil).apply(to: &song)
+        let armed = core(), reference = core()
+        var slots = SlotAssigner(capacity: armed.slotCapacity)
+        slots.update(for: song)
+        func snapshot(_ revision: UInt64, monitor: Bool) -> EngineSnapshot {
+            EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: slots.slots, sampleRate: rate,
+                           generation: revision, revisions: [keys: 1], monitoring: monitor ? [input: 0] : [:])
+        }
+        for engine in [armed, reference] { engine.publish(snapshot(1, monitor: false)); engine.play() }
+        for revision in 2...7 {
+            armed.publish(snapshot(UInt64(revision), monitor: revision.isMultiple(of: 2)))
+            let a = render(armed, frames: 1003), b = render(reference, frames: 1003)
+            XCTAssertEqual(a.left, b.left)
+            XCTAssertEqual(a.right, b.right)
+            XCTAssertEqual(armed.positionSample, reference.positionSample)
+        }
+    }
+
     func testPauseAndPlayAgainInsideARegionDoNotClick() throws {
         let song = try audioSong(try sineBuffer(seconds: 4, stereo: false))
         let core = core()
@@ -537,10 +603,15 @@ final class ClickHuntTests: XCTestCase {
             notes.append(Note(pitch: step % 8 == 6 ? 46 : 42, velocity: 80, start: at, length: sixteenth))
             if step % 2 == 1 { notes.append(Note(pitch: 45, velocity: 70, start: at, length: sixteenth)) }
         }
-        let song = try instrumentSong(notes, device: .drums)
-        let core = core()
-        publish(song.project, to: core)
-        core.play()
-        assertNoClicks(render(core, frames: 3 * 96_000), "kit")
+        for model in [0.0, 1] {
+            var song = try instrumentSong(notes, device: .drums)
+            for key in ["drums.kickModel", "drums.snareModel"] {
+                try Command.setInstrumentParameter(song.track, key: key, value: model).apply(to: &song.project)
+            }
+            let core = core()
+            publish(song.project, to: core)
+            core.play()
+            assertNoClicks(render(core, frames: 3 * 96_000), "kit, models \(model)")
+        }
     }
 }

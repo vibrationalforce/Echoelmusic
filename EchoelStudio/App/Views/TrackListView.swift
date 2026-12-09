@@ -53,6 +53,7 @@ struct TrackRow: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
     @Environment(StudioRouter.self) private var router
     /// The least room the name keeps beside the buttons — about a dozen letters, "Instrument 1" —
     /// growing with the text. Beside four buttons a 375 pt phone left it about 45 pt, a few letters
@@ -170,13 +171,15 @@ struct TrackRow: View {
     private var liveButton: some View {
         let isLive = engine.liveTrackID(in: store.project) == track.id
         return Button {
-            engine.setLiveTrack(track.id)
+            Task { await recording.chooseLiveInstrument(track.id) }
         } label: {
             Image(systemName: "pianokeys")
         }
         .buttonStyle(ToolButtonStyle(isActive: isLive))
-        .accessibilityLabel("Play \(track.name) from MIDI")
-        .accessibilityValue(isLive ? "On" : "Off")
+        .disabled(recording.isRecording)
+        .accessibilityLabel("Play \(track.name) on the keys")
+        .accessibilityAddTraits(isLive ? .isSelected : [])
+        .accessibilityHint(recording.isRecording ? "Locked while a take records." : "A connected MIDI keyboard also plays this instrument.")
     }
 
     private var index: Int? { store.project.trackIndex(track.id) }
@@ -190,20 +193,30 @@ struct TrackRow: View {
     }
 }
 
-/// Arms a track for recording; one track at a time. Arming an audio track opens the input; an
+/// Arms a track for recording, with a contextual action for two available stereo pairs. An
 /// instrument track records MIDI and plays it live.
 struct ArmButton: View {
     @Environment(RecordController.self) private var recording
     let track: Track
 
     var body: some View {
-        let armed = recording.armedTrack == track.id
+        let armed = recording.isArmed(track.id)
         Button {
             Task { await recording.toggleArm(track.id) }
         } label: {
             Image(systemName: "record.circle")
         }
         .buttonStyle(ToolButtonStyle(isActive: armed, fill: .recording))
+        .contextMenu {
+            if !armed, recording.canArmTogether(track.id) {
+                Button("Record Both Stereo Pairs") { recording.armTogether(track.id) }
+            }
+        }
+        .accessibilityActions {
+            if !armed, recording.canArmTogether(track.id) {
+                Button("Record Both Stereo Pairs") { recording.armTogether(track.id) }
+            }
+        }
         .accessibilityLabel("Arm \(track.name) for Recording")
         .accessibilityValue(armed ? "On" : "Off")
     }

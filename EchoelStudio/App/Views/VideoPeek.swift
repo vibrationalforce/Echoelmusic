@@ -2,43 +2,59 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// A video's picture in the media browser before it is placed (2026-11-19, founder: „preview bei
-/// Videos ist wichtig“): muted and over and over, in a leaf of its own. The player exists only while
-/// the picture shows and stops with it; nothing is decoded into the song and nothing is heard — the
-/// player is muted, as the video window's is (`VideoMonitor`).
+/// The browser's muted looping preview uses the same measured-frame display as the song.
 struct VideoPeek: UIViewRepresentable {
     let url: URL
 
-    final class PlayerView: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
-    }
-
+    @MainActor
     final class Coordinator {
-        var looper: AVPlayerLooper?
+        let player = AVQueuePlayer()
+        let frames = CheckedVideoFrames()
+        var orientation = CGAffineTransform.identity
+        private var url: URL?
+        private var looper: AVPlayerLooper?
+        private var loading: Task<Void, Never>?
+
+        init() {
+            player.isMuted = true
+            player.preventsDisplaySleepDuringVideoPlayback = false
+        }
+
+        func open(_ file: URL) {
+            guard url != file else { return }
+            stop()
+            url = file
+            orientation = .identity
+            looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+            player.play()
+            loading = Task { @MainActor [weak self] in
+                let transform = await VideoMonitor.preferredTransform(of: file)
+                guard !Task.isCancelled else { return }
+                self?.orientation = transform
+            }
+        }
+
+        func stop() {
+            loading?.cancel()
+            loading = nil
+            player.pause()
+            looper?.disableLooping()
+            looper = nil
+            frames.detach()
+            player.removeAllItems()
+            url = nil
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> PlayerView {
-        let view = PlayerView()
-        view.backgroundColor = .black
-        let player = AVQueuePlayer()
-        player.isMuted = true
-        player.preventsDisplaySleepDuringVideoPlayback = false
-        context.coordinator.looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-        view.playerLayer?.videoGravity = .resizeAspect
-        view.playerLayer?.player = player
-        player.play()
-        return view
+    func makeUIView(context: Context) -> CheckedVideoView { CheckedVideoView(frame: .zero) }
+    func updateUIView(_ view: CheckedVideoView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.open(url)
+        view.follow(coordinator.player, frames: coordinator.frames) { coordinator.orientation }
     }
 
-    func updateUIView(_ view: PlayerView, context: Context) {}
-
-    static func dismantleUIView(_ view: PlayerView, coordinator: Coordinator) {
-        view.playerLayer?.player?.pause()
-        view.playerLayer?.player = nil
-        coordinator.looper?.disableLooping()
-        coordinator.looper = nil
+    static func dismantleUIView(_ view: CheckedVideoView, coordinator: Coordinator) {
+        coordinator.stop()
     }
 }

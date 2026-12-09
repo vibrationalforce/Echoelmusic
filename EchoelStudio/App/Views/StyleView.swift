@@ -25,7 +25,7 @@ struct StyleView: View {
 }
 
 /// Every style of the library, by family. Reads no song: the list is the same for every song.
-private struct StyleListPage: View {
+struct StyleListPage: View {
     private let library = StyleLibrary.standard
 
     var body: some View {

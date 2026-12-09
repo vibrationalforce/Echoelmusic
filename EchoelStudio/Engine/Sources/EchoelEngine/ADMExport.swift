@@ -78,14 +78,44 @@ public enum ADMExport {
     }
 
     /// The file's metadata for `plan` rendered to `frameCount` frames at `sampleRate`: each
-    /// object's place from its track's pan and pan automation, as ADM-OSC sends it.
+    /// object follows its authored spatial path or its automated and modulated pan.
     public static func layout(_ plan: Plan, title: String, frameCount: Int, sampleRate: Double) -> ADMBWF.Layout {
         let duration = ADMBWF.duration(frames: frameCount, sampleRate: sampleRate)
         let tempoMap = PlaybackPlan(compiling: plan.song).tempoMap
+        let recordings = MixModulation.Recordings(plan.song)
         let objects = plan.objects.map { part -> ADMBWF.Object in
-            let pan = plan.song.track(part.track)?.mixer.pan ?? 0
-            let blocks = ADMBWF.blocks(pan: pan, lane: plan.song.automation(for: .pan(part.track)),
-                                       tempoMap: tempoMap, duration: duration)
+            let track = plan.song.track(part.track)
+            if let object = track?.spatialObject {
+                var lanes: [SpatialAxis: AutomationLane] = [:]
+                for axis in SpatialAxis.allCases {
+                    lanes[axis] = plan.song.automation(for: .init(.track(part.track), axis.key))
+                }
+                let blocks = ADMBWF.blocks(position: object.position, lanes: lanes, tempoMap: tempoMap, duration: duration)
+                return ADMBWF.Object(name: part.name, blocks: blocks, number: object.number)
+            }
+            let target = ParameterAddress.pan(part.track)
+            let pan = track?.mixer.pan ?? 0
+            let lane = plan.song.automation(for: target)
+            guard let routes = MixModulation(target, in: plan.song, inputs: nil, follower: nil, recordings: recordings) else {
+                return ADMBWF.Object(name: part.name, blocks: ADMBWF.blocks(pan: pan, lane: lane,
+                                                                           tempoMap: tempoMap, duration: duration))
+            }
+            let sources = Set(plan.song.modRoutes.lazy.filter { $0.enabled && $0.target == target }.map(\.source))
+            var knots = Set(lane?.points.map(\.tick) ?? [])
+            var edges = Set<Tick>()
+            for take in recordings.takes where sources.contains(take.source) {
+                for run in take.runs {
+                    knots.formUnion(run.points.map(\.tick))
+                    if let first = run.points.first, let last = run.points.last {
+                        edges.insert(first.tick)
+                        edges.insert(last.tick)
+                    }
+                }
+            }
+            let blocks = ADMBWF.blocks(tempoMap: tempoMap, duration: duration, breakpoints: knots, runEdges: edges) { tick in
+                let base = lane?.value(atPosition: tick) ?? pan
+                return .from(pan: routes.value(base, at: tick))
+            }
             return ADMBWF.Object(name: part.name, blocks: blocks)
         }
         return ADMBWF.Layout(title: title, hasBed: plan.hasBed, objects: objects, sampleRate: sampleRate,
@@ -97,13 +127,13 @@ public enum ADMExport {
     public static func renderPart(_ part: Plan.Part, of plan: Plan, frameCount: Int, sampleRate: Double,
                                   samples: [MediaID: SampleBuffer] = [:],
                                   units: [TrackID: any HostedInstrument] = [:],
-                                  effects: [TrackID: [any HostedProcessor]] = [:], to url: URL) throws {
+                                  effects: [TrackID: [any HostedProcessor]] = [:], preMaster: [any HostedProcessor] = [], to url: URL) throws {
         _ = FileManager.default.createFile(atPath: url.path, contents: nil)
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
         var bytes: [UInt8] = []
         _ = try OfflineRender.render(plan.project(for: part), sampleRate: sampleRate, samples: samples, units: units,
-                                     effects: effects, isolating: part.track, frameCount: frameCount) { left, right, count in
+                                     effects: effects, masterEffects: preMaster, isolating: part.track, frameCount: frameCount) { left, right, count in
             let size = count * 8
             if bytes.count != size { bytes = [UInt8](repeating: 0, count: size) }
             bytes.withUnsafeMutableBufferPointer { out in

@@ -46,8 +46,9 @@ public enum RegionWarp {
         region.warpBPM != nil || region.playedTransposeCents != 0
     }
 
-    /// The key of a warped or transposed region, nil for one that plays its file as it is or whose
-    /// file is not loaded.
+    /// The key of a warped or transposed region, nil for one that plays its file as it is, whose
+    /// file is not loaded, or whose part starts past the end of the file as loaded (`render`
+    /// makes nothing for it).
     public static func key(of region: AudioRegion, in project: Project, buffer: SampleBuffer) -> Key? {
         let cents = region.playedTransposeCents
         guard region.warpBPM != nil else {
@@ -56,7 +57,7 @@ public enum RegionWarp {
             return Key(media: region.media, offset: region.offset, length: Swift.min(region.length, buffer.frameCount - region.offset),
                        nativeBPM: 0, fileRate: buffer.sampleRate, tempo: .fileSpeed, mode: .tones, cents: cents)
         }
-        guard let native = region.warpBPM, region.offset >= 0, region.length > 0,
+        guard let native = region.warpBPM, region.offset >= 0, region.length > 0, region.offset < buffer.frameCount,
               buffer.sampleRate > 0, buffer.sampleRate.isFinite,
               let stop = project.position(of: region, atFileFrames: Double(region.length)) else { return nil }
         let map = project.tempoMap
@@ -192,29 +193,58 @@ public enum RegionWarp {
         }
     }
 
-    /// Every warped region of `project` whose file `samples` holds, with its key, once per key.
-    public static func pending(in project: Project, samples: [MediaID: SampleBuffer]) -> [(Key, AudioRegion, SampleBuffer)] {
+    /// Every warped region of `project` whose file `samples` holds, with its key, once per key, and
+    /// with `clips` every session clip that follows the tempo. Each comes with the song its stretch
+    /// is made in: the song itself for a region, `song(forClipsOf:)` for a clip.
+    public static func pending(in project: Project, samples: [MediaID: SampleBuffer],
+                               clips: Bool = true) -> [(Key, AudioRegion, SampleBuffer, Project)] {
         var seen = Set<Key>()
-        var result: [(Key, AudioRegion, SampleBuffer)] = []
+        var result: [(Key, AudioRegion, SampleBuffer, Project)] = []
         for track in project.tracks where track.kind == .audio {
             // The pieces a comp plays, each its own stretch (Recovery 4).
             for region in track.playedRegions(in: project) {
                 guard let buffer = samples[region.media], let key = key(of: region, in: project, buffer: buffer),
                       seen.insert(key).inserted else { continue }
-                result.append((key, region, buffer))
+                result.append((key, region, buffer, project))
+            }
+        }
+        guard clips else { return result }
+        let clipSong = song(forClipsOf: project)
+        for track in project.tracks where track.kind == .audio {
+            for clip in track.clips {
+                guard let region = region(of: clip), let buffer = samples[region.media],
+                      let key = key(of: region, in: clipSong, buffer: buffer), seen.insert(key).inserted else { continue }
+                result.append((key, region, buffer, clipSong))
             }
         }
         return result
     }
 
-    /// Every stretch `project` needs, rendered now: what an export or a bake plays.
-    public static func prepare(_ project: Project, samples: [MediaID: SampleBuffer]) -> [Key: SampleBuffer] {
+    /// Every stretch `project` needs, rendered now: what an export or a bake plays. An export plays
+    /// no session clip, so a clip's stretch is made only with `clips`.
+    public static func prepare(_ project: Project, samples: [MediaID: SampleBuffer], clips: Bool = false) -> [Key: SampleBuffer] {
         var stretched: [Key: SampleBuffer] = [:]
-        for (key, region, buffer) in pending(in: project, samples: samples) {
-            if let result = render(region, in: project, buffer: buffer) { stretched[key] = result }
+        for (key, region, buffer, song) in pending(in: project, samples: samples, clips: clips) {
+            if let result = render(region, in: song, buffer: buffer) { stretched[key] = result }
         }
         return stretched
     }
+
+    /// A session clip that follows the song's tempo, as the region its stretch is made from: the
+    /// clip's part of its file, from the song's start. Nil for a clip that plays its file as it is.
+    public static func region(of clip: Clip) -> AudioRegion? {
+        guard let audio = clip.audio, let native = audio.warpBPM else { return nil }
+        var region = AudioRegion(media: audio.media, start: 0, offset: audio.offset, length: audio.length)
+        region.nativeBPM = native
+        region.followsTempo = true
+        return region
+    }
+
+    /// The song a clip's stretch is made in: the song's opening tempo and nothing that changes it,
+    /// with the song's files, whose rates the stretch reads. A clip is launched anywhere in the
+    /// song, so it is stretched for one tempo, the one the song starts at; where the tempo changes
+    /// later, the clip keeps that stretch.
+    public static func song(forClipsOf project: Project) -> Project { Project(tempo: project.tempo, media: project.media) }
 }
 
 extension RegionWarp {

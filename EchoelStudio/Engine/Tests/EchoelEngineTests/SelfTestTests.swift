@@ -5,6 +5,60 @@ import Foundation
 import XCTest
 @testable import EchoelEngine
 
+/// The built-in units' renders that two of the tests below read, made once and side by side
+/// (`sideBySide`): every unit at 96, 48 and 44.1 kHz in blocks of 256, measured as `run` measures
+/// it on a scripted clock of 1 µs a block of its own, and one whole `run` at 48 kHz timed for
+/// eight blocks on a clock of 2 µs a block, whose log the log test reads. The pieces share nothing
+/// (each owns its unit; `run` makes its own), so no number depends on which starts first or on
+/// which core. The longest start first: the mastering chain at each rate, highest rate first, then
+/// the whole run. Made by whichever of the two tests comes first; the other reads it.
+private enum BuiltInRenders {
+    static let tests = [96_000.0, 48_000, 44_100].map { SelfTest(sampleRate: $0, blockFrames: 256) }
+    static let logTest = SelfTest(sampleRate: 48_000, blockFrames: 256, blocks: 8)
+
+    private enum Piece: Sendable {
+        case unit(SelfTest.Measurement)
+        case run(SelfTest.Result)
+    }
+
+    /// One measurement per unit of each of `tests`, in the order `units()` lists them, with the
+    /// index of its test; and `logTest`'s run.
+    static let made: (measured: [(test: Int, measurement: SelfTest.Measurement)], logRun: SelfTest.Result?) = {
+        var all: [(test: Int, unit: any SelfTestUnit)] = []
+        for (index, test) in tests.enumerated() {
+            for unit in test.units() { all.append((index, unit)) }
+        }
+        let chain = all.indices.filter { all[$0].unit.name.description == StandardEffect.deepmaster.rawValue }
+        // The last piece is the whole run; the others are the units, by their place in `all`.
+        let runPiece = all.count
+        let pieces = Apart(value: all)
+        let done = sideBySide(all.count + 1, startingWith: chain + [runPiece]) { index -> Piece in
+            var now: UInt64 = 0
+            guard index < pieces.value.count else {
+                return .run(logTest.run(clock: {
+                    now += 2_000
+                    return now
+                }))
+            }
+            let piece = pieces.value[index]
+            return .unit(tests[piece.test].measure(piece.unit, clock: {
+                now += 1_000
+                return now
+            }))
+        }
+        var measured: [(test: Int, measurement: SelfTest.Measurement)] = []
+        var logRun: SelfTest.Result?
+        for (index, piece) in done.enumerated() {
+            switch piece {
+            case .unit(let measurement) where index < all.count: measured.append((all[index].test, measurement))
+            case .run(let result): logRun = result
+            default: break
+            }
+        }
+        return (measured, logRun)
+    }()
+}
+
 /// The self-test (test agent TA-S1, 2026-11-27): each built-in instrument and each standard effect
 /// rendered offline a block at a time — a bar untimed, then a bar timed by the clock the caller
 /// hands in, here a scripted one, so every time is known — and every sample it wrote checked.
@@ -361,32 +415,19 @@ final class SelfTestTests: XCTestCase {
 
     /// Every built-in unit renders whole at 44.1, 48 and 96 kHz in 256-frame blocks: no value that
     /// is not a number, none past full scale, and never silent — over the run the app makes, a bar
-    /// untimed and a bar timed, so the kit strikes all eight pieces twice and the chords change on
+    /// untimed and a bar timed, so the kit strikes all thirteen pieces twice and the chords change on
     /// each of the 32 sixteenths.
     ///
     /// Each unit at each rate is measured as `run` measures it, with a scripted clock of its own,
-    /// side by side instead of one after another (`sideBySide`). The highest rate goes first: its
-    /// mastering chain is the longest single piece of the work.
+    /// side by side instead of one after another (`BuiltInRenders`).
     func testEveryBuiltInUnitRendersWholeAtTheThreeRates() {
-        let tests = [96_000.0, 48_000, 44_100].map { SelfTest(sampleRate: $0, blockFrames: 256) }
-        var all: [(test: Int, unit: any SelfTestUnit)] = []
-        for (index, test) in tests.enumerated() {
-            for unit in test.units() { all.append((index, unit)) }
-        }
-        // Each unit is played by the one piece of work that measures it.
-        let pieces = Apart(value: all)
-        let measurements = sideBySide(all.count) { index -> SelfTest.Measurement in
-            let piece = pieces.value[index]
-            var now: UInt64 = 0
-            return tests[piece.test].measure(piece.unit, clock: {
-                now += 1_000
-                return now
-            })
-        }
+        let tests = BuiltInRenders.tests
+        let measured = BuiltInRenders.made.measured
+        XCTAssertEqual(measured.count, tests.count * storedNames.count, "every unit at every rate came back")
         for (index, test) in tests.enumerated() {
             let rate = test.sampleRate
             let bar = Int((SelfTest.barSeconds * rate / 256).rounded(.up))
-            let result = SelfTest.Result(test, zip(all, measurements).filter { $0.0.test == index }.map(\.1))
+            let result = SelfTest.Result(test, measured.filter { $0.test == index }.map(\.measurement))
             XCTAssertEqual(result.measurements.map(\.unit), storedNames)
             for measured in result.measurements {
                 XCTAssertEqual(measured.sampleRate, rate)
@@ -406,14 +447,24 @@ final class SelfTestTests: XCTestCase {
     }
 
     /// A bar of the beat strikes every piece of the kit, and the warm-up and the timed blocks each
-    /// hold a whole bar at every rate and block size — so a run strikes all eight pieces before its
-    /// clock starts and all eight again while it runs.
+    /// hold a whole bar at every rate and block size — so a run strikes all thirteen pieces before
+    /// its clock starts and all thirteen again while it runs. Notes 37, 47, 51 and 56 are the rim, the mid
+    /// tom, the ride and the cowbell only where their rows say so, and the run's kit says so.
     func testEveryRunStrikesEveryPieceOfTheKitBeforeAndWhileItIsTimed() throws {
         let kit = Set(DrumKit.Piece.allCases)
+        let rows = try [SynthParameter.drumsSideStick, .drumsMidTomNotes, .drumsRideNotes, .drumsPercussionNotes].map { row in
+            try XCTUnwrap(InstrumentDevice.drums.parameters.firstIndex { $0.key == row.key })
+        }
         let settings: [(Double, Int)] = [(44_100, 256), (48_000, 256), (96_000, 256), (48_000, 128), (96_000, 4_096), (44_100, 1)]
         for (rate, frames) in settings {
             let test = SelfTest(sampleRate: rate, blockFrames: frames)
             let unit = try XCTUnwrap(SelfTest.InstrumentUnit(.drums, test: test))
+            XCTAssertEqual(rows.map { unit.kernel.parameter($0) }, [1, 1, 1, 1], "the run's kit plays the rim, the mid tom, the ride, the cowbell and the clave")
+            var player = DrumKit(sampleRate: Float(rate))
+            player.setSideStick(.rim)
+            player.setMidTomNotes(.midTom)
+            player.setRideNotes(.ride)
+            player.setPercussionNotes(.played)
             let clockStarts = test.warmUpBlocks * frames
             let spans = [("warm-up", unit.steps(start: 0, frames: clockStarts)),
                          ("timed", unit.steps(start: clockStarts, frames: test.blocks * frames))]
@@ -421,7 +472,7 @@ final class SelfTestTests: XCTestCase {
                 var struck = Set<DrumKit.Piece>()
                 for step in steps {
                     unit.forEachNote(of: step) { _, note, _ in
-                        if let piece = DrumKit.Piece.forPitch(note) { struck.insert(piece) }
+                        if let piece = player.piece(forPitch: note) { struck.insert(piece) }
                     }
                 }
                 XCTAssertEqual(struck, kit, "\(span) at \(rate) Hz in blocks of \(frames)")
@@ -491,13 +542,9 @@ final class SelfTestTests: XCTestCase {
 
     /// A run writes one line per unit — `selftest: unit`, the unit's stored name, its numbers — and
     /// one summary, in the log's own shape, so the report reads them as it reads every other line.
+    /// The run is `BuiltInRenders`' own, made side by side with the units the test above reads.
     func testTheLogGetsALinePerUnitAndOneSummaryInFixedWords() throws {
-        let test = SelfTest(sampleRate: 48_000, blockFrames: 256, blocks: 8)
-        var now: UInt64 = 0
-        let result = test.run(clock: {
-            now += 2_000
-            return now
-        })
+        let result = try XCTUnwrap(BuiltInRenders.made.logRun)
         let diagnostics = try log()
         let written = result.write(to: diagnostics)
         XCTAssertEqual(written.count, storedNames.count + 1)

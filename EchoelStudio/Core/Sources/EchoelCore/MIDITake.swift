@@ -8,7 +8,13 @@
 /// position, and the one-tick remnant would take the held note's place in playback. A note
 /// played and released on one tick and not struck again stays, one tick long.
 public struct MIDITake: Sendable {
-    private var open: [Int: (start: Tick, velocity: Int)] = [:]
+    private struct Held: Sendable {
+        let start: Tick
+        let velocity: Int
+        var owner: UInt64
+        var bends: [Note.PitchBend] = []
+    }
+    private var open: [Int: Held] = [:]
     /// By pitch: where in `notes` the last note ended on its own start tick, until the pitch is
     /// struck or released again.
     private var remnants: [Int: Int] = [:]
@@ -26,7 +32,7 @@ public struct MIDITake: Sendable {
         controls.append(change)
     }
 
-    public mutating func noteOn(pitch: Int, velocity: Int, at tick: Tick) {
+    public mutating func noteOn(pitch: Int, velocity: Int, at tick: Tick, owner: UInt64 = 0) {
         guard Note.pitchRange.contains(pitch) else { return }
         guard velocity > 0 else { return noteOff(pitch: pitch, at: tick) }
         if open[pitch] != nil { noteOff(pitch: pitch, at: tick) }
@@ -35,14 +41,32 @@ public struct MIDITake: Sendable {
             notes.remove(at: remnant)
             remnants = remnants.mapValues { $0 > remnant ? $0 - 1 : $0 }
         }
-        open[pitch] = (start, Swift.min(Swift.max(velocity, Note.velocityRange.lowerBound), Note.velocityRange.upperBound))
+        open[pitch] = Held(start: start, velocity: Swift.min(velocity, Note.velocityRange.upperBound), owner: owner)
+    }
+
+    public mutating func noteBend(pitch: Int, owner: UInt64, value: UInt32, at tick: Tick) {
+        guard owner != 0, let start = open[pitch]?.start, open[pitch]?.owner == owner, tick >= start else { return }
+        let offset = tick - start
+        if let last = open[pitch]?.bends.last {
+            guard offset >= last.offset else { return }
+            if last.offset == offset { open[pitch]?.bends.removeLast() }
+        }
+        if value != (open[pitch]?.bends.last?.value ?? 0x8000_0000) {
+            open[pitch]?.bends.append(Note.PitchBend(offset: offset, value: value))
+        }
+    }
+
+    public mutating func detachNote(pitch: Int, owner: UInt64) {
+        if open[pitch]?.owner == owner { open[pitch]?.owner = 0 }
     }
 
     public mutating func noteOff(pitch: Int, at tick: Tick) {
         guard let held = open.removeValue(forKey: pitch) else { return }
         remnants[pitch] = tick <= held.start ? notes.count : nil
-        notes.append(Note(pitch: pitch, velocity: held.velocity, start: held.start,
-                          length: Swift.max(1, tick - held.start)))
+        let length = Swift.max(1, tick - held.start)
+        let bends = held.bends.prefix { $0.offset < length }
+        notes.append(Note(pitch: pitch, velocity: held.velocity, start: held.start, length: length,
+                          pitchBends: bends.isEmpty ? nil : Array(bends)))
     }
 
     /// What the take becomes: a clip placed on the bar line at or before the take's first note,
@@ -58,7 +82,11 @@ public struct MIDITake: Sendable {
         let length = Swift.min(Swift.max(bar, (last - start + bar - 1) / bar * bar), MusicalTime.maximumTick)
         let notes = take.notes
             .sorted { $0.start != $1.start ? $0.start < $1.start : $0.pitch < $1.pitch }
-            .map { Note(pitch: $0.pitch, velocity: $0.velocity, start: $0.start - start, length: $0.length) }
+            .map { note in
+                var placed = note
+                placed.start -= start
+                return placed
+            }
         return (start, length, notes, Self.controls(take.controls, from: start, length: length))
     }
 
@@ -73,7 +101,11 @@ public struct MIDITake: Sendable {
                                MusicalTime.maximumTick)
         let notes = take.notes
             .sorted { $0.start != $1.start ? $0.start < $1.start : $0.pitch < $1.pitch }
-            .map { Note(pitch: $0.pitch, velocity: $0.velocity, start: $0.start - start, length: $0.length) }
+            .map { note in
+                var placed = note
+                placed.start -= start
+                return placed
+            }
         return (start, length, notes, Self.controls(take.controls, from: start, length: length))
     }
 

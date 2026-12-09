@@ -74,14 +74,33 @@ public final class EngineCore: @unchecked Sendable {
     /// Render → main: every wrap of the loop since the core was made, for a status line.
     private let wraps = Atomic<Int64>(0)
     /// Where the song stood at the end of the last rendered buffer, written under a sequence
-    /// counter (odd while writing) so the main thread reads the four values consistently.
+    /// counter (odd while writing) so the main thread reads the values consistently.
     private let anchorSequence = Atomic<UInt64>(0)
     private let anchorHostTime = Atomic<UInt64>(0)
     private let anchorFrames = Atomic<Int64>(0)
     private let anchorTick = Atomic<UInt64>(0)
     private let anchorSamplesPerTick = Atomic<UInt64>(0)
-    /// Controller → render: notes played live, each packed as slot · status · data1 · data2.
-    private let live = EventRing()
+    private let anchorFramesOnLine = Atomic<Int64>(0)
+    /// The lines the song left, newest first, written with the anchor: how many hold one, and
+    /// each one's words.
+    private let anchorDepartureCount = Atomic<Int>(0)
+    private let anchorDepartures: [DepartureWords] = (0..<EngineCore.departureCapacity).map { _ in DepartureWords() }
+
+    /// One line the song left, as the anchor publishes it: three words written under
+    /// `anchorSequence`, like the anchor's own.
+    private final class DepartureWords: Sendable {
+        let tick = Atomic<UInt64>(0)
+        let samplesPerTick = Atomic<UInt64>(0)
+        let frames = Atomic<Int64>(0)
+    }
+    /// Both native and byte events use one fixed-size FIFO so a bend cannot overtake its note.
+    public typealias NoteExpression = SynthNoteExpression
+
+    private enum LiveEvent: Sendable {
+        case midi(slot: Int, status: UInt8, pitch: UInt8, value: UInt8, owner: UInt64)
+        case expression(slot: Int, pitch: UInt8, owner: UInt64, NoteExpression)
+    }
+    private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0))
     /// Controller → render: a live event did not fit into `live` and was lost. It may have been
     /// a key's release, so the render thread then ends everything sounding (`playLiveEvents`).
     private let liveDropped = Atomic<Bool>(false)
@@ -104,6 +123,8 @@ public final class EngineCore: @unchecked Sendable {
     /// Render thread: the MTC generator and whether it ran last chunk.
     private var timecode = MTCGenerator(sampleRate: 48_000)
     private var timecodeWasOn = false
+    /// Render thread: the receiver still needs the current position after a full output FIFO.
+    private var timecodeNeedsLocate = false
     /// The slot whose notes `noteOut` carries; −1 for none.
     private let noteOutSlot = Atomic<Int>(-1)
 
@@ -118,6 +139,17 @@ public final class EngineCore: @unchecked Sendable {
 
     // Render thread only.
     private var current: SnapshotBox?
+    /// The box `current` replaced in this chunk, nil in every other: a launched clip fades out
+    /// what it played from here, its loop read in this box's time from `playedAt`. Unretained,
+    /// and the snapshot is acknowledged only at the chunk's end (`settleSnapshot`), so the main
+    /// thread keeps this box alive until then and nothing here frees it.
+    private var playedBox: Unmanaged<SnapshotBox>?
+    /// With `playedBox`: where the playhead stood in that box's time when the chunk took the new
+    /// snapshot, before a new tempo moved it. What a launched clip played is there — a stop, a
+    /// seek, a jump, the loop's wrap or a nudge later in the chunk does not change it.
+    private var playedAt: Int64 = 0
+    /// The generation `takePendingSnapshot` took, acknowledged at the chunk's end; nil for none.
+    private var unacknowledged: UInt64?
     /// Per slot, one kernel of each built-in device in `InstrumentDevice.builtIn` order, made by
     /// `BuiltInKernels` in `init`: the engine names no kernel type. A reference read from here
     /// costs a retain on the render thread, never an allocation.
@@ -143,9 +175,22 @@ public final class EngineCore: @unchecked Sendable {
     /// Per slot, while a snapshot is taken: its notes changed or its track did, so its cursors
     /// are pointed at the playhead again. Every other slot keeps the cursors it has.
     private let stale: UnsafeMutablePointer<Bool>
-    /// Per audio lane, after a tempo change moved the playhead this chunk: where its fade-out
-    /// reads, so what fades out is exactly what the old tempo was playing — or `nothingToFade`
-    /// when the old tempo played nothing there.
+    /// Per slot, in the chunk that takes a snapshot: its playing clip plays another loop now. A
+    /// clip that follows the tempo plays a stretch, and its stretch came in (the clip waited
+    /// silent), went (a new tempo waits for its own) or replaced another; or the clip stopped or
+    /// started following. What it played fades out from `playedBox` while the new loop fades in
+    /// where the playhead stands (`moveFadeFrames`), so the clip neither steps up from silence nor
+    /// is cut. An edit of its loop points is such a change too: a clip at the file's speed keeps
+    /// its file but reads another part of it, or another pass of it, where it stands. A following
+    /// clip's Start, Length or native tempo is part of its stretch's key, so the clip waits for its
+    /// stretch as for a new tempo.
+    private let swapped: UnsafeMutablePointer<Bool>
+    /// Whether any slot is `swapped`: the chunk keeps room for the fade.
+    private var anySwapped = false
+    /// Per audio lane playing its regions, after a tempo change moved the playhead this chunk:
+    /// where its fade-out reads, so what fades out is exactly what the old tempo was playing — or
+    /// `nothingToFade` when the old tempo played nothing there. A launched clip fades out from
+    /// `playedBox` instead.
     private let remapFade: UnsafeMutablePointer<Int64>
     /// Per audio lane, a region whose gain the song changed while it played (AUD-2 report): its
     /// index in the lane, or −1, and the glide from the gain it played at to the new one over
@@ -193,6 +238,11 @@ public final class EngineCore: @unchecked Sendable {
     /// take in turn.
     private let busLeft: UnsafeMutablePointer<Float>
     private let busRight: UnsafeMutablePointer<Float>
+    /// Per slot, what its bus held before the track's own inserts ran, for the inserts that hear
+    /// that track (`EngineSnapshot.KeyTap`). Written at the start of `mixLanes` for the slots the
+    /// snapshot names, read by the chains of this chunk.
+    private let keyLeft: UnsafeMutablePointer<Float>
+    private let keyRight: UnsafeMutablePointer<Float>
     private let audioLeft: UnsafeMutablePointer<Float>
     private let audioRight: UnsafeMutablePointer<Float>
     private let returnLeft: UnsafeMutablePointer<Float>
@@ -250,8 +300,8 @@ public final class EngineCore: @unchecked Sendable {
     public static let outputCeilingDB = -1.0
     /// Headphone Spatial monitoring (Recovery 5): every instrument and audio track that plays into
     /// the master pair is heard as a sound object around the listener (`HeadphoneSpatializer`), at
-    /// the place its pan names — the place ADM-OSC sends for it (`ADMObject.track`) — instead of
-    /// through the pan law. Off until the app's switch, or an export that asks for it, turns it on.
+    /// its authored ADM position (including automation), or the pan's position on the horizon
+    /// when no object was authored. The app or an explicit headphone export enables the monitor.
     /// Return tracks and tracks on their own output pair stay stereo; the sends carry the dry
     /// signal as always.
     private let spatialFlag = Atomic<Bool>(false)
@@ -350,6 +400,23 @@ public final class EngineCore: @unchecked Sendable {
     /// Host time of the current render call, and where the current chunk starts in it.
     private var callHostTime: UInt64 = 0
     private var chunkStart = 0
+    /// The frame of the current call at which the transport started or jumped (a seek, a relock,
+    /// the loop's wrap), or −1. `publishAnchor` counts the frames on the new line from it.
+    private var lineStartFrame = -1
+    /// Frames played on the current line by the end of the last call; `longAgo` and more when
+    /// nothing started or jumped since the engine began.
+    private var framesOnLine: Int64 = EngineCore.longAgo
+    /// The lines the song left since it last started, newest first (render thread only): where it
+    /// jumped away from each, the samples per tick there and the frames it played on it. Made
+    /// once, `departureCapacity` long; past that the oldest falls off. Empty after a start.
+    private let departures: UnsafeMutablePointer<TimelineAnchor.Departure>
+    private var departureCount = 0
+    /// Lines a reader can trace back through the output latency. A loop shorter than an eighth of
+    /// it (30 ms at the 250 ms of Bluetooth headphones) wraps more often than that; the sound
+    /// before the oldest line kept then reads as that line's first frame.
+    public static let departureCapacity = 8
+    /// Frames on a line past which no reader looks back: about 265 days at 48 kHz.
+    static let longAgo: Int64 = 1 << 40
     /// The slot the note out played last chunk (render thread), or −1.
     private var noteOutHeard = -1
 
@@ -421,6 +488,8 @@ public final class EngineCore: @unchecked Sendable {
         revisions.initialize(repeating: .max, count: self.slotCapacity)
         stale = .allocate(capacity: self.slotCapacity)
         stale.initialize(repeating: true, count: self.slotCapacity)
+        swapped = .allocate(capacity: self.slotCapacity)
+        swapped.initialize(repeating: false, count: self.slotCapacity)
         liveSinceStop = .allocate(capacity: self.slotCapacity)
         liveSinceStop.initialize(repeating: false, count: self.slotCapacity)
         remapFade = .allocate(capacity: Self.smoothedAudioTracks)
@@ -446,6 +515,10 @@ public final class EngineCore: @unchecked Sendable {
         busLeft.initialize(repeating: 0, count: self.slotCapacity * Self.maximumFrames)
         busRight = .allocate(capacity: self.slotCapacity * Self.maximumFrames)
         busRight.initialize(repeating: 0, count: self.slotCapacity * Self.maximumFrames)
+        keyLeft = .allocate(capacity: self.slotCapacity * Self.maximumFrames)
+        keyLeft.initialize(repeating: 0, count: self.slotCapacity * Self.maximumFrames)
+        keyRight = .allocate(capacity: self.slotCapacity * Self.maximumFrames)
+        keyRight.initialize(repeating: 0, count: self.slotCapacity * Self.maximumFrames)
         audioLeft = .allocate(capacity: Self.maximumFrames)
         audioLeft.initialize(repeating: 0, count: Self.maximumFrames)
         audioRight = .allocate(capacity: Self.maximumFrames)
@@ -489,9 +562,15 @@ public final class EngineCore: @unchecked Sendable {
         spatialLeft.initialize(repeating: 0, count: Self.maximumFrames)
         spatialRight = .allocate(capacity: Self.maximumFrames)
         spatialRight.initialize(repeating: 0, count: Self.maximumFrames)
+        let left = UnsafeMutablePointer<TimelineAnchor.Departure>.allocate(capacity: Self.departureCapacity)
+        left.initialize(repeating: TimelineAnchor.Departure(tick: 0, samplesPerTick: 1, frames: 0),
+                        count: Self.departureCapacity)
+        departures = left
     }
 
     deinit {
+        departures.deinitialize(count: Self.departureCapacity)
+        departures.deallocate()
         kernels.deinitialize(count: slotCapacity * builtInCount)
         kernels.deallocate()
         sampleTargets.deinitialize(count: slotCapacity)
@@ -511,6 +590,7 @@ public final class EngineCore: @unchecked Sendable {
         sessions.deallocate()
         revisions.deallocate()
         stale.deallocate()
+        swapped.deallocate()
         liveSinceStop.deallocate()
         remapFade.deallocate()
         heldRegion.deallocate()
@@ -525,6 +605,8 @@ public final class EngineCore: @unchecked Sendable {
         sendMemory.deallocate()
         busLeft.deallocate()
         busRight.deallocate()
+        keyLeft.deallocate()
+        keyRight.deallocate()
         audioLeft.deallocate()
         heard.deallocate()
         audioRight.deallocate()
@@ -642,6 +724,54 @@ public final class EngineCore: @unchecked Sendable {
         /// The position in fractional ticks after that buffer.
         public let tick: Double
         public let samplesPerTick: Double
+        /// Frames the song has played on its current line by the end of that buffer: since the
+        /// transport started, or since it last jumped (a seek, a relock, the loop's wrap).
+        public let framesOnLine: Int64
+        /// The lines the song left before that one, newest first: where it jumped away from each
+        /// (a seek, a relock, the loop's wrap). Empty when the line began at a start, with nothing
+        /// played before it. At most `EngineCore.departureCapacity`.
+        public let departures: [Departure]
+        /// The line the song left last, or nil.
+        public var departure: Departure? { departures.first }
+
+        /// A place the song jumped away from, in fractional ticks, the samples per tick there, and
+        /// the frames it had played on the line it left (`EngineCore.longAgo` and more: since long
+        /// before any reader looks).
+        public struct Departure: Equatable, Sendable {
+            public let tick: Double
+            public let samplesPerTick: Double
+            public let frames: Int64
+        }
+
+        /// The position `samples` frames after the end of that buffer (negative: before it) on the
+        /// line the song plays now, straight on from `tick`, and the samples per tick there. What a
+        /// clock is kept in phase with.
+        public func onLine(samplesAfterBuffer samples: Double) -> (tick: Double, samplesPerTick: Double) {
+            (tick + samples / samplesPerTick, samplesPerTick)
+        }
+
+        /// What sounded `samples` frames after the end of that buffer: what a picture or a light
+        /// shows. On the line, except before the line began: there it is the line the song left,
+        /// back from where it jumped (the end of the pass before a loop's wrap, the place a seek
+        /// left), and before that line began the one before it, for every jump kept. Before a start
+        /// it is the start itself, since nothing played before it; before the oldest line kept, that
+        /// line's first frame.
+        public func sounding(samplesAfterBuffer samples: Double) -> (tick: Double, samplesPerTick: Double) {
+            var lineBegan = -Double(framesOnLine)
+            guard samples < lineBegan else { return onLine(samplesAfterBuffer: samples) }
+            guard var oldest = departures.first else { return onLine(samplesAfterBuffer: lineBegan) }
+            for departure in departures {
+                oldest = departure
+                // That line ran for its frames up to where the later one began, at the samples per
+                // tick it left with: a tempo change inside it makes this approximate, enough for lights.
+                let began = lineBegan - Double(departure.frames)
+                if samples >= began {
+                    return (departure.tick + (samples - lineBegan) / departure.samplesPerTick, departure.samplesPerTick)
+                }
+                lineBegan = began
+            }
+            return (oldest.tick - Double(oldest.frames) / oldest.samplesPerTick, oldest.samplesPerTick)
+        }
     }
 
     /// Main thread: where the song stood after the last buffer, or nil while stopped or when the
@@ -651,10 +781,22 @@ public final class EngineCore: @unchecked Sendable {
         for _ in 0..<4 {
             let before = anchorSequence.load(ordering: .acquiring)
             guard before & 1 == 0 else { continue }
+            let count = Swift.min(Swift.max(anchorDepartureCount.load(ordering: .acquiring), 0), Self.departureCapacity)
+            var left: [TimelineAnchor.Departure] = []
+            left.reserveCapacity(count)
+            for words in anchorDepartures.prefix(count) {
+                let tick = Double(bitPattern: words.tick.load(ordering: .acquiring))
+                let rate = Double(bitPattern: words.samplesPerTick.load(ordering: .acquiring))
+                let frames = words.frames.load(ordering: .acquiring)
+                guard tick.isFinite, rate.isFinite, rate > 0, frames >= 0 else { break }
+                left.append(TimelineAnchor.Departure(tick: tick, samplesPerTick: rate, frames: frames))
+            }
             let anchor = TimelineAnchor(hostTime: anchorHostTime.load(ordering: .acquiring),
                                         frames: anchorFrames.load(ordering: .acquiring),
                                         tick: Double(bitPattern: anchorTick.load(ordering: .acquiring)),
-                                        samplesPerTick: Double(bitPattern: anchorSamplesPerTick.load(ordering: .acquiring)))
+                                        samplesPerTick: Double(bitPattern: anchorSamplesPerTick.load(ordering: .acquiring)),
+                                        framesOnLine: anchorFramesOnLine.load(ordering: .acquiring),
+                                        departures: left)
             guard anchorSequence.load(ordering: .acquiring) == before else { continue }
             guard anchor.hostTime != 0, anchor.samplesPerTick > 0, anchor.tick.isFinite else { return nil }
             return anchor
@@ -670,8 +812,38 @@ public final class EngineCore: @unchecked Sendable {
         return Tick(position)
     }
 
+    /// Render thread: the transport starts, or jumps away from `sample`, at this chunk's first
+    /// frame. The anchor then tells readers where the new line began and where the old one left.
+    private func beginLine(leaving sample: Int64?) {
+        // The frames played on the line left, up to this chunk: since an earlier line of this call
+        // began, or since the last call's end and all of this call before the chunk.
+        let played = lineStartFrame >= 0 ? Int64(chunkStart - lineStartFrame)
+                                         : Swift.min(framesOnLine, Self.longAgo) + Int64(chunkStart)
+        lineStartFrame = chunkStart
+        guard let sample, let time = current?.snapshot.time else {
+            departureCount = 0
+            return
+        }
+        let tick = time.position(atSample: sample)
+        let kept = Swift.min(departureCount, Self.departureCapacity - 1)
+        var index = kept
+        while index > 0 {
+            departures[index] = departures[index - 1]
+            index -= 1
+        }
+        departures[0] = TimelineAnchor.Departure(tick: tick,
+                                                 samplesPerTick: time.samplesPerTick(at: Self.songTick(Swift.max(0, tick))),
+                                                 frames: Swift.max(0, played))
+        departureCount = kept + 1
+    }
+
     /// Render thread, after a whole buffer.
     private func publishAnchor(frames: Int) {
+        if lineStartFrame >= 0 {
+            framesOnLine = Int64(Swift.max(0, frames - lineStartFrame))
+        } else if framesOnLine < Self.longAgo {
+            framesOnLine += Int64(frames)
+        }
         anchorSequence.add(1, ordering: .acquiringAndReleasing)
         if callHostTime != 0, wasPlaying, let time = current?.snapshot.time {
             let tick = time.position(atSample: playhead)
@@ -679,6 +851,17 @@ public final class EngineCore: @unchecked Sendable {
             anchorFrames.store(Int64(frames), ordering: .releasing)
             anchorTick.store(tick.bitPattern, ordering: .releasing)
             anchorSamplesPerTick.store(time.samplesPerTick(at: Self.songTick(Swift.max(0, tick))).bitPattern, ordering: .releasing)
+            anchorFramesOnLine.store(framesOnLine, ordering: .releasing)
+            anchorDepartureCount.store(departureCount, ordering: .releasing)
+            var index = 0
+            while index < departureCount {
+                let words = anchorDepartures[index]
+                let departure = departures[index]
+                words.tick.store(departure.tick.bitPattern, ordering: .releasing)
+                words.samplesPerTick.store(departure.samplesPerTick.bitPattern, ordering: .releasing)
+                words.frames.store(departure.frames, ordering: .releasing)
+                index += 1
+            }
         } else {
             anchorHostTime.store(0, ordering: .releasing)
         }
@@ -760,9 +943,27 @@ public final class EngineCore: @unchecked Sendable {
     /// 120/123 silence or release, the synth reads 1 and 64, a plugin gets every one, and
     /// channel pressure, poly pressure and program changes too.
     public func playLive(slot: Int, status: UInt8, _ data1: UInt8, _ data2: UInt8) {
+        playLive(slot: slot, status: status, data1, data2, noteOwner: 0)
+    }
+
+    public func playLive(slot: Int, status: UInt8, _ data1: UInt8, _ data2: UInt8, noteOwner: UInt64) {
         guard slot >= 0, slot < slotCapacity, slot <= 0xFF else { return }
-        let packed = UInt32(slot) << 24 | UInt32(status) << 16 | UInt32(data1 & 0x7F) << 8 | UInt32(data2 & 0x7F)
-        if !live.push(packed) { liveDropped.store(true, ordering: .releasing) }
+        let event = LiveEvent.midi(slot: slot, status: status, pitch: data1 & 0x7F, value: data2 & 0x7F, owner: noteOwner)
+        if !live.push(event) { liveDropped.store(true, ordering: .releasing) }
+    }
+
+    /// Same serialized producer as `playLive`. Dropping a bend does not strand a note.
+    public func bendLiveNote(slot: Int, pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool = false) {
+        applyLiveNoteExpression(detach ? .detach : .pitchBend(value), slot: slot, pitch: pitch, owner: owner)
+    }
+
+    public func applyLiveNoteExpression(_ expression: NoteExpression, slot: Int, pitch: UInt8, owner: UInt64) {
+        guard slot >= 0, slot < slotCapacity, slot <= 0xFF, pitch < 128, owner != 0 else { return }
+        let event = LiveEvent.expression(slot: slot, pitch: pitch, owner: owner, expression)
+        let managesVoice = expression == .detach || expression == .reset
+        if !live.push(event, reserving: managesVoice ? 0 : 1), managesVoice {
+            liveDropped.store(true, ordering: .releasing)
+        }
     }
 
     /// The playhead in samples, for a small leaf view — never for a view body that hosts menus.
@@ -802,6 +1003,7 @@ public final class EngineCore: @unchecked Sendable {
     public func render(frameCount: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>,
                        hostTime: UInt64 = 0) {
         callHostTime = hostTime
+        lineStartFrame = -1
         countInLead = 0
         var done = 0
         while done < frameCount {
@@ -830,6 +1032,7 @@ public final class EngineCore: @unchecked Sendable {
                        hostTime: UInt64 = 0) {
         guard channelCount > 0 else { return }
         callHostTime = hostTime
+        lineStartFrame = -1
         countInLead = 0
         let used = Swift.min(channelCount, Track.outputChannelLimit)
         for c in used..<channelCount { channels[c].update(repeating: 0, count: frameCount) }
@@ -926,6 +1129,8 @@ public final class EngineCore: @unchecked Sendable {
 
         remapped = false
         let changed = roomy && takePendingSnapshot()
+        // The box the snapshot replaced stays reachable to this chunk's fade-outs.
+        defer { settleSnapshot() }
         spatialOn = spatialFlag.load(ordering: .relaxed)
         if !hasRendered {
             hasRendered = true
@@ -1011,13 +1216,16 @@ public final class EngineCore: @unchecked Sendable {
         let transportMoved = stopping || (playing && !wasPlaying) || seek >= 0
         if playing, !wasPlaying {
             movedFrom = Self.nothingToFade
+            beginLine(leaving: nil)
         } else if playing, seek >= 0 {
             movedFrom = heardAt
+            beginLine(leaving: heardAt)
         } else {
             movedFrom = nil
         }
         // A region read on across a tempo change goes back to the grid when the playhead jumps or
-        // the transport starts; the stopping block still fades out what it was playing.
+        // the transport starts. A pause keeps it, so the stopping block fades out what it was
+        // playing; a stop or seek releases it first, and its fade-out reads at the grid.
         if seek >= 0 || (playing && !wasPlaying) { releaseHeldRegions() }
         // A start, a stop or a jump: every live arpeggio finds the grid of the clock that runs now.
         if transportMoved { reanchorArps() }
@@ -1045,7 +1253,7 @@ public final class EngineCore: @unchecked Sendable {
         // song changed (a mute, a fader, a solo).
         var room = 0
         if changed || remapped || nudgedBy != 0 || stopping { room = Int(Self.regionFadeFrames) }
-        if playing, movedFrom != nil { room = Int(Self.moveFadeFrames) }
+        if playing, movedFrom != nil || anySwapped { room = Int(Self.moveFadeFrames) }
         frames = chunkFrames(frames, playing: playing, room: room)
         meterFall = MeterBank.fall(frames: frames, sampleRate: sampleRate)
         for c in 0..<outputCount { outputs[c].update(repeating: 0, count: frames) }
@@ -1286,9 +1494,12 @@ public final class EngineCore: @unchecked Sendable {
             index.visit(before: cursor, releasingAfter: { off in
                 let event = events[off]
                 return snapshot.time.sample(at: base + event.tick, nudge: event.nudge) > sample
-            }, attack: { on in play(events[on], on: lane, offset: 0) })
+            }, attack: { on in play(events[on], on: lane, offset: 0) },
+               bend: { point in play(events[point], on: lane, offset: 0) })
         }
     }
+
+    private static let sequenceNoteOwner: UInt64 = 2
 
     private func play(_ event: PlaybackPlan.NoteEvent, on lane: EngineSnapshot.Lane, offset: Int) {
         // Every sequenced or arpeggiated event reaches an instrument here, so what the sequencer
@@ -1296,10 +1507,15 @@ public final class EngineCore: @unchecked Sendable {
         switch event.kind {
         case .noteOn: soundingNotes.sequencedOn(lane.slot, event.pitch)
         case .noteOff: soundingNotes.sequencedOff(lane.slot, event.pitch)
+        case let .notePitchBend(value):
+            // Live UMP owners are odd. The sequencer owns one resolved note per slot and pitch.
+            kernel(lane.slot, lane.builtInIndex)?.bendLiveNote(pitch: event.pitch, owner: Self.sequenceNoteOwner, value: value, detach: false)
+            return
         case .pitchBend, .control: soundingNotes.sequencerMovedControllers(lane.slot)
         }
         if lane.slot == noteOutSlot.load(ordering: .relaxed) {
             switch event.kind {
+            case .notePitchBend: break
             case .noteOn(let velocity): sendNote(0x90, event.pitch, velocity, at: offset)
             case .noteOff: sendNote(0x80, event.pitch, 0, at: offset)
             case let .pitchBend(value): sendNote(0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), at: offset)
@@ -1311,7 +1527,8 @@ public final class EngineCore: @unchecked Sendable {
         // and the pedal too).
         if let builtIn = kernel(lane.slot, lane.builtInIndex) {
             switch event.kind {
-            case .noteOn(let velocity): builtIn.receive(status: 0x90, event.pitch, velocity)
+            case .notePitchBend: break
+            case .noteOn(let velocity): builtIn.liveNoteOn(pitch: event.pitch, velocity: velocity, owner: Self.sequenceNoteOwner)
             case .noteOff: builtIn.receive(status: 0x80, event.pitch, 0)
             case let .pitchBend(value): builtIn.receive(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F))
             case let .control(number, value): builtIn.receive(status: 0xB0, number, value)
@@ -1322,6 +1539,7 @@ public final class EngineCore: @unchecked Sendable {
         // instrument from a later build is kept in the song and silent here.
         guard lane.device == .plugin, let unit = lane.unit else { return }
         switch event.kind {
+        case .notePitchBend: break
         case .noteOn(let velocity): unit.noteOn(pitch: event.pitch, velocity: velocity, offset: offset)
         case .noteOff: unit.noteOff(pitch: event.pitch, offset: offset)
         case let .pitchBend(value): unit.control(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), offset: offset)
@@ -1535,10 +1753,12 @@ public final class EngineCore: @unchecked Sendable {
         if crossover.isRamping { return false }
         guard let pointer = pending.exchange(nil, ordering: .acquiringAndReleasing) else { return false }
         // Unretained, both: the main thread's `published` list owns the old box and the new one
-        // until we acknowledge the new one at the end of this function, so nothing here frees one.
+        // until `settleSnapshot` acknowledges the new one at the chunk's end, so nothing here frees one.
         let previous = current.map { Unmanaged.passUnretained($0) }
         current = Unmanaged<SnapshotBox>.fromOpaque(pointer).takeUnretainedValue()
         guard let snapshot = current?.snapshot else { return false }
+        // Where the lanes played, in the previous box's time: before `followTempo` moves it.
+        playedAt = playhead
         // Before the acknowledgement, while the main thread still keeps the previous box alive.
         if let previous, let box = current { takeOverLines(into: box, from: previous.takeUnretainedValue()) }
         var recountBeats = true
@@ -1599,6 +1819,23 @@ public final class EngineCore: @unchecked Sendable {
             sessions[lane.slot].clip = nil
             report(lane.slot, clip, .stopped)
         }
+        // A playing clip that plays another loop now (`swapped`): another buffer — a stretch that
+        // came in, went or replaced one — or frames where it had none, or none where it had some,
+        // or other loop points (Start, part, speed or loop length) in the same buffer.
+        if let was = previous?.takeUnretainedValue().snapshot {
+            for lane in snapshot.audioLanes where lane.slot >= 0 && lane.slot < slotCapacity {
+                guard let clip = sessions[lane.slot].clip,
+                      let now = lane.loops.first(where: { $0.clip == clip }) else { continue }
+                for old in was.audioLanes where old.slot == lane.slot && old.track == lane.track {
+                    guard let then = old.loops.first(where: { $0.clip == clip }) else { continue }
+                    if then.buffer !== now.buffer || then.offset != now.offset || then.length != now.length
+                        || then.step != now.step || then.loopLength != now.loopLength {
+                        swapped[lane.slot] = true
+                        anySwapped = true
+                    }
+                }
+            }
+        }
         for lane in snapshot.lanes {
             guard let clip = sessions[lane.slot].clip else { continue }
             let index = clipIndex(clip, in: lane)
@@ -1609,9 +1846,9 @@ public final class EngineCore: @unchecked Sendable {
             }
         }
         // Every sampler now points at this snapshot's buffer or none. This happens BEFORE the
-        // acknowledgement below: until then the main thread keeps the previous snapshot — and
-        // with it every buffer a sampler let go of here — alive, so no buffer is ever freed on
-        // this thread.
+        // acknowledgement at the chunk's end (`settleSnapshot`): until then the main thread keeps
+        // the previous snapshot — and with it every buffer a sampler let go of here — alive, so no
+        // buffer is ever freed on this thread.
         for slot in 0..<slotCapacity {
             var sample: SampleBuffer?
             var slices = SampleSlices.none
@@ -1677,13 +1914,42 @@ public final class EngineCore: @unchecked Sendable {
             stale[lane.slot] = true
         }
         resync(keeping: true, recountingBeats: recountBeats)
-        acknowledged.store(snapshot.generation, ordering: .releasing)
+        // Acknowledged at the chunk's end, not here: until then the main thread keeps the
+        // previous box, from which a launched clip fades out what it played — on a stop, seek,
+        // jump, wrap, nudge, tempo change or swap (`playedBox`).
+        playedBox = previous
+        unacknowledged = snapshot.generation
         return true
+    }
+
+    /// The end of every chunk: the box the snapshot replaced is let go of first, then the snapshot
+    /// is acknowledged, so the main thread may free that box. A `swapped` flag the chunk did not
+    /// read lapses with it: the box it fades out from is gone.
+    private func settleSnapshot() {
+        playedBox = nil
+        if anySwapped {
+            swapped.update(repeating: false, count: slotCapacity)
+            anySwapped = false
+        }
+        if let generation = unacknowledged {
+            acknowledged.store(generation, ordering: .releasing)
+            unacknowledged = nil
+        }
+    }
+
+    /// The loop `clip` played on `lane`'s slot before this chunk's snapshot, from the box it played
+    /// from; nil when that box had none (nothing played) or no box was replaced this chunk.
+    private func playedLoop(of lane: EngineSnapshot.AudioLane, clip: ClipID) -> EngineSnapshot.AudioLoop? {
+        guard let was = playedBox?.takeUnretainedValue().snapshot else { return nil }
+        for old in was.audioLanes where old.slot == lane.slot && old.track == lane.track {
+            return old.loops.first { $0.clip == clip }
+        }
+        return nil
     }
 
     /// Each delay line the new box brings takes over what the previous box's line at its place
     /// holds (`CompensationLines.takeOver`). Its own function, so every reference it reads of the
-    /// previous box is let go of before `takePendingSnapshot` acknowledges the new one.
+    /// previous box is let go of when it returns, before `settleSnapshot` acknowledges the new one.
     @inline(never)
     private func takeOverLines(into box: SnapshotBox, from previous: SnapshotBox) {
         guard box !== previous else { return }
@@ -1757,14 +2023,8 @@ public final class EngineCore: @unchecked Sendable {
             // The slot's session is this track's only while the slot was this track's; a slot
             // handed over is reset after this, and plays its regions (A10 review, D).
             if lane.slot >= 0, lane.slot < slotCapacity, owners[lane.slot] == lane.track, sessions[lane.slot].overrides {
-                // A launched clip: its pass starts on a tick, which the new tempo puts elsewhere.
-                let session = sessions[lane.slot]
-                guard let clip = session.clip, let loop = lane.loops.first(where: { $0.clip == clip }) else { continue }
-                let length = Swift.max(loop.loopLength, 1)
-                let since = was.time.tick(atSample: before) - session.launchTick
-                let pass = since >= 0 ? since / length : -((-since + length - 1) / length)
-                let passStart = session.launchTick + pass * length
-                remapFade[index] = before + snapshot.time.sample(at: passStart) - was.time.sample(at: passStart)
+                // A launched clip fades out from the box it played from, in that box's time
+                // (`playedAt`): its pass, its length and its stretch are the old tempo's.
                 continue
             }
             // A region starts on a tick too; the same region is the same index, since a tempo
@@ -1862,9 +2122,11 @@ public final class EngineCore: @unchecked Sendable {
 
     private func playLiveEvents() {
         while let event = live.pop() {
-            let slot = Int(event >> 24)
-            let status = UInt8((event >> 16) & 0xFF), pitch = UInt8((event >> 8) & 0x7F), value = UInt8(event & 0x7F)
-            guard slot < slotCapacity else { continue }
+            if case let .expression(slot, pitch, owner, expression) = event {
+                kernel(slot, deviceIndices[slot])?.applyLiveNoteExpression(expression, pitch: pitch, owner: owner)
+                continue
+            }
+            guard case let .midi(slot, status, pitch, value, owner) = event else { continue }
             let kind = status & 0xF0
             let released = kind == 0x80 || (kind == 0x90 && value == 0)
             // A key that reached the instrument itself before its track began to arpeggiate: its
@@ -1899,7 +2161,7 @@ public final class EngineCore: @unchecked Sendable {
             // Only a key that really reaches the instrument: an arpeggiated one went into the phrase.
             if kind == 0x90 && value > 0 { soundingNotes.liveDown(slot, pitch) }
             guard devices[slot] == .plugin else {
-                playLive(slot, kind: kind, pitch, value)
+                playLive(slot, kind: kind, pitch, value, owner: owner)
                 continue
             }
             guard let unit = current?.snapshot.lanes.first(where: { $0.slot == slot })?.unit else { continue }
@@ -1920,9 +2182,9 @@ public final class EngineCore: @unchecked Sendable {
     /// A note or controller played live, to a slot's built-in device, as bytes; a note-on at
     /// velocity 0 is a note-off. The kernel decides what it hears: the synth every controller and
     /// the wheel, the sampler all notes off (123) and all sound off (120), the kit only 120.
-    private func playLive(_ slot: Int, kind: UInt8, _ pitch: UInt8, _ value: UInt8) {
+    private func playLive(_ slot: Int, kind: UInt8, _ pitch: UInt8, _ value: UInt8, owner: UInt64) {
         guard let builtIn = kernel(slot, deviceIndices[slot]) else { return }
-        if kind == 0x90 && value > 0 { builtIn.receive(status: 0x90, pitch, value) }
+        if kind == 0x90 && value > 0 { builtIn.liveNoteOn(pitch: pitch, velocity: value, owner: owner) }
         if kind == 0x80 || (kind == 0x90 && value == 0) { builtIn.receive(status: 0x80, pitch, 0) }
         if kind == 0xE0 || kind == 0xB0 { builtIn.receive(status: kind, pitch, value) }
     }
@@ -2026,21 +2288,24 @@ public final class EngineCore: @unchecked Sendable {
 
     /// MTC's transport, before `wasPlaying` moves on: a full frame of where the song stands at a
     /// start, a locate (a seek, a jump, the loop's wrap), a stop, and when MTC out is switched on
-    /// or its rate or start changes; the quarter frames then start again from the playhead. True
-    /// while MTC out is on.
+    /// or its rate or start changes. True when quarter frames may follow the accepted position.
     private func sendTimecodeTransport(playing: Bool, sought: Bool) -> Bool {
         let setting = timecodeSetting.load(ordering: .relaxed)
         guard setting >= 0, let rate = MTCRate(rawValue: Int(setting & 3)) else {
             timecodeWasOn = false
+            timecodeNeedsLocate = false
             return false
         }
         let changed = timecode.configure(rate: rate, startFrames: setting >> 2) || !timecodeWasOn
         timecodeWasOn = true
         let starting = playing && !wasPlaying, stopping = wasPlaying && !playing
-        guard changed || sought || starting || stopping else { return true }
+        guard changed || sought || starting || stopping || timecodeNeedsLocate else { return true }
         timecode.locate()
-        timecode.sendFullFrame(atSample: playhead, into: timecodeOut, hostTime: callHostTime, frame: chunkStart)
-        return true
+        // Recompute the label on each attempt: playback, a newer seek or a new rate can
+        // supersede the failed locate. Resume quarter frames only after this position is queued.
+        timecodeNeedsLocate = !timecode.sendFullFrame(atSample: playhead, into: timecodeOut,
+                                                      hostTime: callHostTime, frame: chunkStart)
+        return !timecodeNeedsLocate
     }
 
     /// Times every clock due before `blockEnd`, or only counts past them while clock out is off.
@@ -2183,8 +2448,24 @@ public final class EngineCore: @unchecked Sendable {
         base + slot * Self.maximumFrames
     }
 
+    /// Hands each keyed insert of a chain the sound it hears, for the chain's run that follows.
+    private func hand(_ keyed: [EngineSnapshot.KeyTap]) {
+        for tap in keyed where tap.slot >= 0 && tap.slot < slotCapacity {
+            tap.effect.hear(keyLeft: bus(tap.slot, keyLeft), keyRight: bus(tap.slot, keyRight))
+        }
+    }
+
+    /// After the chain's run: no insert keeps a pointer into this engine's memory.
+    private func takeBack(_ keyed: [EngineSnapshot.KeyTap]) {
+        for tap in keyed { tap.effect.hear(keyLeft: nil, keyRight: nil) }
+    }
+
     /// Every lane's bus through its inserts, then into the mix at its gains, then cleared. Runs
     /// for silent lanes too, so an effect's tail rings out after the last note.
+    ///
+    /// Before the first chain, the bus of every track that keys an insert is copied aside: an
+    /// insert hears that track as it played, before its inserts and its fader, whichever of the
+    /// two tracks comes first.
     ///
     /// Delay compensation (WS-PDC): the bus waits its `pre` line after the inserts, before the send
     /// taps and the fader, and its `direct` line after the send taps, before the fader — the sends
@@ -2194,10 +2475,17 @@ public final class EngineCore: @unchecked Sendable {
         guard let box = current else { return }
         let snapshot = box.snapshot
         let lines = box.lines
+        // What every keying track plays, before any chain changes or clears a bus.
+        for slot in snapshot.keySlots where slot >= 0 && slot < slotCapacity {
+            bus(slot, keyLeft).update(from: bus(slot, busLeft), count: frames)
+            bus(slot, keyRight).update(from: bus(slot, busRight), count: frames)
+        }
         for (index, lane) in snapshot.lanes.enumerated() {
             let (left, right) = pair(lane.output)
             let l = bus(lane.slot, busLeft), r = bus(lane.slot, busRight)
+            hand(lane.keyed)
             runChain(lane.inserts, CompensationLines.at(lines.instrumentChains, index), frames: frames, left: l, right: r)
+            takeBack(lane.keyed)
             waitIn(CompensationLines.at(lines.instrumentPre, index), CompensationLines.at(lines.instrumentPreSwitches, index),
                    frames: frames, left: l, right: r)
             let held = (mixFrom, mixTo)
@@ -2209,7 +2497,7 @@ public final class EngineCore: @unchecked Sendable {
             waitIn(CompensationLines.at(lines.instrumentDirect, index),
                    CompensationLines.at(lines.instrumentDirectSwitches, index), frames: frames, left: l, right: r)
             mix(l, r, into: left, right, frames: frames, curve: lane.mix, fixed: (lane.gainLeft, lane.gainRight),
-                memory: memory(point: lane.slot), meter: lane.slot, spatial: left == outputs[0] ? lane.slot : -1)
+                memory: memory(point: lane.slot), meter: lane.slot, spatial: left == outputs[0] ? lane.slot : -1, object: lane.object)
             (mixFrom, mixTo) = held
             l.update(repeating: 0, count: frames)
             r.update(repeating: 0, count: frames)
@@ -2306,7 +2594,7 @@ public final class EngineCore: @unchecked Sendable {
     /// between two of them (the master's balance) does not depend on where the device's buffers
     /// fall. Inside the song loop its two ends are points too, and the grid goes no further: no
     /// line aims at a place before the loop's start or after its end, which the loop never plays.
-    private func gridGains<Curve: GainCurve>(at offset: Int, frames: Int, curve: Curve) -> (Float, Float) {
+    private func gridGains<Curve: RecordedGainCurve>(at offset: Int, frames: Int, curve: Curve) -> (Float, Float) {
         let step = Int64(Self.gainSegment)
         let sample = mixSample + Int64(offset)
         var below = (sample >= 0 ? sample : sample - step + 1) / step * step
@@ -2315,9 +2603,12 @@ public final class EngineCore: @unchecked Sendable {
             below = Swift.max(below, loop.start)
             above = Swift.min(above, loop.end)
         }
-        let atBelow = curve.gains(at: tick(at: Int(below - mixSample), of: frames))
+        // A body take can end abruptly at a tick. Evaluate its grid samples on the real tempo
+        // map, including ramps, independently of the boundaries of the current audio buffer.
+        let recordedClock = current?.snapshot.rendersRecordedMotion == true && curve.usesRecordedTime ? current?.snapshot.time : nil
+        let atBelow = curve.gains(at: recordedClock?.position(atSample: below) ?? tick(at: Int(below - mixSample), of: frames))
         guard sample != below, above > below else { return atBelow }
-        let atAbove = curve.gains(at: tick(at: Int(above - mixSample), of: frames))
+        let atAbove = curve.gains(at: recordedClock?.position(atSample: above) ?? tick(at: Int(above - mixSample), of: frames))
         guard sample != above else { return atAbove }
         let t = Float(sample - below) / Float(above - below)
         return (atBelow.0 + (atAbove.0 - atBelow.0) * t, atBelow.1 + (atAbove.1 - atBelow.1) * t)
@@ -2358,13 +2649,14 @@ public final class EngineCore: @unchecked Sendable {
     /// where `memory` ended the last chunk; a lane's gains follow the song's 64-frame grid
     /// (`gridGains`), and gains held off it are crossfaded in over 64 frames (`offGrid`), so a curve is
     /// followed and nothing steps. `memory` then holds the end.
-    private func mix<Curve: GainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
+    private func mix<Curve: RecordedGainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
                                        into left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>,
                                        frames: Int, curve: Curve?, fixed: (Float, Float),
-                                       memory: UnsafeMutablePointer<Float>?, meter: Int = -1, spatial: Int = -1) {
+                                       memory: UnsafeMutablePointer<Float>?, meter: Int = -1, spatial: Int = -1,
+                                       object: SpatialObjectPath? = nil) {
         if spatial >= 0, spatial < sendingPoints, spatialOn || spatialMix[spatial] > 0 {
             mixSpatial(sourceLeft, sourceRight, into: left, right, frames: frames, curve: curve, fixed: fixed,
-                       memory: memory, meter: meter, point: spatial)
+                       memory: memory, meter: meter, point: spatial, object: object)
             return
         }
         var previous: (Float, Float)?
@@ -2406,32 +2698,31 @@ public final class EngineCore: @unchecked Sendable {
     }
 
     /// `mix` for a point heard through its spatializer (Headphone Spatial): the same gains, the
-    /// same 64-frame segments and the same memory, but the pan becomes the object's place — the
-    /// source is placed by its spatializer and joins both sides at the gains' constant-power
-    /// level — and while the switch moves, the stereo and the spatial signal crossfade.
-    private func mixSpatial<Curve: GainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
+    /// same 64-frame segments and the same memory. The spatializer places the source at its authored
+    /// pose or its pan on the horizon. While the switch moves the ordinary and spatial mixes crossfade.
+    private func mixSpatial<Curve: RecordedGainCurve>(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
                                               into left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>,
                                               frames: Int, curve: Curve?, fixed: (Float, Float),
-                                              memory: UnsafeMutablePointer<Float>?, meter: Int, point: Int) {
+                                              memory: UnsafeMutablePointer<Float>?, meter: Int, point: Int, object: SpatialObjectPath?) {
         // Heard from nothing: what the line held from the last time on is not heard again.
         if spatialMix[point] == 0 { spatializers[point].reset() }
         var previous: (Float, Float)?
         if let memory, memory[0].isFinite, memory[1].isFinite { previous = (memory[0], memory[1]) }
         let startGains = previous
         var last = fixed
-        if let curve, mixFrom != mixTo {
-            // The same grid and the same ramp as `mix`. The spatializer is placed once per segment,
-            // so a segment split at a buffer's edge places it once more on the way: close to an
-            // export, not exact (the stereo path is).
-            let line = gridGains(at: 0, frames: frames, curve: curve)
+        // The song-time grid advances even when only the object moves and all gains are fixed.
+        if mixFrom != mixTo, curve != nil || object?.isAutomated == true {
+            let line = curve.map { gridGains(at: 0, frames: frames, curve: $0) } ?? fixed
             let held = Self.offGrid(from: previous, to: line)
             var from = previous ?? line
             var start = 0
             while start < frames {
                 let end = segmentEnd(from: start, frames: frames, ramping: held != nil)
-                let to = Self.ramped(gridGains(at: end, frames: frames, curve: curve), from: held, at: end)
+                let gains = curve.map { gridGains(at: end, frames: frames, curve: $0) } ?? fixed
+                let to = Self.ramped(gains, from: held, at: end)
                 addSpatial(sourceLeft + start, sourceRight + start, into: left + start, right + start,
-                           frames: end - start, from: from, to: to, point: point)
+                           frames: end - start, from: from, to: to, point: point,
+                           pose: object.map { headphonePose($0, frame: start) })
                 from = to
                 start = end
             }
@@ -2439,7 +2730,7 @@ public final class EngineCore: @unchecked Sendable {
         } else {
             let target = curve?.gains(at: mixFrom) ?? fixed
             addSpatial(sourceLeft, sourceRight, into: left, right, frames: frames, from: previous ?? target, to: target,
-                       point: point)
+                       point: point, pose: object?.value(at: mixFrom))
             last = target
         }
         if let memory {
@@ -2454,15 +2745,29 @@ public final class EngineCore: @unchecked Sendable {
         }
     }
 
-    /// One segment of `mixSpatial`: the object placed where the end gains' pan puts it, added at
+    /// Hold the authored position from the most recent song-grid sample across device callbacks.
+    /// A loop starts its own interval. The transport's tempo map includes ramps and tempo changes.
+    private func headphonePose(_ path: SpatialObjectPath, frame: Int) -> SpatialPosition {
+        guard path.isAutomated, let time = current?.snapshot.time else { return path.value(at: mixFrom) }
+        let sample = mixSample + Int64(frame)
+        var grid = sample - sample % Int64(Self.gainSegment)
+        if let loop = mixLoop, sample >= loop.start, sample <= loop.end { grid = Swift.max(grid, loop.start) }
+        return path.value(at: time.position(atSample: grid))
+    }
+
+    /// One segment of `mixSpatial`: the object placed at its authored pose or the gains' pan, added at
     /// their level, crossfaded with the stereo mix while `spatialMix` moves.
     private func addSpatial(_ sourceLeft: UnsafeMutablePointer<Float>, _ sourceRight: UnsafeMutablePointer<Float>,
                             into left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>,
-                            frames: Int, from: (Float, Float), to: (Float, Float), point: Int) {
+                            frames: Int, from: (Float, Float), to: (Float, Float), point: Int, pose: SpatialPosition?) {
         guard frames > 0 else { return }
         let unit = spatializers[point]
-        // Silent gains say nothing about the place; the object stays where it was.
-        if to.0 != 0 || to.1 != 0 {
+        if let pose {
+            // The document's radius is normalized to the speaker ring. Within radius 1 this
+            // headphone model uses unity distance gain and clear air, like its reference position.
+            unit.setPosition(.init(azimuth: pose.azimuth, elevation: pose.elevation, distance: pose.distance))
+        } else if to.0 != 0 || to.1 != 0 {
+            // With no object, only non-silent gains supply a pan position.
             unit.setPosition(.pan(Self.pan(of: to)))
         } else if from.0 != 0 || from.1 != 0 {
             unit.setPosition(.pan(Self.pan(of: from)))
@@ -2686,6 +2991,9 @@ public final class EngineCore: @unchecked Sendable {
             // instead of clicking off.
             let fading = point >= 0 && (Self.isSounding(gainMemory + point * 2) || sendsLinger(point: point))
             let session = lane.slot >= 0 && lane.slot < slotCapacity
+            // Read once: a lane skipped below does not fade in a later chunk.
+            let swapped = session && self.swapped[lane.slot]
+            if session { self.swapped[lane.slot] = false }
             // A track silenced by someone else's solo still feeds a soloed return: the snapshot gives
             // it sends only then, so a lane with sends renders even when its own output is quiet.
             // A lane that waits in delay lines renders too, at its silent gains, as an instrument
@@ -2708,30 +3016,43 @@ public final class EngineCore: @unchecked Sendable {
             // fades in, so a launch, stop or return never clicks.
             var from = playing ? 0 : frames
             var fadeStart = 0, fadeEnd = 0
+            // What fades out below is what played: a launched clip's from the box it played from,
+            // where it played there, when the chunk took a snapshot.
             if !playing, let fadingFrom {
                 let length = Swift.min(Int(Self.regionFadeFrames), frames)
                 let state = session ? sessions[lane.slot] : SessionSlot()
+                let fromPlayed = state.overrides && playedBox != nil
                 let home = playhead
-                playhead = fadingFrom
-                addAudio(lane, index: index, state: state, from: 0, to: length, snapshot, fadeIn: 0..<0, fadeOut: 0..<length)
+                playhead = fromPlayed ? playedAt : fadingFrom
+                addAudio(lane, index: index, state: state, from: 0, to: length, snapshot, fadeIn: 0..<0, fadeOut: 0..<length,
+                         played: fromPlayed)
                 playhead = home
             }
-            if playing, remapped || nudgedBy != 0 || movedFrom != nil {
+            if playing, remapped || nudgedBy != 0 || movedFrom != nil || swapped {
                 // A start, a seek, a nudge or a tempo change moves the read position: what would
                 // have played fades out while the moved audio fades in, so a sustained sound does
-                // not tick — and a start inside a region rises from silence instead of stepping.
-                let length = Swift.min(Int(movedFrom == nil ? Self.regionFadeFrames : Self.moveFadeFrames), frames)
+                // not tick — and a start inside a region rises from silence instead of stepping. A
+                // swapped clip crossfades from its old loop to its new one where it stands.
+                let long = movedFrom != nil || swapped
+                let length = Swift.min(Int(long ? Self.moveFadeFrames : Self.regionFadeFrames), frames)
                 let state = session ? sessions[lane.slot] : SessionSlot()
                 let home = playhead
                 // Where the lane read before this chunk; `readsOn` where nothing moved — its
-                // sounding region read on across the tempo change and no nudge moved it since.
+                // sounding region read on across the tempo change and no nudge moved it since. A
+                // launched clip read in the box it played from, where it played there, whatever
+                // this chunk's tempo, seek, jump or nudge did since; a start heard nothing.
+                let fromPlayed = state.overrides && playedBox != nil && movedFrom != Self.nothingToFade
                 let heard: Int64
-                if let movedFrom {
+                if fromPlayed {
+                    heard = playedAt
+                } else if let movedFrom {
                     heard = movedFrom
                 } else if remapped, index < Self.smoothedAudioTracks, remapFade[index] != Self.readsOn {
                     heard = remapFade[index]
                 } else if nudgedBy != 0 || (remapped && index >= Self.smoothedAudioTracks) {
                     heard = playhead - nudgedBy
+                } else if swapped {
+                    heard = playhead
                 } else {
                     heard = Self.readsOn
                 }
@@ -2742,7 +3063,7 @@ public final class EngineCore: @unchecked Sendable {
                     if heard != Self.nothingToFade {
                         playhead = heard
                         addAudio(lane, index: index, state: state, from: 0, to: length, snapshot,
-                                 fadeIn: 0..<0, fadeOut: 0..<length)
+                                 fadeIn: 0..<0, fadeOut: 0..<length, played: fromPlayed)
                         playhead = home
                     }
                     if isUnderWay(lane, index: index, state: state) { fadeEnd = length }
@@ -2765,10 +3086,14 @@ public final class EngineCore: @unchecked Sendable {
                     fireAudio(lane)
                     let next = sessions[lane.slot]
                     if next.overrides != state.overrides || next.clip != state.clip {
+                        // A switch inside a fade-in: what played up to it was still rising, and falls
+                        // from the level it reached, not from full.
+                        let reached = fadeStart <= until && until < fadeEnd
+                            ? Float(until - fadeStart + 1) / Float(fadeEnd - fadeStart + 1) : 1
                         fadeStart = until
                         fadeEnd = Swift.min(until + Int(Self.regionFadeFrames), frames)
                         addAudio(lane, index: index, state: state, from: fadeStart, to: fadeEnd, snapshot, fadeIn: 0..<0,
-                                 fadeOut: fadeStart..<fadeEnd)
+                                 fadeOut: fadeStart..<fadeEnd, level: reached)
                     }
                 }
                 from = until
@@ -2789,7 +3114,9 @@ public final class EngineCore: @unchecked Sendable {
                     audioRight[i] += inputRight[i]
                 }
             }
+            hand(lane.keyed)
             runChain(lane.inserts, program, frames: frames, left: audioLeft, right: audioRight)
+            takeBack(lane.keyed)
             waitIn(pre, preSwitch, frames: frames, left: audioLeft, right: audioRight)
             // A monitored input is new sound too: after the block that stops, it is heard at the
             // playhead's gains, not at the ones the song's tails ring out at.
@@ -2802,7 +3129,7 @@ public final class EngineCore: @unchecked Sendable {
             waitIn(direct, directSwitch, frames: frames, left: audioLeft, right: audioRight)
             mix(audioLeft, audioRight, into: left, right, frames: frames, curve: lane.mix,
                 fixed: (lane.gainLeft, lane.gainRight), memory: memory(point: point), meter: point,
-                spatial: left == outputs[0] ? point : -1)
+                spatial: left == outputs[0] ? point : -1, object: lane.object)
             (mixFrom, mixTo) = held
         }
     }
@@ -2827,15 +3154,24 @@ public final class EngineCore: @unchecked Sendable {
         return false
     }
 
+    /// `fadeOut` falls from `level`, where a fade-in it cuts short had got to. With `played`, a
+    /// launched clip is read from the loop it played before this chunk's snapshot (`playedLoop`),
+    /// in that snapshot's time: the caller puts the playhead at `playedAt`.
     private func addAudio(_ lane: EngineSnapshot.AudioLane, index: Int, state: SessionSlot, from: Int, to: Int,
-                          _ snapshot: EngineSnapshot, fadeIn: Range<Int>, fadeOut: Range<Int>?) {
+                          _ snapshot: EngineSnapshot, fadeIn: Range<Int>, fadeOut: Range<Int>?,
+                          level: Float = 1, played: Bool = false) {
         guard to > from else { return }
         segmentLeft.update(repeating: 0, count: Self.maximumFrames)
         segmentRight.update(repeating: 0, count: Self.maximumFrames)
         let start = playhead + Int64(from), end = playhead + Int64(to)
         if state.overrides {
-            if let clip = state.clip, let loop = lane.loops.first(where: { $0.clip == clip }) {
-                renderLoop(loop, launchTick: state.launchTick, from: start, to: end, snapshot)
+            if let clip = state.clip {
+                if !played, let loop = lane.loops.first(where: { $0.clip == clip }) {
+                    renderLoop(loop, launchTick: state.launchTick, from: start, to: end, snapshot)
+                } else if played, let was = playedBox?.takeUnretainedValue().snapshot,
+                          let loop = playedLoop(of: lane, clip: clip) {
+                    renderLoop(loop, launchTick: state.launchTick, from: start, to: end, was)
+                }
             }
         } else {
             let held = index >= 0 && index < Self.smoothedAudioTracks ? heldRegion[index] : -1
@@ -2877,7 +3213,7 @@ public final class EngineCore: @unchecked Sendable {
         for i in from..<to {
             var gain: Float = 1
             if fadeIn.contains(i) { gain = Float(i - fadeIn.lowerBound + 1) / Float(fadeIn.count + 1) }
-            if let fadeOut { gain = 1 - Float(i - fadeOut.lowerBound + 1) / Float(fadeOut.count + 1) }
+            if let fadeOut { gain = level * (1 - Float(i - fadeOut.lowerBound + 1) / Float(fadeOut.count + 1)) }
             audioLeft[i] += segmentLeft[i] * gain
             audioRight[i] += segmentRight[i] * gain
         }

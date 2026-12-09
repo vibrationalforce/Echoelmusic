@@ -322,3 +322,61 @@ final class LoopRecordingTests: XCTestCase {
         XCTAssertEqual(passes.first?.start, bar, "placed on the bar the note began in")
     }
 }
+
+extension LoopRecordingTests {
+    func testOrdinaryRecordedChordRetainsOnlyItsAddressedBendInPCM24() throws {
+        // A continuous two-key performance in one slot. The wrong address, duplicate tick,
+        // detach and a late controller message must not move another strike.
+        func event(_ frame: Int64, _ status: UInt8, _ pitch: UInt8, _ velocity: UInt8,
+                   _ owner: UInt64, _ expression: LoopRecording.NoteControl? = nil) -> LoopRecording.Event {
+            .init(moment: .init(sample: frame, played: frame), status: status, data1: pitch, data2: velocity,
+                  owner: owner, noteControl: expression)
+        }
+        let end = LoopRecording.Moment(sample: 48_000, played: 48_000)
+        let played = [event(0, 0x90, 69, 95, 11), event(0, 0x90, 81, 95, 13),
+                      event(4_000, 0, 81, 0, 11, .bend(0)),
+                      event(8_000, 0, 69, 0, 11, .bend(0xAAAA_1234)),
+                      event(8_000, 0, 69, 0, 11, .bend(.max)),
+                      event(12_000, 0, 69, 0, 11, .detach),
+                      event(18_000, 0, 69, 0, 11, .bend(0)),
+                      event(48_000, 0x80, 69, 0, 11), event(48_000, 0x80, 81, 0, 13)]
+        let passes = LoopRecording.midiPasses(played, from: .init(sample: 0, played: 0), to: end,
+                                              wraps: [], loop: nil, latency: 0, time: time, meter: meter)
+        let notes = try XCTUnwrap(passes.first?.notes)
+        XCTAssertEqual(notes.map(\.pitch), [69, 81])
+        XCTAssertEqual(notes[0].pitchBends, [.init(offset: 320, value: .max)])
+        XCTAssertNil(notes[1].pitchBends)
+        var song = Project(tempo: 120)
+        let track = TrackID()
+        try Command.addTrack(id: track, name: "Chord", kind: .instrument, index: nil).apply(to: &song)
+        for (parameter, value): (SynthParameter, Double) in [(.waveform, 0), (.cutoff, 18_000), (.filterAmount, 0)] {
+            try Command.setInstrumentParameter(track, key: parameter.key.rawValue, value: value).apply(to: &song)
+        }
+        try apply(LoopRecording.midiCommands(passes, track: track, firstNumber: 1), to: &song)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let audio = OfflineRender.render(reopened, sampleRate: rate, tailSeconds: 0, ringOutSeconds: 0, frameCount: 48_000)
+        let wav = WAVFile.data(left: audio.left, right: audio.right, sampleRate: rate)
+        XCTAssertEqual(audio.left, live(reopened, [:], frames: 48_000, block: 127))
+        // Independent PCM24 readback and frequency measurement on the settled second half.
+        XCTAssertEqual(wav.count, 44 + 48_000 * 6)
+        guard wav.count == 44 + 48_000 * 6 else { return }
+        func amplitude(_ frequency: Double) -> Double {
+            var real = 0.0, imaginary = 0.0
+            for frame in 24_000..<48_000 {
+                let offset = 44 + frame * 6
+                let high = Int(wav[offset + 2]) << 16
+                let middle = Int(wav[offset + 1]) << 8
+                let word = high | middle | Int(wav[offset])
+                let sample = Double(word >= 0x800000 ? word - 0x1000000 : word) / 8_388_608
+                let angle = 2 * Double.pi * Double(frame) * frequency / rate
+                real += sample * cos(angle)
+                imaginary += sample * sin(angle)
+            }
+            return hypot(real, imaginary) / 12_000
+        }
+        XCTAssertGreaterThan(amplitude(493.8833), 4 * amplitude(440))
+        XCTAssertGreaterThan(amplitude(880), 4 * amplitude(987.7666))
+        XCTAssertGreaterThan(amplitude(493.8833), 0.001)
+        XCTAssertGreaterThan(amplitude(880), 0.001)
+    }
+}

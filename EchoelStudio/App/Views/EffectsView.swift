@@ -1,6 +1,7 @@
 import EchoelCore
 import EchoelKernels
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// An insert chain — a track's, or the master's: the effects in order, each with bypass, order
 /// and remove, and the selected one's own interface below the list. Echoel's standard effects
@@ -12,7 +13,11 @@ struct EffectsView: View {
     /// `.track` for a track's chain, `.master` for the master's.
     let owner: ParameterAddress.Owner
 
+    @Environment(DocumentController.self) private var documents
+    @State private var pickingImpulse = false
+    @State private var impulseDestination: (track: TrackID, generation: Int, replacing: Insert?)?
     @State private var selected: InsertID?
+    @State private var styleError: String?
 
     var body: some View {
         let inserts = chainInserts
@@ -24,19 +29,61 @@ struct EffectsView: View {
                         vocalStrip(inserts)
                         addMenu(count: inserts.count)
                         if case .track(let track) = owner {
+                            Button("Import Convolution IR for Rendering…") {
+                                chooseImpulse(on: track)
+                            }
+                                .buttonStyle(ToolButtonStyle())
+                                .disabled(inserts.count >= Insert.maximumPerTrack || documents.isImporting)
+                                .accessibilityHint("Adds a render insert using a mono or stereo audio file up to one second long.")
+                            Text("Mono or stereo, up to one second. Render the full effect in an export or with Bake Effects.")
+                                .font(Theme.Font.caption)
+                                .foregroundStyle(Theme.Color.textSecondary)
                             vocalChainMenu(track: track)
                         }
+                        if owner != .master, let styleError { Text(styleError).font(Theme.Font.caption) }
                         if owner == .master {
+                            masteringStyles(inserts)
                             // A push, not a sheet: the page lives inside this one (Law 7).
                             NavigationLink("Mix Analysis…") { MixAnalysisView() }
                                 .buttonStyle(ToolButtonStyle())
                                 .accessibilityHint("Measures the mix and suggests a master chain")
                         }
                         if let id = selected, let insert = inserts.first(where: { $0.id == id }) {
-                            CompareRow(device: .insert(id))
-                            if let standard = StandardEffect(component: insert.plugin) {
+                            if insert.plugin != ConvolutionInsert.component {
+                                CompareRow(device: .insert(id))
+                            }
+                            if insert.plugin == ConvolutionInsert.component {
+                                let name = ConvolutionInsert.media(of: insert).flatMap { store.project.mediaFile($0)?.name }
+                                Text(name.map { "Impulse response: " + $0 } ?? "Impulse response unavailable")
+                                if case .track(let track) = owner {
+                                    Button("Replace Impulse Response…") { chooseImpulse(on: track, replacing: insert) }
+                                        .disabled(documents.isImporting)
+                                    let alternatives = store.project.media.filter {
+                                        ConvolutionInsert.accepts($0) && $0.id != ConvolutionInsert.media(of: insert)
+                                    }
+                                    if !alternatives.isEmpty {
+                                        Menu("Use Audio From This Song") {
+                                            ForEach(alternatives) { file in
+                                                Button(file.name) {
+                                                    guard let command = ConvolutionInsert.replacement(for: insert, on: track,
+                                                                                                      with: file, in: store.project) else { return }
+                                                    do {
+                                                        try store.perform([command], title: "Replace Convolution IR")
+                                                        styleError = nil
+                                                    } catch { styleError = error.localizedDescription }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Text("Included in exports and Bake Effects. Bake an audio region to hear the result in playback.")
+                                    .font(Theme.Font.caption)
+                            } else if let standard = StandardEffect(component: insert.plugin) {
                                 StandardEffectPanel(owner: owner, insert: id, effect: standard)
                                     .id(id)
+                            } else if insert.plugin == StudioVocoder.component, case .track(let track) = owner {
+                                KeyInputField(track: track, insert: id, isCarrier: true)
+                                VocoderReleaseField(insert: id)
                             } else {
                                 PluginInterfaceSection(slot: .insert(id))
                                     .id(id)
@@ -58,7 +105,22 @@ struct EffectsView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
             }
         }
+        .fileImporter(isPresented: $pickingImpulse, allowedContentTypes: [.audio]) { result in
+            let destination = impulseDestination
+            impulseDestination = nil
+            if let destination, case .success(let url) = result {
+                Task {
+                    guard destination.generation == store.documentGeneration else { return }
+                    await documents.importConvolution(url, onto: destination.track, replacing: destination.replacing)
+                }
+            }
+        }
         .preferredColorScheme(.dark)
+    }
+
+    private func chooseImpulse(on track: TrackID, replacing insert: Insert? = nil) {
+        impulseDestination = (track, store.documentGeneration, insert)
+        pickingImpulse = true
     }
 
     /// The chain, or nil when its track is gone.
@@ -68,6 +130,24 @@ struct EffectsView: View {
         case .master: store.project.masterInserts
         case .project: nil
         }
+    }
+
+    @ViewBuilder private func masteringStyles(_ inserts: [Insert]) -> some View {
+        let mastering = inserts.filter { StandardEffect(component: $0.plugin) == .deepmaster }
+        let target = mastering.first { $0.id == selected } ?? mastering.first
+        Menu("Mastering Style") {
+            ForEach(MasteringStyle.allCases, id: \.self) { style in
+                Button(style.rawValue) {
+                    if let target, !engine.plugins.store(into: store, only: .insert(target.id), title: "Plugin Settings") { return }
+                    do {
+                        selected = try style.apply(in: store, insert: target?.id)
+                        styleError = nil
+                    } catch { styleError = error.localizedDescription }
+                }
+            }
+        }
+        .disabled(target == nil && inserts.count >= Insert.maximumPerTrack)
+        if let styleError { Text(styleError).font(Theme.Font.caption) }
     }
 
     private var title: String {
@@ -158,14 +238,22 @@ struct EffectsView: View {
         if let problem = host.problems[.insert(insert.id)] { return problem }
         if host.loading.contains(.insert(insert.id)) { return "Loading…" }
         if insert.isBypassed { return "Bypassed" }
+        if insert.plugin == ConvolutionInsert.component { return "Render and Bake Effects" }
         return insert.plugin.manufacturerName
     }
 
     /// Echoel's effects and every installed Audio Unit effect, searchable, opened in place under the
     /// button (`PluginBrowser`, Law 7); the one chosen goes at the end of the chain.
     private func addMenu(count: Int) -> some View {
-        PluginBrowser(title: "Add Effect", systemImage: "plus", hint: "Adds the effect at the end of the chain.",
-                      installed: engine.plugins.effects, own: StandardEffect.allCases.map(\.component),
+        let canUseCarrier: Bool
+        if case .track(let id) = owner, let track = store.project.track(id) {
+            canUseCarrier = track.kind == .audio || track.kind == .instrument
+        } else {
+            canUseCarrier = false
+        }
+        let own = StandardEffect.allCases.map(\.component) + (canUseCarrier ? [StudioVocoder.component] : [])
+        return PluginBrowser(title: "Add Effect", systemImage: "plus", hint: "Adds the effect at the end of the chain.",
+                      installed: engine.plugins.effects, own: own,
                       recentsKind: .effects, emptyText: "No effects to add.",
                       isDisabled: count >= Insert.maximumPerTrack) { component in
             add(component)

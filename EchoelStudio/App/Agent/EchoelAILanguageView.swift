@@ -1,0 +1,117 @@
+#if canImport(FoundationModels)
+import EchoelCore
+import EchoelKernels
+import Foundation
+import FoundationModels
+import SwiftUI
+
+/// Fresh, on-device, tool-free inference. Nothing changes until Apply is pressed.
+@available(iOS 26.0, *)
+@MainActor
+struct EchoelAILanguageView: View {
+    @Environment(ProjectStore.self) private var store
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var request = ""
+    @State private var prepared: EchoelAIRequest.Prepared?
+    @State private var feedback: String?
+    @State private var work: Task<Void, Never>?
+    @State private var token = UUID()
+
+    private var available: Bool {
+        if case .available = SystemLanguageModel.default.availability { return true }
+        return false
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if available {
+                    TextField("Describe changes to the song", text: $request, axis: .vertical)
+                        .disabled(work != nil)
+                    Button("Create Preview") { begin() }
+                        .disabled(work != nil || request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  || request.utf8.count > EchoelAIWire.maximumRequestBytes)
+                    if work != nil {
+                        ProgressView("Creating preview")
+                        Button("Cancel") { cancel(); tell("Request cancelled.") }
+                    }
+                } else {
+                    Text("The language model is unavailable on this device. Use Song Tools or Composition Plan instead.")
+                }
+            } header: {
+                Text("On-device assistant")
+            } footer: {
+                Text("Review up to \(EchoelAIWire.maximumSteps) steps in order. Applying the plan creates one undo step. Song metadata stays on this device.")
+            }
+            if let prepared {
+                Section("Preview") {
+                    Text(prepared.preview.detail)
+                    if prepared.preview.changesSong {
+                        Button("Apply", role: prepared.requiresDestructiveConfirmation ? .destructive : nil) {
+                            do {
+                                try prepared.preview.apply(to: store)
+                                tell("Change applied.")
+                            } catch { tell("The preview could not be applied. Create a new preview.") }
+                            self.prepared = nil
+                        }
+                    }
+                    Button("Discard") { self.prepared = nil; tell("Preview discarded.") }
+                }
+            }
+            if let feedback { Text(feedback) }
+            Button("Undo" + (store.undoTitle.map { " · " + $0 } ?? "")) {
+                cancel()
+                prepared = nil
+                store.undo()
+                tell("Change undone.")
+            }.disabled(!store.canUndo)
+        }
+        .navigationTitle("Ask EchoelAI")
+        .onChange(of: request) { prepared = nil; feedback = nil }
+        .onChange(of: store.documentGeneration) { cancel(); prepared = nil; feedback = nil }
+        .onDisappear { cancel(); prepared = nil }
+    }
+
+    private func begin() {
+        guard available, work == nil else { return }
+        prepared = nil
+        feedback = nil
+        let proposal: EchoelAIRequest
+        do { proposal = try EchoelAIRequest(request: request, store: store) }
+        catch { tell("Use a shorter, nonempty request."); return }
+        let current = UUID()
+        token = current
+        work = Task { @MainActor in
+            defer { if token == current { work = nil } }
+            do {
+                let session = LanguageModelSession(tools: [], instructions: EchoelAIRequest.fieldInstructions)
+                let result = try await session.respond(to: proposal.prompt).content
+                guard !Task.isCancelled, token == current else { return }
+                prepared = try proposal.prepareWithField(response: result, in: store) { intent, target in
+                    try CreativeFieldSketch.preview(in: target, bars: intent.bars, seed: intent.seed,
+                        feel: intent.feel, fallback: intent.fallbackMinor ? .minor : .major,
+                        interferencePulse: intent.interferencePulse, distance: intent.distance,
+                        targetSeconds: intent.targetSeconds, targetInterval: intent.targetInterval)
+                }
+                if let prepared, voiceOver { AccessibilityNotification.Announcement(prepared.preview.detail).post() }
+            } catch {
+                guard !Task.isCancelled, token == current else { return }
+                prepared = nil
+                // No retry, raw model output, or error feedback to the model.
+                tell("No valid preview. Try describing the song changes in smaller steps, or use Song Tools.")
+            }
+        }
+    }
+
+    private func cancel() {
+        token = UUID()
+        work?.cancel()
+        work = nil
+    }
+
+    private func tell(_ message: String) {
+        feedback = message
+        if voiceOver { AccessibilityNotification.Announcement(message).post() }
+    }
+}
+#endif

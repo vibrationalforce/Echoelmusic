@@ -12,6 +12,7 @@ struct StudioView: View {
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(MIDIInput.self) private var midi
+    @Environment(RecordController.self) private var recording
 
     /// The Connections module (wave W4), the app's one: this window reports its phase to it, and
     /// the rig is let go only when the last window leaves the foreground (Q2).
@@ -155,6 +156,8 @@ struct StudioView: View {
                     .zIndex(1)
             }
         }
+        // VoiceOver's Magic Tap, a two-finger double tap wherever the focus is, does what Play does.
+        .accessibilityAction(.magicTap) { PlayStopKey.press(engine: engine, recording: recording, jam: jam) }
         .sheet(item: $router.sheet, onDismiss: { router.sheetClosed() }) { sheet in
             sheetContent(sheet)
         }
@@ -173,6 +176,7 @@ struct StudioView: View {
             StudioIntentBridge.shared.share = { [weak router = self.router] url in router?.share(url) }
             engine.setSamples(documents.samples)
             engine.update(store.project)
+            streaming.picturesPaused = scenePhase == .background
             connections.scene(sceneID, is: ScenePresence.Phase(scenePhase))
             jam.attach(engine: engine, store: store, midi: midi)
             flow.attach(engine: engine, store: store, strap: strap, camera: camera, midi: midi, jam: jam,
@@ -187,12 +191,24 @@ struct StudioView: View {
         }
         // Another song: Play starts and Stop returns at its bar 1, not at the last song's cue.
         .onChange(of: store.documentGeneration) {
+            engine.mpe.stopOriginal()
+            engine.mpe.stopLiveThru()
             engine.forgetCue()
             // A drawn loop belongs to the song it was drawn on.
             engine.setLoopRegion(nil)
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
-        .onChange(of: scenePhase) { _, phase in connections.scene(sceneID, is: ScenePresence.Phase(phase)) }
+        .onChange(of: engine.isPlaying) { _, playing in
+            if playing { engine.mpe.stopOriginal() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                engine.mpe.stopOriginal()
+                engine.mpe.stopLiveThru()
+            }
+            streaming.picturesPaused = phase == .background
+            connections.scene(sceneID, is: ScenePresence.Phase(phase))
+        }
         .onDisappear { connections.sceneLeft(sceneID) }
     }
 
@@ -206,6 +222,7 @@ struct StudioView: View {
                 // Return, comma and period: the locate keys, which have no button of their own.
                 .background { LocateKeys() }
             ListeningNote()
+            RenderLoadLine()
             Divider().overlay(Theme.Color.border)
             ZStack(alignment: .bottomTrailing) {
                 surfaceView
@@ -253,9 +270,11 @@ struct StudioView: View {
 
     @ViewBuilder private func sheetContent(_ sheet: StudioSheet) -> some View {
         switch sheet {
+        case let .mpePoints(track, clip): MPEPointEditor(track: track, clip: clip)
         case .clipEditor(let track): ClipEditorView(trackID: track)
         case let .clip(track, clip): ClipEditorView(trackID: track, clipID: clip)
         case .share(let url): ShareSheet(url: url).ignoresSafeArea()
+        case .spatialObject(let track): SpatialObjectView(track: track)
         case .effects(let track): EffectsView(owner: .track(track))
         case .masterEffects: EffectsView(owner: .master)
         case .store: StoreView()
@@ -281,6 +300,7 @@ struct StudioView: View {
         case .subtitles: SubtitlesView()
         case .browser: MediaBrowserView()
         case .outputOffset: OutputOffsetView()
+        case .loopPoints(let clip): LoopPointsView(clipID: clip)
         case let .importAudio(track, start):
             AudioFilePicker(pick: { url in
                 router.sheet = nil
@@ -304,12 +324,14 @@ struct StudioView: View {
             .ignoresSafeArea()
         case .cameraTake(let track): CameraTakeView(track: track)
         case .exportVideo: VideoExportView()
+        case .exportIAMF: IAMFExportView()
         case .clickSound:
             AudioFilePicker(pick: { url in
                 router.sheet = nil
                 engine.chooseClickSound(url)
             }, cancel: { router.sheet = nil })
             .ignoresSafeArea()
+        case .importEarlierTake: EarlierTakeImportView()
         case .importMIDI:
             AudioFilePicker(pick: { url in
                 router.sheet = nil
@@ -615,15 +637,7 @@ struct TransportBar: View {
     private func deck(stretches: Bool) -> some View {
         BarGroup {
             Button {
-                if engine.isStalled {
-                    engine.restartAudio()
-                } else if countsIn {
-                    jam?.cancelPendingStart()
-                } else if engine.isPlaying {
-                    Task { await recording.stopTransport() }
-                } else if jam?.playOnTheNextBar() != true {
-                    engine.play()
-                }
+                PlayStopKey.press(engine: engine, recording: recording, jam: jam)
             } label: {
                 Image(systemName: engine.isStalled ? "arrow.clockwise" : engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
             }
@@ -889,8 +903,40 @@ struct TransportBar: View {
                     .foregroundStyle(loudness.truePeak > -1 || !loudness.reachedTarget
                                      ? Theme.Color.warning : Theme.Color.textSecondary)
                     .padding(.bottom, Theme.Space.xxs)
+                if !loudness.sections.isEmpty { sectionsList(loudness.sections) }
             }
         }
+    }
+
+    /// What the exported file measures between the song's markers, folded away until asked for.
+    private func sectionsList(_ sections: [MixLoudness.SectionReading]) -> some View {
+        DisclosureGroup("Sections") {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                    Text(Self.sectionText(section))
+                        .font(Theme.Font.caption.monospacedDigit())
+                        .foregroundStyle((section.reading.truePeakDBTP ?? -.infinity) > -1
+                                         ? Theme.Color.warning : Theme.Color.textSecondary)
+                        .accessibilityLabel(Self.sectionText(section, separator: ", "))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(Theme.Font.caption)
+        .foregroundStyle(Theme.Color.textSecondary)
+        .padding(.bottom, Theme.Space.xxs)
+    }
+
+    /// One section's line: "Verse  −14.2 LUFS · −1.3 dBTP"; a stretch that is silent or too short says so.
+    static func sectionText(_ section: MixLoudness.SectionReading, separator: String = " · ") -> String {
+        let loudness: String
+        switch section.reading.integrated {
+        case .measured(let value): loudness = NumberText.string(value, decimals: 1, unit: "LUFS")
+        case .belowGate: loudness = "silent"
+        case .insufficientDuration: loudness = "too short"
+        }
+        let peak = section.reading.truePeakDBTP.map { NumberText.string($0, decimals: 1, unit: "dBTP") } ?? "silent"
+        return section.name + "  " + loudness + separator + peak
     }
 
     /// Still true after a Play or another song, so it stays until the musician hides it.
@@ -968,7 +1014,7 @@ private struct PositionReadout: View {
         let project = store.project
         let writing = recording.isRecording
         let width = numerals == .large ? largeWidth : cellWidth
-        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !playing)) { _ in
+        ForegroundTimeline(.animation(minimumInterval: 1.0 / 15.0, paused: !playing)) { _ in
             let position = TimelineGeometry.position(atPosition: playing ? engine.heardTick(in: project) : resting,
                                                      meter: engine.playedMeterMap(of: project))
             Button { backToStart() } label: {
@@ -1061,7 +1107,7 @@ private struct CountInLine: View {
 
     var body: some View {
         if engine.runningCountIn != nil {
-            TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
                 let left = engine.countInBeatsLeft
                 if left > 0 {
                     Text("Count-in \(left)")
@@ -1083,7 +1129,7 @@ private struct LoopRecordLine: View {
 
     var body: some View {
         if recording.isLoopRecording {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            ForegroundTimeline(.periodic(from: .now, by: 0.25)) { _ in
                 Text("Loop Record · take \(recording.loopTakeNumber)")
                     .font(Theme.Font.label)
                     .foregroundStyle(Theme.Color.record)
@@ -1118,6 +1164,69 @@ private struct ListeningNote: View {
             .padding(.vertical, Theme.Space.xs)
             .background(Theme.Color.surface)
         }
+    }
+}
+
+/// The render load under the transport while Show Render Load is on (Song menu › Play and Sync):
+/// each second of play, the largest share of its time one buffer used, how many buffers ran late
+/// and how often the sample time jumped (`RenderLoad`), and the route's buffer and output latency.
+/// A lower bound on the work: the engine's own render, not the mixer and the system after it. In
+/// the warning colour when a buffer ran late or the samples jumped. Its own leaf, the one view
+/// that reads the load, which changes once a second (Law 6).
+private struct RenderLoadLine: View {
+    nonisolated static let shownKey = "transport.renderLoad.shown"
+    @AppStorage(RenderLoadLine.shownKey) private var shown = false
+    @Environment(AudioEngine.self) private var engine
+
+    var body: some View {
+        if shown {
+            let words = Self.words(for: engine.isPlaying ? engine.loadShown : nil, playing: engine.isPlaying)
+            // Two lines kept whatever a second holds, so a late buffer or a gap never moves what
+            // lies below the line.
+            Text(words.text)
+                .lineLimit(2, reservesSpace: true)
+                .font(Theme.Font.caption.monospacedDigit())
+                .foregroundStyle(words.trouble ? Theme.Color.warning : Theme.Color.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.l)
+                .padding(.vertical, Theme.Space.xxs)
+                .accessibilityElement()
+                .accessibilityLabel("Render Load")
+                .accessibilityValue(words.spoken)
+        }
+    }
+
+    /// The line written and spoken, and whether it warns. Stopped, it shows no reading, even the
+    /// one the engine keeps until its watch sees the stop.
+    private static func words(for second: AudioEngine.LoadShown?, playing: Bool) -> (text: String, spoken: String,
+                                                                                    trouble: Bool) {
+        guard let second else {
+            return playing
+                ? ("Render load: measuring the first second", "Measuring the first second", false)
+                : ("Render load: play the song to measure it", "Play the song to measure it", false)
+        }
+        let reading = second.reading
+        guard reading.callbacks > 0 else {
+            return ("Render load: nothing rendered in the last second", "Nothing rendered in the last second", true)
+        }
+        let peak = NumberText.percent(reading.peak * 100)
+        var text = ["Peak \(peak)"]
+        var spoken = ["Peak \(peak)"]
+        if reading.overBudget > 0 {
+            text.append("\(reading.overBudget) late")
+            spoken.append(reading.overBudget == 1 ? "1 buffer late" : "\(reading.overBudget) buffers late")
+        }
+        if reading.discontinuities > 0 {
+            text.append(reading.discontinuities == 1 ? "1 gap" : "\(reading.discontinuities) gaps")
+            spoken.append(reading.discontinuities == 1 ? "1 gap in the samples" : "\(reading.discontinuities) gaps in the samples")
+        }
+        let buffer = NumberText.string(second.bufferSeconds * 1_000, decimals: 1)
+        let output = NumberText.string(second.outputSeconds * 1_000, decimals: 1)
+        text.append("Buffer \(buffer) ms")
+        text.append("Output \(output) ms")
+        spoken.append("buffer \(buffer) milliseconds")
+        spoken.append("output latency \(output) milliseconds")
+        return (text.joined(separator: " · "), spoken.joined(separator: ", "), reading.isTroubled)
     }
 }
 
@@ -1360,6 +1469,7 @@ struct TempoField: View {
 
 /// The song's name, and the menu to start or open another. Songs save themselves.
 struct SongMenu: View {
+    @Environment(NumberPadController.self) private var pad: NumberPadController?
     @Environment(FlowController.self) private var flow: FlowController?
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
@@ -1367,7 +1477,6 @@ struct SongMenu: View {
     @Environment(DocumentController.self) private var documents
     @Environment(RecordController.self) private var recording
     @Environment(StudioRouter.self) private var router
-    @Environment(AgentSession.self) private var agent
     @Environment(ParameterWriter.self) private var writer
     @Environment(JamSession.self) private var jam: JamSession?
     /// What Export WAV brings the mix to (CUT): kept on this device, never in the song; Off at first.
@@ -1375,18 +1484,16 @@ struct SongMenu: View {
     /// Whether the place of a touch on a screen key sets its loudness (`PlayKeysView`); kept on
     /// this device. The default is the keys' own.
     @AppStorage(PlayKeysView.touchLoudnessKey) private var touchLoudness = true
+    /// Whether the render load shows under the transport (`RenderLoadLine`); kept on this device,
+    /// off at first.
+    @AppStorage(RenderLoadLine.shownKey) private var showsRenderLoad = false
 
     nonisolated static let wavLoudnessKey = "export.wav.loudness"
 
     var body: some View {
         Menu {
-            // In sections, so its entries read as five groups (device video 10021). The rarer
-            // exports wait under More Formats and every MIDI entry under Connect › MIDI (simplify
-            // audit 2026-11-27, SIMP-4 and SIMP-5). Counted then, one per control at a section's own
-            // level: 28 entries, 30 while the export wait reason and the assistant show (41 and 44
-            // before).
-            Section("Song") {
-                Menu("New Song", systemImage: "plus") {
+            Section(StudioPlace.songSection.title) {
+                Menu(StudioPlace.newSong.title, systemImage: "plus") {
                     ForEach(StarterProject.allCases, id: \.self) { starter in
                         // A take running in this song lands in it first.
                         Button(starter.title) {
@@ -1397,11 +1504,6 @@ struct SongMenu: View {
                         }
                     }
                 }
-                // The Song page: name, swing, tempo changes. Not while an import, an export, a take or
-                // the media load uses the package: a rename then moves it at once, and a finished
-                // export cannot take the slot from a typed name.
-                Button("Song Settings…", systemImage: "slider.horizontal.3") { router.sheet = .renameSong }
-                    .disabled(documents.packageIsBusy)
                 Menu("Open", systemImage: "folder") {
                     ForEach(documents.songs) { song in
                         Button {
@@ -1421,31 +1523,85 @@ struct SongMenu: View {
                     }
                 }
                 .disabled(documents.songs.isEmpty)
+                // The Song page: name, swing, tempo changes. Not while an import, an export, a take or
+                // the media load uses the package: a rename then moves it at once, and a finished
+                // export cannot take the slot from a typed name.
+                Button("Song Settings…", systemImage: "slider.horizontal.3") { router.sheet = .renameSong }
+                    .disabled(documents.packageIsBusy)
                 // The song itself, with its audio, for another device running Echoel Studio.
-                Button("Share Song…", systemImage: "square.and.arrow.up.on.square") {
+                Button(store.project.hasRecordedBodyData ? "Share Song without Recorded Body Data…" : "Share Song…",
+                       systemImage: "square.and.arrow.up.on.square") {
                     Task {
                         if let url = await documents.shareSong(plugins: engine.plugins) { router.share(url) }
                     }
                 }
                 .disabled(documents.isExporting)
+                if store.project.hasRecordedPhoneMotion {
+                    Button("Share Song Including Recorded Phone Motion…", systemImage: "square.and.arrow.up.on.square") {
+                        // Consent applies to the song the user selected, never a later document.
+                        let generation = store.documentGeneration
+                        Task { @MainActor in
+                            guard generation == store.documentGeneration else { return }
+                            if let url = await documents.shareSong(plugins: engine.plugins,
+                                                                   recordedBodyData: .includePhoneMotion) {
+                                router.share(url)
+                            }
+                        }
+                    }
+                    .accessibilityHint("Includes saved movement control curves in the shared project. Other recorded body sources stay out.")
+                    .disabled(documents.isExporting)
+                }
                 // Every sound, video and picture the device holds for Echoel, to hear and place (Recovery 7).
                 Button("Browser…", systemImage: "square.grid.2x2") { router.sheet = .browser }
                 // A Standard MIDI File as new instrument tracks; an empty song takes its tempo and meter.
+                Button("Import 10.79 Take…", systemImage: "music.note.list") { router.sheet = .importEarlierTake }
                 Button("Import MIDI…", systemImage: "square.and.arrow.down") { router.sheet = .importMIDI }
                 // The song's subtitles, from Transcribe on a part's hold menu, to edit (SUBS).
                 Button("Subtitles…", systemImage: "captions.bubble") { router.sheet = .subtitles }
+            }
+            Section(StudioPlace.connectSection.title) {
+                Button(StudioPlace.jam.title, systemImage: "person.2.wave.2") { router.sheet = .jam }
+                BodySourceMenu()
+                Button(StudioPlace.lightShowMenu.title, systemImage: "light.max") { router.sheet = .lightShow }
+                Button(StudioPlace.connections.title, systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }
+                WatchRemoteMenu()
+                midiMenu
+                Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
+            }
+            Section(StudioPlace.composeSection.title) {
                 keyAndScale
                 timeSignatureMenu
                 // Bar and note lengths at the song's tempo, exactly, in s, ms, Hz, samples and frames.
-                Button("Tempo Calculator…", systemImage: "metronome") { router.sheet = .tempoCalculator }
-                // What a genre is usually made of; "Use Style" sets the parts ticked, one undo step.
+                Button(StudioPlace.tempoCalculator.title, systemImage: "metronome") { router.sheet = .tempoCalculator }
                 // Which key the notes on keys fit best: a proposal, set only by Use for Song.
-                Button("Find Key…", systemImage: "key") { router.sheet = .keyFinder }
-                Button("Styles…", systemImage: "music.note.list") { router.sheet = .styles }
+                Button(StudioPlace.findKey.title, systemImage: "key") { router.sheet = .keyFinder }
+                Button(StudioPlace.styles.title, systemImage: "music.note.list") { router.sheet = .styles }
                 // A chord sketch in the song's key: a proposal, written only by Add to Track.
-                Button("Idea…", systemImage: "lightbulb") { router.sheet = .idea }
+                Button(StudioPlace.idea.title, systemImage: "lightbulb") { router.sheet = .idea }
             }
-            Section("Export") {
+            Section(StudioPlace.playAndSyncSection.title) {
+                // Every track at its pan's place around you, for headphones (Recovery 5). Only what
+                // you hear: the song and the stereo export stay as they are.
+                Toggle(isOn: Binding(get: { engine.headphoneSpatial }, set: { engine.setHeadphoneSpatial($0) })) {
+                    Label("Headphone Spatial Monitor", systemImage: "headphones")
+                }
+                // Wireless headphones play later than they report: tap along once on the speaker
+                // and once on them (week 50).
+                Button("Headphone Offset…", systemImage: "ear") { router.sheet = .outputOffset }
+                // How hard the engine works and how late the route plays, under the transport.
+                Toggle(isOn: $showsRenderLoad) {
+                    Label("Show Render Load", systemImage: "speedometer")
+                }
+                // Flow from the song itself, next to the other things a tempo can follow — before,
+                // only the Instrument page could turn it on (hidden-features audit 2026-11-20, #3).
+                if let flow {
+                    Toggle(isOn: Binding(get: { flow.lock == .flow }, set: { flow.setLock($0 ? .flow : .fixed) })) {
+                        Label("Follow Pulse (Flow)", systemImage: "heart")
+                    }
+                    .disabled(!flow.canFlow && flow.lock != .flow)
+                }
+            }
+            Section(StudioPlace.exportSection.title) {
                 // Why the entries below are dimmed, as a line of the menu that cannot be tapped
                 // (W18, m15): a song like Four Tracks opens with every one of them off.
                 if let reason = exportWaitReason { Text(reason) }
@@ -1467,13 +1623,7 @@ struct SongMenu: View {
                 wavLoudnessMenu
                 // One file per track and return the mix hears, for another DAW.
                 Button("Export Stems…", systemImage: "square.stack.3d.up") {
-                    Task {
-                        let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
-                        if let folder = await documents.exportStems(plugins: engine.plugins) {
-                            if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                            router.share(folder)
-                        }
-                    }
+                    shareStems(forREAPER: false)
                 }
                 .disabled(documents.isExporting || !store.project.arrangementHasSound)
                 Button("Export MIDI…", systemImage: "pianokeys") {
@@ -1485,42 +1635,8 @@ struct SongMenu: View {
                     .disabled(documents.isExporting || VideoPlan.program(of: store.project).isEmpty)
                 moreFormatsMenu
             }
-            Section("Play and Sync") {
-                // Every track at its pan's place around you, for headphones (Recovery 5). Only what
-                // you hear: the song and the stereo export stay as they are.
-                Toggle(isOn: Binding(get: { engine.headphoneSpatial }, set: { engine.setHeadphoneSpatial($0) })) {
-                    Label("Headphone Spatial Monitor", systemImage: "headphones")
-                }
-                // Wireless headphones play later than they report: tap along once on the speaker
-                // and once on them (week 50).
-                Button("Headphone Offset…", systemImage: "ear") { router.sheet = .outputOffset }
-                // Flow from the song itself, next to the other things a tempo can follow — before,
-                // only the Instrument page could turn it on (hidden-features audit 2026-11-20, #3).
-                if let flow {
-                    Toggle(isOn: Binding(get: { flow.lock == .flow }, set: { flow.setLock($0 ? .flow : .fixed) })) {
-                        Label("Follow Pulse (Flow)", systemImage: "heart")
-                    }
-                    .disabled(!flow.canFlow && flow.lock != .flow)
-                }
-            }
-            Section("Connect") {
-                // OSC, ADM-OSC, Art-Net and sACN out (wave W4): every one off until switched on there.
-                Button("Connections…", systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }
-                Button("Light Show…", systemImage: "light.max") { router.sheet = .lightShow }
-                // Clock out and in, MPE Out, MIDI 2.0, Network MIDI and timecode, in one submenu.
-                midiMenu
-                // The body as a source (wave W1): off until chosen here — the chest strap or the rear
-                // camera, one at a time; only then does iOS ask for Bluetooth or the camera. The pulse
-                // shows beside Record while it is measured.
-                BodySourceMenu()
-                Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
-                // Phones in one room play to one bar (W16): off until the musician hosts or joins.
-                Button("Jam…", systemImage: "person.2.wave.2") { router.sheet = .jam }
-            }
-            Section("App") {
-                if agent.isOffered {
-                    Button("Assistant…", systemImage: "text.bubble") { router.sheet = .agent }
-                }
+            Section(StudioPlace.appSection.title) {
+                Button("EchoelAI…", systemImage: "music.note.list") { router.sheet = .agent }
                 Button("Echoelmusic Plugins…", systemImage: "puzzlepiece.extension") { router.sheet = .store }
                 // Short chapters on what this build does and where its controls are (Recovery 8).
                 Button(StudioPlace.learn.title, systemImage: "book") { router.sheet = .learn }
@@ -1555,8 +1671,7 @@ struct SongMenu: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Song \(documents.songTitle)")
-        // What the menu holds, by its sections, not only its first two entries (W18, m16).
-        .accessibilityHint("Songs, export, sync, connections and About. Songs save automatically.")
+        .accessibilityHint("Start or open a song, join a jam, choose body sources or lights, compose and export. Songs save automatically.")
         .onAppear { documents.refresh() }
     }
 
@@ -1572,6 +1687,16 @@ struct SongMenu: View {
                         Text(choice.title)
                     }
                 }
+            }
+        }
+    }
+
+    private func shareStems(forREAPER: Bool) {
+        Task {
+            let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
+            if let folder = await documents.exportStems(plugins: engine.plugins, forREAPER: forREAPER) {
+                if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
+                router.share(folder)
             }
         }
     }
@@ -1593,19 +1718,22 @@ struct SongMenu: View {
                 }
             }
             .disabled(documents.isExporting || !store.project.arrangementHasSound)
-            // Every track on the master as an audio object, the returns as a stereo bed, in one
-            // Broadcast Wave file with ADM metadata, for an immersive renderer or a DAW that
-            // imports ADM.
-            Button("Export ADM BWF (immersive)…", systemImage: "dot.radiowaves.left.and.right") {
-                Task {
-                    let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
-                    if let url = await documents.exportADMBWF(plugins: engine.plugins) {
-                        if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                        router.share(url)
+            ForEach(DocumentController.ImmersiveFormat.allCases, id: \.self) { format in
+                Button(format.menuTitle, systemImage: "dot.radiowaves.left.and.right") {
+                    if format == .iamf {
+                        router.sheet = .exportIAMF
+                        return
+                    }
+                    Task {
+                        let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
+                        if let url = await documents.exportImmersive(format, plugins: engine.plugins) {
+                            if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
+                            router.share(url)
+                        }
                     }
                 }
+                .disabled(documents.isExporting || !store.project.arrangementHasSound)
             }
-            .disabled(documents.isExporting || !store.project.arrangementHasSound)
             // The arrangement's video and audio regions as an edit decision list with the
             // files beside it, for DaVinci Resolve and any editor (PRO-W1).
             Menu("Export EDL for Resolve", systemImage: "list.and.film") {
@@ -1626,6 +1754,10 @@ struct SongMenu: View {
                 }
             }
             .disabled(documents.isExporting || !store.project.tracks.contains { !$0.regions.isEmpty })
+            Button("Export REAPER Project…", systemImage: "square.stack.3d.up") {
+                shareStems(forREAPER: true)
+            }
+            .disabled(documents.isExporting || !store.project.arrangementHasSound)
             // The song as a DAWproject — tracks, clips, notes, tempo, markers and the audio — for
             // Bitwig, Studio One, Cubase and other DAWs (PRO-W2).
             Button("Export DAWproject", systemImage: "square.and.arrow.up.on.square") {
@@ -1696,6 +1828,9 @@ struct SongMenu: View {
             }
             .pickerStyle(.menu)
             Menu("Concert Pitch \u{00B7} A = \(NumberText.string(context.concertPitch, decimals: 2, unit: "Hz"))") {
+                Button("Enter A4 Frequency…", action: enterConcertPitch)
+                    .disabled(pad == nil)
+                Divider()
                 ForEach(MusicalContext.concertPitchPresets, id: \.title) { preset in
                     Button {
                         pick(.concertPitch, preset.hertz)
@@ -1721,6 +1856,19 @@ struct SongMenu: View {
         } label: {
             Label("Key \u{00B7} \(context.title)", systemImage: "music.note")
         }
+    }
+
+    private func enterConcertPitch() {
+        guard let pad, let descriptor = store.project.descriptor(for: .concertPitch),
+              let format = NumberEntryFormat(descriptor) else { return }
+        let generation = store.documentGeneration
+        pad.open(NumberPadRequest(owner: "project.concertPitch", title: "Concert Pitch · A4",
+                                  format: format, range: descriptor.range,
+                                  value: store.project.context.concertPitch, standard: descriptor.defaultValue,
+                                  acceptsEntry: { MusicalContext.typedConcertPitch($0) != nil }) { typed in
+            guard store.documentGeneration == generation else { return }
+            pick(.concertPitch, typed)
+        })
     }
 
     /// The song's scale, its choices on the shelves of `Scale.Shelf` rather than in one long list. A
@@ -1836,6 +1984,7 @@ struct SongMenu: View {
             // One external clock at a time: while a jam's host sets the pace, this waits.
             .disabled(jam?.followsJam == true)
             mpeMenu
+            mpeRecordingMenu
             midi2Menu
             Toggle(isOn: Binding(get: { midi.networkEnabled }, set: { midi.setNetwork($0) })) {
                 Label("Network MIDI", systemImage: "network")
@@ -1897,6 +2046,77 @@ struct SongMenu: View {
             Divider()
             Text("The other device or app must support MIDI 2.0.")
             MIDI2UnheardLine()
+        }
+    }
+
+    private var mpeRecordingMenu: some View {
+        Menu("MPE and MIDI 2.0 Recording", systemImage: "pianokeys") {
+            Menu("Live MIDI Thru", systemImage: "cable.connector") {
+                if let pair = engine.mpe.livePair {
+                    Text("\(pair.input.name) to \(pair.output.name)")
+                    Button("Stop Live Thru") { engine.mpe.stopLiveThru() }
+                }
+                Text("Choose a MIDI 1.0 controller and a separate hardware output. Turn off MPE Out for that output first.")
+                ForEach(midi.mpeInputs.filter { midi.canMonitor($0) }) { input in
+                    Menu(input.name) {
+                        ForEach(engine.mpe.liveOutputs.filter { engine.mpe.canMonitor(input, on: $0) }) { output in
+                            Button(output.name) { midi.monitor(input, on: output) }
+                        }
+                    }
+                }
+            }
+            Toggle(isOn: Binding(get: { recording.keepsMPEPerformance }, set: { recording.keepsMPEPerformance = $0 })) {
+                Text("Keep Original MIDI Performance")
+                Text("MPE uses the monitored input or first member-channel strike. With MIDI 2.0 In, the first native input played keeps its groups, note attributes and full-resolution gestures.")
+            }
+            .disabled(recording.isRecording)
+            if engine.mpe.isAuditioningOriginal {
+                Button("Stop Original Audition") { engine.mpe.stopOriginal() }
+            }
+            ForEach(store.project.tracks) { track in
+                let clips = track.clips.filter { documents.mpeClips.contains($0.id) || documents.midi2Clips.contains($0.id) }
+                if !clips.isEmpty {
+                    Menu(track.name) {
+                        ForEach(clips) { clip in
+                            Menu(clip.name) {
+                                originalActions(for: clip, on: track.id)
+                            }
+                        }
+                    }
+                }
+            }
+            if let error = engine.mpe.lastError { Text(error) }
+        }
+    }
+
+    @ViewBuilder private func originalActions(for clip: Clip, on track: TrackID) -> some View {
+        if documents.mpeClips.contains(clip.id) {
+            Button("Edit Recorded Expression…") { router.sheet = .mpePoints(track, clip.id) }
+            Button("Share Recorded MIDI…") {
+                if let url = documents.exportOriginalMPE(clip) { router.share(url) }
+            }
+            ForEach(engine.mpe.destinations) { destination in
+                Button("Audition on \(destination.name)") {
+                    if let url = documents.originalMPEFile(clip.id) {
+                        engine.mpe.auditionOriginal(url, on: destination)
+                    }
+                }
+                .disabled(engine.isPlaying || recording.isRecording)
+            }
+        }
+        if documents.midi2Clips.contains(clip.id) {
+            Button("Share Original MIDI 2.0 Clip…") {
+                if let url = documents.exportOriginalMPE(clip, format: .midi2) { router.share(url) }
+            }
+            if engine.mpe.midi2Destinations.isEmpty { Text("Connect a MIDI 2.0 destination to audition.") }
+            ForEach(engine.mpe.midi2Destinations) { destination in
+                Button("Play Original MIDI 2.0 on \(destination.name)") {
+                    if let file = documents.originalMPEFile(clip.id, format: .midi2) {
+                        engine.mpe.auditionOriginal(file, on: destination, format: .midi2)
+                    }
+                }
+                .disabled(engine.isPlaying || recording.isRecording)
+            }
         }
     }
 
@@ -2058,6 +2278,27 @@ private struct LocateKeys: View {
             engine.locate(to: marker)
         default:
             engine.locate(to: ShortcutMap.locate(action, from: from, meter: engine.playedMeterMap(of: project)))
+        }
+    }
+}
+
+/// What the transport's Play key does, in one place for the key and for VoiceOver's Magic Tap:
+/// restart audio that stalled, call off a jam start that waits for its bar line, stop (a running
+/// take ends with the song), or play, on the jam's next bar line where this phone hosts one.
+/// Nothing while audio could not start, when the key is dimmed.
+@MainActor
+enum PlayStopKey {
+    static func press(engine: AudioEngine, recording: RecordController, jam: JamSession?) {
+        if engine.isStalled {
+            engine.restartAudio()
+        } else if !engine.isRunning {
+            return
+        } else if jam?.startIsPending == true {
+            jam?.cancelPendingStart()
+        } else if engine.isPlaying {
+            Task { await recording.stopTransport() }
+        } else if jam?.playOnTheNextBar() != true {
+            engine.play()
         }
     }
 }

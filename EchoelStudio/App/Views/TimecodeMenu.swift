@@ -5,6 +5,7 @@ import SwiftUI
 /// outputs it goes to, and the source to chase. Everything is off until chosen here. A leaf: it
 /// reads only settings that change when the musician picks one (Law 6).
 struct TimecodeMenu: View {
+    @Environment(MIDIInput.self) private var midi
     @Environment(AudioEngine.self) private var engine
 
     var body: some View {
@@ -54,14 +55,24 @@ struct TimecodeMenu: View {
 
     /// One external clock at a time: while a MIDI clock or a jam's host sets the pace, this waits.
     private var chaseMenu: some View {
-        Menu("Chase MTC") {
+        let ownSource = engine.timecode.virtualSourceID
+        let available = midi.sources.filter { $0.id != ownSource }
+        return Menu("Chase MTC") {
             Button { engine.timecodeChase.chase(nil) } label: {
                 choice("Off", chosen: engine.timecodeChase.chased == nil)
             }
-            ForEach(engine.timecodeChase.sources) { source in
+            // MIDIInput already discovers endpoints before a chase has ever been enabled.
+            ForEach(available) { source in
                 Button { engine.timecodeChase.chase(source.id) } label: {
                     choice(source.name, chosen: engine.timecodeChase.chased == source.id)
                 }
+            }
+            if let error = engine.timecodeChase.lastError {
+                Text(error)
+            } else if let chosen = engine.timecodeChase.chased, !available.contains(where: { $0.id == chosen }) {
+                Text("Waiting for the selected MIDI source to reconnect.")
+            } else if available.isEmpty {
+                Text("No MIDI timecode sources connected.")
             }
         }
         .disabled(engine.followsExternalClock)

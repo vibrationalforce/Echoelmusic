@@ -29,8 +29,8 @@ public struct HeartRateMeasurement: Equatable, Sendable {
     public init?(_ bytes: [UInt8]) {
         guard let flags = bytes.first else { return nil }
         let wideRate = flags & 0x01 != 0
-        let contactSupported = flags & 0x02 != 0
-        let contactDetected = flags & 0x04 != 0
+        let contactSupported = flags & 0x04 != 0
+        let contactDetected = flags & 0x02 != 0
         let energyPresent = flags & 0x08 != 0
         let intervalsPresent = flags & 0x10 != 0
         guard !(contactSupported && !contactDetected) else { return nil }
@@ -44,9 +44,13 @@ public struct HeartRateMeasurement: Equatable, Sendable {
             beatsPerMinute = Int(bytes[index])
             index += 1
         }
-        if energyPresent { index += 2 }
+        if energyPresent {
+            guard index + 1 < bytes.count else { return nil }
+            index += 2
+        }
         var intervals: [Double] = []
         if intervalsPresent {
+            guard index + 1 < bytes.count else { return nil }
             while index + 1 < bytes.count {
                 let raw = Int(bytes[index]) | Int(bytes[index + 1]) << 8
                 intervals.append(Double(raw) * 1_000 / 1_024)

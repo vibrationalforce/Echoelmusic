@@ -12,13 +12,14 @@ public struct FieldHapticPulse: Equatable, Sendable {
     public static let maximumIntensity = 0.65
 
     /// A beat poll may arrive just after the grid line. Never replay missed beats.
-    static func at(_ tick: Tick, meter: MeterMap, limit: Double) -> Self? {
+    static func at(_ tick: Tick, meter: MeterMap, limit: Double, strength: Double?) -> Self? {
         guard tick >= 0, tick <= MusicalTime.maximumTick, limit.isFinite, limit > 0,
+              let strength, strength.isFinite, strength > 0,
               tick - meter.beatStart(at: tick) < max(1, meter.ticksPerBeat(at: tick) / 4) else { return nil }
         let position = TimelineGeometry.position(at: tick, meter: meter)
         let downbeat = position.beat == 1
         return Self(position: position, zone: .localDevice, texture: downbeat ? .crisp : .rounded,
-                    intensity: min(limit, maximumIntensity) * (downbeat ? 1 : 0.55))
+                    intensity: min(limit, maximumIntensity) * (downbeat ? 1 : 0.55) * min(1, strength))
     }
 }
 
@@ -79,7 +80,8 @@ public final class FieldHaptics {
 
     /// Read the existing audible transport clock on the UI actor. Leave at least 125 ms
     /// between two physical requests, including across seeks, restarts and tempo changes.
-    public func observe(tick: Tick, meter: MeterMap, uptime: Double) {
+    /// Strength shapes the beat's amplitude. A missing source leaves that beat silent.
+    public func observe(tick: Tick, meter: MeterMap, uptime: Double, strength: Double? = 1) {
         guard state == .armed else { return }
         guard available else { shutDown(.unavailable); return }
         guard uptime.isFinite, uptime >= 0, tick >= 0, tick <= MusicalTime.maximumTick else { return }
@@ -87,7 +89,7 @@ public final class FieldHaptics {
         guard beat != previousBeat else { return }
         previousBeat = beat
         guard lastTime.map({ uptime - $0 >= 0.125 }) ?? true,
-              let pulse = FieldHapticPulse.at(tick, meter: meter, limit: limit) else { return }
+              let pulse = FieldHapticPulse.at(tick, meter: meter, limit: limit, strength: strength) else { return }
         do {
             try output.play(pulse)
             lastTime = uptime

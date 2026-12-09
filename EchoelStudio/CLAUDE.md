@@ -16,6 +16,20 @@ under `Sources/Echoelmusic` has its own law in `Sources/CLAUDE.md` (moved there 
 its PRODUCT rules do not apply here. Its engineering lessons do, and the ones that matter are
 restated below so nothing has to be fished out of the long file.
 
+## Current Studio feature evidence and Claude Code handover
+
+For ANY Studio feature, release, cross-platform or plugin decision, load
+[`FEATURE_MATRIX.md`](FEATURE_MATRIX.md) and its source
+[`FEATURE_MATRIX.json`](FEATURE_MATRIX.json), then
+[`FEATURE_MATRIX_HANDOVER.md`](FEATURE_MATRIX_HANDOVER.md).
+Run `python3 EchoelStudio/Support/CI/check_feature_matrix.py` (manual read-only
+contract gate) before changing a matrix row. The 130 entries distinguish sources,
+open stacked Draft PRs, independently decoded references and physical release
+evidence. The public v10 `docs/dev/FEATURE_MATRIX.md` is HISTORICAL; do not
+substitute its `LIVE` labels for a shipping Studio feature. The private
+`echoelmusic-intern` memory must be separately authorized; do not reproduce it
+in this public tree. Never interpret a passed compile job as a device acceptance.
+
 ## Layout
 
 | Path | What | Depends on |
@@ -23,8 +37,9 @@ restated below so nothing has to be fished out of the long file.
 | `Core/` | Swift package `EchoelCore`: project document, commands, command catalog, undo, codec, parameters, tempo map | Foundation, Observation |
 | `DSP/` | Swift package `EchoelDSP`: oscillator, filter, envelope, PolySynth, drum kit, sampler, EQ/compressor/delay/reverb, loudness (BS.1770) and true peak — pure processors, render-thread safe, no Core | Foundation |
 | `Engine/` | Swift package with three libraries. `EchoelKernels`: the instrument and effect kernels (synth, drums, sampler, EQ/compressor/delay/reverb), the synth patch mapping, the demo gate, and the protocols a hosted unit plays through (`HostedInstrument`, `HostedProcessor`). `EchoelEngine`: snapshot, sample-accurate sequencer, mixer, meters, metronome, offline render — render thread, pure Swift, tested offline. `EchoelHost`: the Audio Unit side — `HostedUnit`/`HostedEffect` (a loaded unit for the engine), `StandardEffectUnit` (our effect as an Audio Unit), `SampleFile`; the only place AVFoundation/AudioToolbox enter the package. **Host never depends on Engine**, so the extension can drop the engine (S-26 D1.4) | Kernels: EchoelCore, EchoelDSP, Synchronization · Engine: EchoelKernels plus those · Host: EchoelKernels, EchoelCore, Synchronization, AVFoundation, AudioToolbox |
+| `Native/` | unsigned Mac app and AUv3, Vision Pro track positioning, Watch transport and Apple TV stage monitor | the same project commands and platform-specific UI |
 | `App/` | the app (XcodeGen spec `project.yml`): design system, AVAudioEngine glue, media import, views | EchoelCore, EchoelDSP, EchoelKernels, EchoelEngine, EchoelHost |
-| `Plugins/AUv3/` | the ONE AUv3 extension `EchoelPlugins` under `com.echoelmusic.app.auv3` (the only registered Audio Unit id): Synth `eSyn`, Drums `eDrm`, Sampler `eSmp`, the 32 standard effects `xEQ5` … `xTub` (`StandardEffect.extensionComponent`; the one list, which `OwnPlugin.effects` describes), plus `echl` (the earlier app's instrument, kept so saved host sessions open). ONE purchase unlocks the instruments (`PluginUnlock` in `Plugins/Shared/PluginUnlock.swift`, compiled into app and extension, `com.echoelmusic.app.pro` — not in `EchoelCore`: the open packages do not know that anything is sold, 2026-10-19); the effects are free and never demo-locked. Until the purchase is on sale (`PluginUnlock.isOnSale`, false since 2026-11-10) the instruments are not locked either, and the store page offers nothing to buy; the value turns `true` in the build that goes to review with the product. Never add a second extension or product: no other id is registered | EchoelCore, EchoelDSP, EchoelKernels, EchoelHost — never EchoelEngine (since S-26 D1.4) |
+| `Plugins/AUv3/` | the ONE AUv3 extension `EchoelPlugins` under `com.echoelmusic.app.auv3` (the only registered Audio Unit id): Synth `eSyn`, Drums `eDrm`, Sampler `eSmp`, the 40 standard effects `xEQ5` … `xDpL` (`StandardEffect.extensionComponent`; the one list, which `OwnPlugin.effects` describes), plus `echl` (the earlier app's instrument, kept so saved host sessions open). ONE purchase unlocks the instruments (`PluginUnlock` in `Plugins/Shared/PluginUnlock.swift`, compiled into app and extension, `com.echoelmusic.app.pro` — not in `EchoelCore`: the open packages do not know that anything is sold, 2026-10-19); the effects are free and never demo-locked. Until the purchase is on sale (`PluginUnlock.isOnSale`, false since 2026-11-10) the instruments are not locked either, and the store page offers nothing to buy; the value turns `true` in the build that goes to review with the product. Never add a second extension or product: no other id is registered | EchoelCore, EchoelDSP, EchoelKernels, EchoelHost — never EchoelEngine (since S-26 D1.4) |
 | `Plugins/Shared/` | the extension's building blocks: the one instrument unit (`InstrumentAudioUnit` over an `InstrumentKernel`), the principal-class base (demo lock, license, controls), controls from the parameter tree. An extension adds only its `makeUnit` | EchoelCore, EchoelKernels, EchoelHost — never EchoelEngine |
 
 This table is the layout P0 left (S-26 D1, 2026-10-22); NEUSTART §3.4 was the proposal before it.
@@ -59,10 +74,10 @@ A module may depend only on modules below it — never the other way round.
     the one purchase; the extension asks StoreKit only when the shared record says nothing,
     `PluginLicense`); Network MIDI, off until its toggle in the Song menu (`MIDIInput.setNetwork`);
     the live stream, off until Go Live (`StreamPublisher`); the Connections module, each connection
-    off until switched on (`UDPSender`); and the Jam (W16), MultipeerConnectivity, off until the
+    off until switched on (`UDPSender`); the paired Watch transport, enabled on the iPhone; the local Apple TV stage monitor, enabled for the selected peer (`StageMonitorLink`); and the Jam (W16), MultipeerConnectivity, off until the
     musician hosts or joins one on its page (Song menu, Connect, Jam…) — `JamLink`. A new connection
     is off by default, shows in the Song menu's Connect section, and joins that list in the same commit.
-    Measure, do not trust this line: `git grep -n -E "import (Network|StoreKit|MultipeerConnectivity|HaishinKit|RTMPHaishinKit|SRTHaishinKit)\b|URLSession|NWConnection|MIDINetworkSession" -- 'EchoelStudio/**/*.swift'`.
+    Measure, do not trust this line: `git grep -n -E "import (Network|StoreKit|MultipeerConnectivity|WatchConnectivity|HaishinKit|RTMPHaishinKit|SRTHaishinKit)\b|URLSession|NWConnection|MIDINetworkSession|WCSession" -- 'EchoelStudio/**/*.swift'`.
 
 ## Build lessons (each cost one red CI round, 2026-10-17)
 
@@ -132,7 +147,7 @@ where `EchoelHost` is not declared at all; it measures and does not block the me
 **Shipping to TestFlight:** bump `EchoelStudio/RELEASE` and push —
 `.github/workflows/studio-testflight.yml` archives, signs (App Store Connect API key, automatic
 signing), checks that `EchoelPlugins.appex` is inside and uploads build `10000 + run number` of
-version 11.0.0. Only bump it on a commit whose `Echoel Studio` run is green. The earlier app's
+the version in `project.yml` (`MARKETING_VERSION`, 1.0 since 2026-12-04; 11.0.0 up to build 10098). Only bump it on a commit whose `Echoel Studio` run is green. The earlier app's
 `.deploy/release` trigger is frozen, so the two never alternate on the same record.
 
 Since 2026-10-20 `EchoelStudio/**` starts the auto-merge, and the `Echoel Studio` run

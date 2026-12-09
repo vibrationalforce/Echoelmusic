@@ -18,9 +18,9 @@
 //     including `never-ran` and `timeout`. Absence is refusal, never approval.
 //  3. both upload workflows take ONE concurrency group. Pinned as the shared NAME, not as a
 //     place: a later move of the group between job and workflow level is legitimate (#364).
-//  4. App Store Connect is asked twice: a sign-in BEFORE the step that revokes certificates,
+//  4. App Store Connect is asked twice: a sign-in BEFORE Studio prepares a signing identity,
 //     and a processing check AFTER the export. ⚠️ The order of the first is the point — a sign-in
-//     after `setup_signing` would revoke certificates with a key that cannot sign in.
+//     after signing setup would request an identity before checking access to the app.
 //  5. the summary carries the version the archive carries, not a literal.
 //  6. a failure log is scrubbed of the team ID before it is kept as an artifact. GitHub masks
 //     secrets in the job log only, never inside an uploaded file.
@@ -84,8 +84,8 @@ final class TheStudioUploadWaitsForItsGateTests: XCTestCase {
         let studio = try rawFile(Self.upload)
         let legacy = try rawFile(Self.legacyUpload)
         XCTAssertNotNil(studio.range(of: lock, options: .regularExpression), """
-            The Studio upload no longer takes the `apple-signing` group. fastlane setup_signing \
-            revokes every development certificate; two signing runs at once revoke each other's.
+            The Studio upload no longer takes the `apple-signing` group. A legacy signing job \
+            could revoke the Studio identity during the archive.
             """)
         XCTAssertNotNil(legacy.range(of: lock, options: .regularExpression), """
             testflight.yml no longer takes the `apple-signing` group, so a legacy dispatch can \
@@ -98,7 +98,7 @@ final class TheStudioUploadWaitsForItsGateTests: XCTestCase {
     func testAppStoreConnectIsAskedBeforeSigningAndAfterTheUpload() throws {
         let yml = try rawFile(Self.upload)
         guard let auth = yml.range(of: "ruby scripts/asc-build-state.rb auth"),
-              let signing = yml.range(of: "fastlane ios setup_signing"),
+              let signing = yml.range(of: "fastlane ios setup_signing_studio 2>&1"),
               let export = yml.range(of: "xcodebuild -exportArchive"),
               let wait = yml.range(of: #"ruby scripts/asc-build-state.rb wait "$BUILD" "$VERSION""#)
         else {
@@ -108,7 +108,7 @@ final class TheStudioUploadWaitsForItsGateTests: XCTestCase {
                 """)
         }
         XCTAssertLessThan(auth.lowerBound, signing.lowerBound, """
-            The sign-in runs after setup_signing: certificates are revoked before anyone knows \
+            The sign-in runs after the signing identity is prepared, before anyone knows \
             whether the key can sign in at all.
             """)
         XCTAssertLessThan(export.lowerBound, wait.lowerBound, """

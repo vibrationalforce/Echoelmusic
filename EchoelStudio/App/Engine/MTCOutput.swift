@@ -55,6 +55,14 @@ final class MTCOutput {
         chosen = Set(stored.map { MIDIUniqueID(truncatingIfNeeded: $0) })
     }
 
+    /// A remote app can publish the same display name. Only our own virtual source would form
+    /// a feedback loop, so the chase identifies it by its CoreMIDI unique ID.
+    var virtualSourceID: MIDIUniqueID? {
+        var id: MIDIUniqueID = 0
+        guard source != 0, MIDIObjectGetIntegerProperty(source, kMIDIPropertyUniqueID, &id) == noErr else { return nil }
+        return id
+    }
+
     /// The label of the song's first sample.
     var start: Timecode { Timecode(hours: startHour, minutes: 0, seconds: 0, frames: 0) }
 
@@ -64,6 +72,9 @@ final class MTCOutput {
         pump.set(core: core, sampleRate: sampleRate, latency: latency)
         apply()
     }
+
+    /// The route changed: what follows is scheduled with the latency of the output that sounds now.
+    func setLatency(_ latency: TimeInterval) { pump.setLatency(latency) }
 
     func setOn(_ on: Bool) {
         guard on != isOn else { return }
@@ -193,6 +204,11 @@ final class TimecodePump: Sendable {
             $0.sampleRate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
             $0.latency = Swift.max(0, latency.isFinite ? latency : 0)
         }
+    }
+
+    /// Only the output latency: a route change moved it, nothing else about the output changed.
+    func setLatency(_ latency: TimeInterval) {
+        state.withLock { $0.latency = Swift.max(0, latency.isFinite ? latency : 0) }
     }
 
     func setEndpoints(_ endpoints: [MIDIEndpointRef]) {

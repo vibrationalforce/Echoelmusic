@@ -24,7 +24,7 @@ actor StreamPublisher {
         case closed
     }
 
-    /// One destination's reading, sent to `onUpdate` whenever it changes.
+    /// One destination's reading in the ordered updates feed.
     struct Report: Equatable, Sendable {
         var state: State
         /// Measured upload of this destination, kilobits a second; nil before the first reading.
@@ -36,32 +36,38 @@ actor StreamPublisher {
     private struct Destination {
         let session: any StreamSession
         let format: StreamFormat
+        let attempt: UInt64
+        let connection: Task<Void, any Error>
     }
 
     private var destinations: [UUID: Destination] = [:]
     /// The opens under way. A close ends one, and its `open` then stops instead of going live.
     private var openings = StreamOpenings()
-    private var registered = false
-    /// Called on this actor with every change of a destination's report.
-    private var onUpdate: (@Sendable (UUID, Report) -> Void)?
+    /// The library factory is shared across all runs. Register its transport once.
+    private static let registerTransport = Task<Void, Never> {
+        _ = await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+    }
+    private var retired = false
+    /// Each Go Live owns a fresh publisher, its sessions, its pumps and this ordered report feed.
+    nonisolated let updates: AsyncStream<(UUID, Report)>
+    private let updatesContinuation: AsyncStream<(UUID, Report)>.Continuation
 
-    func setOnUpdate(_ handler: (@Sendable (UUID, Report) -> Void)?) {
-        onUpdate = handler
+    init() {
+        (updates, updatesContinuation) = AsyncStream.makeStream(of: (UUID, Report).self)
     }
 
     /// Opens `target` at `url` (built from its server and key just before, never stored). Returns
     /// once the server accepted the publish, or throws what it said.
     func open(_ target: StreamTarget, url: URL) async throws {
+        guard !retired else { throw StreamPublisherError.stopped }
         let id = target.id
         // Begun before the first `await`: from here to the server's answer a Stop can come in at
         // every one. It ends this attempt (`close`, `closeAll`), and each check below then stops
         // instead of going on.
         let attempt = openings.begin(id)
         defer { openings.finish(attempt, for: id) }
-        if !registered {
-            await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
-            registered = true
-        }
+        await Self.registerTransport.value
+        guard openings.isUnderWay(attempt, for: id) else { throw StreamPublisherError.stopped }
         // What an earlier Go Live left under this id goes first; this attempt stays under way.
         await closeKept(id)
         guard let session = try await StreamSessionBuilderFactory.shared.make(url).setMode(.publish).build() else {
@@ -82,22 +88,31 @@ actor StreamPublisher {
             expectedFrameRate: Double(StreamQuality.framesPerSecond)))
         try await stream.setAudioSettings(AudioCodecSettings(bitRate: target.quality.audioKbps * 1_000))
         let report: @Sendable (Int, Bool) -> Void = { [weak self] kbps, congested in
-            Task { await self?.measured(id, kbps: kbps, congested: congested) }
+            Task { await self?.measured(id, attempt: attempt, kbps: kbps, congested: congested) }
         }
         await stream.setBitRateStrategy(MeasuredBitRate(maximumVideoBitRate: videoBitRate, report: report))
         // Stopped while the session was made: `closeAll` found no destination to close. The
         // session never connected, and it is not kept.
         guard openings.isUnderWay(attempt, for: id) else { throw StreamPublisherError.stopped }
-        destinations[id] = Destination(session: session, format: target.format)
+        // HaishinKit can be asleep between retries with no connected socket for close() to
+        // close. Stop cancels this task as well as closing the session.
+        let connection = Task {
+            try Task.checkCancellation()
+            try await session.connect { [weak self] in
+                Task { await self?.dropped(id, attempt: attempt) }
+            }
+        }
+        destinations[id] = Destination(session: session, format: target.format, attempt: attempt, connection: connection)
         publish(id, Report(state: .connecting))
         do {
-            try await session.connect { [weak self] in
-                Task { await self?.dropped(id) }
-            }
+            try await connection.value
         } catch {
             // Stopped while it connected: `close` closed the session, and that is no failure of
             // the server's to show. A newer open's destination under this id is not touched.
-            guard openings.isUnderWay(attempt, for: id) else { throw StreamPublisherError.stopped }
+            guard openings.isUnderWay(attempt, for: id) else {
+                try? await session.close()
+                throw StreamPublisherError.stopped
+            }
             destinations[id] = nil
             publish(id, Report(state: .failed(Self.describe(error))))
             throw error
@@ -114,8 +129,10 @@ actor StreamPublisher {
     /// A picture of one shape, to every open destination in that shape.
     func append(_ frame: FieldStreamSource.Frame) async {
         nonisolated(unsafe) let buffer = frame.sampleBuffer
-        for destination in destinations.values where destination.format == frame.format {
-            await destination.session.stream.append(buffer)
+        for (id, destination) in destinations where destination.format == frame.format {
+            let stream = await destination.session.stream
+            guard !retired, destinations[id]?.attempt == destination.attempt else { continue }
+            await stream.append(buffer)
         }
     }
 
@@ -124,8 +141,10 @@ actor StreamPublisher {
     func append(_ block: MasterAudioTap.Block) async {
         nonisolated(unsafe) let buffer = block.buffer
         nonisolated(unsafe) let time = block.time
-        for destination in destinations.values {
-            await destination.session.stream.append(buffer, when: time)
+        for (id, destination) in destinations {
+            let stream = await destination.session.stream
+            guard !retired, destinations[id]?.attempt == destination.attempt else { continue }
+            await stream.append(buffer, when: time)
         }
     }
 
@@ -145,14 +164,17 @@ actor StreamPublisher {
     /// Closes the destination kept under `id`. An open under way for it goes on.
     private func closeKept(_ id: UUID) async {
         guard let destination = destinations.removeValue(forKey: id) else { return }
+        destination.connection.cancel()
         try? await destination.session.close()
-        publish(id, Report(state: .closed))
+        if destinations[id] == nil { publish(id, Report(state: .closed)) }
     }
 
     func closeAll() async {
+        retired = true
         // Also the destinations still being made, which `destinations` does not hold yet.
         openings.closeAll()
         for id in Array(destinations.keys) { await close(id) }
+        updatesContinuation.finish()
     }
 
     // MARK: - Reports
@@ -161,11 +183,11 @@ actor StreamPublisher {
 
     private func publish(_ id: UUID, _ report: Report) {
         reports[id] = report
-        onUpdate?(id, report)
+        updatesContinuation.yield((id, report))
     }
 
-    private func measured(_ id: UUID, kbps: Int, congested: Bool) {
-        guard destinations[id] != nil, var report = reports[id] else { return }
+    private func measured(_ id: UUID, attempt: UInt64, kbps: Int, congested: Bool) {
+        guard !retired, destinations[id]?.attempt == attempt, var report = reports[id] else { return }
         report.sentKbps = kbps
         report.isCongested = congested
         guard report != reports[id] else { return }
@@ -173,8 +195,11 @@ actor StreamPublisher {
     }
 
     /// The server or the network closed a live destination and the stack's own retries are spent.
-    private func dropped(_ id: UUID) {
-        guard destinations.removeValue(forKey: id) != nil else { return }
+    private func dropped(_ id: UUID, attempt: UInt64) {
+        guard !retired, let destination = destinations[id], destination.attempt == attempt else { return }
+        openings.close(id)
+        destinations[id] = nil
+        destination.connection.cancel()
         publish(id, Report(state: .failed("The server closed the stream.")))
     }
 

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// What the studio can present. One `.sheet(item:)` serves every case — the presentation
 /// chain never grows (the legacy app's black screen came from a growing chain).
 enum StudioSheet: Identifiable, Hashable {
+    case mpePoints(TrackID, ClipID)
     case clipEditor(TrackID)
     /// One clip of a track, as the session or a placement in the arrangement opens it.
     case clip(TrackID, ClipID)
@@ -15,17 +16,19 @@ enum StudioSheet: Identifiable, Hashable {
     case importAudio(TrackID, Tick)
     /// Pick a Standard MIDI File to add to the song as instrument tracks.
     case importMIDI
+    case importEarlierTake
     /// Pick an audio file for the click to play, on this device (`ClickSoundFile`).
     case clickSound
     /// Pick an audio file to become a clip in an audio track's session slot.
     case importClip(TrackID, SceneID)
     /// A track's insert effects.
     case effects(TrackID)
+    case spatialObject(TrackID)
     /// The master's insert effects.
     case masterEffects
     /// Echoel's own Audio Units, to buy for other apps.
     case store
-    /// The assistant: change the song by asking.
+    /// Local MIDI phrase continuation, composition plans and song tools.
     case agent
     /// What Echoel is, what this build holds, and what happens to the musician's data.
     case about
@@ -53,6 +56,7 @@ enum StudioSheet: Identifiable, Hashable {
     case cameraTake(TrackID?)
     /// The song as an MP4: frame, fit, codec, whole song or a stretch of bars.
     case exportVideo
+    case exportIAMF
     /// The live stream: destinations, Go Live and Stop (wave W14).
     case streaming
     /// OSC, ADM-OSC, Art-Net and sACN out, each off until switched on here (wave W4).
@@ -78,6 +82,8 @@ enum StudioSheet: Identifiable, Hashable {
     case browser
     /// The headphone offset: tap along on the speaker and on the headphones (week 50).
     case outputOffset
+    /// One audio clip's loop points: the part of its file a pass plays, and the loop's length.
+    case loopPoints(ClipID)
 
     var id: Self { self }
 }
@@ -89,7 +95,7 @@ enum StudioSheet: Identifiable, Hashable {
 final class StudioRouter {
     var sheet: StudioSheet?
     /// A finished export or share that found another sheet open. It waits for that one to close
-    /// instead of taking the slot from it — an assistant's typed request, an editor in use, a
+    /// instead of taking the slot from it — a pending song-tool preview, an editor in use, a
     /// file picker (audit 2026-10-23).
     @ObservationIgnored private var waitingShare: URL?
 

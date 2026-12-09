@@ -8,7 +8,7 @@ extension Project {
     /// Every time signature change after tick 0, at rising ticks, a signature a song can have,
     /// on a bar line of the signature before it — and at most `maximumTick`.
     static func validateMeter(signature: TimeSignature, changes: [TimeSignatureChange]) throws {
-        var meter = MeterMap(signature: signature)
+        var meter = MeterMap.Tail(signature: signature)
         var previous: Tick = 0
         for change in changes {
             guard change.tick > previous, change.tick <= MusicalTime.maximumTick else {
@@ -21,7 +21,7 @@ extension Project {
                 throw invalid("timeSignatureChanges", "the change at tick \(change.tick) is not on a bar line")
             }
             previous = change.tick
-            meter = MeterMap(signature: signature, changes: changes.filter { $0.tick <= change.tick })
+            meter.append(change)
         }
     }
 
@@ -80,11 +80,21 @@ extension Project {
         for insert in masterInserts {
             guard insertIDs.insert(insert.id).inserted else { throw CommandError.duplicateID(insert.id.description) }
             guard insert.plugin.role == .effect else { throw Self.invalid("masterInserts", "an insert is not an effect") }
+            guard insert.plugin != ConvolutionInsert.component else {
+                throw Self.invalid("masterInserts", "render impulse responses belong to a track")
+            }
             if let state = insert.state, state.count > PluginComponent.maximumStateBytes {
                 throw Self.invalid("masterInserts", "an effect's state is larger than \(PluginComponent.maximumStateBytes) bytes")
             }
         }
+        var spatialNumbers = Set<Int>()
         for track in tracks {
+            if let object = track.spatialObject {
+                guard (track.kind == .audio || track.kind == .instrument), (1...0xeffe).contains(object.number),
+                      spatialNumbers.insert(object.number).inserted, object.position.isValid else {
+                    throw Self.invalid("spatialObject", "invalid or duplicated spatial object")
+                }
+            }
             guard trackIDs.insert(track.id).inserted else { throw CommandError.duplicateID(track.id.description) }
             try Self.validateName(track.name, "tracks")
             try Self.validate(track.mixer, name: "mixer")
@@ -112,6 +122,11 @@ extension Project {
                         throw Self.invalid("clips", "an audio clip sits on an audio track and has no notes")
                     }
                     try validate(audio)
+                    // A clip's native tempo has a region's range (`setClipWarp`), and a song that
+                    // holds one outside it is refused as one with such a region is.
+                    if let bpm = audio.nativeBPM, !(bpm.isFinite && AudioRegion.nativeBPMRange.contains(bpm)) {
+                        throw Self.invalid("clips", "a clip's native tempo is outside \(AudioRegion.nativeBPMRange) BPM")
+                    }
                 }
             }
             // Placement ids are unique within a track, as `placeClip` keeps them.
@@ -129,6 +144,7 @@ extension Project {
                 guard track.clipIndex(slot.clip) != nil else { throw CommandError.unknownClip(slot.clip) }
                 guard filledScenes.insert(slot.scene).inserted else { throw Self.invalid("slots", "a track holds two clips in one scene") }
             }
+            try Command.validateMIDIFileChannel(track.midiFileChannel, for: track.kind)
             if let output = track.output, !Track.isValidOutput(output) { throw Self.invalid("output", "not a stereo pair after 1/2") }
             if let input = track.input, track.kind != .audio || !(0..<Track.inputChannelLimit).contains(input) {
                 throw Self.invalid("input", "only an audio track records, from input 0…\(Track.inputChannelLimit - 1)")
@@ -159,6 +175,12 @@ extension Project {
             for insert in track.inserts {
                 guard insertIDs.insert(insert.id).inserted else { throw CommandError.duplicateID(insert.id.description) }
                 guard insert.plugin.role == .effect else { throw Self.invalid("inserts", "an insert is not an effect") }
+                if insert.plugin == ConvolutionInsert.component {
+                    guard let id = ConvolutionInsert.media(of: insert), let file = mediaFile(id),
+                          ConvolutionInsert.accepts(file) else {
+                        throw Self.invalid("inserts", "a convolution insert needs a usable impulse response of up to one second")
+                    }
+                }
                 if let state = insert.state, state.count > PluginComponent.maximumStateBytes {
                     throw Self.invalid("inserts", "an effect's state is larger than \(PluginComponent.maximumStateBytes) bytes")
                 }
@@ -201,6 +223,11 @@ extension Project {
                     throw Self.invalid("regions", "a region's bake names no original that holds its stretch, or a setting out of range")
                 }
             }
+        }
+        // A key comes from a track of this song (any track: which ones the engine can take a key
+        // from is the engine's to say, and it grows).
+        for insert in masterInserts + tracks.flatMap(\.inserts) {
+            if let key = insert.keyInput, !trackIDs.contains(key.track) { throw CommandError.unknownTrack(key.track) }
         }
         // A route moves a parameter that exists in this song; unlike a lane it is not kept for a
         // later build — a route on nothing would be a body moving nothing (G-A M11).
