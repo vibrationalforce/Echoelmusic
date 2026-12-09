@@ -122,7 +122,7 @@
       "code_owner": "EchoelStudio/DSP/Sources/EchoelDSP/SynthEngine.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "render vectors, real MIDI and touch",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
@@ -155,9 +155,26 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
+          "state": "PASS_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
-          "history": []
+          "history": [
+            {
+              "date": "2026-11-10",
+              "build": 10069,
+              "commit": "d797803387ee558843a93002cbfdbda054c3e76a",
+              "device": "iPhone, in AUM",
+              "verdict": "PASS",
+              "observed": "The Echoelmusic synth loaded in AUM and played for 40 s without a pause; all engines were listed. Drums and sampler were not tried in a host."
+            },
+            {
+              "date": "2026-11-27",
+              "build": 10088,
+              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "device": "iPhone, standalone",
+              "verdict": "PASS",
+              "observed": "A 16-bar song with keys, two drum tracks and the sampler played through."
+            }
+          ]
         },
         "distribution": {
           "state": "OWNER_PATH_IN_UPLOADED_BUILD",
@@ -364,7 +381,7 @@
       "code_owner": "EchoelStudio/Plugins/AUv3/Info.plist",
       "baseline_evidence": "C #558. The [extension manifest](Plugins/AUv3/Info.plist) registers 38 effect components.",
       "independent_acceptance": "enumerate and instantiate the components in physical AUv3 hosts",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
@@ -387,9 +404,26 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
-          "history": []
+          "history": [
+            {
+              "date": "2026-11-20",
+              "build": 10084,
+              "commit": "d96b3d805da9710a1a243fe4e2726297175c7429",
+              "device": "iPhone, standalone",
+              "verdict": "FAIL",
+              "observed": "Under every effect 'Loading…' never cleared and Compare stayed grey."
+            },
+            {
+              "date": "2026-11-27",
+              "build": 10088,
+              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "device": "iPhone, standalone",
+              "verdict": "PARTIAL",
+              "observed": "The effect chain worked inside Echoelmusic. No Echoelmusic effect was loaded in another host."
+            }
+          ]
         },
         "distribution": {
           "state": "OWNER_PATH_IN_UPLOADED_BUILD",
@@ -754,7 +788,7 @@
       "code_owner": "EchoelStudio/App/Views/StudioView.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "four-track edit, save, reopen, launch",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
@@ -777,9 +811,18 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
-          "history": []
+          "history": [
+            {
+              "date": "2026-11-27",
+              "build": 10088,
+              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "device": "iPhone, standalone",
+              "verdict": "PARTIAL",
+              "observed": "A 16-bar arrangement played through; Session scenes were not exercised."
+            }
+          ]
         },
         "distribution": {
           "state": "OWNER_PATH_IN_UPLOADED_BUILD",
@@ -1003,7 +1046,7 @@
       "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/LoopRecording.swift",
       "baseline_evidence": "C #526 #528 #558",
       "independent_acceptance": "loop wrap and tempo transitions",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
@@ -1037,9 +1080,26 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
+          "state": "PASS_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
-          "history": []
+          "history": [
+            {
+              "date": "by 2026-11-25",
+              "build": 10085,
+              "commit": "9bca3e127a24eaaf88ac8c184c14c9a1a49bb143",
+              "device": "iPhone, standalone",
+              "verdict": "FAIL",
+              "observed": "A 132-BPM loop duplicated into a 120-BPM song played off the beat."
+            },
+            {
+              "date": "2026-11-27",
+              "build": 10088,
+              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "device": "iPhone, standalone",
+              "verdict": "PASS",
+              "observed": "Two loops played at the song tempo."
+            }
+          ]
         },
         "distribution": {
           "state": "OWNER_PATH_IN_UPLOADED_BUILD",
@@ -1057,7 +1117,7 @@
       "code_owner": "EchoelStudio/App/Views/MixerView.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "overload and export parity",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: reset action and master fader audio change untested",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
@@ -1092,9 +1152,18 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
-          "history": []
+          "history": [
+            {
+              "date": "2026-11-27",
+              "build": 10088,
+              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "device": "iPhone, standalone",
+              "verdict": "PARTIAL",
+              "observed": "The mixer opened; sends, returns and the master were not exercised."
+            }
+          ]
         },
         "distribution": {
           "state": "OWNER_PATH_IN_UPLOADED_BUILD",
@@ -1261,7 +1330,7 @@
       "code_owner": "EchoelStudio/App/Views/StudioView.swift",
       "baseline_evidence": "H/P",
       "independent_acceptance": "golden migration files",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
@@ -1284,9 +1353,18 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
+          "state": "FAIL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
-          "history": []
+          "history": [
+            {
+              "date": "by 2026-10-21",
+              "build": 10009,
+              "commit": "UNMEASURED",
+              "device": "iPhone, standalone",
+              "verdict": "FAIL",
+              "observed": "In builds 10004 to 10009 the import of songs from the earlier app found nothing (no shared App Group). Not re-checked on a device since the App Group returned."
+            }
+          ]
         },
         "distribution": {
           "state": "OWNER_PATH_IN_UPLOADED_BUILD",
@@ -2236,7 +2314,7 @@
       "code_owner": "EchoelStudio/App/Media/VideoMonitor.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "GPU, thermal and A/V sync",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
@@ -2268,9 +2346,18 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
-          "history": []
+          "history": [
+            {
+              "date": "2026-11-27",
+              "build": 10088,
+              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "device": "iPhone, standalone",
+              "verdict": "PARTIAL",
+              "observed": "Field styles and full screen worked; video and compositing were not exercised."
+            }
+          ]
         },
         "distribution": {
           "state": "OWNER_PATH_IN_UPLOADED_BUILD",
@@ -5238,7 +5325,7 @@
       "code_owner": "EchoelStudio/Plugins/AUv3/Info.plist",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Host enumerate AUv3/VST3/CLAP as applicable; compare bounced samples and MIDI",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "DAW hosts",
@@ -5261,9 +5348,26 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
-          "history": []
+          "history": [
+            {
+              "date": "2026-11-10",
+              "build": 10068,
+              "commit": "ad833f29a993d63deb88b391394df92ff95d9467",
+              "device": "iPhone, in AUM",
+              "verdict": "PARTIAL",
+              "observed": "The synth loaded in AUM with its name; the demo paused."
+            },
+            {
+              "date": "2026-11-10",
+              "build": 10069,
+              "commit": "d797803387ee558843a93002cbfdbda054c3e76a",
+              "device": "iPhone, in AUM",
+              "verdict": "PARTIAL",
+              "observed": "The synth played in AUM without a pause and showed its controls. One of the extension's units in one host; reloading a saved host project was not tried; Ableton Live and REAPER not tried."
+            }
+          ]
         },
         "distribution": {
           "state": "NOT_DISTRIBUTED",
@@ -6049,6 +6153,2663 @@
           "build": "10101"
         }
       }
+    },
+    {
+      "domain": "plugins",
+      "feature": "Hosting other makers' AUv3 instruments and effects",
+      "musician_action": "Load another maker's instrument or effect, open its interface, save a preset and reload the plugin",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Engine/PluginHost.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/SoundPanel.swift:103, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-131",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "PASS_EARLIER_BUILD",
+          "current_candidate": "NOT_TESTED",
+          "history": [
+            {
+              "date": "2026-11-12",
+              "build": 10073,
+              "commit": "46373a0553ae29c5438ea8e9bd50ea3762ddb806",
+              "device": "iPhone, standalone",
+              "verdict": "FAIL",
+              "observed": "Only Apple's units were listed; installed units of other makers were missing."
+            },
+            {
+              "date": "2026-11-27",
+              "build": 10088,
+              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "device": "iPhone, standalone, four AUv3 of other makers",
+              "verdict": "PASS",
+              "observed": "Instruments and effects of other makers were listed, loaded with their own interface, presets and full size."
+            }
+          ]
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "plugins",
+      "feature": "A/B compare of effect settings",
+      "musician_action": "Store two settings of an effect and switch between them",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/CompareRow.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/CompareRow.swift:38",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-132",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "plugins",
+      "feature": "Plugin pack purchase and restore",
+      "musician_action": "Open the plugin store, buy or restore the pack for use in other apps",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Store/StoreView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Store/StoreView.swift:49",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-133",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "instrument",
+      "feature": "Arpeggiator",
+      "musician_action": "Turn on the arpeggiator and set pattern and rate",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ArpeggiatorSection.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ArpeggiatorSection.swift:8",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-134",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "instrument",
+      "feature": "Wavetable from a file or built-in shapes",
+      "musician_action": "Load an audio file as a wavetable or pick a built-in shape",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/SoundPanel.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/SoundPanel.swift:23",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-135",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "instrument",
+      "feature": "On-screen play surfaces",
+      "musician_action": "Play Keyboard, Hex Keyboard, Drum Pads, Slice Pads or Chords on the screen",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/PlayKeysView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/PlayKeysView.swift:29, App/Views/PlayKeysView.swift:31",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-136",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "instrument",
+      "feature": "Field note grid",
+      "musician_action": "Play notes on the Field grid",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Field/FieldGridView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Field/FieldGridView.swift:1",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-137",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "transport",
+      "feature": "Click and count-in",
+      "musician_action": "Set click level, click sound and count-in bars",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:716",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-138",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "transport",
+      "feature": "Tempo calculator with tap",
+      "musician_action": "Tap a tempo and convert note values to milliseconds",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/TempoCalculatorView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/TempoCalculatorView.swift:68",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-139",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "transport",
+      "feature": "Tempo and meter changes",
+      "musician_action": "Add tempo and time-signature changes and tempo ramps along the song",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/SongFrameSection.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/SongFrameSection.swift:19",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-140",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "transport",
+      "feature": "Follow Pulse tempo (Flow)",
+      "musician_action": "Let the song tempo follow the pulse in small steps",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/FlowTempo.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:64",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-141",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "FAIL_EARLIER_BUILD",
+          "current_candidate": "NOT_TESTED",
+          "history": [
+            {
+              "date": "2026-11-19",
+              "build": 10083,
+              "commit": "1d14bc5877ea13fbcb62fc3889aca3e389ec5da6",
+              "device": "iPhone, standalone",
+              "verdict": "FAIL",
+              "observed": "During a 16-bar recording session the Flow tempo wandered."
+            }
+          ]
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "transport",
+      "feature": "Headphone offset calibration",
+      "musician_action": "Measure and set the output latency offset",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/OutputOffsetView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1590",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-142",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "quality",
+      "feature": "Render load meter and device stability",
+      "musician_action": "Show the render load while playing; playback resumes after an interruption",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1593",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-143",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "PASS_EARLIER_BUILD",
+          "current_candidate": "NOT_TESTED",
+          "history": [
+            {
+              "date": "2026-11-06",
+              "build": 10062,
+              "commit": "1f94906fe99f982ec803885772a26bc954c2530e",
+              "device": "iPhone, Bluetooth output",
+              "verdict": "PARTIAL",
+              "observed": "One 10 s window: render load peak 0.017, no gaps. Only one window."
+            },
+            {
+              "date": "2026-11-06",
+              "build": 10063,
+              "commit": "7f4093721e4114e9e8a0f2bbc762ec4ab3f789f1",
+              "device": "iPhone, Bluetooth output",
+              "verdict": "PASS",
+              "observed": "10 min: render load peak at most 0.041, no gaps; after an interruption the engine ran again in 0.19 s."
+            }
+          ]
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "composition",
+      "feature": "Key, scale, tuning system and concert pitch",
+      "musician_action": "Set the song's key, scale, tuning system and A4 reference",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1830",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-144",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "composition",
+      "feature": "Find Key",
+      "musician_action": "Detect the key from the song's material",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/KeyFinderView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/KeyFinderView.swift:8",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-145",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "composition",
+      "feature": "Style presets",
+      "musician_action": "Pick a style preset for the song",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StyleView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StyleView.swift:9",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-146",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "composition",
+      "feature": "Cycle Tones and Sky views",
+      "musician_action": "Open Cycle Tones, tune the song to it, browse the Sky view",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Sky/CycleTonesView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Sky/CycleTonesView.swift:418",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-147",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "composition",
+      "feature": "Note tools",
+      "musician_action": "Quantize, swing, humanize, strum, revoice, legato and transpose notes",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ClipEditorView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ClipEditorView.swift:888, App/Views/ClipEditorView.swift:897",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-148",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "composition",
+      "feature": "Euclidean rhythm and rotate",
+      "musician_action": "Fill a step row with an Euclidean rhythm and rotate it",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StepGridView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StepGridView.swift:117",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-149",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "midi",
+      "feature": "MIDI Learn",
+      "musician_action": "Map a hardware control to a parameter or a scene",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Design/MIDILearn.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:609",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-150",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "midi",
+      "feature": "Follow MIDI clock and chase MTC",
+      "musician_action": "Slave the transport to external MIDI clock or timecode",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/TimecodeMenu.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/TimecodeMenu.swift:60",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-151",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "midi",
+      "feature": "Network MIDI sessions",
+      "musician_action": "Connect to a network MIDI session",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1989",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-152",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "midi",
+      "feature": "Live MIDI thru",
+      "musician_action": "Pass incoming MIDI through to the output ports",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:195",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-153",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "midi",
+      "feature": "Launchpad controller",
+      "musician_action": "Plug in a Launchpad; it is detected and switched to programmer mode",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Engine/LaunchpadController.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Engine/LaunchpadController.swift:14",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-154",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "midi",
+      "feature": "Share clip as MIDI file",
+      "musician_action": "Export one clip as a .mid file",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ClipMIDIShareButton.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ClipMIDIShareButton.swift:8",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-155",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
+    },
+    {
+      "domain": "recording",
+      "feature": "Take lanes and comping",
+      "musician_action": "Record several takes and comp them",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/TakeLanesView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/TakeLanesView.swift:9",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-156",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "recording",
+      "feature": "Loop record",
+      "musician_action": "Record repeatedly over a cycle range",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1133",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-157",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "editing",
+      "feature": "Audio warp modes, halve and double",
+      "musician_action": "Change a region's warp mode and halve or double its tempo",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/RegionEditView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/RegionEditView.swift:136",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-158",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "editing",
+      "feature": "Snap to hits",
+      "musician_action": "Align edits to detected transients",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ArrangeView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ArrangeView.swift:290",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-159",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "editing",
+      "feature": "Markers",
+      "musician_action": "Add, rename and jump to markers",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ArrangeView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ArrangeView.swift:157",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-160",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "editing",
+      "feature": "Follow playhead",
+      "musician_action": "Let the arrangement follow playback",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ArrangeView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ArrangeView.swift:227",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-161",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "editing",
+      "feature": "Linked duplicates, make unique, consolidate, split",
+      "musician_action": "Duplicate a clip linked, make it unique, consolidate or split clips",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ArrangeView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ArrangeView.swift:1299, App/Views/ArrangeView.swift:1303",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-162",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "editing",
+      "feature": "Convert audio to MIDI",
+      "musician_action": "Turn an audio region into notes",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ConvertToMIDIView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ArrangeView.swift:1686",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-163",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "media",
+      "feature": "Media browser with preview",
+      "musician_action": "Preview sounds, find similar ones and cue them to outputs 3/4",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/MediaBrowserView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/MediaBrowserView.swift:132",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-164",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "media",
+      "feature": "Sample preview in the sampler import",
+      "musician_action": "Hear a sample before importing it into the sampler",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/MediaBrowserView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "EARLIER_BUILD_RESULT_RECORDED",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/MediaBrowserView.swift:191",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-165",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "FAIL_EARLIER_BUILD",
+          "current_candidate": "NOT_TESTED",
+          "history": [
+            {
+              "date": "2026-11-12",
+              "build": 10073,
+              "commit": "46373a0553ae29c5438ea8e9bd50ea3762ddb806",
+              "device": "iPhone, standalone",
+              "verdict": "FAIL",
+              "observed": "No preview of a sample before import."
+            },
+            {
+              "date": "2026-11-20",
+              "build": 10084,
+              "commit": "d96b3d805da9710a1a243fe4e2726297175c7429",
+              "device": "iPhone, standalone",
+              "verdict": "FAIL",
+              "observed": "The sample preview in the sampler import did not play."
+            }
+          ]
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "media",
+      "feature": "Camera video take",
+      "musician_action": "Record a video take in the app, set white balance and switch camera",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/CameraTakeView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/CameraTakeView.swift:90",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-166",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "media",
+      "feature": "Video import",
+      "musician_action": "Import a video from Photos or Files",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/TrackListView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/TrackListView.swift:148",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-167",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "media",
+      "feature": "Video colour",
+      "musician_action": "Auto-enhance a video region or match its colour to another",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/RegionColorView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/RegionColorView.swift:108",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-168",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "mixing",
+      "feature": "Mix analysis",
+      "musician_action": "Analyse the mix, read suggestions and apply a master chain",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/MixAnalysisView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/MixAnalysisView.swift:11",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-169",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "mastering",
+      "feature": "Mastering style",
+      "musician_action": "Choose a mastering style for the master chain",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/EffectsView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/EffectsView.swift:138",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-170",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "mixing",
+      "feature": "Vocal chain preset",
+      "musician_action": "Insert the vocal chain on a track",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/EffectsView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/EffectsView.swift:278",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-171",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "export",
+      "feature": "Spatial headphone mix export",
+      "musician_action": "Export a headphone render of the spatial mix",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1585",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-172",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "visual",
+      "feature": "Field meter looks",
+      "musician_action": "Show the phase, partials, spectrum and scope looks",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/FieldLooks.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=Core/Sources/EchoelCore/FieldLooks.swift:800",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-173",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "visual",
+      "feature": "Kaleidoscope and blend",
+      "musician_action": "Mirror a Field look and blend it with another",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Field/FieldWindow.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Field/FieldWindow.swift:237",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-174",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "interop",
+      "feature": "OTIO timeline export",
+      "musician_action": "Export the timeline as OpenTimelineIO",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1749",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-175",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "interop",
+      "feature": "Subtitle export",
+      "musician_action": "Export subtitles as SRT or WebVTT",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1772",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-176",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "interop",
+      "feature": "Share song file",
+      "musician_action": "Share the song file; recorded body takes need consent first",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1532",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-177",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "stage",
+      "feature": "Light show cues and DMX",
+      "musician_action": "Build a cue list, place timeline cues, render DMX and share it as CSV",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Connections/LightShowView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Connections/LightShowView.swift:178",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-178",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "platform",
+      "feature": "Siri and Shortcuts actions",
+      "musician_action": "Run play, stop, tempo, track, scene, key, mute and stem-export actions from Shortcuts",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Intents/StudioIntents.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Intents/StudioIntents.swift:1",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-179",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "quality",
+      "feature": "Self-test report and diagnostics sharing",
+      "musician_action": "Run the self-test and share a report or the diagnostics log",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ReportView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ReportView.swift:70",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-180",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "onboarding",
+      "feature": "Learn guide",
+      "musician_action": "Open the built-in guide",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/LearnGuide.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=Core/Sources/EchoelCore/LearnGuide.swift:1",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-181",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "accessibility",
+      "feature": "VoiceOver magic tap",
+      "musician_action": "Play or stop with a two-finger double tap",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:160",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-182",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "accessibility",
+      "feature": "Keyboard shortcuts in the note editor",
+      "musician_action": "Select all, duplicate, copy and paste notes with the keyboard",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/ClipEditorView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/ClipEditorView.swift:186",
+        "remaining": "path to store.perform and tests not traced"
+      },
+      "id": "ST-183",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
     }
   ],
   "narrative": {
@@ -6094,6 +8855,7 @@
     "integration": {
       "ENTRY_PINNED": "A reachable UI entry, the canonical action path and behaviour tests were read in code.",
       "ENTRY_PARTIAL": "An entry exists, but part of the action or its tests is missing.",
+      "DOOR_FOUND": "A musician-visible door (a label in a view) was found in the candidate source; the path from it to the song and its tests is not traced.",
       "NO_ENTRY": "No entry point found for the musician action.",
       "NOT_TRACED": "The entry path has not been traced yet. Not a negative result."
     },

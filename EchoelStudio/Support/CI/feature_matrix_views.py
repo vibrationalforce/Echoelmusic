@@ -75,10 +75,13 @@ def render(data: dict) -> str:
     add("")
     history = [(r["id"], h) for r in rows for h in r["dimensions"]["device_host_acceptance"].get("history", [])]
     if history:
-        add("| ID | Date | Build | Commit | Device / host | Verdict | What was observed |")
+        # Date first: the action table owns the lines that start with an ID.
+        add("| Date | Build | ID | Commit | Device / host | Verdict | What was observed |")
         add("|---|---|---|---|---|---|---|")
-        for id_, h in history:
-            add(f"| {id_} | {h['date']} | {h['build']} | {h.get('commit') or 'not recorded'} | "
+        for id_, h in sorted(history, key=lambda x: (x[1]["build"], x[0])):
+            commit = str(h.get("commit") or "not recorded")
+            commit = f"`{commit[:9]}`" if len(commit) == 40 else commit
+            add(f"| {h['date']} | {h['build']} | {id_} | {commit} | "
                 f"{_cell(h['device'])} | `{h['verdict']}` | {_cell(h['observed'])} |")
     else:
         add("No device or host result is recorded for any action.")

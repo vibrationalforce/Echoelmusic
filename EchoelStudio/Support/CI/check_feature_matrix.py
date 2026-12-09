@@ -29,7 +29,7 @@ VALID_STATUS = {
     "CI_PASS_CANDIDATE", "PROPOSED", "RESEARCH_ONLY", "MIXED",
     "DEFERRED", "BLOCKED_CI", "RELEASE_VALID_ACCESS_UNKNOWN", "BLOCKED_ACCESS",
 }
-OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "UNMAPPED"}
+OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "PR601_TREE", "UNMAPPED"}
 
 
 def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
@@ -94,7 +94,7 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
             if owner_status not in OWNERSHIP - {"UNMAPPED"}:
                 errors.append(f"{id_}: mapped code_owner lacks exact-tree proof")
             expected = {"PR569_TREE": "pr569", "PR574_TREE": "pr574",
-                        "PR575_TREE": "pr575"}.get(owner_status)
+                        "PR575_TREE": "pr575", "PR601_TREE": "pr601"}.get(owner_status)
             if row.get("ownership_ref") != expected:
                 errors.append(f"{id_}: code_owner tree and source SHA do not match")
         if row.get("device_status") == "DEVICE_VERIFIED" and not row.get("device_evidence"):
