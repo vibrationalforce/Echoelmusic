@@ -599,6 +599,166 @@
 				</dict>
 				<dict>
 					<key>name</key>
+					<string>Echoelmusic: Squish</string>
+					<key>description</key>
+					<string>Squish from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xSqh</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Deepmaster</string>
+					<key>description</key>
+					<string>Deepmaster from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xDpm</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Duck</string>
+					<key>description</key>
+					<string>Duck from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xDck</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Envelope Follower</string>
+					<key>description</key>
+					<string>Envelope Follower from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xEnv</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Harmonics</string>
+					<key>description</key>
+					<string>Harmonics from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xHmc</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Whirltool</string>
+					<key>description</key>
+					<string>Whirltool from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xWhl</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Tube Stage</string>
+					<key>description</key>
+					<string>Tube Stage from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xTub</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
+					<string>Echoelmusic: Granular Freeze</string>
+					<key>description</key>
+					<string>Granular Freeze from Echoelmusic</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aufx</string>
+					<key>subtype</key>
+					<string>xGFr</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Effects</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
 					<string>Echoelmusic: Synth (earlier sessions)</string>
 					<key>description</key>
 					<string>Opens sessions saved with the earlier Echoelmusic instrument; plays Echoel Synth from Echoelmusic</string>

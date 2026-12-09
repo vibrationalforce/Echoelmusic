@@ -124,7 +124,8 @@ struct ModulationLiveMeter: View {
     }
 
     /// The source's reading now: the body and the phone from the engine's inputs, the Bar LFO and
-    /// the Bar Weave from the song position, as the engine reads them.
+    /// the Bar Weave from the song position, the Envelope Follower from its unit, as the engine
+    /// reads them.
     private func currentReading() -> Double? {
         let project = store.project
         switch route.source {
@@ -133,6 +134,8 @@ struct ModulationLiveMeter: View {
         case .weave1:
             let seed = BarWeave.seed(keyMask: BarWeave.keyMask(project.context))
             return Modulation.songWeave(at: Double(engine.playheadTick(in: project)), meter: project.meterMap, seed: seed)
+        case .envelope1:
+            return engine.plugins.followerLevel(in: project)
         default:
             return engine.modulation.value(route.source)
         }

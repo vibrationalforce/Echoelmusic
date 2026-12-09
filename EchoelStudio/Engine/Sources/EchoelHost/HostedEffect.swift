@@ -13,6 +13,14 @@ public protocol SongKeyFollowing: AnyObject {
     func follow(key: SongKey)
 }
 
+/// A unit that reads a level to move other values with: Echoel's Envelope Follower
+/// (`StandardEffectUnit`). No Audio Unit API carries such a level, so `HostedEffect` asks its owner.
+public protocol ModulationLevelReading: AnyObject {
+    /// The level after the last block, 0 … 1; nil when the unit reads none. Any thread, the render
+    /// thread included: must not allocate or lock.
+    var modulationLevel: Double? { get }
+}
+
 /// An Audio Unit effect on a track's insert chain, processed inside the engine's own render
 /// pass like `HostedUnit`. The unit pulls the track's stereo bus through a pull-input block made
 /// once, here; its output replaces the bus.
@@ -39,6 +47,8 @@ public final class HostedEffect: HostedProcessor, @unchecked Sendable {
     private let owner: AnyObject?
     /// The owner, when it sings in the song's key; found once, here, not on the render thread.
     private let keyFollower: (any SongKeyFollowing)?
+    /// The owner, when it reads a level (`envelope.1`); found once, here.
+    private let levelReader: (any ModulationLevelReading)?
     /// What the unit's host blocks read, when they were set on it.
     private let clock: HostClock?
     private let outLeft: UnsafeMutablePointer<Float>
@@ -78,6 +88,7 @@ public final class HostedEffect: HostedProcessor, @unchecked Sendable {
         self.isBypassed = isBypassed
         self.owner = owner
         keyFollower = owner as? any SongKeyFollowing
+        levelReader = owner as? any ModulationLevelReading
         outLeft = .allocate(capacity: self.maximumFrames)
         outLeft.initialize(repeating: 0, count: self.maximumFrames)
         outRight = .allocate(capacity: self.maximumFrames)
@@ -141,6 +152,12 @@ public final class HostedEffect: HostedProcessor, @unchecked Sendable {
     /// The song's key, for a unit that sings in it; any other unit never hears of it.
     public func follow(key: SongKey) {
         keyFollower?.follow(key: key)
+    }
+
+    /// The owner's level; nil for a bypassed effect, which the engine skips, so its level would
+    /// stand still.
+    public var modulationLevel: Double? {
+        isBypassed ? nil : levelReader?.modulationLevel
     }
 
     public func schedule(address: UInt64, value: Float, offset: Int, ramp: Int) {

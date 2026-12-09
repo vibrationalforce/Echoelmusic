@@ -54,10 +54,15 @@ public final class EffectKernel: @unchecked Sendable {
     private let revision = Atomic<UInt64>(0)
     private var applied: UInt64 = .max
     private let reductionBits = Atomic<UInt32>(0)
+    /// The envelope follower's level (`Float` bits), written by the render thread after each block.
+    private let levelBits = Atomic<UInt32>(0)
     /// The song's key (`SongKey.packed`), which the harmonizer's key-following styles sing in. Any
     /// thread writes it (`follow(key:)`); the render thread picks it up with the parameters. Until
     /// a host tells it — another app has no song key — it is C, with no scale: major on C.
     private let keyBits = Atomic<UInt64>(SongKey().packed)
+    /// The song's tempo in BPM as a `Float` bit pattern, which Squish's echo grid counts in. Any
+    /// thread writes it (`follow(tempo:)`); the render thread reads it at each block. 120 until told.
+    private let tempoBits = Atomic<UInt32>(Float(120).bitPattern)
     /// Render thread: the values the sound plays now, gliding toward the ones set.
     private let playing: UnsafeMutablePointer<Float>
     /// Per parameter: whether it glides (a number) or changes at once (a choice, a switch), and how
@@ -106,6 +111,23 @@ public final class EffectKernel: @unchecked Sendable {
     private let dynamicEQ: DynamicEQ?
     private let multibandClipper: MultibandClipper?
     private let deEsser: DeEsser?
+    private let squish: Squish?
+    private let deepmaster: Deepmaster?
+    private let duck: Duck?
+    private let envelopeFollower: EnvelopeFollower?
+    private let harmonics: Harmonics?
+    private let whirltool: Whirltool?
+    private let tubeStage: TubeStage?
+    /// Render thread: where the host said its song is before this block, until the block has
+    /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
+    private var hostTold = false
+    private var hostBeat = 0.0
+    private var hostPlaying = true
+    /// The beat the host told last while it played; not a number before it tells one and after
+    /// any call while it is stopped.
+    private var heardBeat = Double.nan
+    /// The frames of the block `process` was called with, which a glide renders in pieces.
+    private var blockFrames = 0
     /// The correction's targets, worked out once here so a change of key on the render thread
     /// only looks them up: each scale's pitch classes above C, and each tone system's cents for
     /// every root (`tuning × 12 + root`).
@@ -152,7 +174,7 @@ public final class EffectKernel: @unchecked Sendable {
         frequencyShifter = effect == .frequencyShifter ? FrequencyShifter(sampleRate: self.sampleRate) : nil
         pitchCorrector = effect == .pitchCorrection ? PitchCorrector(sampleRate: self.sampleRate) : nil
         harmonizer = effect == .harmonizer ? Harmonizer(sampleRate: self.sampleRate) : nil
-        granulator = effect == .granular ? Granulator(sampleRate: self.sampleRate) : nil
+        granulator = effect == .granular || effect == .granularFreeze ? Granulator(sampleRate: self.sampleRate) : nil
         formantFilter = effect == .formantFilter ? FormantFilter(sampleRate: self.sampleRate) : nil
         transientDesigner = effect == .transientDesigner ? TransientDesigner(sampleRate: self.sampleRate) : nil
         midSide = effect == .midSide ? MidSide(sampleRate: self.sampleRate) : nil
@@ -160,6 +182,13 @@ public final class EffectKernel: @unchecked Sendable {
         dynamicEQ = effect == .dynamicEQ ? DynamicEQ(sampleRate: self.sampleRate) : nil
         multibandClipper = effect == .multibandClipper ? MultibandClipper(sampleRate: self.sampleRate) : nil
         deEsser = effect == .deEsser ? DeEsser(sampleRate: self.sampleRate) : nil
+        squish = effect == .squish ? Squish(sampleRate: self.sampleRate) : nil
+        deepmaster = effect == .deepmaster ? Deepmaster(sampleRate: self.sampleRate) : nil
+        duck = effect == .duck ? Duck(sampleRate: self.sampleRate) : nil
+        envelopeFollower = effect == .envelopeFollower ? EnvelopeFollower(sampleRate: self.sampleRate) : nil
+        harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
+        whirltool = effect == .whirltool ? Whirltool(sampleRate: self.sampleRate) : nil
+        tubeStage = effect == .tubeStage ? TubeStage(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -245,18 +274,65 @@ public final class EffectKernel: @unchecked Sendable {
         revision.wrappingAdd(1, ordering: .releasing)
     }
 
+    /// Any thread, the render thread included: the song's tempo in BPM. A value that is not a
+    /// positive number is ignored.
+    public func follow(tempo: Double) {
+        guard tempo.isFinite, tempo > 0 else { return }
+        tempoBits.store(Float(tempo).bitPattern, ordering: .relaxed)
+    }
+
+    /// The tempo the effect counts in now, in BPM.
+    public var tempo: Double { Double(Float(bitPattern: tempoBits.load(ordering: .relaxed))) }
+
+    /// Whether the effect counts in the song's tempo (Squish's echo), so a host asks for the
+    /// tempo only where it changes the sound.
+    public var followsTempo: Bool { squish != nil }
+
     /// The key the effect plays in now.
     public var key: SongKey { SongKey(packed: keyBits.load(ordering: .relaxed)) }
+
+    /// The envelope follower's level after the last block, 0 … 1, for the engine to move other
+    /// values with; nil for every other effect. Any thread reads it.
+    public var followerLevel: Double? {
+        guard effect == .envelopeFollower else { return nil }
+        return Double(Float(bitPattern: levelBits.load(ordering: .relaxed)))
+    }
+
+    /// Whether the effect keeps time with the host's beat (`follow(beat:tempo:isPlaying:)`): the
+    /// Duck and Whirltool. A unit asks its host where the song is only for such an effect.
+    public var keepsTime: Bool { effect == .duck || effect == .whirltool }
+
+    /// Render thread, before a block: where the host's song is — the beat (in quarter notes) at the
+    /// block's first frame, the tempo, and whether the transport moves. Every effect but the Duck
+    /// and Whirltool ignores it. Whirltool takes it with the block's first frames: its curve and
+    /// its half-speed slices go to the host's place when playback starts or jumps, and its curve
+    /// stands while a host that follows the transport is stopped. A host that says it plays while
+    /// its beat stands (one with no transport state) tells no place: the curve runs on by
+    /// itself, as the Duck's cycle does, until the beat moves again.
+    public func follow(beat: Double, tempo: Double, isPlaying: Bool) {
+        duck?.follow(beat: beat, tempo: tempo, isPlaying: isPlaying)
+        guard whirltool != nil else { return }
+        follow(tempo: tempo)
+        let stands = isPlaying && beat == heardBeat
+        heardBeat = isPlaying ? beat : .nan
+        hostBeat = stands ? .nan : beat
+        hostPlaying = isPlaying
+        hostTold = true
+    }
 
     /// How far the output sits behind the input, in seconds: the pitch correction's delay, the
     /// multiband clipper's oversampling and look-ahead (`MultibandClipper.latencySamples`) and the
     /// tape's line, read 6 ms behind with no dry path (`Tape.baseSeconds`; its wow sways around
-    /// that point); 0 for every other effect (the harmonizer's voices lag, its dry sound does not).
+    /// that point), Deepmaster's limiter window and oversampling filters (`Deepmaster.latency`),
+    /// the tube stage's oversampling filters (`TubeStage.latencySamples`);
+    /// 0 for every other effect (the harmonizer's voices lag, its dry sound does not).
     public var latencySeconds: Double {
         switch effect {
         case .pitchCorrection: PitchCorrector.latencySeconds
         case .multibandClipper: Double(MultibandClipper.latencySamples) / sampleRate
         case .tape: Tape.baseSeconds
+        case .deepmaster: Double(deepmaster?.latency ?? 0) / sampleRate
+        case .tubeStage: Double(TubeStage.latencySamples) / sampleRate
         default: 0
         }
     }
@@ -264,6 +340,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// The longest tail a kernel reports: a 2 s delay at feedback 0.95 would ring for minutes, and a
     /// host that waits that long after the input stops has a sound that is long inaudible.
     public static let longestTailSeconds = 30.0
+    /// How long Whirltool's chamber rings at most: the cistern returns 0.91 of a pass of up to
+    /// 107 ms, so it falls by 60 dB in 73 passes.
+    static let whirltoolChamberSeconds = 8.0
 
     /// How long the output goes on after the input stops, in seconds (what an Audio Unit reports as
     /// its `tailTime`), from the values set now. Any thread: it reads the parameters' atomics and
@@ -271,7 +350,9 @@ public final class EffectKernel: @unchecked Sendable {
     /// and one line; the delay repeats until its feedback has fallen by 60 dB; the chorus, flanger
     /// (with its feedback), phaser and tape for their longest line; the granulator as far back as a
     /// grain reads, plus a grain; the pitch correction and the harmonizer their heads' reach; the
-    /// multiband clipper its look-ahead. Every other effect stops with its input: 0. Never more
+    /// multiband clipper and Deepmaster their look-ahead; Harmonics for what its generators ring; the Tube Stage, behind its
+    /// oversampling's wait, until its DC blocker has given back a clipped sound's offset. Every
+    /// other effect stops with its input: 0. Never more
     /// than `longestTailSeconds`, never negative, never NaN.
     public var tailSeconds: Double {
         func held(_ address: Int) -> Double { Double(parameter(address)) }
@@ -293,19 +374,55 @@ public final class EffectKernel: @unchecked Sendable {
             tail = pass * (1 + Self.repeatsUntilSilent(feedback: held(2)))
         case .tape:
             tail = Tape.baseSeconds + Tape.wowSeconds + Tape.flutterSeconds
-        case .granular:
-            tail = Swift.min(held(3) + held(4), Granulator.memorySeconds) + held(0)
+        case .granular, .granularFreeze:
+            tail = effect == .granularFreeze && held(7) >= 0.5 ? Self.longestTailSeconds
+                : Swift.min(held(3) + held(4), Granulator.memorySeconds) + held(0)
         case .pitchCorrection:
             tail = PitchCorrector.tailSeconds
         case .harmonizer:
             tail = Harmonizer.tailSeconds
-        case .multibandClipper:
+        case .multibandClipper, .deepmaster:
             tail = latencySeconds
+        case .tubeStage:
+            tail = latencySeconds + TubeStage.tailSeconds
+        case .harmonics:
+            tail = Harmonics.tailSeconds
+        case .squish:
+            // The room rings for its decay; the echo, on the grid, until its feedback has fallen by 60 dB;
+            // the Foundation resonator for Ring, the time it takes to fall by 60 dB, wash or not.
+            let grid = [0, 0.25, 0.5, 0.75, 1][Swift.min(Swift.max(Int(held(19).rounded()), 0), 4)]
+            let echo = 60 / Swift.max(tempo, 20) * grid * (1 + Self.repeatsUntilSilent(feedback: held(20)))
+            let room = held(14) > 0 ? Swift.max(held(15), echo) : 0
+            tail = Swift.max(room, held(12) > 0 ? held(11) : 0)
+        case .whirltool:
+            // A frozen loop and a medium's noise sound on without an input. Otherwise the dotted
+            // echo until its feedback has fallen by 60 dB, the chamber (its longest, the cistern,
+            // about 8 s) and, at half speed, the two beats a slice plays for; the pitch voices
+            // read 90 ms back. Before them the filter rings on at its cutoff, the longer the lower
+            // that stands: the curve and the envelope carry it down by their depths at most, and
+            // nothing carries it below 20 Hz.
+            let frozen = held(22) >= 0.5
+            let hisses = held(18).rounded() != 0 && held(20) > 0 && held(27) > 0
+            let beat = 60 / Swift.min(Swift.max(tempo, 20), 500)
+            let echo = held(13) > 0 ? 0.75 * beat * (1 + Self.repeatsUntilSilent(feedback: held(14))) : 0
+            let chamber = held(21) > 0 ? Self.whirltoolChamberSeconds : 0
+            let slices = held(17) >= 0.5 ? 2 * beat : 0
+            let lowest = Swift.max(20, held(0) * Foundation.pow(2, -(Swift.abs(held(5)) + Swift.abs(held(6)))))
+            let ring = Self.ringSeconds(resonance: held(1), hertz: lowest)
+            tail = frozen || hisses ? Self.longestTailSeconds
+                : Swift.min(0.09 + ring + slices + Swift.max(echo, chamber), Self.longestTailSeconds)
         default:
             tail = 0
         }
         guard tail.isFinite else { return 0 }
         return Swift.min(Swift.max(tail, 0), Self.longestTailSeconds)
+    }
+
+    /// How long a two-pole filter of quality `resonance` rings on at `hertz` until it has fallen by
+    /// 60 dB. Its ring falls as exp(−π·f·t/Q), so that takes ln(1000)·Q/(π·f) seconds.
+    static func ringSeconds(resonance: Double, hertz: Double) -> Double {
+        guard resonance.isFinite, hertz.isFinite, resonance > 0, hertz > 0 else { return 0 }
+        return 2.198_8 * resonance / hertz
     }
 
     /// How many times a loop with `feedback` goes round before it has fallen by 60 dB; 0 without
@@ -350,10 +467,19 @@ public final class EffectKernel: @unchecked Sendable {
         dynamicEQ?.reset()
         multibandClipper?.reset()
         deEsser?.reset()
+        squish?.reset()
+        deepmaster?.reset()
+        duck?.reset()
+        envelopeFollower?.reset()
+        harmonics?.reset()
+        whirltool?.reset()
+        tubeStage?.reset()
+        if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
     /// Render thread: processes `frames` samples in place.
     public func process(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int) {
+        blockFrames = frames
         let current = revision.load(ordering: .acquiring)
         if current != applied {
             applied = current
@@ -443,7 +569,7 @@ public final class EffectKernel: @unchecked Sendable {
         case .frequencyShifter: frequencyShifter?.process(left: left, right: right, frames: frames)
         case .pitchCorrection: pitchCorrector?.process(left: left, right: right, frames: frames)
         case .harmonizer: harmonizer?.process(left: left, right: right, frames: frames)
-        case .granular: granulator?.process(left: left, right: right, frames: frames)
+        case .granular, .granularFreeze: granulator?.process(left: left, right: right, frames: frames)
         case .formantFilter: formantFilter?.process(left: left, right: right, frames: frames)
         case .transientDesigner: transientDesigner?.process(left: left, right: right, frames: frames)
         case .midSide: midSide?.process(left: left, right: right, frames: frames)
@@ -457,6 +583,33 @@ public final class EffectKernel: @unchecked Sendable {
             guard let deEsser else { return }
             deEsser.process(left: left, right: right, frames: frames)
             reductionBits.store(deEsser.reduction.bitPattern, ordering: .relaxed)
+        case .squish:
+            guard let squish else { return }
+            squish.tempo = Double(Float(bitPattern: tempoBits.load(ordering: .relaxed)))
+            squish.process(left: left, right: right, frames: frames)
+            reductionBits.store(Float(squish.reduction).bitPattern, ordering: .relaxed)
+        case .deepmaster:
+            guard let deepmaster else { return }
+            deepmaster.process(left: left, right: right, frames: frames)
+            reductionBits.store(Float(deepmaster.reduction).bitPattern, ordering: .relaxed)
+        case .duck: duck?.process(left: left, right: right, frames: frames)
+        case .envelopeFollower:
+            guard let envelopeFollower else { return }
+            envelopeFollower.process(left: left, right: right, frames: frames)
+            levelBits.store(Float(envelopeFollower.level).bitPattern, ordering: .relaxed)
+        case .harmonics: harmonics?.process(left: left, right: right, frames: frames)
+        case .whirltool:
+            guard let whirltool else { return }
+            whirltool.tempo = Double(Float(bitPattern: tempoBits.load(ordering: .relaxed)))
+            if hostTold {
+                hostTold = false
+                whirltool.transportRunning = hostPlaying
+                // The whole block: the host tells its place once a block, and a glide renders the
+                // block in pieces.
+                whirltool.followTransport(playing: hostPlaying, beat: hostBeat, frames: blockFrames)
+            }
+            whirltool.process(left: left, right: right, frames: frames)
+        case .tubeStage: tubeStage?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -565,8 +718,9 @@ public final class EffectKernel: @unchecked Sendable {
             let s = Harmonizer.Settings(first: shift(0), second: shift(1), third: shift(2), level: value(3),
                                         spread: value(4), voicing: Self.voicing(style, in: key))
             if s != harmonizer.settings { harmonizer.settings = s }
-        case .granular:
+        case .granular, .granularFreeze:
             guard let granulator else { return }
+            granulator.isFrozen = effect == .granularFreeze && value(7) >= 0.5
             let s = Granulator.Settings(size: value(0), density: value(1), pitch: value(2), position: value(3),
                                         spray: value(4), spread: value(5), mix: value(6))
             if s != granulator.settings { granulator.settings = s }
@@ -606,6 +760,203 @@ public final class EffectKernel: @unchecked Sendable {
             guard let deEsser else { return }
             let s = DeEsser.Settings(frequency: value(0), threshold: value(1), range: value(2), listen: value(3) >= 0.5)
             if s != deEsser.settings { deEsser.settings = s }
+        case .squish:
+            guard let squish else { return }
+            var s = Squish.Settings()
+            s.threshold = value(0)
+            s.ratio = value(1)
+            s.attack = value(2)
+            s.release = value(3)
+            s.detectorHighpass = value(4)
+            s.compMix = value(5)
+            s.strike = value(6)
+            s.body = value(7)
+            s.focus = value(8)
+            s.gate = value(9)
+            s.fundamental = value(10)
+            s.ring = value(11)
+            s.foundation = value(12)
+            s.drive = value(13)
+            s.wash = value(14)
+            s.decay = value(15)
+            s.damping = value(16)
+            s.hitDuck = value(17)
+            s.washLowCut = value(18)
+            s.echoGrid = Int(value(19).rounded())
+            s.echoFeedback = value(20)
+            s.mix = value(21)
+            s.output = value(22)
+            if s.clamped != squish.settings { squish.settings = s }
+        case .deepmaster:
+            guard let deepmaster else { return }
+            // Built as a whole value and assigned once: a field changed in place on the engine's
+            // settings would copy the struct on the render thread.
+            var s = Deepmaster.Settings()
+            s.input = value(0)
+            s.console = Int(value(1).rounded())
+            s.consoleDrive = value(2)
+            s.even = value(3) * 100
+            s.odd = value(4) * 100
+            s.crosstalk = value(5)
+            s.tapeMix = value(6) * 100
+            s.tapeDrive = value(7)
+            s.tapeSpeed = Int(value(8).rounded())
+            s.tapeBias = value(9)
+            s.tapeBump = value(10)
+            s.tapeEmphasis = value(11)
+            s.tapeMemory = value(12) * 100
+            s.tapeAutoGain = value(13) >= 0.5
+            s.lowBoostFrequency = value(14)
+            s.lowBoost = value(15)
+            s.lowAttenuation = value(16)
+            s.highBoostFrequency = value(17)
+            s.highBoost = value(18)
+            s.highBandwidth = value(19)
+            s.highAttenuationFrequency = value(20)
+            s.highAttenuation = value(21)
+            s.eqDomain = Int(value(22).rounded())
+            s.highPass = value(23)
+            s.highPassSlope = Int(value(24).rounded())
+            s.monoBelow = value(25)
+            s.punchFrequency = value(26)
+            s.punch = value(27)
+            s.punchQ = value(28)
+            s.mudFrequency = value(29)
+            s.mud = value(30)
+            s.mudQ = value(31)
+            s.presenceFrequency = value(32)
+            s.presence = value(33)
+            s.presenceQ = value(34)
+            s.airFrequency = value(35)
+            s.air = value(36)
+            s.airQ = value(37)
+            s.tilt = value(38)
+            s.tiltPivot = value(39)
+            s.glueThreshold = value(40)
+            s.glueDetectorHighPass = value(41)
+            s.glueAttack = value(42) * 1000
+            s.glueRelease = value(43) * 1000
+            s.glueAutoRelease = value(44) >= 0.5
+            s.glueRatio = value(45)
+            s.glueKnee = value(46)
+            s.glueMix = value(47) * 100
+            s.glueFeedback = value(48) >= 0.5
+            s.glueMakeup = value(49)
+            s.muMix = value(50) * 100
+            s.muDrive = value(51)
+            s.muThreshold = value(52)
+            s.muTime = Int(value(53).rounded())
+            s.muMidSide = value(54) >= 0.5
+            s.muLink = value(55) * 100
+            s.muMakeup = value(56)
+            s.lowSplit = value(57)
+            s.highSplit = value(58)
+            s.subSplit = value(59) * 100
+            s.bodySplit = value(60)
+            s.airSplit = value(61)
+            s.bandAutoGain = value(62) >= 0.5
+            s.sub.shape = Int(value(63).rounded())
+            s.sub.drive = value(64)
+            s.sub.knee = value(65)
+            s.sub.mix = value(66) * 100
+            s.sub.threshold = value(67)
+            s.sub.solo = value(68) >= 0.5
+            s.bass.shape = Int(value(69).rounded())
+            s.bass.drive = value(70)
+            s.bass.knee = value(71)
+            s.bass.mix = value(72) * 100
+            s.bass.threshold = value(73)
+            s.bass.solo = value(74) >= 0.5
+            s.lowMids.shape = Int(value(75).rounded())
+            s.lowMids.drive = value(76)
+            s.lowMids.knee = value(77)
+            s.lowMids.mix = value(78) * 100
+            s.lowMids.threshold = value(79)
+            s.lowMids.solo = value(80) >= 0.5
+            s.body.shape = Int(value(81).rounded())
+            s.body.drive = value(82)
+            s.body.knee = value(83)
+            s.body.mix = value(84) * 100
+            s.body.threshold = value(85)
+            s.body.solo = value(86) >= 0.5
+            s.presenceBand.shape = Int(value(87).rounded())
+            s.presenceBand.drive = value(88)
+            s.presenceBand.knee = value(89)
+            s.presenceBand.mix = value(90) * 100
+            s.presenceBand.threshold = value(91)
+            s.presenceBand.solo = value(92) >= 0.5
+            s.airBand.shape = Int(value(93).rounded())
+            s.airBand.drive = value(94)
+            s.airBand.knee = value(95)
+            s.airBand.mix = value(96) * 100
+            s.airBand.threshold = value(97)
+            s.airBand.solo = value(98) >= 0.5
+            s.limiterStyle = Int(value(99).rounded())
+            s.lookahead = value(100) * 1000
+            s.limiterRelease = value(101) * 1000
+            s.ceiling = value(102)
+            s.output = value(103)
+            s.push = value(104)
+            s.vinyl = value(105) >= 0.5
+            s.discSideHighPass = value(106)
+            s.discTrim = value(107)
+            s.discHighLimit = value(108)
+            if s.clamped != deepmaster.settings { deepmaster.settings = s }
+        case .duck:
+            guard let duck else { return }
+            let s = Duck.Settings(rate: Int(value(0).rounded()), depth: value(1), attack: value(2), release: value(3),
+                                  curve: value(4), offset: value(5))
+            if s != duck.settings { duck.settings = s }
+        case .envelopeFollower:
+            guard let envelopeFollower else { return }
+            let s = EnvelopeFollower.Settings(attack: value(0), release: value(1), gain: value(2), floor: value(3))
+            if s != envelopeFollower.settings { envelopeFollower.settings = s }
+        case .harmonics:
+            guard let harmonics else { return }
+            let s = Harmonics.Settings(evenDrive: value(0), evenFrequency: value(1), evenLevel: value(2), oddDrive: value(3),
+                                       oddFrequency: value(4), oddLevel: value(5), channels: Int(value(6).rounded()),
+                                       output: value(7))
+            if s != harmonics.settings { harmonics.settings = s }
+        case .whirltool:
+            guard let whirltool else { return }
+            // Built as a whole value: a field changed in place on the unit allocates (`Whirltool`).
+            var s = Whirltool.Settings()
+            s.cutoff = value(0)
+            s.resonance = value(1)
+            s.filter = Int(value(2).rounded())
+            s.curve = Int(value(3).rounded())
+            s.cycle = Int(value(4).rounded())
+            s.curveDepth = value(5)
+            s.envelopeDepth = value(6)
+            s.attack = value(7) * 1_000
+            s.release = value(8) * 1_000
+            // No MIDI reaches an effect: the cutoff stays where the note 60 leaves it.
+            s.midiTracking = 0
+            s.voiceA = value(9)
+            s.voiceB = value(10)
+            s.harmony = value(11)
+            s.drive = value(12)
+            s.echo = value(13)
+            s.feedback = value(14)
+            s.mix = value(15)
+            s.motionMode = Int(value(16).rounded())
+            s.halfSpeed = value(17) >= 0.5
+            s.medium = Int(value(18).rounded())
+            s.motionEffect = Int(value(19).rounded())
+            s.texture = value(20)
+            s.stoneRoom = value(21)
+            s.freeze = value(22) >= 0.5
+            s.voicing = Int(value(23).rounded())
+            s.architecture = Int(value(24).rounded())
+            s.wow = value(25) * 100
+            s.flutter = value(26) * 100
+            s.noise = value(27) * 100
+            if s != whirltool.settings { whirltool.settings = s }
+        case .tubeStage:
+            guard let tubeStage else { return }
+            let s = TubeStage.Settings(type: Int(value(0).rounded()), input: value(1), bias: value(2), tone: value(3),
+                                       mix: value(4), output: value(5))
+            if s != tubeStage.settings { tubeStage.settings = s }
         }
     }
 
@@ -750,7 +1101,7 @@ public final class EffectKernel: @unchecked Sendable {
             add("spread", "Spread", 0...1, 0.5, .amount)
             // Appended (VOX): an insert saved before it has no value here and plays Free, as it did.
             choose("style", "Style", HarmonyStyle.allCases.map(\.title), HarmonyStyle.free.rawValue)
-        case .granular:
+        case .granular, .granularFreeze:
             add("size", "Grain Size", 0.01...0.5, 0.08, .seconds)
             add("density", "Density", 0...1, 0.5, .amount)
             add("pitch", "Pitch", -24...24, 0, .amount)
@@ -758,6 +1109,7 @@ public final class EffectKernel: @unchecked Sendable {
             add("spray", "Spray", 0...0.5, 0.05, .seconds)
             add("spread", "Spread", 0...1, 0.5, .amount)
             add("mix", "Mix", 0...1, 0.5, .amount)
+            if effect == .granularFreeze { add("freeze", "Freeze", 0...1, 0, .boolean) }
         case .formantFilter:
             // 0 "a" · 1 "e" · 2 "i" · 3 "o" · 4 "u", morphing in between: a number, so it sweeps.
             add("vowel", "Vowel", 0...4, 0, .amount)
@@ -811,6 +1163,205 @@ public final class EffectKernel: @unchecked Sendable {
             add("threshold", "Threshold", -60...0, -30, .decibels)
             add("range", "Range", 0...24, 6, .decibels)
             add("listen", "Listen", 0...1, 0, .boolean)
+        case .squish:
+            // The desktop plug-in's controls in its order, in seconds and 0 … 1 where it shows ms and %.
+            add("threshold", "Threshold", -48...0, -18, .decibels)
+            add("ratio", "Ratio", 1...16, 2, .ratio)
+            add("attack", "Attack", 0.0001...0.08, 0.014, .seconds)
+            add("release", "Release", 0.012...0.9, 0.11, .seconds)
+            add("detectorHighpass", "Detector HP", 20...300, 75, .hertz)
+            add("compMix", "Comp Mix", 0...1, 0, .amount)
+            add("strike", "Strike", -18...18, 0, .decibels)
+            add("body", "Body", -24...12, 0, .decibels)
+            add("focus", "Focus", 30...4_000, 180, .hertz)
+            add("gate", "Gate", -90 ... -15, -90, .decibels)
+            add("fundamental", "Fundamental", 32...118, 52, .hertz)
+            add("ring", "Ring", 0.035...0.65, 0.155, .seconds)
+            add("foundation", "Foundation", 0...1, 0, .amount)
+            add("drive", "Drive", 0...30, 0, .decibels)
+            add("wash", "Wash", 0...1, 0, .amount)
+            add("decay", "Decay", 0.12...8, 1.3, .seconds)
+            add("damping", "Damping", 500...14_000, 4_900, .hertz)
+            add("hitDuck", "Hit Duck", 0...1, 0.7, .amount)
+            add("washLowCut", "Wash Low Cut", 50...800, 180, .hertz)
+            choose("echoGrid", "Echo Grid", Squish.Settings.echoGridNames, 0)
+            add("echoFeedback", "Echo Feedback", 0...0.85, 0.32, .amount)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
+        case .deepmaster:
+            // The desktop plug-in's controls in its order, in seconds and 0 … 1 where it shows ms and %.
+            // Without its monitor gain match, which follows the input's loudness for listening and
+            // would make a bounce sound different from the same mix played.
+            add("input", "Input", -24...24, 0, .decibels)
+            choose("console", "Console", Deepmaster.Settings.consoleNames, 0)
+            add("consoleDrive", "Console Drive", 0...24, 0, .decibels)
+            add("even", "Even", 0...1, 0, .amount)
+            add("odd", "Odd", 0...1, 0, .amount)
+            add("crosstalk", "Crosstalk", -100 ... -30, -100, .decibels)
+            add("tapeMix", "Tape Mix", 0...1, 0, .amount)
+            add("tapeDrive", "Tape Drive", 0...24, 3, .decibels)
+            choose("tapeSpeed", "Tape Speed", Deepmaster.Settings.tapeSpeedNames, 1)
+            add("tapeBias", "Tape Bias", -3...6, 0, .decibels)
+            add("tapeBump", "Head Bump", 0...3, 0.7, .decibels)
+            add("tapeEmphasis", "Emphasis", 0...9, 3, .decibels)
+            add("tapeMemory", "Tape Memory", 0...1, 0.25, .amount)
+            add("tapeAutoGain", "Tape Auto Gain", 0...1, 1, .boolean)
+            add("lowBoostFrequency", "Low Freq", 20...120, 60, .hertz)
+            add("lowBoost", "Low Boost", 0...8, 0, .decibels)
+            add("lowAttenuation", "Low Atten", 0...8, 0, .decibels)
+            add("highBoostFrequency", "High Boost Freq", 3_000...16_000, 10_000, .hertz)
+            add("highBoost", "High Boost", 0...8, 0, .decibels)
+            add("highBandwidth", "High Boost Q", 0.35...2, 0.7, .ratio)
+            add("highAttenuationFrequency", "High Atten Freq", 5_000...20_000, 12_000, .hertz)
+            add("highAttenuation", "High Atten", 0...8, 0, .decibels)
+            choose("eqDomain", "EQ On", Deepmaster.Settings.eqDomainNames, 0)
+            add("highPass", "Sub High-Pass", 10...80, 20, .hertz)
+            choose("highPassSlope", "High-Pass Slope", Deepmaster.Settings.slopeNames, 0)
+            add("monoBelow", "Mono Below", 0...250, 0, .hertz)
+            add("punchFrequency", "Punch Freq", 30...180, 75, .hertz)
+            add("punch", "Punch", -9...9, 0, .decibels)
+            add("punchQ", "Punch Q", 0.35...3, 0.707, .ratio)
+            add("mudFrequency", "Mud Freq", 100...500, 180, .hertz)
+            add("mud", "Mud", -9...9, 0, .decibels)
+            add("mudQ", "Mud Q", 0.35...3, 0.707, .ratio)
+            add("presenceFrequency", "Presence Freq", 1_500...6_000, 3_200, .hertz)
+            add("presence", "Presence", -9...9, 0, .decibels)
+            add("presenceQ", "Presence Q", 0.35...3, 0.707, .ratio)
+            add("airFrequency", "Air Freq", 6_000...20_000, 12_000, .hertz)
+            add("air", "Air", -9...9, 0, .decibels)
+            add("airQ", "Air Q", 0.35...3, 0.707, .ratio)
+            add("tilt", "Tilt", -6...6, 0, .decibels)
+            add("tiltPivot", "Tilt Pivot", 300...3_000, 1_000, .hertz)
+            add("glueThreshold", "Glue Threshold", -48...0, 0, .decibels)
+            add("glueDetectorHighPass", "Glue Detector HP", 20...350, 90, .hertz)
+            add("glueAttack", "Glue Attack", 0.0001...0.1, 0.02, .seconds)
+            add("glueRelease", "Glue Release", 0.02...1.2, 0.18, .seconds)
+            add("glueAutoRelease", "Glue Auto Release", 0...1, 0, .boolean)
+            add("glueRatio", "Glue Ratio", 1...10, 2, .ratio)
+            add("glueKnee", "Glue Knee", 0...18, 6, .decibels)
+            add("glueMix", "Glue Mix", 0...1, 0, .amount)
+            add("glueFeedback", "Glue Feedback", 0...1, 0, .boolean)
+            add("glueMakeup", "Glue Makeup", 0...12, 0, .decibels)
+            add("muMix", "Vari-Mu Mix", 0...1, 0, .amount)
+            add("muDrive", "Vari-Mu Drive", 0...18, 0, .decibels)
+            add("muThreshold", "Vari-Mu Threshold", -32...0, -12, .decibels)
+            choose("muTime", "Vari-Mu Time", Deepmaster.Settings.muTimeNames, 0)
+            add("muMidSide", "Vari-Mu Mid/Side", 0...1, 0, .boolean)
+            add("muLink", "Vari-Mu Link", 0...1, 1, .amount)
+            add("muMakeup", "Vari-Mu Makeup", -12...12, 0, .decibels)
+            add("lowSplit", "Low Split", 40...350, 120, .hertz)
+            add("highSplit", "High Split", 800...8_000, 2_500, .hertz)
+            add("subSplit", "Sub Split", 0.25...0.8, 0.5, .amount)
+            add("bodySplit", "Body Split", 360...790, 550, .hertz)
+            add("airSplit", "Air Split", 8_100...16_000, 8_500, .hertz)
+            add("bandAutoGain", "Band Auto Gain", 0...1, 0, .boolean)
+            choose("subShape", "Sub Shape", Deepmaster.Band.shapeNames, 0)
+            add("subDrive", "Sub Drive", 0...24, 0, .decibels)
+            add("subKnee", "Sub Knee", 0...12, 3, .decibels)
+            add("subMix", "Sub Mix", 0...1, 0, .amount)
+            add("subThreshold", "Sub Threshold", -30...0, -3, .decibels)
+            add("subSolo", "Sub Solo", 0...1, 0, .boolean)
+            choose("bassShape", "Bass Shape", Deepmaster.Band.shapeNames, 3)
+            add("bassDrive", "Bass Drive", 0...24, 0, .decibels)
+            add("bassKnee", "Bass Knee", 0...12, 3, .decibels)
+            add("bassMix", "Bass Mix", 0...1, 0, .amount)
+            add("bassThreshold", "Bass Threshold", -30...0, -3, .decibels)
+            add("bassSolo", "Bass Solo", 0...1, 0, .boolean)
+            choose("lowMidsShape", "Low Mids Shape", Deepmaster.Band.shapeNames, 0)
+            add("lowMidsDrive", "Low Mids Drive", 0...24, 0, .decibels)
+            add("lowMidsKnee", "Low Mids Knee", 0...12, 3, .decibels)
+            add("lowMidsMix", "Low Mids Mix", 0...1, 0, .amount)
+            add("lowMidsThreshold", "Low Mids Threshold", -30...0, -3, .decibels)
+            add("lowMidsSolo", "Low Mids Solo", 0...1, 0, .boolean)
+            choose("bodyShape", "Body Shape", Deepmaster.Band.shapeNames, 3)
+            add("bodyDrive", "Body Drive", 0...24, 0, .decibels)
+            add("bodyKnee", "Body Knee", 0...12, 3, .decibels)
+            add("bodyMix", "Body Mix", 0...1, 0, .amount)
+            add("bodyThreshold", "Body Threshold", -30...0, -3, .decibels)
+            add("bodySolo", "Body Solo", 0...1, 0, .boolean)
+            choose("presenceBandShape", "Presence Band Shape", Deepmaster.Band.shapeNames, 3)
+            add("presenceBandDrive", "Presence Band Drive", 0...24, 0, .decibels)
+            add("presenceBandKnee", "Presence Band Knee", 0...12, 3, .decibels)
+            add("presenceBandMix", "Presence Band Mix", 0...1, 0, .amount)
+            add("presenceBandThreshold", "Presence Band Threshold", -30...0, -3, .decibels)
+            add("presenceBandSolo", "Presence Band Solo", 0...1, 0, .boolean)
+            choose("airBandShape", "Air Band Shape", Deepmaster.Band.shapeNames, 0)
+            add("airBandDrive", "Air Band Drive", 0...24, 0, .decibels)
+            add("airBandKnee", "Air Band Knee", 0...12, 3, .decibels)
+            add("airBandMix", "Air Band Mix", 0...1, 0, .amount)
+            add("airBandThreshold", "Air Band Threshold", -30...0, -3, .decibels)
+            add("airBandSolo", "Air Band Solo", 0...1, 0, .boolean)
+            choose("limiterStyle", "Limiter Style", Deepmaster.Settings.styleNames, 0)
+            add("lookahead", "Lookahead", 0.0005...0.012, 0.005, .seconds)
+            add("limiterRelease", "Limiter Release", 0.015...0.8, 0.12, .seconds)
+            add("ceiling", "Ceiling", -3 ... -0.1, -0.5, .decibels)
+            add("output", "Output", -24...0, 0, .decibels)
+            add("push", "Push", 0...18, 0, .decibels)
+            add("vinyl", "Vinyl Premaster", 0...1, 0, .boolean)
+            add("discSideHighPass", "Disc Side HP", 30...200, 90, .hertz)
+            add("discTrim", "Disc Trim", -18...0, -6, .decibels)
+            add("discHighLimit", "Disc High Limit", 0...8, 3, .decibels)
+        case .duck:
+            choose("rate", "Rate", Duck.rateNames, 2)
+            add("depth", "Depth", 0...1, 0.8, .amount)
+            add("attack", "Attack", 0...0.05, 0.002, .seconds)
+            add("release", "Release", 0.05...1, 0.5, .amount)
+            add("curve", "Curve", 0...1, 0.5, .amount)
+            add("offset", "Offset", 0...1, 0, .amount)
+        case .envelopeFollower:
+            add("attack", "Attack", 0.0001...0.5, 0.005, .seconds)
+            add("release", "Release", 0.005...3, 0.15, .seconds)
+            add("gain", "Gain", -24...24, 0, .decibels)
+            add("floor", "Floor", -90...(-6), -48, .decibels)
+        case .harmonics:
+            add("evenDrive", "2nd Drive", 0...1, 0.5, .amount)
+            add("evenFrequency", "2nd Frequency", 20...8_000, 150, .hertz)
+            add("evenLevel", "2nd Level", 0...1, 0.4, .amount)
+            add("oddDrive", "3rd Drive", 0...1, 0.4, .amount)
+            add("oddFrequency", "3rd Frequency", 20...8_000, 1_000, .hertz)
+            add("oddLevel", "3rd Level", 0...1, 0.2, .amount)
+            choose("channels", "Channels", Harmonics.channelNames, 0)
+            add("output", "Output", -12...12, 0, .decibels)
+        case .whirltool:
+            // The desktop plug-in's order. Left out until there is a way to play them: MIDI
+            // Tracking and the motion mode "MIDI retrigger" (no MIDI reaches an effect), and the
+            // curve "Draw" with its 32 points (it wants a curve editor, not 32 fields). Each is the
+            // last of its list there, so it can be added at the end here.
+            add("cutoff", "Cutoff", 30...16_000, 2_200, .hertz)
+            add("resonance", "Resonance", 0.5...9, 0.8, .ratio)
+            choose("filter", "Filter", Whirltool.Settings.filterNames, 0)
+            choose("curve", "Curve", Array(Whirltool.Settings.curveNames.prefix(5)), 0)
+            choose("cycle", "Cycle", Whirltool.Settings.cycleNames, 3)
+            add("curveDepth", "Curve Depth", -5...5, 1, .amount)
+            add("envelopeDepth", "Envelope Depth", -5...5, 1, .amount)
+            add("attack", "Attack", 0.001...0.3, 0.008, .seconds)
+            add("release", "Release", 0.01...2, 0.16, .seconds)
+            add("voiceA", "Voice A", -24...24, 7, .amount)
+            add("voiceB", "Voice B", -24...24, 12, .amount)
+            add("harmony", "Harmony", 0...1, 0.25, .amount)
+            add("drive", "Drive", 0...24, 1, .decibels)
+            add("echo", "Echo", 0...1, 0.15, .amount)
+            add("feedback", "Echo Feedback", 0...0.85, 0.4, .amount)
+            add("mix", "Mix", 0...1, 0.7, .amount)
+            choose("motionMode", "Motion", Array(Whirltool.Settings.motionModeNames.prefix(2)), 0)
+            add("halfSpeed", "Half Speed", 0...1, 0, .boolean)
+            choose("medium", "Medium", Whirltool.Settings.mediumNames, 0)
+            choose("motionEffect", "Modulation", Whirltool.Settings.motionEffectNames, 0)
+            add("texture", "Texture", 0...1, 0.65, .amount)
+            add("stoneRoom", "Stone Chamber", 0...1, 0, .amount)
+            add("freeze", "Freeze", 0...1, 0, .boolean)
+            choose("voicing", "Harmony Mode", Whirltool.Settings.voicingNames, 0)
+            choose("architecture", "Chamber", Whirltool.Settings.architectureNames, 0)
+            add("wow", "Wow", 0...1.5, 1, .amount)
+            add("flutter", "Flutter", 0...1.5, 1, .amount)
+            add("noise", "Noise", 0...1.5, 1, .amount)
+        case .tubeStage:
+            choose("type", "Valve", TubeStage.typeNames, 0)
+            add("input", "Input", -12...36, 6, .decibels)
+            add("bias", "Bias", -1...1, 0, .amount)
+            add("tone", "Tone", 1_000...20_000, 20_000, .hertz)
+            add("mix", "Mix", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
         }
         return list
     }

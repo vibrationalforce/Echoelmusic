@@ -92,6 +92,14 @@ final class PluginStateCaptureTests: XCTestCase {
         XCTAssertEqual(rejected, .tooLarge(byteCount: limit + 1))
     }
 
+    func testOnlySettingsThatWereReadCountAsRead() throws {
+        XCTAssertTrue(PluginStateCapture.unchanged.wasRead)
+        XCTAssertTrue(PluginStateCapture.changed(try encoded(["value": 1])).wasRead)
+        XCTAssertFalse(PluginStateCapture.unavailable.wasRead)
+        XCTAssertFalse(PluginStateCapture.notSerializable.wasRead)
+        XCTAssertFalse(PluginStateCapture.tooLarge(byteCount: PluginComponent.maximumStateBytes + 1).wasRead)
+    }
+
     func testFailedCapturesPreserveTheLastDocumentState() throws {
         var project = Project()
         let track = TrackID()

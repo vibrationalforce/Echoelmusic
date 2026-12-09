@@ -95,7 +95,9 @@ jobs:
     # Was 10. The gate below waits for a macOS compile that routinely takes 15
     # minutes and is allowed 40 in its own workflow; a 10-minute ceiling here
     # would have turned every slow-but-green build into a failed merge.
-    timeout-minutes: 60
+    # 60 → 110 (founder 2026-12-03, "Ja 27 auch für Auto-Merge-Frist"): the gate below now waits
+    # 100 minutes, like the TestFlight gate, and the job must outlast it.
+    timeout-minutes: 110
 
     steps:
       - name: Checkout main
@@ -196,7 +198,10 @@ jobs:
           echo "  WAITING FOR THE DECISIVE GATES"
           echo "=============================================="
           START=$(date +%s)
-          DEADLINE=$(( START + 45 * 60 ))
+          # 45 → 100 minutes (2026-12-03): the Studio Core job may run 60 minutes, and of the last
+          # 100 green push runs of studio.yml 6 took longer than 45 (longest 62.4), plus the wait
+          # for a macOS runner. The same deadline as the TestFlight gate.
+          DEADLINE=$(( START + 100 * 60 ))
           # A gate that has not even produced a RUN after this long is not slow,
           # it is absent — a path filter kept it out, or it was never queued.
           # Absent is REFUSED, never assumed green.
@@ -399,7 +404,7 @@ jobs:
           git diff --no-renames --name-only HEAD..${{ github.sha }} 2>/dev/null || echo "(could not diff)"
           echo ""
 
-          # RETRIED, because the gate above can hold this job for up to 45
+          # RETRIED, because the gate above can hold this job for up to 100
           # minutes and `main` may have moved meanwhile (the docs auto-merge, or
           # a branch that finished first). Before #1405 this job took seconds and
           # a stale checkout was not a realistic failure; now it is the ordinary

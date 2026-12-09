@@ -24,6 +24,17 @@ public final class ProjectStore {
     /// performs with the same key extend the last step instead of adding one.
     @ObservationIgnored private var openCoalescingKey: String?
 
+    @ObservationIgnored private var gestureOverride: String?
+
+    /// One control can move several automation lanes per event. Only writes inside this call
+    /// take the shared key, so another control used between events keeps its own history.
+    public func withGesture<T>(key: String, _ body: () throws -> T) rethrows -> T {
+        let previous = gestureOverride
+        gestureOverride = key
+        defer { gestureOverride = previous }
+        return try body()
+    }
+
     public struct Step: Equatable, Sendable {
         public let title: String
         public let before: Project
@@ -58,6 +69,7 @@ public final class ProjectStore {
         }
         guard draft != project else { return }
 
+        let coalescingKey = gestureOverride ?? coalescingKey
         if let key = coalescingKey, key == openCoalescingKey, let last = undoStack.last {
             undoStack[undoStack.count - 1] = Step(title: last.title, before: last.before, after: draft)
         } else {

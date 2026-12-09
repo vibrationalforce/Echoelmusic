@@ -314,6 +314,179 @@ final class ArrangingTests: XCTestCase {
     }
 
 
+    // MARK: - Clip loops (Michael, 2026-12-02: clips drawn longer as loops)
+
+    /// A four-bar clip at bar 3 drawn as a loop to bar 13, the drop a little short of the line: one
+    /// linked copy, then the loop's first two bars as a clip of their own — one undo step.
+    func testALoopRepeatsTheClipAsLinkedCopiesAndCutsTheLastPass() throws {
+        let (p, track, clip, placement) = try placedClip()
+        let commands = Arranging.looped(placement, at: 12 * bar - 100, in: try XCTUnwrap(p.track(track)), project: p,
+                                        snap: .bar)
+        let looped = try applied(commands, to: p)
+        let placements = try XCTUnwrap(looped.track(track)).placements.sorted { $0.start < $1.start }
+        XCTAssertEqual(placements.map(\.start), [2 * bar, 6 * bar, 10 * bar])
+        XCTAssertEqual(placements.prefix(2).map(\.clip), [clip, clip], "whole passes are linked copies")
+        let cut = try XCTUnwrap(looped.track(track)?.clips.first { $0.id == placements[2].clip })
+        XCTAssertNotEqual(cut.id, clip)
+        XCTAssertEqual(cut.length, 2 * bar)
+        XCTAssertEqual(cut.notes.map(\.pitch), [60, 61], "the cut pass plays the loop's first two bars")
+        XCTAssertEqual(Arranging.placedEnd(of: looped), 12 * bar)
+        XCTAssertNoThrow(try ProjectCodec.decode(ProjectCodec.encode(looped)))
+    }
+
+    /// A loop that ends where a pass ends holds whole passes only, all of them linked.
+    func testALoopEndingOnAPassHoldsOnlyLinkedCopies() throws {
+        let (p, track, clip, placement) = try placedClip()
+        let looped = try applied(Arranging.looped(placement, at: 14 * bar, in: try XCTUnwrap(p.track(track)), project: p,
+                                                  snap: .bar), to: p)
+        let t = try XCTUnwrap(looped.track(track))
+        XCTAssertEqual(t.placements.map(\.start).sorted(), [2 * bar, 6 * bar, 10 * bar])
+        XCTAssertEqual(Set(t.placements.map(\.clip)), [clip])
+        XCTAssertEqual(t.clips.map(\.id), [clip], "no clip was made")
+    }
+
+    /// The loop's end drawn again, from its cut pass where the grip sits, lays the loop out anew:
+    /// later adds passes and cuts a new last one, earlier drops passes, and the end of the first
+    /// clip drops them all. No clip is left behind that nothing plays.
+    func testDrawingALoopAgainLaysItOutAnew() throws {
+        let (p, track, clip, placement) = try placedClip()
+        let first = try applied(Arranging.looped(placement, at: 12 * bar, in: try XCTUnwrap(p.track(track)), project: p,
+                                                 snap: .bar), to: p)
+        let f = try XCTUnwrap(first.track(track))
+        let tail = try XCTUnwrap(f.placements.max { $0.start < $1.start })
+        XCTAssertEqual(Arranging.loop(containing: tail, in: f)?.head.id, placement.id, "the cut pass belongs to the loop")
+
+        let longer = try XCTUnwrap(try applied(Arranging.looped(tail, at: 20 * bar, in: f, project: first, snap: .bar),
+                                               to: first).track(track))
+        XCTAssertEqual(longer.placements.map(\.start).sorted(), [2, 6, 10, 14, 18].map { $0 * bar })
+        XCTAssertEqual(longer.uses(of: clip), 4)
+        XCTAssertEqual(longer.clips.count, 2, "the old cut pass went with its clip")
+        XCTAssertEqual(longer.clips.first { $0.id != clip }?.length, 2 * bar)
+
+        let shorter = try XCTUnwrap(try applied(Arranging.looped(tail, at: 8 * bar, in: f, project: first, snap: .bar),
+                                                to: first).track(track))
+        XCTAssertEqual(shorter.placements.map(\.start).sorted(), [2 * bar, 6 * bar])
+        XCTAssertEqual(shorter.uses(of: clip), 1)
+        XCTAssertEqual(shorter.clips.count, 2)
+        XCTAssertEqual(shorter.clips.first { $0.id != clip }?.length, 2 * bar)
+
+        let none = try XCTUnwrap(try applied(Arranging.looped(tail, at: 0, in: f, project: first, snap: .bar),
+                                             to: first).track(track))
+        XCTAssertEqual(none.placements.map(\.id), [placement.id], "the first clip stays, whole")
+        XCTAssertEqual(none.clips.map(\.id), [clip])
+    }
+
+    /// A loop stops at the next clip on the track, never ends before its first clip does, and a
+    /// loop that would not change is no change.
+    func testALoopStopsAtTheNextClip() throws {
+        var (p, track, clip, placement) = try placedClip()
+        let other = ClipID()
+        try Command.createClip(track: track, id: other, name: "B", length: bar).apply(to: &p)
+        try Command.placeClip(track: track, id: PlacementID(), clip: other, start: 9 * bar).apply(to: &p)
+        let t = try XCTUnwrap(p.track(track))
+        XCTAssertEqual(Arranging.loopEnd(of: placement, at: 30 * bar, in: t, meter: p.meterMap, snap: .bar), 9 * bar)
+        XCTAssertEqual(Arranging.loopEnd(of: placement, at: bar, in: t, meter: p.meterMap, snap: .bar), 6 * bar)
+        let looped = try applied(Arranging.looped(placement, at: 30 * bar, in: t, project: p, snap: .bar), to: p)
+        let mine = try XCTUnwrap(looped.track(track)).placements.filter { $0.clip != other }.sorted { $0.start < $1.start }
+        XCTAssertEqual(mine.map(\.start), [2 * bar, 6 * bar])
+        XCTAssertEqual(mine.first?.clip, clip)
+        XCTAssertEqual(looped.track(track)?.clips.first { $0.id == mine.last?.clip }?.length, 3 * bar, "cut where B starts")
+        XCTAssertNil(Arranging.looped(placement, at: 6 * bar, in: t, project: p, snap: .bar), "it already ends there")
+        XCTAssertNil(Arranging.looped(placement, at: 3 * bar, in: t, project: p, snap: .bar), "never shorter than its clip")
+    }
+
+    /// The grip sits on each loop's last placement. A cut pass whose notes were edited is a clip
+    /// of its own again: the loop ends before it, and it has a grip of its own.
+    func testTheGripSitsOnTheLastPlacementOfEachLoop() throws {
+        let (p, track, _, placement) = try placedClip()
+        XCTAssertEqual(Arranging.loopEnds(in: try XCTUnwrap(p.track(track))), [placement.id], "a clip on its own")
+        var looped = try applied(Arranging.looped(placement, at: 12 * bar, in: try XCTUnwrap(p.track(track)), project: p,
+                                                  snap: .bar), to: p)
+        let t = try XCTUnwrap(looped.track(track))
+        let laid = t.placements.sorted { $0.start < $1.start }
+        XCTAssertEqual(Arranging.loopEnds(in: t), [laid[2].id], "only the cut pass")
+        let loop = try XCTUnwrap(Arranging.loop(containing: laid[1], in: t))
+        XCTAssertEqual(loop.head.id, placement.id)
+        XCTAssertEqual(loop.copies.map(\.id), [laid[1].id])
+        XCTAssertEqual(loop.tail?.id, laid[2].id)
+        XCTAssertEqual(loop.end, 12 * bar)
+
+        let cut = try XCTUnwrap(t.clips.first { $0.id == laid[2].clip })
+        var edited = try XCTUnwrap(cut.notes.first)
+        edited.pitch = 72
+        try Command.updateNotes(cut.id, [edited]).apply(to: &looped)
+        let e = try XCTUnwrap(looped.track(track))
+        XCTAssertNil(Arranging.loop(containing: laid[1], in: e)?.tail, "the edited piece left the loop")
+        XCTAssertEqual(Arranging.loopEnds(in: e), [laid[1].id, laid[2].id])
+    }
+
+    /// A loop holds at most `maximumCopies` passes after its first clip.
+    func testALoopHoldsAtMostTheLimitOfPasses() throws {
+        var (p, track, clip) = try project(clipBars: 1)
+        let placement = Placement(clip: clip, start: 0)
+        try Command.placeClip(track: track, id: placement.id, clip: clip, start: 0).apply(to: &p)
+        let looped = try applied(Arranging.looped(placement, at: 20 * bar, in: try XCTUnwrap(p.track(track)), project: p,
+                                                  snap: .bar, maximumCopies: 3), to: p)
+        XCTAssertEqual(try XCTUnwrap(looped.track(track)).placements.map(\.start).sorted(), [0, bar, 2 * bar, 3 * bar])
+    }
+
+    /// Placements may overlap: a clip lying over the loop does not stop it; only a clip that
+    /// starts at or after the loop's end is the next clip.
+    func testAClipLyingOverTheLoopDoesNotStopIt() throws {
+        var (p, track, clip, placement) = try placedClip()
+        let other = ClipID()
+        try Command.createClip(track: track, id: other, name: "B", length: bar).apply(to: &p)
+        try Command.placeClip(track: track, id: PlacementID(), clip: other, start: 4 * bar).apply(to: &p)
+        let t = try XCTUnwrap(p.track(track))
+        XCTAssertEqual(Arranging.loopEnd(of: placement, at: 14 * bar, in: t, meter: p.meterMap, snap: .bar), 14 * bar)
+        let looped = try applied(Arranging.looped(placement, at: 14 * bar, in: t, project: p, snap: .bar), to: p)
+        let mine = try XCTUnwrap(looped.track(track)).placements.filter { $0.clip == clip }
+        XCTAssertEqual(mine.map(\.start).sorted(), [2 * bar, 6 * bar, 10 * bar])
+    }
+
+    /// A loop laid out longer by hand than the limit allows keeps its length: drawn later it does
+    /// not change, drawn earlier it drops passes.
+    func testALoopLaidOutLongerByHandStaysAsLongAsItIs() throws {
+        var (p, track, clip) = try project(clipBars: 1)
+        let placement = Placement(clip: clip, start: 0)
+        try Command.placeClip(track: track, id: placement.id, clip: clip, start: 0).apply(to: &p)
+        for pass in 1...4 {
+            try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: Tick(pass) * bar).apply(to: &p)
+        }
+        let t = try XCTUnwrap(p.track(track))
+        XCTAssertEqual(Arranging.loop(containing: placement, in: t)?.end, 5 * bar)
+        XCTAssertEqual(Arranging.loopEnd(of: placement, at: 20 * bar, in: t, meter: p.meterMap, snap: .bar,
+                                         maximumCopies: 2), 5 * bar, "not cut back to the limit")
+        XCTAssertNil(Arranging.looped(placement, at: 20 * bar, in: t, project: p, snap: .bar, maximumCopies: 2))
+        let shorter = try applied(Arranging.looped(placement, at: 3 * bar, in: t, project: p, snap: .bar,
+                                                   maximumCopies: 2), to: p)
+        XCTAssertEqual(try XCTUnwrap(shorter.track(track)).placements.map(\.start).sorted(), [0, bar, 2 * bar])
+    }
+
+    /// A cut pass that a scene's slot also plays is a clip of its own: the loop ends before it,
+    /// and laying the loop out again never deletes it.
+    func testACutPassASceneAlsoPlaysStaysOutOfTheLoop() throws {
+        let (p, track, _, placement) = try placedClip()
+        var first = try applied(Arranging.looped(placement, at: 12 * bar, in: try XCTUnwrap(p.track(track)), project: p,
+                                                 snap: .bar), to: p)
+        let laid = try XCTUnwrap(first.track(track)).placements.sorted { $0.start < $1.start }
+        let cut = laid[2].clip
+        let scene = SceneID()
+        try Command.addScene(id: scene, name: "A", index: nil).apply(to: &first)
+        try Command.setSlot(track: track, scene: scene, clip: cut).apply(to: &first)
+        let t = try XCTUnwrap(first.track(track))
+        let loop = try XCTUnwrap(Arranging.loop(containing: laid[1], in: t))
+        XCTAssertNil(loop.tail)
+        XCTAssertEqual(loop.end, 10 * bar)
+        XCTAssertEqual(Arranging.loopEnds(in: t), [laid[1].id, laid[2].id])
+
+        let again = try XCTUnwrap(try applied(Arranging.looped(laid[1], at: 8 * bar, in: t, project: first, snap: .bar),
+                                              to: first).track(track))
+        XCTAssertTrue(again.clips.contains { $0.id == cut }, "the scene's clip stays")
+        XCTAssertEqual(again.slots.map(\.clip), [cut])
+        XCTAssertEqual(Arranging.loop(containing: placement, in: again)?.end, 8 * bar)
+    }
+
     /// A drag on the loop strip draws whole bars, in either direction; a touch inside a bar draws
     /// that bar, a drag that ends on a bar line ends there, and nothing lies before bar 1.
     func testADragOnTheLoopStripDrawsWholeBars() throws {

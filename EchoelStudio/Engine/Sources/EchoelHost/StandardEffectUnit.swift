@@ -42,6 +42,13 @@ public final class StandardEffectUnit: AUAudioUnit {
         /// `allocateRenderResources`, never in the render.
         var bypassLine = LatencyLine(frames: 0)
         var demoFrame: Int64 = 0
+        /// The host's blocks for where the song is, taken when the resources are allocated (a host
+        /// sets them before that), never read from the unit on the render thread, and only for an
+        /// effect that counts in the song's tempo (`EffectKernel.followsTempo`) or keeps time with
+        /// its beat (`EffectKernel.keepsTime`). Echoelmusic's own engine sets the tempo through
+        /// `UnitPreparation`; AUM, Logic and GarageBand set their own blocks.
+        var musicalContext: AUHostMusicalContextBlock?
+        var transportState: AUHostTransportStateBlock?
         /// In another app's host (the extension's ids) the output ends in `OutputSafety`. In Echoel
         /// the unit is an insert inside a float mix whose end has its own guard, so it does not
         /// bend a hot track there.
@@ -310,9 +317,12 @@ public final class StandardEffectUnit: AUAudioUnit {
         let old = render.kernel
         render.kernel = EffectKernel(effect: effect, sampleRate: format.sampleRate, values: old.allValues)
         render.kernel.follow(key: old.key)
+        render.kernel.follow(tempo: old.tempo)
         render.bypassLine = LatencyLine(frames: Int((render.kernel.latencySeconds * format.sampleRate).rounded()))
         render.maximumFrames = Int(maximumFramesToRender)
         render.demoFrame = 0
+        render.musicalContext = render.kernel.keepsTime || render.kernel.followsTempo ? musicalContextBlock : nil
+        render.transportState = render.kernel.keepsTime ? transportStateBlock : nil
         render.resetRequested.store(false, ordering: .releasing)
     }
 
@@ -340,11 +350,32 @@ public final class StandardEffectUnit: AUAudioUnit {
                   let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
             let kernel = state.kernel
             let line = state.bypassLine
+            if kernel.followsTempo, let context = state.musicalContext {
+                var tempo = 0.0
+                // A host that knows no tempo answers false; the kernel keeps the last one it had.
+                if context(&tempo, nil, nil, nil, nil, nil) { kernel.follow(tempo: tempo) }
+            }
             if state.resetRequested.exchange(false, ordering: .acquiringAndReleasing) {
                 kernel.reset()
                 line.clear()
             }
             let bypassed = state.bypassed.load(ordering: .relaxed)
+            // An effect that keeps time hears where the host's song is at this block's first frame.
+            // Without a host block, or when it answers false, it runs on at its own count.
+            if kernel.keepsTime, let context = state.musicalContext {
+                var tempo = 0.0
+                var beat = 0.0
+                if context(&tempo, nil, nil, &beat, nil, nil) {
+                    // Without a transport state the beat itself tells: the effect follows one that
+                    // moves and runs on at its own count while one stands (`Duck.follow`).
+                    var moving = true
+                    if let transport = state.transportState {
+                        var transportFlags = AUHostTransportStateFlags()
+                        if transport(&transportFlags, nil, nil, nil) { moving = transportFlags.contains(.moving) }
+                    }
+                    kernel.follow(beat: beat, tempo: tempo, isPlaying: moving)
+                }
+            }
             // Playing, the dry line still hears the input, so a bypass picks it up in time.
             if !bypassed { line.feed(left: left, right: right, frames: frames) }
             // The host's numbers are read without arithmetic that can stop the process
@@ -395,6 +426,13 @@ public final class StandardEffectUnit: AUAudioUnit {
             }
             return noErr
         }
+    }
+}
+
+extension StandardEffectUnit: ModulationLevelReading {
+    /// The Envelope Follower's level (`EffectKernel.followerLevel`); nil for every other effect.
+    public var modulationLevel: Double? {
+        render.kernel.followerLevel
     }
 }
 

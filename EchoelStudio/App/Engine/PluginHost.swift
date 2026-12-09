@@ -80,6 +80,10 @@ final class PluginHost {
     /// Whose chain each insert sits on — a track's or the master's — as of the last `sync`.
     @ObservationIgnored private var insertOwners: [InsertID: ParameterAddress.Owner] = [:]
     @ObservationIgnored private var loaded: [Slot: Loaded] = [:]
+    /// The engine's rate at the last `sync`: the rate the live units play at. Nil before the first.
+    @ObservationIgnored private(set) var liveSampleRate: Double?
+    /// Whether `offlineUnits` made units since the last `restoreLiveUnits`.
+    @ObservationIgnored private(set) var madeOfflineUnits = false
     @ObservationIgnored private var requests: [Slot: Request] = [:]
     @ObservationIgnored private var failed: [Slot: PluginComponent] = [:]
     /// The failures the restart limit made: a unit that kept stopping is not tried again by a
@@ -315,6 +319,7 @@ final class PluginHost {
     /// chains the engine plays.
     func sync(_ project: Project, sampleRate: Double) {
         guard sampleRate > 0, sampleRate.isFinite else { return }
+        liveSampleRate = sampleRate
         var wanted: [Slot: Wanted] = [:]
         for track in project.tracks {
             if track.kind == .instrument, track.instrument.device == .plugin, let plugin = track.instrument.plugin {
@@ -705,6 +710,16 @@ final class PluginHost {
         loaded[slot]?.unit as? StandardEffectUnit
     }
 
+    /// The level of the song's Envelope Follower now, as the engine reads it for `envelope.1`: the
+    /// first one that plays, tracks in their order, then the master; nil while none is loaded.
+    func followerLevel(in project: Project) -> Double? {
+        let inserts = project.tracks.flatMap(\.inserts) + project.masterInserts
+        for insert in inserts where !insert.isBypassed {
+            if let level = standardEffect(.insert(insert.id))?.modulationLevel { return level }
+        }
+        return nil
+    }
+
     func automatableParameters(_ slot: Slot) -> [PluginParameterInfo] {
         guard let unit = loaded[slot]?.unit else { return [] }
         return (unit.parameterTree?.allParameters ?? []).compactMap { parameter in
@@ -720,6 +735,7 @@ final class PluginHost {
     /// the song's saved settings at `sampleRate`; one that cannot load is left out, and its track
     /// or insert is silent (or passes its sound through) in the file. The names of those are returned.
     func offlineUnits(for project: Project, sampleRate: Double) async -> OfflineUnits {
+        madeOfflineUnits = true
         var units: [TrackID: HostedUnit] = [:]
         var chains: [TrackID: [HostedEffect]] = [:]
         var missing: [String] = []
@@ -751,6 +767,42 @@ final class PluginHost {
             }
         }
         return OfflineUnits(units: units, chains: chains, masterChain: masterChain, missing: missing)
+    }
+
+    /// After an export made fresh units at `offlineRate`: the live units of other makers load again
+    /// when they play at another rate. Every instance of one extension runs in that extension's one
+    /// process, and a plugin that keeps one sample rate there for all its instances took the
+    /// export's rate for the live unit too, so its notes played higher or lower until it loaded
+    /// again (founder 03.12.2026: chords slid down when the Mix Analysis ran). Loaded again, the
+    /// live unit prepares last, at the live rate. Our own effects keep their rate per instance and
+    /// stay. The caller stores the live units' settings in `project` first: each unit loads with
+    /// them, at once, rather than with the settings the engine last published and then again.
+    /// A unit whose settings that capture could not read (`captureResults`) stays as it is: loaded
+    /// again it would come back with the song's older settings or none, and a plugin that may play
+    /// at the wrong rate is the smaller loss than what the musician set.
+    func restoreLiveUnits(afterOfflineAt offlineRate: Double, project: Project) {
+        defer { madeOfflineUnits = false }
+        guard madeOfflineUnits, let live = liveSampleRate, live != offlineRate else { return }
+        let others = loaded.filter {
+            $0.value.component.manufacturer != Self.ownManufacturer && captureResults[$0.key]?.wasRead == true
+        }
+        guard !others.isEmpty else { return }
+        for (slot, entry) in others {
+            if let observer = entry.observer { entry.unit.parameterTree?.removeParameterObserver(observer) }
+            // Said only if it then cannot play at the live rate, as for a change of the device's rate.
+            reloads.stopped(slot, name: entry.component.name, component: entry.component, cause: .rate)
+            loaded[slot] = nil
+            syncedState[slot] = nil
+        }
+        log.info("plugin: \(others.count) unit(s) loaded again at \(live) Hz after an export at \(offlineRate) Hz")
+        revision += 1
+        sync(project, sampleRate: live)
+        onUnitsChanged?()
+    }
+
+    /// The export that made fresh units is over, whether or not live units loaded again.
+    func offlineUnitsDone() {
+        madeOfflineUnits = false
     }
 
     private static func instantiate(_ component: PluginComponent, isEffect: Bool, sampleRate: Double,

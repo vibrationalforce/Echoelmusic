@@ -76,6 +76,8 @@ enum StudioSheet: Identifiable, Hashable {
     case subtitles
     /// The sample and media browser: the song's, the library's and imported files, to hear and place (Recovery 7).
     case browser
+    /// The headphone offset: tap along on the speaker and on the headphones (week 50).
+    case outputOffset
 
     var id: Self { self }
 }

@@ -56,6 +56,27 @@ public struct OwnPlugin: Sendable, Equatable, Identifiable {
     public static let all: [OwnPlugin] = instruments + free
 }
 
+extension InstrumentDevice {
+    /// The unit other apps load for this built-in instrument; nil for a hosted plugin or an
+    /// instrument from a later build. The instrument browser lists these under "Echoelmusic".
+    public var ownComponent: PluginComponent? {
+        switch self {
+        case .synth: OwnPlugin.synth.component
+        case .drums: OwnPlugin.drums.component
+        case .sampler: OwnPlugin.sampler.component
+        case .plugin, .unrecognized: nil
+        }
+    }
+
+    /// The built-in instrument an own unit is, so choosing it in the instrument browser plays the
+    /// track with the app's own instrument instead of hosting the unit (the app never hosts its own
+    /// components, `PluginCatalogFilter.catalogue`). Nil for any other component.
+    public init?(ownComponent component: PluginComponent) {
+        guard let match = InstrumentDevice.builtIn.first(where: { $0.ownComponent == component }) else { return nil }
+        self = match
+    }
+}
+
 /// The drum kit's note map as one line, for every place that explains it — the Drums page in
 /// the Studio and the Drums plugin in a host say the same thing. One note per piece, in note
 /// order; `DrumMapTests` (EchoelKernelsTests) plays each one through the kit and checks it sounds
@@ -79,7 +100,7 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
     // A new effect goes at the end: a saved insert names its component, never this order.
     case equalizer, compressor, delay, reverb, chorus, phaser, flanger, limiter, saturation, tremolo, bitcrusher, tape, stereoWidth, ringModulator, frequencyShifter,
         pitchCorrection, harmonizer, granular, formantFilter, transientDesigner, midSide, multibandCompressor,
-        dynamicEQ, multibandClipper, deEsser
+        dynamicEQ, multibandClipper, deEsser, squish, deepmaster, duck, envelopeFollower, harmonics, whirltool, tubeStage, granularFreeze
 
     public var id: String { rawValue }
 
@@ -130,6 +151,14 @@ public enum StandardEffect: String, CaseIterable, Sendable, Identifiable {
         case .dynamicEQ: ("Dynamic EQ", "DEQ", .tone)
         case .multibandClipper: ("Multiband Clipper", "MCl", .dynamics)
         case .deEsser: ("De-Esser", "Des", .dynamics)
+        case .squish: ("Squish", "Sqh", .dynamics)
+        case .deepmaster: ("Deepmaster", "Dpm", .dynamics)
+        case .duck: ("Duck", "Dck", .dynamics)
+        case .envelopeFollower: ("Envelope Follower", "Env", .modulation)
+        case .harmonics: ("Harmonics", "Hmc", .colour)
+        case .whirltool: ("Whirltool", "Whl", .modulation)
+        case .tubeStage: ("Tube Stage", "Tub", .colour)
+        case .granularFreeze: ("Granular Freeze", "GFr", .pitch)
         }
     }
 

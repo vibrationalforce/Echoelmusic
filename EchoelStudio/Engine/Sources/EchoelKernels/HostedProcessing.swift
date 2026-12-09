@@ -114,6 +114,10 @@ public protocol HostedProcessor: ParameterScheduling {
     /// `sampleRate`). Read on the main thread when a snapshot is compiled, into its delay
     /// compensation — never on the render thread.
     var latencyFrames: Int { get }
+    /// The level an Envelope Follower reads from the sound it processes, 0 … 1, after its last
+    /// block; nil for every other effect. Read when a snapshot is compiled (nil or not) and on the
+    /// render thread by the routes it moves (`envelope.1`): must not allocate or lock.
+    var modulationLevel: Double? { get }
 }
 
 /// A unit's latency in frames at `sampleRate`: rounded, 0 for anything not finite or not
@@ -143,4 +147,6 @@ extension HostedProcessor {
     public func follow(key: SongKey) {}
     public var renderFailures: Int { 0 }
     public var latencyFrames: Int { 0 }
+    /// Only Echoel's Envelope Follower reads a level.
+    public var modulationLevel: Double? { nil }
 }

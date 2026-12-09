@@ -271,6 +271,8 @@ public final class EngineCore: @unchecked Sendable {
     /// does not fade in from the stereo mix, so a live start and an export are the same.
     private var hasRendered = false
     private var playhead: Int64 = 0
+    /// Render thread: the transport the last chunk that read the main thread's wish found asked.
+    private var askedBefore = false
     /// Render thread: frames rendered while playing (`playedFrames`).
     private var playedCount: Int64 = 0
     /// Render thread: where the next chunk starts when the last one ended on the loop's end; −1
@@ -878,7 +880,8 @@ public final class EngineCore: @unchecked Sendable {
     private func addPreview(frames: Int) {
         guard let preview else { return }
         let first = preview.firstChannel(channelCount: outputCount)
-        preview.render(left: outputs[first], right: outputs[first + 1], frames: frames, outputRate: sampleRate)
+        preview.render(left: outputs[first], right: outputs[first + 1], frames: frames, outputRate: sampleRate,
+                       hostTime: callHostTime, offset: chunkStart)
     }
 
     /// The master's inserts on the master pair, every chunk, so a limiter or a reverb tail runs
@@ -900,26 +903,29 @@ public final class EngineCore: @unchecked Sendable {
         return (outputs[output], outputs[output + 1])
     }
 
-    /// Renders up to `requested` frames and says how many it did: fewer only when the song loop
-    /// or a count-in ends inside them, so the wrap or the downbeat falls on its exact sample and
-    /// the next chunk starts there.
+    /// Renders up to `requested` frames and says how many it did: fewer when the song loop or a
+    /// count-in ends inside them, so the wrap or the downbeat falls on its exact sample and the
+    /// next chunk starts there, and while a route reads the Envelope Follower (`chunkFrames`).
     private func renderChunk(frames requested: Int) -> Int {
+        // What the main thread asks for carries a fade that runs inside one chunk (a start, a
+        // stop, a jump, a changed song, a clip launched or stopped). The first chunk of a render
+        // call takes it, as it always did; a later one only with a move's fade of frames left. The
+        // short rest of a device buffer leaves it to the next call, instead of fading over that
+        // rest. The loop's own wrap is no request: it falls on its sample in any chunk.
+        let roomy = chunkStart == 0 || requested >= Int(Self.moveFadeFrames)
         // The transport the main thread asks for, read BEFORE the count-in's request: a Play stored
         // after its count-in then never starts without it. A cancel stops the transport too.
-        var asked = isPlayingFlag.load(ordering: .acquiring)
-        if takeCountIn() { asked = false }
+        var asked = roomy ? isPlayingFlag.load(ordering: .acquiring) : askedBefore
+        if roomy, takeCountIn() { asked = false }
+        askedBefore = asked
         var frames = requested
         // A count-in ends on its downbeat's exact sample: the chunk stops there, the next plays.
         if countIn != nil { frames = Int(Swift.min(Int64(requested), Swift.max(countInLeft, 1))) }
         // Held while a count-in clicks; it starts on the chunk after the last count-in sample.
         let transportAsked = asked && countIn == nil
-        meterFall = MeterBank.fall(frames: frames, sampleRate: sampleRate)
-        for c in 0..<outputCount { outputs[c].update(repeating: 0, count: frames) }
-        clickLeft.update(repeating: 0, count: frames)
-        clickRight.update(repeating: 0, count: frames)
 
         remapped = false
-        takePendingSnapshot()
+        let changed = roomy && takePendingSnapshot()
         spatialOn = spatialFlag.load(ordering: .relaxed)
         if !hasRendered {
             hasRendered = true
@@ -936,8 +942,8 @@ public final class EngineCore: @unchecked Sendable {
         // Where the song was heard last block: a stop fades the audio tracks out from here,
         // although Stop has already sent the playhead home.
         let heardAt = playhead
-        var seek = seekRequest.exchange(-1, ordering: .acquiringAndReleasing)
-        let jump = jumpRequest.exchange(0, ordering: .relaxed)
+        var seek = roomy ? seekRequest.exchange(-1, ordering: .acquiringAndReleasing) : -1
+        let jump = roomy ? jumpRequest.exchange(0, ordering: .relaxed) : 0
         if seek < 0, jump != 0 { seek = Swift.max(0, playhead + jump) }
         // The loop's wrap, decided where the last chunk ended; a seek asked meanwhile wins.
         let wrapping = seek < 0 && loopSeek >= 0
@@ -957,7 +963,7 @@ public final class EngineCore: @unchecked Sendable {
             resync()
             remapped = false
         }
-        let shift = nudgeRequest.exchange(0, ordering: .relaxed)
+        let shift = roomy ? nudgeRequest.exchange(0, ordering: .relaxed) : 0
         nudgedBy = 0
         if shift != 0, seek < 0 {
             let moved = Swift.max(0, playhead + shift)
@@ -1023,14 +1029,28 @@ public final class EngineCore: @unchecked Sendable {
             stoppedAt = nil
         }
         wasPlaying = playing
-        // A stopping block still fades out the clips that were playing; they stop after it.
-        if !stopping { takeLaunchRequests(playing: playing) }
+        // A stopping block still fades out the clips that were playing; they stop after it. A
+        // launch waits for a chunk with room like every other request: its clip fades in or out
+        // from the chunk's first frame when nothing quantises it.
+        if !stopping, roomy { takeLaunchRequests(playing: playing) }
         metronome.isEnabled = clickFlag.load(ordering: .relaxed)
         let clickGain = Float(bitPattern: clickLevelBits.load(ordering: .relaxed))
         metronome.level = clickGain
         countClick.level = clickGain
         // A new click sound is taken only between clicks, so no tail is cut mid-waveform.
         if !metronome.isSounding, !countClick.isSounding { clickSound.drain() }
+
+        // The frames the fades of this chunk need: the audio tracks' after a start, a jump or the
+        // loop's wrap, theirs at a stop, a nudge or a tempo change, and the fixed gains' when the
+        // song changed (a mute, a fader, a solo).
+        var room = 0
+        if changed || remapped || nudgedBy != 0 || stopping { room = Int(Self.regionFadeFrames) }
+        if playing, movedFrom != nil { room = Int(Self.moveFadeFrames) }
+        frames = chunkFrames(frames, playing: playing, room: room)
+        meterFall = MeterBank.fall(frames: frames, sampleRate: sampleRate)
+        for c in 0..<outputCount { outputs[c].update(repeating: 0, count: frames) }
+        clickLeft.update(repeating: 0, count: frames)
+        clickRight.update(repeating: 0, count: frames)
 
         guard playing, let box = current else {
             if stopping {
@@ -1065,8 +1085,11 @@ public final class EngineCore: @unchecked Sendable {
         let snapshot = box.snapshot
         if let loop = loopSamples(snapshot) {
             if playhead >= loop.end {
-                // Already past the end (the loop was set behind the playhead): back at once.
-                loopSeek = loop.start
+                // Already past the end (the loop was set behind the playhead): back with the next
+                // chunk that has room for the move's fade, the first of the next call if none
+                // of this one has.
+                let rest = requested - frames
+                if rest == 0 || rest >= Int(Self.moveFadeFrames) { loopSeek = loop.start }
             } else if playhead + Int64(frames) >= loop.end {
                 frames = Int(loop.end - playhead)
                 loopSeek = loop.start
@@ -1504,17 +1527,18 @@ public final class EngineCore: @unchecked Sendable {
         }
     }
 
-    private func takePendingSnapshot() {
+    /// Render thread: takes the snapshot that waits, if one does. True when it took one.
+    private func takePendingSnapshot() -> Bool {
         // A glide takes no snapshot until it is over (what is left of `Crossover.rampFrames`,
         // rounded up to the next render block): what it crosses between stays as it is. The box
         // stays pending; a newer publish withdraws it.
-        if crossover.isRamping { return }
-        guard let pointer = pending.exchange(nil, ordering: .acquiringAndReleasing) else { return }
+        if crossover.isRamping { return false }
+        guard let pointer = pending.exchange(nil, ordering: .acquiringAndReleasing) else { return false }
         // Unretained, both: the main thread's `published` list owns the old box and the new one
         // until we acknowledge the new one at the end of this function, so nothing here frees one.
         let previous = current.map { Unmanaged.passUnretained($0) }
         current = Unmanaged<SnapshotBox>.fromOpaque(pointer).takeUnretainedValue()
-        guard let snapshot = current?.snapshot else { return }
+        guard let snapshot = current?.snapshot else { return false }
         // Before the acknowledgement, while the main thread still keeps the previous box alive.
         if let previous, let box = current { takeOverLines(into: box, from: previous.takeUnretainedValue()) }
         var recountBeats = true
@@ -1654,6 +1678,7 @@ public final class EngineCore: @unchecked Sendable {
         }
         resync(keeping: true, recountingBeats: recountBeats)
         acknowledged.store(snapshot.generation, ordering: .releasing)
+        return true
     }
 
     /// Each delay line the new box brings takes over what the previous box's line at its place
@@ -2225,6 +2250,55 @@ public final class EngineCore: @unchecked Sendable {
 
     /// Frames between two evaluations of a moving gain: a bent lane is followed within 1.3 ms.
     static let gainSegment = 64
+
+    /// The most frames between two readings of the Envelope Follower while a route reads it and
+    /// the song plays on. Its level changes only when its insert has processed a piece, and a route
+    /// reads it once per piece, so the engine then renders in pieces that end on the song's gain
+    /// grid (`gainSegment`, counted from the playhead): an export, rendered in long chunks, reads
+    /// it at the same points of the song as playback does, at most 1.3 ms behind the sound. A
+    /// device buffer that ends between two points adds a reading there. Only a chunk that carries
+    /// a fade is longer (`chunkFrames`).
+    public static var followerSegment: Int { gainSegment }
+
+    /// Render thread: how many of `most` frames this chunk renders, decided once its transport and
+    /// its song are known. All of them, unless a route reads the Envelope Follower: then the chunk
+    /// ends on the next point of the song's grid, with two exceptions.
+    ///
+    /// - The song stands (stopped, paused, counting in). There is no grid to move along, so a chunk
+    ///   is a whole segment; cut to the next point it would be the same few frames again and
+    ///   again, the whole graph once for each.
+    /// - The chunk carries a fade. The audio tracks fade inside ONE chunk after a start, a jump or
+    ///   the loop's wrap (`moveFadeFrames`), at a stop, a nudge, a tempo change and where a clip
+    ///   starts or stops (`regionFadeFrames`), and every fixed gain ramps over the chunk that takes
+    ///   a changed song. Such a chunk runs on to the first point of the grid at least `room` frames
+    ///   ahead, so an audio track's fade is as long as in a song no route reads the follower in,
+    ///   and a fixed gain's ramp at least a segment (without a route it is the whole chunk). The
+    ///   follower is read later there, once for each such event: by two or three segments, and by
+    ///   more where clips start one after another inside the chunk. An export and playback still
+    ///   end that chunk on the same point, in a device buffer long enough to hold it.
+    private func chunkFrames(_ most: Int, playing: Bool, room: Int) -> Int {
+        guard let snapshot = current?.snapshot, snapshot.readsFollower else { return most }
+        let step = Self.followerSegment
+        guard playing else { return Swift.min(most, Swift.max(step, room)) }
+        let into = Int(((playhead % Int64(step)) + Int64(step)) % Int64(step))
+        var length = step - into
+        if length < room { length += (room - length + step - 1) / step * step }
+        // A clip that starts or stops inside the chunk fades from its sample on. A longer chunk
+        // may reach the next clip's sample, so the lanes are read again until none moves the end.
+        var grown = true
+        while grown, length < most {
+            grown = false
+            for lane in snapshot.audioLanes where lane.slot >= 0 && lane.slot < slotCapacity && !sessions[lane.slot].isIdle {
+                let due = snapshot.time.sample(at: sessions[lane.slot].pendingTick) - playhead
+                guard due < Int64(length) else { continue }
+                let end = Int(Swift.max(due, 0)) + Int(Self.regionFadeFrames)
+                guard end > length else { continue }
+                length += (end - length + step - 1) / step * step
+                grown = true
+            }
+        }
+        return Swift.min(most, length)
+    }
 
     /// The song's gain grid at `offset` frames into the chunk: the curve itself at a point of the
     /// grid (`mixSample`), and between two points the straight line between their values — so

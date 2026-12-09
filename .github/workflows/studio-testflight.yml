@@ -48,8 +48,8 @@ jobs:
   # ⚠️ studio.yml cancels its older run on a newer push
   # to the same branch — so push nothing under EchoelStudio/ until this gate has passed, or the
   # upload is refused as `cancelled` and RELEASE has to change again.
-  # ⚠️ 2026-12-02 (run 97 on 93147d4bc): `actions/runs?head_sha=<sha>` answered total 0 for at
-  # least five minutes (the gate's log, t+0…t+273 s) although the commit's Echoel Studio runs existed
+  # ⚠️ 2026-12-02 (run 97 on 93147d4bc): `actions/runs?head_sha=<sha>` listed no Echoel Studio run for
+  # at least five minutes (the gate's log, t+0…t+273 s) although the commit's Echoel Studio runs existed
   # from the first second (created 18:59:13 and 18:59:19); at 19:16:54Z it listed the push run, the
   # pull_request run still not. So the gate refused as `never-ran` a commit whose run was in
   # progress. The server-side head_sha filter is not a measurement; the gate lists the workflow's
@@ -58,10 +58,19 @@ jobs:
   # builds `refs/pull/N/merge`, the commit merged with its base, and over the history it disagreed
   # with the push run on 9 of 51 commits (3 of them green where the push run was not). A RELEASE
   # change always starts a push run, since RELEASE lies under EchoelStudio/.
+  # A workflow_dispatch run counts too: it builds exactly the branch head (the checkout has no
+  # `ref:`, studio.yml takes no inputs), and it cancels the push run in the same concurrency group.
+  # The list of events is positive: any other trigger added to studio.yml counts only once it is
+  # named here.
+  # The deadline outlasts the slowest green run, not a job limit (2026-12-03): the jobs stop at 60
+  # (core) and 40 (app) minutes, but each first waits for a macOS runner. Of the last 100 green push
+  # runs of studio.yml, 6 took longer than 45 minutes and 2 longer than 60, the longest 62.4
+  # (`actions/workflows/studio.yml/runs?per_page=100&event=push&status=success`, updated_at minus
+  # run_started_at). The former 45-minute deadline would have refused those six green runs.
   gate:
     name: "Echoel Studio green on this commit"
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 110
     steps:
       - name: "Wait for the Echoel Studio run"
         env:
@@ -71,13 +80,12 @@ jobs:
         run: |
           set -uo pipefail
           START=$(date +%s)
-          DEADLINE=$(( START + 45 * 60 ))
+          DEADLINE=$(( START + 100 * 60 ))
           GRACE=300
           verdict=""
           ever_seen=0
           while :; do
             now=$(date +%s)
-            if [ "$now" -ge "$DEADLINE" ]; then verdict="timeout"; break; fi
             # Page through the workflow's runs, newest first. Collect this commit's runs and stop
             # at the first page without one after a page with one, or when the list runs out. A
             # dispatch or re-run on an older commit then still finds its run behind a hundred
@@ -95,7 +103,7 @@ jobs:
               if ! count=$(printf '%s' "$runs" | jq -e '.workflow_runs | arrays | length' 2>/dev/null) \
                  || ! found=$(printf '%s' "$runs" | jq -c --arg sha "$SHA" '[.workflow_runs[]
                       | select(.head_sha == $sha and .name == "Echoel Studio"
-                               and .event != "pull_request" and .event != "pull_request_target")
+                               and (.event == "push" or .event == "workflow_dispatch"))
                       | {status, conclusion, run_started_at}]' 2>/dev/null); then
                 api_err="page $page: not a list of runs"
                 break
@@ -105,7 +113,8 @@ jobs:
               [ "$count" -lt 100 ] && break
             done
             if [ -n "$api_err" ]; then
-              echo "  t+$(( now - START ))s  listing the runs failed (${api_err}); asking again"
+              echo "  t+$(( now - START ))s  listing the runs failed (${api_err})"
+              if [ "$now" -ge "$DEADLINE" ]; then verdict="timeout"; break; fi
               sleep 30
               continue
             fi
@@ -118,7 +127,10 @@ jobs:
             [ -n "$verdict" ] && break
             # A run once seen is waited for: a later answer without it is no proof it never ran.
             if [ "$ever_seen" = "0" ] && [ $(( now - START )) -gt "$GRACE" ]; then verdict="never-ran"; break; fi
-            echo "  t+$(( now - START ))s  Echoel Studio push runs on ${SHA}: ${seen}, none finished yet"
+            # The deadline is read after the answer, so the last look happens at or past it: a run that
+            # turns green in the final round is still seen.
+            if [ "$now" -ge "$DEADLINE" ]; then verdict="timeout"; break; fi
+            echo "  t+$(( now - START ))s  Echoel Studio runs that built ${SHA}: ${seen}, none finished yet"
             sleep 30
           done
           echo "Echoel Studio on ${SHA}: ${verdict}"
@@ -363,6 +375,20 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: ruby scripts/asc-build-state.rb wait "$BUILD" "$VERSION"
+
+      # Reads only: on which devices the processed build is offered to testers (iPhone and iPad,
+      # Mac with Apple silicon, Apple Vision Pro), one row each in the step summary. A report,
+      # never a gate: "not offered" (1), "open" (2) or an error (3) never fails the upload.
+      # Rules and selftest: scripts/asc_platforms.rb. Founder 2026-12-03: "Plattform-Schritt ja".
+      - name: "Report the devices the build is offered on"
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: ruby scripts/asc-beta.rb platforms "$BUILD" "$VERSION"
 
       # dSYMs for symbolicating a tester's .ips — 90 days, the life of a TestFlight build.
       - name: "Keep the dSYMs"

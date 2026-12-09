@@ -1,0 +1,56 @@
+# Manual, minimal smoke test: confirms this repository's ANTHROPIC_API_KEY secret
+# can make exactly one successful request to the Anthropic Messages API.
+# workflow_dispatch only — never runs on push, pull_request, or any other event.
+# No checkout, no third-party actions, no build/deploy/publish side effects.
+name: Anthropic API Smoke Test
+
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  smoke-test:
+    name: Call Anthropic Messages API once
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 3
+    steps:
+      - name: Send one minimal request to the Messages API
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -uo pipefail
+
+          if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+            echo "ANTHROPIC_API_KEY secret is not set on this repository. Skipping — no API call made."
+            exit 1
+          fi
+
+          model="claude-haiku-5-5"
+
+          http_status=$(curl -sS -o response.json -w '%{http_code}' \
+            https://api.anthropic.com/v1/messages \
+            -H "Content-Type: application/json" \
+            -H "x-api-key: ${ANTHROPIC_API_KEY}" \
+            -H "anthropic-version: 2026-10-21" \
+            -d "{\"model\":\"${model}\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"OK\"}]}")
+
+          echo "model=${model}"
+          echo "http_status=${http_status}"
+
+          if [ "${http_status}" = "200" ]; then
+            input_tokens=$(jq -r '.usage.input_tokens // "unknown"' response.json 2>/dev/null || echo "unknown")
+            output_tokens=$(jq -r '.usage.output_tokens // "unknown"' response.json 2>/dev/null || echo "unknown")
+            echo "input_tokens=${input_tokens}"
+            echo "output_tokens=${output_tokens}"
+            echo "RESULT: success (HTTP 200)"
+            rm -f response.json
+            exit 0
+          else
+            error_category=$(jq -r '.error.type // "unknown"' response.json 2>/dev/null || echo "unknown")
+            echo "error_category=${error_category}"
+            echo "RESULT: failed (HTTP ${http_status})"
+            rm -f response.json
+            exit 1
+          fi

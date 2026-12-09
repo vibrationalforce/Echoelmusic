@@ -455,7 +455,18 @@ public enum AgentTools {
                                                  "dyneq": .dynamicEQ,
                                                  "multibandclipper": .multibandClipper, "clipper": .multibandClipper,
                                                  "softclipper": .multibandClipper, "mbclipper": .multibandClipper,
-                                                 "deesser": .deEsser, "sibilance": .deEsser]
+                                                 "deesser": .deEsser, "sibilance": .deEsser,
+                                                 "squish": .squish, "drumprocessor": .squish, "drumbus": .squish,
+                                                 "deepmaster": .deepmaster, "mastering": .deepmaster, "masteringchain": .deepmaster,
+                                                 "duck": .duck, "ducker": .duck, "pump": .duck, "volumeshaper": .duck,
+                                                 "kickduck": .duck,
+                                                 "envelopefollower": .envelopeFollower, "envelope": .envelopeFollower,
+                                                 "follower": .envelopeFollower, "envfollower": .envelopeFollower,
+                                                 "harmonics": .harmonics, "exciter": .harmonics, "harmonicgenerator": .harmonics,
+                                                 "overtones": .harmonics, "character": .harmonics,
+                                                 "whirltool": .whirltool, "whirl": .whirltool, "motionfilter": .whirltool, "movingfilter": .whirltool,
+                                                 "granularfreeze": .granularFreeze,
+                                                 "tubestage": .tubeStage, "tube": .tubeStage, "valve": .tubeStage, "triode": .tubeStage, "pentode": .tubeStage]
         guard let effect = aliases[key] else {
             throw AgentError.invalid("There is no effect \"\(name)\". Effects: \(StandardEffect.allCases.map(\.title).joined(separator: ", ")).")
         }
