@@ -186,6 +186,29 @@ class StudioMatrixContractTests(unittest.TestCase):
         row["entry_pin"]["found"] = "door=App/Views/StudioView.swift:1"
         self.assertTrue(any("carries no label text" in x for x in VALIDATE(d, MD, STUDIO.parent)))
 
+    def test_a_page_title_is_not_a_door(self):
+        page = "App/Documents/EarlierTakeImportView.swift"
+        lines = (STUDIO / page).read_text(encoding="utf-8").splitlines()
+        n = next(i for i, l in enumerate(lines, 1) if l.strip().startswith('.navigationTitle("'))
+        d = copy.deepcopy(DATA)
+        row = next(r for r in d["rows"] if (r.get("entry_pin") or {}).get("verdict") == "DOOR_ONLY")
+        row["entry_pin"]["found"] = f"door={page}:{n}"
+        self.assertTrue(any("not a door the musician" in x for x in VALIDATE(d, MD, STUDIO.parent)))
+
+    def test_a_draft_only_row_cannot_be_on_main(self):
+        d = copy.deepcopy(DATA)
+        row = next(r for r in d["rows"] if r["dimensions"]["implementation"]["state"] == "OWNER_PATH_ON_MAIN")
+        row["status"] = "DRAFT_ONLY"
+        self.assertTrue(any("draft-only row" in x for x in VALIDATE(d, MD)))
+
+    def test_a_host_test_is_not_linux_ci(self):
+        host = next((STUDIO / "Engine/Tests/EchoelHostTests").glob("*Tests.swift"))
+        d = copy.deepcopy(DATA)
+        row = next(r for r in d["rows"]
+                   if r["dimensions"]["automated_tests"]["state"] == "LINUX_CI_PASS_ON_CANDIDATE")
+        row["dimensions"]["automated_tests"]["classes"].append(host.stem)
+        self.assertTrue(any("not a test the Linux CI job runs" in x for x in VALIDATE(d, MD, STUDIO.parent)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

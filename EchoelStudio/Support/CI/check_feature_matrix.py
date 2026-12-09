@@ -107,6 +107,11 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
                 str(row.get("independent_acceptance")) + str(row.get("open_gap"))).lower() \
                 and "unconfirmed" not in str(row.get("independent_acceptance")).lower():
             errors.append(f"{id_}: blocked status lacks a reproducible failing criterion")
+        dims = row.get("dimensions") or {}
+        if row.get("status") == "DRAFT_ONLY" and (
+                (dims.get("implementation") or {}).get("state") == "OWNER_PATH_ON_MAIN"
+                or (dims.get("distribution") or {}).get("state") == "OWNER_PATH_IN_UPLOADED_BUILD"):
+            errors.append(f"{id_}: a draft-only row cannot have its owner on main or in an uploaded build")
         if row.get("status") == "RELEASED" or row.get("device_status") == "SHIPPED":
             errors.append(f"{id_}: this dated audit has no proof for shipped row status")
         errors.extend(_dimension_errors(id_, row.get("dimensions"), semantics,
@@ -134,6 +139,20 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
                 elif not DOOR_MARK.search(lines[int(line) - 1]):
                     errors.append(f"{row.get('id')}: door {path}:{line} carries no label text, "
                                   "accessibility action or keyboard shortcut")
+                elif _not_a_door(lines, int(line)):
+                    errors.append(f"{row.get('id')}: door {path}:{line} is a page title or a VoiceOver "
+                                  "label off any control, not a door the musician can use")
+        test_files = {p.stem: p for p in (root / "EchoelStudio").rglob("*Tests.swift")}
+        for row in rows:
+            tests = (row.get("dimensions") or {}).get("automated_tests") or {}
+            if tests.get("state") != "LINUX_CI_PASS_ON_CANDIDATE":
+                continue
+            for name in tests.get("classes") or []:
+                f = test_files.get(name)
+                rel = f.relative_to(root).as_posix() if f else ""
+                if not rel.startswith(LINUX_PACKAGES) or "/EchoelHostTests/" in rel:
+                    errors.append(f"{row.get('id')}: {name} is not a test the Linux CI job runs "
+                                  f"({rel or 'no file'}); EchoelHostTests build only on Apple platforms")
         for row in rows:
             history = ((row.get("dimensions") or {}).get("device_host_acceptance") or {}).get("history") or []
             for h in history:
@@ -161,6 +180,23 @@ HISTORY_DATE = re.compile(r"(by )?\d{4}-\d{2}-\d{2}")
 LAST_VERDICT_STATE = {"PASS": "PASS_EARLIER_BUILD", "PARTIAL": "PARTIAL_EARLIER_BUILD", "FAIL": "FAIL_EARLIER_BUILD"}
 DOOR = re.compile(r"((?:App|Core|Engine|DSP|Plugins)/[\w/]+\.swift):(\d+)")
 # What makes a source line a door: a quoted title, or a system gesture or key bound to an action.
+NOT_A_DOOR = re.compile(r'^\s*\.(navigationTitle|navigationBarTitle)\(')
+VOICEOVER_LABEL = re.compile(r'^\s*\.accessibilityLabel\(')
+CONTROL = re.compile(r'\b(Button|Toggle|Picker|Menu|Stepper|TextField|SecureField|Slider|Link)\b|'
+                     r'\} label: \{|\.(buttonStyle|toggleStyle|onTapGesture|accessibilityAction|keyboardShortcut)\(')
+
+
+def _not_a_door(lines: list[str], n: int) -> bool:
+    """A page title never opens anything; a VoiceOver label is a door only on a control
+    (its modifier chain or the control's label closure, read back up to twelve lines)."""
+    if NOT_A_DOOR.search(lines[n - 1]):
+        return True
+    if VOICEOVER_LABEL.search(lines[n - 1]):
+        return not any(CONTROL.search(line) for line in lines[max(0, n - 13):n - 1])
+    return False
+
+
+LINUX_PACKAGES = ("EchoelStudio/Core/", "EchoelStudio/DSP/", "EchoelStudio/Engine/")
 DOOR_MARK = re.compile(r'"[^"]*[A-Za-z][^"]*"|\.accessibilityAction\(|\.keyboardShortcut\(')
 
 
