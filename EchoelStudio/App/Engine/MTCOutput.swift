@@ -73,6 +73,9 @@ final class MTCOutput {
         apply()
     }
 
+    /// The route changed: what follows is scheduled with the latency of the output that sounds now.
+    func setLatency(_ latency: TimeInterval) { pump.setLatency(latency) }
+
     func setOn(_ on: Bool) {
         guard on != isOn else { return }
         isOn = on
@@ -201,6 +204,11 @@ final class TimecodePump: Sendable {
             $0.sampleRate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
             $0.latency = Swift.max(0, latency.isFinite ? latency : 0)
         }
+    }
+
+    /// Only the output latency: a route change moved it, nothing else about the output changed.
+    func setLatency(_ latency: TimeInterval) {
+        state.withLock { $0.latency = Swift.max(0, latency.isFinite ? latency : 0) }
     }
 
     func setEndpoints(_ endpoints: [MIDIEndpointRef]) {

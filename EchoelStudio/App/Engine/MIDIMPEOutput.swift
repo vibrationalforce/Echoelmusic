@@ -165,6 +165,9 @@ final class MIDIMPEOutput {
         applySlot()
     }
 
+    /// The route changed: what follows is scheduled with the latency of the output that sounds now.
+    func setLatency(_ latency: TimeInterval) { pump.setLatency(latency) }
+
     /// The slot of the track whose notes go out: the live track.
     func setSlot(_ slot: Int?) {
         guard slot != self.slot else { return }
@@ -488,6 +491,11 @@ final class MPEPump: Sendable {
             $0.sampleRate = sampleRate > 0 ? sampleRate : 48_000
             $0.latency = Swift.max(0, latency.isFinite ? latency : 0)
         }
+    }
+
+    /// Only the output latency: a route change moved it, nothing else about the output changed.
+    func setLatency(_ latency: TimeInterval) {
+        state.withLock { $0.latency = Swift.max(0, latency.isFinite ? latency : 0) }
     }
 
     func setSources(pressure: ModulationSource?, slide: ModulationSource?) {

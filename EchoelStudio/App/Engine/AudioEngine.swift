@@ -563,6 +563,7 @@ final class AudioEngine {
                     self.pauseFromOutside("Paused: the headphones or the audio interface were disconnected.")
                 }
                 self.hintWirelessOutput()
+                self.reattachOutputLatency()
                 if let project = self.project { self.publish(project) }
             }
         }
@@ -590,6 +591,19 @@ final class AudioEngine {
                 self.pauseFromOutside(self.isPlaying ? "Paused: the audio system stopped. Press Play to go on once it is back." : nil)
             }
         }
+    }
+
+    /// A route change can move the output latency without reconfiguring the engine (the speaker to
+    /// Bluetooth at the same rate): the MIDI clock, the timecode and MPE Out are scheduled with the
+    /// latency of the output that sounds now, so they land with the sound, not a quarter second early.
+    /// Only the latency moves: the timecode's start and MPE's slot stay as they are, mid-song too.
+    private func reattachOutputLatency() {
+        guard core != nil else { return }
+        let latency = AVAudioSession.sharedInstance().outputLatency
+        clock.setLatency(latency)
+        timecode.setLatency(latency)
+        mpe.setLatency(latency)
+        step("route: latency reattached", [("out_ms", latency * 1_000)])
     }
 
     /// Plugging an interface in or out stops the engine and may change its channels and rate.
