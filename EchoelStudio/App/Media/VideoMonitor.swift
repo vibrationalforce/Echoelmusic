@@ -68,12 +68,9 @@ final class VideoMonitor {
 
     private func step(project: Project, engine: AudioEngine, package: URL?) {
         let playing = engine.isPlaying
-        let position: Double
-        if playing, let heard = engine.heardPosition(atHostTime: mach_absolute_time()) {
-            position = heard.tick
-        } else {
-            position = Double(engine.playheadTick(in: project))
-        }
+        // What sounds now: after a jump or the loop's wrap, the shot of the line the song left for
+        // the output latency, so the picture does not blank and reload ahead of the sound.
+        let position = playing ? engine.heardTick(in: project) : Double(engine.playheadTick(in: project))
         guard let shot = VideoPlan.shot(in: project, at: position), let file = project.mediaFile(shot.media),
               let package, let url = file.url(in: package) else {
             blank()
