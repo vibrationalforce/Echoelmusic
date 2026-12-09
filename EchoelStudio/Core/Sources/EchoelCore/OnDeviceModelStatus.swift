@@ -7,7 +7,7 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable {
     case intelligenceTurnedOff
     case modelNotReady
     case systemTooOld
-    case unavailable
+    case otherReason
 
     public var isAvailable: Bool { self == .available }
 
@@ -18,7 +18,7 @@ public enum OnDeviceModelStatus: Equatable, Sendable, CaseIterable {
         case .intelligenceTurnedOff: "The on-device language model needs Apple Intelligence, which is turned off in Settings."
         case .modelNotReady: "The on-device language model is still being prepared. Try again later."
         case .systemTooOld: "The on-device language model needs a newer system version."
-        case .unavailable: "The on-device language model is unavailable."
+        case .otherReason: "The on-device language model cannot answer right now."
         }
     }
 }

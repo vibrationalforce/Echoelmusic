@@ -15,7 +15,7 @@ enum OnDeviceModel {
             if case .unavailable(.deviceNotEligible) = availability { return .deviceNotEligible }
             if case .unavailable(.appleIntelligenceNotEnabled) = availability { return .intelligenceTurnedOff }
             if case .unavailable(.modelNotReady) = availability { return .modelNotReady }
-            return .unavailable
+            return .otherReason
         }
         #endif
         return .systemTooOld
