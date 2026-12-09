@@ -73,7 +73,8 @@ struct EchoelStudioApp: App {
         StudioIntentBridge.shared.documents = documents
         // The external display's Field draws from the same store, engine and strap (REC-1).
         ExternalFieldStage.shared.attach(store: store, engine: engine, strap: strap)
-        _recording = State(initialValue: RecordController(engine: engine, documents: documents, store: store))
+        let recording = RecordController(engine: engine, documents: documents, store: store)
+        _recording = State(initialValue: recording)
         let writer = ParameterWriter(store: store, engine: engine)
         _writer = State(initialValue: writer)
         let midi = MIDIInput(router: engine.live, store: store, engine: engine, writer: writer)
@@ -82,10 +83,11 @@ struct EchoelStudioApp: App {
         _agent = State(initialValue: AgentSession(store: store))
         // Not a property default: that would run before `beginApp()` (review 008).
         _plugins = State(initialValue: StoreController())
-        // A new sample rate reloads every plugin: their settings since the last save go into the
-        // song first, so the reload does not take them back (ultra-audit R6).
-        engine.beforeRateChange = { [weak store, weak engine] in
+        // Both the MIDI take and the plug-in settings belong to the old core. Commit them
+        // before the replacement reads the song, even when opening input keeps playback running.
+        engine.beforeRateChange = { [weak store, weak engine, weak recording] in
             guard let store, let engine else { return nil }
+            recording?.endMIDITake()
             engine.plugins.store(into: store)
             return store.project
         }

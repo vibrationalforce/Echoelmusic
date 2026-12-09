@@ -99,6 +99,26 @@ final class CountInTests: XCTestCase {
         XCTAssertEqual(core.playedFrames, 0, "nothing played, so nothing could be recorded")
     }
 
+    func testOpeningInputAtANewRateDuringAMIDICountInLeavesTheCueStopped() throws {
+        let project = Project(tempo: 120)
+        let old = try playingCore(project)
+        old.seek(toSample: 36_000)
+        _ = render(old, frames: 256, block: 256)
+        old.startCountIn(try oneBar(project))
+        _ = render(old, frames: 24_000, block: 256)
+        XCTAssertTrue(old.countsIn)
+        let position = InputGraphPosition(core: old, playing: true)
+
+        let new = EngineCore(sampleRate: 96_000)
+        new.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project,
+                                   slots: [:], sampleRate: new.sampleRate, generation: 1))
+        position.restore(on: new)
+        _ = render(new, frames: 4_800, block: 256)
+        XCTAssertFalse(new.transportPlays)
+        XCTAssertEqual(new.playedFrames, 0)
+        XCTAssertEqual(new.positionSample, 72_000)
+    }
+
     func testACountInAskedForWhilePlayingIsIgnored() throws {
         let project = Project(tempo: 120)
         let core = try playingCore(project)
