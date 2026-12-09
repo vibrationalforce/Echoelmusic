@@ -132,6 +132,8 @@ struct EchoelStudioApp: App {
                     documents.restore()
                     // Before the engine starts, so no sync loads a plugin of another maker first.
                     if documents.startsSafe { engine.plugins.holdPlugins() }
+                    engine.hasRecordingIntent = { [weak recording] in recording?.isRecording == true }
+                    engine.installLockScreen()
                     engine.start()
                     midi.start()
                     launchpad.start()

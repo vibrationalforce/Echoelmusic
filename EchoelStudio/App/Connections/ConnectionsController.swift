@@ -481,9 +481,10 @@ final class ConnectionsController {
         // In the background with the song standing — or a transport left set over an engine that
         // stopped — the app may be suspended at any moment and stop sending: the lights are left
         // dark, and stay so until the song plays again. OSC and ADM-OSC go on meanwhile.
-        let parked = inBackground && !(engine.isPlaying && engine.isRunning)
+        let parked = inBackground
         if parked {
             letGo(now: now)
+            if !enabled.contains(.osc) && !enabled.contains(.admOSC) { return }
         } else if leftDark {
             comeBack()
         }
@@ -617,7 +618,7 @@ final class ConnectionsController {
     /// there; the lights follow the song while it plays and are left dark when it stands (`tick`).
     private func enterBackground() {
         inBackground = true
-        if let engine, !(engine.isPlaying && engine.isRunning) { letGo() }
+        letGo()
     }
 
     private func enterForeground() {

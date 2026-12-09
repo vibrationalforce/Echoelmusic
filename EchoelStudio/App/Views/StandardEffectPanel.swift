@@ -112,7 +112,7 @@ private struct ReductionMeter: View {
     @ScaledMetric(relativeTo: .caption) private var readoutWidth: CGFloat = 64
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             let reduction = engine.plugins.standardEffect(slot)?.gainReduction ?? 0
             HStack(spacing: Theme.Space.s) {
                 Text("Reduction")
@@ -150,7 +150,7 @@ private struct HarmonyStyleNote: View {
     let parameter: EffectParameter
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             let low = parameter.range.lowerBound, high = parameter.range.upperBound
             let value = engine.plugins.position(of: address).map { low + Float($0) * (high - low) } ?? parameter.defaultValue
             Text(sentences(for: HarmonyStyle(index: value), in: store.project.context))
@@ -244,7 +244,7 @@ private struct EffectChoiceLabel: View {
     let parameter: EffectParameter
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             let low = parameter.range.lowerBound, high = parameter.range.upperBound
             let position = engine.plugins.position(of: address)
             let value = position.map { low + Float($0) * (high - low) } ?? parameter.defaultValue
@@ -289,7 +289,7 @@ private struct EffectParameterField: View {
     var body: some View {
         // The value lives in the unit, not the song: read it in this leaf, often enough to follow
         // automation, MIDI and the plugin itself.
-        TimelineView(.periodic(from: .now, by: 1.0 / 15)) { _ in
+        ForegroundTimeline(.periodic(from: .now, by: 1.0 / 15)) { _ in
             field(position: engine.plugins.position(of: address))
         }
     }
