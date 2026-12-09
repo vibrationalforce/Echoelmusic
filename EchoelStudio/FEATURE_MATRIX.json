@@ -5,9 +5,9 @@
     "purpose": "Trace known functionality and concepts for Claude Code without treating drafts as shipped. This is a finite audit snapshot, not an exhaustive proof of all future requirements.",
     "primary_repo": "vibrationalforce/Echoelmusic",
     "default_branch": "main",
-    "main_sha": "034665ba74aeed02d8570b29101f5e60408d1662",
+    "main_sha": "570a34402655eeb3c226d5936fc54d27b0e99170",
     "integrated_candidate_pr": 601,
-    "integrated_candidate_sha": "28295d2652c8e862e0d861708c1c29d173f71a86",
+    "integrated_candidate_sha": "ac78f1bdcc3444bcc10edfa2fe18d6753b6636e7",
     "baseline_matrix_pr": 561,
     "baseline_matrix_sha": "cafe4d036cda6a9e46760e1ad483c0a3e239ab9e",
     "private_governance_repo": "vibrationalforce/echoelmusic-intern",
@@ -22,7 +22,7 @@
     "newest_valid_build": 10101
   },
   "provenance_refs": {
-    "main": "034665ba74aeed02d8570b29101f5e60408d1662",
+    "main": "570a34402655eeb3c226d5936fc54d27b0e99170",
     "pr561": "cafe4d036cda6a9e46760e1ad483c0a3e239ab9e",
     "pr563": "9d0e02f95e15a306c2eef6aea031277685022467",
     "pr565": "4b5c2a986dfdb59df7bfeaeb88b7fccdb6aaf305",
@@ -38,7 +38,7 @@
     "pr468": "5d2a5f60b701407818ae0fe91a23bc06bff4a20e",
     "pr476": "3f57d9f71280324b9d2400221ca61c5924507553",
     "pr572": "571e05c32899e7b6620a1add8d1cc096fa656240",
-    "pr601": "28295d2652c8e862e0d861708c1c29d173f71a86",
+    "pr601": "ac78f1bdcc3444bcc10edfa2fe18d6753b6636e7",
     "build10101": "9d0e02f95e15a306c2eef6aea031277685022467"
   },
   "merge_graph": [
@@ -51,7 +51,8 @@
     "#561 feature register@cafe4d03 is separate and not automatically included in #569",
     "#590 watch-lost-status@e673a817d (contains #569) → #601 release convergence",
     "#601 merges #600, #591, #596, #598, #593, #594, #595, #597, #589 (+#588), #574, #575, #592 (+#576); #599 cherry-picked",
-    "#601 head @28295d265 is the integration baseline of this snapshot; main @034665ba7 does not contain it"
+    "#601 merges main @570a34402 (no conflicts) and adds B4 purpose strings, B5 output-latency history and three interaction fixes",
+    "#601 head @ac78f1bdc is the integration baseline of this snapshot; main @570a34402 does not contain it"
   ],
   "ci_evidence": [
     {
@@ -132,7 +133,7 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr569",
-        "found": "entry=App/Views/SoundPanel.swift:234 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests (3)",
+        "found": "entry=App/Views/SoundPanel.swift:234 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests",
         "remaining": ""
       },
       "dimensions": {
@@ -201,8 +202,8 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "entry=SoundPanel.swift:213 preset menu path=.loadInstrumentPreset tests=BassLineTests (4), InstrumentTests (2); no own-preset save for built-in synth, no save/recall test",
+        "tree": "pr601",
+        "found": "entry=App/Views/SoundPanel.swift:215 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test",
         "remaining": ""
       },
       "dimensions": {
@@ -211,7 +212,7 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -286,7 +287,7 @@
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/IdeaEngine.swift",
-      "baseline_evidence": "P. The existing kick sidechain affects gain. The Idea generator does not use the kick pattern to place bass notes.",
+      "baseline_evidence": "On #601 the Idea generator places bass notes from a chosen kick clip (IdeaEngine.kickClip); main and the 10101 source do not.",
       "independent_acceptance": "editable bass MIDI driven by kick rhythm, scale and groove",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
@@ -296,17 +297,17 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PINNED",
-        "tree": "pr569",
-        "found": "entry=App/Views/IdeaView.swift:69/72/178 path=IdeaEngine.swift:135 -> documents.attempt -> store.perform tests=IdeaEngineTests testRecordedKickTimingAndAccentsDriveEditableBassWithOneUndo (+3); owner is IdeaEngine not CreativeSongTool; audition untested",
+        "tree": "pr601",
+        "found": "entry=App/Views/IdeaView.swift:78 Bass rhythm path=IdeaEngine.swift:135 -> documents.attempt -> store.perform tests=IdeaEngineTests; audition untested",
         "remaining": ""
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PINNED",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -324,8 +325,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -334,7 +335,7 @@
       "domain": "drums",
       "feature": "Expanded drum models, rim, cowbell, ride",
       "musician_action": "Drum-Kit öffnen, neue Kick-/Snare-/Rim-/Ride-Stimmen auswählen und Pattern spielen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/DSP/Sources/EchoelDSP/DrumKit.swift",
       "baseline_evidence": "C #525 #527 #543 #558",
@@ -347,7 +348,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -377,13 +378,13 @@
       "domain": "plugins",
       "feature": "38 standard effects",
       "musician_action": "AUv3 in AUM oder anderem Host öffnen, Instrument oder Effekt instanziieren, Projekt wieder öffnen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/Plugins/AUv3/Info.plist",
       "baseline_evidence": "C #558. The [extension manifest](Plugins/AUv3/Info.plist) registers 38 effect components.",
       "independent_acceptance": "enumerate and instantiate the components in physical AUv3 hosts",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "Independent physical/host verification pending",
+      "open_gap": "Effect component count: 40 on #601, 38 in the 10101 source, 33 on main. Both recorded runs were in the app itself; no Echoelmusic effect was loaded in another host",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -437,7 +438,7 @@
       "domain": "mixing",
       "feature": "Key Input and sidechain",
       "musician_action": "Kompressor-Key-Input einer anderen Spur wählen und hörbares Ducking prüfen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/App/Engine/AudioEngine.swift",
       "baseline_evidence": "C #524 #558",
@@ -456,7 +457,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -491,22 +492,22 @@
       "domain": "effects",
       "feature": "Factory presets, Vary, Randomize, XY",
       "musician_action": "Effekt-Preset öffnen, Vary/Randomize/XY anwenden und die Änderung mit Undo zurücknehmen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/Engine/Tests/EchoelKernelsTests/EffectVariationTests.swift",
+      "code_owner": "EchoelStudio/Engine/Sources/EchoelKernels/EffectVariation.swift",
       "baseline_evidence": "C #535 #538 #542 #558",
       "independent_acceptance": "protected controls and Undo",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: Vary and preset choose + undo untested (PluginHost in App)",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: undo of Vary and of a chosen preset untested",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=StandardEffectPanel.swift:89 Vary, :45 Randomize, :64 XY Pad tests=RandomizeEffectTests, EffectPresetGeneratorTests, EffectPadTests (2), EffectVariationTests, EffectPresetsTests",
-        "remaining": "Vary and preset choose + undo untested (PluginHost in App)"
+        "found": "entry=StandardEffectPanel.swift:89 Vary, :45 Randomize, :64 XY Pad tests=RandomizeEffectTests, EffectPresetGeneratorTests, EffectPadTests, EffectVariationTests",
+        "remaining": "undo of Vary and of a chosen preset untested; EffectPresetsTests (macOS-only EchoelHostTests) covers choose and Vary"
       },
       "dimensions": {
         "implementation": {
@@ -522,7 +523,6 @@
           "classes": [
             "EffectPadTests",
             "EffectPresetGeneratorTests",
-            "EffectPresetsTests",
             "EffectVariationTests",
             "RandomizeEffectTests"
           ]
@@ -548,24 +548,24 @@
       "musician_action": "Granular Freeze oder Mehrband-Limiter aktivieren, Bypass und Speicherzustand vergleichen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/DSP/Tests/EchoelDSPTests/GranularFreezeTests.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/OwnPlugins.swift",
       "baseline_evidence": "C #529 #558",
       "independent_acceptance": "rate sweep, no stuck state",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: no audible bypass test (bypass is applied in App/PluginHost, which has no test target; adding one changes the founder-gated project.yml), no freeze state reload test",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=App/Views/EffectsView.swift:254 add, :210 bypass tests=GranularFreezeKernelTests (2), MultibandLimiterKernelTests (2), StoredNamesTests, InsertTests",
+        "found": "entry=App/Views/EffectsView.swift:254 add, :210 bypass tests=GranularFreezeKernelTests, MultibandLimiterKernelTests, StoredNamesTests, InsertTests",
         "remaining": "no audible bypass test, no freeze state reload test"
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -590,8 +590,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -614,7 +614,7 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr569",
-        "found": "entry=StandardEffectPanel.swift:110/136 Use Song Key path=writer.setGroup tests=StandardEffectUnitTests testTheHarmonizerTakesTheSongsKeyThroughItsHost, EffectKernelTests (4), PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests",
+        "found": "entry=StandardEffectPanel.swift:110/136 Use Song Key path=writer.setGroup tests=EffectKernelTests, PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests; StandardEffectUnitTests (song key through the host) runs only in the macOS EchoelHostTests",
         "remaining": ""
       },
       "dimensions": {
@@ -626,9 +626,10 @@
           "tree": "pr569"
         },
         "automated_tests": {
-          "state": "LINUX_CI_PASS_ON_CANDIDATE",
-          "ci_ref": "pr601",
+          "state": "TESTS_NOT_RESOLVED",
+          "ci_ref": null,
           "classes": [
+            "EchoelHostTests",
             "EffectKernelTests",
             "HarmonizerTests",
             "HarmonyStyleTests",
@@ -657,18 +658,18 @@
       "musician_action": "Live EQ und Deepmaster als Insert wählen und die Wirkung bei konstantem Pegel prüfen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/DSP/Sources/EchoelDSP/ChannelVocoder.swift",
-      "baseline_evidence": "Separate drafts [#546](https://github.com/vibrationalforce/Echoelmusic/pull/546) and [#547](https://github.com/vibrationalforce/Echoelmusic/pull/547). The product registers neither xLEQ nor xDpL.",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/OwnPlugins.swift",
+      "baseline_evidence": "On #601 Live EQ (LEQ) and Deepmaster Live (DpL) are standard effects (OwnPlugins liveEQ, deepmasterLive) with LiveEQKernelTests and DeepmasterLiveKernelTests; main and the 10101 source do not register them.",
       "independent_acceptance": "retain the 38 existing identifiers and order, revalidate the render path, measure latency, response and host state",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -688,8 +689,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -704,14 +705,14 @@
       "baseline_evidence": "S. Studio contains [ChannelVocoder](DSP/Sources/EchoelDSP/ChannelVocoder.swift) and uses [SpectralPeaks in Field export](Engine/Sources/EchoelEngine/FieldExport.swift).",
       "independent_acceptance": "vocoder as a selectable workstation effect and host validation",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent physical/host verification pending",
+      "open_gap": "The selectable vocoder effect (EffectsView adds StudioVocoder) is on the #601 candidate only; 10101 carried the DSP file but no way to choose it",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -731,8 +732,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -740,30 +741,38 @@
       "id": "ST-013",
       "domain": "effects",
       "feature": "Convolution insert",
-      "musician_action": "Faltungs-Impuls laden, Raumfahne hören und Projektzustand erneut laden",
-      "status": "PROPOSED",
-      "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "musician_action": "Faltungs-Impuls laden; der Raum klingt im Export und nach Bake Effects (nicht bei der Wiedergabe), Song erneut laden",
+      "status": "DRAFT_ONLY",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ConvolutionInsert.swift",
       "baseline_evidence": "H/P",
       "independent_acceptance": "select, render and validate a Studio insert against reference audio",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Historical/possible convolution insert, no verified selectable Studio effect or host result; code owner not mapped",
+      "open_gap": "Live playback does not render the convolution; it sounds only in export and Bake Effects. Owner path and door on the #601 candidate; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "UNMAPPED",
-      "ownership_ref": null,
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr601",
+        "found": "entry=App/Views/EffectsView.swift:32, App/Views/EffectsView.swift:59 tests=ConvolutionRenderTests",
+        "remaining": "renders only in export and Bake Effects, never live"
+      },
       "dimensions": {
         "implementation": {
-          "state": "PROPOSED"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ConvolutionRenderTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -774,7 +783,7 @@
           "history": []
         },
         "distribution": {
-          "state": "NOT_DISTRIBUTED",
+          "state": "NOT_IN_UPLOADED_BUILD",
           "build": null
         }
       }
@@ -878,8 +887,8 @@
       "id": "ST-016",
       "domain": "recording",
       "feature": "Punch-in while playing",
-      "musician_action": "Während laufender Wiedergabe Input öffnen, Punch-In aufnehmen und samplegenau prüfen",
-      "status": "DRAFT_ONLY",
+      "musician_action": "Während laufender Wiedergabe aufnehmen und die Aufnahme samplegenau prüfen (kein Punch-In-Bereich)",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/App/Engine/RecordController.swift",
       "baseline_evidence": "C #563 adapts #536. The first input transition retains song time. Arming and subsequent takes reuse the open graph. Retry, manual Stop, seek and microphone permission have distinct paths.",
@@ -892,8 +901,8 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "entry=StudioView.swift:1041 record path=RecordController.record :197 tests=RecordingTests (2), LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test",
+        "tree": "pr601",
+        "found": "entry=StudioView.swift:1073 record path=RecordController.record tests=RecordingTests, LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test; the named tests do not test punch-in",
         "remaining": ""
       },
       "dimensions": {
@@ -902,7 +911,7 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -946,8 +955,8 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PINNED",
-        "tree": "pr569",
-        "found": "entry=StudioView.swift:1990/1994 MIDI 2.0 toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests (5), MPEPerformanceTests (5), UMPTests (18), MPELiveThruTests, MPEZoneTests",
+        "tree": "pr601",
+        "found": "entry=StudioView.swift:2038/2042 MIDI 2.0 (UMP) toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests, MPEPerformanceTests, UMPTests, MPELiveThruTests, MPEZoneTests",
         "remaining": ""
       },
       "dimensions": {
@@ -956,7 +965,7 @@
         },
         "integration": {
           "state": "ENTRY_PINNED",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -990,20 +999,20 @@
       "musician_action": "Notes-Editor öffnen, Noten markieren, Lasso und Automation benutzen, Undo und Accessibility",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/App/Views/StepGridView.swift",
+      "code_owner": "EchoelStudio/App/Views/ClipEditorView.swift",
       "baseline_evidence": "S/C #541",
       "independent_acceptance": "touch, VoiceOver, exact Undo",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; automation add/delete/nudge point logic moved to Core with 4 tests in draft #595 (CI pending); remaining: keyboard bindings untested",
+      "open_gap": "Automation add/delete/nudge is in Core with AutomationPointEditsTests on #601; remaining: keyboard bindings untested",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "entry=App/Views/ClipEditorView.swift:599 Lasso, AutomationViews.swift:184/199 tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests",
-        "remaining": "automation add/delete/nudge point logic and keyboard bindings untested"
+        "tree": "pr601",
+        "found": "entry=App/Views/ClipEditorView.swift:599 Lasso tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests, AutomationPointEditsTests",
+        "remaining": "keyboard bindings untested"
       },
       "dimensions": {
         "implementation": {
@@ -1011,12 +1020,13 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
           "ci_ref": "pr601",
           "classes": [
+            "AutomationPointEditsTests",
             "AutomationTests",
             "NoteEditingTests",
             "NoteSelectionTests",
@@ -1042,7 +1052,7 @@
       "domain": "arrangement",
       "feature": "Loop points and tempo following",
       "musician_action": "Clip-Loop einstellen, Songtempo verändern und musikalisch korrekte Wiederholungen hören",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/LoopRecording.swift",
       "baseline_evidence": "C #526 #528 #558",
@@ -1056,12 +1066,12 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr569",
-        "found": "entry=App/Views/SessionView.swift:230 Loop Points -> LoopPointsView.swift:143 path=documents.attempt \"Change Loop Points\" tests=LoopPointsTests (3), ClipWarpTests, AudioClipLoopPointsTests (2), ClipWarpPlaybackTests (3)",
+        "found": "entry=App/Views/SessionView.swift:230 Loop Points -> LoopPointsView.swift:143 path=documents.attempt \"Change Loop Points\" tests=LoopPointsTests, ClipWarpTests, AudioClipLoopPointsTests, ClipWarpPlaybackTests",
         "remaining": ""
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -1127,7 +1137,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests (4), EngineCoreTests (3), StemRenderTests, DelayCompensationTests, MixModulationTests",
+        "found": "entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests, EngineCoreTests, StemRenderTests, DelayCompensationTests, MixModulationTests",
         "remaining": "reset action and master fader audio change untested"
       },
       "dimensions": {
@@ -1188,18 +1198,26 @@
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr601",
+        "found": "entry=StudioView.swift:1608 Export WAV, :1625 Export Stems, :1629 Export MIDI tests=ExportTests",
+        "remaining": "loudness and true peak not decoded by an independent tool"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ExportTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -1233,8 +1251,8 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "entry=StudioView.swift:1565 Export WAV, :1649 Stems, ArrangeView.swift:1700 Bake path=DocumentController.exportWAV :1064, bakeEffects :2661 -> RegionBake.render tests=ExportTests (3), RegionBakeTests (2), RegionBakingTests (2), harness reference.py:286 mix=sum stems",
+        "tree": "pr601",
+        "found": "entry=StudioView.swift:1608 Export WAV, :1625 Export Stems, ArrangeView Bake path=DocumentController.exportWAV, bakeEffects :2678 -> RegionBake.render tests=ExportTests, RegionBakeTests, RegionBakingTests",
         "remaining": "no reopen-baked sample equality; no freeze action"
       },
       "dimensions": {
@@ -1243,7 +1261,7 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -1286,8 +1304,8 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PINNED_CORE",
-        "tree": "pr569",
-        "found": "entry=StudioView.swift:582/588 undo/redo, :1480 open path=ProjectStore.undo/redo, DocumentController.open :586/saveNow :761 tests=ProjectStoreTests testEveryCommandIsOneUndoStepWithItsTitle, ProjectLibraryTests (2), ProjectCodecTests",
+        "tree": "pr601",
+        "found": "entry=StudioView.swift:582/588 undo/redo, :1512 open path=ProjectStore.undo/redo, DocumentController.open, saveNow tests=ProjectStoreTests, ProjectLibraryTests, ProjectCodecTests",
         "remaining": "DocumentController only via harness"
       },
       "dimensions": {
@@ -1296,7 +1314,7 @@
         },
         "integration": {
           "state": "ENTRY_PINNED",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -1325,18 +1343,18 @@
       "id": "ST-024",
       "domain": "project",
       "feature": "10.79 migration",
-      "musician_action": "Projekt der früheren 10.79-App übernehmen, prüfen und ohne Datenverlust speichern",
+      "musician_action": "Einen 10.79-Take (Import 10.79 Take…) oder einen Song der früheren App aus der App Group übernehmen, prüfen und speichern",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "code_owner": "EchoelStudio/App/Documents/DocumentController.swift",
       "baseline_evidence": "H/P",
       "independent_acceptance": "golden migration files",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Independent physical/host verification pending",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -1558,7 +1576,7 @@
       "domain": "sensors",
       "feature": "Stereo tilt XY",
       "musician_action": "Tilting XY für Pan/Filter wählen, Mitte neutral lassen und gespeicherte Routen bewahren",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/App/Views/MappingPresetView.swift",
       "baseline_evidence": "C #555 #560",
@@ -1604,7 +1622,7 @@
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ConnectionsMessages.swift",
-      "baseline_evidence": "P. The [ADM-OSC track adapter](Core/Sources/EchoelCore/ConnectionsMessages.swift) maps mixer pan to horizontal azimuth and fixes elevation at zero.",
+      "baseline_evidence": "#601 sends the pose elevation (ConnectionsMessages pose.elevation); the 10101 source sends elevation 0.",
       "independent_acceptance": "register independent object destinations and measure input-to-renderer tracking",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent physical/host verification pending",
@@ -1614,7 +1632,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -1634,8 +1652,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -1646,15 +1664,15 @@
       "musician_action": "Telefon bewusst schütteln, genau einen ausgewählten Schlag oder Freeze-Effekt auslösen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/PhoneMotion.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ShakeTrigger.swift",
       "baseline_evidence": "P",
       "independent_acceptance": "hysteresis, timestamps, debounce, one trigger",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
@@ -1663,7 +1681,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -1685,8 +1703,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -1697,24 +1715,24 @@
       "musician_action": "Sensor nullen/kalibrieren und Mehrfachquellen nur bei Einwilligung zusammenführen",
       "status": "MIXED",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/PhoneMotion.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/PointingCalibration.swift",
       "baseline_evidence": "S/H/P",
       "independent_acceptance": "confidence, neutral calibration and opt-in",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=MappingPresetView.swift:46/55, SpatialObjectView.swift:35 tests=PointingCalibrationTests (3), BodyChannelTests S03; multi-source fusion NOT_FOUND (sources exclusive)",
+        "found": "entry=MappingPresetView.swift:46/55, SpatialObjectView.swift:35 tests=PointingCalibrationTests, BodyChannelTests S03; multi-source fusion NOT_FOUND (sources exclusive)",
         "remaining": ""
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -1737,8 +1755,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -1914,8 +1932,8 @@
           "tree": "pr569"
         },
         "automated_tests": {
-          "state": "TESTS_NOT_RESOLVED",
-          "ci_ref": null,
+          "state": "CI_FAILING",
+          "ci_ref": "pr569",
           "classes": []
         },
         "independent_validation": {
@@ -1979,7 +1997,7 @@
       "id": "ST-038",
       "domain": "spatial",
       "feature": "Ambisonic encoding and rotation",
-      "musician_action": "Ambisonic-Aufnahme/Rotation anwenden und unabhängig als ACN/SN3D dekodieren",
+      "musician_action": "IAMF-Export (FOA) mit Soundfield-Rotation (IAMFExportView); keine Ambisonic-Aufnahme",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
       "code_owner": "EchoelStudio/DSP/Sources/EchoelDSP/Ambisonics.swift",
@@ -1993,7 +2011,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -2013,8 +2031,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -2037,7 +2055,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=MixerView.swift:96 -> SpatialObjectView :53/54/57 tests=SpatialObjectTests (3); no VBAP, no trajectory editor",
+        "found": "entry=MixerView.swift:96 -> SpatialObjectView :53/54/57 tests=SpatialObjectTests; no VBAP, no trajectory editor",
         "remaining": ""
       },
       "dimensions": {
@@ -2128,18 +2146,26 @@
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED_CORE",
+        "tree": "pr601",
+        "found": "path=ADM export tests=ADMExportTests",
+        "remaining": "no host import recorded"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PINNED",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ADMExportTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -2219,9 +2245,9 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "entry=StudioView.swift:1681, IAMFExportView.swift:71 path=exportImmersive :1397 tests=ADMExportTests (3), IAMFExportTests (2), ADMBWFTests, iamf-reference.sh iamfdec decode; no ADM external renderer, no multichannel monitor",
-        "remaining": ""
+        "tree": "pr601",
+        "found": "entry=App/Views/StudioView.swift:1722 path=DocumentController.exportImmersive :1413 tests=ADMExportTests",
+        "remaining": "the Apple iamfdec reference decode runs only in the macOS media job and failed on #569"
       },
       "dimensions": {
         "implementation": {
@@ -2229,15 +2255,13 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
           "ci_ref": "pr601",
           "classes": [
-            "ADMBWFTests",
-            "ADMExportTests",
-            "IAMFExportTests"
+            "ADMExportTests"
           ]
         },
         "independent_validation": {
@@ -2259,7 +2283,7 @@
       "domain": "haptics",
       "feature": "Beat/breath/audio haptics",
       "musician_action": "Beat-, Atem- oder Audio-Haptik aktivieren, Signal und Gerätelimits prüfen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/App/Field/FieldHapticExperience.swift",
       "baseline_evidence": "C #556 #558",
@@ -2324,7 +2348,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=VideoWindow StudioView.swift:232 path=VideoMonitor.step (heardPosition) tests=VideoPlanTests (2), FieldTests; no measured A/V sync",
+        "found": "entry=VideoWindow StudioView.swift:232 path=VideoMonitor.step (heardPosition) tests=VideoPlanTests, FieldTests; no measured A/V sync",
         "remaining": ""
       },
       "dimensions": {
@@ -2385,7 +2409,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
-        "found": "entry=VideoExportView.swift:61/81, StreamingView.swift:48 tests=StreamLifecycleTests (2), StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test",
+        "found": "entry=VideoExportView.swift:61/81, StreamingView.swift:48 tests=StreamLifecycleTests, StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test",
         "remaining": ""
       },
       "dimensions": {
@@ -2449,8 +2473,8 @@
           "tree": "pr569"
         },
         "automated_tests": {
-          "state": "TESTS_NOT_RESOLVED",
-          "ci_ref": null,
+          "state": "CI_FAILING",
+          "ci_ref": "pr569",
           "classes": []
         },
         "independent_validation": {
@@ -2472,7 +2496,7 @@
       "domain": "composition",
       "feature": "Phrase continuation and composition planner",
       "musician_action": "MIDI-Phrase mit lokalem Composer fortsetzen, hörbar vorschauen, übernehmen und Undo",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/App/Agent/PhraseContinuationView.swift",
       "baseline_evidence": "C #558",
@@ -2485,8 +2509,8 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "entry=App/Agent/AgentView.swift:21 PhraseContinuationView; ClipCompositionView.swift:70 path=PhraseContinuation.preview -> CreativeSongTool.Preview.apply -> store.perform tests=PhraseContinuationTests (3), ClipCompositionTests testContinuationLearnsFromAddressedClipAndAddsOneUndoableClipToItsTrack",
+        "tree": "pr601",
+        "found": "entry=App/Agent/AgentView.swift:21 PhraseContinuationView; ClipCompositionView.swift:75 path=PhraseContinuation.preview -> CreativeSongTool.Preview.apply -> store.perform tests=PhraseContinuationTests, ClipCompositionTests",
         "remaining": "PhraseContinuationView preview is text only, no audition test"
       },
       "dimensions": {
@@ -2495,7 +2519,7 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -2524,26 +2548,26 @@
       "domain": "ai",
       "feature": "16 rule-based Song Tools",
       "musician_action": "Song-Tool auswählen und vorgeschlagene Änderung mit Vorschau/Apply/Undo prüfen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/AgentTools.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift",
       "baseline_evidence": "C #558",
       "independent_acceptance": "preview/apply/discard and no-op",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr569",
-        "found": "entry=App/Agent/SongToolsView.swift (Preview :21 Apply :40 Undo :52) path=CreativeSongTool.preview -> Preview.apply -> store.perform tests=CreativeSongToolTests (5); NOTE 15 tools in CreativeSongTool, matrix says 16",
+        "found": "entry=App/Agent/SongToolsView.swift (Preview :21 Apply :40 Undo :52) path=CreativeSongTool.preview -> Preview.apply -> store.perform tests=CreativeSongToolTests; NOTE 15 tools in CreativeSongTool, matrix says 16",
         "remaining": ""
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -2587,10 +2611,10 @@
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
       "entry_pin": {
-        "verdict": "PINNED_CORE",
-        "tree": "pr569",
-        "found": "entry=App/Agent/EchoelAILanguageView.swift:30/49/61 (iOS 26, model available) path=EchoelAIRequest.prepare -> Preview.apply tests=EchoelAIProposalTests (10), EchoelAIWireTests",
-        "remaining": "fixed JSON, no real model run in CI"
+        "verdict": "PINNED",
+        "tree": "pr601",
+        "found": "entry=App/Agent/EchoelAILanguageView.swift:31/50/62 tests=EchoelAIProposalTests, EchoelAIWireTests",
+        "remaining": "door compiled only with the FoundationModels SDK on iOS 26 (AgentView canImport/#available); whether the 10101 SDK compiled it in is not recorded"
       },
       "dimensions": {
         "implementation": {
@@ -2598,7 +2622,7 @@
         },
         "integration": {
           "state": "ENTRY_PINNED",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -2627,7 +2651,7 @@
       "domain": "ai",
       "feature": "Atomic multi-action language plans",
       "musician_action": "Mehrere vorgeschlagene Änderungen als EIN atomisches Undo bearbeiten",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/EchoelAIProposal.swift",
       "baseline_evidence": "P",
@@ -2640,9 +2664,9 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PINNED",
-        "tree": "pr569",
-        "found": "tests=EchoelAIProposalTests testDependentSongPlanPreviewsEveryStepAndUndoesAsOneEdit (+3), EchoelAIWireTests testPlanBoundsPreserveOrderingAndRejectMalformedOrUnsupportedSteps",
-        "remaining": ""
+        "tree": "pr601",
+        "found": "entry=App/Agent/EchoelAILanguageView.swift:31 Create Preview tests=EchoelAIProposalTests",
+        "remaining": "door compiled only with the FoundationModels SDK on iOS 26"
       },
       "dimensions": {
         "implementation": {
@@ -2650,14 +2674,13 @@
         },
         "integration": {
           "state": "ENTRY_PINNED",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
           "ci_ref": "pr601",
           "classes": [
-            "EchoelAIProposalTests",
-            "EchoelAIWireTests"
+            "EchoelAIProposalTests"
           ]
         },
         "independent_validation": {
@@ -2679,17 +2702,17 @@
       "domain": "ai",
       "feature": "Typed intent and prompt boundaries",
       "musician_action": "Manipulativen Clip-/Spurnamen in der Agenten-Songbeschreibung unverändert als Daten behandeln",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/AgentTools.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/EchoelAIWire.swift",
       "baseline_evidence": "C #545 #559",
       "independent_acceptance": "malicious metadata and actual model",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: escaping proven, not model behaviour; AgentTools.describe/songDataBlock unused in App",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr569",
@@ -2698,7 +2721,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -2824,7 +2847,7 @@
       "domain": "ai",
       "feature": "Two-qubit accent simulation",
       "musician_action": "Zweiqubit-Rhythmusidee erzeugen, MIDI-Ereignisse sichtbar machen, keinen Vorteil behaupten",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/App/Views/IdeaView.swift",
       "baseline_evidence": "C #558",
@@ -2837,17 +2860,17 @@
       "ownership_ref": "pr569",
       "entry_pin": {
         "verdict": "PINNED",
-        "tree": "pr569",
-        "found": "entry=App/Views/IdeaView.swift:87, ClipCompositionView.swift:66 tests=InterferencePulseTests (4), ClipCompositionTests testInterferenceAccentsUseMeterAndSeedAndChangeOnlySelectedVelocities; \"simulated\" wording untested",
-        "remaining": ""
+        "tree": "pr601",
+        "found": "entry=App/Views/IdeaView.swift:93 Interference Pulse tests=InterferencePulseTests, ClipCompositionTests",
+        "remaining": "ClipCompositionView door not in 10101"
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PINNED",
-          "tree": "pr569"
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "LINUX_CI_PASS_ON_CANDIDATE",
@@ -2876,30 +2899,30 @@
       "domain": "quality",
       "feature": "Fixed evaluator",
       "musician_action": "Deterministischen Evaluator mit festen Song-/Audiofixtures erneut laufen lassen",
-      "status": "PROPOSED",
+      "status": "DRAFT_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/Core/Evaluation/README.md",
+      "code_owner": "EchoelStudio/Core/Evaluation/Package.swift",
       "baseline_evidence": "P #455",
       "independent_acceptance": "frozen fixtures and baseline",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "entry_pin": {
-        "verdict": "PARTIAL",
-        "tree": "pr569",
-        "found": "developer tool Core/Evaluation/compare.py replay; not in CI",
+        "verdict": "NOT_FOUND",
+        "tree": "pr601",
+        "found": "developer tool (Core/Evaluation, compare.py); no musician entry and no workflow runs it",
         "remaining": ""
       },
       "dimensions": {
         "implementation": {
-          "state": "PROPOSED"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
-          "state": "ENTRY_PARTIAL",
-          "tree": "pr569"
+          "state": "NO_ENTRY",
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -2915,7 +2938,7 @@
           "history": []
         },
         "distribution": {
-          "state": "NOT_DISTRIBUTED",
+          "state": "NOT_IN_UPLOADED_BUILD",
           "build": null
         }
       }
@@ -2976,7 +2999,7 @@
       "domain": "jam",
       "feature": "Musical cues",
       "musician_action": "In Jam ein musikalisches Cue verschicken und auf alter/neuer Gegenstelle prüfen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/App/Jam/JamSession.swift",
       "baseline_evidence": "C #556 #558",
@@ -2995,7 +3018,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -3130,18 +3153,26 @@
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED_CORE",
+        "tree": "pr601",
+        "found": "path=EngineCore clock ring tests=ClockStopOverflowTests",
+        "remaining": "no hardware receiver observed"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PINNED",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ClockStopOverflowTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -3161,8 +3192,8 @@
       "id": "ST-062",
       "domain": "web",
       "feature": "One Clock web page",
-      "musician_action": "One Clock im Browser starten, Stumm/Resume und Zeitabweichungen messen",
-      "status": "DRAFT_ONLY",
+      "musician_action": "Die Seite one-clock.html erklärt die gemeinsame Uhr; sie misst keine Zeitabweichung",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "docs/one-clock.html",
       "baseline_evidence": "C [#457](https://github.com/vibrationalforce/Echoelmusic/pull/457) fixes mute/resume on the standalone page.",
@@ -3201,8 +3232,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -3297,8 +3328,8 @@
       "domain": "composition",
       "feature": "Step retriggers ×1–16",
       "musician_action": "Step inspector → Hits ×1–16 → playback and MIDI export",
-      "status": "DRAFT_ONLY",
-      "evidence_ref": "pr574",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "main",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/StepDetail.swift",
       "baseline_evidence": "pr574 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Parse resulting note count/timestamps; listen and test voice budget",
@@ -3428,15 +3459,15 @@
       "musician_action": "Reverse notes only with guarded controller/sustain behavior",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr575",
-      "code_owner": "EchoelStudio/Core/Tests/EchoelCoreTests/ClipCompositionTests.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ClipComposition.swift",
       "baseline_evidence": "pr575 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Reject unsafe reverse; verify original controller messages remain unchanged",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_CANDIDATE"
@@ -3558,15 +3589,15 @@
       "musician_action": "Import properly licensed own samples into the existing sampler",
       "status": "RESEARCH_ONLY",
       "evidence_ref": "pr561",
-      "code_owner": "EchoelStudio/App/Views/SoundPanel.swift",
+      "code_owner": "UNMAPPED_IN_BASELINE",
       "baseline_evidence": "pr561 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Check permitted usage, sample metadata, offline persistence and export rights",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Sampler",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null,
       "dimensions": {
         "implementation": {
           "state": "RESEARCH"
@@ -3601,15 +3632,15 @@
       "musician_action": "Select kick clip → propose bass rhythm → hear first bar → Apply",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/IdeaEngine.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Decode kick+generated bass MIDI notes, save/reopen, Undo; device audition open",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent output or device evidence needed",
+      "open_gap": "Same capability as ST-004 (IdeaEngine.kickClip, IdeaView Bass rhythm); independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_CANDIDATE"
@@ -3632,8 +3663,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -3651,49 +3682,6 @@
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "MIDI",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
-      "dimensions": {
-        "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
-        },
-        "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
-        },
-        "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
-        },
-        "independent_validation": {
-          "state": "NONE"
-        },
-        "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
-          "current_candidate": "NOT_TESTED",
-          "history": []
-        },
-        "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
-        }
-      }
-    },
-    {
-      "id": "ST-074",
-      "domain": "midi",
-      "feature": "MIDI 2.0 performance retention",
-      "musician_action": "Record or import UMP-compatible events and preserve expression",
-      "status": "DRAFT_ONLY",
-      "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/MIDI2Performance.swift",
-      "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
-      "independent_acceptance": "Compare timestamped MIDI 2.0/UMP events with external controller",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent output or device evidence needed",
-      "trace": "NOT_FULLY_CORRELATED",
-      "target": "MIDI2",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
       "dimensions": {
@@ -3724,33 +3712,41 @@
       }
     },
     {
-      "id": "ST-075",
+      "id": "ST-074",
       "domain": "midi",
-      "feature": "DAWproject MIDI channels and pan",
-      "musician_action": "Export project with per-track MIDI channels and pan automation",
-      "status": "DRAFT_ONLY",
+      "feature": "MIDI 2.0 performance retention",
+      "musician_action": "Record or import UMP-compatible events and preserve expression",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/MIDIFile.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/MIDI2Performance.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
-      "independent_acceptance": "Open in independent DAW; compare channel+automation sequence",
+      "independent_acceptance": "Compare timestamped MIDI 2.0/UMP events with external controller",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
-      "target": "Desktop DAW",
+      "target": "MIDI2",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr601",
+        "found": "entry=StudioView.swift:2038/2042 MIDI 2.0 (UMP) toggles tests=MIDI2PerformanceTests",
+        "remaining": "same owner and entry as ST-017"
+      },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PINNED",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "MIDI2PerformanceTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -3761,8 +3757,59 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-075",
+      "domain": "midi",
+      "feature": "DAWproject MIDI channels and pan",
+      "musician_action": "Export project with per-track MIDI channels and pan automation",
+      "status": "DRAFT_ONLY",
+      "evidence_ref": "pr565",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/DAWprojectExport.swift",
+      "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
+      "independent_acceptance": "Open in independent DAW; compare channel+automation sequence",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Independent output or device evidence needed",
+      "trace": "NOT_FULLY_CORRELATED",
+      "target": "Desktop DAW",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr601",
+        "found": "entry=App/Views/StudioView.swift:1763 Export DAWproject tests=DAWprojectExportTests",
+        "remaining": "no host import of the exported file recorded"
+      },
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "DAWprojectExportTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -3775,7 +3822,7 @@
       "evidence_ref": "pr569",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/REAPERStemProject.swift",
       "baseline_evidence": "pr569 pinned in provenance; entry represents narrow observed feature or unverified requirement",
-      "independent_acceptance": "Reference renders: 268800/293728 stereo frames sample-identical to source stem sums; device/host variation open",
+      "independent_acceptance": "Two fixtures (268,800 and 293,728 stereo frames), each decoded sample-exact in REAPER 7.86 per the handover note; no log or artifact in the tree",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "External host/device variants remain open",
       "trace": "NOT_FULLY_CORRELATED",
@@ -3812,8 +3859,8 @@
     {
       "id": "ST-077",
       "domain": "interop",
-      "feature": "Multi-stem AAF interchange",
-      "musician_action": "Export stem folder → AAF pack → unpack in desktop utility",
+      "feature": "Multi-stem AAF interchange (desktop script)",
+      "musician_action": "Stems am Rechner mit scripts/export-studio-aaf.py (pyaaf2) als AAF verpacken; die App selbst schreibt kein AAF",
       "status": "INDEPENDENT_REFERENCE_CANDIDATE",
       "evidence_ref": "pr569",
       "code_owner": "scripts/export-studio-aaf.py",
@@ -3847,7 +3894,7 @@
           "history": []
         },
         "distribution": {
-          "state": "NOT_IN_UPLOADED_BUILD",
+          "state": "NOT_DISTRIBUTED",
           "build": null
         }
       }
@@ -3878,7 +3925,7 @@
         },
         "automated_tests": {
           "state": "CI_PASS_EARLIER_CANDIDATE",
-          "ci_ref": null,
+          "ci_ref": "pr601",
           "classes": []
         },
         "independent_validation": {
@@ -4070,8 +4117,8 @@
     {
       "id": "ST-083",
       "domain": "film",
-      "feature": "Tempo-aware film retiming",
-      "musician_action": "Retime film clip to musical bars while retaining source boundaries",
+      "feature": "Tempo-aware OTIO/EDL frames for warped audio",
+      "musician_action": "OTIO/EDL exportieren, wenn eine gewarpte Audio-Region Tempowechsel überspannt; Quell- und Zielframes bleiben erhalten",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/FilmTempoRetime.swift",
@@ -4117,15 +4164,15 @@
       "musician_action": "Export staged HAP movie and compare decoded frames",
       "status": "BLOCKED_CI",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Support/MediaAcceptance/verify-stage-hap.py",
+      "code_owner": "EchoelStudio/App/Agent/FilmHapExport.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Apple platform CI 48078603714 fails len(reference)>=len(result)-2; reproduce real frame-count difference",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Observed CI failure: cause measured on #588 run 48154020318 (AAC track ends 79 frames, 1.65 ms, before the 2.0 s video; WAV tail is exact silence). Fix proposed in draft #589 (shortfall allowed up to one AAC packet, only while the WAV is silent); retest on the Apple media job",
+      "open_gap": "Observed CI failure on #588 run 48154020318 (AAC track ends 79 frames before the 2.0 s video over a silent WAV tail). The fix (be119660a, one AAC packet allowed over silence) is on #601; the Apple media job must pass on the #601 head",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "HAP",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_CANDIDATE"
@@ -4158,20 +4205,20 @@
       "domain": "film",
       "feature": "HEVC with alpha compositing",
       "musician_action": "Export video with valid alpha frames and recomposite",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/App/Media/CheckedVideoFrames.swift",
+      "code_owner": "EchoelStudio/App/Media/FieldAlphaExport.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Decode every alpha/pixel frame; reject incomplete frames and compare reference composite",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "HEVC alpha",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4191,8 +4238,8 @@
           "history": []
         },
         "distribution": {
-          "state": "NOT_IN_UPLOADED_BUILD",
-          "build": null
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
         }
       }
     },
@@ -4244,7 +4291,7 @@
       "domain": "film",
       "feature": "Visible-frame flash limiter",
       "musician_action": "Run dynamic visual scene and export with flash-safe gating",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/VideoFlashCells.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4255,18 +4302,27 @@
       "target": "Live/Export",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED_CORE",
+        "tree": "pr601",
+        "found": "path=App/Media/VideoExport.swift VideoFlashCells tests=VideoFlashCellsTests, ExportFlashGainsTests",
+        "remaining": "video monitor presentation (VideoFramePresentationTests) not in Linux packages"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PINNED",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ExportFlashGainsTests",
+            "VideoFlashCellsTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -4372,25 +4428,31 @@
       "id": "ST-090",
       "domain": "sensors",
       "feature": "Shake triggers selected drum",
-      "musician_action": "Shake phone intentionally while selected drum is armed",
+      "musician_action": "Schütteln spielt die Kick des gewählten Drum-Kits (Shake to Play Kick)",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/PhoneMotion.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ShakeTrigger.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Timestamp one debounced event per shake and verify note at output",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "iPhone",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr601",
+        "found": "entry=App/Body/BodySourceMenu.swift:87 Shake to Play Kick",
+        "remaining": "same door as ST-031"
+      },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -4406,8 +4468,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -4416,7 +4478,7 @@
       "domain": "ai",
       "feature": "Bounded multi-tool EchoelAI transaction",
       "musician_action": "Ask for ordered changes → preview → Apply once → Undo once",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/EchoelAIProposal.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4427,18 +4489,26 @@
       "target": "On-device AI",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr601",
+        "found": "entry=App/Agent/EchoelAILanguageView.swift:31 Create Preview tests=EchoelAIProposalTests",
+        "remaining": "same path as ST-051"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "EchoelAIProposalTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -4459,7 +4529,7 @@
       "domain": "ai",
       "feature": "On-device language optionality",
       "musician_action": "Ask EchoelAI for a local model-generated proposal without network",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr559",
       "code_owner": "EchoelStudio/App/Agent/EchoelAILanguageView.swift",
       "baseline_evidence": "pr559 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4470,18 +4540,27 @@
       "target": "iOS 26+",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr601",
+        "found": "entry=App/Agent/EchoelAILanguageView.swift:31 Create Preview tests=EchoelAIProposalTests, EchoelAIWireTests",
+        "remaining": "same path as ST-050"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "EchoelAIProposalTests",
+            "EchoelAIWireTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -4501,30 +4580,39 @@
       "id": "ST-093",
       "domain": "ai",
       "feature": "Song metadata as untrusted data",
-      "musician_action": "Spurname enthält Prompt-Injection und Zeilenbruch → describe",
-      "status": "DRAFT_ONLY",
+      "musician_action": "Spurnamen gelangen nur als Daten in die Anfrage an EchoelAI (EchoelAIWire.prompt), nie als Anweisung",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/AgentTools.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/EchoelAIWire.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Test malicious metadata stays escaped and does not become an agent instruction",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "AI security",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "PINNED_CORE",
+        "tree": "pr601",
+        "found": "path=EchoelAIWire.prompt tests=AgentToolsTests, EchoelAIWireTests",
+        "remaining": "same path as ST-052"
+      },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PINNED",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "AgentToolsTests",
+            "EchoelAIWireTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -4545,29 +4633,38 @@
       "domain": "ai",
       "feature": "Quantum accent simulation",
       "musician_action": "Compose Idea → Interference Pulse → preview MIDI accents",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr558",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/InterferencePulse.swift",
       "baseline_evidence": "pr558 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Inspect exact MIDI and one Undo; simulation is not a quantum advantage",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Composer",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr601",
+        "found": "entry=App/Views/IdeaView.swift:93 Interference Pulse tests=InterferencePulseTests, ClipCompositionTests",
+        "remaining": "same capability as ST-055"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PINNED",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ClipCompositionTests",
+            "InterferencePulseTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -4588,29 +4685,37 @@
       "domain": "interop",
       "feature": "DAWproject song interchange",
       "musician_action": "Export DAWproject and open in external professional DAW",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/App/Documents/DocumentController.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/DAWprojectExport.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Validate tempo, MIDI channels, returns, pan, audio files and automation",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "DAWproject",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr601",
+        "found": "entry=App/Views/StudioView.swift:1763 Export DAWproject tests=DAWprojectExportTests",
+        "remaining": "no host import recorded"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "DAWprojectExportTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -4631,29 +4736,37 @@
       "domain": "interop",
       "feature": "CMX EDL source identities",
       "musician_action": "Export clip edits without losing source file names/timecode",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/VideoExportPlan.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/EDLExport.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Independent NLE parse CMX edit list and source in/out timing",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "EDL",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr601",
+        "found": "entry=App/Views/StudioView.swift:1739 tests=EDLExportTests",
+        "remaining": "Resolve import not observed"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "EDLExportTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -4674,25 +4787,31 @@
       "domain": "interop",
       "feature": "DaVinci Resolve interchange acceptance",
       "musician_action": "Open film EDL/FCPXML and audio stems in Resolve",
-      "status": "RESEARCH_ONLY",
-      "evidence_ref": "pr565",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "main",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/EDLExport.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Prove actual Resolve import and timeline; HAP render must pass independently",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Resolve",
-      "ownership_check": "UNMAPPED",
-      "ownership_ref": null,
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/StudioView.swift:1739, App/Views/StudioView.swift:1749",
+        "remaining": "Resolve import of the exported files not observed"
+      },
       "dimensions": {
         "implementation": {
-          "state": "RESEARCH"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -4708,8 +4827,8 @@
           "history": []
         },
         "distribution": {
-          "state": "NOT_DISTRIBUTED",
-          "build": null
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
         }
       }
     },
@@ -4783,7 +4902,7 @@
         },
         "automated_tests": {
           "state": "CI_PASS_EARLIER_CANDIDATE",
-          "ci_ref": null,
+          "ci_ref": "pr565",
           "classes": []
         },
         "independent_validation": {
@@ -4803,7 +4922,7 @@
     {
       "id": "ST-100",
       "domain": "platform",
-      "feature": "Native macOS workstation shell",
+      "feature": "macOS song mix preview and export window (unsigned)",
       "musician_action": "Open an .echoel song in native Echoelmusic Mac app",
       "status": "CI_PASS_CANDIDATE",
       "evidence_ref": "pr565",
@@ -4826,7 +4945,7 @@
         },
         "automated_tests": {
           "state": "CI_PASS_EARLIER_CANDIDATE",
-          "ci_ref": null,
+          "ci_ref": "pr565",
           "classes": []
         },
         "independent_validation": {
@@ -4847,7 +4966,7 @@
       "id": "ST-101",
       "domain": "platform",
       "feature": "visionOS spatial role",
-      "musician_action": "Place a song track in an immersive scene",
+      "musician_action": "Richtung und Abstand einer Spur in einem volumetrischen Fenster setzen (im Song gespeichert); kein Immersive Space",
       "status": "CI_PASS_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Native/Vision/SpatialPlacement.swift",
@@ -4869,7 +4988,7 @@
         },
         "automated_tests": {
           "state": "CI_PASS_EARLIER_CANDIDATE",
-          "ci_ref": null,
+          "ci_ref": "pr565",
           "classes": []
         },
         "independent_validation": {
@@ -4890,7 +5009,7 @@
       "id": "ST-102",
       "domain": "platform",
       "feature": "tvOS stage-monitor role",
-      "musician_action": "Show stage playback/visuals on Apple TV",
+      "musician_action": "Transportposition, Tempo und einen gesendeten Film auf Apple TV zeigen",
       "status": "CI_PASS_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Native/TV/EchoelTVApp.swift",
@@ -4912,7 +5031,7 @@
         },
         "automated_tests": {
           "state": "CI_PASS_EARLIER_CANDIDATE",
-          "ci_ref": null,
+          "ci_ref": "pr565",
           "classes": []
         },
         "independent_validation": {
@@ -4936,15 +5055,15 @@
       "musician_action": "Play/Stop from paired Watch and verify acknowledged state",
       "status": "BLOCKED_CI",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Native/Tests/CI/watch-pair.sh",
+      "code_owner": "EchoelStudio/Native/Watch/WatchTransportRemote.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Apple CI 48078603714: unconfirmed Play ACK, despite phone status Playing; verify command-ID lease",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Observed CI failure: a status poll lost in transit blocked every later poll (WatchTransportRemote, since #567). Fix proposed in draft #590 (abandon an unanswered poll after three reply windows, new 'lost' scenario in WatchStatusDelivery); retest on the Native Watch job",
+      "open_gap": "The lost-status-poll fix of #590 is on #601; the Watch job has not run on the #601 head. The Watch app is built unsigned for the simulator only (unsigned-watch.yml) and is not part of the TestFlight build",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "watchOS",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_CANDIDATE"
@@ -4983,7 +5102,7 @@
       "baseline_evidence": "pr569 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "CI run 48086358816 on pr569: job \"Native Watch and paired iPhone (unsigned)\" failed at \"Build the companion and verify transport on a paired simulator\"; no device claim",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Watch transport job fails on the candidate head (handshake); fix and rerun before any acceptance",
+      "open_gap": "The Watch transport job failed on #569 (handshake, run 48086358816); not yet run on the #601 head. The Watch app is built unsigned for the simulator only and is not part of the TestFlight build",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "watchOS",
       "ownership_check": "PR569_TREE",
@@ -5321,20 +5440,20 @@
       "domain": "plugins",
       "feature": "Ableton Live / AUM / REAPER host acceptance",
       "musician_action": "Open host project containing Echoelmusic plug-in and reload state",
-      "status": "PROPOSED",
+      "status": "MIXED",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Plugins/AUv3/Info.plist",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Host enumerate AUv3/VST3/CLAP as applicable; compare bounced samples and MIDI",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "No shipping implementation proven",
+      "open_gap": "AUv3 in AUM partial (builds 10068, 10069); Ableton, REAPER, VST3 and CLAP not tried",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "DAW hosts",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "PROPOSED"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -5371,8 +5490,8 @@
           ]
         },
         "distribution": {
-          "state": "NOT_DISTRIBUTED",
-          "build": null
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
         }
       }
     },
@@ -5383,22 +5502,22 @@
       "musician_action": "Run two Link SDK nodes and compare exported MIDI conductor",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr572",
-      "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/MIDITimecode.swift",
+      "code_owner": "UNMAPPED_IN_BASELINE",
       "baseline_evidence": "pr569 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Independent two-node Link test #572; jitter and clock Stop must be physically measured",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent output or device evidence needed",
+      "open_gap": "No Ableton Link code in the app; only the CI peer check of #572 (ci_scripts/studio-link-peers). Native Link needs a dependency and licence decision",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Link",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null,
       "supporting_refs": [
         "pr569"
       ],
       "origin_note": "Separate two-Link-SDK-peer diagnostic #572, not an embedded Ableton Live/iOS Link integration",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "DRAFT_UNMAPPED"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -5418,8 +5537,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_DISTRIBUTED",
+          "build": null
         }
       }
     },
@@ -5439,18 +5558,26 @@
       "target": "USB/DIN",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED_CORE",
+        "tree": "pr601",
+        "found": "path=EngineCore clock ring tests=ClockStopOverflowTests",
+        "remaining": "no mioXL or other DIN/USB device observed"
+      },
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PINNED",
+          "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "ClockStopOverflowTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -5516,15 +5643,15 @@
       "musician_action": "Enable opt-in DMX network route and send cue to receiver",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
-      "code_owner": "EchoelStudio/App/Connections",
+      "code_owner": "EchoelStudio/App/Connections/ConnectionsController.swift",
       "baseline_evidence": "pr563 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Sniff receiver DMX frames, failure blackout and opt-in network",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "DMX",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -5557,17 +5684,17 @@
       "domain": "haptics",
       "feature": "Beat/field haptic real device mapping",
       "musician_action": "Turn on beat haptic, stop playback, verify no stale vibration",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr558",
-      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "code_owner": "EchoelStudio/App/Field/FieldHapticExperience.swift",
       "baseline_evidence": "pr558 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Device haptic frequency and Reduce Motion opt-in; should not imply medical effect",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "Independent output or device evidence needed",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "iPhone",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -5600,20 +5727,20 @@
       "domain": "quality",
       "feature": "RT-1 render-thread hazard census",
       "musician_action": "Scan allocation, lock, ARC, ObjC and I/O from render callback",
-      "status": "DRAFT_ONLY",
+      "status": "PROPOSED",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/App/Engine/AudioEngine.swift",
+      "code_owner": "UNMAPPED_IN_BASELINE",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Audit actual callback call graph, code paths and p99 budget on hardware",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent output or device evidence needed",
+      "open_gap": "No render-hazard census tool exists in the tree",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Engine",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null,
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "PROPOSED"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -5633,8 +5760,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_DISTRIBUTED",
+          "build": null
         }
       }
     },
@@ -5643,29 +5770,31 @@
       "domain": "quality",
       "feature": "RT-2 offline timing harness",
       "musician_action": "Render fixed song at 44.1/48/96 kHz with multiple block/channel sizes",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Engine/Tests",
+      "code_owner": "EchoelStudio/Engine/Tests/EchoelEngineTests/OfflineRenderTimingTests.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Measure p50/p95/p99/max and overruns; no physical deadline inference",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent output or device evidence needed",
+      "open_gap": "Timings (p50/p95/p99, overruns) are printed, not gated; only finite samples are asserted",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Engine",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "NOT_TRACED",
           "tree": null
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "OfflineRenderTimingTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -5719,8 +5848,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_DISTRIBUTED",
+          "build": null
         }
       }
     },
@@ -5731,15 +5860,15 @@
       "musician_action": "Sign a studio archive without revoking existing dev certificates",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr562",
-      "code_owner": "fastlane/",
+      "code_owner": "UNMAPPED_IN_BASELINE",
       "baseline_evidence": "pr562 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Validate on actual signing runner and account; offline tests are insufficient",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent output or device evidence needed",
+      "open_gap": "Preservation is the Studio signing route serialised by concurrency apple-signing in studio-testflight.yml; fastlane's helper still revokes development certificates",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Signing",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null,
       "dimensions": {
         "implementation": {
           "state": "DRAFT_UNMAPPED"
@@ -5774,18 +5903,18 @@
       "musician_action": "Compile integrated candidate and paired Watch on Xcode 27 runner",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr573",
-      "code_owner": "EchoelStudio/Native/Tests/CI/watch-pair.sh",
+      "code_owner": "UNMAPPED_IN_BASELINE",
       "baseline_evidence": "pr573 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Pin exact source SHA, inspect simulator pair and Play/Stop behavior, no upload",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent output or device evidence needed",
+      "open_gap": "The Xcode 27 Watch job exists only in draft #573 (studio-watch-xcode27.yml), not on #601",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Xcode",
-      "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null,
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "DRAFT_UNMAPPED"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -5805,7 +5934,7 @@
           "history": []
         },
         "distribution": {
-          "state": "NOT_IN_UPLOADED_BUILD",
+          "state": "NOT_DISTRIBUTED",
           "build": null
         }
       }
@@ -5945,24 +6074,30 @@
       "domain": "platform",
       "feature": "AirPlay/external screens",
       "musician_action": "Route stage picture and sound to external display without lost sync",
-      "status": "PROPOSED",
-      "evidence_ref": "pr561",
-      "code_owner": "UNMAPPED_IN_BASELINE",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "main",
+      "code_owner": "EchoelStudio/App/Field/ExternalField.swift",
       "baseline_evidence": "pr561 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Measure actual A/V delays on AirPlay/HDMI and background interrupts",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
       "open_gap": "No shipping implementation proven",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "AirPlay",
-      "ownership_check": "UNMAPPED",
-      "ownership_ref": null,
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Field/FieldWindow.swift:264",
+        "remaining": "A/V delay on the external display not measured"
+      },
       "dimensions": {
         "implementation": {
-          "state": "PROPOSED"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -5978,8 +6113,8 @@
           "history": []
         },
         "distribution": {
-          "state": "NOT_DISTRIBUTED",
-          "build": null
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
         }
       }
     },
@@ -6074,20 +6209,20 @@
       "domain": "governance",
       "feature": "Canonical session and correlated timebase",
       "musician_action": "Edit one Song then trace musical/media time across all outputs",
-      "status": "DRAFT_ONLY",
+      "status": "PROPOSED",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ProjectValidation.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Open/reopen; simultaneously inspect PCM/MIDI/film frames/DMX/OSC and sample-aligned timestamps",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent output or device evidence needed",
+      "open_gap": "ProjectValidation checks a song file on open; no shared clock or cross-output correlation exists",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "Whole product",
       "ownership_check": "PR569_TREE",
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "PROPOSED"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -6107,8 +6242,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_DISTRIBUTED",
+          "build": null
         }
       }
     },
@@ -6224,7 +6359,7 @@
     {
       "domain": "plugins",
       "feature": "A/B compare of effect settings",
-      "musician_action": "Store two settings of an effect and switch between them",
+      "musician_action": "Zwei Einstellungen eines Effekts oder Instruments während der Sitzung vergleichen (nicht im Song gespeichert)",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Views/CompareRow.swift",
@@ -6237,10 +6372,10 @@
       "ownership_check": "PR601_TREE",
       "ownership_ref": "pr601",
       "entry_pin": {
-        "verdict": "DOOR_ONLY",
+        "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "door=App/Views/CompareRow.swift:84",
-        "remaining": "path from this door to store.perform and its tests not traced"
+        "found": "entry=App/Views/CompareRow.swift:88 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests",
+        "remaining": "comparisons live for the session only; the buttons carry no fixed label text"
       },
       "id": "ST-132",
       "dimensions": {
@@ -6248,13 +6383,15 @@
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "DOOR_FOUND",
+          "state": "ENTRY_PARTIAL",
           "tree": "pr601"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LINUX_CI_PASS_ON_CANDIDATE",
+          "ci_ref": "pr601",
+          "classes": [
+            "DeviceComparisonTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -6273,8 +6410,8 @@
     {
       "domain": "plugins",
       "feature": "Plugin pack purchase and restore",
-      "musician_action": "Open the plugin store, buy or restore the pack for use in other apps",
-      "status": "SOURCE_CANDIDATE",
+      "musician_action": "Plugin-Seite öffnen (Kauf und Wiederherstellen erscheinen erst, wenn PluginUnlock.isOnSale true ist)",
+      "status": "DEFERRED",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Store/StoreView.swift",
       "baseline_evidence": "S",
@@ -6286,18 +6423,18 @@
       "ownership_check": "PR601_TREE",
       "ownership_ref": "pr601",
       "entry_pin": {
-        "verdict": "DOOR_ONLY",
+        "verdict": "NOT_FOUND",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1640, App/Store/StoreView.swift:49",
-        "remaining": "path from this door to store.perform and its tests not traced"
+        "found": "door=App/Views/StudioView.swift:1640 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false",
+        "remaining": "not on sale"
       },
       "id": "ST-133",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "DEFERRED"
         },
         "integration": {
-          "state": "DOOR_FOUND",
+          "state": "NO_ENTRY",
           "tree": "pr601"
         },
         "automated_tests": {
@@ -6314,8 +6451,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_DISTRIBUTED",
+          "build": null
         }
       }
     },
@@ -6435,8 +6572,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/PlayKeysView.swift:317, App/Views/PlayKeysView.swift:369, App/Views/PlayKeysView.swift:410",
-        "remaining": "path from this door to store.perform and its tests not traced"
+        "found": "door=App/Views/PlayKeysView.swift:128",
+        "remaining": "Keyboard and Chords surfaces have no own door; path to store.perform and tests not traced"
       },
       "id": "ST-136",
       "dimensions": {
@@ -6582,7 +6719,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/TempoCalculatorView.swift:18, App/Views/TempoCalculatorView.swift:126",
+        "found": "door=App/Views/StudioView.swift:1575, App/Views/TempoCalculatorView.swift:126",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-139",
@@ -6902,7 +7039,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/KeyFinderView.swift:14",
+        "found": "door=App/Views/StudioView.swift:1577, App/Views/KeyFinderView.swift:67",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-145",
@@ -7188,7 +7325,7 @@
       "baseline_evidence": "S",
       "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "open_gap": "Door found in source (also in 10101: TimecodeMenu Chase MTC); behaviour, tests and device result not traced for this row",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
       "ownership_check": "PR601_TREE",
@@ -7202,7 +7339,7 @@
       "id": "ST-151",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -7222,8 +7359,8 @@
           "history": []
         },
         "distribution": {
-          "state": "NOT_IN_UPLOADED_BUILD",
-          "build": null
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
         }
       }
     },
@@ -7279,7 +7416,7 @@
     {
       "domain": "midi",
       "feature": "Live MIDI thru",
-      "musician_action": "Pass incoming MIDI through to the output ports",
+      "musician_action": "Einen MIDI-1.0-Controller an einen getrennten Hardware-Ausgang durchreichen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Views/StudioView.swift",
@@ -7441,8 +7578,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1133",
-        "remaining": "path from this door to store.perform and its tests not traced"
+        "found": "door=App/Views/StudioView.swift:658",
+        "remaining": "Loop toggle plus Record; path to store.perform and its tests not traced"
       },
       "id": "ST-156",
       "dimensions": {
@@ -7825,7 +7962,7 @@
       "baseline_evidence": "S",
       "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "open_gap": "The two FAIL results (10073, 10084) concern the sampler's file picker (SoundPanel .fileImporter), which still has no preview; the browser's Listen door is untested on a device",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
       "ownership_check": "PR601_TREE",
@@ -8242,8 +8379,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=Core/Sources/EchoelCore/FieldLooks.swift:800, Core/Sources/EchoelCore/FieldLooks.swift:803",
-        "remaining": "path from this door to store.perform and its tests not traced"
+        "found": "door=App/Field/FieldWindow.swift:218",
+        "remaining": "only where MetalField.isAvailable; path and tests not traced"
       },
       "id": "ST-172",
       "dimensions": {
@@ -8328,7 +8465,7 @@
       "musician_action": "Export the timeline for Resolve as OpenTimelineIO",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
-      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/OTIOExport.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
@@ -8377,7 +8514,7 @@
       "musician_action": "Export subtitles as SRT or WebVTT",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
-      "code_owner": "EchoelStudio/App/Views/StudioView.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/Subtitles.swift",
       "baseline_evidence": "S",
       "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
@@ -8634,8 +8771,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/LearnView.swift:34",
-        "remaining": "path from this door to store.perform and its tests not traced"
+        "found": "door=App/Views/StudioView.swift:1642",
+        "remaining": "path and LearnGuideTests not traced to this door"
       },
       "id": "ST-180",
       "dimensions": {
