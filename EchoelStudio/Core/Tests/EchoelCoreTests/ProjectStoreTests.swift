@@ -53,6 +53,52 @@ final class ProjectStoreTests: XCTestCase {
         }
     }
 
+    func testSavingAnInsertAfterAGroupedEditKeepsItsEarlierSettingsForUndo() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(), track = TrackID(), a = InsertID(), b = InsertID()
+            let component = StandardEffect.harmonizer.component
+            try store.perform(.addTrack(id: track, name: "Voice", kind: .audio, index: nil))
+            try store.perform(.addInsert(track: track, id: a, plugin: component, index: nil))
+            try store.perform(.addMasterInsert(id: b, plugin: component, index: nil))
+            func settings(_ byte: UInt8) -> [Command] {
+                [.setInsertState(track: track, a, Data([byte])), .setMasterInsertState(b, Data([byte]))]
+            }
+            try store.absorb(settings(1))
+            let before = store.project
+            try store.perform(settings(2), title: "Use Song Key")
+            let count = store.undoStack.count
+            try store.absorb(settings(3))
+            XCTAssertEqual(store.undoStack.count, count)
+            store.undo()
+            XCTAssertEqual(store.project, before)
+            store.redo()
+            XCTAssertEqual(store.project.track(track)?.inserts.first?.state, Data([3]))
+            XCTAssertEqual(store.project.masterInserts.first?.state, Data([3]))
+        }
+    }
+
+    func testCapturingAnInstrumentAfterAnEditPreservesItsUndoAndRedo() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(), track = TrackID()
+            let component = PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("Mini"),
+                                            manufacturer: PluginComponent.code("Acme"), name: "Mini", manufacturerName: "Acme")
+            try store.perform(.addTrack(id: track, name: "Keys", kind: .instrument, index: nil))
+            try store.perform(.setInstrumentPlugin(track, component))
+            try store.absorb([.setPluginState(track, Data([1]))])
+            try store.perform([.setPluginState(track, Data([2]))], title: "Instrument Preset")
+            let count = store.undoStack.count
+            try store.absorb([.setPluginState(track, Data([3]))])
+            XCTAssertEqual(store.undoStack.count, count)
+            store.undo()
+            XCTAssertEqual(store.project.track(track)?.instrument.pluginState, Data([1]))
+            try store.absorb([.setPluginState(track, Data([4]))])
+            store.redo()
+            XCTAssertEqual(store.project.track(track)?.instrument.pluginState, Data([3]))
+            store.undo()
+            XCTAssertEqual(store.project.track(track)?.instrument.pluginState, Data([4]))
+        }
+    }
+
     func testAbsorbedStateIsNoStepKeepsRedoAndSurvivesUndo() async throws {
         try await MainActor.run {
             let store = ProjectStore()
