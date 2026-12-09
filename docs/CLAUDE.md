@@ -34,7 +34,7 @@ at it) and a footer in four groups
 
 **Two halves since 2026-11-09 (founder: „kompakt auf den Punkt“, „einfachste Menüstruktur“, services =
 online consulting).** The VISITOR pages describe the current app and the consulting only: `index.html`,
-`consulting.html`, `support.html`, `faq.html`, `roadmap.html`, `press.html`, `claims.html`, `artist.html`
+`consulting.html`, `support.html`, `beta.html` (since 2026-12-09: devices, joining, known limits), `faq.html`, `roadmap.html`, `press.html`, `claims.html`, `artist.html`
 and the legal pages. The ARCHIVE describes the earlier app (10.79) and is reached through the footer
 group "Archive": `overview.html`, `earlier-app.html` (the earlier-app sections the home page carried
 until that day, moved verbatim), `earlier-app-faq.html` (the earlier-app questions of the FAQ and of
