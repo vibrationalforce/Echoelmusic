@@ -16,7 +16,6 @@ const STATIC_ASSETS = [
   '/favicon.svg',
   '/app-icon.svg',
   '/manifest.json',
-  '/version.json',
   '/fonts/atkinson-regular.woff2',
   '/fonts/atkinson-bold.woff2',
   '/fonts/atkinson-italic.woff2',
@@ -64,10 +63,14 @@ self.addEventListener('activate', (event) => {
           })
       );
     }).then(() => {
-      // Drop entries stored under a query, e.g. earlier version checks with their time.
+      // Drop entries stored under a query (earlier version checks with their time) and the
+      // version file an earlier worker precached: a version check is never answered from here.
       return caches.open(CACHE_NAME).then((cache) =>
         cache.keys().then((reqs) => Promise.all(
-          reqs.filter((r) => new URL(r.url).search !== '').map((r) => cache.delete(r))
+          reqs.filter((r) => {
+            const u = new URL(r.url);
+            return u.search !== '' || u.pathname === '/version.json';
+          }).map((r) => cache.delete(r))
         ))
       );
     }).then(() => {
@@ -96,12 +99,15 @@ self.addEventListener('activate', (event) => {
 
 function fetchBypassCache(request, timeout = 5000) {
   // Create a no-cache request to bypass browser HTTP cache AND CDN edge cache
+  // A navigation cannot be rebuilt with mode 'navigate' (the Request constructor throws),
+  // so a page load is fetched as a same-origin request that follows redirects.
+  const isNavigation = request.mode === 'navigate';
   const noCacheRequest = new Request(request.url, {
     method: request.method,
     headers: request.headers,
-    mode: request.mode,
+    mode: isNavigation ? 'same-origin' : request.mode,
     credentials: request.credentials,
-    redirect: request.redirect,
+    redirect: isNavigation ? 'follow' : request.redirect,
     cache: 'no-store'
   });
   return Promise.race([
@@ -150,7 +156,7 @@ self.addEventListener('fetch', (event) => {
 
   if (isVersionCheck) {
     event.respondWith(
-      fetchBypassCache(event.request).catch(() => caches.match('/version.json'))
+      fetchBypassCache(event.request)
     );
     return;
   }
@@ -162,6 +168,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetchBypassCache(event.request)
         .then((response) => {
+          if (response.redirected) return Response.redirect(response.url, 302);
           if (response.status === 200) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(key, clone));
