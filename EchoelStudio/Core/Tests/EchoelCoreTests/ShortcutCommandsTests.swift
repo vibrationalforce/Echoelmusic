@@ -53,16 +53,23 @@ final class ShortcutCommandsTests: XCTestCase {
     func testMuteGoesThroughTheAssistantsMixActionAndTogglesAsOneStep() async throws {
         try await MainActor.run {
             let store = ProjectStore()
-            for name in ["Bass", "Bass Synth"] {
+            for name in ["Bass", "Bass", "Master"] {
                 try store.perform([.addTrack(id: TrackID(), name: name, kind: .instrument, index: nil)], title: "Add")
             }
-            // Two tracks whose names share a prefix: a name lookup would have to ask which one.
-            let target = store.project.tracks[0].id
+            // Two tracks share a name and one is called "Master": by name, the first would be ambiguous
+            // and the third would be read as the master bus, which refuses mute. The track number is neither.
+            XCTAssertThrowsError(try AgentTools.track("Bass", in: store.project))
+            let target = store.project.tracks[1].id
+            let steps = store.undoStack.count
             let first = try ShortcutCommands.toggleMute(target, in: store.project)
             XCTAssertTrue(first.muted)
             XCTAssertEqual(first.commands, [.setMute(target, true)])
             try store.perform(first.commands, title: "Mute")
-            XCTAssertEqual(store.project.tracks.map(\.mixer.isMuted), [true, false])
+            XCTAssertEqual(store.project.tracks.map(\.mixer.isMuted), [false, true, false])
+            XCTAssertEqual(store.undoStack.count, steps + 1, "one request is one undo step")
+            XCTAssertEqual(store.undoTitle, "Mute")
+            let named = store.project.tracks[2].id
+            XCTAssertEqual(try ShortcutCommands.toggleMute(named, in: store.project).commands, [.setMute(named, true)])
             let second = try ShortcutCommands.toggleMute(target, in: store.project)
             XCTAssertFalse(second.muted)
             XCTAssertEqual(second.commands, [.setMute(target, false)])
