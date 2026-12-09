@@ -227,7 +227,7 @@ final class AgentModel {
             WriteNotesTool(executor: executor), MixTool(executor: executor), EffectTool(executor: executor),
             RepeatClipTool(executor: executor), AutomateTool(executor: executor), SetKeyTool(executor: executor),
             SetParameterTool(executor: executor), EuclideanRhythmTool(executor: executor),
-            SuggestChordsTool(executor: executor),
+            VideoCaptionTool(executor: executor), SuggestChordsTool(executor: executor),
         ]
         session = LanguageModelSession(tools: tools, instructions: Self.instructions)
     }
@@ -256,6 +256,9 @@ final class AgentModel {
     A movement of a parameter over bars (a fade, a filter opening) is the automate tool; values are in \
     the parameter's unit: volume in dB (0 is unity, -144 silence), pan -1 to 1, cutoff in Hz. One \
     value that stays (a darker sound, a slower attack) is set_parameter, in the same units.
+    If the musician requests text on the video, use add_video_caption to place a timed subtitle \
+    in the song. The motion plan can be shared from Export Video, but this tool does NOT render \
+    animated pixels or publish a video. Never claim that it did.
     Answer in one or two short sentences, in the language the musician writes in.
     """
 }
@@ -584,6 +587,29 @@ struct EuclideanRhythmTool: Tool {
                                             steps: arguments.steps, rotation: arguments.rotation ?? 0,
                                             bar: arguments.bar ?? 1, bars: arguments.bars ?? 1),
                            "\(arguments.drum) on \(arguments.track): \(arguments.hits) over \(arguments.steps)")
+    }
+}
+
+@available(iOS 26.0, *)
+struct VideoCaptionTool: Tool {
+    let executor: AgentExecutor
+    let name = "add_video_caption"
+    let description = "Places timed text in the song as a subtitle for motion exports, without rendering a video. Only when the musician asks for visual text."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The caption's short plain text, one or two lines, at most 42 characters each.")
+        var text: String
+        @Guide(description: "Start bar, 1 or later. Leave out for 1.")
+        var bar: Int?
+        @Guide(description: "Caption length in whole bars, 1 to 64. Leave out for 1.")
+        var bars: Int?
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        await executor.run(.placeVideoCaption(text: arguments.text, bar: arguments.bar ?? 1,
+                                              bars: arguments.bars ?? 1),
+                           "placed a video caption at bar \(arguments.bar ?? 1)")
     }
 }
 

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echoelmusic Motion Plan Preview — Offline</title>
+<style>
+:root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; background: #101015; color: #eee; }
+main { max-width: 880px; padding: 18px; margin: auto; }
+header { display: grid; gap: 5px; }
+h1 { margin: 0; font-size: 1.5rem; }
+p,small { color: #bbb; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
+input[type=range] { width: min(460px, 85vw); }
+canvas { display: block; max-width: 100%; max-height: 60vh; width: auto; height: auto; border: 1px solid #444; border-radius: 12px; margin: 0 auto; background: #111; }
+button,input::file-selector-button { background: #333; color: white; border: 1px solid #777; border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+#status { white-space: pre-wrap; }
+.output { margin: 10px auto; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Echoelmusic Motion Plan Preview</h1>
+<p>Offline, dependency-free frame preview of the JSON exported from EchoelStudio. This does not decode media files, play the song or generate an MP4. Nothing is uploaded.</p>
+</header>
+<div class="controls">
+<label>Motion JSON <input type="file" id="load" accept=".json,application/json"></label>
+<button id="play" disabled>Play</button>
+<label>Frame <input type="range" id="frame" min="0" max="0" value="0" disabled></label>
+<output id="position">No plan loaded</output>
+</div>
+<canvas id="canvas" width="1080" height="1920" role="img" aria-label="Motion plan image"></canvas>
+<p id="status" role="status">Choose an exported Motion Plan JSON file. Source media is referenced by ID only.</p>
+<small>Privacy: The file stays in this browser window. Text is drawn with Canvas; no HTML, JavaScript, or files from the plan are executed.</small>
+</main>
+<script>
+"use strict";
+(() => {
+  const picker = document.getElementById("load");
+  const slider = document.getElementById("frame");
+  const play = document.getElementById("play");
+  const status = document.getElementById("status");
+  const position = document.getElementById("position");
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d", {alpha: false});
+  let plan = null, frame = 0, raf = null, origin = 0, first = 0;
+  const finite = value => Number.isFinite(value);
+  function validate(p) {
+    if (!p || p.schemaVersion !== 1 || !Number.isInteger(p.width) || !Number.isInteger(p.height) ||
+      p.width < 1 || p.width > 4096 || p.height < 1 || p.height > 4096 ||
+      !Number.isInteger(p.framesPerSecond) || p.framesPerSecond < 1 || p.framesPerSecond > 120 ||
+      !Number.isInteger(p.totalFrames) || p.totalFrames < 1 || p.totalFrames > 10000000 ||
+      !finite(p.songStartSeconds) || p.songStartSeconds < 0 ||
+      !Array.isArray(p.shots) || !Array.isArray(p.titles) ||
+      p.shots.length > 100000 || p.titles.length > 10000) throw Error("Unsupported or invalid motion schema.");
+    for (const item of [...p.shots, ...p.titles]) {
+      if (!Number.isInteger(item.startFrame) || !Number.isInteger(item.endFrame) ||
+        item.startFrame < 0 || item.endFrame <= item.startFrame || item.endFrame > p.totalFrames) {
+        throw Error("Invalid frame bounds in motion plan.");
+      }
+    }
+    for (const item of p.titles) {
+      if (typeof item.text !== "string" || item.text.length > 500) throw Error("Caption text is too long.");
+      for (const k of ["fadeInFrames", "fadeOutFrames"]) {
+        if (!Number.isInteger(item[k]) || item[k] < 0 || item[k] > item.endFrame - item.startFrame) {
+          throw Error("Invalid caption fade.");
+        }
+      }
+    }
+  }
+  function stop() { if (raf !== null) cancelAnimationFrame(raf); raf = null; play.textContent = "Play"; }
+  function draw() {
+    ctx.fillStyle = "#0e1320";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!plan) return;
+    const w = canvas.width, h = canvas.height, min = Math.min(w, h);
+    // A subdued placeholder for timing previews, not a reconstruction of actual song visuals.
+    ctx.save();
+    ctx.strokeStyle = "#27374a";
+    ctx.lineWidth = Math.max(1, min * 0.0015);
+    for (let k = 1; k <= 6; k++) {
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, min * (0.08 + k * 0.095), 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+    const active = plan.shots.find(s => s.startFrame <= frame && frame < s.endFrame);
+    if (active) {
+      ctx.fillStyle = "#8194b8";
+      ctx.font = Math.floor(min * 0.022) + "px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText("MEDIA REFERENCE", w / 2, h * 0.17);
+      ctx.fillText(String(active.mediaID).slice(0, 50), w / 2, h * 0.205);
+    }
+    for (const title of plan.titles) {
+      if (frame < title.startFrame || frame >= title.endFrame) continue;
+      const into = frame - title.startFrame;
+      const remaining = title.endFrame - frame;
+      const opacity = Math.max(0, Math.min(1,
+        title.fadeInFrames ? into / title.fadeInFrames : 1,
+        title.fadeOutFrames ? remaining / title.fadeOutFrames : 1));
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "#000";
+      ctx.shadowBlur = min * 0.018;
+      ctx.textAlign = "center";
+      const size = Math.floor(min * 0.066);
+      ctx.font = "600 " + size + "px system-ui";
+      const words = title.text.split(/\s+/);
+      const lines = [], maxWidth = w * 0.86;
+      let current = "";
+      for (const word of words) {
+        const candidate = current ? current + " " + word : word;
+        if (current && ctx.measureText(candidate).width > maxWidth) {
+          lines.push(current);
+          current = word;
+        } else current = candidate;
+      }
+      if (current) lines.push(current);
+      for (let i = 0; i < Math.min(lines.length, 5); i++) {
+        ctx.fillText(lines[i].slice(0, 84), w / 2, h * 0.74 + (i - (lines.length - 1) / 2) * size * 1.3, maxWidth);
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    slider.value = String(frame);
+    position.textContent = "Frame " + (frame + 1) + " / " + plan.totalFrames +
+      " · " + (frame / plan.framesPerSecond).toFixed(2) + " s (relative)";
+  }
+  function tick(now) {
+    const next = first + Math.floor((now - origin) / 1000 * plan.framesPerSecond);
+    if (next >= plan.totalFrames) { frame = plan.totalFrames - 1; stop(); draw(); return; }
+    frame = next; draw(); raf = requestAnimationFrame(tick);
+  }
+  play.onclick = () => {
+    if (raf !== null) { stop(); return; }
+    if (!plan) return;
+    if (frame >= plan.totalFrames - 1) frame = 0;
+    first = frame; origin = performance.now();
+    play.textContent = "Pause";
+    raf = requestAnimationFrame(tick);
+  };
+  slider.oninput = () => { stop(); frame = Number(slider.value); draw(); };
+  picker.onchange = async () => {
+    stop();
+    try {
+      const file = picker.files?.[0];
+      if (!file || file.size > 4000000) throw Error("Choose a motion JSON file up to 4 MB.");
+      const loaded = JSON.parse(await file.text());
+      validate(loaded);
+      plan = loaded; frame = 0;
+      canvas.width = plan.width; canvas.height = plan.height;
+      slider.max = String(plan.totalFrames - 1);
+      slider.disabled = false; play.disabled = false;
+      status.textContent = plan.shots.length + " media references and " + plan.titles.length +
+        " caption cues. Media must be opened separately by an explicitly authorized renderer.";
+      draw();
+    } catch (error) {
+      plan = null; slider.disabled = true; play.disabled = true;
+      status.textContent = "Cannot open plan: " + error.message;
+      draw();
+    }
+  };
+  draw();
+})();
+</script>
+</body>
+</html>

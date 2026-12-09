@@ -32,6 +32,7 @@ Bundle prefix: `com.echoelmusic` · App Group: `group.com.echoelmusic`
 | `EchoelStudio/` | die App: `Core/` · `DSP/` · `Engine/` · `App/` · `Plugins/` | `EchoelStudio/CLAUDE.md` · Bauplan `NEUPLANUNG_2026-10-18.md` (privat) · Song-Format `docs/FORMAT.md` |
 | `Sources/` · `Tests/` · `Package.swift` · `project.yml` | die frühere App; `Tests/CISmoke` ist das blockierende Wächter-Bündel | `Sources/CLAUDE.md` · `Tests/CISmoke/CLAUDE.md` |
 | `docs/` | Website (GitHub Pages); `docs/dev/` · `adr/` · `research/` intern, unveröffentlicht | `docs/CLAUDE.md` |
+| `docs/dev/VIDEO_MOTION_RESEARCH_2026-12-08.md` | Prüfregister für YouTube-/Remotion-/3D-/KI-Sicherheitswissen, Codepfade, offene CI-/Geräte-Gates (Draft #577, nicht shipped) | Vor Film-/Motion-Änderungen lesen; unabhängige Abnahme statt Creator-Claims |
 | `ContentPipeline/` · `fastlane/` | Content und Store-Text; `ContentPipeline/CLAIMS.md` = was nach außen gesagt werden darf | `ContentPipeline/README.md` |
 | `memory/` · `scratchpads/` · `decisions.csv` · `inspiration.csv` | Gedächtnis, Protokoll, Pläne, Ledger — seit 2026-11-05 nur im privaten Repo `echoelmusic-intern` | DEVELOPMENT WORKFLOW unten |
 | `scripts/` | die Messinstrumente | `scripts/INDEX.md` |
