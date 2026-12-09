@@ -1,0 +1,45 @@
+version: 2
+updates:
+  # Workflows und die zwei zusammengesetzten Actions: Dependabot hebt SHA-Pins samt Kommentar an.
+  # Kleine und große Sprünge getrennt, damit ein Major-Wechsel nie in einem Sammel-PR verschwindet.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup-xcodegen
+      - /.github/actions/setup-asc-api-key
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      actions-major:
+        patterns: ["*"]
+        update-types: ["major"]
+  # fastlane (Gemfile) für den Upload.
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      bundler-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      bundler-major:
+        patterns: ["*"]
+        update-types: ["major"]
+  # Die gehashte Werkzeugliste (scripts/requirements-pipeline.txt, --require-hashes).
+  - package-ecosystem: pip
+    directory: /scripts
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      pip-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      pip-major:
+        patterns: ["*"]
+        update-types: ["major"]
