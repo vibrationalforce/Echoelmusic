@@ -47,12 +47,38 @@ enum MixLoudness {
             limited = settings.limiterCeiling != nil && taken.isFinite ? Swift.max(0, taken) : 0
         }
 
+        /// The loudness of each stretch between the song's markers, measured on the file as written;
+        /// empty where the song has no markers, for a film's mix, and where the file could not be read back.
+        var sections: [SectionReading] = []
+
         /// The file is on its target — always at Off. A mix whose peaks held it down is not, and
         /// the status line says so.
         var reachedTarget: Bool { loudness.isReached(by: integrated) }
     }
 
+    /// One stretch between markers and what the written file measures there.
+    struct SectionReading: Equatable, Sendable {
+        let name: String
+        let reading: SectionLoudness.Reading
+    }
+
     struct UnreadableMix: Error {}
+
+    /// Each stretch of `project` between its markers, measured on the finished file at `url` — block
+    /// by block, never whole in memory. Empty where the song has no marker inside the file. Off the
+    /// main thread, like every export.
+    static func sectionReadings(ofFileAt url: URL, project: Project) throws -> [SectionReading] {
+        let file = try AVAudioFile(forReading: url)
+        let rate = file.processingFormat.sampleRate
+        let sections = MarkerSections.sections(for: project, sampleRate: rate, frameCount: Int(file.length))
+        guard !sections.isEmpty else { return [] }
+        var accumulator = try SectionLoudness.Accumulator(sampleRate: rate, spans: sections.map(\.span))
+        try forEachBlock(of: file, from: 0, to: file.length) { left, right, count in
+            try accumulator.process(left: left, right: right, count: count)
+        }
+        let readings = try accumulator.finish()
+        return zip(sections, readings).map { SectionReading(name: $0.name, reading: $1) }
+    }
 
     /// Frames read per block.
     static let blockFrames: AVAudioFrameCount = 32_768

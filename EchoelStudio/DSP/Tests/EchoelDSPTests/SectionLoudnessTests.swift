@@ -15,6 +15,12 @@ final class SectionLoudnessTests: XCTestCase {
     private func tone(rate: Int, frames: Int, db: Double) -> [Float] {
         (0..<frames).map { Float(pow(10, db / 20) * sin(2 * .pi * 1000 * Double($0) / Double(rate))) }
     }
+    private func feed(_ accumulator: inout SectionLoudness.Accumulator, _ pcm: [Float]) throws {
+        try pcm.withUnsafeBufferPointer { samples in
+            guard let base = samples.baseAddress else { return }
+            try accumulator.process(left: base, right: base, count: samples.count)
+        }
+    }
     private func value(_ reading: SectionLoudness.Reading) throws -> Double {
         guard case let .measured(value) = reading.integrated else {
             XCTFail("Expected actual loudness"); throw SectionLoudness.Failure.invalidMeasurement
@@ -72,6 +78,54 @@ final class SectionLoudnessTests: XCTestCase {
         let spans = Array(repeating: Span(startFrame:0,endFrame:1),count:SectionLoudness.maximumSections+1)
         XCTAssertThrowsError(try measure([0],[0],spans:spans)) { error in
             XCTAssertEqual(error as? SectionLoudness.Failure,.sectionLimit)
+        }
+    }
+
+    /// The same render cut into blocks of any size gives exactly the readings of one pass.
+    func testAccumulatorGivesTheSameReadingsWhateverTheBlockSize() throws {
+        let rate = 48_000
+        let audio = tone(rate: rate, frames: rate, db: -23) + tone(rate: rate, frames: rate, db: -11)
+            + tone(rate: rate, frames: rate / 2, db: -17)
+        let spans = [Span(startFrame: 1_000, endFrame: rate), Span(startFrame: rate, endFrame: 2 * rate + 4_321),
+                     Span(startFrame: 2 * rate + 10_000, endFrame: audio.count)]
+        let whole = try measure(audio, audio, spans: spans)
+        for block in [1, 7, 512, 4_800, 100_000] {
+            var accumulator = try SectionLoudness.Accumulator(sampleRate: Double(rate), spans: spans)
+            try audio.withUnsafeBufferPointer { pcm in
+                guard let base = pcm.baseAddress else { return XCTFail("no samples") }
+                var at = 0
+                while at < pcm.count {
+                    let count = Swift.min(block, pcm.count - at)
+                    try accumulator.process(left: base + at, right: base + at, count: count)
+                    at += count
+                }
+            }
+            XCTAssertEqual(try accumulator.finish(), whole, "blocks of \(block)")
+        }
+    }
+
+    func testAccumulatorRejectsASpanThatDidNotArriveWhole() throws {
+        let audio = tone(rate: 48_000, frames: 48_000, db: -23)
+        var accumulator = try SectionLoudness.Accumulator(sampleRate: 48_000,
+                                                          spans: [Span(startFrame: 0, endFrame: 48_000)])
+        try audio.withUnsafeBufferPointer { pcm in
+            guard let base = pcm.baseAddress else { return XCTFail("no samples") }
+            try accumulator.process(left: base, right: base, count: 47_999)
+        }
+        XCTAssertThrowsError(try accumulator.finish()) { error in
+            XCTAssertEqual(error as? SectionLoudness.Failure, .invalidSpan)
+        }
+    }
+
+    func testAccumulatorFindsNonFinitePCMInsideASpanOnly() throws {
+        var accumulator = try SectionLoudness.Accumulator(sampleRate: 48_000, spans: [Span(startFrame: 2, endFrame: 4)])
+        let ok: [Float] = [.nan, .infinity, 0, 0]
+        try feed(&accumulator, ok)
+        XCTAssertEqual(try accumulator.finish().count, 1, "frames outside every span are skipped, even when not finite")
+        var again = try SectionLoudness.Accumulator(sampleRate: 48_000, spans: [Span(startFrame: 0, endFrame: 2)])
+        let bad: [Float] = [0, .nan]
+        XCTAssertThrowsError(try feed(&again, bad)) { error in
+            XCTAssertEqual(error as? SectionLoudness.Failure, .nonFinitePCM)
         }
     }
 }

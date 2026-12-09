@@ -1069,7 +1069,7 @@ final class DocumentController {
             isExporting = false
             followRenamedSong()
         }
-        switch await renderMix(plugins: plugins, loudness: loudness, headphoneSpatial: headphoneSpatial) {
+        switch await renderMix(plugins: plugins, loudness: loudness, headphoneSpatial: headphoneSpatial, measuresSections: true) {
         case .rendered(let file, let report, let without):
             lastExportLoudness = report
             lastExportIsNews = true
@@ -1108,7 +1108,11 @@ final class DocumentController {
     /// The render behind `exportWAV`, for a caller that holds the export (`isExporting`). It writes
     /// the file and answers how that went; the status line and the loudness line are the caller's,
     /// because a movie export renders the mix on its way and that file is not its result.
-    private func renderMix(plugins: PluginHost, loudness: ExportLoudness, headphoneSpatial: Bool) async -> MixRender {
+    ///
+    /// With `measuresSections` the finished file is read back once more for the loudness of each
+    /// stretch between the song's markers; a failure there leaves the sections out and never the export.
+    private func renderMix(plugins: PluginHost, loudness: ExportLoudness, headphoneSpatial: Bool,
+                           measuresSections: Bool = false) async -> MixRender {
         let rate = 48_000.0
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
@@ -1135,8 +1139,19 @@ final class DocumentController {
         let depth: WAVFile.BitDepth = !loudness.changesMix ? .twentyFour : .float32
         // Block by block into the file: a long song never sits in memory whole.
         // Measured on the way, as the file receives it (BS.1770 / EBU R 128).
-        let result: Result<(report: MixLoudness.Report, frames: Int), Error> = await Task.detached(priority: .userInitiated) {
+        let result: Result<(report: MixLoudness.Report, frames: Int, sectionsFailed: Bool), Error> = await Task.detached(priority: .userInitiated) {
             Result {
+                // The finished file `url`, read back for the stretches between the markers.
+                func finished(_ report: MixLoudness.Report, _ frames: Int) -> (report: MixLoudness.Report, frames: Int, sectionsFailed: Bool) {
+                    guard measuresSections, frames > 0 else { return (report, frames, false) }
+                    do {
+                        var withSections = report
+                        withSections.sections = try MixLoudness.sectionReadings(ofFileAt: url, project: project)
+                        return (withSections, frames, false)
+                    } catch {
+                        return (report, frames, true)
+                    }
+                }
                 // A song longer than one WAV file holds is refused before the first block, not
                 // after hours of rendering: RIFF counts its size in 32 bits (review 2026-10-28, 2.3).
                 guard OfflineRender.fixedFrameCount(project, sampleRate: rate, samples: buffers)
@@ -1161,12 +1176,12 @@ final class DocumentController {
                     throw error
                 }
                 let measured = LoudnessNormalizer.Measurement(meter)
-                guard loudness.changesMix else { return (MixLoudness.Report(measured), frames) }
+                guard loudness.changesMix else { return finished(MixLoudness.Report(measured), frames) }
                 defer { try? FileManager.default.removeItem(at: renderFile) }
-                guard frames > 0 else { return (MixLoudness.Report(measured), 0) }
+                guard frames > 0 else { return finished(MixLoudness.Report(measured), 0) }
                 let report = try MixLoudness.write(renderFile, measured: measured, loudness: loudness, to: url,
                                                    cues: WAVFile.cues(for: project, sampleRate: rate))
-                return (report, frames)
+                return finished(report, frames)
             }
         }.value
         // The file is the earlier song's; shared from the next one's screen it would pass for that
@@ -1181,6 +1196,7 @@ final class DocumentController {
             try? FileManager.default.removeItem(at: url)
             return .silent(why: Self.nothingToExport(audio: unread))
         case .success(let rendered):
+            if rendered.sectionsFailed { log.error("section loudness could not be read from the exported file") }
             return .rendered(file: url, report: rendered.report,
                              without: Self.exportedWithout(plugins: offline.missing, audio: unread))
         case .failure(let error):
