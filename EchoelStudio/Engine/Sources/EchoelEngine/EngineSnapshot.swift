@@ -338,7 +338,7 @@ public struct EngineSnapshot: Sendable {
                 monitoringRight: [TrackID: Int] = [:],
                 masterEffects: [any HostedProcessor] = [], isolating: TrackID? = nil,
                 modulation: ModulationInputs? = nil, renderRecordedMotion: Bool = false, warped: [RegionWarp.Key: SampleBuffer] = [:],
-                wavetables: [WavetableSource: WavetableBank] = [:]) {
+                wavetables: [WavetableSource: WavetableBank] = [:], handFilter: HandFilterBinding? = nil) {
         /// Whether a track's own output reaches the mix in this render.
         let heard = { (track: TrackID) in isolating == nil || isolating == track }
         let inserts = { (track: TrackID) in (effects[track] ?? []).filter { $0.sampleRate == sampleRate } }
@@ -512,7 +512,8 @@ public struct EngineSnapshot: Sendable {
                 let address = ParameterAddress(.track(track.id), parameter.key)
                 let lane = automation[address].map { PatchAutomation(parameter, lane: $0) }
                 if let lane { patchLanes.append(lane) }
-                if let routes = MixModulation(address, in: project, inputs: modulation, follower: follower, recordings: recordings) {
+                if let routes = MixModulation(address, in: project, inputs: modulation, follower: follower,
+                                              recordings: recordings, handFilter: handFilter) {
                     patchRoutes.append(PatchModulation(index: PatchAutomation.index(of: parameter), lane: lane, routes: routes))
                 }
             }

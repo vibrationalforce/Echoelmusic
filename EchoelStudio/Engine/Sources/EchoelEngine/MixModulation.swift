@@ -49,16 +49,20 @@ public struct MixModulation: Sendable {
     let meter: MeterMap
     /// The Weave's first row, from the song's key, for `weave.1`.
     let weaveSeed: UInt64
+    /// The player's hand on one internal synth's cutoff, for this session only: never a route
+    /// in the song, never in an export. Read with one relaxed atomic load.
+    private let handFilter: HandFilterBinding?
 
     /// Nil when no enabled route moves `target`, so the render thread keeps its fixed path.
     /// An offline render compiles only sources available in the song or its audio output.
     public init?(_ target: ParameterAddress, in project: Project, inputs: ModulationInputs?,
-                 follower: (any HostedProcessor)? = nil) {
-        self.init(target, in: project, inputs: inputs, follower: follower, recordings: Recordings())
+                 follower: (any HostedProcessor)? = nil, handFilter: HandFilterBinding? = nil) {
+        self.init(target, in: project, inputs: inputs, follower: follower, recordings: Recordings(),
+                  handFilter: handFilter)
     }
 
     init?(_ target: ParameterAddress, in project: Project, inputs: ModulationInputs?,
-          follower: (any HostedProcessor)?, recordings: Recordings) {
+          follower: (any HostedProcessor)?, recordings: Recordings, handFilter: HandFilterBinding? = nil) {
         guard let descriptor = project.descriptor(for: target) else { return nil }
         let ordered = project.modRoutes
             .filter { $0.enabled && $0.target == target }
@@ -82,7 +86,14 @@ public struct MixModulation: Sendable {
             }
             return Route(source: source, depth: route.depth, curve: route.curve, polarity: route.polarity)
         }
-        guard !compiled.isEmpty else { return nil }
+        // The hand reaches only the cutoff of the internal synth it was bound to.
+        let hand = handFilter.flatMap { binding -> HandFilterBinding? in
+            guard target == ParameterAddress(.track(binding.track), SynthParameter.cutoff.key),
+                  project.track(binding.track)?.instrument.device == .synth else { return nil }
+            return binding
+        }
+        guard !compiled.isEmpty || hand != nil else { return nil }
+        self.handFilter = hand
         self.descriptor = descriptor
         usesRecordedTime = compiled.contains {
             if case .recorded = $0.source { return true }
@@ -111,6 +122,11 @@ public struct MixModulation: Sendable {
     public func value(_ base: Double, at position: Double? = nil) -> Double {
         var sum = 0.0
         var moved = false
+        // The hand's neutral (0.5) leaves the base; a full tilt moves it 0.12 of the knob's travel.
+        if let hand = handFilter?.value {
+            sum = (2 * hand - 1) * 0.12
+            moved = sum != 0
+        }
         // A destination can bind the same one of the four phone channels many times.
         // All its recorded routes share one song position for this evaluation.
         var recordedValues = SIMD4<Double>(repeating: .nan)
