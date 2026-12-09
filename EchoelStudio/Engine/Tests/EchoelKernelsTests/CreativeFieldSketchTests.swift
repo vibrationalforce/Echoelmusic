@@ -24,6 +24,12 @@ final class CreativeFieldSketchTests: XCTestCase {
             XCTAssertEqual(leftNotes.map(\.start), rightNotes.map(\.start))
             XCTAssertTrue(Set(leftNotes.map(\.id)).isDisjoint(with: Set(rightNotes.map(\.id))))
             let selected = try XCTUnwrap(CreativeFieldSearch.search(distance: 30, targetSeconds: 0.0731))
+            // Both paths are wet delays, so the lead trails the beat by the nearer path; the
+            // proposal says by how much instead of hiding it.
+            let lag = 1000 * Swift.min(selected.leftSeconds, selected.rightSeconds)
+            XCTAssertGreaterThan(lag, 1)
+            XCTAssertTrue(proposal.detail.contains(String(format: "The lead sounds %.1f ms after the beat", lag)),
+                          proposal.detail)
             for (track, seconds) in [(l, selected.leftSeconds), (r, selected.rightSeconds)] {
                 let insert = try XCTUnwrap(track.inserts.first)
                 XCTAssertEqual(insert.plugin, StandardEffect.delay.component)

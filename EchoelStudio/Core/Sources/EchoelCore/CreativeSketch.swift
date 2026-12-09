@@ -95,9 +95,13 @@ public enum CreativeSketch {
             parts.append(("Field Left", "Square Lead", -27, notes(refined.notes), -1, left))
             parts.append(("Field Right", "Square Lead", -27, notes(refined.notes), 1, right))
             let difference = field.leftSeconds - field.rightSeconds
-            fieldDetail = String(format: "Field: target %.2f ms · model %.2f ms · residual %.2f ms. Mean melody interval %.2f / %.2f semitones. Two independently editable synth paths, not measured acoustics.",
+            // Both paths are fully wet delays: the lead sounds after the beat by the nearer path's
+            // travel time. Say so rather than compensating behind the musician's back.
+            let lag = Swift.min(field.leftSeconds, field.rightSeconds)
+            fieldDetail = String(format: "Field: target %.2f ms · model %.2f ms · residual %.2f ms. The lead sounds %.1f ms after the beat (travel time). Mean melody interval %.2f / %.2f semitones. Two independently editable synth paths, not measured acoustics.",
                                  1000 * field.targetSeconds, 1000 * difference,
-                                 1000 * abs(difference - field.targetSeconds), refined.meanInterval, field.targetInterval)
+                                 1000 * abs(difference - field.targetSeconds), 1000 * lag,
+                                 refined.meanInterval, field.targetInterval)
         } else {
             parts.append(("Sketch Lead", "Square Lead", -21, notes(phrase.melody), 0, nil))
         }
