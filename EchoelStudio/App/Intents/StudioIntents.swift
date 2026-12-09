@@ -355,7 +355,12 @@ struct ExportStemsIntent: AppIntent {
         guard let folder = await documents.exportStems(plugins: engine.plugins) else {
             throw IntentFailure(documents.lastError ?? "The stems could not be exported.")
         }
-        bridge.share?(folder)
+        guard let shareURL = await documents.shareExport(
+            folder, asZIP: UserDefaults.standard.bool(forKey: SongMenu.zipExportsKey)
+        ) else {
+            throw IntentFailure(documents.lastError ?? "The stems could not be packaged for sharing.")
+        }
+        bridge.share?(shareURL)
         return .result(dialog: "The stems are ready to share.")
     }
 }

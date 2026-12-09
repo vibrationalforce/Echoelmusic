@@ -1361,6 +1361,44 @@ final class DocumentController {
         return folder
     }
 
+    /// Returns an export directly, or packages it for sharing when ZIP exports are enabled.
+    /// OTIOZ and DAWproject already are ZIP containers and are not wrapped a second time.
+    func shareExport(_ url: URL, asZIP: Bool) async -> URL? {
+        let extensionName = url.pathExtension.lowercased()
+        guard asZIP, !["zip", "otioz", "dawproject"].contains(extensionName) else { return url }
+        guard !isExporting else {
+            lastError = "Another export is under way. Try sharing this file again when it is done."
+            return nil
+        }
+        isExporting = true
+        exportProgress = "Packaging the export as ZIP…"
+        defer {
+            isExporting = false
+            exportProgress = nil
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+        let name = ProjectLibrary.safeFileName(for: url.deletingPathExtension().lastPathComponent)
+        let destination = folder.appendingPathComponent(name).appendingPathExtension("zip")
+        let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
+            Result {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try ExportBundleWriter.archive(url, to: destination)
+                return destination
+            }
+        }.value
+        switch result {
+        case .success(let archive):
+            return archive
+        case .failure(let error):
+            log.error("ZIP export failed — \(error.localizedDescription, privacy: .private)")
+            lastError = (error as? ZipArchive.Failure) == .tooLarge
+                ? "This export is larger than 4 GB and cannot be packaged as ZIP. Turn off Share Exports as ZIP and export again."
+                : "Could not package this export as ZIP. Turn off Share Exports as ZIP and try again."
+            return nil
+        }
+    }
+
     /// Renders the open song to an ADM Broadcast Wave file (`ADMExport`): every track that plays
     /// into the master as an audio object on its own channel, placed where its pan and pan
     /// automation put it, the returns and tracks on an interface output of their own as a stereo
