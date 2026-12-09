@@ -13,7 +13,9 @@ compiles for a platform is none of the three.
 """
 from __future__ import annotations
 
+import html
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -31,8 +33,20 @@ STATUS_NEEDS = {
     "NOT_SUPPORTED": (),
     "NONE": (),
 }
-# Words that read as "testers outside the team can install it": only an AVAILABLE row may say them.
-OPEN_WORDS = ("public", "open beta", "available now", "app store")
+# A tripwire, not a proof: words that read as "anyone can install it now". Only an AVAILABLE row
+# may say them. Entities are decoded and whole words compared, so "Open&nbsp;beta" is caught and
+# "Republic" is not.
+OPEN_WORDS = re.compile(r"\b(public|open beta|open to|available (?:now|to|for|in|on)|everyone|anyone|install now|download|app store)\b")
+INVISIBLE = re.compile("[\u200b-\u200f\u2060\ufeff]")
+
+
+def plain(text: str) -> str:
+    return " ".join(INVISIBLE.sub("", html.unescape(text)).split()).lower()
+
+
+def has_evidence(entry: dict) -> bool:
+    """Evidence is at least three words, after invisible characters are dropped."""
+    return len(plain(str(entry.get("evidence", ""))).split()) >= 3
 
 
 def problems(data: dict) -> list[str]:
@@ -44,32 +58,39 @@ def problems(data: dict) -> list[str]:
         return found + ["no platforms"]
     seen: set[str] = set()
     for row in rows:
-        rid = row.get("id", "?")
+        if not isinstance(row, dict):
+            found.append(f"a platform is not an object: {row!r}")
+            continue
+        rid = str(row.get("id", "?"))
         if rid in seen:
             found.append(f"{rid}: id appears twice")
         seen.add(rid)
-        for key in ("device", "status_text", "how_text"):
-            if not str(row.get(key, "")).strip():
-                found.append(f"{rid}: {key} is empty")
+        texts = [row.get(key) for key in ("device", "status_text", "how_text")]
+        if not all(isinstance(t, str) and plain(t) for t in texts):
+            found.append(f"{rid}: device, status_text and how_text must be non-empty text")
+            continue
         status = row.get("status")
-        if status not in STATUS_NEEDS:
+        if not isinstance(status, str) or status not in STATUS_NEEDS:
             found.append(f"{rid}: status {status!r} is not one of {sorted(STATUS_NEEDS)}")
             continue
-        gates = row.get("gates", {})
+        gates = row.get("gates")
+        if not isinstance(gates, dict):
+            found.append(f"{rid}: gates must be an object")
+            continue
         for gate in GATES:
             entry = gates.get(gate)
             if not isinstance(entry, dict) or entry.get("state") not in GATE_STATES:
                 found.append(f"{rid}: gate {gate} needs a state of {sorted(GATE_STATES)}")
-            elif not str(entry.get("evidence", "")).strip():
-                found.append(f"{rid}: gate {gate} has no evidence")
+            elif not has_evidence(entry):
+                found.append(f"{rid}: gate {gate} has no evidence of at least three words")
         for gate in STATUS_NEEDS[status]:
-            if gates.get(gate, {}).get("state") != "YES":
-                found.append(f"{rid}: {status} needs {gate} YES, it is {gates.get(gate, {}).get('state')}")
+            entry = gates.get(gate)
+            state = entry.get("state") if isinstance(entry, dict) else None
+            if state != "YES":
+                found.append(f"{rid}: {status} needs {gate} YES, it is {state}")
         if status != "AVAILABLE":
-            text = (row.get("status_text", "") + " " + row.get("how_text", "")).lower()
-            for word in OPEN_WORDS:
-                if word in text:
-                    found.append(f"{rid}: says {word!r} without being AVAILABLE")
+            for word in sorted({m.group(1) for t in texts for m in OPEN_WORDS.finditer(plain(t))}):
+                found.append(f"{rid}: says {word!r} without being AVAILABLE")
     return found
 
 
@@ -126,22 +147,33 @@ def main(argv: list[str]) -> int:
 def selftest() -> int:
     def row(status: str, *yes: str, text: str = "Closed beta") -> dict:
         return {"id": "x", "device": "d", "status": status, "status_text": text, "how_text": "h",
-                "gates": {g: {"state": "YES" if g in yes else "NO", "evidence": "e"} for g in GATES}}
+                "gates": {g: {"state": "YES" if g in yes else "NO", "evidence": "measured on a device"} for g in GATES}}
 
     def check(rows: list[dict]) -> list[str]:
         return problems({"schema": SCHEMA, "platforms": rows})
 
+    def evidence(text: str) -> dict:
+        r = row("AVAILABLE", *GATES)
+        r["gates"]["release_approval"]["evidence"] = text
+        return r
+
     cases = [
-        (check([row("AVAILABLE", *GATES)]) == [], "available with all gates passes"),
+        (check([row("AVAILABLE", *GATES, text="Beta in TestFlight")]) == [], "available with all gates passes"),
         (bool(check([row("AVAILABLE", "build_reaches_testers", "device_acceptance")])), "available without approval fails"),
         (bool(check([row("CLOSED_BETA")])), "closed beta without a build at testers fails"),
         (check([row("CLOSED_BETA", "build_reaches_testers")]) == [], "closed beta with a build at testers passes"),
         (bool(check([row("NONE", text="Open beta now")])), "open wording on a row that is not available fails"),
+        (bool(check([row("CLOSED_BETA", "build_reaches_testers", text="Open&nbsp;beta")])), "an entity does not hide open wording"),
+        (bool(check([row("NONE", text="Available for everyone")])), "available wording fails"),
+        (check([row("NONE", text="Republic of nowhere")]) == [], "a word inside a word is not open wording"),
+        (bool(check([evidence(".")])), "one character is not evidence"),
+        (bool(check([evidence("\u200b\u200b")])), "invisible characters are not evidence"),
+        (bool(check([{**row("NONE"), "gates": "yes"}])), "gates as text are reported, not a crash"),
+        (bool(check([{**row("NONE"), "status": ["NONE"]}])), "a status that is not text is reported, not a crash"),
+        (bool(check([{**row("NONE"), "status_text": 3}])), "a status_text that is not text is reported, not a crash"),
         (bool(check([row("SOON")])), "an unknown status fails"),
     ]
-    bare = row("NONE")
-    bare["gates"]["release_approval"]["evidence"] = " "
-    cases.append((bool(check([bare])), "a gate without evidence fails"))
+    cases.append((bool(check([evidence(" ")])), "a gate without evidence fails"))
     page = f"a\n    {BEGIN}\nold\n{END}\nb"
     cases.append((splice(page, "T").startswith("a\n            T\nb"), "splice replaces only the marked table"))
     failed = [name for ok, name in cases if not ok]

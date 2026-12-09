@@ -46,7 +46,7 @@
       "gates": {
         "build_reaches_testers": {"state": "NOT_TESTED", "evidence": "asc-beta.rb platforms has not yet reported a tester group for these devices"},
         "device_acceptance": {"state": "NOT_TESTED", "evidence": "Never installed on either"},
-        "release_approval": {"state": "NO", "evidence": "No approval"}
+        "release_approval": {"state": "NO", "evidence": "No release approval given"}
       }
     },
     {
@@ -58,7 +58,7 @@
       "gates": {
         "build_reaches_testers": {"state": "NO", "evidence": "The TestFlight build carries no Watch app"},
         "device_acceptance": {"state": "NOT_TESTED", "evidence": "No Watch app"},
-        "release_approval": {"state": "NO", "evidence": "No approval"}
+        "release_approval": {"state": "NO", "evidence": "No release approval given"}
       }
     },
     {
@@ -68,9 +68,9 @@
       "status_text": "No app exists",
       "how_text": "Not available",
       "gates": {
-        "build_reaches_testers": {"state": "NO", "evidence": "No app"},
-        "device_acceptance": {"state": "NOT_TESTED", "evidence": "No app"},
-        "release_approval": {"state": "NO", "evidence": "No approval"}
+        "build_reaches_testers": {"state": "NO", "evidence": "No app exists for these systems"},
+        "device_acceptance": {"state": "NOT_TESTED", "evidence": "No app exists for these systems"},
+        "release_approval": {"state": "NO", "evidence": "No release approval given"}
       }
     }
   ]
