@@ -24,7 +24,10 @@ enum PollDelivery {
             precondition(condition(), "The expected transport state was not observed before the deadline")
         }
         func request(_ index: Int) -> WatchTransportRequest {
-            WatchTransportWire.decode(WatchTransportRequest.self, wire.outgoing[index].bytes)!
+            guard let decoded = WatchTransportWire.decode(WatchTransportRequest.self, wire.outgoing[index].bytes) else {
+                preconditionFailure("Outgoing message \(index) is not a transport request")
+            }
+            return decoded
         }
         let first = request(0)
         let lease = UUID()
@@ -39,7 +42,15 @@ enum PollDelivery {
         for _ in 0..<4 { remote.refresh() }
         precondition(wire.outgoing.count == 1, "A timed-out poll is still outstanding in WatchConnectivity")
 
-        if mode == "reconnect" {
+        if mode == "lost" {
+            // Neither a reply nor an error ever arrives for the first poll. Until the abandon
+            // window passes it still blocks; after it the remote asks again on its own.
+            try await waitFor(WatchTransportRemote.abandonLimit + .seconds(3)) {
+                remote.refresh()
+                return wire.outgoing.count == 2
+            }
+            precondition(remote.playing == nil && remote.lastCommand == nil, "A lost poll authorized transport")
+        } else if mode == "reconnect" {
             remote.setActive(false)
             remote.setActive(true)
             precondition(wire.outgoing.count == 2, "A newly activated scene can make a new request")
@@ -59,6 +70,6 @@ enum PollDelivery {
         reply(to: 1)
         try await waitFor { remote.pending == nil }
         precondition(remote.playing == false && remote.lastCommand == nil)
-        print("Passed Watch status delivery: \(mode)")
+        FileHandle.standardOutput.write(Data("Passed Watch status delivery: \(mode)\n".utf8))
     }
 }

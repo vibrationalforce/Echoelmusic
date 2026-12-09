@@ -16,8 +16,12 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     @ObservationIgnored private var active = false
     @ObservationIgnored private var timeout: Task<Void, Never>?
     // An application timeout does not cancel sendMessageData. Do not queue another poll
-    // on this connection until WatchConnectivity returns the first reply or error.
-    @ObservationIgnored private var statusDelivery: UUID?
+    // on this connection until WatchConnectivity returns the first reply or error, or until
+    // `abandonLimit` has passed: a message lost in transit returns neither, and waiting for it
+    // for ever left the remote silent until relaunch (CI job 147547817060, 2026-12-08).
+    @ObservationIgnored private var statusDelivery: (id: UUID, abandonAt: ContinuousClock.Instant)?
+    /// Three reply windows after sending, an unanswered poll no longer blocks the next one.
+    static let abandonLimit = WatchTransportClock.replyLimit * 3
     /// A lost acknowledgement can be queried for one more reply window without resending the action.
     @ObservationIgnored private var confirmation: (command: WatchTransportRequest, until: ContinuousClock.Instant)?
 
@@ -60,7 +64,8 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         #if WATCH_TRANSPORT_ACCEPTANCE
         if registrationOnly { return }
         #endif
-        if pending == nil, statusDelivery == nil { send(.status, session: session) }
+        let delivering = statusDelivery.map { ContinuousClock.now < $0.abandonAt } ?? false
+        if pending == nil, !delivering { send(.status, session: session) }
     }
 
     @discardableResult
@@ -81,7 +86,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         if action == .status { message.confirmationID = confirmation?.command.id }
         let request = message
         pending = request.id
-        if action == .status { statusDelivery = request.id }
+        if action == .status { statusDelivery = (request.id, sent + Self.abandonLimit) }
         #if WATCH_TRANSPORT_ACCEPTANCE
         trace("send", request)
         #endif
@@ -110,7 +115,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         }, errorHandler: { @Sendable [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if self.statusDelivery == request.id { self.statusDelivery = nil }
+                if self.statusDelivery?.id == request.id { self.statusDelivery = nil }
                 guard self.pending == request.id else { return }
                 self.clearConnection("Could not reach the iPhone. Check Apple Watch Remote in Song → Connect.")
             }
@@ -119,7 +124,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     }
 
     private func received(_ data: Data, for request: WatchTransportRequest, sent: ContinuousClock.Instant) {
-        if statusDelivery == request.id { statusDelivery = nil }
+        if statusDelivery?.id == request.id { statusDelivery = nil }
         let received = ContinuousClock.now
         #if WATCH_TRANSPORT_ACCEPTANCE
         trace("callback", request)

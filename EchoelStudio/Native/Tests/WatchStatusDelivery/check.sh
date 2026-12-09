@@ -17,7 +17,7 @@ swiftc -swift-version 6 -parse-as-library -D WATCH_TRANSPORT_ACCEPTANCE -module-
   "$studio/Native/Watch/WatchTransportProbe.swift" "$here/PollDelivery.swift" -o check
 ./check registration --register-watch-transport
 pids=()
-for scenario in late-reply error reconnect; do
+for scenario in late-reply error reconnect lost; do
   ./check "$scenario" &
   pids+=("$!")
 done
