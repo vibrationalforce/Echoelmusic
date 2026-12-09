@@ -171,9 +171,11 @@ final class FlowController {
     /// window, since every window plays the one engine (`JamSession.anyHosts`) — or a connection
     /// that carries the beat as a value is on: OSC (the tempo and the beat phase), Art-Net and sACN
     /// (the light's dimmer swings with the beat and its colour follows the key and concert pitch).
+    /// An Apple TV stage monitor counts too: it is sent the played tempo twice a second.
     private var tempoLeaves: Bool {
         if let engine, engine.clock.isSending { return true }
         if JamSession.anyHosts { return true }
+        if StageMonitorSender.shared.peer != nil { return true }
         if let connections, connections.isOn(.osc) || connections.isOn(.artNet) || connections.isOn(.sacn) { return true }
         return false
     }
