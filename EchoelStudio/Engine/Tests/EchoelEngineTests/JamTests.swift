@@ -68,7 +68,9 @@ final class JamTests: XCTestCase {
         let long = JamPeer.linkName(name: String(repeating: "ö", count: 80), token: "ZZ")
         XCTAssertLessThanOrEqual(long.utf8.count, 63, "MultipeerConnectivity takes 63 bytes at most")
         XCTAssertTrue(long.hasSuffix("#zz0000"))
-        XCTAssertEqual(JamPeer(linkName: JamPeer.linkName(name: "  ", token: "abcdef")).name, JamPeer.fallbackName)
+        XCTAssertEqual(JamPeer(linkName: JamPeer.linkName(name: "  ", token: "abcdef")).name, "Unnamed device")
+        XCTAssertEqual(JamPeer(linkName: "#abcdef").name, "Unnamed device")
+        XCTAssertEqual(JamPeer(linkName: "iPhone#abcdef").name, "iPhone")
         XCTAssertEqual(JamPeer(linkName: "Studio").name, "Studio", "a name without a token reads whole")
     }
 

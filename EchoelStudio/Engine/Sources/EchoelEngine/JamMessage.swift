@@ -144,17 +144,16 @@ public struct JamMessage: Codable, Equatable, Sendable {
     }
 }
 
-/// A phone in the jam: the name the others see, and the name it is found under on the link, which
-/// carries a short token after the device name, so two phones both called "iPhone" — the name iOS
-/// gives every app without a special entitlement — are still two (the earlier app's #1435).
+/// A device in the jam. Its link name carries a short token after the visible device name so
+/// two players with the same name can be invited separately.
 public struct JamPeer: Hashable, Identifiable, Sendable {
     /// The name on the link: unique for one run of one phone's jam.
     public let id: String
     /// The device name, shown.
     public let name: String
 
-    /// Shown for a phone whose name is empty.
-    public static let fallbackName = "iPhone"
+    /// Shown when the device supplies no name.
+    public static let fallbackName = "Unnamed device"
     static let separator: Character = "#"
     static let tokenLength = 6
     /// MultipeerConnectivity refuses a name longer than this many bytes of UTF-8 (and stops the app).
