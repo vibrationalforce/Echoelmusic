@@ -81,12 +81,12 @@ struct PhraseContinuationView: View {
             let result = try makePreview()
             preview = result
             feedback = nil
-            if voiceOver { AccessibilityNotification.Announcement(result.detail).post() }
+            if voiceOver { Theme.Accessibility.announce(Announcement(result.detail, priority: .normal)) }
         } catch { preview = nil; tell(String(describing: error)) }
     }
 
     private func tell(_ message: String) {
         feedback = message
-        if voiceOver { AccessibilityNotification.Announcement(message).post() }
+        if voiceOver { Theme.Accessibility.announce(Announcement(message, priority: .normal)) }
     }
 }

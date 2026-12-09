@@ -135,7 +135,7 @@ struct MappingPresetView: View {
             preview = result.edit
             recordedPan = result.lane
             feedback = nil
-            if voiceOver { AccessibilityNotification.Announcement(result.edit.detail).post() }
+            if voiceOver { Theme.Accessibility.announce(Announcement(result.edit.detail, priority: .normal)) }
         } catch {
             preview = nil
             recordedPan = nil
@@ -155,7 +155,7 @@ struct MappingPresetView: View {
             pointingReference = measured.reference
             preview = result
             feedback = nil
-            if voiceOver { AccessibilityNotification.Announcement(result.detail).post() }
+            if voiceOver { Theme.Accessibility.announce(Announcement(result.detail, priority: .normal)) }
         } catch {
             preview = nil
             pointingReference = nil
@@ -170,7 +170,7 @@ struct MappingPresetView: View {
             let result = try preset.preview(in: store, track: track)
             preview = result
             feedback = nil
-            if voiceOver { AccessibilityNotification.Announcement(result.detail).post() }
+            if voiceOver { Theme.Accessibility.announce(Announcement(result.detail, priority: .normal)) }
         } catch {
             preview = nil
             tell("That mapping is no longer available.")
@@ -179,7 +179,7 @@ struct MappingPresetView: View {
 
     private func tell(_ message: String) {
         feedback = message
-        if voiceOver { AccessibilityNotification.Announcement(message).post() }
+        if voiceOver { Theme.Accessibility.announce(Announcement(message, priority: .normal)) }
     }
 }
 
