@@ -155,7 +155,7 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "PASS_EARLIER_BUILD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
           "history": [
             {
@@ -163,16 +163,16 @@
               "build": 10069,
               "commit": "d797803387ee558843a93002cbfdbda054c3e76a",
               "device": "iPhone, in AUM",
-              "verdict": "PASS",
-              "observed": "The Echoelmusic synth loaded in AUM and played for 40 s without a pause; all engines were listed. Drums and sampler were not tried in a host."
+              "verdict": "PARTIAL",
+              "observed": "The Echoelmusic synth loaded in AUM and played for 40 s without a pause; the engine menu listed all engines, only one was played. Drums and sampler were not tried in a host."
             },
             {
               "date": "2026-11-27",
               "build": 10088,
-              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "commit": "5fa5220b96afde3fe73e33761ccb91b45a7efdd0",
               "device": "iPhone, standalone",
-              "verdict": "PASS",
-              "observed": "A 16-bar song with keys, two drum tracks and the sampler played through."
+              "verdict": "PARTIAL",
+              "observed": "A 16-bar song with keys, two drum tracks and the sampler played through; not every synth engine was played."
             }
           ]
         },
@@ -418,7 +418,7 @@
             {
               "date": "2026-11-27",
               "build": 10088,
-              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "commit": "5fa5220b96afde3fe73e33761ccb91b45a7efdd0",
               "device": "iPhone, standalone",
               "verdict": "PARTIAL",
               "observed": "The effect chain worked inside Echoelmusic. No Echoelmusic effect was loaded in another host."
@@ -817,7 +817,7 @@
             {
               "date": "2026-11-27",
               "build": 10088,
-              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "commit": "5fa5220b96afde3fe73e33761ccb91b45a7efdd0",
               "device": "iPhone, standalone",
               "verdict": "PARTIAL",
               "observed": "A 16-bar arrangement played through; Session scenes were not exercised."
@@ -1080,7 +1080,7 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "PASS_EARLIER_BUILD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
           "history": [
             {
@@ -1094,10 +1094,10 @@
             {
               "date": "2026-11-27",
               "build": 10088,
-              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "commit": "5fa5220b96afde3fe73e33761ccb91b45a7efdd0",
               "device": "iPhone, standalone",
-              "verdict": "PASS",
-              "observed": "Two loops played at the song tempo."
+              "verdict": "PARTIAL",
+              "observed": "Two loops played at the song tempo; the song tempo was not changed during the test."
             }
           ]
         },
@@ -1158,7 +1158,7 @@
             {
               "date": "2026-11-27",
               "build": 10088,
-              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "commit": "5fa5220b96afde3fe73e33761ccb91b45a7efdd0",
               "device": "iPhone, standalone",
               "verdict": "PARTIAL",
               "observed": "The mixer opened; sends, returns and the master were not exercised."
@@ -2352,7 +2352,7 @@
             {
               "date": "2026-11-27",
               "build": 10088,
-              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "commit": "5fa5220b96afde3fe73e33761ccb91b45a7efdd0",
               "device": "iPhone, standalone",
               "verdict": "PARTIAL",
               "observed": "Field styles and full screen worked; video and compositing were not exercised."
@@ -6173,7 +6173,7 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/SoundPanel.swift:103, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-131",
       "dimensions": {
@@ -6193,7 +6193,7 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "PASS_EARLIER_BUILD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
           "history": [
             {
@@ -6207,10 +6207,10 @@
             {
               "date": "2026-11-27",
               "build": 10088,
-              "commit": "671258e0d8bdde5055681054a067e381a9a77b51",
+              "commit": "5fa5220b96afde3fe73e33761ccb91b45a7efdd0",
               "device": "iPhone, standalone, four AUv3 of other makers",
-              "verdict": "PASS",
-              "observed": "Instruments and effects of other makers were listed, loaded with their own interface, presets and full size."
+              "verdict": "PARTIAL",
+              "observed": "Instruments and effects of other makers were listed and loaded with their own interface, presets and full size; reloading a saved preset was not observed."
             }
           ]
         },
@@ -6238,8 +6238,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/CompareRow.swift:38",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/CompareRow.swift:84",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-132",
       "dimensions": {
@@ -6287,8 +6287,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Store/StoreView.swift:49",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:1640, App/Store/StoreView.swift:49",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-133",
       "dimensions": {
@@ -6336,8 +6336,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ArpeggiatorSection.swift:8",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/ArpeggiatorSection.swift:25, App/Views/ArpeggiatorSection.swift:34",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-134",
       "dimensions": {
@@ -6385,8 +6385,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:23",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/SoundPanel.swift:289, App/Views/SoundPanel.swift:298",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-135",
       "dimensions": {
@@ -6434,8 +6434,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/PlayKeysView.swift:29, App/Views/PlayKeysView.swift:31",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/PlayKeysView.swift:317, App/Views/PlayKeysView.swift:369, App/Views/PlayKeysView.swift:410",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-136",
       "dimensions": {
@@ -6468,7 +6468,7 @@
     {
       "domain": "instrument",
       "feature": "Field note grid",
-      "musician_action": "Play notes on the Field grid",
+      "musician_action": "Play notes on the Field grid and move its range",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Field/FieldGridView.swift",
@@ -6483,8 +6483,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Field/FieldGridView.swift:1",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Field/FieldGridView.swift:260",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-137",
       "dimensions": {
@@ -6532,8 +6532,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:716",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:687, App/Views/StudioView.swift:716",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-138",
       "dimensions": {
@@ -6581,8 +6581,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/TempoCalculatorView.swift:68",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/TempoCalculatorView.swift:18, App/Views/TempoCalculatorView.swift:126",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-139",
       "dimensions": {
@@ -6615,7 +6615,7 @@
     {
       "domain": "transport",
       "feature": "Tempo and meter changes",
-      "musician_action": "Add tempo and time-signature changes and tempo ramps along the song",
+      "musician_action": "Add tempo and time-signature changes along the song",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Views/SongFrameSection.swift",
@@ -6630,8 +6630,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SongFrameSection.swift:19",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/SongFrameSection.swift:27, App/Views/SongFrameSection.swift:51",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-140",
       "dimensions": {
@@ -6679,8 +6679,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:64",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:1599",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-141",
       "dimensions": {
@@ -6738,7 +6738,7 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/StudioView.swift:1590",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-142",
       "dimensions": {
@@ -6787,7 +6787,7 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/StudioView.swift:1593",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-143",
       "dimensions": {
@@ -6852,8 +6852,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1830",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:1824, App/Views/StudioView.swift:1831",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-144",
       "dimensions": {
@@ -6901,8 +6901,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/KeyFinderView.swift:8",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/KeyFinderView.swift:14",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-145",
       "dimensions": {
@@ -6950,8 +6950,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StyleView.swift:9",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StyleView.swift:94",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-146",
       "dimensions": {
@@ -6999,8 +6999,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Sky/CycleTonesView.swift:418",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:88, App/Sky/CycleTonesView.swift:418",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-147",
       "dimensions": {
@@ -7048,8 +7048,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:888, App/Views/ClipEditorView.swift:897",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/ClipEditorView.swift:660, App/Views/ClipEditorView.swift:888",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-148",
       "dimensions": {
@@ -7097,8 +7097,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StepGridView.swift:117",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StepGridView.swift:128, App/Views/StepGridView.swift:148",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-149",
       "dimensions": {
@@ -7147,7 +7147,7 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/StudioView.swift:609",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-150",
       "dimensions": {
@@ -7195,8 +7195,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/TimecodeMenu.swift:60",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:1970, App/Views/TimecodeMenu.swift:60",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-151",
       "dimensions": {
@@ -7244,8 +7244,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1989",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:1990, App/Views/StudioView.swift:2003",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-152",
       "dimensions": {
@@ -7293,59 +7293,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:195",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:2054",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-153",
-      "dimensions": {
-        "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
-        },
-        "integration": {
-          "state": "DOOR_FOUND",
-          "tree": "pr601"
-        },
-        "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
-        },
-        "independent_validation": {
-          "state": "NONE"
-        },
-        "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
-          "current_candidate": "NOT_TESTED",
-          "history": []
-        },
-        "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
-        }
-      }
-    },
-    {
-      "domain": "midi",
-      "feature": "Launchpad controller",
-      "musician_action": "Plug in a Launchpad; it is detected and switched to programmer mode",
-      "status": "SOURCE_CANDIDATE",
-      "evidence_ref": "pr601",
-      "code_owner": "EchoelStudio/App/Engine/LaunchpadController.swift",
-      "baseline_evidence": "S",
-      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
-      "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
-      "ownership_check": "PR601_TREE",
-      "ownership_ref": "pr601",
-      "entry_pin": {
-        "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Engine/LaunchpadController.swift:14",
-        "remaining": "path to store.perform and tests not traced"
-      },
-      "id": "ST-154",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7391,10 +7342,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipMIDIShareButton.swift:8",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/ClipMIDIShareButton.swift:16",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-155",
+      "id": "ST-154",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_CANDIDATE"
@@ -7440,10 +7391,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/TakeLanesView.swift:9",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/TakeLanesView.swift:104, App/Views/TakeLanesView.swift:103",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-156",
+      "id": "ST-155",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7474,7 +7425,7 @@
     {
       "domain": "recording",
       "feature": "Loop record",
-      "musician_action": "Record repeatedly over a cycle range",
+      "musician_action": "Record repeatedly over the loop range",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Views/StudioView.swift",
@@ -7490,9 +7441,9 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/StudioView.swift:1133",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-157",
+      "id": "ST-156",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7538,10 +7489,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/RegionEditView.swift:136",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-158",
+      "id": "ST-157",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7588,9 +7539,9 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/ArrangeView.swift:290",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-159",
+      "id": "ST-158",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7636,10 +7587,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ArrangeView.swift:157",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/ArrangeView.swift:730, App/Views/ArrangeView.swift:803",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-160",
+      "id": "ST-159",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7686,9 +7637,9 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/ArrangeView.swift:227",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-161",
+      "id": "ST-160",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7735,9 +7686,9 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/ArrangeView.swift:1299, App/Views/ArrangeView.swift:1303",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-162",
+      "id": "ST-161",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7784,7 +7735,56 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/ArrangeView.swift:1686",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
+      },
+      "id": "ST-162",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_MAIN"
+        },
+        "integration": {
+          "state": "DOOR_FOUND",
+          "tree": "pr601"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "build": "10101"
+        }
+      }
+    },
+    {
+      "domain": "media",
+      "feature": "Media browser with similar sounds",
+      "musician_action": "Browse indexed sounds, find similar ones and import them",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr601",
+      "code_owner": "EchoelStudio/App/Views/MediaBrowserView.swift",
+      "baseline_evidence": "S",
+      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
+      "trace": "NOT_FULLY_CORRELATED",
+      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
+      "ownership_check": "PR601_TREE",
+      "ownership_ref": "pr601",
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "pr601",
+        "found": "door=App/Views/MediaBrowserView.swift:243, App/Views/MediaBrowserView.swift:79",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-163",
       "dimensions": {
@@ -7816,57 +7816,8 @@
     },
     {
       "domain": "media",
-      "feature": "Media browser with preview",
-      "musician_action": "Preview sounds, find similar ones and cue them to outputs 3/4",
-      "status": "SOURCE_CANDIDATE",
-      "evidence_ref": "pr601",
-      "code_owner": "EchoelStudio/App/Views/MediaBrowserView.swift",
-      "baseline_evidence": "S",
-      "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
-      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Door found in source; behaviour, tests and device result not traced for this row",
-      "trace": "NOT_FULLY_CORRELATED",
-      "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
-      "ownership_check": "PR601_TREE",
-      "ownership_ref": "pr601",
-      "entry_pin": {
-        "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:132",
-        "remaining": "path to store.perform and tests not traced"
-      },
-      "id": "ST-164",
-      "dimensions": {
-        "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
-        },
-        "integration": {
-          "state": "DOOR_FOUND",
-          "tree": "pr601"
-        },
-        "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
-        },
-        "independent_validation": {
-          "state": "NONE"
-        },
-        "device_host_acceptance": {
-          "state": "NEVER_TESTED_ON_RECORD",
-          "current_candidate": "NOT_TESTED",
-          "history": []
-        },
-        "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
-        }
-      }
-    },
-    {
-      "domain": "media",
-      "feature": "Sample preview in the sampler import",
-      "musician_action": "Hear a sample before importing it into the sampler",
+      "feature": "Sample preview before import",
+      "musician_action": "Hear a sample before importing it",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Views/MediaBrowserView.swift",
@@ -7881,10 +7832,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:191",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/MediaBrowserView.swift:189",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-165",
+      "id": "ST-164",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7947,10 +7898,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/CameraTakeView.swift:90",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-166",
+      "id": "ST-165",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -7996,10 +7947,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/TrackListView.swift:148",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/TrackListView.swift:358, App/Views/TrackListView.swift:359",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-167",
+      "id": "ST-166",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8045,10 +7996,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/RegionColorView.swift:108",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/RegionColorView.swift:101, App/Views/RegionColorView.swift:108",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-168",
+      "id": "ST-167",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8094,10 +8045,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MixAnalysisView.swift:11",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/MixAnalysisView.swift:51",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-169",
+      "id": "ST-168",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8144,9 +8095,9 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/EffectsView.swift:138",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-170",
+      "id": "ST-169",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8193,9 +8144,9 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/EffectsView.swift:278",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-171",
+      "id": "ST-170",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8241,10 +8192,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1585",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:1710",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-172",
+      "id": "ST-171",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8290,10 +8241,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=Core/Sources/EchoelCore/FieldLooks.swift:800",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=Core/Sources/EchoelCore/FieldLooks.swift:800, Core/Sources/EchoelCore/FieldLooks.swift:803",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-173",
+      "id": "ST-172",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8339,10 +8290,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Field/FieldWindow.swift:237",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Field/FieldWindow.swift:237, App/Field/FieldWindow.swift:229",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-174",
+      "id": "ST-173",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8373,7 +8324,7 @@
     {
       "domain": "interop",
       "feature": "OTIO timeline export",
-      "musician_action": "Export the timeline as OpenTimelineIO",
+      "musician_action": "Export the timeline for Resolve as OpenTimelineIO",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Views/StudioView.swift",
@@ -8389,9 +8340,9 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/StudioView.swift:1749",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-175",
+      "id": "ST-174",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8437,10 +8388,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1772",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:1768, App/Views/StudioView.swift:1772",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-176",
+      "id": "ST-175",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8471,7 +8422,7 @@
     {
       "domain": "interop",
       "feature": "Share song file",
-      "musician_action": "Share the song file; recorded body takes need consent first",
+      "musician_action": "Share the song file; recorded body takes are left out unless phone motion is included on purpose",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Views/StudioView.swift",
@@ -8486,10 +8437,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1532",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/StudioView.swift:1532, App/Views/StudioView.swift:1540",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-177",
+      "id": "ST-176",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8535,10 +8486,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Connections/LightShowView.swift:178",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Connections/LightShowView.swift:179, App/Connections/LightShowView.swift:186",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-178",
+      "id": "ST-177",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8584,10 +8535,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Intents/StudioIntents.swift:1",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Intents/StudioIntents.swift:192, App/Intents/StudioIntents.swift:218",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-179",
+      "id": "ST-178",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8618,7 +8569,7 @@
     {
       "domain": "quality",
       "feature": "Self-test report and diagnostics sharing",
-      "musician_action": "Run the self-test and share a report or the diagnostics log",
+      "musician_action": "Run the self-test and share a report",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/App/Views/ReportView.swift",
@@ -8633,10 +8584,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ReportView.swift:70",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/ReportView.swift:71, App/Views/ReportView.swift:93",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-180",
+      "id": "ST-179",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8682,10 +8633,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=Core/Sources/EchoelCore/LearnGuide.swift:1",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/LearnView.swift:34",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-181",
+      "id": "ST-180",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8732,9 +8683,9 @@
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
         "found": "door=App/Views/StudioView.swift:160",
-        "remaining": "path to store.perform and tests not traced"
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-182",
+      "id": "ST-181",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8780,10 +8731,10 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:186",
-        "remaining": "path to store.perform and tests not traced"
+        "found": "door=App/Views/ClipEditorView.swift:626, App/Views/ClipEditorView.swift:1450",
+        "remaining": "path from this door to store.perform and its tests not traced"
       },
-      "id": "ST-183",
+      "id": "ST-182",
       "dimensions": {
         "implementation": {
           "state": "OWNER_PATH_ON_MAIN"
@@ -8821,7 +8772,7 @@
     ],
     "dimensions_intro": "Every action is described in six dimensions. The states and their counts below are computed from the JSON; the rule that sets each state is written next to it.",
     "history_intro": "Results from devices and host apps, each with its TestFlight build and, where recorded, the source commit. `current_candidate` is separate: the #601 candidate has not been built for a device, so a result on an earlier build says nothing about it, and `NEVER_TESTED_ON_RECORD` means no result for any build was found.",
-    "legacy_intro": "The single evidence label from the 2026-12-08 audit is kept for continuity. It summarises; the six dimensions above decide.",
+    "legacy_intro": "The single evidence label from the 2026-12-08 audit is kept for continuity; rows added on 2026-12-09 carry SOURCE_CANDIDATE in it. It summarises; the six dimensions above decide.",
     "release_blockers": [
       "**#601 candidate**: Linux (Core, DSP, Engine), the offline browser mixer in three engines and the secret scan passed on the head. Every Apple job (app, packages, Mac, Watch pair, tv, vision, media export) was still queued when this snapshot was taken.",
       "**#569 (contained in #601)**: Apple platforms run [48086358816](https://github.com/vibrationalforce/Echoelmusic/actions/runs/48086358816) failed in two jobs: the paired Watch/iPhone transport test and the Apple media decoded-reference check.",
@@ -8829,7 +8780,7 @@
       "**Private context**: founder decisions live in a private repository. Never claim implicit access."
     ],
     "rows_intro": "Columns: the six dimensions, then the legacy evidence label and the branch the evidence came from. A row stays open until the ordinary UI path, the canonical song flow, the clock and an externally observed output have been checked.",
-    "pins_intro": "Read on the #569 tree, which #601 contains. PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. A pin is not a replay, not CI on that tree and not a device result.",
+    "pins_intro": "Rows ST-001 to ST-130 were read on the #569 tree, which #601 contains: PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. Rows from ST-131 on were added on 2026-12-09 from the #601 tree and carry DOOR_ONLY: a door was found, nothing behind it was traced. A pin is not a replay, not CI on that tree and not a device result.",
     "trace_contract": [
       "Identify the **exact** checkout, PR head, code owner and compiler/CI run. `main` is never inferred from a green draft job.",
       "Reproduce the musician action via the ordinary UI. Every edit goes through `ProjectStore.perform`, the canonical song format, command catalog and undo chain.",
@@ -8855,7 +8806,7 @@
     "integration": {
       "ENTRY_PINNED": "A reachable UI entry, the canonical action path and behaviour tests were read in code.",
       "ENTRY_PARTIAL": "An entry exists, but part of the action or its tests is missing.",
-      "DOOR_FOUND": "A musician-visible door (a label in a view) was found in the candidate source; the path from it to the song and its tests is not traced.",
+      "DOOR_FOUND": "A door the musician can use was found in the #601 source: the title of a visible control, a Shortcuts action title, a VoiceOver action or a keyboard shortcut (file:line in the row). The path from it to the song and its tests is not traced.",
       "NO_ENTRY": "No entry point found for the musician action.",
       "NOT_TRACED": "The entry path has not been traced yet. Not a negative result."
     },

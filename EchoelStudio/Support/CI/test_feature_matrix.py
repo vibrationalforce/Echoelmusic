@@ -91,7 +91,7 @@ class StudioMatrixContractTests(unittest.TestCase):
         dev = d["rows"][0]["dimensions"]["device_host_acceptance"]
         dev["history"] = [{"date": "2026-12-01", "build": "latest", "device": "iPhone",
                            "observed": "x", "verdict": "OK"}]
-        self.assertTrue(any("numeric build" in x for x in VALIDATE(d, MD)))
+        self.assertTrue(any("integer TestFlight build" in x for x in VALIDATE(d, MD)))
 
     def test_never_tested_contradicts_a_recorded_result(self):
         d = copy.deepcopy(DATA)
@@ -107,6 +107,44 @@ class StudioMatrixContractTests(unittest.TestCase):
         mapped["code_owner"] = "EchoelStudio/Core/Sources/EchoelCore/DoesNotExist.swift"
         self.assertTrue(any("owner path missing" in x for x in VALIDATE(d, MD, STUDIO.parent)))
         self.assertFalse(any("owner path missing" in x for x in VALIDATE(d, MD)))
+
+    def _row_with_history(self, d):
+        return next(r for r in d["rows"] if r["dimensions"]["device_host_acceptance"]["history"])
+
+    def test_device_result_build_as_text_fails(self):
+        d = copy.deepcopy(DATA)
+        self._row_with_history(d)["dimensions"]["device_host_acceptance"]["history"][0]["build"] = "10088"
+        self.assertTrue(any("integer TestFlight build" in x for x in VALIDATE(d, MD)))
+
+    def test_device_result_with_free_text_date_fails(self):
+        d = copy.deepcopy(DATA)
+        self._row_with_history(d)["dimensions"]["device_host_acceptance"]["history"][0]["date"] = "whenever"
+        self.assertTrue(any("YYYY-MM-DD" in x for x in VALIDATE(d, MD)))
+
+    def test_device_result_with_a_made_up_commit_fails(self):
+        d = copy.deepcopy(DATA)
+        self._row_with_history(d)["dimensions"]["device_host_acceptance"]["history"][0]["commit"] = "abc123"
+        self.assertTrue(any("full SHA or UNMEASURED" in x for x in VALIDATE(d, MD)))
+
+    def test_device_state_must_follow_the_last_result(self):
+        d = copy.deepcopy(DATA)
+        dev = self._row_with_history(d)["dimensions"]["device_host_acceptance"]
+        dev["history"][-1]["verdict"] = "FAIL"
+        dev["state"] = "PASS_EARLIER_BUILD"
+        self.assertTrue(any("does not follow the last result" in x for x in VALIDATE(d, MD)))
+
+    def test_legacy_device_verified_cannot_stand_for_an_untested_candidate(self):
+        d = copy.deepcopy(DATA)
+        d["rows"][0]["device_status"] = "DEVICE_VERIFIED"
+        d["rows"][0]["device_evidence"] = "anything"
+        self.assertTrue(any("never tested on a device" in x for x in VALIDATE(d, MD)))
+
+    def test_a_found_door_must_exist_in_the_tree(self):
+        d = copy.deepcopy(DATA)
+        row = next(r for r in d["rows"] if (r.get("entry_pin") or {}).get("verdict") == "DOOR_ONLY")
+        row["entry_pin"]["found"] = "door=App/Views/StudioView.swift:999999"
+        self.assertTrue(any("does not exist in this tree" in x for x in VALIDATE(d, MD, STUDIO.parent)))
+        self.assertEqual(VALIDATE(DATA, MD, STUDIO.parent), [])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

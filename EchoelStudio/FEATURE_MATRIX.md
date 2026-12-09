@@ -18,7 +18,7 @@ Every action is described in six dimensions. The states and their counts below a
 
 | State | Meaning | Rows |
 |---|---|---:|
-| `OWNER_PATH_ON_MAIN` | The mapped owner file exists on main. A file is not the feature; see integration. | 114 |
+| `OWNER_PATH_ON_MAIN` | The mapped owner file exists on main. A file is not the feature; see integration. | 113 |
 | `OWNER_PATH_ON_CANDIDATE` | The mapped owner file exists on the #601 candidate tree, not on main. | 45 |
 | `DRAFT_UNMAPPED` | Draft work without a proven owner file on the candidate tree. | 1 |
 | `PROPOSED` | Requirement or architecture intention only. | 14 |
@@ -32,7 +32,7 @@ Every action is described in six dimensions. The states and their counts below a
 |---|---|---:|
 | `ENTRY_PINNED` | A reachable UI entry, the canonical action path and behaviour tests were read in code. | 12 |
 | `ENTRY_PARTIAL` | An entry exists, but part of the action or its tests is missing. | 23 |
-| `DOOR_FOUND` | A musician-visible door (a label in a view) was found in the candidate source; the path from it to the song and its tests is not traced. | 53 |
+| `DOOR_FOUND` | A door the musician can use was found in the #601 source: the title of a visible control, a Shortcuts action title, a VoiceOver action or a keyboard shortcut (file:line in the row). The path from it to the song and its tests is not traced. | 52 |
 | `NO_ENTRY` | No entry point found for the musician action. | 2 |
 | `NOT_TRACED` | The entry path has not been traced yet. Not a negative result. | 93 |
 
@@ -44,29 +44,29 @@ Every action is described in six dimensions. The states and their counts below a
 | `TESTS_NOT_RESOLVED` | A test was named in the entry pin but no test class could be resolved to a file on the candidate. | 2 |
 | `CI_FAILING` | A CI job covering this action failed on an earlier candidate; see release blockers. | 3 |
 | `CI_PASS_EARLIER_CANDIDATE` | CI passed on an earlier candidate; not re-run on #601 for this action. | 5 |
-| `NOT_TRACED` | No named test was traced to this action. | 142 |
+| `NOT_TRACED` | No named test was traced to this action. | 141 |
 
 ### Independent validation (`independent_validation`)
 
 | State | Meaning | Rows |
 |---|---|---:|
 | `FILE_REFERENCE_HOST_OPEN` | A separate decoder or reference read the output file on a candidate; host and device remain. | 2 |
-| `NONE` | No independent check of the result yet. | 181 |
+| `NONE` | No independent check of the result yet. | 180 |
 
 ### Device / host (`device_host_acceptance`)
 
 | State | Meaning | Rows |
 |---|---|---:|
-| `PASS_EARLIER_BUILD` | Passed on a device or in a host with an earlier TestFlight build; not repeated on the current candidate. | 4 |
-| `PARTIAL_EARLIER_BUILD` | Partly passed on a device with an earlier build. | 5 |
+| `PASS_EARLIER_BUILD` | Passed on a device or in a host with an earlier TestFlight build; not repeated on the current candidate. | 1 |
+| `PARTIAL_EARLIER_BUILD` | Partly passed on a device with an earlier build. | 8 |
 | `FAIL_EARLIER_BUILD` | Failed on a device with an earlier build; a fix has to be re-checked on a device. | 3 |
-| `NEVER_TESTED_ON_RECORD` | No device or host result recorded for any build. | 171 |
+| `NEVER_TESTED_ON_RECORD` | No device or host result recorded for any build. | 170 |
 
 ### Distribution (`distribution`)
 
 | State | Meaning | Rows |
 |---|---|---:|
-| `OWNER_PATH_IN_UPLOADED_BUILD` | The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed). A file is not proof the feature was in it. | 124 |
+| `OWNER_PATH_IN_UPLOADED_BUILD` | The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed). A file is not proof the feature was in it. | 123 |
 | `NOT_IN_UPLOADED_BUILD` | The owner file did not exist in the source of the newest VALID build. | 35 |
 | `NOT_DISTRIBUTED` | Proposed, research, deferred or unmapped: not in any build. | 24 |
 
@@ -74,7 +74,7 @@ Every action is described in six dimensions. The states and their counts below a
 
 Results from devices and host apps, each with its TestFlight build and, where recorded, the source commit. `current_candidate` is separate: the #601 candidate has not been built for a device, so a result on an earlier build says nothing about it, and `NEVER_TESTED_ON_RECORD` means no result for any build was found.
 
-Current candidate: `NOT_TESTED` 183.
+Current candidate: `NOT_TESTED` 182.
 
 | Date | Build | ID | Commit | Device / host | Verdict | What was observed |
 |---|---|---|---|---|---|---|
@@ -82,29 +82,29 @@ Current candidate: `NOT_TESTED` 183.
 | 2026-11-06 | 10062 | ST-143 | `1f94906fe` | iPhone, Bluetooth output | `PARTIAL` | One 10 s window: render load peak 0.017, no gaps. Only one window. |
 | 2026-11-06 | 10063 | ST-143 | `7f4093721` | iPhone, Bluetooth output | `PASS` | 10 min: render load peak at most 0.041, no gaps; after an interruption the engine ran again in 0.19 s. |
 | 2026-11-10 | 10068 | ST-112 | `ad833f29a` | iPhone, in AUM | `PARTIAL` | The synth loaded in AUM with its name; the demo paused. |
-| 2026-11-10 | 10069 | ST-001 | `d79780338` | iPhone, in AUM | `PASS` | The Echoelmusic synth loaded in AUM and played for 40 s without a pause; all engines were listed. Drums and sampler were not tried in a host. |
+| 2026-11-10 | 10069 | ST-001 | `d79780338` | iPhone, in AUM | `PARTIAL` | The Echoelmusic synth loaded in AUM and played for 40 s without a pause; the engine menu listed all engines, only one was played. Drums and sampler were not tried in a host. |
 | 2026-11-10 | 10069 | ST-112 | `d79780338` | iPhone, in AUM | `PARTIAL` | The synth played in AUM without a pause and showed its controls. One of the extension's units in one host; reloading a saved host project was not tried; Ableton Live and REAPER not tried. |
 | 2026-11-12 | 10073 | ST-131 | `46373a055` | iPhone, standalone | `FAIL` | Only Apple's units were listed; installed units of other makers were missing. |
-| 2026-11-12 | 10073 | ST-165 | `46373a055` | iPhone, standalone | `FAIL` | No preview of a sample before import. |
+| 2026-11-12 | 10073 | ST-164 | `46373a055` | iPhone, standalone | `FAIL` | No preview of a sample before import. |
 | 2026-11-19 | 10083 | ST-141 | `1d14bc587` | iPhone, standalone | `FAIL` | During a 16-bar recording session the Flow tempo wandered. |
 | 2026-11-20 | 10084 | ST-006 | `d96b3d805` | iPhone, standalone | `FAIL` | Under every effect 'Loading…' never cleared and Compare stayed grey. |
-| 2026-11-20 | 10084 | ST-165 | `d96b3d805` | iPhone, standalone | `FAIL` | The sample preview in the sampler import did not play. |
+| 2026-11-20 | 10084 | ST-164 | `d96b3d805` | iPhone, standalone | `FAIL` | The sample preview in the sampler import did not play. |
 | by 2026-11-25 | 10085 | ST-019 | `9bca3e127` | iPhone, standalone | `FAIL` | A 132-BPM loop duplicated into a 120-BPM song played off the beat. |
-| 2026-11-27 | 10088 | ST-001 | `671258e0d` | iPhone, standalone | `PASS` | A 16-bar song with keys, two drum tracks and the sampler played through. |
-| 2026-11-27 | 10088 | ST-006 | `671258e0d` | iPhone, standalone | `PARTIAL` | The effect chain worked inside Echoelmusic. No Echoelmusic effect was loaded in another host. |
-| 2026-11-27 | 10088 | ST-014 | `671258e0d` | iPhone, standalone | `PARTIAL` | A 16-bar arrangement played through; Session scenes were not exercised. |
-| 2026-11-27 | 10088 | ST-019 | `671258e0d` | iPhone, standalone | `PASS` | Two loops played at the song tempo. |
-| 2026-11-27 | 10088 | ST-020 | `671258e0d` | iPhone, standalone | `PARTIAL` | The mixer opened; sends, returns and the master were not exercised. |
-| 2026-11-27 | 10088 | ST-045 | `671258e0d` | iPhone, standalone | `PARTIAL` | Field styles and full screen worked; video and compositing were not exercised. |
-| 2026-11-27 | 10088 | ST-131 | `671258e0d` | iPhone, standalone, four AUv3 of other makers | `PASS` | Instruments and effects of other makers were listed, loaded with their own interface, presets and full size. |
+| 2026-11-27 | 10088 | ST-001 | `5fa5220b9` | iPhone, standalone | `PARTIAL` | A 16-bar song with keys, two drum tracks and the sampler played through; not every synth engine was played. |
+| 2026-11-27 | 10088 | ST-006 | `5fa5220b9` | iPhone, standalone | `PARTIAL` | The effect chain worked inside Echoelmusic. No Echoelmusic effect was loaded in another host. |
+| 2026-11-27 | 10088 | ST-014 | `5fa5220b9` | iPhone, standalone | `PARTIAL` | A 16-bar arrangement played through; Session scenes were not exercised. |
+| 2026-11-27 | 10088 | ST-019 | `5fa5220b9` | iPhone, standalone | `PARTIAL` | Two loops played at the song tempo; the song tempo was not changed during the test. |
+| 2026-11-27 | 10088 | ST-020 | `5fa5220b9` | iPhone, standalone | `PARTIAL` | The mixer opened; sends, returns and the master were not exercised. |
+| 2026-11-27 | 10088 | ST-045 | `5fa5220b9` | iPhone, standalone | `PARTIAL` | Field styles and full screen worked; video and compositing were not exercised. |
+| 2026-11-27 | 10088 | ST-131 | `5fa5220b9` | iPhone, standalone, four AUv3 of other makers | `PARTIAL` | Instruments and effects of other makers were listed and loaded with their own interface, presets and full size; reloading a saved preset was not observed. |
 
 ## Legacy evidence summary
 
-The single evidence label from the 2026-12-08 audit is kept for continuity. It summarises; the six dimensions above decide.
+The single evidence label from the 2026-12-08 audit is kept for continuity; rows added on 2026-12-09 carry SOURCE_CANDIDATE in it. It summarises; the six dimensions above decide.
 
 | State | Meaning | Rows |
 |---|---|---:|
-| `SOURCE_CANDIDATE` | Evidence in a source candidate; not equivalent to merged main, host-verified or distributed. | 82 |
+| `SOURCE_CANDIDATE` | Evidence in a source candidate; not equivalent to merged main, host-verified or distributed. | 81 |
 | `DRAFT_ONLY` | Draft PR or a capability represented in the draft; verify exact code and tests. | 57 |
 | `INDEPENDENT_REFERENCE_CANDIDATE` | Independent file/decoder/software fixture passed on a candidate; full hardware/host acceptance remains. | 2 |
 | `CI_PASS_CANDIDATE` | An identified candidate CI build passed; not signed or verified on physical device. | 7 |
@@ -144,8 +144,8 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-182 | **VoiceOver magic tap** — Play or stop with a two-finger double tap | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-183 | **Keyboard shortcuts in the note editor** — Select all, duplicate, copy and paste notes with the keyboard | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-181 | **VoiceOver magic tap** — Play or stop with a two-finger double tap | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-182 | **Keyboard shortcuts in the note editor** — Select all, duplicate, copy and paste notes with the keyboard | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### ai (11)
 
@@ -168,13 +168,13 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
 | ST-014 | **Arrangement, Session, clips, scenes** — Arrange und Session öffnen, Clips/Szenen bearbeiten, speichern, schließen und wieder öffnen | `OWNER_PATH_ON_MAIN` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
-| ST-019 | **Loop points and tempo following** — Clip-Loop einstellen, Songtempo verändern und musikalisch korrekte Wiederholungen hören | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `PASS_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
+| ST-019 | **Loop points and tempo following** — Clip-Loop einstellen, Songtempo verändern und musikalisch korrekte Wiederholungen hören | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 
 ### audio (2)
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-001 | **Eleven synth engines, drums, sampler** — Instrument öffnen, einen der Synths wählen, Drums oder Sampler spielen und Ton hören | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `PASS_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
+| ST-001 | **Eleven synth engines, drums, sampler** — Instrument öffnen, einen der Synths wählen, Drums oder Sampler spielen und Ton hören | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 | ST-002 | **Bass design and articulation** — Auf Bass-Spur Artikulation und Klang einstellen, speichern und erneut abrufen | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 
 ### bio (3)
@@ -240,12 +240,12 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-158 | **Audio warp modes, halve and double** — Change a region's warp mode and halve or double its tempo | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-159 | **Snap to hits** — Align edits to detected transients | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-160 | **Markers** — Add, rename and jump to markers | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-161 | **Follow playhead** — Let the arrangement follow playback | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-162 | **Linked duplicates, make unique, consolidate, split** — Duplicate a clip linked, make it unique, consolidate or split clips | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-163 | **Convert audio to MIDI** — Turn an audio region into notes | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-157 | **Audio warp modes, halve and double** — Change a region's warp mode and halve or double its tempo | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-158 | **Snap to hits** — Align edits to detected transients | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-159 | **Markers** — Add, rename and jump to markers | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-160 | **Follow playhead** — Let the arrangement follow playback | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-161 | **Linked duplicates, make unique, consolidate, split** — Duplicate a clip linked, make it unique, consolidate or split clips | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-162 | **Convert audio to MIDI** — Turn an audio region into notes | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### effects (6)
 
@@ -264,7 +264,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 |---|---|---|---|---|---|---|---|---|---|
 | ST-021 | **WAV, stems, MIDI, loudness, true peak** — Song als WAV, Stems und MIDI exportieren, Lautheit und True Peak dekodiert prüfen | `OWNER_PATH_ON_MAIN` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 | ST-022 | **Audio bake/freeze and offline render** — Audio einfrieren oder offline bouncen, Medien neu laden und Samplegleichheit prüfen | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
-| ST-172 | **Spatial headphone mix export** — Export a headphone render of the spatial mix | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-171 | **Spatial headphone mix export** — Export a headphone render of the spatial mix | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### film (9)
 
@@ -302,7 +302,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-134 | **Arpeggiator** — Turn on the arpeggiator and set pattern and rate | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-135 | **Wavetable from a file or built-in shapes** — Load an audio file as a wavetable or pick a built-in shape | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-136 | **On-screen play surfaces** — Play Keyboard, Hex Keyboard, Drum Pads, Slice Pads or Chords on the screen | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-137 | **Field note grid** — Play notes on the Field grid | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-137 | **Field note grid** — Play notes on the Field grid and move its range | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### interop (11)
 
@@ -316,9 +316,9 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-097 | **DaVinci Resolve interchange acceptance** — Open film EDL/FCPXML and audio stems in Resolve | `RESEARCH` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `RESEARCH_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) |
 | ST-098 | **Houdini scene and attribute interchange** — Send scene/motion metadata to Houdini-compatible pipeline | `RESEARCH` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `RESEARCH_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 | ST-128 | **HAP VTX and NDI delivery** — Export or send media to specialist stage engines | `PROPOSED` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `PROPOSED` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) |
-| ST-175 | **OTIO timeline export** — Export the timeline as OpenTimelineIO | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-176 | **Subtitle export** — Export subtitles as SRT or WebVTT | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-177 | **Share song file** — Share the song file; recorded body takes need consent first | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-174 | **OTIO timeline export** — Export the timeline for Resolve as OpenTimelineIO | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-175 | **Subtitle export** — Export subtitles as SRT or WebVTT | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-176 | **Share song file** — Share the song file; recorded body takes are left out unless phone motion is included on purpose | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### jam (3)
 
@@ -332,19 +332,19 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-170 | **Mastering style** — Choose a mastering style for the master chain | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-169 | **Mastering style** — Choose a mastering style for the master chain | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### media (5)
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-164 | **Media browser with preview** — Preview sounds, find similar ones and cue them to outputs 3/4 | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-165 | **Sample preview in the sampler import** — Hear a sample before importing it into the sampler | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `FAIL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-166 | **Camera video take** — Record a video take in the app, set white balance and switch camera | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-167 | **Video import** — Import a video from Photos or Files | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-168 | **Video colour** — Auto-enhance a video region or match its colour to another | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-163 | **Media browser with similar sounds** — Browse indexed sounds, find similar ones and import them | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-164 | **Sample preview before import** — Hear a sample before importing it | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `FAIL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-165 | **Camera video take** — Record a video take in the app, set white balance and switch camera | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-166 | **Video import** — Import a video from Photos or Files | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-167 | **Video colour** — Auto-enhance a video region or match its colour to another | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
-### midi (11)
+### midi (10)
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
@@ -357,8 +357,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-151 | **Follow MIDI clock and chase MTC** — Slave the transport to external MIDI clock or timecode | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-152 | **Network MIDI sessions** — Connect to a network MIDI session | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-153 | **Live MIDI thru** — Pass incoming MIDI through to the output ports | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-154 | **Launchpad controller** — Plug in a Launchpad; it is detected and switched to programmer mode | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-155 | **Share clip as MIDI file** — Export one clip as a .mid file | `OWNER_PATH_ON_CANDIDATE` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-154 | **Share clip as MIDI file** — Export one clip as a .mid file | `OWNER_PATH_ON_CANDIDATE` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### mixing (4)
 
@@ -366,14 +365,14 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 |---|---|---|---|---|---|---|---|---|---|
 | ST-007 | **Key Input and sidechain** — Kompressor-Key-Input einer anderen Spur wählen und hörbares Ducking prüfen | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 | ST-020 | **Mixer, sends, return tracks, master** — Mixer öffnen, Sends/Returns und Master verändern, Audio vergleichen und zurücksetzen | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
-| ST-169 | **Mix analysis** — Analyse the mix, read suggestions and apply a master chain | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-171 | **Vocal chain preset** — Insert the vocal chain on a track | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-168 | **Mix analysis** — Analyse the mix, read suggestions and apply a master chain | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-170 | **Vocal chain preset** — Insert the vocal chain on a track | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### onboarding (1)
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-181 | **Learn guide** — Open the built-in guide | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-180 | **Learn guide** — Open the built-in guide | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### platform (14)
 
@@ -392,7 +391,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-125 | **AirPods and headphone motion** — Use head pose for spatial monitor only after opt-in | `PROPOSED` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `PROPOSED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 | ST-126 | **AirPlay/external screens** — Route stage picture and sound to external display without lost sync | `PROPOSED` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `PROPOSED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 | ST-127 | **CarPlay safe limited role** — Avoid operating creative audio/video tools while driving | `DEFERRED` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `DEFERRED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
-| ST-179 | **Siri and Shortcuts actions** — Run play, stop, tempo, track, scene, key, mute and stem-export actions from Shortcuts | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-178 | **Siri and Shortcuts actions** — Run play, stop, tempo, track, scene, key, mute and stem-export actions from Shortcuts | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### plugins (8)
 
@@ -403,7 +402,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-110 | **VST3 desktop plug-in binaries** — Load own Synth/FX plug-ins in VST3 host on Windows/macOS/Linux | `PROPOSED` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `PROPOSED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 | ST-111 | **CLAP desktop plug-in binaries** — Load own Synth/FX plug-ins in CLAP compatible host | `PROPOSED` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `PROPOSED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 | ST-112 | **Ableton Live / AUM / REAPER host acceptance** — Open host project containing Echoelmusic plug-in and reload state | `PROPOSED` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `PARTIAL_EARLIER_BUILD` | `NOT_DISTRIBUTED` | `PROPOSED` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) |
-| ST-131 | **Hosting other makers' AUv3 instruments and effects** — Load another maker's instrument or effect, open its interface, save a preset and reload the plugin | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `PASS_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-131 | **Hosting other makers' AUv3 instruments and effects** — Load another maker's instrument or effect, open its interface, save a preset and reload the plugin | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-132 | **A/B compare of effect settings** — Store two settings of an effect and switch between them | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-133 | **Plugin pack purchase and restore** — Open the plugin store, buy or restore the pack for use in other apps | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
@@ -422,7 +421,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-118 | **RT-1 render-thread hazard census** — Scan allocation, lock, ARC, ObjC and I/O from render callback | `OWNER_PATH_ON_MAIN` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) |
 | ST-119 | **RT-2 offline timing harness** — Render fixed song at 44.1/48/96 kHz with multiple block/channel sizes | `OWNER_PATH_ON_MAIN` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) |
 | ST-143 | **Render load meter and device stability** — Show the render load while playing; playback resumes after an interruption | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `PASS_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-180 | **Self-test report and diagnostics sharing** — Run the self-test and share a report or the diagnostics log | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-179 | **Self-test report and diagnostics sharing** — Run the self-test and share a report | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### recording (4)
 
@@ -430,8 +429,8 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 |---|---|---|---|---|---|---|---|---|---|
 | ST-015 | **Audio recording and monitoring** — Audio-Eingang wählen, Monitoring/Record starten, Take hören und gespeicherte Datei prüfen | `OWNER_PATH_ON_MAIN` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 | ST-016 | **Punch-in while playing** — Während laufender Wiedergabe Input öffnen, Punch-In aufnehmen und samplegenau prüfen | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
-| ST-156 | **Take lanes and comping** — Record several takes and comp them | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-157 | **Loop record** — Record repeatedly over a cycle range | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-155 | **Take lanes and comping** — Record several takes and comp them | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-156 | **Loop record** — Record repeatedly over the loop range | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### release (3)
 
@@ -478,7 +477,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-178 | **Light show cues and DMX** — Build a cue list, place timeline cues, render DMX and share it as CSV | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-177 | **Light show cues and DMX** — Build a cue list, place timeline cues, render DMX and share it as CSV | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### transport (5)
 
@@ -486,7 +485,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 |---|---|---|---|---|---|---|---|---|---|
 | ST-138 | **Click and count-in** — Set click level, click sound and count-in bars | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-139 | **Tempo calculator with tap** — Tap a tempo and convert note values to milliseconds | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-140 | **Tempo and meter changes** — Add tempo and time-signature changes and tempo ramps along the song | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-140 | **Tempo and meter changes** — Add tempo and time-signature changes along the song | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-141 | **Follow Pulse tempo (Flow)** — Let the song tempo follow the pulse in small steps | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `FAIL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-142 | **Headphone offset calibration** — Measure and set the output latency offset | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
@@ -502,8 +501,8 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-173 | **Field meter looks** — Show the phase, partials, spectrum and scope looks | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-174 | **Kaleidoscope and blend** — Mirror a Field look and blend it with another | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-172 | **Field meter looks** — Show the phase, partials, spectrum and scope looks | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-173 | **Kaleidoscope and blend** — Mirror a Field look and blend it with another | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
 ### web (3)
 
@@ -515,9 +514,9 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 ## Entry-point pins
 
-Read on the #569 tree, which #601 contains. PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. A pin is not a replay, not CI on that tree and not a device result.
+Rows ST-001 to ST-130 were read on the #569 tree, which #601 contains: PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. Rows from ST-131 on were added on 2026-12-09 from the #601 tree and carry DOOR_ONLY: a door was found, nothing behind it was traced. A pin is not a replay, not CI on that tree and not a device result.
 
-Counts: DOOR_ONLY 53, NOT_FOUND 2, PARTIAL 23, PINNED 10, PINNED_CORE 2.
+Counts: DOOR_ONLY 52, NOT_FOUND 2, PARTIAL 23, PINNED 10, PINNED_CORE 2.
 
 - ST-001 `PINNED` — entry=App/Views/SoundPanel.swift:234 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests (3)
 - ST-002 `PARTIAL` — entry=SoundPanel.swift:213 preset menu path=.loadInstrumentPreset tests=BassLineTests (4), InstrumentTests (2); no own-preset save for built-in synth, no save/recall test
@@ -556,59 +555,58 @@ Counts: DOOR_ONLY 53, NOT_FOUND 2, PARTIAL 23, PINNED 10, PINNED_CORE 2.
 - ST-058 `PARTIAL` — entry=JamView.swift:221 path=JamSession.share (:310) tests=JamTests (4, names only); no test of JamSession.share itself App glue untested (no App test target); no real two-device transport test
 - ST-059 `NOT_FOUND` — nearby only (JamLink.swift:28)
 - ST-062 `PARTIAL` — entry=docs/one-clock.html button#sound :118; no tests; page cannot display time deviation
-- ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:103, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path to store.perform and tests not traced
-- ST-132 `DOOR_ONLY` — door=App/Views/CompareRow.swift:38 path to store.perform and tests not traced
-- ST-133 `DOOR_ONLY` — door=App/Store/StoreView.swift:49 path to store.perform and tests not traced
-- ST-134 `DOOR_ONLY` — door=App/Views/ArpeggiatorSection.swift:8 path to store.perform and tests not traced
-- ST-135 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:23 path to store.perform and tests not traced
-- ST-136 `DOOR_ONLY` — door=App/Views/PlayKeysView.swift:29, App/Views/PlayKeysView.swift:31 path to store.perform and tests not traced
-- ST-137 `DOOR_ONLY` — door=App/Field/FieldGridView.swift:1 path to store.perform and tests not traced
-- ST-138 `DOOR_ONLY` — door=App/Views/StudioView.swift:716 path to store.perform and tests not traced
-- ST-139 `DOOR_ONLY` — door=App/Views/TempoCalculatorView.swift:68 path to store.perform and tests not traced
-- ST-140 `DOOR_ONLY` — door=App/Views/SongFrameSection.swift:19 path to store.perform and tests not traced
-- ST-141 `DOOR_ONLY` — door=App/Views/StudioView.swift:64 path to store.perform and tests not traced
-- ST-142 `DOOR_ONLY` — door=App/Views/StudioView.swift:1590 path to store.perform and tests not traced
-- ST-143 `DOOR_ONLY` — door=App/Views/StudioView.swift:1593 path to store.perform and tests not traced
-- ST-144 `DOOR_ONLY` — door=App/Views/StudioView.swift:1830 path to store.perform and tests not traced
-- ST-145 `DOOR_ONLY` — door=App/Views/KeyFinderView.swift:8 path to store.perform and tests not traced
-- ST-146 `DOOR_ONLY` — door=App/Views/StyleView.swift:9 path to store.perform and tests not traced
-- ST-147 `DOOR_ONLY` — door=App/Sky/CycleTonesView.swift:418 path to store.perform and tests not traced
-- ST-148 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:888, App/Views/ClipEditorView.swift:897 path to store.perform and tests not traced
-- ST-149 `DOOR_ONLY` — door=App/Views/StepGridView.swift:117 path to store.perform and tests not traced
-- ST-150 `DOOR_ONLY` — door=App/Views/StudioView.swift:609 path to store.perform and tests not traced
-- ST-151 `DOOR_ONLY` — door=App/Views/TimecodeMenu.swift:60 path to store.perform and tests not traced
-- ST-152 `DOOR_ONLY` — door=App/Views/StudioView.swift:1989 path to store.perform and tests not traced
-- ST-153 `DOOR_ONLY` — door=App/Views/StudioView.swift:195 path to store.perform and tests not traced
-- ST-154 `DOOR_ONLY` — door=App/Engine/LaunchpadController.swift:14 path to store.perform and tests not traced
-- ST-155 `DOOR_ONLY` — door=App/Views/ClipMIDIShareButton.swift:8 path to store.perform and tests not traced
-- ST-156 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:9 path to store.perform and tests not traced
-- ST-157 `DOOR_ONLY` — door=App/Views/StudioView.swift:1133 path to store.perform and tests not traced
-- ST-158 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:136 path to store.perform and tests not traced
-- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:290 path to store.perform and tests not traced
-- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:157 path to store.perform and tests not traced
-- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:227 path to store.perform and tests not traced
-- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1299, App/Views/ArrangeView.swift:1303 path to store.perform and tests not traced
-- ST-163 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1686 path to store.perform and tests not traced
-- ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:132 path to store.perform and tests not traced
-- ST-165 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:191 path to store.perform and tests not traced
-- ST-166 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90 path to store.perform and tests not traced
-- ST-167 `DOOR_ONLY` — door=App/Views/TrackListView.swift:148 path to store.perform and tests not traced
-- ST-168 `DOOR_ONLY` — door=App/Views/RegionColorView.swift:108 path to store.perform and tests not traced
-- ST-169 `DOOR_ONLY` — door=App/Views/MixAnalysisView.swift:11 path to store.perform and tests not traced
-- ST-170 `DOOR_ONLY` — door=App/Views/EffectsView.swift:138 path to store.perform and tests not traced
-- ST-171 `DOOR_ONLY` — door=App/Views/EffectsView.swift:278 path to store.perform and tests not traced
-- ST-172 `DOOR_ONLY` — door=App/Views/StudioView.swift:1585 path to store.perform and tests not traced
-- ST-173 `DOOR_ONLY` — door=Core/Sources/EchoelCore/FieldLooks.swift:800 path to store.perform and tests not traced
-- ST-174 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:237 path to store.perform and tests not traced
-- ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1749 path to store.perform and tests not traced
-- ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1772 path to store.perform and tests not traced
-- ST-177 `DOOR_ONLY` — door=App/Views/StudioView.swift:1532 path to store.perform and tests not traced
-- ST-178 `DOOR_ONLY` — door=App/Connections/LightShowView.swift:178 path to store.perform and tests not traced
-- ST-179 `DOOR_ONLY` — door=App/Intents/StudioIntents.swift:1 path to store.perform and tests not traced
-- ST-180 `DOOR_ONLY` — door=App/Views/ReportView.swift:70 path to store.perform and tests not traced
-- ST-181 `DOOR_ONLY` — door=Core/Sources/EchoelCore/LearnGuide.swift:1 path to store.perform and tests not traced
-- ST-182 `DOOR_ONLY` — door=App/Views/StudioView.swift:160 path to store.perform and tests not traced
-- ST-183 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:186 path to store.perform and tests not traced
+- ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:103, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path from this door to store.perform and its tests not traced
+- ST-132 `DOOR_ONLY` — door=App/Views/CompareRow.swift:84 path from this door to store.perform and its tests not traced
+- ST-133 `DOOR_ONLY` — door=App/Views/StudioView.swift:1640, App/Store/StoreView.swift:49 path from this door to store.perform and its tests not traced
+- ST-134 `DOOR_ONLY` — door=App/Views/ArpeggiatorSection.swift:25, App/Views/ArpeggiatorSection.swift:34 path from this door to store.perform and its tests not traced
+- ST-135 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:289, App/Views/SoundPanel.swift:298 path from this door to store.perform and its tests not traced
+- ST-136 `DOOR_ONLY` — door=App/Views/PlayKeysView.swift:317, App/Views/PlayKeysView.swift:369, App/Views/PlayKeysView.swift:410 path from this door to store.perform and its tests not traced
+- ST-137 `DOOR_ONLY` — door=App/Field/FieldGridView.swift:260 path from this door to store.perform and its tests not traced
+- ST-138 `DOOR_ONLY` — door=App/Views/StudioView.swift:687, App/Views/StudioView.swift:716 path from this door to store.perform and its tests not traced
+- ST-139 `DOOR_ONLY` — door=App/Views/TempoCalculatorView.swift:18, App/Views/TempoCalculatorView.swift:126 path from this door to store.perform and its tests not traced
+- ST-140 `DOOR_ONLY` — door=App/Views/SongFrameSection.swift:27, App/Views/SongFrameSection.swift:51 path from this door to store.perform and its tests not traced
+- ST-141 `DOOR_ONLY` — door=App/Views/StudioView.swift:1599 path from this door to store.perform and its tests not traced
+- ST-142 `DOOR_ONLY` — door=App/Views/StudioView.swift:1590 path from this door to store.perform and its tests not traced
+- ST-143 `DOOR_ONLY` — door=App/Views/StudioView.swift:1593 path from this door to store.perform and its tests not traced
+- ST-144 `DOOR_ONLY` — door=App/Views/StudioView.swift:1824, App/Views/StudioView.swift:1831 path from this door to store.perform and its tests not traced
+- ST-145 `DOOR_ONLY` — door=App/Views/KeyFinderView.swift:14 path from this door to store.perform and its tests not traced
+- ST-146 `DOOR_ONLY` — door=App/Views/StyleView.swift:94 path from this door to store.perform and its tests not traced
+- ST-147 `DOOR_ONLY` — door=App/Views/StudioView.swift:88, App/Sky/CycleTonesView.swift:418 path from this door to store.perform and its tests not traced
+- ST-148 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:660, App/Views/ClipEditorView.swift:888 path from this door to store.perform and its tests not traced
+- ST-149 `DOOR_ONLY` — door=App/Views/StepGridView.swift:128, App/Views/StepGridView.swift:148 path from this door to store.perform and its tests not traced
+- ST-150 `DOOR_ONLY` — door=App/Views/StudioView.swift:609 path from this door to store.perform and its tests not traced
+- ST-151 `DOOR_ONLY` — door=App/Views/StudioView.swift:1970, App/Views/TimecodeMenu.swift:60 path from this door to store.perform and its tests not traced
+- ST-152 `DOOR_ONLY` — door=App/Views/StudioView.swift:1990, App/Views/StudioView.swift:2003 path from this door to store.perform and its tests not traced
+- ST-153 `DOOR_ONLY` — door=App/Views/StudioView.swift:2054 path from this door to store.perform and its tests not traced
+- ST-154 `DOOR_ONLY` — door=App/Views/ClipMIDIShareButton.swift:16 path from this door to store.perform and its tests not traced
+- ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:104, App/Views/TakeLanesView.swift:103 path from this door to store.perform and its tests not traced
+- ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:1133 path from this door to store.perform and its tests not traced
+- ST-157 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163 path from this door to store.perform and its tests not traced
+- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:290 path from this door to store.perform and its tests not traced
+- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:730, App/Views/ArrangeView.swift:803 path from this door to store.perform and its tests not traced
+- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:227 path from this door to store.perform and its tests not traced
+- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1299, App/Views/ArrangeView.swift:1303 path from this door to store.perform and its tests not traced
+- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1686 path from this door to store.perform and its tests not traced
+- ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:243, App/Views/MediaBrowserView.swift:79 path from this door to store.perform and its tests not traced
+- ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:189 path from this door to store.perform and its tests not traced
+- ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116 path from this door to store.perform and its tests not traced
+- ST-166 `DOOR_ONLY` — door=App/Views/TrackListView.swift:358, App/Views/TrackListView.swift:359 path from this door to store.perform and its tests not traced
+- ST-167 `DOOR_ONLY` — door=App/Views/RegionColorView.swift:101, App/Views/RegionColorView.swift:108 path from this door to store.perform and its tests not traced
+- ST-168 `DOOR_ONLY` — door=App/Views/MixAnalysisView.swift:51 path from this door to store.perform and its tests not traced
+- ST-169 `DOOR_ONLY` — door=App/Views/EffectsView.swift:138 path from this door to store.perform and its tests not traced
+- ST-170 `DOOR_ONLY` — door=App/Views/EffectsView.swift:278 path from this door to store.perform and its tests not traced
+- ST-171 `DOOR_ONLY` — door=App/Views/StudioView.swift:1710 path from this door to store.perform and its tests not traced
+- ST-172 `DOOR_ONLY` — door=Core/Sources/EchoelCore/FieldLooks.swift:800, Core/Sources/EchoelCore/FieldLooks.swift:803 path from this door to store.perform and its tests not traced
+- ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:237, App/Field/FieldWindow.swift:229 path from this door to store.perform and its tests not traced
+- ST-174 `DOOR_ONLY` — door=App/Views/StudioView.swift:1749 path from this door to store.perform and its tests not traced
+- ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1768, App/Views/StudioView.swift:1772 path from this door to store.perform and its tests not traced
+- ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1532, App/Views/StudioView.swift:1540 path from this door to store.perform and its tests not traced
+- ST-177 `DOOR_ONLY` — door=App/Connections/LightShowView.swift:179, App/Connections/LightShowView.swift:186 path from this door to store.perform and its tests not traced
+- ST-178 `DOOR_ONLY` — door=App/Intents/StudioIntents.swift:192, App/Intents/StudioIntents.swift:218 path from this door to store.perform and its tests not traced
+- ST-179 `DOOR_ONLY` — door=App/Views/ReportView.swift:71, App/Views/ReportView.swift:93 path from this door to store.perform and its tests not traced
+- ST-180 `DOOR_ONLY` — door=App/Views/LearnView.swift:34 path from this door to store.perform and its tests not traced
+- ST-181 `DOOR_ONLY` — door=App/Views/StudioView.swift:160 path from this door to store.perform and its tests not traced
+- ST-182 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:626, App/Views/ClipEditorView.swift:1450 path from this door to store.perform and its tests not traced
 
 ## Independent trace contract and constraints
 

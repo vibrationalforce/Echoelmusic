@@ -99,6 +99,9 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
                 errors.append(f"{id_}: code_owner tree and source SHA do not match")
         if row.get("device_status") == "DEVICE_VERIFIED" and not row.get("device_evidence"):
             errors.append(f"{id_}: device claim has no independent evidence")
+        if row.get("device_status") == "DEVICE_VERIFIED" and (
+                (row.get("dimensions") or {}).get("device_host_acceptance") or {}).get("current_candidate") == "NOT_TESTED":
+            errors.append(f"{id_}: device claim for a candidate that was never tested on a device")
         if row.get("status") == "BLOCKED_CI" and "fail" not in (
                 str(row.get("independent_acceptance")) + str(row.get("open_gap"))).lower() \
                 and "unconfirmed" not in str(row.get("independent_acceptance")).lower():
@@ -112,6 +115,18 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
         if root is not None and row.get("ownership_check") != "UNMAPPED" \
                 and not (root / str(row.get("code_owner", ""))).exists():
             errors.append(f"{row.get('id')}: owner path missing in this tree: {row.get('code_owner')}")
+    if root is not None:
+        for row in rows:
+            pin = row.get("entry_pin") or {}
+            if pin.get("verdict") != "DOOR_ONLY":
+                continue
+            doors = DOOR.findall(str(pin.get("found", "")))
+            if not doors:
+                errors.append(f"{row.get('id')}: a found door names no file:line")
+            for path, line in doors:
+                f = root / "EchoelStudio" / path
+                if not f.is_file() or int(line) > len(f.read_text(encoding="utf-8").splitlines()):
+                    errors.append(f"{row.get('id')}: door {path}:{line} does not exist in this tree")
     md_ids = VISIBLE_ID.findall(markdown)
     if len(md_ids) != len(rows) or set(md_ids) != ids or len(md_ids) != len(set(md_ids)):
         errors.append("Markdown/JSON mismatch: IDs absent, extra or duplicated")
@@ -128,6 +143,9 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
 
 
 HISTORY_VERDICTS = {"PASS", "PARTIAL", "FAIL"}
+HISTORY_DATE = re.compile(r"(by )?\d{4}-\d{2}-\d{2}")
+LAST_VERDICT_STATE = {"PASS": "PASS_EARLIER_BUILD", "PARTIAL": "PARTIAL_EARLIER_BUILD", "FAIL": "FAIL_EARLIER_BUILD"}
+DOOR = re.compile(r"(App/[\w/]+\.swift|Core/[\w/]+\.swift):(\d+)")
 
 
 def _dimension_errors(id_: str, dims: object, semantics: dict) -> list[str]:
@@ -147,9 +165,19 @@ def _dimension_errors(id_: str, dims: object, semantics: dict) -> list[str]:
         errors.append(f"{id_}: device history must be a list")
         history = []
     for h in history:
-        if not (isinstance(h, dict) and str(h.get("build", "")).isdigit() and h.get("verdict") in HISTORY_VERDICTS
-                and h.get("date") and h.get("device") and h.get("observed")):
-            errors.append(f"{id_}: a device result needs date, numeric build, device, observed and PASS/PARTIAL/FAIL")
+        ok = (isinstance(h, dict) and type(h.get("build")) is int and h["build"] >= 10000
+              and h.get("verdict") in HISTORY_VERDICTS and HISTORY_DATE.fullmatch(str(h.get("date", "")))
+              and h.get("device") and h.get("observed"))
+        if not ok:
+            errors.append(f"{id_}: a device result needs a date (YYYY-MM-DD or 'by YYYY-MM-DD'), an integer "
+                          "TestFlight build, device, observed and PASS/PARTIAL/FAIL")
+        elif not (SHA.fullmatch(str(h.get("commit", ""))) or h.get("commit") == "UNMEASURED"):
+            errors.append(f"{id_}: a device result names its source commit as a full SHA or UNMEASURED")
+    if history and isinstance(history[-1], dict):
+        expected = LAST_VERDICT_STATE.get(history[-1].get("verdict"))
+        if expected and device.get("state") != expected:
+            errors.append(f"{id_}: device state {device.get('state')!r} does not follow the last result "
+                          f"({history[-1].get('verdict')} needs {expected})")
     if history and device.get("state") == "NEVER_TESTED_ON_RECORD":
         errors.append(f"{id_}: recorded device result contradicts NEVER_TESTED_ON_RECORD")
     if not history and device.get("state") != "NEVER_TESTED_ON_RECORD":
