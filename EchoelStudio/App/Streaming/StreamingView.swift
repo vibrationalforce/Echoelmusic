@@ -215,6 +215,9 @@ struct StreamTargetEditor: View {
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .accessibilityLabel("Server Address")
+                if let note = target.plaintextNote {
+                    NoteText(note, tone: .warning)
+                }
             }
             keySection
             shapeSection
