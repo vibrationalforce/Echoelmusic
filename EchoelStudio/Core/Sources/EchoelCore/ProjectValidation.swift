@@ -8,7 +8,7 @@ extension Project {
     /// Every time signature change after tick 0, at rising ticks, a signature a song can have,
     /// on a bar line of the signature before it — and at most `maximumTick`.
     static func validateMeter(signature: TimeSignature, changes: [TimeSignatureChange]) throws {
-        var meter = MeterMap(signature: signature)
+        var meter = MeterMap.Tail(signature: signature)
         var previous: Tick = 0
         for change in changes {
             guard change.tick > previous, change.tick <= MusicalTime.maximumTick else {
@@ -21,7 +21,7 @@ extension Project {
                 throw invalid("timeSignatureChanges", "the change at tick \(change.tick) is not on a bar line")
             }
             previous = change.tick
-            meter = MeterMap(signature: signature, changes: changes.filter { $0.tick <= change.tick })
+            meter.append(change)
         }
     }
 

@@ -116,11 +116,13 @@ public enum MIDIFileImport {
         let signature = signatures.first.map { $0.tick == 0 ? $0.signature : TimeSignature.common }
         var changes: [TimeSignatureChange] = []
         if let signature {
+            var meter = MeterMap.Tail(signature: signature)
             for later in signatures where later.tick > 0 && later.tick <= MusicalTime.maximumTick {
-                let meter = MeterMap(signature: signature, changes: changes)
                 guard later.tick > (changes.last?.tick ?? 0), meter.isBarLine(later.tick),
-                      later.signature != meter.signature(at: later.tick) else { continue }
-                changes.append(TimeSignatureChange(tick: later.tick, signature: later.signature))
+                      later.signature != meter.signature else { continue }
+                let change = TimeSignatureChange(tick: later.tick, signature: later.signature)
+                changes.append(change)
+                meter.append(change)
             }
         }
         let tracks = parsed.flatMap { track -> [ImportedTrack] in
