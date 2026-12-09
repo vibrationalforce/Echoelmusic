@@ -3,8 +3,9 @@ import Foundation
 /// Integrated loudness after ITU-R BS.1770-4 / EBU R 128 and the true peak, for a stereo file
 /// measured once from start to end: K-weighting (a high shelf, then a high pass), 400 ms
 /// blocks every 100 ms, the absolute gate at −70 LUFS and the relative gate 10 LU below.
-/// True peak is the sample peak of the signal oversampled four times. Offline only — it keeps
-/// one value per block.
+/// True peak is the sample peak of the signal oversampled four times. Alongside: the momentary
+/// (400 ms) and short-term (3 s) loudness every 100 ms and the loudness range after EBU Tech
+/// 3342. Offline only — it keeps one value per 100 ms.
 public struct LoudnessMeter: Sendable {
     /// Silence, or no full block measured: no loudness to report.
     public static let silent = -Double.infinity
@@ -19,6 +20,12 @@ public struct LoudnessMeter: Sendable {
     /// The last four hops' sums of squares, both channels: one 400 ms block.
     private var recent: [Double] = []
     private var blocks: [Double] = []
+    /// Every closed hop's sum of squares, both channels, for the 3 s windows.
+    private var hops: [Double] = []
+    /// Mean square of each 3 s window, one per hop once thirty hops are closed.
+    private var shortTermBlocks: [Double] = []
+    /// Hops in one short-term window (3 s).
+    private static let shortTermHops = 30
 
     public init(sampleRate: Double) {
         let rate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
@@ -45,13 +52,48 @@ public struct LoudnessMeter: Sendable {
         recent.append(hopSum)
         if recent.count > 4 { recent.removeFirst() }
         if recent.count == 4 { blocks.append(recent.reduce(0, +) / Double(4 * hop)) }
+        hops.append(hopSum)
+        let window = Self.shortTermHops
+        if hops.count >= window {
+            let sum = hops[(hops.count - window)...].reduce(0, +)
+            shortTermBlocks.append(sum / Double(window * hop))
+        }
         hopSum = 0
         hopFill = 0
     }
 
+    /// Loudness in LUFS of a K-weighted mean square summed over both channels; `silent` at zero.
+    static func loudness(_ meanSquare: Double) -> Double {
+        meanSquare > 0 ? -0.691 + 10 * Foundation.log10(meanSquare) : silent
+    }
+
+    /// Momentary loudness (400 ms window) in LUFS, one value every 100 ms. The first value
+    /// belongs to the window that ends 400 ms into the file; a trailing partial window is not
+    /// measured, so a file shorter than 400 ms has none.
+    public var momentaryLoudness: [Double] { blocks.map(Self.loudness) }
+
+    /// Short-term loudness (3 s window) in LUFS, one value every 100 ms, the first for the
+    /// window that ends 3 s into the file. A file shorter than 3 s has none.
+    public var shortTermLoudness: [Double] { shortTermBlocks.map(Self.loudness) }
+
+    /// Loudness range in LU after EBU Tech 3342: the short-term values above −70 LUFS, then those
+    /// within 20 LU of their power mean, and the spread between the 10th and the 95th percentile
+    /// (nearest rank). `nil` when no short-term value passes both gates.
+    public var loudnessRange: Double? {
+        let absolute = shortTermBlocks.filter { Self.loudness($0) > -70 }
+        guard !absolute.isEmpty else { return nil }
+        let relative = Self.loudness(absolute.reduce(0, +) / Double(absolute.count)) - 20
+        let gated = absolute.map(Self.loudness).filter { $0 > relative }.sorted()
+        guard !gated.isEmpty else { return nil }
+        func percentile(_ p: Double) -> Double {
+            gated[Swift.min(gated.count - 1, Swift.max(0, Int((Double(gated.count - 1) * p).rounded())))]
+        }
+        return percentile(0.95) - percentile(0.10)
+    }
+
     /// The song's integrated loudness in LUFS; `silent` when nothing passed the gates.
     public var integratedLoudness: Double {
-        func loudness(_ meanSquare: Double) -> Double { -0.691 + 10 * Foundation.log10(meanSquare) }
+        let loudness = Self.loudness
         let absolute = blocks.filter { $0 > 0 && loudness($0) > -70 }
         guard !absolute.isEmpty else { return Self.silent }
         let relative = loudness(absolute.reduce(0, +) / Double(absolute.count)) - 10
