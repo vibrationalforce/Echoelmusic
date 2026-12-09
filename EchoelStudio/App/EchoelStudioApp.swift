@@ -63,6 +63,7 @@ struct EchoelStudioApp: App {
         _health = State(initialValue: health)
         let phoneMotion = PhoneMotionSource()
         phoneMotion.output = engine.modulation
+        phoneMotion.bindHandFilter = { [weak engine] binding in engine?.setHandFilter(binding) }
         _phoneMotion = State(initialValue: phoneMotion)
         let connections = ConnectionsController()
         connections.attach(engine: engine, store: store, strap: strap)
@@ -148,6 +149,7 @@ struct EchoelStudioApp: App {
                     engine.timecodeChase.begin()
                 }
                 .onChange(of: store.project) { _, project in
+                    phoneMotion.songChanged(store)
                     documents.projectChanged()
                     midi.projectChanged(project)
                     Task {
@@ -173,6 +175,7 @@ struct EchoelStudioApp: App {
             case .background:
                 DiagnosticLog.app.note("app: background")
                 phoneMotion.finishMotionTake()
+                phoneMotion.releaseHand()
                 engine.enterBackground()
                 documents.sceneLeft()
             case .inactive:

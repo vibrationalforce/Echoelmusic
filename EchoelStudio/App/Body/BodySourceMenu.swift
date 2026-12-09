@@ -95,6 +95,20 @@ struct BodySourceMenu: View {
                         }
                     }
                 }
+                let synths = store.project.tracks.filter { $0.kind == .instrument && $0.instrument.device == .synth }
+                if !synths.isEmpty || phoneMotion.handTrack != nil {
+                    Menu("Tilt Moves Filter") {
+                        Button { phoneMotion.selectHandTrack(nil, in: store) } label: {
+                            choice("Off", chosen: phoneMotion.handTrack == nil)
+                        }
+                        ForEach(synths) { synth in
+                            Button { phoneMotion.selectHandTrack(synth.id, in: store) } label: {
+                                choice(synth.name, chosen: phoneMotion.handTrack == synth.id,
+                                       caption: "Hold the phone as you like, then tilt it sideways. This session only; never saved in the song.")
+                            }
+                        }
+                    }
+                }
             }
             if phoneMotion.isRecording {
                 Button("Finish Motion Recording") { phoneMotion.finishMotionTake() }
