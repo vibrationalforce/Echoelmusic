@@ -1804,7 +1804,7 @@ final class DocumentController {
     /// the share sheet: the song as it stands, with the plugins' settings as they are now, and the
     /// audio files it uses — not a take being recorded or a file it let go. A file it uses that is
     /// gone is named; the copy goes without it.
-    func shareSong(plugins: PluginHost) async -> URL? {
+    func shareSong(plugins: PluginHost, recordedBodyData: RecordedBodySharing = .omit) async -> URL? {
         guard !isExporting else { return nil }
         isExporting = true
         exportProgress = "Preparing the song…"
@@ -1823,7 +1823,8 @@ final class DocumentController {
             .appendingPathComponent(ProjectLibrary.safeFileName(for: songName))
             .appendingPathExtension(ProjectLibrary.fileExtension)
         let result: Result<[String], Error> = await Task.detached(priority: .userInitiated) {
-            Result { try ProjectLibrary.shareableCopy(of: project, mediaIn: package, at: target) }
+            Result { try ProjectLibrary.shareableCopy(of: project, mediaIn: package, at: target,
+                                                       recordedBodyData: recordedBodyData) }
         }.value
         guard sharedSong == songsOpened else {
             // The copy of the earlier song is shared with nobody; it does not stay behind.
