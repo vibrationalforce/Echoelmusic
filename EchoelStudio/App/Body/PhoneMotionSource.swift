@@ -175,6 +175,9 @@ final class PhoneMotionSource {
             let travelled = heard.tick - last.tick
             // A locate, lost render anchor or delayed poll must not draw a line over unvisited time.
             if take.interrupted || elapsed > PhoneMotion.maximumGapSeconds {
+                // A jump also absorbs any wrap the render made meanwhile; a later seek back
+                // inside the loop must not be read as that wrap and fill time that never played.
+                take.wrapsHandled = wraps
                 take.recording.jump(from: last.tick, to: heard.tick)
             } else if travelled < -1, wraps != take.wrapsHandled, let loop = engine.activeLoop,
                       loop.contains(MusicalTime.integer(heard.tick.rounded(.down))) {
@@ -183,6 +186,7 @@ final class PhoneMotionSource {
                 take.wrapsHandled = wraps
                 take.recording.jump(from: Double(loop.upperBound - 1), to: Double(loop.lowerBound))
             } else if travelled < -1 || travelled > (elapsed + 0.05) * max(speed, last.speed) {
+                take.wrapsHandled = wraps
                 take.recording.jump(from: last.tick, to: heard.tick)
             }
         }
