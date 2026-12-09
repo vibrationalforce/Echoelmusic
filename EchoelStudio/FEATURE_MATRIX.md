@@ -342,6 +342,50 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ST-062 | **One Clock web page** — One Clock im Browser starten, Stumm/Resume und Zeitabweichungen messen | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | test in browsers and on devices; cross-device clock measurement and correction remain open |
 | ST-078 | **Offline browser mixer roundtrip** — Open .echoel → pan/mute/solo/tempo edit → export copy → reopen native | `INDEPENDENT_REFERENCE_CANDIDATE` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | Chromium/Firefox/WebKit 12 cases; compare exact native file commands; no full web DAW claim |
 
+## Entry-point pins (2026-12-09)
+
+Read on the #569 tree `8d95307b6557866163b743b35bbb79a1cdb7fd73`. PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. No row status changed: a pin is not a replay, not CI on that tree and not a device result.
+
+Counts: NOT_FOUND 2, PARTIAL 23, PINNED 10, PINNED_CORE 2.
+
+- ST-001 `PINNED` — entry=App/Views/SoundPanel.swift:234 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests (3).
+- ST-002 `PARTIAL` — entry=SoundPanel.swift:213 preset menu path=.loadInstrumentPreset tests=BassLineTests (4), InstrumentTests (2); no own-preset save for built-in synth, no save/recall test.
+- ST-004 `PINNED` — entry=App/Views/IdeaView.swift:69/72/178 path=IdeaEngine.swift:135 -> documents.attempt -> store.perform tests=IdeaEngineTests testRecordedKickTimingAndAccentsDriveEditableBassWithOneUndo (+3); owner is IdeaEngine not CreativeSongTool; audition untested.
+- ST-007 `PINNED` — entry=App/Views/StandardEffectPanel.swift:36 KeyInputField path=.setInsertKeyInput tests=KeyInputTests (4, >10 dB duck), CompressorKeyKernelTests, SquishKeyKernelTests, InsertTests.
+- ST-008 `PARTIAL` — entry=StandardEffectPanel.swift:89 Vary, :45 Randomize, :64 XY Pad tests=RandomizeEffectTests, EffectPresetGeneratorTests, EffectPadTests (2), EffectVariationTests, EffectPresetsTests. Remaining: Vary and preset choose + undo untested (PluginHost in App).
+- ST-009 `PARTIAL` — entry=App/Views/EffectsView.swift:254 add, :210 bypass tests=GranularFreezeKernelTests (2), MultibandLimiterKernelTests (2), StoredNamesTests, InsertTests. Remaining: no audible bypass test, no freeze state reload test.
+- ST-010 `PINNED` — entry=StandardEffectPanel.swift:34 Use Song Key path=writer.setGroup tests=StandardEffectUnitTests testTheHarmonizerTakesTheSongsKeyThroughItsHost, EffectKernelTests (4), PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests.
+- ST-016 `PARTIAL` — entry=StudioView.swift:1041 record path=RecordController.record :197 tests=RecordingTests (2), LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test.
+- ST-017 `PINNED` — entry=StudioView.swift:1990/1994 MIDI 2.0 toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests (5), MPEPerformanceTests (5), UMPTests (19), MPELiveThruTests, MPEZoneTests.
+- ST-018 `PARTIAL` — entry=App/Views/ClipEditorView.swift:599 Lasso, AutomationViews.swift:184/199 tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests. Remaining: automation add/delete/nudge point logic and keyboard bindings untested.
+- ST-019 `PINNED` — entry=App/Views/SessionView.swift:230 Loop Points -> LoopPointsView.swift:143 path=documents.attempt "Change Loop Points" tests=LoopPointsTests (3), ClipWarpTests, AudioClipLoopPointsTests (2), ClipWarpPlaybackTests (3).
+- ST-020 `PARTIAL` — entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests (4), EngineCoreTests (3), StemRenderTests, DelayCompensationTests, MixModulationTests. Remaining: reset action and master fader audio change untested.
+- ST-022 `PARTIAL` — entry=StudioView.swift:1565 Export WAV, :1649 Stems, ArrangeView.swift:1700 Bake path=DocumentController.exportWAV :1064, bakeEffects :2661 -> RegionBake.render tests=ExportTests (3), RegionBakeTests (2), RegionBakingTests (2), harness reference.py:286 mix=sum stems. Remaining: no reopen-baked sample equality; no freeze action.
+- ST-023 `PINNED_CORE` — entry=StudioView.swift:582/588 undo/redo, :1480 open path=ProjectStore.undo/redo, DocumentController.open :586/saveNow :761 tests=ProjectStoreTests testEveryCommandIsOneUndoStepWithItsTitle, ProjectLibraryTests (2), ProjectCodecTests. Remaining: DocumentController only via harness.
+- ST-028 `PINNED` — entry=App/Views/MappingPresetView.swift:79/87/101/105 path=MappingPreset.preview -> Preview.apply -> store.perform tests=MappingPresetTests (5, 12 presets).
+- ST-031 `PARTIAL` — entry=BodySourceMenu.swift:87 Shake to Play Kick path=PhoneMotionSource.selectShakeTrack :93, ShakeTrigger.take tests=ShakeTriggerTests (3, detector only); no freeze option.
+- ST-032 `PARTIAL` — entry=MappingPresetView.swift:46/55, SpatialObjectView.swift:35 tests=PointingCalibrationTests (3), BodyChannelTests S03; multi-source fusion NOT_FOUND (sources exclusive).
+- ST-033 `PARTIAL` — entry=BodySourceMenu.swift:46 path=HeartRateStrap.swift tests=HeartRateMeasurementTests, HRVCoherenceTests, BreathEstimatorTests, StrapBeatHistoryTests, BodySourceLogTests; no end-to-end CoreBluetooth test.
+- ST-036 `PARTIAL` — entry=Native/Watch/EchoelWatchApp.swift:29/32, App/Connections/WatchRemoteMenu.swift path=WatchTransportRemote.command -> WatchTransportController.receive tests=WatchTransportAcceptance (watch-pair.sh), WatchStatusDelivery/check.sh (+lost, #590); hand tracking NOT_FOUND.
+- ST-039 `PARTIAL` — entry=MixerView.swift:96 -> SpatialObjectView :53/54/57 tests=SpatialObjectTests (3); no VBAP, no trajectory editor.
+- ST-043 `PARTIAL` — entry=StudioView.swift:1681, IAMFExportView.swift:71 path=exportImmersive :1397 tests=ADMExportTests (3), IAMFExportTests (2), ADMBWFTests, iamf-reference.sh iamfdec decode; no ADM external renderer, no multichannel monitor.
+- ST-044 `PARTIAL` — entry=FieldWindow.swift:159 Beat Haptics tests=FieldHapticsTests (4, fake output); breath/audio haptics NOT_FOUND.
+- ST-045 `PARTIAL` — entry=VideoWindow StudioView.swift:232 path=VideoMonitor.step (heardPosition) tests=VideoPlanTests (2), FieldTests; no measured A/V sync.
+- ST-046 `PARTIAL` — entry=VideoExportView.swift:61/81, StreamingView.swift:48 tests=StreamLifecycleTests (2), StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test.
+- ST-047 `PARTIAL` — entry=EchoelStudio/App/Agent/FilmDirectorView.swift:215 path=FilmHapExport.render (App/Agent/FilmHapExport.swift:48) tests=acceptance runner only (Support/MediaAcceptance/FilmDirectorAcceptance.swift:81, verify-stage-hap.py); NDI/Dante/AES67/VTX not found.
+- ST-048 `PARTIAL` — entry=App/Agent/AgentView.swift:21 PhraseContinuationView; ClipCompositionView.swift:70 path=PhraseContinuation.preview -> CreativeSongTool.Preview.apply -> store.perform tests=PhraseContinuationTests (3), ClipCompositionTests testContinuationLearnsFromAddressedClipAndAddsOneUndoableClipToItsTrack. Remaining: PhraseContinuationView preview is text only, no audition test.
+- ST-049 `PINNED` — entry=App/Agent/SongToolsView.swift (Preview :21 Apply :40 Undo :52) path=CreativeSongTool.preview -> Preview.apply -> store.perform tests=CreativeSongToolTests (5); NOTE 15 tools in CreativeSongTool, matrix says 16.
+- ST-050 `PINNED_CORE` — entry=App/Agent/EchoelAILanguageView.swift:30/49/61 (iOS 26, model available) path=EchoelAIRequest.prepare -> Preview.apply tests=EchoelAIProposalTests (4), EchoelAIWireTests. Remaining: fixed JSON, no real model run in CI.
+- ST-051 `PINNED` — tests=EchoelAIProposalTests testDependentSongPlanPreviewsEveryStepAndUndoesAsOneEdit (+3), EchoelAIWireTests testPlanBoundsPreserveOrderingAndRejectMalformedOrUnsupportedSteps.
+- ST-052 `PARTIAL` — path=EchoelAIWire.prompt (Core EchoelAIWire.swift:102) tests=EchoelAIWireTests testSongAndRequestCannotBreakDataDelimiters, AgentToolsTests testSongNamesStayInsideSingleLineJSONStringValues. Remaining: escaping proven, not model behaviour; AgentTools.describe/songDataBlock unused in App.
+- ST-054 `NOT_FOUND` — no route selection, only on-device SystemLanguageModel.
+- ST-055 `PINNED` — entry=App/Views/IdeaView.swift:87, ClipCompositionView.swift:66 tests=InterferencePulseTests (4), ClipCompositionTests testInterferenceAccentsUseMeterAndSeedAndChangeOnlySelectedVelocities; "simulated" wording untested.
+- ST-056 `PARTIAL` — developer tool Core/Evaluation/compare.py replay; not in CI.
+- ST-057 `PARTIAL` — entry=App/Jam/JamView.swift:70/73/164 tests=Engine JamTests (simulated link, 4); no real transport or device test.
+- ST-058 `PARTIAL` — entry=JamView.swift:221 path=JamSession.share (:310) tests=JamTests (4, names only); no test of JamSession.share itself.
+- ST-059 `NOT_FOUND` — nearby only (JamLink.swift:28).
+- ST-062 `PARTIAL` — entry=docs/one-clock.html button#sound :118; no tests; page cannot display time deviation.
+
 ## Independent trace contract and constraints
 
 1. Identify the **exact** checkout, PR head, code owner and compiler/CI run. `main` is never inferred from a green draft job.

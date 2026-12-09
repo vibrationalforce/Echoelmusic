@@ -17,7 +17,8 @@
     "no_side_effects": "Documentation-only branch; does not merge, sign, run a release marker or upload.",
     "owner_path_audit": "Exact path existence checked against complete Git trees of #569, #574 and #575 on 2026-12-08. A present path does not prove a feature or normal UI route. UNMAPPED indicates no proven file owner.",
     "cross_branch_path_limit": "PR #574 and #575 are siblings, not present in the #569 candidate. Ownership existence on each does not imply integration.",
-    "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git."
+    "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git.",
+    "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass."
   },
   "provenance_refs": {
     "main": "071d3f86a43a72d84e810a422e8ec6e172f9e18b",
@@ -115,11 +116,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "render vectors, real MIDI and touch",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=App/Views/SoundPanel.swift:234 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests (3)",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-002",
@@ -132,11 +139,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "detached sixteenths, preset recall",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=SoundPanel.swift:213 preset menu path=.loadInstrumentPreset tests=BassLineTests (4), InstrumentTests (2); no own-preset save for built-in synth, no save/recall test",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-003",
@@ -162,15 +175,21 @@
       "musician_action": "Kick-Clip auswählen und daraus passende Bassnoten vorschlagen, abspielen und übernehmen",
       "status": "DRAFT_ONLY",
       "evidence_ref": "pr565",
-      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/CreativeSongTool.swift",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/IdeaEngine.swift",
       "baseline_evidence": "P. The existing kick sidechain affects gain. The Idea generator does not use the kick pattern to place bass notes.",
       "independent_acceptance": "editable bass MIDI driven by kick rhythm, scale and groove",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=App/Views/IdeaView.swift:69/72/178 path=IdeaEngine.swift:135 -> documents.attempt -> store.perform tests=IdeaEngineTests testRecordedKickTimingAndAccentsDriveEditableBassWithOneUndo (+3); owner is IdeaEngine not CreativeSongTool; audition untested",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-005",
@@ -217,11 +236,17 @@
       "baseline_evidence": "C #524 #558",
       "independent_acceptance": "audible kick sidechain, bypass",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=App/Views/StandardEffectPanel.swift:36 KeyInputField path=.setInsertKeyInput tests=KeyInputTests (4, >10 dB duck), CompressorKeyKernelTests, SquishKeyKernelTests, InsertTests",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-008",
@@ -234,11 +259,17 @@
       "baseline_evidence": "C #535 #538 #542 #558",
       "independent_acceptance": "protected controls and Undo",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: Vary and preset choose + undo untested (PluginHost in App)",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=StandardEffectPanel.swift:89 Vary, :45 Randomize, :64 XY Pad tests=RandomizeEffectTests, EffectPresetGeneratorTests, EffectPadTests (2), EffectVariationTests, EffectPresetsTests",
+        "remaining": "Vary and preset choose + undo untested (PluginHost in App)"
+      }
     },
     {
       "id": "ST-009",
@@ -251,11 +282,17 @@
       "baseline_evidence": "C #529 #558",
       "independent_acceptance": "rate sweep, no stuck state",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: no audible bypass test, no freeze state reload test",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=App/Views/EffectsView.swift:254 add, :210 bypass tests=GranularFreezeKernelTests (2), MultibandLimiterKernelTests (2), StoredNamesTests, InsertTests",
+        "remaining": "no audible bypass test, no freeze state reload test"
+      }
     },
     {
       "id": "ST-010",
@@ -268,11 +305,17 @@
       "baseline_evidence": "S/C #533 #549",
       "independent_acceptance": "key changes, latency and pitch",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=StandardEffectPanel.swift:34 Use Song Key path=writer.setGroup tests=StandardEffectUnitTests testTheHarmonizerTakesTheSongsKeyThroughItsHost, EffectKernelTests (4), PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-011",
@@ -370,11 +413,17 @@
       "baseline_evidence": "C #563 adapts #536. The first input transition retains song time. Arming and subsequent takes reuse the open graph. Retry, manual Stop, seek and microphone permission have distinct paths.",
       "independent_acceptance": "compare recorded position against a reference transient on USB, including rate change and background return",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=StudioView.swift:1041 record path=RecordController.record :197 tests=RecordingTests (2), LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-017",
@@ -387,11 +436,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "external controller and note-off",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=StudioView.swift:1990/1994 MIDI 2.0 toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests (5), MPEPerformanceTests (5), UMPTests (19), MPELiveThruTests, MPEZoneTests",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-018",
@@ -404,11 +459,17 @@
       "baseline_evidence": "S/C #541",
       "independent_acceptance": "touch, VoiceOver, exact Undo",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: automation add/delete/nudge point logic and keyboard bindings untested",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=App/Views/ClipEditorView.swift:599 Lasso, AutomationViews.swift:184/199 tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests",
+        "remaining": "automation add/delete/nudge point logic and keyboard bindings untested"
+      }
     },
     {
       "id": "ST-019",
@@ -421,11 +482,17 @@
       "baseline_evidence": "C #526 #528 #558",
       "independent_acceptance": "loop wrap and tempo transitions",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=App/Views/SessionView.swift:230 Loop Points -> LoopPointsView.swift:143 path=documents.attempt \"Change Loop Points\" tests=LoopPointsTests (3), ClipWarpTests, AudioClipLoopPointsTests (2), ClipWarpPlaybackTests (3)",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-020",
@@ -438,11 +505,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "overload and export parity",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: reset action and master fader audio change untested",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests (4), EngineCoreTests (3), StemRenderTests, DelayCompensationTests, MixModulationTests",
+        "remaining": "reset action and master fader audio change untested"
+      }
     },
     {
       "id": "ST-021",
@@ -472,11 +545,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "missing media, repeat export",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: no reopen-baked sample equality; no freeze action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=StudioView.swift:1565 Export WAV, :1649 Stems, ArrangeView.swift:1700 Bake path=DocumentController.exportWAV :1064, bakeEffects :2661 -> RegionBake.render tests=ExportTests (3), RegionBakeTests (2), RegionBakingTests (2), harness reference.py:286 mix=sum stems",
+        "remaining": "no reopen-baked sample equality; no freeze action"
+      }
     },
     {
       "id": "ST-023",
@@ -489,11 +568,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "no data loss, newer-file retention",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned; tests reach Core/Engine only, not the App path; independently replay the musician action; remaining: DocumentController only via harness",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED_CORE",
+        "tree": "pr569",
+        "found": "entry=StudioView.swift:582/588 undo/redo, :1480 open path=ProjectStore.undo/redo, DocumentController.open :586/saveNow :761 tests=ProjectStoreTests testEveryCommandIsOneUndoStepWithItsTitle, ProjectLibraryTests (2), ProjectCodecTests",
+        "remaining": "DocumentController only via harness"
+      }
     },
     {
       "id": "ST-024",
@@ -574,11 +659,17 @@
       "baseline_evidence": "Six Linux regression tests passed at 00762f40, including protection of a newer-build route on the second XY target",
       "independent_acceptance": "device UI and interruption or loss of a live source",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=App/Views/MappingPresetView.swift:79/87/101/105 path=MappingPreset.preview -> Preview.apply -> store.perform tests=MappingPresetTests (5, 12 presets)",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-029",
@@ -625,11 +716,17 @@
       "baseline_evidence": "P",
       "independent_acceptance": "hysteresis, timestamps, debounce, one trigger",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=BodySourceMenu.swift:87 Shake to Play Kick path=PhoneMotionSource.selectShakeTrack :93, ShakeTrigger.take tests=ShakeTriggerTests (3, detector only); no freeze option",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-032",
@@ -642,11 +739,17 @@
       "baseline_evidence": "S/H/P",
       "independent_acceptance": "confidence, neutral calibration and opt-in",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=MappingPresetView.swift:46/55, SpatialObjectView.swift:35 tests=PointingCalibrationTests (3), BodyChannelTests S03; multi-source fusion NOT_FOUND (sources exclusive)",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-033",
@@ -659,11 +762,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "signal validity and dropouts, no health claims",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=BodySourceMenu.swift:46 path=HeartRateStrap.swift tests=HeartRateMeasurementTests, HRVCoherenceTests, BreathEstimatorTests, StrapBeatHistoryTests, BodySourceLogTests; no end-to-end CoreBluetooth test",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-034",
@@ -710,11 +819,17 @@
       "baseline_evidence": "H/P",
       "independent_acceptance": "consent, native target, source loss",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=Native/Watch/EchoelWatchApp.swift:29/32, App/Connections/WatchRemoteMenu.swift path=WatchTransportRemote.command -> WatchTransportController.receive tests=WatchTransportAcceptance (watch-pair.sh), WatchStatusDelivery/check.sh (+lost, #590); hand tracking NOT_FOUND",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-037",
@@ -761,11 +876,17 @@
       "baseline_evidence": "H/P",
       "independent_acceptance": "integrate scene controls with Studio routing and verify multichannel playback",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=MixerView.swift:96 -> SpatialObjectView :53/54/57 tests=SpatialObjectTests (3); no VBAP, no trajectory editor",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-040",
@@ -832,11 +953,17 @@
       "baseline_evidence": "H/P",
       "independent_acceptance": "integrated monitor, render and reference-delivery acceptance",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=StudioView.swift:1681, IAMFExportView.swift:71 path=exportImmersive :1397 tests=ADMExportTests (3), IAMFExportTests (2), ADMBWFTests, iamf-reference.sh iamfdec decode; no ADM external renderer, no multichannel monitor",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-044",
@@ -849,11 +976,17 @@
       "baseline_evidence": "C #556 #558",
       "independent_acceptance": "supported iPhone, Reduce Motion, opt-in",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=FieldWindow.swift:159 Beat Haptics tests=FieldHapticsTests (4, fake output); breath/audio haptics NOT_FOUND",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-045",
@@ -866,11 +999,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "GPU, thermal and A/V sync",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=VideoWindow StudioView.swift:232 path=VideoMonitor.step (heardPosition) tests=VideoPlanTests (2), FieldTests; no measured A/V sync",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-046",
@@ -883,11 +1022,17 @@
       "baseline_evidence": "S",
       "independent_acceptance": "export references, real ingest, reconnect",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=VideoExportView.swift:61/81, StreamingView.swift:48 tests=StreamLifecycleTests (2), StreamingTests, harness ffprobe decode of field-h264/hevc.mp4; no RTMP server receive test",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-047",
@@ -900,11 +1045,17 @@
       "baseline_evidence": "H/P",
       "independent_acceptance": "real specialist SDK/protocol, no stub claims",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=EchoelStudio/App/Agent/FilmDirectorView.swift:215 path=FilmHapExport.render (App/Agent/FilmHapExport.swift:48) tests=acceptance runner only (Support/MediaAcceptance/FilmDirectorAcceptance.swift:81, verify-stage-hap.py); NDI/Dante/AES67/VTX not found",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-048",
@@ -917,11 +1068,17 @@
       "baseline_evidence": "C #558",
       "independent_acceptance": "editable phrase, device preview",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: PhraseContinuationView preview is text only, no audition test",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=App/Agent/AgentView.swift:21 PhraseContinuationView; ClipCompositionView.swift:70 path=PhraseContinuation.preview -> CreativeSongTool.Preview.apply -> store.perform tests=PhraseContinuationTests (3), ClipCompositionTests testContinuationLearnsFromAddressedClipAndAddsOneUndoableClipToItsTrack",
+        "remaining": "PhraseContinuationView preview is text only, no audition test"
+      }
     },
     {
       "id": "ST-049",
@@ -934,11 +1091,17 @@
       "baseline_evidence": "C #558",
       "independent_acceptance": "preview/apply/discard and no-op",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=App/Agent/SongToolsView.swift (Preview :21 Apply :40 Undo :52) path=CreativeSongTool.preview -> Preview.apply -> store.perform tests=CreativeSongToolTests (5); NOTE 15 tools in CreativeSongTool, matrix says 16",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-050",
@@ -951,11 +1114,17 @@
       "baseline_evidence": "Eleven wire tests and six proposal tests passed at 00762f40, including replacements of existing notes",
       "independent_acceptance": "device availability, model output, preview and undo",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned; tests reach Core/Engine only, not the App path; independently replay the musician action; remaining: fixed JSON, no real model run in CI",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED_CORE",
+        "tree": "pr569",
+        "found": "entry=App/Agent/EchoelAILanguageView.swift:30/49/61 (iOS 26, model available) path=EchoelAIRequest.prepare -> Preview.apply tests=EchoelAIProposalTests (4), EchoelAIWireTests",
+        "remaining": "fixed JSON, no real model run in CI"
+      }
     },
     {
       "id": "ST-051",
@@ -968,11 +1137,17 @@
       "baseline_evidence": "P",
       "independent_acceptance": "ordered preview and one transaction",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "tests=EchoelAIProposalTests testDependentSongPlanPreviewsEveryStepAndUndoesAsOneEdit (+3), EchoelAIWireTests testPlanBoundsPreserveOrderingAndRejectMalformedOrUnsupportedSteps",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-052",
@@ -985,11 +1160,17 @@
       "baseline_evidence": "C #545 #559",
       "independent_acceptance": "malicious metadata and actual model",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action; remaining: escaping proven, not model behaviour; AgentTools.describe/songDataBlock unused in App",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "path=EchoelAIWire.prompt (Core EchoelAIWire.swift:102) tests=EchoelAIWireTests testSongAndRequestCannotBreakDataDelimiters, AgentToolsTests testSongNamesStayInsideSingleLineJSONStringValues",
+        "remaining": "escaping proven, not model behaviour; AgentTools.describe/songDataBlock unused in App"
+      }
     },
     {
       "id": "ST-053",
@@ -1020,11 +1201,17 @@
       "baseline_evidence": "P",
       "independent_acceptance": "fail closed, no implicit cloud fallback",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "No entry point found on the #569 tree; independently replay the musician action; remaining: see entry_pin.found",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "entry_pin": {
+        "verdict": "NOT_FOUND",
+        "tree": "pr569",
+        "found": "no route selection, only on-device SystemLanguageModel",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-055",
@@ -1037,11 +1224,17 @@
       "baseline_evidence": "C #558",
       "independent_acceptance": "actual MIDI result, no quantum advantage claim",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PINNED",
+        "tree": "pr569",
+        "found": "entry=App/Views/IdeaView.swift:87, ClipCompositionView.swift:66 tests=InterferencePulseTests (4), ClipCompositionTests testInterferenceAccentsUseMeterAndSeedAndChangeOnlySelectedVelocities; \"simulated\" wording untested",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-056",
@@ -1054,11 +1247,17 @@
       "baseline_evidence": "P #455",
       "independent_acceptance": "frozen fixtures and baseline",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "developer tool Core/Evaluation/compare.py replay; not in CI",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-057",
@@ -1071,11 +1270,17 @@
       "baseline_evidence": "S/C #558",
       "independent_acceptance": "mixed versions, admission, transport",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=App/Jam/JamView.swift:70/73/164 tests=Engine JamTests (simulated link, 4); no real transport or device test",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-058",
@@ -1088,11 +1293,17 @@
       "baseline_evidence": "C #556 #558",
       "independent_acceptance": "opt-in and older peers",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=JamView.swift:221 path=JamSession.share (:310) tests=JamTests (4, names only); no test of JamSession.share itself",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-059",
@@ -1105,11 +1316,17 @@
       "baseline_evidence": "P",
       "independent_acceptance": "WAN transport, measured regional latency and loss",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "No entry point found on the #569 tree; independently replay the musician action; remaining: see entry_pin.found",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "UNMAPPED",
-      "ownership_ref": null
+      "ownership_ref": null,
+      "entry_pin": {
+        "verdict": "NOT_FOUND",
+        "tree": "pr569",
+        "found": "nearby only (JamLink.swift:28)",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-060",
@@ -1156,11 +1373,17 @@
       "baseline_evidence": "C [#457](https://github.com/vibrationalforce/Echoelmusic/pull/457) fixes mute/resume on the standalone page.",
       "independent_acceptance": "test in browsers and on devices; cross-device clock measurement and correction remain open",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Pin exact implementation entrypoint and independently replay musician action",
+      "open_gap": "Entry pinned in part on the #569 tree; independently replay the musician action",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
-      "ownership_ref": "pr569"
+      "ownership_ref": "pr569",
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "pr569",
+        "found": "entry=docs/one-clock.html button#sound :118; no tests; page cannot display time deviation",
+        "remaining": ""
+      }
     },
     {
       "id": "ST-063",
@@ -1531,7 +1754,7 @@
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Apple platform CI 48078603714 fails len(reference)>=len(result)-2; reproduce real frame-count difference",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Observed CI failure must be reproduced",
+      "open_gap": "Observed CI failure: cause measured on #588 run 48154020318 (AAC track ends 79 frames, 1.65 ms, before the 2.0 s video; WAV tail is exact silence). Fix proposed in draft #589 (shortfall allowed up to one AAC packet, only while the WAV is silent); retest on the Apple media job",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "HAP",
       "ownership_check": "PR569_TREE",
@@ -1856,7 +2079,7 @@
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
       "independent_acceptance": "Apple CI 48078603714: unconfirmed Play ACK, despite phone status Playing; verify command-ID lease",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Observed CI failure must be reproduced",
+      "open_gap": "Observed CI failure: a status poll lost in transit blocked every later poll (WatchTransportRemote, since #567). Fix proposed in draft #590 (abandon an unanswered poll after three reply windows, new 'lost' scenario in WatchStatusDelivery); retest on the Native Watch job",
       "trace": "NOT_FULLY_CORRELATED",
       "target": "watchOS",
       "ownership_check": "PR569_TREE",
