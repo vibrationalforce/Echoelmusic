@@ -3,7 +3,8 @@ import Foundation
 
 /// A session-scoped, calibrated control signal for a local bipolar filter route.
 /// Give this value one owner on the sensor queue. All times use the same monotonic clock.
-/// After a transition the owner publishes the value to its exclusively owned motion cell.
+/// After a transition the owner publishes the value to its `HandFilterBinding`, never to the
+/// shared motion input.
 public struct TiltFilterControl: Sendable {
     public enum State: Equatable, Sendable {
         case off, waiting, active, paused

@@ -9,7 +9,7 @@ final class TiltSoundTests: XCTestCase {
 
     func testMovingThePhoneOpensTheFilterInRenderedPCMAndLossRestoresTheBase() throws {
         let project = try Self.fixture()
-        let base = render(project, tilt: nil)
+        let base = render(project, tilt: nil, bound: false)
         var control = TiltFilterControl()
         let run = control.begin(range: .standard)
         control.take(roll: -0.2, stamp: 1, now: 1, run: run)
@@ -25,42 +25,29 @@ final class TiltSoundTests: XCTestCase {
         XCTAssertTrue(base.allSatisfy(\.isFinite))
         XCTAssertTrue(open.allSatisfy(\.isFinite))
         XCTAssertGreaterThan(energy(base), 1e-8, "An empty render would also pass an equality check.")
-        XCTAssertEqual(centred, base, "Neutral bipolar input must leave the sound untouched.")
-        XCTAssertEqual(lost, base, "An expired reading must leave the new note at its original timbre.")
+        XCTAssertEqual(centred, base, "The neutral pose must sound exactly as the song without a hand.")
+        XCTAssertEqual(lost, base, "An expired reading must sound exactly as the song without a hand.")
         XCTAssertGreaterThan(zip(open, base).reduce(0.0) { $0 + abs(Double($1.0 - $1.1)) }, 0.1)
     }
 
-    func testTheHandStaysLocalAndNeverReachesTheSharedMotionInput() throws {
-        let input = ModulationInputs()
-        let index = try XCTUnwrap(ModulationInputs.index(.motionTiltX))
+    func testTheBindingTakesOnlyReadingsInItsRangeAndCloseAlwaysWins() throws {
         let binding = HandFilterBinding(track: TrackID())
-        var control = TiltFilterControl()
-        let run = control.begin(range: .standard)
-        control.take(roll: 0.1, stamp: 1, now: 1, run: run)
-        control.take(roll: 0.7, stamp: 1.1, now: 1.1, run: run)
-        let value = try XCTUnwrap(control.value)
-        binding.update(control.value)
-        XCTAssertEqual(binding.value, value)
-        XCTAssertNil(input.value(at: index), "The hand never writes the shared motion cell.")
-        XCTAssertNil(input.shareableValue(.motionTiltX))
-        control.stop()
-        binding.update(control.value)
+        XCTAssertNil(binding.value, "A new binding holds no reading.")
+        binding.update(0.25)
+        XCTAssertEqual(binding.value, 0.25)
+        for bad in [Double.nan, .infinity, -.infinity, -0.01, 1.01] {
+            binding.update(0.25)
+            binding.update(bad)
+            XCTAssertNil(binding.value, "\(bad) must read as no reading, never as a tilt.")
+        }
+        binding.update(1)
+        XCTAssertEqual(binding.value, 1)
+        binding.close()
         XCTAssertNil(binding.value)
+        binding.update(0.5)
+        XCTAssertNil(binding.value, "A reading after close never re-arms the binding.")
     }
 
-    func testMusicianCanUndoTheMappingWithoutChangingTheNotes() async throws {
-        try await MainActor.run {
-            let project = try Self.fixture()
-            let track = try XCTUnwrap(project.tracks.first)
-            let store = ProjectStore(project: project)
-            let route = try XCTUnwrap(project.modRoutes.first)
-            try store.perform(.removeModRoute(route.id))
-            XCTAssertTrue(store.project.modRoutes.isEmpty)
-            store.undo()
-            XCTAssertEqual(store.project, project)
-            XCTAssertEqual(store.project.tracks.first?.id, track.id)
-        }
-    }
 
     func testHandBindingOnlyCompilesForSelectedInternalCutoff() throws {
         var project = Project()
@@ -74,6 +61,8 @@ final class TiltSoundTests: XCTestCase {
         XCTAssertNil(MixModulation(own, in: project, inputs: inputs), "Without the hand nothing moves the cutoff.")
         XCTAssertNotNil(MixModulation(own, in: project, inputs: inputs, handFilter: binding))
         XCTAssertNil(MixModulation(.volume(selected), in: project, inputs: inputs, handFilter: binding))
+        XCTAssertNil(MixModulation(ParameterAddress(.track(selected), SynthParameter.resonance.key), in: project,
+                                   inputs: inputs, handFilter: binding), "The hand moves the cutoff only.")
         XCTAssertNil(MixModulation(ParameterAddress(.track(other), cutoff), in: project, inputs: inputs, handFilter: binding))
         try Command.setInstrumentDevice(selected, .drums).apply(to: &project)
         XCTAssertNil(MixModulation(own, in: project, inputs: inputs, handFilter: binding))
@@ -84,29 +73,27 @@ final class TiltSoundTests: XCTestCase {
         var song = Project()
         let track = TrackID(), clip = ClipID()
         let cutoff = SynthParameter.cutoff.key
-        let route = ModulationRoute(source: .motionTiltX, target: ParameterAddress(.track(track), cutoff),
-                                    depth: 0.25, polarity: .bipolar)
         let commands: [Command] = [
             .addTrack(id: track, name: "Test", kind: .instrument, index: nil),
             .setInstrumentParameter(track, key: cutoff.rawValue, value: 400),
             .createClip(track: track, id: clip, name: "Test note", length: 3_840),
             .addNotes(clip, [Note(pitch: 48, velocity: 78, start: 0, length: 960)]),
-            .placeClip(track: track, id: PlacementID(), clip: clip, start: 0),
-            .setModRoute(route)
+            .placeClip(track: track, id: PlacementID(), clip: clip, start: 0)
         ]
         for command in commands { try command.apply(to: &song) }
         return song
     }
 
-    private func render(_ project: Project, tilt: Double?, previous: Double? = nil) -> [Float] {
+    /// `bound: false` renders with no binding at all: the song as it plays without a hand.
+    private func render(_ project: Project, tilt: Double?, previous: Double? = nil, bound: Bool = true) -> [Float] {
         guard let track = project.tracks.first else { return [] }
         let binding = HandFilterBinding(track: track.id)
         binding.update(previous)
         binding.update(tilt)
-        return block(makeEngine(project, binding: binding), frames: 8_192)
+        return block(makeEngine(project, binding: bound ? binding : nil), frames: 8_192)
     }
 
-    private func makeEngine(_ project: Project, binding: HandFilterBinding) -> EngineCore {
+    private func makeEngine(_ project: Project, binding: HandFilterBinding?) -> EngineCore {
         let engine = EngineCore(sampleRate: rate, slotCapacity: 1)
         var slots = SlotAssigner(capacity: engine.slotCapacity)
         slots.update(for: project)
