@@ -100,14 +100,15 @@ self.addEventListener('activate', (event) => {
 function fetchBypassCache(request, timeout = 5000) {
   // Create a no-cache request to bypass browser HTTP cache AND CDN edge cache
   // A navigation cannot be rebuilt with mode 'navigate' (the Request constructor throws),
-  // so a page load is fetched as a same-origin request that follows redirects.
+  // so a page load is fetched as a same-origin request. Its redirects stay manual: the
+  // browser then follows a redirect itself, also one to another site.
   const isNavigation = request.mode === 'navigate';
   const noCacheRequest = new Request(request.url, {
     method: request.method,
     headers: request.headers,
     mode: isNavigation ? 'same-origin' : request.mode,
     credentials: request.credentials,
-    redirect: isNavigation ? 'follow' : request.redirect,
+    redirect: isNavigation ? 'manual' : request.redirect,
     cache: 'no-store'
   });
   return Promise.race([
@@ -176,7 +177,10 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => {
-          return caches.match(key).then((cached) => cached || caches.match('/404.html'));
+          // Kept copy first; without one, a slow network still gets its answer, and only a
+          // failed network shows the not-found page.
+          return caches.match(key).then((cached) => cached ||
+            fetch(event.request).catch(() => caches.match('/404.html')));
         })
     );
     return;
