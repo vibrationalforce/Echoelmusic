@@ -118,6 +118,7 @@ public final class EffectKernel: @unchecked Sendable {
     private let harmonics: Harmonics?
     private let whirltool: Whirltool?
     private let tubeStage: TubeStage?
+    private let liveEQ: LiveEQ?
     /// Render thread: where the host said its song is before this block, until the block has
     /// taken it (`follow(beat:tempo:isPlaying:)`, for Whirltool).
     private var hostTold = false
@@ -189,6 +190,7 @@ public final class EffectKernel: @unchecked Sendable {
         harmonics = effect == .harmonics ? Harmonics(sampleRate: self.sampleRate) : nil
         whirltool = effect == .whirltool ? Whirltool(sampleRate: self.sampleRate) : nil
         tubeStage = effect == .tubeStage ? TubeStage(sampleRate: self.sampleRate) : nil
+        liveEQ = effect == .liveEQ ? LiveEQ(sampleRate: self.sampleRate) : nil
         scaleMasks = effect == .pitchCorrection
             ? Scale.allCases.map { PitchCorrector.Settings.mask(root: 0, steps: $0.intervals) } : []
         toneSystemCents = effect == .pitchCorrection ? Self.toneSystemCents() : []
@@ -385,6 +387,8 @@ public final class EffectKernel: @unchecked Sendable {
             tail = latencySeconds
         case .tubeStage:
             tail = latencySeconds + TubeStage.tailSeconds
+        case .liveEQ:
+            tail = LiveEQ.tailSeconds
         case .harmonics:
             tail = Harmonics.tailSeconds
         case .squish:
@@ -474,6 +478,7 @@ public final class EffectKernel: @unchecked Sendable {
         harmonics?.reset()
         whirltool?.reset()
         tubeStage?.reset()
+        liveEQ?.reset()
         if effect == .envelopeFollower { levelBits.store(0, ordering: .relaxed) }
     }
 
@@ -610,6 +615,7 @@ public final class EffectKernel: @unchecked Sendable {
             }
             whirltool.process(left: left, right: right, frames: frames)
         case .tubeStage: tubeStage?.process(left: left, right: right, frames: frames)
+        case .liveEQ: liveEQ?.process(left: left, right: right, frames: frames)
         }
     }
 
@@ -957,6 +963,19 @@ public final class EffectKernel: @unchecked Sendable {
             let s = TubeStage.Settings(type: Int(value(0).rounded()), input: value(1), bias: value(2), tone: value(3),
                                        mix: value(4), output: value(5))
             if s != tubeStage.settings { tubeStage.settings = s }
+        case .liveEQ:
+            guard let liveEQ else { return }
+            // Five controls per band (shape, frequency, gain, Q, place), then the two cuts and the output.
+            for index in 0..<LiveEQ.bandCount {
+                let at = index * 5
+                liveEQ.setBand(index, LiveEQ.Band(shape: LiveEQ.Shape(rawValue: Int(value(at).rounded())) ?? .bell,
+                                                  frequency: value(at + 1), gain: value(at + 2), q: value(at + 3),
+                                                  place: LiveEQ.Place(rawValue: Int(value(at + 4).rounded())) ?? .stereo))
+            }
+            let cuts = LiveEQ.bandCount * 5
+            liveEQ.lowCut = LiveEQ.Cut(frequency: value(cuts), slope: LiveEQ.Slope(rawValue: Int(value(cuts + 1).rounded())) ?? .off)
+            liveEQ.highCut = LiveEQ.Cut(frequency: value(cuts + 2), slope: LiveEQ.Slope(rawValue: Int(value(cuts + 3).rounded())) ?? .off)
+            liveEQ.output = value(cuts + 4)
         }
     }
 
@@ -1361,6 +1380,21 @@ public final class EffectKernel: @unchecked Sendable {
             add("bias", "Bias", -1...1, 0, .amount)
             add("tone", "Tone", 1_000...20_000, 20_000, .hertz)
             add("mix", "Mix", 0...1, 1, .amount)
+            add("output", "Output", -24...12, 0, .decibels)
+        case .liveEQ:
+            let corners: [Float] = [80, 250, 800, 2_500, 6_000, 12_000]
+            for (index, corner) in corners.enumerated() {
+                let band = index + 1
+                choose("band\(band)Shape", "Band \(band) Shape", LiveEQ.shapeNames, index == 0 ? 1 : index == corners.count - 1 ? 2 : 0)
+                add("band\(band)Frequency", "Band \(band) Freq", 20...20_000, corner, .hertz)
+                add("band\(band)Gain", "Band \(band) Gain", -18...18, 0, .decibels)
+                add("band\(band)Q", "Band \(band) Q", 0.1...10, index == 0 || index == corners.count - 1 ? 0.7071 : 1, .ratio)
+                choose("band\(band)Place", "Band \(band) Place", LiveEQ.placeNames, 0)
+            }
+            add("lowCutFrequency", "Low Cut Freq", 20...20_000, 80, .hertz)
+            choose("lowCutSlope", "Low Cut Slope", LiveEQ.slopeNames, 0)
+            add("highCutFrequency", "High Cut Freq", 20...20_000, 12_000, .hertz)
+            choose("highCutSlope", "High Cut Slope", LiveEQ.slopeNames, 0)
             add("output", "Output", -24...12, 0, .decibels)
         }
         return list
