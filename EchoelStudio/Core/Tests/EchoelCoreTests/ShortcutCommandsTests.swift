@@ -50,6 +50,41 @@ final class ShortcutCommandsTests: XCTestCase {
         XCTAssertThrowsError(try ShortcutCommands.setKey(root: 12, scale: .major, in: project))
     }
 
+    func testMuteGoesThroughTheAssistantsMixActionAndTogglesAsOneStep() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            for name in ["Bass", "Bass Synth"] {
+                try store.perform([.addTrack(id: TrackID(), name: name, kind: .instrument, index: nil)], title: "Add")
+            }
+            // Two tracks whose names share a prefix: a name lookup would have to ask which one.
+            let target = store.project.tracks[0].id
+            let first = try ShortcutCommands.toggleMute(target, in: store.project)
+            XCTAssertTrue(first.muted)
+            XCTAssertEqual(first.commands, [.setMute(target, true)])
+            try store.perform(first.commands, title: "Mute")
+            XCTAssertEqual(store.project.tracks.map(\.mixer.isMuted), [true, false])
+            let second = try ShortcutCommands.toggleMute(target, in: store.project)
+            XCTAssertFalse(second.muted)
+            XCTAssertEqual(second.commands, [.setMute(target, false)])
+            XCTAssertThrowsError(try ShortcutCommands.toggleMute(TrackID(), in: store.project)) { error in
+                XCTAssertEqual(ShortcutCommands.sentence(for: error), "That track is no longer in the open song.")
+            }
+        }
+    }
+
+    func testEveryRefusalReadsAsASentenceNeverAsTheTypesDump() throws {
+        var project = Project()
+        XCTAssertThrowsError(try Command.setMute(TrackID(), true).apply(to: &project)) { error in
+            let line = ShortcutCommands.sentence(for: error)
+            XCTAssertEqual(line, (error as? CommandError)?.sentence)
+            XCTAssertFalse(line.contains("unknownTrack"), "Siri must not read a Swift case name: \(line)")
+        }
+        XCTAssertEqual(ShortcutCommands.sentence(for: AgentError.invalid("Pan goes from -1 (left) to 1 (right).")),
+                       "Pan goes from -1 (left) to 1 (right).")
+        struct Unknown: Error {}
+        XCTAssertEqual(ShortcutCommands.sentence(for: Unknown()), "Not done: the song did not take that.")
+    }
+
     func testASceneIsNamedByItsNumber() throws {
         var project = Project()
         let first = SceneID(), second = SceneID()
