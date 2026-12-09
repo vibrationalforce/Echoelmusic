@@ -173,43 +173,23 @@ struct AutomationRow: View {
         }
     }
 
-    /// The point within a beat of the playhead, if any.
-    private func pointNearPlayhead() -> Int? {
-        let tick = engine.playheadTick(in: store.project)
-        let reach = MusicalTime.ticksPerQuarter
-        let near = lane.points.indices.filter { Swift.abs(lane.points[$0].tick - tick) <= reach }
-        return near.min { Swift.abs(lane.points[$0].tick - tick) < Swift.abs(lane.points[$1].tick - tick) }
-    }
-
+    // The playhead is read when the action runs, never in the body (Law 6); the edit itself is
+    // `AutomationLane`'s, tested in Core.
     private func addPointAtPlayhead(_ descriptor: ParameterDescriptor?) {
         guard let descriptor else { return }
-        let playhead = engine.playheadTick(in: store.project)
-        let tick = snap.nearest(playhead, meter: store.project.meterMap)
-        let value = lane.value(at: tick) ?? descriptor.defaultValue
-        var points = lane.points
-        points.removeAll { $0.tick == tick }
-        let index = points.firstIndex { $0.tick > tick } ?? points.count
-        points.insert(AutomationPoint(tick: tick, value: value), at: index)
-        try? store.perform(.setAutomation(lane.target, points: points))
+        let tick = snap.nearest(engine.playheadTick(in: store.project), meter: store.project.meterMap)
+        try? store.perform(.setAutomation(lane.target, points: lane.pointsAdding(at: tick, fallback: descriptor.defaultValue)))
     }
 
     private func deletePointAtPlayhead() {
-        guard let index = pointNearPlayhead() else { return }
-        var points = lane.points
-        points.remove(at: index)
+        guard let points = lane.pointsRemoving(near: engine.playheadTick(in: store.project)) else { return }
         try? store.perform(.setAutomation(lane.target, points: points))
     }
 
-    /// One step of a choice, or a twentieth of the range, up or down, held inside the range.
     private func nudgePointAtPlayhead(up: Bool, _ descriptor: ParameterDescriptor?) {
-        guard let descriptor, let index = pointNearPlayhead() else { return }
-        let span = descriptor.range.upperBound - descriptor.range.lowerBound
-        let step = descriptor.taper == .stepped ? 1 : span / 20
-        guard step.isFinite, step > 0 else { return }
-        var points = lane.points
-        let moved = points[index].value + (up ? step : -step)
-        points[index].value = Swift.min(Swift.max(moved, descriptor.range.lowerBound), descriptor.range.upperBound)
-        guard points[index].value != lane.points[index].value else { return }
+        guard let descriptor,
+              let points = lane.pointsNudging(near: engine.playheadTick(in: store.project), up: up, in: descriptor)
+        else { return }
         try? store.perform(.setAutomation(lane.target, points: points))
     }
 
