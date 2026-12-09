@@ -112,11 +112,27 @@ final class KernelLoadTests: XCTestCase {
     /// and the debug build does not vectorise the FIR loops. The bound sits half again above the
     /// measurement, so a change that doubles the cost goes red; what it costs on a device in a
     /// release build is what the render-load log reports (`RenderLoad`).
+    /// One run measured 213.17 on a shared runner while the same commit stayed under the bound again
+    /// (#536, first attempt): the compressor and the clipper were timed once each, at different moments. Now
+    /// both are timed back to back in each of five rounds and the median share is judged.
     func testTheMultibandClipperCostsNoMoreThanTwoHundredCompressors() {
-        let compressor = cost(of: .compressor)
-        XCTAssertGreaterThan(compressor, 0)
-        let share = cost(of: .multibandClipper) / compressor
+        let share = medianShare(of: .multibandClipper)
         XCTAssertLessThan(share, 200, "multibandClipper at \(share) compressors' cost")
+    }
+
+    /// The median over five rounds of `effect`'s cost in compressors' cost, each round timing the
+    /// compressor and `effect` back to back, so a slow moment of the machine moves both sides of one
+    /// share instead of one side of the only share.
+    private func medianShare(of effect: StandardEffect) -> Double {
+        var shares: [Double] = []
+        for _ in 0..<5 {
+            let compressor = cost(of: .compressor)
+            XCTAssertGreaterThan(compressor, 0)
+            guard compressor > 0 else { return .infinity }
+            shares.append(cost(of: effect) / compressor)
+        }
+        shares.sort()
+        return shares[shares.count / 2]
     }
 
     /// The de-esser does per sample six filter stages, one log and one power — less than the
