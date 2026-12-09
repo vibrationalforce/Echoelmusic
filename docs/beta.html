@@ -85,15 +85,15 @@
 
         <section class="block">
             <h2>Where it runs today</h2>
-            <p class="note">A device is listed as available only when a build for it exists and testers can install it. Code that compiles for a platform does not count.</p>
+            <p class="note">A device is listed as available only when testers can install the app on it. Code that compiles for a platform does not count.</p>
             <table class="spec-table" data-layout="stack" role="table">
                 <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Device</th><th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">How to get it</th></tr></thead>
                 <tbody role="rowgroup">
                 <tr role="row"><td role="cell">iPhone, iOS&nbsp;18 or later</td><td role="cell">Closed beta in TestFlight</td><td role="cell">Request access by e-mail (below)</td></tr>
                 <tr role="row"><td role="cell">iPad, iPadOS&nbsp;18 or later</td><td role="cell">Closed beta in TestFlight, the same app as on iPhone</td><td role="cell">Request access by e-mail (below)</td></tr>
-                <tr role="row"><td role="cell">Mac with Apple silicon, Apple Vision Pro</td><td role="cell">Not offered to testers. Apple can run an iPad app there, but Echoelmusic has not been tested on either.</td><td role="cell">Not available</td></tr>
+                <tr role="row"><td role="cell">Mac with Apple silicon, Apple Vision Pro</td><td role="cell">Not supported. Apple can run an iPad app there, but Echoelmusic has not been tested on either.</td><td role="cell">Not available</td></tr>
                 <tr role="row"><td role="cell">Apple Watch</td><td role="cell">No Watch app in the build</td><td role="cell">Not available</td></tr>
-                <tr role="row"><td role="cell">Android, Windows, Linux, a web browser</td><td role="cell">No build exists</td><td role="cell">Not available</td></tr>
+                <tr role="row"><td role="cell">Android, Windows, Linux, a web browser</td><td role="cell">No app exists</td><td role="cell">Not available</td></tr>
                 </tbody>
             </table>
             <p>What comes later, and in which order, is on the <a class="text-link" href="roadmap.html">roadmap</a>. A device moves up in this table only after a build for it has reached testers.</p>
@@ -105,14 +105,14 @@
                 <li>Write an e-mail and name your device and its iOS or iPadOS version.</li>
                 <li>You are put on the list. The invitation comes by e-mail once the current build has passed its device tests. There is no public link yet.</li>
                 <li>Install Apple's free TestFlight app from the App Store, open the invitation on the device, and install Echoelmusic from TestFlight.</li>
-                <li>TestFlight offers each new build as an update. A build stops working after 90 days, so keep the newest one.</li>
+                <li>When a newer build is given to testers, TestFlight offers it as an update. A build stops working 90 days after its upload.</li>
             </ol>
             <p><a class="button" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a></p>
         </section>
 
         <section class="block">
             <h2>What the beta contains</h2>
-            <p>Instruments, effects, a piano roll and a drum grid, an arrangement timeline, a session grid for live sets, audio and MIDI recording, mixing, automation and export. The <a class="text-link" href="faq.html">FAQ</a> describes each part. What each build changes is written in TestFlight, under the build, when you install it.</p>
+            <p>Instruments, effects, a piano roll and a drum grid, an arrangement timeline, a session grid for live sets, audio and MIDI recording, mixing, automation and export. The <a class="text-link" href="faq.html">FAQ</a> describes each part.</p>
         </section>
 
         <section class="block">
@@ -120,7 +120,7 @@
             <ul>
                 <li>The build is still being tested on devices. Expect faults, and keep a copy of songs that matter to you.</li>
                 <li>Echoelmusic&rsquo;s instruments and effects are also Audio Units. Only the synthesizer has been tried in another app, AUM, on an iPhone; the others have not yet been tested in a host app on a device.</li>
-                <li>Export measures loudness (LUFS) and true peak and warns you. It does not normalise or master the song.</li>
+                <li>Export reports the loudness (LUFS) and true peak of the file and warns you when the peak is too high.</li>
                 <li>Echoelmusic&rsquo;s own instruments are not on sale yet.</li>
             </ul>
         </section>
@@ -132,7 +132,7 @@
 
         <section class="block">
             <h2>Feedback</h2>
-            <p>In TestFlight you can send a screenshot with a comment straight from the app. Or write an e-mail with your device, the build number as TestFlight shows it, what you did and what happened. The developer reads every message. More help is on the <a class="text-link" href="support.html">support page</a>.</p>
+            <p>In TestFlight you can send a screenshot with a comment straight from the app. Or write an e-mail with your device, the build number as TestFlight shows it, what you did and what happened. The developer answers in person. More help is on the <a class="text-link" href="support.html">support page</a>.</p>
         </section>
     </main>
 
