@@ -12,7 +12,7 @@
     "baseline_matrix_sha": "cafe4d036cda6a9e46760e1ad483c0a3e239ab9e",
     "private_governance_repo": "vibrationalforce/echoelmusic-intern",
     "private_governance_condition": "DEFAULT_BRANCH_README_ONLY; private PR #3 on separate head; must authorize and inspect, never copy its contents",
-    "release_note": "Studio 1.0 (10101) App Store Connect VALID in PR564 evidence but user device still reports 10098. Group access unconfirmed.",
+    "release_note": "Studio 1.0 (10101) App Store Connect VALID for the upload run on pr563 (9d0e02f9, run 47701353809) but user device still reports 10098. Group access unconfirmed.",
     "format_note": "Base source from #561 referred to format 5; integration #569 browser work supports format 1–7. Validate exact schema and tests on each candidate SHA.",
     "no_side_effects": "Documentation-only branch; does not merge, sign, run a release marker or upload.",
     "owner_path_audit": "Exact path existence checked against complete Git trees of #569, #574 and #575 on 2026-12-08. A present path does not prove a feature or normal UI route. UNMAPPED indicates no proven file owner.",
@@ -1125,7 +1125,7 @@
       "entry_pin": {
         "verdict": "PINNED_CORE",
         "tree": "pr569",
-        "found": "entry=App/Agent/EchoelAILanguageView.swift:30/49/61 (iOS 26, model available) path=EchoelAIRequest.prepare -> Preview.apply tests=EchoelAIProposalTests (4), EchoelAIWireTests",
+        "found": "entry=App/Agent/EchoelAILanguageView.swift:30/49/61 (iOS 26, model available) path=EchoelAIRequest.prepare -> Preview.apply tests=EchoelAIProposalTests (10), EchoelAIWireTests",
         "remaining": "fixed JSON, no real model run in CI"
       }
     },
