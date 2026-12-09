@@ -2,8 +2,7 @@
  * Echoelmusic Service Worker
  * Enables offline functionality and caching for PWA
  *
- * Future-proof for: WebXR (glasses), Web Bluetooth (wearables),
- * Background Sync, Push Notifications
+ * It sends nothing anywhere: no push, no background sync.
  */
 
 const CACHE_NAME = 'echoelmusic-v10.36.0';
@@ -194,49 +193,6 @@ self.addEventListener('fetch', (event) => {
           if (event.request.mode === 'navigate') return caches.match('/404.html');
         });
       })
-  );
-});
-
-// Background Sync (future: sync bio data when back online)
-self.addEventListener('sync', (event) => {
-  if (event.tag === 'sync-biodata') {
-    console.log('[SW] Background sync: biodata');
-    // Future: Sync accumulated biometric data
-  }
-});
-
-// Push Notifications (future: coherence reminders)
-self.addEventListener('push', (event) => {
-  if (event.data) {
-    const data = event.data.json();
-    event.waitUntil(
-      self.registration.showNotification(data.title || 'Echoelmusic', {
-        body: data.body || 'Time for your coherence session',
-        icon: '/favicon.svg',
-        badge: '/favicon.svg',
-        vibrate: [100, 50, 100],
-        tag: 'echoelmusic-notification',
-        data: data
-      })
-    );
-  }
-});
-
-// Notification click handler
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  event.waitUntil(
-    clients.matchAll({ type: 'window' }).then((clientList) => {
-      // Focus existing window or open new
-      for (const client of clientList) {
-        if ('focus' in client) {
-          return client.focus();
-        }
-      }
-      if (clients.openWindow) {
-        return clients.openWindow('/');
-      }
-    })
   );
 });
 
