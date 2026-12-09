@@ -36,6 +36,28 @@ final class ExportTests: XCTestCase {
         return project
     }
 
+    private func fourTrackSong() throws -> Project {
+        var project = Project(name: "Four Tracks", tempo: 120)
+        for index in 0..<4 {
+            let track = TrackID(), clip = ClipID()
+            try Command.addTrack(id: track, name: "Track \(index + 1)", kind: .instrument, index: nil).apply(to: &project)
+            try Command.createClip(track: track, id: clip, name: "Part \(index + 1)", length: bar).apply(to: &project)
+            try Command.addNotes(clip, [Note(pitch: 48 + index * 5, start: 0, length: 960)]).apply(to: &project)
+            try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+        }
+        return project
+    }
+
+    func testAFourTrackSongReopensAndRendersAllStemsOffline() throws {
+        let saved = try fourTrackSong()
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(saved))
+
+        XCTAssertEqual(reopened, saved)
+        XCTAssertEqual(OfflineRender.stems(of: reopened).count, 4)
+        let mix = OfflineRender.render(reopened, sampleRate: 48_000, tailSeconds: 0, ringOutSeconds: 0)
+        XCTAssertGreaterThan(mix.peak, 0.01)
+    }
+
     func testTheRenderCoversTheSongPlusTheTail() throws {
         let result = OfflineRender.render(try oneNoteSong(start: 960, length: 960), sampleRate: 48_000, tailSeconds: 1)
         // The note ends at tick 1 920 = 1 s; plus a 1 s tail.
