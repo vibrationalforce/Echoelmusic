@@ -1380,13 +1380,8 @@ struct SongMenu: View {
 
     var body: some View {
         Menu {
-            // In sections, so its entries read as five groups (device video 10021). The rarer
-            // exports wait under More Formats and every MIDI entry under Connect › MIDI (simplify
-            // audit 2026-11-27, SIMP-4 and SIMP-5). Counted then, one per control at a section's own
-            // level: 28 entries, 30 while the export wait reason and the assistant show (41 and 44
-            // before).
-            Section("Song") {
-                Menu("New Song", systemImage: "plus") {
+            Section(StudioPlace.songSection.title) {
+                Menu(StudioPlace.newSong.title, systemImage: "plus") {
                     ForEach(StarterProject.allCases, id: \.self) { starter in
                         // A take running in this song lands in it first.
                         Button(starter.title) {
@@ -1397,11 +1392,6 @@ struct SongMenu: View {
                         }
                     }
                 }
-                // The Song page: name, swing, tempo changes. Not while an import, an export, a take or
-                // the media load uses the package: a rename then moves it at once, and a finished
-                // export cannot take the slot from a typed name.
-                Button("Song Settings…", systemImage: "slider.horizontal.3") { router.sheet = .renameSong }
-                    .disabled(documents.packageIsBusy)
                 Menu("Open", systemImage: "folder") {
                     ForEach(documents.songs) { song in
                         Button {
@@ -1421,6 +1411,11 @@ struct SongMenu: View {
                     }
                 }
                 .disabled(documents.songs.isEmpty)
+                // The Song page: name, swing, tempo changes. Not while an import, an export, a take or
+                // the media load uses the package: a rename then moves it at once, and a finished
+                // export cannot take the slot from a typed name.
+                Button("Song Settings…", systemImage: "slider.horizontal.3") { router.sheet = .renameSong }
+                    .disabled(documents.packageIsBusy)
                 // The song itself, with its audio, for another device running Echoel Studio.
                 Button("Share Song…", systemImage: "square.and.arrow.up.on.square") {
                     Task {
@@ -1434,18 +1429,45 @@ struct SongMenu: View {
                 Button("Import MIDI…", systemImage: "square.and.arrow.down") { router.sheet = .importMIDI }
                 // The song's subtitles, from Transcribe on a part's hold menu, to edit (SUBS).
                 Button("Subtitles…", systemImage: "captions.bubble") { router.sheet = .subtitles }
+            }
+            Section(StudioPlace.connectSection.title) {
+                Button(StudioPlace.jam.title, systemImage: "person.2.wave.2") { router.sheet = .jam }
+                BodySourceMenu()
+                Button(StudioPlace.lightShowMenu.title, systemImage: "light.max") { router.sheet = .lightShow }
+                Button(StudioPlace.connections.title, systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }
+                midiMenu
+                Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
+            }
+            Section(StudioPlace.composeSection.title) {
                 keyAndScale
                 timeSignatureMenu
                 // Bar and note lengths at the song's tempo, exactly, in s, ms, Hz, samples and frames.
-                Button("Tempo Calculator…", systemImage: "metronome") { router.sheet = .tempoCalculator }
-                // What a genre is usually made of; "Use Style" sets the parts ticked, one undo step.
+                Button(StudioPlace.tempoCalculator.title, systemImage: "metronome") { router.sheet = .tempoCalculator }
                 // Which key the notes on keys fit best: a proposal, set only by Use for Song.
-                Button("Find Key…", systemImage: "key") { router.sheet = .keyFinder }
-                Button("Styles…", systemImage: "music.note.list") { router.sheet = .styles }
+                Button(StudioPlace.findKey.title, systemImage: "key") { router.sheet = .keyFinder }
+                Button(StudioPlace.styles.title, systemImage: "music.note.list") { router.sheet = .styles }
                 // A chord sketch in the song's key: a proposal, written only by Add to Track.
-                Button("Idea…", systemImage: "lightbulb") { router.sheet = .idea }
+                Button(StudioPlace.idea.title, systemImage: "lightbulb") { router.sheet = .idea }
             }
-            Section("Export") {
+            Section(StudioPlace.playAndSyncSection.title) {
+                // Every track at its pan's place around you, for headphones (Recovery 5). Only what
+                // you hear: the song and the stereo export stay as they are.
+                Toggle(isOn: Binding(get: { engine.headphoneSpatial }, set: { engine.setHeadphoneSpatial($0) })) {
+                    Label("Headphone Spatial Monitor", systemImage: "headphones")
+                }
+                // Wireless headphones play later than they report: tap along once on the speaker
+                // and once on them (week 50).
+                Button("Headphone Offset…", systemImage: "ear") { router.sheet = .outputOffset }
+                // Flow from the song itself, next to the other things a tempo can follow — before,
+                // only the Instrument page could turn it on (hidden-features audit 2026-11-20, #3).
+                if let flow {
+                    Toggle(isOn: Binding(get: { flow.lock == .flow }, set: { flow.setLock($0 ? .flow : .fixed) })) {
+                        Label("Follow Pulse (Flow)", systemImage: "heart")
+                    }
+                    .disabled(!flow.canFlow && flow.lock != .flow)
+                }
+            }
+            Section(StudioPlace.exportSection.title) {
                 // Why the entries below are dimmed, as a line of the menu that cannot be tapped
                 // (W18, m15): a song like Four Tracks opens with every one of them off.
                 if let reason = exportWaitReason { Text(reason) }
@@ -1485,39 +1507,7 @@ struct SongMenu: View {
                     .disabled(documents.isExporting || VideoPlan.program(of: store.project).isEmpty)
                 moreFormatsMenu
             }
-            Section("Play and Sync") {
-                // Every track at its pan's place around you, for headphones (Recovery 5). Only what
-                // you hear: the song and the stereo export stay as they are.
-                Toggle(isOn: Binding(get: { engine.headphoneSpatial }, set: { engine.setHeadphoneSpatial($0) })) {
-                    Label("Headphone Spatial Monitor", systemImage: "headphones")
-                }
-                // Wireless headphones play later than they report: tap along once on the speaker
-                // and once on them (week 50).
-                Button("Headphone Offset…", systemImage: "ear") { router.sheet = .outputOffset }
-                // Flow from the song itself, next to the other things a tempo can follow — before,
-                // only the Instrument page could turn it on (hidden-features audit 2026-11-20, #3).
-                if let flow {
-                    Toggle(isOn: Binding(get: { flow.lock == .flow }, set: { flow.setLock($0 ? .flow : .fixed) })) {
-                        Label("Follow Pulse (Flow)", systemImage: "heart")
-                    }
-                    .disabled(!flow.canFlow && flow.lock != .flow)
-                }
-            }
-            Section("Connect") {
-                // OSC, ADM-OSC, Art-Net and sACN out (wave W4): every one off until switched on there.
-                Button("Connections…", systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }
-                Button("Light Show…", systemImage: "light.max") { router.sheet = .lightShow }
-                // Clock out and in, MPE Out, MIDI 2.0, Network MIDI and timecode, in one submenu.
-                midiMenu
-                // The body as a source (wave W1): off until chosen here — the chest strap or the rear
-                // camera, one at a time; only then does iOS ask for Bluetooth or the camera. The pulse
-                // shows beside Record while it is measured.
-                BodySourceMenu()
-                Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
-                // Phones in one room play to one bar (W16): off until the musician hosts or joins.
-                Button("Jam…", systemImage: "person.2.wave.2") { router.sheet = .jam }
-            }
-            Section("App") {
+            Section(StudioPlace.appSection.title) {
                 if agent.isOffered {
                     Button("Assistant…", systemImage: "text.bubble") { router.sheet = .agent }
                 }
@@ -1555,8 +1545,7 @@ struct SongMenu: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Song \(documents.songTitle)")
-        // What the menu holds, by its sections, not only its first two entries (W18, m16).
-        .accessibilityHint("Songs, export, sync, connections and About. Songs save automatically.")
+        .accessibilityHint("Start or open a song, join a jam, choose body sources or lights, compose and export. Songs save automatically.")
         .onAppear { documents.refresh() }
     }
 
