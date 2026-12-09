@@ -58,7 +58,7 @@
 ## Release and CI blockers
 
 - **PR #565**: native macOS/AUv3, visionOS and tvOS unsigned build jobs passed, but the paired Watch/iPhone command test failed with **Unconfirmed play** and the HAP media job failed its decoded reference-length check; [run 48078603714](https://github.com/vibrationalforce/Echoelmusic/actions/runs/48078603714). No physical device completion is implied.
-- **PR #569**: Linux, browser mixer and secret scan passed in the reviewed snapshot. Apple/iOS jobs were not all finished in that snapshot.
+- **PR #569**: Echoel Studio, Linux, browser mixer and secret scan passed; the Apple platforms run [48086358816](https://github.com/vibrationalforce/Echoelmusic/actions/runs/48086358816) failed in two jobs: the paired Watch/iPhone transport test and the Apple media decoded reference (re-read 2026-12-09).
 - **PR #574 / #575**: newer isolated feature drafts; pending full CI and physical acceptance.
 - **TestFlight 1.0 (10101)**: Apple-side `VALID` does not mean installed. Tester group availability remains unconfirmed and user reports no visible build after 10098; [#564](https://github.com/vibrationalforce/Echoelmusic/pull/564).
 - **Private Claude context**: `echoelmusic-intern/Syng-merge-1` was README-only; memory/control-plane tree resides on open private PR #3. Never claim implicit access.
@@ -72,7 +72,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ID | Musician action / feature | Evidence | Source | Independent acceptance |
 |---|---|---|---|---|
 | ST-049 | **16 rule-based Song Tools** — Song-Tool auswählen und vorgeschlagene Änderung mit Vorschau/Apply/Undo prüfen | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | preview/apply/discard and no-op |
-| ST-050 | **Optional on-device language proposals** — On-device Sprachvorschlag erzeugen, Song-Aktion vor Übernahme kontrollieren | `CI_PASS_CANDIDATE` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | device availability, model output, preview and undo |
+| ST-050 | **Optional on-device language proposals** — On-device Sprachvorschlag erzeugen, Song-Aktion vor Übernahme kontrollieren | `CI_PASS_CANDIDATE` | [pr560](https://github.com/vibrationalforce/Echoelmusic/pull/560) | device availability, model output, preview and undo |
 | ST-051 | **Atomic multi-action language plans** — Mehrere vorgeschlagene Änderungen als EIN atomisches Undo bearbeiten | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | ordered preview and one transaction |
 | ST-052 | **Typed intent and prompt boundaries** — Manipulativen Clip-/Spurnamen in der Agenten-Songbeschreibung unverändert als Daten behandeln | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | malicious metadata and actual model |
 | ST-053 | **Optional MLX inference** — Lokales MLX-Modell bei vorhandenem Gerät aktivieren und Latenz/Speicher messen | `RESEARCH_ONLY` | [pr468](https://github.com/vibrationalforce/Echoelmusic/pull/468) | availability, memory, latency, license |
@@ -222,7 +222,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 
 | ID | Musician action / feature | Evidence | Source | Independent acceptance |
 |---|---|---|---|---|
-| ST-017 | **MIDI/MPE/UMP** — MIDI/MPE-Controller spielen, Performance aufzeichnen und MIDI-/UMP-Daten prüfen | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | external controller and note-off |
+| ST-017 | **MIDI/MPE/UMP** — MIDI/MPE-Controller spielen, Performance aufzeichnen und MIDI-/UMP-Daten prüfen | `SOURCE_CANDIDATE` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | external controller and note-off |
 | ST-018 | **Piano roll, lasso, automation, keyboard** — Notes-Editor öffnen, Noten markieren, Lasso und Automation benutzen, Undo und Accessibility | `MIXED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | touch, VoiceOver, exact Undo |
 | ST-073 | **14-bit pitchbend and controllers preserved** — Import MIDI controller phrase, edit, save and export | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Decode all original 14-bit values and channel maps after roundtrip |
 | ST-074 | **MIDI 2.0 performance retention** — Record or import UMP-compatible events and preserve expression | `DRAFT_ONLY` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Compare timestamped MIDI 2.0/UMP events with external controller |
@@ -243,7 +243,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 | ST-101 | **visionOS spatial role** — Place a song track in an immersive scene | `CI_PASS_CANDIDATE` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Unsigned visionOS build passes; actual headset, tracking and output pending |
 | ST-102 | **tvOS stage-monitor role** — Show stage playback/visuals on Apple TV | `CI_PASS_CANDIDATE` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Unsigned tvOS build passes; real display/controller sync pending |
 | ST-103 | **Watch and iPhone command confirmation** — Play/Stop from paired Watch and verify acknowledged state | `BLOCKED_CI` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) | Apple CI 48078603714: unconfirmed Play ACK, despite phone status Playing; verify command-ID lease |
-| ST-104 | **Watch transport retransmission candidate** — Retry lost Play/Stop ACK by exact command ID | `DRAFT_ONLY` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | Paired 10-second acceptance from target #573 remains separate; no device claim |
+| ST-104 | **Watch transport retransmission candidate** — Retry lost Play/Stop ACK by exact command ID | `BLOCKED_CI` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | CI run 48086358816 on pr569: job "Native Watch and paired iPhone (unsigned)" failed at "Build the companion and verify transport on a paired simulator"; no device claim |
 | ST-105 | **iPad multitasking and external devices** — Edit/record in split view with USB audio and keyboard | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | Physical iPad multitasking, hardware route changes and VoiceOver |
 | ST-106 | **Android companion/app** — Open and play shared song in native Android client | `PROPOSED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | Android MIDI/audio latency, permissions, codec, JNI, legal toolchain tests |
 | ST-107 | **Windows native workstation** — Load same song and native audio/MIDI plug-ins on Windows | `PROPOSED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | WASAPI/ASIO routing, installer, VST host support, golden DSP tests |
@@ -289,7 +289,7 @@ The `source` column identifies the pinned branch evidence, not a feature release
 
 | ID | Musician action / feature | Evidence | Source | Independent acceptance |
 |---|---|---|---|---|
-| ST-120 | **TestFlight build 1.0 (10101) presence** — Confirm Apple processing and accessible tester-group installation | `RELEASE_VALID_ACCESS_UNKNOWN` | [pr564](https://github.com/vibrationalforce/Echoelmusic/pull/564) | ASC VALID recorded; betaGroups read hit 403; user device still reports 10098 |
+| ST-120 | **TestFlight build 1.0 (10101) presence** — Confirm Apple processing and accessible tester-group installation | `RELEASE_VALID_ACCESS_UNKNOWN` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) | ASC VALID recorded; betaGroups read hit 403; user device still reports 10098 |
 | ST-121 | **Apple certificate preservation** — Sign a studio archive without revoking existing dev certificates | `DRAFT_ONLY` | [pr562](https://github.com/vibrationalforce/Echoelmusic/pull/562) | Validate on actual signing runner and account; offline tests are insufficient |
 | ST-122 | **Xcode 27 iOS and Watch acceptance** — Compile integrated candidate and paired Watch on Xcode 27 runner | `DRAFT_ONLY` | [pr573](https://github.com/vibrationalforce/Echoelmusic/pull/573) | Pin exact source SHA, inspect simulator pair and Play/Stop behavior, no upload |
 
@@ -338,9 +338,9 @@ The `source` column identifies the pinned branch evidence, not a feature release
 
 | ID | Musician action / feature | Evidence | Source | Independent acceptance |
 |---|---|---|---|---|
-| ST-060 | **Browser creative workspace** — Song im Web öffnen, bearbeiten, als Kopie exportieren und in nativem Studio laden | `INDEPENDENT_REFERENCE_CANDIDATE` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | common open document and command model |
+| ST-060 | **Browser creative workspace** — Song im Web öffnen, bearbeiten, als Kopie exportieren und in nativem Studio laden | `SOURCE_CANDIDATE` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | common open document and command model |
 | ST-062 | **One Clock web page** — One Clock im Browser starten, Stumm/Resume und Zeitabweichungen messen | `DRAFT_ONLY` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) | test in browsers and on devices; cross-device clock measurement and correction remain open |
-| ST-078 | **Offline browser mixer roundtrip** — Open .echoel → pan/mute/solo/tempo edit → export copy → reopen native | `INDEPENDENT_REFERENCE_CANDIDATE` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | Chromium/Firefox/WebKit 12 cases; compare exact native file commands; no full web DAW claim |
+| ST-078 | **Offline browser mixer roundtrip** — Open .echoel → pan/mute/solo/tempo edit → export copy → reopen native | `CI_PASS_CANDIDATE` | [pr569](https://github.com/vibrationalforce/Echoelmusic/pull/569) | CI only: three browser engines run one roundtrip test each on a hand-made format 5 fixture; no native reopen in CI; not an independent reference |
 
 ## Entry-point pins (2026-12-09)
 
@@ -354,9 +354,9 @@ Counts: NOT_FOUND 2, PARTIAL 23, PINNED 10, PINNED_CORE 2.
 - ST-007 `PINNED` — entry=App/Views/StandardEffectPanel.swift:36 KeyInputField path=.setInsertKeyInput tests=KeyInputTests (4, >10 dB duck), CompressorKeyKernelTests, SquishKeyKernelTests, InsertTests.
 - ST-008 `PARTIAL` — entry=StandardEffectPanel.swift:89 Vary, :45 Randomize, :64 XY Pad tests=RandomizeEffectTests, EffectPresetGeneratorTests, EffectPadTests (2), EffectVariationTests, EffectPresetsTests. Remaining: Vary and preset choose + undo untested (PluginHost in App).
 - ST-009 `PARTIAL` — entry=App/Views/EffectsView.swift:254 add, :210 bypass tests=GranularFreezeKernelTests (2), MultibandLimiterKernelTests (2), StoredNamesTests, InsertTests. Remaining: no audible bypass test (needs an App test target, i.e. a founder-gated project.yml change), no freeze state reload test.
-- ST-010 `PINNED` — entry=StandardEffectPanel.swift:34 Use Song Key path=writer.setGroup tests=StandardEffectUnitTests testTheHarmonizerTakesTheSongsKeyThroughItsHost, EffectKernelTests (4), PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests.
+- ST-010 `PINNED` — entry=StandardEffectPanel.swift:110/136 Use Song Key path=writer.setGroup tests=StandardEffectUnitTests testTheHarmonizerTakesTheSongsKeyThroughItsHost, EffectKernelTests (4), PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests.
 - ST-016 `PARTIAL` — entry=StudioView.swift:1041 record path=RecordController.record :197 tests=RecordingTests (2), LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test.
-- ST-017 `PINNED` — entry=StudioView.swift:1990/1994 MIDI 2.0 toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests (5), MPEPerformanceTests (5), UMPTests (19), MPELiveThruTests, MPEZoneTests.
+- ST-017 `PINNED` — entry=StudioView.swift:1990/1994 MIDI 2.0 toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests (5), MPEPerformanceTests (5), UMPTests (18), MPELiveThruTests, MPEZoneTests.
 - ST-018 `PARTIAL` — entry=App/Views/ClipEditorView.swift:599 Lasso, AutomationViews.swift:184/199 tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests. Automation add/delete/nudge point logic: Core + 4 tests in draft #595 (CI pending). Remaining: keyboard bindings untested.
 - ST-019 `PINNED` — entry=App/Views/SessionView.swift:230 Loop Points -> LoopPointsView.swift:143 path=documents.attempt "Change Loop Points" tests=LoopPointsTests (3), ClipWarpTests, AudioClipLoopPointsTests (2), ClipWarpPlaybackTests (3).
 - ST-020 `PARTIAL` — entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests (4), EngineCoreTests (3), StemRenderTests, DelayCompensationTests, MixModulationTests. Remaining: reset action and master fader audio change untested.
