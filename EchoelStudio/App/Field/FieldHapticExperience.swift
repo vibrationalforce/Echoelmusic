@@ -42,26 +42,46 @@ private final class LocalFieldHapticOutput: FieldHapticOutput {
     private enum OutputError: Error { case stopped }
 }
 
-/// The sensor-free, device-local Field experience. Poll only while this panel is armed and playing.
+/// Combine the live Field with opt-in beat accents on the built-in actuator.
 struct FieldHapticExperience: View {
     let close: () -> Void
     @Environment(AudioEngine.self) private var audio
     @Environment(ProjectStore.self) private var store
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var haptics = FieldHaptics(output: LocalFieldHapticOutput())
+
+    private enum Accent: String, CaseIterable {
+        case beat = "Beat"
+        case level = "Audio level"
+        case breath = "Breath"
+    }
+
+    @State private var accent = Accent.beat
+    @State private var pictureChoice: Bool?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 Button("Back to Field") { haptics.mute(); close() }
                 Text("Beat Haptics").font(.headline).accessibilityAddTraits(.isHeader)
-                Text("Feel the song’s beats on this device while this view is open.")
+                Toggle("Show Field", isOn: Binding(get: { showsPicture }, set: { pictureChoice = $0 }))
+                if showsPicture {
+                    FieldView().aspectRatio(16.0 / 9.0, contentMode: .fit)
+                }
+                JamCueControls()
                 if haptics.available {
                     Toggle("Device haptics", isOn: Binding(
                         get: { haptics.state == .armed },
                         set: { if $0 { haptics.arm() } else { haptics.mute() } }
                     ))
                     .disabled(haptics.limit == 0 || phase != .active)
+                    Picker("Shape each beat with", selection: $accent) {
+                        ForEach(Accent.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    if accent == .breath {
+                        NoteText("Uses the breath signal from an active Body source. Beats stay muted when the signal is missing.")
+                    }
                     let percent = Int((100 * haptics.limit).rounded())
                     Text("Intensity limit · \(percent)%")
                     Slider(value: Binding(get: { haptics.limit }, set: { haptics.setLimit($0) }),
@@ -88,7 +108,7 @@ struct FieldHapticExperience: View {
                 if heard.isFinite, heard >= 0, heard <= Double(MusicalTime.maximumTick) {
                     haptics.observe(tick: TimelineGeometry.tick(clamping: heard),
                                     meter: audio.playedMeterMap(of: project),
-                                    uptime: ProcessInfo.processInfo.systemUptime)
+                                    uptime: ProcessInfo.processInfo.systemUptime, strength: strength)
                 }
                 do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
             }
@@ -96,6 +116,18 @@ struct FieldHapticExperience: View {
         .onChange(of: audio.isPlaying) { _, playing in if !playing { haptics.transportStopped() } }
         .onChange(of: phase) { _, value in if value != .active { haptics.mute() } }
         .onDisappear { haptics.mute() }
+    }
+
+    private var showsPicture: Bool { pictureChoice ?? !reduceMotion }
+
+    private var strength: Double? {
+        switch accent {
+        case .beat: return 1
+        case .level:
+            let peak = audio.meterLevel(nil)
+            return Double(max(0, max(peak.left, peak.right))).squareRoot()
+        case .breath: return audio.modulation.value(.breath)
+        }
     }
 
     private var status: String {
