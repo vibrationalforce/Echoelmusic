@@ -18,7 +18,8 @@
     "owner_path_audit": "Exact path existence checked against complete Git trees of #569, #574 and #575 on 2026-12-08. A present path does not prove a feature or normal UI route. UNMAPPED indicates no proven file owner.",
     "cross_branch_path_limit": "PR #574 and #575 are siblings, not present in the #569 candidate. Ownership existence on each does not imply integration.",
     "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git.",
-    "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass."
+    "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass.",
+    "newest_valid_build": 10101
   },
   "provenance_refs": {
     "main": "034665ba74aeed02d8570b29101f5e60408d1662",
@@ -6792,7 +6793,7 @@
       "id": "ST-143",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -6807,7 +6808,7 @@
           "state": "NONE"
         },
         "device_host_acceptance": {
-          "state": "PASS_EARLIER_BUILD",
+          "state": "PARTIAL_EARLIER_BUILD",
           "current_candidate": "NOT_TESTED",
           "history": [
             {
@@ -6816,15 +6817,15 @@
               "commit": "1f94906fe99f982ec803885772a26bc954c2530e",
               "device": "iPhone, Bluetooth output",
               "verdict": "PARTIAL",
-              "observed": "One 10 s window: render load peak 0.017, no gaps. Only one window."
+              "observed": "Read from the diagnostics log; the visible Show Render Load control did not exist in this build. One 10 s window: render load peak 0.017, no gaps. Only one window."
             },
             {
               "date": "2026-11-06",
               "build": 10063,
               "commit": "7f4093721e4114e9e8a0f2bbc762ec4ab3f789f1",
               "device": "iPhone, Bluetooth output",
-              "verdict": "PASS",
-              "observed": "10 min: render load peak at most 0.041, no gaps; after an interruption the engine ran again in 0.19 s."
+              "verdict": "PARTIAL",
+              "observed": "Read from the diagnostics log; the visible Show Render Load control did not exist in this build. 10 min: render load peak at most 0.041, no gaps; after an interruption the engine ran again in 0.19 s."
             }
           ]
         },
@@ -6858,7 +6859,7 @@
       "id": "ST-144",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -6878,8 +6879,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -7201,7 +7202,7 @@
       "id": "ST-151",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -7221,8 +7222,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -7299,7 +7300,7 @@
       "id": "ST-153",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -7319,8 +7320,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -7789,7 +7790,7 @@
       "id": "ST-163",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -7809,8 +7810,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -7832,7 +7833,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:189",
+        "found": "door=App/Views/MediaBrowserView.swift:489",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-164",
@@ -8100,7 +8101,7 @@
       "id": "ST-169",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -8443,7 +8444,7 @@
       "id": "ST-176",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -8463,8 +8464,8 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
-          "build": "10101"
+          "state": "NOT_IN_UPLOADED_BUILD",
+          "build": null
         }
       }
     },
@@ -8688,7 +8689,7 @@
       "id": "ST-181",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -8737,7 +8738,7 @@
       "id": "ST-182",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_MAIN"
+          "state": "OWNER_PATH_ON_CANDIDATE"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -8795,8 +8796,8 @@
   },
   "dimension_semantics": {
     "implementation": {
-      "OWNER_PATH_ON_MAIN": "The mapped owner file exists on main. A file is not the feature; see integration.",
-      "OWNER_PATH_ON_CANDIDATE": "The mapped owner file exists on the #601 candidate tree, not on main.",
+      "OWNER_PATH_ON_MAIN": "The mapped owner file exists on main; for a DOOR_FOUND row every door line also stands on main. A file is not the feature; see integration.",
+      "OWNER_PATH_ON_CANDIDATE": "The mapped owner file exists on the #601 candidate tree but not on main, or for a DOOR_FOUND row a door line stands only on the candidate.",
       "DRAFT_UNMAPPED": "Draft work without a proven owner file on the candidate tree.",
       "PROPOSED": "Requirement or architecture intention only.",
       "RESEARCH": "Research or feasibility only; no implementation intended yet.",
@@ -8828,8 +8829,8 @@
       "NEVER_TESTED_ON_RECORD": "No device or host result recorded for any build."
     },
     "distribution": {
-      "OWNER_PATH_IN_UPLOADED_BUILD": "The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed). A file is not proof the feature was in it.",
-      "NOT_IN_UPLOADED_BUILD": "The owner file did not exist in the source of the newest VALID build.",
+      "OWNER_PATH_IN_UPLOADED_BUILD": "The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed); for a DOOR_FOUND row every door line also stood there. A file is not proof the feature was in it.",
+      "NOT_IN_UPLOADED_BUILD": "The owner file did not exist in the source of the newest VALID build, or for a DOOR_FOUND row a door line was not in it.",
       "NOT_DISTRIBUTED": "Proposed, research, deferred or unmapped: not in any build."
     }
   }

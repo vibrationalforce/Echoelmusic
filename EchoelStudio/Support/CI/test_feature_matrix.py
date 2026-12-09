@@ -2,6 +2,7 @@
 """Negative and positive checks for the public Studio feature evidence contract."""
 from __future__ import annotations
 import copy
+import subprocess
 import json
 import runpy
 import unittest
@@ -145,6 +146,46 @@ class StudioMatrixContractTests(unittest.TestCase):
         row["entry_pin"]["found"] = "door=App/Views/StudioView.swift:999999"
         self.assertTrue(any("does not exist in this tree" in x for x in VALIDATE(d, MD, STUDIO.parent)))
         self.assertEqual(VALIDATE(DATA, MD, STUDIO.parent), [])
+
+    def _with_history(self, entries):
+        d = copy.deepcopy(DATA)
+        row = next(r for r in d["rows"] if r["dimensions"]["device_host_acceptance"]["history"])
+        row["dimensions"]["device_host_acceptance"]["history"] = entries
+        row["dimensions"]["device_host_acceptance"]["state"] = "PASS_EARLIER_BUILD"
+        return d
+
+    def _entry(self, **over):
+        e = {"date": "2026-11-06", "build": 10063, "commit": "UNMEASURED", "device": "iPhone",
+             "verdict": "PASS", "observed": "played"}
+        e.update(over)
+        return e
+
+    def test_a_build_newer_than_any_uploaded_build_fails(self):
+        d = self._with_history([self._entry(build=99999)])
+        self.assertTrue(any("newer than the newest VALID build" in x for x in VALIDATE(d, MD)))
+
+    def test_a_result_dated_after_the_snapshot_fails(self):
+        d = self._with_history([self._entry(date="2031-01-01")])
+        self.assertTrue(any("after the snapshot" in x for x in VALIDATE(d, MD)))
+
+    def test_results_out_of_build_order_fail(self):
+        d = self._with_history([self._entry(build=10070), self._entry(build=10063)])
+        self.assertTrue(any("not in build order" in x for x in VALIDATE(d, MD)))
+
+    def test_a_result_from_a_commit_that_cut_no_build_fails(self):
+        head = subprocess.run(["git", "-C", str(STUDIO), "rev-list", "-1", "HEAD", "--", ":/docs/index.html"],
+                              capture_output=True, text=True).stdout.strip()
+        if len(head) != 40:
+            self.skipTest("no git history in this checkout")
+        d = self._with_history([self._entry(commit=head)])
+        self.assertTrue(any("changed EchoelStudio/RELEASE" in x for x in VALIDATE(d, MD, STUDIO.parent)))
+
+    def test_a_door_line_without_label_text_fails(self):
+        d = copy.deepcopy(DATA)
+        row = next(r for r in d["rows"] if (r.get("entry_pin") or {}).get("verdict") == "DOOR_ONLY")
+        row["entry_pin"]["found"] = "door=App/Views/StudioView.swift:1"
+        self.assertTrue(any("carries no label text" in x for x in VALIDATE(d, MD, STUDIO.parent)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

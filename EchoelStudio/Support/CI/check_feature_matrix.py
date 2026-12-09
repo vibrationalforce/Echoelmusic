@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -108,7 +109,9 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
             errors.append(f"{id_}: blocked status lacks a reproducible failing criterion")
         if row.get("status") == "RELEASED" or row.get("device_status") == "SHIPPED":
             errors.append(f"{id_}: this dated audit has no proof for shipped row status")
-        errors.extend(_dimension_errors(id_, row.get("dimensions"), semantics))
+        errors.extend(_dimension_errors(id_, row.get("dimensions"), semantics,
+                                        (data.get("metadata") or {}).get("newest_valid_build"),
+                                        str(data.get("snapshot_date", ""))))
     if len(domains) < 20:
         errors.append("domain coverage unexpectedly shrank")
     for row in rows:
@@ -125,8 +128,19 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
                 errors.append(f"{row.get('id')}: a found door names no file:line")
             for path, line in doors:
                 f = root / "EchoelStudio" / path
-                if not f.is_file() or int(line) > len(f.read_text(encoding="utf-8").splitlines()):
+                lines = f.read_text(encoding="utf-8").splitlines() if f.is_file() else []
+                if not 1 <= int(line) <= len(lines):
                     errors.append(f"{row.get('id')}: door {path}:{line} does not exist in this tree")
+                elif not DOOR_MARK.search(lines[int(line) - 1]):
+                    errors.append(f"{row.get('id')}: door {path}:{line} carries no label text, "
+                                  "accessibility action or keyboard shortcut")
+        for row in rows:
+            history = ((row.get("dimensions") or {}).get("device_host_acceptance") or {}).get("history") or []
+            for h in history:
+                sha = str(h.get("commit", "")) if isinstance(h, dict) else ""
+                if SHA.fullmatch(sha) and not _is_release_commit(root, sha):
+                    errors.append(f"{row.get('id')}: device result commit {sha[:9]} is not a commit "
+                                  "that changed EchoelStudio/RELEASE in this repository")
     md_ids = VISIBLE_ID.findall(markdown)
     if len(md_ids) != len(rows) or set(md_ids) != ids or len(md_ids) != len(set(md_ids)):
         errors.append("Markdown/JSON mismatch: IDs absent, extra or duplicated")
@@ -145,10 +159,20 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
 HISTORY_VERDICTS = {"PASS", "PARTIAL", "FAIL"}
 HISTORY_DATE = re.compile(r"(by )?\d{4}-\d{2}-\d{2}")
 LAST_VERDICT_STATE = {"PASS": "PASS_EARLIER_BUILD", "PARTIAL": "PARTIAL_EARLIER_BUILD", "FAIL": "FAIL_EARLIER_BUILD"}
-DOOR = re.compile(r"(App/[\w/]+\.swift|Core/[\w/]+\.swift):(\d+)")
+DOOR = re.compile(r"((?:App|Core|Engine|DSP|Plugins)/[\w/]+\.swift):(\d+)")
+# What makes a source line a door: a quoted title, or a system gesture or key bound to an action.
+DOOR_MARK = re.compile(r'"[^"]*[A-Za-z][^"]*"|\.accessibilityAction\(|\.keyboardShortcut\(')
 
 
-def _dimension_errors(id_: str, dims: object, semantics: dict) -> list[str]:
+def _is_release_commit(root: Path, sha: str) -> bool:
+    """A TestFlight build is cut by changing EchoelStudio/RELEASE; its source commit did that."""
+    run = subprocess.run(["git", "-C", str(root), "show", "--name-only", "--format=", sha],
+                         capture_output=True, text=True)
+    return run.returncode == 0 and "EchoelStudio/RELEASE" in run.stdout.split("\n")
+
+
+def _dimension_errors(id_: str, dims: object, semantics: dict, newest: object = None,
+                      snapshot: str = "") -> list[str]:
     """Six dimensions, each in a declared state; device results name their build."""
     if not isinstance(dims, dict):
         return [f"{id_}: dimensions missing"]
@@ -173,6 +197,13 @@ def _dimension_errors(id_: str, dims: object, semantics: dict) -> list[str]:
                           "TestFlight build, device, observed and PASS/PARTIAL/FAIL")
         elif not (SHA.fullmatch(str(h.get("commit", ""))) or h.get("commit") == "UNMEASURED"):
             errors.append(f"{id_}: a device result names its source commit as a full SHA or UNMEASURED")
+        elif type(newest) is not int or h["build"] > newest:
+            errors.append(f"{id_}: build {h['build']} is newer than the newest VALID build {newest!r}")
+        elif snapshot and str(h["date"]).removeprefix("by ") > snapshot:
+            errors.append(f"{id_}: a device result dated {h['date']} lies after the snapshot {snapshot}")
+    builds = [h["build"] for h in history if isinstance(h, dict) and type(h.get("build")) is int]
+    if builds != sorted(builds):
+        errors.append(f"{id_}: device results are not in build order, so the last one is not the newest")
     if history and isinstance(history[-1], dict):
         expected = LAST_VERDICT_STATE.get(history[-1].get("verdict"))
         if expected and device.get("state") != expected:
