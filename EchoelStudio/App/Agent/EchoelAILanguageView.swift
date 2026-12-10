@@ -17,10 +17,10 @@ struct EchoelAILanguageView: View {
     @State private var work: Task<Void, Never>?
     @State private var token = UUID()
 
-    private var available: Bool {
-        if case .available = SystemLanguageModel.default.availability { return true }
-        return false
-    }
+    /// From the app's one adapter, so this screen and Film Director give the same reason.
+    private var status: OnDeviceModelStatus { OnDeviceModel.status }
+
+    private var available: Bool { status.isAvailable }
 
     var body: some View {
         Form {
@@ -36,7 +36,7 @@ struct EchoelAILanguageView: View {
                         Button("Cancel") { cancel(); tell("Request cancelled.") }
                     }
                 } else {
-                    Text("The language model is unavailable on this device. Use Song Tools or Composition Plan instead.")
+                    Text(status.sentence + " Use Song Tools or Composition Plan instead.")
                 }
             } header: {
                 Text("On-device assistant")

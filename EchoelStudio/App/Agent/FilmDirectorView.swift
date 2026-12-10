@@ -50,9 +50,10 @@ private struct WrittenFilm {
 @MainActor
 func prepareFilmStoryboard(_ brief: String) async throws -> (board: FilmStoryboard, usedModel: Bool, modelStatus: String) {
     try Task.checkCancellation()
-    var status = "The local language model is unavailable."
+    let model = OnDeviceModel.status
+    var status = model.sentence
     #if canImport(FoundationModels)
-    if #available(iOS 26.0, *), case .available = SystemLanguageModel.default.availability {
+    if #available(iOS 26.0, *), model.isAvailable {
         do {
             let board = try await draftFilmStoryboard(brief)
             try Task.checkCancellation()
