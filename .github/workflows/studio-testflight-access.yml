@@ -1,0 +1,78 @@
+name: Studio TestFlight access (read-only)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-testflight-access.yml'
+      - 'scripts/asc-beta.rb'
+      - 'scripts/asc_platforms.rb'
+      - 'scripts/asc_public_report.rb'
+      - 'scripts/tests/test_asc*rb'
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Existing iOS build number (no upload)
+        required: true
+        default: '10101'
+        type: string
+      version:
+        description: Existing marketing version
+        required: true
+        default: '1.0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate read-only client and public report without secrets
+        run: |
+          ruby -c scripts/asc-beta.rb
+          ruby scripts/asc_platforms.rb --selftest
+          ruby scripts/tests/test_asc_beta_platforms.rb
+          ruby scripts/tests/test_asc_public_report.rb
+
+  access:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'vibrationalforce/Echoelmusic' && github.ref == 'refs/heads/main'
+    needs: offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: studio-testflight-access
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install pinned JWT dependency (no Apple credentials in this step)
+        run: gem install jwt -v 2.10.2 --no-document --user-install
+      - name: Check existing iOS build and group offer (GET only)
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          APP_ID: '6757957358'
+          ASC_PUBLIC_REPORT: '1'
+          BUILD: ${{ inputs.build }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$BUILD" =~ ^[0-9]{1,12}$ && "$VERSION" =~ ^[0-9]{1,6}(\.[0-9]{1,6}){0,2}$ ]]; then
+            echo '::error::Invalid build or version.'
+            exit 3
+          fi
+          # No raw response bodies, group names, exception traces, or tester data in public logs.
+          status=0
+          ruby scripts/asc-beta.rb platforms "$BUILD" "$VERSION" >/dev/null 2>&1 || status=$?
+          if [ ! -s "$GITHUB_STEP_SUMMARY" ]; then
+            printf '%s\n' '## TestFlight access unverified' 'No safe status report was produced; check App Store Connect access.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Read-only access verdict: $status (0=all offered, 1=not offered, 2=open, 3=error). See summary."
+          exit "$status"
