@@ -8672,7 +8672,7 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
+        "tree": "main",
         "found": "door=App/Intents/StudioIntents.swift:189, App/Intents/StudioIntents.swift:215",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
