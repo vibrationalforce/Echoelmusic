@@ -66,6 +66,43 @@ public enum ShortcutCommands {
         return commands
     }
 
+    /// Mutes `track`, or unmutes it when it is muted. Built by the assistant's own mix action, so a
+    /// spoken request and EchoelAI refuse the same things; `muted` is what the track will be.
+    public static func toggleMute(_ track: TrackID, in project: Project) throws -> (commands: [Command], muted: Bool) {
+        guard let index = project.tracks.firstIndex(where: { $0.id == track }) else {
+            throw Failure.invalid("That track is no longer in the open song.")
+        }
+        let muted = !project.tracks[index].mixer.isMuted
+        // By number: the one reference `AgentTools.track` resolves without asking which one.
+        let commands = try agent(.mix(track: String(index + 1), volumeDB: nil, pan: nil, mute: muted, solo: nil),
+                                 in: project)
+        return (commands, muted)
+    }
+
+    /// One sentence for Siri to say when a request is not done, never the type's own dump. A
+    /// refusal the song gives reads as it does in the studio (`CommandError.sentence`).
+    public static func sentence(for error: any Error) -> String {
+        switch error {
+        case let failure as Failure: failure.description
+        case let refused as CommandError: refused.sentence
+        case let agent as AgentError: agent.description
+        default: "Not done: the song did not take that."
+        }
+    }
+
+    /// The tracks a spoken or typed request may mean, for Siri to offer: the track with that number
+    /// (1-based), else every track whose name contains the words, ignoring case. Any number is safe,
+    /// however large or negative; one with no track is matched as text.
+    public static func tracks(matching request: String, in project: Project) -> [Track] {
+        let wanted = request.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // `number >= 1` before `number - 1`: "-9223372036854775808" would overflow it (as in `AgentTools.track`).
+        if let number = Int(wanted), number >= 1, number <= project.tracks.count {
+            return [project.tracks[number - 1]]
+        }
+        guard !wanted.isEmpty else { return project.tracks }
+        return project.tracks.filter { $0.name.lowercased().contains(wanted) }
+    }
+
     /// The scene a spoken number names, 1-based in the session's order.
     public static func scene(number: Int, in project: Project) throws -> SceneID {
         guard number >= 1, number <= project.scenes.count else {

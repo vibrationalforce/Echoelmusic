@@ -37,7 +37,7 @@ final class StudioIntentBridge {
         do {
             try store.perform(commands, title: title)
         } catch {
-            throw IntentFailure("The song did not take that: \(error).")
+            throw IntentFailure(ShortcutCommands.sentence(for: error))
         }
     }
 }
@@ -51,8 +51,7 @@ struct IntentFailure: Error, CustomLocalizedStringResourceConvertible {
 
 private func failure(_ error: Error) -> IntentFailure {
     if let failure = error as? IntentFailure { return failure }
-    if let shortcut = error as? ShortcutCommands.Failure { return IntentFailure(shortcut.description) }
-    return IntentFailure("\(error)")
+    return IntentFailure(ShortcutCommands.sentence(for: error))
 }
 
 // MARK: - Entities
@@ -87,10 +86,8 @@ struct TrackQuery: EntityStringQuery {
 
     func entities(matching string: String) async throws -> [TrackEntity] {
         await MainActor.run {
-            let tracks = StudioIntentBridge.shared.store?.project.tracks ?? []
-            let wanted = string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if let number = Int(wanted), tracks.indices.contains(number - 1) { return [TrackEntity(tracks[number - 1])] }
-            return tracks.filter { $0.name.lowercased().contains(wanted) }.map(TrackEntity.init)
+            guard let project = StudioIntentBridge.shared.store?.project else { return [] }
+            return ShortcutCommands.tracks(matching: string, in: project).map(TrackEntity.init)
         }
     }
 
@@ -326,8 +323,9 @@ struct MuteTrackIntent: AppIntent {
             guard let found = store.project.tracks.first(where: { $0.id.description == track.id }) else {
                 throw IntentFailure("There is no track \(track.name) in the open song.")
             }
-            muted = !found.mixer.isMuted
-            try bridge.perform([.setMute(found.id, muted)], title: muted ? "Mute" : "Unmute")
+            let request = try ShortcutCommands.toggleMute(found.id, in: store.project)
+            muted = request.muted
+            try bridge.perform(request.commands, title: muted ? "Mute" : "Unmute")
         } catch {
             throw failure(error)
         }
