@@ -43,6 +43,51 @@ final class GenesisSoundDNATests: XCTestCase {
         XCTAssertThrowsError(try GenesisRecipe.read(JSONSerialization.data(withJSONObject: json)))
     }
 
+    func testRecipeRejectsMalformedCompositionMorphTarget() throws {
+        let dna = GenesisDNA(seed: 7).morphing(towards: GenesisDNA(seed: 8), amount: 1)
+        let request = Genesis.GenerationRequest(dna: dna,
+            context: MusicalContext(root: 0, scale: .major), meter: TimeSignature(4, 4))
+        let recipe = try GenesisRecipe(request: request, sound: GenesisSoundDNA(seed: 1), parts: [.chords, .melody])
+        let data = try recipe.data()
+        XCTAssertEqual(try GenesisRecipe.read(data), recipe)
+        let base = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        func edited(_ mutate: (inout [String: Any]) -> Void, amount: Double = 1) throws -> Data {
+            var root = base
+            var composition = try XCTUnwrap(root["dna"] as? [String: Any])
+            var morph = try XCTUnwrap(composition["morph"] as? [String: Any])
+            var target = try XCTUnwrap(morph["target"] as? [String: Any])
+            mutate(&target)
+            morph["target"] = target
+            morph["amount"] = amount
+            composition["morph"] = morph
+            root["dna"] = composition
+            return try JSONSerialization.data(withJSONObject: root)
+        }
+        let harmony = ["seed": 4, "evolution": 0]
+        XCTAssertThrowsError(try GenesisRecipe.read(edited { $0.removeAll() }))
+        XCTAssertThrowsError(try GenesisRecipe.read(edited { $0["melody"] = nil }))
+        XCTAssertThrowsError(try GenesisRecipe.read(edited {
+            $0["bass"] = ["seed": 1, "evolution": 0, "locked": true]
+        }))
+        XCTAssertThrowsError(try GenesisRecipe.read(edited {
+            $0["melody"] = ["seed": 1, "evolution": 0, "locked": false, "harmony": harmony]
+        }))
+        XCTAssertThrowsError(try GenesisRecipe.read(edited {
+            $0["chords"] = ["seed": 1, "evolution": 0, "locked": true, "harmony": harmony]
+        }))
+        let locked = try GenesisRecipe.read(edited {
+            $0["bass"] = ["seed": 1, "evolution": 0, "locked": true, "harmony": harmony]
+        })
+        XCTAssertEqual(locked.dna.morph?.target[.bass]?.locked, true)
+        XCTAssertEqual(try GenesisRecipe.read(edited {
+            $0["choir"] = ["seed": 1, "evolution": 0, "locked": false]
+        }), recipe)
+        XCTAssertThrowsError(try GenesisRecipe.read(edited {
+            $0["melody"] = ["seed": UInt64(UInt32.max) + 1, "evolution": 0, "locked": false]
+        }))
+        XCTAssertThrowsError(try GenesisRecipe.read(edited({ _ in }, amount: 1.01)))
+    }
+
     func testEightLayersUseCanonicalParametersRoutingCodecAndUndo() async throws {
         try await MainActor.run {
             var song = Project()

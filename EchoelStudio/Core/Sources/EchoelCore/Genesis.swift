@@ -522,8 +522,11 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             target = GenesisDNA.parts(from: try c.decode([String: PartState].self, forKey: .target))
             amount = try c.decode(Double.self, forKey: .amount)
-            guard amount.isFinite, (0...1).contains(amount) else {
-                throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "A morph amount lies in 0 … 1."))
+            guard amount.isFinite, (0...1).contains(amount),
+                  Set(target.keys) == Set(Genesis.Part.allCases),
+                  target.allSatisfy({ $0.value.fits($0.key) }) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath,
+                    debugDescription: "A Genesis morph needs every part, valid locks and an amount in 0 … 1."))
             }
         }
     }
