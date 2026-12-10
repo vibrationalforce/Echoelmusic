@@ -111,14 +111,14 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Echoelmusic records your microphone or audio interface onto the audio track you arm."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Echoelmusic turns the speech in a part you choose to transcribe into subtitles. Recognition runs on this device; the audio does not leave it."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Echoelmusic uses your approximate location once to draw the sky above you in the Sky view. It stays on this device."
-        INFOPLIST_KEY_NSMotionUsageDescription: "Echoelmusic uses your phone's orientation to point the Sky view and its tilt, turning and movement to modulate sound when Phone Motion is on. If you choose Record Phone Motion in Song, those motion control values are saved with your song."
-        # Apple Health (REC-1): read heart rate only, when the musician chooses Apple Health as the
-        # body source. Nothing is written to Health and the value never leaves the device. The
-        # entitlement is in Support/App/EchoelStudio.entitlements. App Store Connect still requires
-        # NSHealthUpdateUsageDescription whenever the HealthKit entitlement is present (upload of
-        # 30b1753ed failed validation without it, 2026-11-04), so it is declared and says the truth.
-        INFOPLIST_KEY_NSHealthShareUsageDescription: "Echoelmusic reads your heart rate from Apple Health, for example from your Apple Watch, when you choose Apple Health as a body source. It uses it only to modulate sound and picture on this device; it never writes to Health and never sends the readings anywhere."
-        INFOPLIST_KEY_NSHealthUpdateUsageDescription: "Echoelmusic does not write anything to Apple Health. It only reads your heart rate, when you choose Apple Health as a body source."
+        INFOPLIST_KEY_NSMotionUsageDescription: "Echoelmusic uses this device's orientation to point the Sky view and, when Phone Motion is on, its tilt, turning and movement to modulate sound. If you choose Record Phone Motion in Song, those motion control values are saved with your song."
+        # Apple Health (REC-1) is not in 1.0 (GM76 B, 2026-11-19): no HealthKit entitlement, and the
+        # HealthKit code compiles only with ECHOEL_APPLE_HEALTH, which nothing sets. So no Health
+        # reason text either: a prompt text for a permission the app never asks for contradicts the
+        # privacy page. When the flag returns, the entitlement and BOTH keys return with it
+        # (NSHealthShareUsageDescription; App Store Connect also requires NSHealthUpdateUsageDescription
+        # whenever the entitlement is present, upload of 30b1753ed, 2026-11-04);
+        # HealthHeartRate.hasUsageDescription refuses to ask without the first one.
         # Network MIDI (CoreMIDI's RTP-MIDI session): the prompt shows the first time it is
         # turned on. NSBonjourServices is an array, which the generated plist cannot carry, so
         # it comes from the small Info.plist below and the two are merged. So do the song type
