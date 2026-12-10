@@ -1,4 +1,4 @@
-Echoelmusic 11 is a new app, rebuilt as a music workstation for iPhone and iPad.
+Echoelmusic 1.0 is a new app, rebuilt as a music workstation for iPhone and iPad.
 
 - Eleven synth engines, a drum kit and a sampler; installed Audio Unit instruments and effects on tracks
 - Piano roll, drum step grid, arrangement timeline and a session grid for live sets
@@ -9,4 +9,4 @@ Echoelmusic 11 is a new app, rebuilt as a music workstation for iPhone and iPad.
 
 Songs from earlier versions of Echoelmusic are not imported by this version.
 
-Echoelmusic is in active development. Feedback welcome: echoel@tropicaldrones.com
+Feedback welcome: echoel@tropicaldrones.com

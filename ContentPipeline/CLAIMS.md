@@ -56,7 +56,8 @@ Nachtrag 1), und bis er es ist, sperrt nichts: seit 2026-11-10 spielen sie dort 
 (`PluginUnlock.isOnSale` in `Plugins/Shared/PluginUnlock.swift`; die Pause „two seconds of silence every thirty“
 kommt mit dem Verkauf zurück); das Field (Visual), Loop/Overdub, Tonsysteme, der Assistent, der Import alter Songs.
 „Beta“ steht in
-einem Store-Text nicht; stattdessen „Echoel is in active development“ plus Feedback-Adresse. Kein Satz ist auf einem
+einem Store-Text nicht, und seit 2026-12-10 auch nicht „Echoel is in active development“ (für die öffentliche 1.0
+liest er sich als unfertig, App Review 2.1); es bleibt die Feedback-Adresse. Kein Satz ist auf einem
 Gerät geprüft — die Reihenfolge aus `docs/dev/APP_STORE_LISTING_STUDIO_11.md` (erst Gerät) ist damit umgekehrt worden,
 auf Founder-Freigabe; was ein Gerät widerlegt, fliegt aus beiden Sprachen im selben Commit. Die Release Notes sagen
 dazu, dass Songs früherer Versionen nicht importiert werden (F17 offen, siehe `EchoelStudio/RELEASE`). ⚠️ **Vier
