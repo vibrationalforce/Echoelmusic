@@ -95,6 +95,26 @@ struct BodySourceMenu: View {
                         }
                     }
                 }
+                let synths = store.project.tracks.filter { $0.kind == .instrument && $0.instrument.device == .synth }
+                // Not on a device without motion sensors: nothing would ever feed the choice.
+                if phoneMotion.status != .unavailable, !synths.isEmpty || phoneMotion.handTrack != nil {
+                    Menu("Tilt Moves Filter") {
+                        Button { phoneMotion.selectHandTrack(nil, in: store) } label: {
+                            choice("Off", chosen: phoneMotion.handTrack == nil)
+                        }
+                        ForEach(synths) { synth in
+                            // The song's own motion route on this cutoff wins in the engine
+                            // (`MixModulation`), so the hand would do nothing there: said, not offered.
+                            let routed = songMovesCutoffByMotion(synth.id)
+                            Button { phoneMotion.selectHandTrack(synth.id, in: store) } label: {
+                                choice(synth.name, chosen: phoneMotion.handTrack == synth.id,
+                                       caption: routed ? "The song's own motion route moves this filter."
+                                           : "Hold the phone as you like, then tilt it sideways. This session only; never saved in the song.")
+                            }
+                            .disabled(routed)
+                        }
+                    }
+                }
             }
             if phoneMotion.isRecording {
                 Button("Finish Motion Recording") { phoneMotion.finishMotionTake() }
@@ -129,6 +149,12 @@ struct BodySourceMenu: View {
             }
             if let message = phoneMotion.takeMessage { Text(message) }
         }
+    }
+
+    /// Whether an enabled song route from phone motion moves `track`'s synth cutoff.
+    private func songMovesCutoffByMotion(_ track: TrackID) -> Bool {
+        let cutoff = ParameterAddress(.track(track), SynthParameter.cutoff.key)
+        return store.project.modRoutes.contains { $0.enabled && $0.target == cutoff && PhoneMotion.sources.contains($0.source) }
     }
 
     @ViewBuilder

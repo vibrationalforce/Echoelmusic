@@ -87,6 +87,40 @@ final class PhoneMotionSource {
     private var take: MotionTake?
     private(set) var takeMessage: String?
     private(set) var shakeTrack: TrackID?
+    /// The internal synth whose cutoff the phone's tilt moves, for this session only; nil: none.
+    private(set) var handTrack: TrackID?
+    @ObservationIgnored private var handGeneration = 0
+    /// Hands a new binding to the engine, or nil to unbind; the engine closes the one it replaces.
+    @ObservationIgnored var bindHandFilter: ((HandFilterBinding?) -> Void)?
+
+    /// The tilt now moves `track`'s cutoff, around the pose the phone is in at the first reading;
+    /// nil unbinds it. Only an internal synth of the open song can be chosen.
+    func selectHandTrack(_ track: TrackID?, in store: ProjectStore) {
+        let chosen = track.flatMap { store.project.track($0)?.instrument.device == .synth ? $0 : nil }
+        guard chosen != handTrack else { return }
+        handTrack = chosen
+        handGeneration = store.documentGeneration
+        let binding = chosen.map { HandFilterBinding(track: $0) }
+        bindHandFilter?(binding)
+        if let processor { queue.addOperation { @Sendable in processor.bindHand(binding) } }
+    }
+
+    /// The song changed: the hand lets go when its synth is gone, is no longer the internal synth,
+    /// or another song is open.
+    func songChanged(_ store: ProjectStore) {
+        guard let track = handTrack else { return }
+        if store.documentGeneration != handGeneration || store.project.track(track)?.instrument.device != .synth {
+            selectHandTrack(nil, in: store)
+        }
+    }
+
+    /// Lets the hand go without a song at hand: on Off and when the app leaves the screen.
+    func releaseHand() {
+        guard handTrack != nil else { return }
+        handTrack = nil
+        bindHandFilter?(nil)
+        if let processor { queue.addOperation { @Sendable in processor.bindHand(nil) } }
+    }
     @ObservationIgnored private var playShake: ((TrackID) -> Void)?
     @ObservationIgnored private var shakeEnabledSince = 0.0
 
@@ -259,6 +293,7 @@ final class PhoneMotionSource {
         finishMotionTake()
         shakeTrack = nil
         playShake = nil
+        releaseHand()
         noteLifecycle(lifecycle.stop(at: nowMilliseconds))
         ticker?.cancel()
         ticker = nil
@@ -316,6 +351,10 @@ final class PhoneMotionProcessor: @unchecked Sendable {
     private var motion = PhoneMotion()
     let pointing = Mutex(PointingCalibration())
     private var shake = ShakeTrigger()
+    /// The hand on one synth's cutoff, if the musician bound one; queue-only, like `motion`.
+    private var hand: HandFilterBinding?
+    private var tilt = TiltFilterControl()
+    private var tiltRun: TiltFilterControl.Run?
     private let onShake: @Sendable (Double) -> Void
     private let run = Atomic<UInt64>(1)
     private let samples = Atomic<UInt64>(0)
@@ -344,7 +383,22 @@ final class PhoneMotionProcessor: @unchecked Sendable {
         for source in PhoneMotion.sources {
             output?.set(source, values.value(for: source), mayLeaveDevice: mayLeaveDevice)
         }
+        if let hand, let tiltRun {
+            tilt.take(roll: reading.roll, stamp: reading.seconds, now: ProcessInfo.processInfo.systemUptime, run: tiltRun)
+            hand.update(tilt.value)
+        }
         _ = samples.wrappingAdd(1, ordering: .relaxed)
+    }
+
+    /// Binds the hand (the first reading after this is its neutral pose), or unbinds it. On the queue.
+    func bindHand(_ binding: HandFilterBinding?) {
+        hand = binding
+        if binding == nil {
+            tilt.stop()
+            tiltRun = nil
+        } else {
+            tiltRun = tilt.begin(range: .standard)
+        }
     }
 
     /// The four sources absent, and the next sample starts afresh. On the queue.
@@ -352,6 +406,12 @@ final class PhoneMotionProcessor: @unchecked Sendable {
         motion.reset()
         shake = ShakeTrigger()
         for source in PhoneMotion.sources { output?.set(source, nil) }
+        // Samples stopped: the cutoff goes back to the song's value, and when they return the
+        // pose the phone is in then becomes the new neutral, never a jump to the old reading.
+        if let hand {
+            hand.update(nil)
+            tiltRun = tilt.begin(range: .standard)
+        }
     }
 
     /// The handler CoreMotion calls on the motion queue. Built outside the main actor and
