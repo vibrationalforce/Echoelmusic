@@ -16,14 +16,21 @@ import Foundation
 /// The four moves, each a pure function of the DNA:
 /// - **Randomize** gives every unlocked part a new seed from the entropy the caller passes in (the
 ///   app draws it; the DNA records the result, so the result is reproducible afterwards).
-/// - **Evolve** changes one bar of every unlocked part; each further step changes one more bar.
+/// - **Evolve** changes one bar of every unlocked part, the same bar in every part, so the chord of
+///   that bar and the notes over it change together and every other bar stays as it was.
 /// - **Lock** keeps a part's notes exactly. A locked part also keeps the chords it was written
-///   against, so locking the bass and randomizing the chords leaves the bass untouched.
+///   against, so locking the bass and randomizing the chords leaves the bass untouched. A locked
+///   part never morphs: locking a part while a morph is on returns it to its own notes.
 /// - **Morph** blends towards a second DNA bar by bar: at 0 nothing comes from the target, at 1 every
-///   bar of every unlocked part does, and the bars taken grow with the amount, never shrink.
+///   bar of every unlocked part does, and the bars taken grow with the amount, never shrink. Only
+///   the target's seeds and evolve steps count; its bars and density do not, the DNA's own do.
+///
+/// Every unlocked part is written against the chords that sound in its bar: the target's in a bar
+/// the chords take from the target, the DNA's own everywhere else, and the DNA's own in every bar
+/// while the chords are locked.
 ///
 /// `variants(of:context:meter:)` offers eight distinct results at most, the first always the DNA
-/// itself; locked parts are the same in all of them.
+/// without its morph; locked parts are the same in all of them.
 public enum Genesis {
     /// A part Genesis writes. New parts only at the end: stored DNA names parts by `rawValue`.
     public enum Part: String, CaseIterable, Codable, Sendable {
@@ -102,41 +109,53 @@ public enum Genesis {
     /// The result `dna` names, in `context`'s key and scale, counted in `meter`. The same arguments
     /// always give the same result.
     public static func compose(_ dna: GenesisDNA, context: MusicalContext, meter: TimeSignature) -> Score {
-        var progressions: [GenesisDNA.Harmony: [ChordSuggest.Chord]] = [:]
-        return compose(dna, context: context, meter: meter, progressions: &progressions)
+        var cache = Cache()
+        return compose(dna, context: context, meter: meter, cache: &cache)
     }
 
-    static func compose(_ dna: GenesisDNA, context: MusicalContext, meter: TimeSignature,
-                        progressions: inout [GenesisDNA.Harmony: [ChordSuggest.Chord]]) -> Score {
+    /// Progressions and voicings already worked out, per harmony, for one key, meter and length.
+    struct Cache {
+        var progressions: [GenesisDNA.Harmony: [ChordSuggest.Chord]] = [:]
+        var voicings: [GenesisDNA.Harmony: [[Int]]] = [:]
+    }
+
+    static func compose(_ dna: GenesisDNA, context: MusicalContext, meter: TimeSignature, cache: inout Cache) -> Score {
         let bars = min(max(dna.bars, 1), maximumBars)
         let barTicks = MusicalTime.ticksPerBar(meter)
         guard meter.isValid, barTicks > 0 else { return Score(chords: [], parts: [:], length: 0, remarks: [.tooFewChords]) }
         guard context.scale != .chromatic else { return Score(chords: [], parts: [:], length: 0, remarks: [.noKey]) }
-        let own = progression(dna.harmony(for: .chords), bars: bars, context: context, meter: meter, cache: &progressions)
+        let ownHarmony = dna.harmony(for: .chords)
+        let own = progression(ownHarmony, bars: bars, context: context, meter: meter, cache: &cache)
         guard own.count == bars else { return Score(chords: [], parts: [:], length: 0, remarks: [.tooFewChords]) }
 
         var parts: [Part: [Event]] = [:]
         let morphBars = dna.morph.map { morph in Set(morphOrder(dna, morph, bars: bars).prefix(morph.barCount(of: bars))) } ?? []
+        // The chords that sound in a bar: the target's where the unlocked chords take the bar from it.
+        let targetChords = dna.parts[.chords]?.locked == false ? dna.morph?.target[.chords].map(GenesisDNA.Harmony.init) : nil
+        func sounding(_ bar: Int) -> GenesisDNA.Harmony {
+            if let targetChords, morphBars.contains(bar) { return targetChords }
+            return ownHarmony
+        }
         for part in Part.allCases {
             guard let state = dna.parts[part] else { continue }
             var events: [Event] = []
-            let fromTarget = state.locked ? [] : morphBars
             for bar in 0..<bars {
                 let source: GenesisDNA.PartState
                 let harmony: GenesisDNA.Harmony
-                if fromTarget.contains(bar), let morph = dna.morph, let target = morph.target[part] {
-                    source = target
-                    harmony = target.harmony ?? (morph.target[.chords].map { GenesisDNA.Harmony($0) } ?? dna.harmony(for: part))
-                } else {
+                if state.locked {
                     source = state
                     harmony = dna.harmony(for: part)
+                } else {
+                    let target = morphBars.contains(bar) ? dna.morph?.target[part] : nil
+                    source = target ?? state
+                    harmony = sounding(bar)
                 }
-                let chords = progression(harmony, bars: bars, context: context, meter: meter, cache: &progressions)
-                guard bar < chords.count else { continue }
-                let sounding = voicings(chords)
+                let chords = progression(harmony, bars: bars, context: context, meter: meter, cache: &cache)
+                let voiced = voicings(harmony, bars: bars, context: context, meter: meter, cache: &cache)
+                guard bar < chords.count, bar < voiced.count else { continue }
                 let seed = barSeed(source.seed, evolution: source.evolution, bar: bar, bars: bars)
                 let start = Tick(bar) * barTicks
-                let written = write(part, bar: bar, chord: chords[bar], voiced: sounding[bar], seed: seed,
+                let written = write(part, bar: bar, chord: chords[bar], voiced: voiced[bar], seed: seed,
                                     density: dna.density, context: context, meter: meter, barTicks: barTicks)
                 events.append(contentsOf: written.map { Event(pitch: $0.pitch, velocity: $0.velocity,
                                                               start: start + $0.start, length: $0.length) })
@@ -153,17 +172,17 @@ public enum Genesis {
         public let score: Score
     }
 
-    /// Up to eight distinct results around `dna`: the first is `dna` itself, the others give every
-    /// unlocked part another seed (a morph is left out of them). Locked parts sound the same in all.
-    /// With every part locked there is one. Called from the control path, never the render thread.
+    /// Up to eight distinct results around `dna`: the first is `dna` without its morph, the others
+    /// give every unlocked part another seed. Locked parts sound the same in all. With every part
+    /// locked there is one. Called from the control path, never the render thread.
     public static func variants(of dna: GenesisDNA, context: MusicalContext, meter: TimeSignature) -> [Variant] {
-        var progressions: [GenesisDNA.Harmony: [ChordSuggest.Chord]] = [:]
+        var cache = Cache()
         let base = dna.withoutMorph
         let unlocked = Part.allCases.filter { base.parts[$0]?.locked == false }
         let count = unlocked.isEmpty ? 1 : BoundedVariations.maximumChoices
         let choices = BoundedVariations.collect(startingAt: 0, count: count, propose: { offset -> Variant? in
             let candidate = offset == 0 ? base : base.reseeded(by: offset)
-            let score = compose(candidate, context: context, meter: meter, progressions: &progressions)
+            let score = compose(candidate, context: context, meter: meter, cache: &cache)
             return score.isEmpty ? nil : Variant(dna: candidate, score: score)
         }, equivalent: { $0.score.parts == $1.score.parts })
         return choices.map(\.value)
@@ -173,8 +192,9 @@ public enum Genesis {
 
     /// The commands that write `score` into the song: for each part that has a track, a new clip
     /// named after the part, placed on one shared bar line after everything those tracks' arrangements
-    /// hold, so the parts line up and cover nothing. One undo step when sent together. Empty for an
-    /// empty score; a part whose track is missing or not an instrument track is left out.
+    /// hold, so the parts line up and cover nothing already in the song. Two parts sent to one track
+    /// sound there together. One undo step when sent through the door together. Empty for an empty
+    /// score; a part whose track is missing or not an instrument track is left out.
     public static func commands(placing score: Score, on tracks: [Part: TrackID], in project: Project) -> [Command] {
         guard !score.isEmpty, score.length > 0 else { return [] }
         let barTicks = MusicalTime.ticksPerBar(project.timeSignature)
@@ -207,19 +227,21 @@ public enum Genesis {
         ArpPattern.mix(value ^ (salt &* 0x9E37_79B9_7F4A_7C15)) & maximumSeed
     }
 
-    /// The seed one bar of a part is written from. Each evolve step `k` picks one bar and gives it a
+    /// The seed one bar of a part is written from. Each evolve step `k` gives bar `evolvedBar(k)` a
     /// new seed, so step `n + 1` differs from step `n` in one bar at most.
     static func barSeed(_ seed: UInt64, evolution: Int, bar: Int, bars: Int) -> UInt64 {
         var value = ArpPattern.mix(seed &+ UInt64(bar) &* 0xD1B5_4A32_D192_ED03)
         guard evolution > 0, bars > 0 else { return value }
-        for step in 1...min(evolution, maximumEvolution) where evolvedBar(seed, step: step, bars: bars) == bar {
+        for step in 1...min(evolution, maximumEvolution) where evolvedBar(step: step, bars: bars) == bar {
             value = ArpPattern.mix(value ^ (UInt64(step) &* 0xA24B_AED4_963E_E407))
         }
         return value
     }
 
-    static func evolvedBar(_ seed: UInt64, step: Int, bars: Int) -> Int {
-        Int(ArpPattern.mix(seed ^ (UInt64(step) &* 0x9FB2_1C65_1E98_DF25)) % UInt64(max(bars, 1)))
+    /// The bar evolve step `step` changes. The same for every part and every seed, so one step moves
+    /// the chord of a bar and the notes over it together, and no other bar.
+    static func evolvedBar(step: Int, bars: Int) -> Int {
+        Int(ArpPattern.mix(UInt64(step) &* 0x9FB2_1C65_1E98_DF25) % UInt64(max(bars, 1)))
     }
 
     /// The bars of a morph in the order they move to the target. Fixed by the two DNAs' chord seeds,
@@ -237,30 +259,43 @@ public enum Genesis {
     /// The chord of each bar for a harmony: the Idea engine's progression for its seed, each evolve
     /// step putting the chord of one bar from another seed's progression in its place.
     static func progression(_ harmony: GenesisDNA.Harmony, bars: Int, context: MusicalContext, meter: TimeSignature,
-                            cache: inout [GenesisDNA.Harmony: [ChordSuggest.Chord]]) -> [ChordSuggest.Chord] {
-        if let known = cache[harmony], known.count == bars { return known }
+                            cache: inout Cache) -> [ChordSuggest.Chord] {
+        if let known = cache.progressions[harmony], known.count == bars { return known }
         func idea(_ seed: UInt64) -> [ChordSuggest.Chord] {
             IdeaEngine.propose(IdeaEngine.Request(context: context, meter: meter, bars: bars, seed: seed)).chords
         }
         var chords = idea(harmony.seed)
         if chords.count == bars, harmony.evolution > 0 {
             for step in 1...min(harmony.evolution, maximumEvolution) {
-                let bar = evolvedBar(harmony.seed, step: step, bars: bars)
+                let bar = evolvedBar(step: step, bars: bars)
                 let other = idea(derive(harmony.seed, UInt64(step)))
                 if bar < other.count { chords[bar] = other[bar] }
             }
         }
-        cache[harmony] = chords
+        cache.progressions[harmony] = chords
         return chords
     }
 
-    /// Each bar's chord voiced close to the one before, as the Idea engine voices its chords.
-    static func voicings(_ chords: [ChordSuggest.Chord]) -> [[Int]] {
-        var sounding: [Int] = []
-        return chords.map { chord in
-            sounding = ChordSuggest.voicing(of: chord, after: sounding)
-            return sounding
+    /// Each bar's chord voiced close to the bar before as the harmony's unevolved progression voices
+    /// it, as the Idea engine voices its chords. Anchored there rather than on the evolved bar before,
+    /// so an evolve step that changes one chord changes the voicing of that bar alone.
+    static func voicings(_ harmony: GenesisDNA.Harmony, bars: Int, context: MusicalContext, meter: TimeSignature,
+                         cache: inout Cache) -> [[Int]] {
+        if let known = cache.voicings[harmony], known.count == bars { return known }
+        let chords = progression(harmony, bars: bars, context: context, meter: meter, cache: &cache)
+        let base = harmony.evolution == 0 ? chords
+            : progression(GenesisDNA.Harmony(seed: harmony.seed, evolution: 0), bars: bars, context: context, meter: meter, cache: &cache)
+        var anchors: [[Int]] = []
+        var previous: [Int] = []
+        for chord in base {
+            previous = ChordSuggest.voicing(of: chord, after: previous)
+            anchors.append(previous)
         }
+        let voiced = chords.indices.map { bar in
+            ChordSuggest.voicing(of: chords[bar], after: bar > 0 && bar - 1 < anchors.count ? anchors[bar - 1] : [])
+        }
+        cache.voicings[harmony] = voiced
+        return voiced
     }
 
     // MARK: - Writing one bar
@@ -403,12 +438,14 @@ public enum Genesis {
 public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
     /// The chords a part is written against: the chords part's seed and how far it had evolved.
     public struct Harmony: Codable, Equatable, Hashable, Sendable {
-        public var seed: UInt64
-        public var evolution: Int
+        public internal(set) var seed: UInt64
+        public internal(set) var evolution: Int
 
+        /// Values out of range are brought into it: the seed into 0 … `Genesis.maximumSeed`, the steps
+        /// into 0 … `Genesis.maximumEvolution`.
         public init(seed: UInt64, evolution: Int) {
-            self.seed = seed
-            self.evolution = evolution
+            self.seed = min(seed, Genesis.maximumSeed)
+            self.evolution = min(max(evolution, 0), Genesis.maximumEvolution)
         }
 
         init(_ state: PartState) { self.init(seed: state.seed, evolution: state.evolution) }
@@ -416,17 +453,25 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
 
     /// One part's seed, evolve steps and lock.
     public struct PartState: Codable, Equatable, Hashable, Sendable {
-        public var seed: UInt64
-        public var evolution: Int
-        public var locked: Bool
-        /// The chords a locked part keeps; nil while it follows the chords part.
-        public var harmony: Harmony?
+        public internal(set) var seed: UInt64
+        public internal(set) var evolution: Int
+        public internal(set) var locked: Bool
+        /// The chords a locked part keeps; nil while it follows the chords part, and always nil for
+        /// the chords part itself.
+        public internal(set) var harmony: Harmony?
 
+        /// Values out of range are brought into it, as `Harmony.init` does.
         public init(seed: UInt64, evolution: Int = 0, locked: Bool = false, harmony: Harmony? = nil) {
-            self.seed = seed
-            self.evolution = evolution
+            self.seed = min(seed, Genesis.maximumSeed)
+            self.evolution = min(max(evolution, 0), Genesis.maximumEvolution)
             self.locked = locked
             self.harmony = harmony
+        }
+
+        /// Whether the state fits `part`: a locked part other than the chords names its chords, and
+        /// no other state does.
+        func fits(_ part: Genesis.Part) -> Bool {
+            (locked && part != .chords) == (harmony != nil)
         }
 
         public init(from decoder: Decoder) throws {
@@ -444,8 +489,9 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
 
     /// A blend towards `target`'s parts: `amount` 0 takes no bar from it, 1 takes every bar.
     public struct Morph: Codable, Equatable, Hashable, Sendable {
-        public var target: [Genesis.Part: PartState]
-        public var amount: Double
+        /// The target's parts; only their seeds and evolve steps count.
+        public internal(set) var target: [Genesis.Part: PartState]
+        public internal(set) var amount: Double
 
         public init(target: [Genesis.Part: PartState], amount: Double) {
             self.target = target
@@ -476,10 +522,10 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
     /// The DNA's own format; a newer one is refused rather than half read.
     public static let currentVersion = 1
 
-    public var bars: Int
-    public var density: Genesis.Density
-    public var parts: [Genesis.Part: PartState]
-    public var morph: Morph?
+    public internal(set) var bars: Int
+    public internal(set) var density: Genesis.Density
+    public internal(set) var parts: [Genesis.Part: PartState]
+    public internal(set) var morph: Morph?
 
     /// A DNA whose parts all draw their seeds from `seed`.
     public init(seed: UInt64, bars: Int = 4, density: Genesis.Density = .balanced) {
@@ -506,7 +552,8 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
     // MARK: - The four moves
 
     /// Locks or unlocks `part`. A locked part keeps its notes through randomize, evolve, variants
-    /// and morph; it also keeps the chords it sounds against now.
+    /// and morph; it also keeps the chords it sounds against now. A locked part never morphs, so
+    /// locking a part while a morph is on gives it back its own notes in the bars the morph took.
     public func locking(_ part: Genesis.Part, _ locked: Bool) -> GenesisDNA {
         var copy = self
         guard var state = copy.parts[part], state.locked != locked else { return copy }
@@ -538,7 +585,7 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
         return copy
     }
 
-    /// A blend towards `other`'s parts by `amount` (0 … 1).
+    /// A blend towards `other`'s parts by `amount` (0 … 1). `other`'s bars and density are not taken.
     public func morphing(towards other: GenesisDNA, amount: Double) -> GenesisDNA {
         var copy = self
         copy.morph = Morph(target: other.parts, amount: amount)
@@ -569,8 +616,8 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
         try c.encodeIfPresent(morph, forKey: .morph)
     }
 
-    /// Reads a stored DNA. A newer version, a missing part or a value out of range is refused; a
-    /// part this build does not know is skipped.
+    /// Reads a stored DNA. A newer version, a missing part, a value out of range or a lock without
+    /// its chords is refused; a part this build does not know is skipped.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let version = try c.decode(Int.self, forKey: .version)
@@ -583,6 +630,9 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
         morph = try c.decodeIfPresent(Morph.self, forKey: .morph)
         guard (1...Genesis.maximumBars).contains(bars), Set(parts.keys) == Set(Genesis.Part.allCases) else {
             throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "A Genesis DNA names every part and 1 … 16 bars."))
+        }
+        guard parts.allSatisfy({ $0.value.fits($0.key) }) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "A locked Genesis part names the chords it keeps."))
         }
     }
 

@@ -14,6 +14,14 @@ final class GenesisTests: XCTestCase {
         Genesis.compose(dna, context: context ?? cMajor, meter: meter ?? fourFour)
     }
 
+    /// Whether every note of `part` lies on a tone of the chord `chords(bar)` names for its bar.
+    private func onTheChord(_ score: Genesis.Score, _ part: Genesis.Part, _ chords: (Int) -> ChordSuggest.Chord?) -> Bool {
+        score.events(part).allSatisfy { event in
+            guard let chord = chords(Int(event.start / bar)) else { return false }
+            return chord.pitchClasses.map(ChordSuggest.pitchClass).contains(ChordSuggest.pitchClass(event.pitch))
+        }
+    }
+
     /// The bars of `part` whose notes differ between two scores.
     private func changedBars(_ a: Genesis.Score, _ b: Genesis.Score, _ part: Genesis.Part, bars: Int) -> Set<Int> {
         Set((0..<bars).filter { index in
@@ -52,8 +60,8 @@ final class GenesisTests: XCTestCase {
         XCTAssertEqual(hash, Self.fixedHash, "checksum")
     }
 
-    static let fixedCounts = [39, 20, 25, 64, 24]
-    static let fixedHash: UInt64 = 18_091_146_645_369_541_901
+    static let fixedCounts = [33, 27, 21, 64, 24]
+    static let fixedHash: UInt64 = 14_105_543_211_260_597_417
 
     func testEveryNoteLiesInTheScaleInsideItsBarAndInRange() {
         var results = 0
@@ -95,7 +103,7 @@ final class GenesisTests: XCTestCase {
         XCTAssertTrue(Genesis.variants(of: GenesisDNA(seed: 1), context: MusicalContext(root: 0, scale: .chromatic), meter: fourFour).isEmpty)
     }
 
-    func testEightDistinctVariantsTheFirstIsTheDNAItself() {
+    func testEightDistinctVariantsTheFirstIsTheDNAWithoutItsMorph() {
         let dna = GenesisDNA(seed: 5, bars: 4)
         let variants = Genesis.variants(of: dna, context: cMajor, meter: fourFour)
         XCTAssertEqual(variants.count, 8)
@@ -104,6 +112,9 @@ final class GenesisTests: XCTestCase {
         XCTAssertEqual(Set(variants.map { $0.score.parts.mapValues { Set($0) } }).count, 8, "all eight differ")
         for variant in variants { XCTAssertEqual(compose(variant.dna), variant.score, "each variant's DNA reproduces it") }
         XCTAssertEqual(Genesis.variants(of: dna, context: cMajor, meter: fourFour), variants)
+
+        let morphed = dna.morphing(towards: GenesisDNA(seed: 6, bars: 4), amount: 0.5)
+        XCTAssertEqual(Genesis.variants(of: morphed, context: cMajor, meter: fourFour).first?.dna, dna, "the morph is left out")
     }
 
     func testALockedPartKeepsItsNotesThroughVariantsRandomizeAndEvolve() {
@@ -123,10 +134,14 @@ final class GenesisTests: XCTestCase {
         XCTAssertEqual(compose(lockedBass.evolved()).events(.bass), bass)
         XCTAssertEqual(lockedBass.evolved().parts[.bass]?.evolution, 0)
 
-        // Unlocking returns the part to the chords of the moment.
+        // Unlocking returns the part to the chords of the moment: its own seed over the new chords.
         let unlocked = randomized.locking(.bass, false)
         XCTAssertNil(unlocked.parts[.bass]?.harmony)
-        XCTAssertEqual(compose(unlocked).events(.bass), compose(randomized.locking(.bass, false)).events(.bass))
+        XCTAssertEqual(unlocked.parts[.bass]?.seed, lockedBass.parts[.bass]?.seed)
+        let free = compose(unlocked)
+        XCTAssertNotEqual(free.chords.map(\.pitchClasses), compose(dna).chords.map(\.pitchClasses), "the chords did change")
+        XCTAssertNotEqual(free.events(.bass), bass, "so the unlocked bass moves with them")
+        XCTAssertTrue(onTheChord(free, .bass) { free.chords.indices.contains($0) ? free.chords[$0] : nil }, "on the new chords")
 
         // Everything locked: one variant, the DNA itself.
         var all = dna
@@ -173,6 +188,29 @@ final class GenesisTests: XCTestCase {
         XCTAssertEqual(capped.parts[.melody]?.evolution, Genesis.maximumEvolution)
     }
 
+    /// With nothing locked, one evolve step changes one bar of the whole result: the chord of that
+    /// bar and every part's notes over it, the same bar in every part.
+    func testWithFreeChordsEachEvolveStepChangesOneBarOfTheWholeResult() {
+        var changed = 0
+        for (seed, bars) in [(1, 8), (21, 8), (77, 16), (300, 4), (9_999, 16)] {
+            var dna = GenesisDNA(seed: UInt64(seed), bars: bars, density: .driving)
+            for step in 0..<10 {
+                let next = dna.evolved()
+                let a = compose(dna), b = compose(next)
+                var union: Set<Int> = []
+                for part in Genesis.Part.allCases {
+                    let moved = changedBars(a, b, part, bars: bars)
+                    XCTAssertLessThanOrEqual(moved.count, 1, "seed \(seed) step \(step) \(part)")
+                    union.formUnion(moved)
+                }
+                XCTAssertLessThanOrEqual(union.count, 1, "seed \(seed) step \(step): one bar for all parts")
+                changed += union.count
+                dna = next
+            }
+        }
+        XCTAssertGreaterThan(changed, 25, "evolving does change bars")
+    }
+
     func testAMorphTakesAGrowingSetOfBarsFromItsTarget() {
         let a = GenesisDNA(seed: 100, bars: 8).locking(.texture, true)
         let b = GenesisDNA(seed: 200, bars: 8)
@@ -195,6 +233,58 @@ final class GenesisTests: XCTestCase {
         XCTAssertEqual(a.morphing(towards: b, amount: .nan).morph?.amount, 0)
         XCTAssertEqual(a.morphing(towards: b, amount: 3).morph?.amount, 1)
         XCTAssertNil(a.morphing(towards: b, amount: 0.5).randomized(entropy: 1).morph, "randomize starts from a plain DNA")
+    }
+
+    /// Every unlocked part is written against the chords that sound in its bar: the target's where
+    /// the chords took the bar, its own elsewhere, and its own everywhere while the chords are locked.
+    func testAMorphKeepsEveryPartOnTheChordsThatSound() {
+        let target = GenesisDNA(seed: 200, bars: 8)
+        let targetChords = compose(target).chords
+        let chordTones: [Genesis.Part] = [.bass, .arpeggio, .texture]
+
+        let held = GenesisDNA(seed: 100, bars: 8).locking(.chords, true)
+        let own = compose(held)
+        for amount in [0.25, 0.5, 1.0] {
+            let mixed = compose(held.morphing(towards: target, amount: amount))
+            XCTAssertEqual(mixed.events(.chords), own.events(.chords), "locked chords stay at \(amount)")
+            XCTAssertNotEqual(mixed.events(.melody), own.events(.melody), "the free parts still morph at \(amount)")
+            for part in chordTones {
+                XCTAssertTrue(onTheChord(mixed, part) { own.chords.indices.contains($0) ? own.chords[$0] : nil }, "\(part) at \(amount)")
+            }
+        }
+
+        let free = GenesisDNA(seed: 100, bars: 8)
+        let morph = free.morphing(towards: target, amount: 0.5)
+        guard let blend = morph.morph else { return XCTFail("a morph") }
+        let taken = Set(Genesis.morphOrder(morph, blend, bars: 8).prefix(blend.barCount(of: 8)))
+        XCTAssertEqual(taken.count, 4)
+        let freeChords = compose(free).chords
+        let mixed = compose(morph)
+        for part in chordTones {
+            XCTAssertTrue(onTheChord(mixed, part) { bar in
+                let chords = taken.contains(bar) ? targetChords : freeChords
+                return chords.indices.contains(bar) ? chords[bar] : nil
+            }, "\(part) on the chords of its bar")
+        }
+    }
+
+    /// A locked part never morphs, so locking during a morph gives the part its own notes back.
+    func testLockingDuringAMorphGivesThePartItsOwnNotes() {
+        let a = GenesisDNA(seed: 100, bars: 8), b = GenesisDNA(seed: 200, bars: 8)
+        let full = a.morphing(towards: b, amount: 1)
+        XCTAssertEqual(compose(full).events(.melody), compose(b).events(.melody))
+        XCTAssertEqual(compose(full.locking(.melody, true)).events(.melody), compose(a).events(.melody))
+        XCTAssertEqual(compose(full.locking(.chords, true)).events(.chords), compose(a).events(.chords))
+    }
+
+    func testValuesOutOfRangeAreBroughtIntoIt() {
+        let state = GenesisDNA.PartState(seed: .max, evolution: 999)
+        XCTAssertEqual(state.seed, Genesis.maximumSeed)
+        XCTAssertEqual(state.evolution, Genesis.maximumEvolution)
+        XCTAssertEqual(GenesisDNA.PartState(seed: 1, evolution: -3).evolution, 0)
+        let harmony = GenesisDNA.Harmony(seed: .max, evolution: -1)
+        XCTAssertEqual(harmony.seed, Genesis.maximumSeed)
+        XCTAssertEqual(harmony.evolution, 0)
     }
 
     func testADNAReadsBackAsItselfAndRefusesWhatItCannotHold() throws {
@@ -230,6 +320,21 @@ final class GenesisTests: XCTestCase {
             parts["choir"] = ["seed": 1, "evolution": 0, "locked": false]
             o["parts"] = parts
         }, "a part from a newer build is skipped")
+        XCTAssertFalse(decode { o in
+            var parts = o["parts"] as? [String: Any] ?? [:]
+            parts["bass"] = ["seed": 1, "evolution": 0, "locked": true]
+            o["parts"] = parts
+        }, "a locked part names the chords it keeps")
+        XCTAssertFalse(decode { o in
+            var parts = o["parts"] as? [String: Any] ?? [:]
+            parts["melody"] = ["seed": 1, "evolution": 0, "locked": false, "harmony": ["seed": 2, "evolution": 0]]
+            o["parts"] = parts
+        }, "a free part follows the chords and names none")
+        XCTAssertFalse(decode { o in
+            var parts = o["parts"] as? [String: Any] ?? [:]
+            parts["chords"] = ["seed": 1, "evolution": 0, "locked": true, "harmony": ["seed": 2, "evolution": 0]]
+            o["parts"] = parts
+        }, "the chords part is its own harmony")
     }
 
     func testAcceptingIsCommandsTheDoorTakesOnOneSharedBar() throws {
@@ -258,5 +363,23 @@ final class GenesisTests: XCTestCase {
         let starts = Set([keys, bass].flatMap { project.track($0)?.placements.map(\.start) ?? [] }.filter { $0 > 0 })
         XCTAssertEqual(starts, [4 * MusicalTime.ticksPerBar(project.timeSignature)], "both land on one bar line after the first")
         XCTAssertEqual(try XCTUnwrap(project.track(bass)).clips.map(\.name), ["Genesis Bass", "Genesis Bass 2"])
+    }
+
+    func testAcceptingThroughTheStoreIsOneUndoStep() async throws {
+        try await MainActor.run {
+            var start = Project()
+            let keys = TrackID(), bass = TrackID()
+            try Command.addTrack(id: keys, name: "Keys", kind: .instrument, index: nil).apply(to: &start)
+            try Command.addTrack(id: bass, name: "Bass", kind: .instrument, index: nil).apply(to: &start)
+            let store = ProjectStore(project: start)
+            let score = Genesis.compose(GenesisDNA(seed: 4, bars: 4), context: MusicalContext(root: 0, scale: .major),
+                                        meter: TimeSignature(4, 4))
+            try store.perform(Genesis.commands(placing: score, on: [.chords: keys, .bass: bass], in: store.project), title: "Genesis")
+            XCTAssertEqual(store.undoStack.count, 1)
+            XCTAssertEqual(store.project.track(keys)?.clips.count, 1)
+            XCTAssertEqual(store.project.track(bass)?.clips.count, 1)
+            store.undo()
+            XCTAssertEqual(store.project, start)
+        }
     }
 }
