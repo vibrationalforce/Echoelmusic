@@ -121,6 +121,105 @@ final class GenesisSoundDNATests: XCTestCase {
         }
     }
 
+    func testLayeredVersionOneRecipeMigrationPreservesSoundAndSong() async throws {
+        try await MainActor.run {
+            let keys: [(Genesis.Part, Int)] = [
+                (.chords, 0), (.chords, 1), (.bass, 0), (.melody, 0),
+                (.melody, 1), (.arpeggio, 0), (.texture, 0), (.texture, 1)
+            ]
+            // Independent v1 fixture, not produced by the current encoder.
+            var states: [String: [String: Any]] = [:]
+            var target: [String: [String: Any]] = [:]
+            for (i, layer) in keys.enumerated() {
+                let key = "\(layer.0.rawValue).\(layer.1)"
+                states[key] = ["seed": i == 7 ? UInt64(UInt32.max) : UInt64(i * 7919),
+                               "evolution": i * 9, "locked": i % 2 == 0]
+                target[key] = ["seed": UInt64(UInt32.max) - UInt64(i * 1619),
+                               "evolution": 64 - i, "locked": false]
+            }
+            let fixture: [String: Any] = ["version": 1, "states": states,
+                                          "target": target, "morphPercent": 75]
+            var song = Project()
+            song.context = MusicalContext(root: 0, scale: .major)
+            let store = ProjectStore(project: song)
+            let request = Genesis.request(in: song, dna: GenesisDNA(seed: 9, bars: 2))
+            let parts = Set(Genesis.Part.allCases)
+            let plain = try GenesisRecipe(request: request, sound: nil, parts: parts, mapping: .motionXY)
+            let plainData = try plain.data()
+            XCTAssertNil(try GenesisRecipe.read(plainData).sound)
+            var outer = try XCTUnwrap(JSONSerialization.jsonObject(with: plainData) as? [String: Any])
+            func read(_ sound: [String: Any]) throws -> GenesisRecipe {
+                var document = outer
+                document["sound"] = sound
+                return try GenesisRecipe.read(JSONSerialization.data(withJSONObject: document))
+            }
+            let legacy = try read(fixture)
+            let sound = try XCTUnwrap(legacy.sound)
+            // Reference values from the original v1 implementation, in fixture key order.
+            let expected: [(UInt64, UInt64, UInt64, UInt64)] = [
+                (4603108965045339959, 4604977664430189258, 4602756888943150849, 9325),
+                (4606606798263022714, 4601608793708311249, 4601494815871060776, 5716),
+                (4600511330755562670, 4590786338199289818, 4604012685386104101, 2593),
+                (4603164013072333128, 4601083182294127814, 4603420490932593292, 5704),
+                (4596564186155861702, 4595905467776495532, 4605813894319645526, 2188),
+                (4602948654515418474, 4604703872329396678, 4604240407798582338, 8915),
+                (4599715522053241062, 4574638097880080669, 4604016668347515076, 8297),
+                (4598854078793148779, 4604172531322932870, 4598912268725558871, 2000)
+            ]
+            for (i, layer) in keys.enumerated() {
+                let actual = try XCTUnwrap(sound.timbre(for: layer.0, layer: layer.1))
+                XCTAssertEqual(actual.brightness.bitPattern, expected[i].0)
+                XCTAssertEqual(actual.character.bitPattern, expected[i].1)
+                XCTAssertEqual(actual.resonance.bitPattern, expected[i].2)
+                XCTAssertEqual(actual.textureSeed, expected[i].3)
+            }
+            let data = try legacy.data()
+            outer = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let nested = try XCTUnwrap(outer["sound"] as? [String: Any])
+            XCTAssertEqual(outer["version"] as? Int, 1)
+            XCTAssertEqual(nested["version"] as? Int, 2)
+            let reopened = try GenesisRecipe.read(data)
+            XCTAssertEqual(reopened, legacy)
+
+            var mixed = fixture
+            mixed["tones"] = [String: Any]()
+            XCTAssertThrowsError(try read(mixed)) {
+                XCTAssertEqual($0 as? GenesisSoundDNA.FormatFailure, .mixed)
+            }
+            XCTAssertThrowsError(try read(["version": 1, "tones": [String: Any]()])) {
+                XCTAssertEqual($0 as? GenesisSoundDNA.FormatFailure, .legacyTones)
+            }
+            var unknown = fixture
+            unknown["version"] = 3
+            XCTAssertThrowsError(try read(unknown)) {
+                XCTAssertEqual($0 as? GenesisSoundDNA.FormatFailure, .unsupported)
+            }
+            XCTAssertEqual(store.project, song)
+
+            let before = try Genesis.preview(in: store, dna: legacy.dna, parts: Set(legacy.parts),
+                                             sound: legacy.sound, mapping: legacy.mapping)
+            let after = try Genesis.preview(in: store, dna: reopened.dna, parts: Set(reopened.parts),
+                                            sound: reopened.sound, mapping: reopened.mapping)
+            XCTAssertEqual(before.score, after.score)
+            XCTAssertEqual(before.isolatedSong.tracks.count, 8)
+            XCTAssertEqual(after.isolatedSong.tracks.count, 8)
+            for (a, b) in zip(before.isolatedSong.tracks, after.isolatedSong.tracks) {
+                XCTAssertEqual(a.name, b.name)
+                XCTAssertEqual(a.instrument.values, b.instrument.values)
+                XCTAssertEqual(a.placements.map(\.start), b.placements.map(\.start))
+            }
+            try after.apply(to: store)
+            XCTAssertEqual(store.project.tracks.count, 8)
+            XCTAssertEqual(store.project.modRoutes.count, 10)
+            XCTAssertEqual(store.project.tracks.map { $0.instrument.values },
+                           after.isolatedSong.tracks.map { $0.instrument.values })
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(store.project)), store.project)
+            XCTAssertEqual(store.undoStack.count, 1)
+            store.undo()
+            XCTAssertEqual(store.project, song)
+        }
+    }
+
     func testLayerCapacityIsRefusedWithoutPartialEdit() async throws {
         try await MainActor.run {
             var song = Project()

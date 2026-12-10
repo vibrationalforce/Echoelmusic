@@ -16,7 +16,7 @@ public struct GenesisSoundDNA: Codable, Equatable, Sendable {
         public let textureSeed: UInt64
     }
 
-    public static let currentVersion = 1
+    public static let currentVersion = 2
     private var states: [String: State]
     private var target: [String: State]?
     public private(set) var morphPercent: Int
@@ -120,7 +120,18 @@ public struct GenesisSoundDNA: Codable, Equatable, Sendable {
                       textureSeed: morphPercent < 50 ? base.textureSeed : end.textureSeed)
     }
 
-    private enum CodingKeys: String, CodingKey { case version, states, target, morphPercent }
+    private enum CodingKeys: String, CodingKey { case version, states, target, morphPercent, tones }
+
+    enum FormatFailure: LocalizedError {
+        case legacyTones, mixed, unsupported
+        var errorDescription: String? {
+            switch self {
+            case .legacyTones: "This recipe uses the earlier five-part Sound DNA draft. Open it in its original draft; converting it would change the sound."
+            case .mixed: "This recipe mixes incompatible Sound DNA formats."
+            case .unsupported: "This recipe uses an unsupported Sound DNA version."
+            }
+        }
+    }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -133,6 +144,16 @@ public struct GenesisSoundDNA: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let version = try c.decode(Int.self, forKey: .version)
+        if c.contains(.tones) {
+            if c.contains(.states) || c.contains(.target) || c.contains(.morphPercent) {
+                throw FormatFailure.mixed
+            }
+            if version == 1 { throw FormatFailure.legacyTones }
+            throw FormatFailure.unsupported
+        }
+        guard version == 1 || version == Self.currentVersion else {
+            throw FormatFailure.unsupported
+        }
         states = try c.decode([String: State].self, forKey: .states)
         target = try c.decodeIfPresent([String: State].self, forKey: .target)
         morphPercent = try c.decode(Int.self, forKey: .morphPercent)
@@ -141,7 +162,7 @@ public struct GenesisSoundDNA: Codable, Equatable, Sendable {
                 $0.seed <= Genesis.maximumSeed && (0...Genesis.maximumEvolution).contains($0.evolution)
             }
         }
-        guard version == Self.currentVersion, valid(states), target.map(valid) ?? true,
+        guard valid(states), target.map(valid) ?? true,
               (0...100).contains(morphPercent), target != nil || morphPercent == 0 else {
             throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "Invalid Genesis Sound DNA."))
         }
