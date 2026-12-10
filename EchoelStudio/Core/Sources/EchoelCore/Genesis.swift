@@ -497,9 +497,24 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
         return parts[.chords].map(Harmony.init) ?? Harmony(seed: 0, evolution: 0)
     }
 
-    var withoutMorph: GenesisDNA {
+    /// The same DNA without its morph.
+    public var withoutMorph: GenesisDNA {
         var copy = self
         copy.morph = nil
+        return copy
+    }
+
+    /// The same DNA over `bars` bars (1 … 16). Seeds stay, so the bars it keeps sound as before.
+    public func resized(bars: Int) -> GenesisDNA {
+        var copy = self
+        copy.bars = min(max(bars, 1), Genesis.maximumBars)
+        return copy
+    }
+
+    /// The same DNA at another density.
+    public func withDensity(_ density: Genesis.Density) -> GenesisDNA {
+        var copy = self
+        copy.density = density
         return copy
     }
 

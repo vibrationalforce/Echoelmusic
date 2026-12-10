@@ -259,4 +259,18 @@ final class GenesisTests: XCTestCase {
         XCTAssertEqual(starts, [4 * MusicalTime.ticksPerBar(project.timeSignature)], "both land on one bar line after the first")
         XCTAssertEqual(try XCTUnwrap(project.track(bass)).clips.map(\.name), ["Genesis Bass", "Genesis Bass 2"])
     }
+
+    func testResizingAndDensityKeepTheSeeds() {
+        let dna = GenesisDNA(seed: 31, bars: 4).locking(.melody, true)
+        let longer = dna.resized(bars: 8)
+        XCTAssertEqual(longer.bars, 8)
+        XCTAssertEqual(longer.parts, dna.parts)
+        XCTAssertEqual(compose(longer).length, 8 * bar)
+        XCTAssertEqual(dna.resized(bars: 99).bars, Genesis.maximumBars)
+        XCTAssertEqual(dna.resized(bars: 0).bars, 1)
+        let driving = dna.withDensity(.driving)
+        XCTAssertEqual(driving.parts, dna.parts)
+        XCTAssertGreaterThan(compose(driving).events(.arpeggio).count, compose(dna.withDensity(.sparse)).events(.arpeggio).count)
+        XCTAssertNil(dna.morphing(towards: GenesisDNA(seed: 1), amount: 0.5).withoutMorph.morph)
+    }
 }
