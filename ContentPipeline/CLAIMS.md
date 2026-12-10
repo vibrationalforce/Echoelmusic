@@ -196,8 +196,12 @@ erweitern nicht.
 - „mastering“, „normalised export“, ~~„stems“~~: nur das Arrangement, keine Session-Starts. ⚠️ **Berichtigt 2026-12-10:** „er normalisiert nicht“
   stimmte seit 2026-11-01 nicht mehr. Das Menü „WAV Loudness“ (`StudioView.wavLoudnessMenu`, `ExportLoudness`) bietet Off,
   Peak −1 dBTP (Vorgabe seit 2026-11-04: senkt nur ab, nie angehoben, nie begrenzt) und die Ziele −14, −16 und −23 LUFS,
-  die der Export offline erreicht (`LoudnessNormalizer`). Sagbar: „by default it only lowers a mix whose true peak would pass
-  −1 dBTP“ und „a loudness target (−14, −16 or −23 LUFS) when you choose one“; „mastering“ und das pauschale „normalised“ bleiben verboten.
+  die der Export offline ansteuert (`LoudnessNormalizer`) und meldet, wenn ein Mix sie nicht erreicht. Das gilt für Export WAV.
+  Export Video zielt ab Werk auf −14 LUFS (`VideoExport.Options.loudness`, eigener Picker, hebt an, Limiter); Stems nehmen
+  immer `ExportLoudness.stemGain`; der Spatial-Kopfhörer-Mix läuft mit Off. Sagbar: „an audio export, by default, only lowers a mix
+  whose true peak would pass −1 dBTP“, „a loudness target (−14, −16 or −23 LUFS) when you choose one“, „a video export brings the
+  mix to −14 LUFS unless you choose another level“; „mastering“ und das pauschale „normalised“ bleiben verboten. Auf `docs/claims.html`
+  steht kein großes „WAV“: jede Seite mit „WAV“ muss auch den MIDI-Export nennen (`WebsitePagesAreFindableAndHonestTests`).
   ⭐ **„stems“ ist seit 2026-10-29 SAGBAR** (Nachtrag 5 oben): `DocumentController.exportStems` mit der Tür „Export Stems“
   rendert eine WAV je gehörter Spur; die Summe ist der Mix VOR den Master-Effekten (`Engine/Tests/.../StemRenderTests.swift`
   pinnt die Summe, die Notiz in `exportStems` nennt die ausgelassenen Master-Effekte). Sagbar ist „stems (one WAV per track, before the master effects)“ — „mastering“ und „normalised“ bleiben verboten.
