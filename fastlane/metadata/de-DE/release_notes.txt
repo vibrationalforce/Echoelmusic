@@ -1,4 +1,4 @@
-Echoelmusic 11 ist eine neue App, neu gebaut als Musik-Workstation für iPhone und iPad. Die Oberfläche ist auf Englisch.
+Echoelmusic 1.0 ist eine neue App, neu gebaut als Musik-Workstation für iPhone und iPad. Die Oberfläche ist auf Englisch.
 
 - Elf Synth-Engines, ein Drumkit und ein Sampler; installierte Audio-Unit-Instrumente und -Effekte auf Spuren
 - Pianorolle, Drum-Step-Raster, Arrangement-Zeitleiste und ein Session-Raster für Live-Sets
@@ -9,4 +9,4 @@ Echoelmusic 11 ist eine neue App, neu gebaut als Musik-Workstation für iPhone u
 
 Songs früherer Echoelmusic-Versionen werden von dieser Version nicht importiert.
 
-Echoelmusic ist in aktiver Entwicklung. Feedback willkommen: echoel@tropicaldrones.com
+Feedback willkommen: echoel@tropicaldrones.com
