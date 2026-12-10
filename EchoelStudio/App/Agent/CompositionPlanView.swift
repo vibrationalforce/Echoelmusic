@@ -122,6 +122,6 @@ struct CompositionPlanView: View {
 
     private func tell(_ text: String) {
         feedback = text
-        if voiceOver { AccessibilityNotification.Announcement(text).post() }
+        if voiceOver { Theme.Accessibility.announce(Announcement(text, priority: .normal)) }
     }
 }

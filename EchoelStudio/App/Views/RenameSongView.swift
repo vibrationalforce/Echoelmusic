@@ -31,9 +31,7 @@ struct RenameSongView: View {
                 // does not talk over it (review 007 round 1).
                 .onChange(of: isTooLong) { _, tooLong in
                     guard tooLong else { return }
-                    var limit = AttributedString(caption)
-                    limit.accessibilitySpeechAnnouncementPriority = .high
-                    AccessibilityNotification.Announcement(limit).post()
+                    Theme.Accessibility.announce(Announcement(caption, priority: .urgent))
                 }
         }
         .preferredColorScheme(.dark)

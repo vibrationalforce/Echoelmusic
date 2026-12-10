@@ -29,7 +29,7 @@ struct SongToolsView: View {
                         }
                         preview = try tool.preview(values, in: store)
                         feedback = nil
-                        if voiceOver, let preview { AccessibilityNotification.Announcement(preview.detail).post() }
+                        if voiceOver, let preview { Theme.Accessibility.announce(Announcement(preview.detail, priority: .normal)) }
                     } catch { preview = nil; tell(String(describing: error)) }
                 }
             }
@@ -64,7 +64,7 @@ struct SongToolsView: View {
 
     private func tell(_ message: String) {
         feedback = message
-        if voiceOver { AccessibilityNotification.Announcement(message).post() }
+        if voiceOver { Theme.Accessibility.announce(Announcement(message, priority: .normal)) }
     }
 
     private func binding(_ field: Field) -> Binding<String> {

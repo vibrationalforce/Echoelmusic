@@ -93,7 +93,7 @@ struct EchoelAILanguageView: View {
                         interferencePulse: intent.interferencePulse, distance: intent.distance,
                         targetSeconds: intent.targetSeconds, targetInterval: intent.targetInterval)
                 }
-                if let prepared, voiceOver { AccessibilityNotification.Announcement(prepared.preview.detail).post() }
+                if let prepared, voiceOver { Theme.Accessibility.announce(Announcement(prepared.preview.detail, priority: .normal)) }
             } catch {
                 guard !Task.isCancelled, token == current else { return }
                 prepared = nil
@@ -111,7 +111,7 @@ struct EchoelAILanguageView: View {
 
     private func tell(_ message: String) {
         feedback = message
-        if voiceOver { AccessibilityNotification.Announcement(message).post() }
+        if voiceOver { Theme.Accessibility.announce(Announcement(message, priority: .normal)) }
     }
 }
 #endif
