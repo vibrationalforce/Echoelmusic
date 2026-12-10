@@ -12,7 +12,10 @@ What it is NOT, and says so in every report:
 - not a timing measurement: p99 render time needs a device (`.claude/auto_memory.md` §4).
 
 A render function is any `func` whose name starts with render, process or tick, in the
-kernels, the engine and the DSP library, plus the source-node block in the app's engine.
+kernels, the engine, the host library, the DSP library and the plug-ins' shared code, plus the
+blocks Studio law 5 names: the app's source node and input sink node, and the closure an Audio
+Unit's `internalRenderBlock` returns. A function such a block calls under another name (the
+sink's `receive`) is not read: there is no call graph.
 CI only: nothing here ships, and no test reads source (Law 8); the tests feed it fixtures.
 
     python3 EchoelStudio/Support/CI/render_hazards.py              # census of the tree
@@ -23,6 +26,7 @@ CI only: nothing here ships, and no test reads source (Law 8); the tests feed it
 import json
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,13 +35,19 @@ import swift_imports as swift  # noqa: E402
 ROOTS = (
     "EchoelStudio/Engine/Sources/EchoelKernels/*.swift",
     "EchoelStudio/Engine/Sources/EchoelEngine/*.swift",
+    "EchoelStudio/Engine/Sources/EchoelHost/*.swift",
     "EchoelStudio/DSP/Sources/EchoelDSP/*.swift",
+    "EchoelStudio/Plugins/Shared/*.swift",
     "EchoelStudio/App/Engine/AudioEngine.swift",
+    "EchoelStudio/App/Engine/InputRecorder.swift",
 )
 
-RENDER_FUNC = re.compile(r"\bfunc\s+((?:render|process|tick)\w*)\s*(?:<[^>{]*>)?\s*\(")
-# The source node's block in the app engine is a closure, not a func.
-RENDER_BLOCK = re.compile(r"(?<![>:]\s)(?<![>:])AVAudioSourceNode\s*(?:\([^{]*)?\{")
+RENDER_FUNC = re.compile(r"\bfunc\s+((?:render|process|tick)\w*)\s*(?:<(?:[^<>{]|<[^<>{]*>)*>)?\s*\(")
+# The source and sink nodes' blocks are closures, not funcs (a return type `-> AVAudioSourceNode {` is not one).
+RENDER_BLOCK = re.compile(r"(?<![>:]\s)(?<![>:])(AVAudioSourceNode|AVAudioSinkNode)\s*(?:\([^{]*)?\{")
+# An Audio Unit's render block is the closure its `internalRenderBlock` getter returns; the getter's
+# own lines before `return` run once, on the host's thread, and are not counted.
+AU_RENDER = re.compile(r"\bvar\s+internalRenderBlock\s*:[^{]*\{")
 
 # class -> pattern, matched on code with comments and string contents blanked.
 HAZARDS = {
@@ -45,16 +55,17 @@ HAZARDS = {
         r"\.append\s*\(|\.append\s*\(contentsOf|\.insert\s*\(|\.removeAll\s*\(\s*\)"
         r"|\b(?:Array|ContiguousArray|Dictionary|Set|String|Data)\s*\("
         r"|\[\s*[A-Z]\w*(?:\s*:\s*[A-Z]\w*)?\s*\]\s*\("
-        r"|=\s*\[\s*\]|=\s*\[\s*:\s*\]|\.joined\s*\("),
+        r"|=\s*\[\s*\]|=\s*\[\s*:\s*\]|\.joined\s*\(|\.reserveCapacity\s*\("),
     # On an array these allocate a new one; on an Optional (`lines.flatMap { … }`) they do not.
     # The text cannot tell the receiver's type, so they are their own class: read the receiver.
     "collection_op": re.compile(
         r"(?<=[\w)\]])\.(?:map|filter|compactMap|flatMap|sorted|reversed)\s*[({]|\.reduce\s*\(\s*into"),
     "lock": re.compile(
         r"\b(?:NSLock|NSRecursiveLock|NSCondition|os_unfair_lock\w*|pthread_mutex\w*|DispatchSemaphore)\b"
-        r"|(?<=[\w)\]])\.(?:lock|unlock|withLock|wait)\s*\("),
-    "gcd_or_task": re.compile(r"\bDispatchQueue\b|\bTask\s*(?:\.detached\s*)?\{|\bawait\b|\basync\s+let\b"),
-    "log_or_print": re.compile(r"\b(?:print|NSLog|os_log|debugPrint|dump)\s*\(|\bLogger\s*\("),
+        r"|(?<=[\w)\]])\.(?:lock|unlock|wait)\s*\(|(?<=[\w)\]])\.withLock\s*[({]"),
+    "gcd_or_task": re.compile(r"\bDispatchQueue\b|\bTask\s*(?:\.detached\s*)?(?:\([^)]*\)\s*)?\{|\bawait\b|\basync\s+let\b"),
+    "log_or_print": re.compile(r"\b(?:print|NSLog|os_log|debugPrint|dump)\s*\(|\bLogger\s*\("
+                              r"|\b(?:logger|log)\.(?:debug|info|notice|warning|error|fault|critical|trace)\s*\("),
     "file_io": re.compile(
         r"\b(?:FileHandle|FileManager|fopen|fclose|fwrite|fread|InputStream|OutputStream)\b"
         r"|\b(?:Data|NSData|String)\s*\(\s*contentsOf|\.write\s*\(\s*(?:to|contentsOf)\s*:"),
@@ -88,22 +99,36 @@ def render_bodies(source):
         brace = code.find("{", m.end())
         if brace < 0:
             continue
-        # A protocol requirement has no body: a newline-separated declaration before any brace.
+        # A protocol requirement has no body: another declaration or the end of the type comes
+        # before any brace. A body on the next line (`)\n{`) is still a body.
         between = code[m.end():brace]
-        if re.search(r"\)\s*(?:->\s*[^\n{]*)?\n\s*(?:func|var|let|static|}|$)", between):
+        if re.search(r"\)\s*(?:->\s*[^\n{]*)?\n\s*(?:func|var|let|static|subscript|init|}|@)", between):
             continue
         out.append((m.group(1), brace, _block_end(code, brace)))
     for m in RENDER_BLOCK.finditer(code):
         brace = m.end() - 1
-        out.append(("AVAudioSourceNode block", brace, _block_end(code, brace)))
+        out.append((m.group(1) + " block", brace, _block_end(code, brace)))
+    for m in AU_RENDER.finditer(code):
+        getter_end = _block_end(code, m.end() - 1)
+        r = re.compile(r"\breturn\s*\{").search(code, m.end(), getter_end)
+        if r:
+            brace = r.end() - 1
+            out.append(("internalRenderBlock", brace, _block_end(code, brace)))
     return code, out
 
 
 def interpolations(source, code, start, end):
-    """Line offsets of string interpolations inside [start, end): a `\\(` the blanking removed."""
+    """Offsets of string interpolations inside [start, end). The blanking keeps the code inside an
+    interpolation, so a `\\(` whose first following character survived is one; in a comment or after
+    an escaped backslash everything after it is blanked too."""
     hits = []
     for k in range(start, end - 1):
-        if source[k] == "\\" and source[k + 1] == "(" and code[k] == " ":
+        if source[k] != "\\" or source[k + 1] != "(" or code[k] != " ":
+            continue
+        j = k + 2
+        while j < end and source[j] in " \t":
+            j += 1
+        if j < end and source[j] != ")" and code[j] != " ":
             hits.append(k)
     return hits
 
@@ -174,6 +199,18 @@ def selftest():
         ("static split is not a hazard", "func process() {\n    (a, b) = Self.split(x)\n}\n", set()),
         ("append(contentsOf:) is not file I/O", "func render() {\n    out.append(contentsOf: p)\n}\n",
          {"allocation"}),
+        ("comment with interpolation is not code", "func render() {\n    // writes \\(n) frames\n}\n", set()),
+        ("escaped backslash is not interpolation", "func render() {\n    let a = \"a\\\\(b\"\n}\n", set()),
+        ("body on the next line", "func render(frames: Int)\n{\n    x.append(1)\n}\n", {"allocation"}),
+        ("nested generics", "func render<T: Sequence<Float>>(_ t: T) {\n    x.append(1)\n}\n", {"allocation"}),
+        ("withLock closure", "func render() {\n    state.withLock { $0 = 1 }\n}\n", {"lock"}),
+        ("logger method", "func process() {\n    logger.error(\"x\")\n}\n", {"log_or_print"}),
+        ("task with priority", "func tick() {\n    Task(priority: .high) { }\n}\n", {"gcd_or_task"}),
+        ("sink node block", "let n = AVAudioSinkNode { _, f, l in\n    q.append(1)\n    return noErr\n}\n",
+         {"allocation"}),
+        ("AU render block, not its getter", "override var internalRenderBlock: AUInternalRenderBlock {\n"
+         "    let names = [String]()\n    return { f, t, n, _, o, e, p in\n        q.append(1)\n        return 0\n    }\n}\n",
+         {"allocation"}),
         ("a return type is not the block", "func make() -> AVAudioSourceNode {\n    names.append(1)\n}\n", set()),
         ("clean", "func render(frames: Int) {\n    for i in 0..<frames { out[i] = gain * input[i] }\n}\n", set()),
         ("comment is not code", "func render() {\n    // buffer.append(1) print(x)\n}\n", set()),
@@ -211,7 +248,11 @@ def main(argv):
             print("--max needs a whole number", file=sys.stderr)
             return 2
         limit = int(argv[i + 1])
-    hits, functions, files = tree_census()
+    try:
+        hits, functions, files = tree_census()
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"render_hazards: could not list the files ({error}); run it from the repository root", file=sys.stderr)
+        return 2
     if files == 0 or functions == 0:
         # A census that read nothing is a finding, never a pass (context rules §2).
         print(f"render_hazards: read {files} files and {functions} render functions; nothing to count",
