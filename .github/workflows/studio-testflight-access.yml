@@ -8,6 +8,13 @@ on:
       - 'scripts/asc_platforms.rb'
       - 'scripts/asc_public_report.rb'
       - 'scripts/tests/test_asc*rb'
+      - 'scripts/studio_testflight_request.py'
+      - 'scripts/tests/test_studio_testflight_request.py'
+      - '.github/requests/studio-testflight-access.json'
+  push:
+    branches: [main]
+    paths:
+      - '.github/requests/studio-testflight-access.json'
   workflow_dispatch:
     inputs:
       build:
@@ -38,9 +45,11 @@ jobs:
           ruby scripts/asc_platforms.rb --selftest
           ruby scripts/tests/test_asc_beta_platforms.rb
           ruby scripts/tests/test_asc_public_report.rb
+          python3 -m unittest discover -s scripts/tests -p test_studio_testflight_request.py
+          python3 scripts/studio_testflight_request.py --validate-file
 
   access:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'vibrationalforce/Echoelmusic' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.repository == 'vibrationalforce/Echoelmusic' && github.ref == 'refs/heads/main'
     needs: offline
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -51,6 +60,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Resolve explicit request without Apple credentials
+        id: request
+        env:
+          REQUEST_EVENT: ${{ github.event_name }}
+          MANUAL_BUILD: ${{ inputs.build }}
+          MANUAL_VERSION: ${{ inputs.version }}
+        run: python3 scripts/studio_testflight_request.py
       - name: Install pinned JWT dependency (no Apple credentials in this step)
         run: gem install jwt -v 2.10.2 --no-document --user-install
       - name: Check existing iOS build and group offer (GET only)
@@ -60,8 +76,8 @@ jobs:
           ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
           APP_ID: '6757957358'
           ASC_PUBLIC_REPORT: '1'
-          BUILD: ${{ inputs.build }}
-          VERSION: ${{ inputs.version }}
+          BUILD: ${{ steps.request.outputs.build }}
+          VERSION: ${{ steps.request.outputs.version }}
         run: |
           set -euo pipefail
           if ! [[ "$BUILD" =~ ^[0-9]{1,12}$ && "$VERSION" =~ ^[0-9]{1,6}(\.[0-9]{1,6}){0,2}$ ]]; then
