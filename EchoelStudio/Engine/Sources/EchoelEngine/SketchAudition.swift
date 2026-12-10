@@ -8,6 +8,8 @@ public enum SketchAudition {
     public static let sampleRate: Double = 48_000
     public static let maximumSeconds = 12
     public static let maximumFrames = 576_000
+    /// The most tracks an isolated sketch may hold: Genesis writes up to five parts, the Field sketch five.
+    public static let maximumTracks = 8
 
     /// A single off-main-actor worker, shared across views. Cancellation is checked before and
     /// after the bounded synchronous render; a running render is not interrupted mid-block.
@@ -21,7 +23,7 @@ public enum SketchAudition {
     public static let worker = Worker()
 
     public static func render(_ song: Project) -> SampleBuffer? {
-        guard [4, 5].contains(song.tracks.count), song.tracks.allSatisfy({
+        guard (1...maximumTracks).contains(song.tracks.count), song.tracks.allSatisfy({
             $0.kind == .instrument && ($0.instrument.device == .synth || $0.instrument.device == .drums)
                 && $0.regions.isEmpty && $0.placements.count == 1 && $0.sends.isEmpty
                 && $0.placements.first?.start == 0 && $0.output == nil
@@ -34,7 +36,8 @@ public enum SketchAudition {
             effects[track.id] = [delay]
             tail = max(tail, delay.seconds + 0.25)
         }
-        guard effects.count == (song.tracks.count == 5 ? 2 : 0) else { return nil }
+        // Inserts only in the Field sketch's shape: two delay paths among five tracks.
+        guard effects.isEmpty || effects.count == 2 else { return nil }
         let fixed = OfflineRender.fixedFrameCount(song, sampleRate: sampleRate, tailSeconds: tail)
         guard fixed > 0 else { return nil }
         let count = Int(min(Int64(maximumFrames), fixed))
