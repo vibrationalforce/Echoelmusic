@@ -198,8 +198,8 @@ erweitern nicht.
   Peak −1 dBTP (Vorgabe seit 2026-11-04: senkt nur ab, nie angehoben, nie begrenzt) und die Ziele −14, −16 und −23 LUFS,
   die der Export offline ansteuert (`LoudnessNormalizer`) und meldet, wenn ein Mix sie nicht erreicht. Das gilt für Export WAV.
   Export Video zielt ab Werk auf −14 LUFS (`VideoExport.Options.loudness`, eigener Picker, hebt an, Limiter); Stems nehmen
-  immer `ExportLoudness.stemGain`; der Spatial-Kopfhörer-Mix läuft mit Off. Sagbar: „an audio export, by default, only lowers a mix
-  whose true peak would pass −1 dBTP“, „a loudness target (−14, −16 or −23 LUFS) when you choose one“, „a video export brings the
+  immer `ExportLoudness.stemGain`; der Spatial-Kopfhörer-Mix läuft mit Off. Sagbar: „the stereo mix export, by default, only lowers a mix
+  whose true peak would pass −1 dBTP“ (nicht „an audio export“: ADM gibt Verstärkung 1, Stems und ADM melden keine Lautheit), „a loudness target (−14, −16 or −23 LUFS) when you choose one“, „a video export brings the
   mix to −14 LUFS unless you choose another level“; „mastering“ und das pauschale „normalised“ bleiben verboten. Auf `docs/claims.html`
   steht kein großes „WAV“: jede Seite mit „WAV“ muss auch den MIDI-Export nennen (`WebsitePagesAreFindableAndHonestTests`).
   ⭐ **„stems“ ist seit 2026-10-29 SAGBAR** (Nachtrag 5 oben): `DocumentController.exportStems` mit der Tür „Export Stems“
