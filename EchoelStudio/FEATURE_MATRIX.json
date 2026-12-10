@@ -1,11 +1,11 @@
 {
   "schema": "echoelmusic-studio-feature-evidence-v2",
-  "snapshot_date": "2026-12-09",
+  "snapshot_date": "2026-12-10",
   "metadata": {
     "purpose": "Trace known functionality and concepts for Claude Code without treating drafts as shipped. This is a finite audit snapshot, not an exhaustive proof of all future requirements.",
     "primary_repo": "vibrationalforce/Echoelmusic",
     "default_branch": "main",
-    "main_sha": "570a34402655eeb3c226d5936fc54d27b0e99170",
+    "main_sha": "3541091f955369ad6496a1cc94f42138843112c3",
     "integrated_candidate_pr": 601,
     "integrated_candidate_sha": "ac78f1bdcc3444bcc10edfa2fe18d6753b6636e7",
     "baseline_matrix_pr": 561,
@@ -22,7 +22,7 @@
     "newest_valid_build": 10101
   },
   "provenance_refs": {
-    "main": "570a34402655eeb3c226d5936fc54d27b0e99170",
+    "main": "3541091f955369ad6496a1cc94f42138843112c3",
     "pr561": "cafe4d036cda6a9e46760e1ad483c0a3e239ab9e",
     "pr563": "9d0e02f95e15a306c2eef6aea031277685022467",
     "pr565": "4b5c2a986dfdb59df7bfeaeb88b7fccdb6aaf305",
@@ -284,7 +284,7 @@
       "domain": "composition",
       "feature": "Kick-aware bass composing",
       "musician_action": "Kick-Clip auswählen und daraus passende Bassnoten vorschlagen, abspielen und übernehmen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/IdeaEngine.swift",
       "baseline_evidence": "On #601 the Idea generator places bass notes from a chosen kick clip (IdeaEngine.kickClip); main and the 10101 source do not.",
@@ -303,7 +303,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -348,7 +348,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -457,7 +457,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -511,7 +511,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -546,7 +546,7 @@
       "domain": "effects",
       "feature": "Granular Freeze and multiband limiter",
       "musician_action": "Granular Freeze oder Mehrband-Limiter aktivieren, Bypass und Speicherzustand vergleichen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/OwnPlugins.swift",
       "baseline_evidence": "C #529 #558",
@@ -565,7 +565,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -656,7 +656,7 @@
       "domain": "effects",
       "feature": "Live EQ and Deepmaster Live",
       "musician_action": "Live EQ und Deepmaster als Insert wählen und die Wirkung bei konstantem Pegel prüfen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/OwnPlugins.swift",
       "baseline_evidence": "On #601 Live EQ (LEQ) and Deepmaster Live (DpL) are standard effects (OwnPlugins liveEQ, deepmasterLive) with LiveEQKernelTests and DeepmasterLiveKernelTests; main and the 10101 source do not register them.",
@@ -669,7 +669,7 @@
       "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -712,7 +712,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -742,7 +742,7 @@
       "domain": "effects",
       "feature": "Convolution insert",
       "musician_action": "Faltungs-Impuls laden; der Raum klingt im Export und nach Bake Effects (nicht bei der Wiedergabe), Song erneut laden",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr601",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ConvolutionInsert.swift",
       "baseline_evidence": "H/P",
@@ -761,7 +761,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -961,7 +961,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -1071,7 +1071,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -1544,7 +1544,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -1589,7 +1589,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -1619,7 +1619,7 @@
       "domain": "spatial",
       "feature": "Spatial joystick with independent azimuth and elevation",
       "musician_action": "Telefon als räumlichen Joystick bewegen und Azimut UND Elevation separat am Empfänger prüfen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ConnectionsMessages.swift",
       "baseline_evidence": "#601 sends the pose elevation (ConnectionsMessages pose.elevation); the 10101 source sends elevation 0.",
@@ -1632,7 +1632,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -1662,7 +1662,7 @@
       "domain": "sensors",
       "feature": "Shake percussion/freeze events",
       "musician_action": "Telefon bewusst schütteln, genau einen ausgewählten Schlag oder Freeze-Effekt auslösen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ShakeTrigger.swift",
       "baseline_evidence": "P",
@@ -1681,7 +1681,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -1732,7 +1732,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -1925,7 +1925,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -2011,7 +2011,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -2041,7 +2041,7 @@
       "domain": "spatial",
       "feature": "SpatialScene, object trajectories and VBAP workstation controls",
       "musician_action": "Spatial-Objekte und Bewegungsbahnen bearbeiten, VBAP/Mehrkanal wiedergeben",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/SpatialObject.swift",
       "baseline_evidence": "H/P",
@@ -2060,7 +2060,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -2186,7 +2186,7 @@
       "domain": "spatial",
       "feature": "IAMF export",
       "musician_action": "IAMF-Datei exportieren und in Referenzdecoder sowie Player wiedergeben",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/IAMFExport.swift",
       "baseline_evidence": "C [#476](https://github.com/vibrationalforce/Echoelmusic/pull/476). A separate desktop probe packages first-order Ambisonics and checks playback with the AOMedia reference decoder.",
@@ -2202,7 +2202,7 @@
       ],
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -2251,7 +2251,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -2466,7 +2466,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -2515,7 +2515,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -2567,7 +2567,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -2618,7 +2618,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -2670,7 +2670,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -2721,7 +2721,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -2866,7 +2866,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -2899,7 +2899,7 @@
       "domain": "quality",
       "feature": "Fixed evaluator",
       "musician_action": "Deterministischen Evaluator mit festen Song-/Audiofixtures erneut laufen lassen",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/Core/Evaluation/Package.swift",
       "baseline_evidence": "P #455",
@@ -2918,7 +2918,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NO_ENTRY",
@@ -3018,7 +3018,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -3112,7 +3112,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3242,7 +3242,7 @@
       "domain": "composition",
       "feature": "Groove Transfer",
       "musician_action": "Step Grid → Pad → Transfer Groove 25/50/100 %; undo",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr574",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/GrooveEditing.swift",
       "baseline_evidence": "pr574 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3255,7 +3255,7 @@
       "ownership_ref": "pr574",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3285,7 +3285,7 @@
       "domain": "composition",
       "feature": "Per-pad polymetric cycles",
       "musician_action": "Step Grid → Repeat Lane Cycle 3/5/7/8/12/16",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr574",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/GrooveEditing.swift",
       "baseline_evidence": "pr574 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3298,7 +3298,7 @@
       "ownership_ref": "pr574",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3371,7 +3371,7 @@
       "domain": "drums",
       "feature": "Deterministic pad accents",
       "musician_action": "Step Grid → Vary Pad Accents → Undo",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr574",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/GrooveEditing.swift",
       "baseline_evidence": "pr574 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3384,7 +3384,7 @@
       "ownership_ref": "pr574",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3414,7 +3414,7 @@
       "domain": "composition",
       "feature": "Redux-inspired phrase variations",
       "musician_action": "Notes/Steps → Compose → Phrase variation → Add Previewed Clip",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr575",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ClipComposition.swift",
       "baseline_evidence": "pr575 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3427,7 +3427,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3457,7 +3457,7 @@
       "domain": "composition",
       "feature": "Safe reverse with CC/sustain",
       "musician_action": "Reverse notes only with guarded controller/sustain behavior",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr575",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ClipComposition.swift",
       "baseline_evidence": "pr575 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3470,7 +3470,7 @@
       "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3500,7 +3500,7 @@
       "domain": "composition",
       "feature": "Phrase half/double time and transpose",
       "musician_action": "Preview ±24 semitones, 25–200% velocity, half/double time",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr575",
       "code_owner": "EchoelStudio/App/Views/ClipCompositionView.swift",
       "baseline_evidence": "pr575 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3513,7 +3513,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3630,7 +3630,7 @@
       "domain": "composition",
       "feature": "Kick-guided bass phrase from notes",
       "musician_action": "Select kick clip → propose bass rhythm → hear first bar → Apply",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/IdeaEngine.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3643,7 +3643,7 @@
       "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3673,7 +3673,7 @@
       "domain": "midi",
       "feature": "14-bit pitchbend and controllers preserved",
       "musician_action": "Import MIDI controller phrase, edit, save and export",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/MIDIFileImport.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3686,7 +3686,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3735,7 +3735,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -3767,7 +3767,7 @@
       "domain": "midi",
       "feature": "DAWproject MIDI channels and pan",
       "musician_action": "Export project with per-track MIDI channels and pan automation",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/DAWprojectExport.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3786,7 +3786,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -3831,7 +3831,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3874,7 +3874,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3917,7 +3917,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3947,7 +3947,7 @@
       "domain": "film",
       "feature": "Film storyboard and proposal",
       "musician_action": "Film Director → storyboard/shot proposal → review before apply",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/FilmStoryboard.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -3960,7 +3960,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -3990,7 +3990,7 @@
       "domain": "film",
       "feature": "Film brief to shot order",
       "musician_action": "Enter film brief, generate local draft, manually review shot order",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/FilmBriefDraft.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4003,7 +4003,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4033,7 +4033,7 @@
       "domain": "film",
       "feature": "Film shot rendering",
       "musician_action": "Render a storyboard shot to actual frames, audit frame content",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/App/Agent/FilmShotRenderer.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4046,7 +4046,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4076,7 +4076,7 @@
       "domain": "film",
       "feature": "Location sound and narration",
       "musician_action": "Add location audio or narration to film timeline",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/App/Agent/FilmLocationSound.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4089,7 +4089,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4119,7 +4119,7 @@
       "domain": "film",
       "feature": "Tempo-aware OTIO/EDL frames for warped audio",
       "musician_action": "OTIO/EDL exportieren, wenn eine gewarpte Audio-Region Tempowechsel überspannt; Quell- und Zielframes bleiben erhalten",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/FilmTempoRetime.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4132,7 +4132,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4175,7 +4175,7 @@
       "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4248,7 +4248,7 @@
       "domain": "film",
       "feature": "Spherical video metadata",
       "musician_action": "Set spherical video metadata and export",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/SphericalVideoMetadata.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4261,7 +4261,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4343,7 +4343,7 @@
       "domain": "spatial",
       "feature": "Spatial object motion at heard time",
       "musician_action": "Pan and position a track while transport is playing",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/SpatialObjectPath.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4356,7 +4356,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4386,7 +4386,7 @@
       "domain": "sensors",
       "feature": "Recorded phone motion take",
       "musician_action": "Opt in to phone movement recording, replay captured motion",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/PhoneMotionRecording.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4399,7 +4399,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4429,7 +4429,7 @@
       "domain": "sensors",
       "feature": "Shake triggers selected drum",
       "musician_action": "Schütteln spielt die Kick des gewählten Drum-Kits (Shake to Play Kick)",
-      "status": "DRAFT_ONLY",
+      "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr565",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/ShakeTrigger.swift",
       "baseline_evidence": "pr565 pinned in provenance; entry represents narrow observed feature or unverified requirement",
@@ -4448,7 +4448,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -4497,7 +4497,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -4548,7 +4548,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
@@ -4600,7 +4600,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -4652,7 +4652,7 @@
       },
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "ENTRY_PINNED",
@@ -4894,7 +4894,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4937,7 +4937,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -4980,7 +4980,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -5023,7 +5023,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -5066,7 +5066,7 @@
       "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -5109,7 +5109,7 @@
       "ownership_ref": "pr569",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -5783,7 +5783,7 @@
       "ownership_ref": "pr601",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "NOT_TRACED",
@@ -6930,7 +6930,7 @@
       "id": "ST-143",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -6996,7 +6996,7 @@
       "id": "ST-144",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -7437,7 +7437,7 @@
       "id": "ST-153",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -7486,7 +7486,7 @@
       "id": "ST-154",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -7927,7 +7927,7 @@
       "id": "ST-163",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -8238,7 +8238,7 @@
       "id": "ST-169",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -8581,7 +8581,7 @@
       "id": "ST-176",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -8673,7 +8673,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Intents/StudioIntents.swift:192, App/Intents/StudioIntents.swift:218",
+        "found": "door=App/Intents/StudioIntents.swift:189, App/Intents/StudioIntents.swift:215",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-178",
@@ -8826,7 +8826,7 @@
       "id": "ST-181",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
@@ -8875,7 +8875,7 @@
       "id": "ST-182",
       "dimensions": {
         "implementation": {
-          "state": "OWNER_PATH_ON_CANDIDATE"
+          "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
           "state": "DOOR_FOUND",
