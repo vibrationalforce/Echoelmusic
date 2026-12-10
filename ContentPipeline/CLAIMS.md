@@ -149,7 +149,7 @@ JEDEM Auto-Merge-Pfadfilter heraus, damit reine Pipeline-Commits nie automatisch
 zieht diese Datei mit nach `main` und löst TestFlight aus.** Wer nur an dieser Datei
 arbeitet, fasst `Tests/` nicht an und bleibt wie vorgesehen isoliert.
 
-## ✅ Echoel Studio 11.0.0 — was gesagt werden darf (gemessen 2026-10-20)
+## ✅ Echoel Studio 11.0.0 (seit 2026-12 als Echoelmusic 1.0) — was gesagt werden darf (gemessen 2026-10-20)
 
 **Gemessen, nicht erinnert:** 36 Behauptungen über `EchoelStudio/`, je eine Tür vom Startbildschirm
 bis zum Klang im Code verfolgt (Stand `372727570`), dann von einem zweiten Prüfer gegengelesen —
@@ -193,7 +193,11 @@ erweitern nicht.
   seit 2026-10-25 im Studio-Code gebaut (`4ab8ba4`, `8f6d94a`); compile-only, noch nicht auf einem
   Gerät geprüft. Nur mit Kennzeichnung **„Beta“** behaupten, nie als stabil.
 - „everything is undoable“: Werte der eingebauten Effekte sind kein Undo-Schritt.
-- „mastering“, „normalised export“, ~~„stems“~~: der Export misst und warnt, er normalisiert nicht; nur das Arrangement, keine Session-Starts.
+- „mastering“, „normalised export“, ~~„stems“~~: nur das Arrangement, keine Session-Starts. ⚠️ **Berichtigt 2026-12-10:** „er normalisiert nicht“
+  stimmte seit 2026-11-01 nicht mehr. Das Menü „WAV Loudness“ (`StudioView.wavLoudnessMenu`, `ExportLoudness`) bietet Off,
+  Peak −1 dBTP (Vorgabe seit 2026-11-04: senkt nur ab, nie angehoben, nie begrenzt) und die Ziele −14, −16 und −23 LUFS,
+  die der Export offline erreicht (`LoudnessNormalizer`). Sagbar: „by default it only lowers a mix whose true peak would pass
+  −1 dBTP“ und „a loudness target (−14, −16 or −23 LUFS) when you choose one“; „mastering“ und das pauschale „normalised“ bleiben verboten.
   ⭐ **„stems“ ist seit 2026-10-29 SAGBAR** (Nachtrag 5 oben): `DocumentController.exportStems` mit der Tür „Export Stems“
   rendert eine WAV je gehörter Spur; die Summe ist der Mix VOR den Master-Effekten (`Engine/Tests/.../StemRenderTests.swift`
   pinnt die Summe, die Notiz in `exportStems` nennt die ausgelassenen Master-Effekte). Sagbar ist „stems (one WAV per track, before the master effects)“ — „mastering“ und „normalised“ bleiben verboten.
