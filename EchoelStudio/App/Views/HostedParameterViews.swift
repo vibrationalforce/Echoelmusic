@@ -78,7 +78,7 @@ private struct HostedFieldFace: View {
     }
 }
 
-/// One number of the unit: drag up or down — slowly for fine steps — or tap to type it on the
+/// One number of the unit: drag sideways — slowly for fine steps — or tap to type it on the
 /// number pad. The value lives in the unit, so this leaf reads it, often enough to follow
 /// automation and MIDI; nothing above it is redrawn.
 private struct HostedParameterField: View {
@@ -106,21 +106,17 @@ private struct HostedParameterField: View {
         let engaged = drag != nil || pad?.request?.owner == owner
         HostedFieldFace(title: row.name, value: position == nil ? "–" : text(shown), place: position, engaged: engaged)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 2)
-                    .onChanged { gesture in
-                        let reached = drag ?? (place: place, translation: 0)
-                        let moved = gesture.translation.height - reached.translation
-                        let scale = DragPrecision.scale(speed: Double(gesture.velocity.height))
-                        let next = Swift.min(Swift.max(reached.place - Double(moved / Self.travel) * scale, 0), 1)
-                        drag = (place: next, translation: gesture.translation.height)
-                        writer.set(address, normalized: next, gesture: true)
-                    }
-                    .onEnded { _ in
-                        drag = nil
-                        writer.endGesture()
-                    }
-            )
+            .parameterScrub(changed: { translation, speed in
+                let reached = drag ?? (place: place, translation: 0)
+                let moved = translation - reached.translation
+                let scale = DragPrecision.scale(speed: Double(speed))
+                let next = Swift.min(Swift.max(reached.place + Double(moved / Self.travel) * scale, 0), 1)
+                drag = (place: next, translation: translation)
+                writer.set(address, normalized: next, gesture: true)
+            }, ended: { _ in
+                drag = nil
+                writer.endGesture()
+            })
             .onTapGesture { openPad(shown) }
             .accessibilityElement()
             .accessibilityLabel(row.name)

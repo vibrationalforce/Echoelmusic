@@ -38,7 +38,7 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
     errors: list[str] = []
     if data.get("schema") != "echoelmusic-studio-feature-evidence-v2":
         errors.append("schema: wrong or missing version")
-    if data.get("snapshot_date") != "2026-12-09":
+    if data.get("snapshot_date") != "2026-12-11":
         errors.append("snapshot: must be independently re-dated when this ledger changes")
     refs = data.get("provenance_refs")
     if not isinstance(refs, dict):
@@ -250,7 +250,7 @@ def _dimension_errors(id_: str, dims: object, semantics: dict, newest: object = 
     if not history and device.get("state") != "NEVER_TESTED_ON_RECORD":
         errors.append(f"{id_}: device state claims a result that has no history entry")
     dist = dims.get("distribution") or {}
-    if dist.get("state") == "OWNER_PATH_IN_UPLOADED_BUILD" and not str(dist.get("build", "")).isdigit():
+    if dist.get("state") in {"OWNER_PATH_IN_UPLOADED_BUILD", "TESTFLIGHT_GROUP_OFFER", "FIX_NOT_IN_BUILD"} and not str(dist.get("build", "")).isdigit():
         errors.append(f"{id_}: distribution names no build")
     return errors
 
