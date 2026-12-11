@@ -154,11 +154,11 @@ final class FieldLayerPass: @unchecked Sendable {
         var product: Float = 0
 
         init(placement: FieldLayerPlacement?, layer: FieldLayer, gain: Double) {
-            let k = layer.coefficients
-            // Apply the gain to the whole composite inside this same drawable.
-            video = Float(k.video * gain)
-            field = Float(k.field * gain)
-            product = Float(k.product * gain)
+            // The same linear-light footage gain for preview and export; the Field has its own guard.
+            let k = layer.coefficientsForFootage(gain: gain)
+            video = Float(k.video)
+            field = Float(k.field)
+            product = Float(k.product)
             guard let placement else { return }
             a = placement.a
             b = placement.b
