@@ -1009,9 +1009,12 @@ public final class EffectKernel: @unchecked Sendable {
             s.discSideHighPass = value(106 + after)
             s.discTrim = value(107 + after)
             s.discHighLimit = value(108 + after)
-            if value(109 + after) >= 0.5 {
-                s.linkedLoudness = MasteringCalibration(target: value(110 + after), reference: value(111 + after),
-                                                       referenceGain: value(112 + after), response: value(113 + after))
+            let linked = value(109 + after) >= 0.5
+            let target = value(110 + after), reference = value(111 + after)
+            let referenceGain = value(112 + after), response = value(113 + after)
+            if linked || target != -8 || reference != -70 || referenceGain != 0 || response != 1 {
+                s.linkedLoudness = MasteringCalibration(target: target, reference: reference,
+                                                       referenceGain: referenceGain, response: response, enabled: linked)
             }
             if s.clamped != deepmaster.settings { deepmaster.settings = s }
         case .duck:

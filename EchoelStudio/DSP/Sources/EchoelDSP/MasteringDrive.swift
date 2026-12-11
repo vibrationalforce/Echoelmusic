@@ -6,12 +6,16 @@ public struct MasteringCalibration: Codable, Equatable, Sendable {
     public var reference: Double
     public var referenceGain: Double
     public var response: Double
+    /// Nil decodes the first draft's implicit enabled state. False holds calibration without applying it.
+    public var enabled: Bool?
+    public var isEnabled: Bool { enabled ?? true }
 
-    public init(target: Double, reference: Double, referenceGain: Double, response: Double = 1) {
+    public init(target: Double, reference: Double, referenceGain: Double, response: Double = 1, enabled: Bool = true) {
         self.target = target
         self.reference = reference
         self.referenceGain = referenceGain
         self.response = response
+        self.enabled = enabled ? nil : false
     }
 
     public var isValid: Bool {
@@ -45,7 +49,7 @@ public struct MasteringDrive: Sendable {
     public mutating func configure(manual: Double, calibration: MasteringCalibration?) {
         let manual = manual.isFinite ? min(max(manual, 0), 18) : 0
         let wasActive = active
-        if let calibration, calibration.isValid {
+        if let calibration, calibration.isEnabled, calibration.isValid {
             let target = min(max(calibration.target, -30), -5)
             let slope = min(max(calibration.response, 0.5), 1)
             let desired = calibration.referenceGain + (target - calibration.reference) / slope

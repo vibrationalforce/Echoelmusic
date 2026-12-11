@@ -57,6 +57,17 @@ final class MasteringDriveTests: XCTestCase {
         }
     }
 
+    func testDisabledCalibrationIsStoredButCannotDriveTheLimiter() throws {
+        var settings = Deepmaster.Settings()
+        settings.linkedLoudness = .init(target: -8.125, reference: -24, referenceGain: 2, response: 0.75, enabled: false)
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(Deepmaster.Settings.self, from: encoded)
+        XCTAssertEqual(decoded, settings)
+        let master = Deepmaster(sampleRate: 48000, settings: decoded, live: true)
+        XCTAssertEqual(master.linkedGainDB, 0)
+        XCTAssertEqual(master.settings.linkedLoudness, settings.linkedLoudness)
+    }
+
     func testLinkedSettingsRecallAndLegacyDecode() throws {
         var settings = Deepmaster.Settings()
         let legacy = try JSONEncoder().encode(settings)

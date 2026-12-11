@@ -328,11 +328,15 @@ public final class Deepmaster: @unchecked Sendable {
             s.ceiling = c(ceiling, -3 ... -0.1, base.ceiling)
             s.output = c(output, -24...0, base.output)
             s.push = c(push, 0...18, base.push)
-            if var calibration = linkedLoudness, calibration.isValid {
+            if var calibration = linkedLoudness {
+                // Keep the editable values even with the link disabled or no measured reference.
+                // A missing/invalid reference is stored as the sentinel; the drive cannot use it.
                 calibration.target = c(calibration.target, -30 ... -5, -8)
+                calibration.reference = c(calibration.reference, -70...10, -70)
+                calibration.referenceGain = c(calibration.referenceGain, -24...18, 0)
                 calibration.response = c(calibration.response, 0.5...1, 1)
                 s.linkedLoudness = calibration
-            } else { s.linkedLoudness = nil }
+            }
             s.discSideHighPass = c(discSideHighPass, 30...200, base.discSideHighPass)
             s.discTrim = c(discTrim, -18...0, base.discTrim)
             s.discHighLimit = c(discHighLimit, 0...8, base.discHighLimit)
