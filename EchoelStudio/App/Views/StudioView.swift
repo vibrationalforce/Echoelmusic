@@ -286,6 +286,7 @@ struct StudioView: View {
         case .styles: StyleView()
         case .keyFinder: KeyFinderView()
         case .idea: IdeaView()
+        case .genesis: GenesisView()
         case .renameSong: RenameSongView()
         case .rename(let target): RenameView(target: target)
         case .streaming: StreamingView()
@@ -1587,6 +1588,8 @@ struct SongMenu: View {
                 Button(StudioPlace.styles.title, systemImage: "music.note.list") { router.sheet = .styles }
                 // A chord sketch in the song's key: a proposal, written only by Add to Track.
                 Button(StudioPlace.idea.title, systemImage: "lightbulb") { router.sheet = .idea }
+                // Five parts from seeds, with locks, variations and a blend: added only by Add Tracks.
+                Button(StudioPlace.genesis.title, systemImage: "wand.and.stars") { router.sheet = .genesis }
             }
             Section(StudioPlace.playAndSyncSection.title) {
                 // Every track at its pan's place around you, for headphones (Recovery 5). Only what

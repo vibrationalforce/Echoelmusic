@@ -37,6 +37,7 @@ struct AgentView: View {
                 }
                 Section("Rule-Based Tools") {
                     NavigationLink("Composition Plan") { CompositionPlanView(project: store.project) }
+                    NavigationLink("Genesis") { GenesisPage().navigationTitle("Genesis") }
                     NavigationLink("Song Tools") { SongToolsView() }
                 }
             }
