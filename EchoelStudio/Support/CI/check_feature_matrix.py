@@ -30,7 +30,7 @@ VALID_STATUS = {
     "CI_PASS_CANDIDATE", "PROPOSED", "RESEARCH_ONLY", "MIXED",
     "DEFERRED", "BLOCKED_CI", "RELEASE_VALID_ACCESS_UNKNOWN", "BLOCKED_ACCESS",
 }
-OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "PR601_TREE", "UNMAPPED"}
+OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "PR601_TREE", "LIVE_TOOLS_TREE", "GENESIS_TREE", "WEBSITE_TREE", "UNMAPPED"}
 
 
 def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
@@ -95,7 +95,9 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
             if owner_status not in OWNERSHIP - {"UNMAPPED"}:
                 errors.append(f"{id_}: mapped code_owner lacks exact-tree proof")
             expected = {"PR569_TREE": "pr569", "PR574_TREE": "pr574",
-                        "PR575_TREE": "pr575", "PR601_TREE": "pr601"}.get(owner_status)
+                        "PR575_TREE": "pr575", "PR601_TREE": "pr601",
+                        "LIVE_TOOLS_TREE": "pr631LiveTools", "GENESIS_TREE": "pr631Genesis",
+                        "WEBSITE_TREE": "pr632Website"}.get(owner_status)
             if row.get("ownership_ref") != expected:
                 errors.append(f"{id_}: code_owner tree and source SHA do not match")
         if row.get("device_status") == "DEVICE_VERIFIED" and not row.get("device_evidence"):
@@ -202,9 +204,21 @@ DOOR_MARK = re.compile(r'"[^"]*[A-Za-z][^"]*"|\.accessibilityAction\(|\.keyboard
 
 def _is_release_commit(root: Path, sha: str) -> bool:
     """A TestFlight build is cut by changing EchoelStudio/RELEASE; its source commit did that."""
-    run = subprocess.run(["git", "-C", str(root), "show", "--name-only", "--format=", sha],
-                         capture_output=True, text=True)
-    return run.returncode == 0 and "EchoelStudio/RELEASE" in run.stdout.split("\n")
+    # A shallow boundary is presented as a root by "git show". Read the stored parent
+    # directly: an unavailable parent cannot demonstrate a change to the release marker.
+    commit = subprocess.run(["git", "-C", str(root), "cat-file", "-p", sha],
+                            capture_output=True, text=True)
+    if commit.returncode:
+        return False
+    parent = next((line[7:] for line in commit.stdout.split("\n\n", 1)[0].splitlines()
+                   if line.startswith("parent ")), None)
+    if parent is None:
+        marker = subprocess.run(["git", "-C", str(root), "cat-file", "-e",
+                                 sha + ":EchoelStudio/RELEASE"], capture_output=True)
+        return marker.returncode == 0
+    diff = subprocess.run(["git", "-C", str(root), "diff", "--name-only", parent, sha,
+                           "--", "EchoelStudio/RELEASE"], capture_output=True, text=True)
+    return diff.returncode == 0 and "EchoelStudio/RELEASE" in diff.stdout.splitlines()
 
 
 def _dimension_errors(id_: str, dims: object, semantics: dict, newest: object = None,

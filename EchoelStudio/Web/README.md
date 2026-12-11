@@ -30,3 +30,5 @@ Open `CreatorRehearsal.html` to prepare a fictional channel and show entirely of
 Open `StreamMonitor.html` in a browser on the second display. Local video files work directly. For embedded YouTube or Twitch players, serve the file from HTTPS or localhost. Each player requires a deliberate load. Exporting a viewing list writes only canonical watch links. Share that file privately with collaborators when appropriate. A viewing list gives each browser its own playback controls. It carries no project edits, timing synchronization or ingest credentials.
 
 Run `python Tests/live_tools.py --browser chromium` from this directory. Firefox and WebKit are also accepted.
+
+The Pages route is `/live/`. After editing `StreamMonitor.html`, copy it to `docs/live/index.html`. The browser acceptance test checks the staged asset against the app resource byte for byte.

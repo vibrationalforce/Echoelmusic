@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--executable")
     args = parser.parse_args()
     web = Path(__file__).resolve().parents[1]
+    assert (web / "StreamMonitor.html").read_bytes() == (web.parents[1] / "docs/live/index.html").read_bytes()
     core = (web.parent / "Core/Sources/EchoelCore/Streaming.swift").read_text()
     titles = core.split("public enum StreamPlatform:", 1)[1].split("public var transport:", 1)[0]
     native = {s for s in re.findall(r'case \.\w+: "([^"]+)"', titles) if "(removed)" not in s}

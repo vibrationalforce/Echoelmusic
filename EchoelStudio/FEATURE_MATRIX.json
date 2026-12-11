@@ -14,12 +14,37 @@
     "private_governance_condition": "DEFAULT_BRANCH_README_ONLY; private PR #3 on separate head; must authorize and inspect, never copy its contents",
     "release_note": "Apple processed 11.0.0 (10098) and 1.0 (10101) as VALID iOS builds. Commit 6487b81db introduced version 1.0 and is on main. On 2026-12-10, the [read-only Apple group check](https://github.com/vibrationalforce/Echoelmusic/actions/runs/48526866147) returned verdict 0 for 1.0 (10101). It found a group offering the iOS build in each checked device category: iPhone/iPad, Apple silicon Mac and Apple Vision Pro. The report measures an offer to a group. Installation and native Mac or visionOS binaries require separate evidence.",
     "format_note": "Base source from #561 referred to format 5; integration #569 browser work supports format 1–7. Validate exact schema and tests on each candidate SHA.",
-    "no_side_effects": "Documentation-only branch; does not merge, sign, run a release marker or upload.",
+    "no_side_effects": "The ledger records source and tests independently of deployment, signing, account access and distribution.",
     "owner_path_audit": "Exact path existence checked against complete Git trees of #569, #574 and #575 on 2026-12-08. A present path does not prove a feature or normal UI route. UNMAPPED indicates no proven file owner.",
     "cross_branch_path_limit": "PR #574 and #575 are siblings, not present in the #569 candidate. Ownership existence on each does not imply integration.",
     "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git.",
     "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass.",
-    "newest_valid_build": 10101
+    "newest_valid_build": 10101,
+    "working_product_revision": "178366a14735ce98304be6aeda3e49939270bd76",
+    "working_website_revision": "cc622375101d7fbf4e378617079c360cd3e8cdc4",
+    "local_test_observation": {
+      "source": "178366a14735ce98304be6aeda3e49939270bd76",
+      "toolchain": "Swift 6.2.3 Linux x86_64",
+      "packages": {
+        "Core": {
+          "executed": 2093,
+          "skipped": 1,
+          "failed": 0
+        },
+        "DSP": {
+          "executed": 907,
+          "skipped": 0,
+          "failed": 0
+        },
+        "Engine": {
+          "executed": 914,
+          "skipped": 0,
+          "failed": 0
+        }
+      },
+      "dsp_note": "The DSP tree is unchanged between the live and integrated source.",
+      "hardware": "Apple Metal pipeline requires an Apple host."
+    }
   },
   "provenance_refs": {
     "main": "8adc6e4b087f999e13c22c9602c03b9e589d98a2",
@@ -43,7 +68,11 @@
     "pr611": "bbafe31d5dd9e062eb0fed8cd0f8fe63e295c9d8",
     "pr624": "00255d5500948705e5de6dc48c4293ec25e6882b",
     "pr629": "6134c09bd123df4dac66eb2c82ae7e3eb131f987",
-    "pr630": "76d1ea6bbcdb4bdfda3997d2203d82b65f21bd61"
+    "pr630": "76d1ea6bbcdb4bdfda3997d2203d82b65f21bd61",
+    "pr631LiveTools": "4b95a7c3b45b3581c5f9fff651f7b1228d64ad2f",
+    "pr620Genesis": "95ec9fd33bbc40e9e654402a0db2ba88179e5d6e",
+    "pr631Genesis": "178366a14735ce98304be6aeda3e49939270bd76",
+    "pr632Website": "cc622375101d7fbf4e378617079c360cd3e8cdc4"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -56,7 +85,8 @@
     "#590 watch-lost-status@e673a817d (contains #569) → #601 release convergence",
     "#601 merges #600, #591, #596, #598, #593, #594, #595, #597, #589 (+#588), #574, #575, #592 (+#576); #599 cherry-picked",
     "#601 merges main @570a34402 (no conflicts) and adds B4 purpose strings, B5 output-latency history and three interaction fixes",
-    "#601 head @ac78f1bdc is the integration baseline of this snapshot; main @570a34402 does not contain it"
+    "#601 head @ac78f1bdc is the integration baseline of this snapshot; main @570a34402 does not contain it",
+    "PR #631 combines the EchoelAI and touch candidate, the local creator tools at 4b95a7c3 and Genesis from #620 at 178366a1. The acquisition website is reviewed separately in #632 at cc622375. Apple device, real provider and sale acceptance remain open."
   ],
   "ci_evidence": [
     {
@@ -4821,8 +4851,8 @@
       "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1747, App/Views/StudioView.swift:1757",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1750, App/Views/StudioView.swift:1760",
         "remaining": "Resolve import of the exported files not observed"
       },
       "dimensions": {
@@ -6689,8 +6719,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:695, App/Views/StudioView.swift:724",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:696, App/Views/StudioView.swift:725",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-138",
@@ -6738,8 +6768,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1584, App/Views/TempoCalculatorView.swift:126",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1585, App/Views/TempoCalculatorView.swift:126",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-139",
@@ -6836,8 +6866,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1608",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1611",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-141",
@@ -6894,8 +6924,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1599",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1602",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-142",
@@ -6943,8 +6973,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1602",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1605",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-143",
@@ -7009,8 +7039,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1832, App/Views/StudioView.swift:1839",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1835, App/Views/StudioView.swift:1842",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-144",
@@ -7058,8 +7088,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1586, App/Views/KeyFinderView.swift:67",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1587, App/Views/KeyFinderView.swift:67",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-145",
@@ -7303,8 +7333,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:617",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:618",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-150",
@@ -7352,8 +7382,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1978, App/Views/TimecodeMenu.swift:60",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1981, App/Views/TimecodeMenu.swift:60",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-151",
@@ -7401,8 +7431,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1998, App/Views/StudioView.swift:2011",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:2001, App/Views/StudioView.swift:2014",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-152",
@@ -7450,8 +7480,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:2062",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:2065",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-153",
@@ -7597,8 +7627,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:666",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:667",
         "remaining": "Loop toggle plus Record; path to store.perform and its tests not traced"
       },
       "id": "ST-156",
@@ -8349,8 +8379,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1718",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1721",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-171",
@@ -8496,8 +8526,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1757",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1760",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-174",
@@ -8545,8 +8575,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1776, App/Views/StudioView.swift:1780",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1779, App/Views/StudioView.swift:1783",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-175",
@@ -8594,8 +8624,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1541, App/Views/StudioView.swift:1549",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1542, App/Views/StudioView.swift:1550",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-176",
@@ -8790,8 +8820,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr624",
-        "found": "door=App/Views/StudioView.swift:1650",
+        "tree": "pr631Genesis",
+        "found": "door=App/Views/StudioView.swift:1653",
         "remaining": "path and LearnGuideTests not traced to this door"
       },
       "id": "ST-180",
@@ -8961,6 +8991,392 @@
           "build": "10101"
         }
       }
+    },
+    {
+      "id": "ST-184",
+      "domain": "streaming",
+      "feature": "Rehearse social account and show setup with EchoelAI",
+      "musician_action": "Prepare a fictional channel, review the show title, start, stop and reset the rehearsal.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631LiveTools",
+      "code_owner": "EchoelStudio/Web/CreatorRehearsal.html",
+      "baseline_evidence": "15 destinations × existing, new and refused access in three browser engines. The local form communicates with no provider.",
+      "independent_acceptance": "Exercise the embedded page on iPhone with VoiceOver. For actual accounts verify provider ownership and permissions separately.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Real social sign-in, provider control and signup are outside the rehearsal.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "LIVE_TOOLS_TREE",
+      "ownership_ref": "pr631LiveTools",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631LiveTools"
+        },
+        "automated_tests": {
+          "state": "BROWSER_ACTION_PASS",
+          "ci_ref": "pr631LiveTools",
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-185",
+      "domain": "streaming",
+      "feature": "Watch multiple streams on a second screen",
+      "musician_action": "Add a video, a YouTube watch link and a Twitch channel. Choose when to connect each player.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631LiveTools",
+      "code_owner": "EchoelStudio/Web/StreamMonitor.html",
+      "baseline_evidence": "Three engines exercised two intercepted players and decoded a local video. The provider controls actual output.",
+      "independent_acceptance": "Observe audio and moving picture from an authorized real broadcast on a separate physical display.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Hosted site deployment, actual platform playback, hardware and end-to-end delay.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "LIVE_TOOLS_TREE",
+      "ownership_ref": "pr631LiveTools",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631LiveTools"
+        },
+        "automated_tests": {
+          "state": "BROWSER_ACTION_PASS",
+          "ci_ref": "pr631LiveTools",
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "BROWSER_OUTPUT_READ"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-186",
+      "domain": "collaboration",
+      "feature": "Hand a viewing list to another musician",
+      "musician_action": "Export public watch links and reopen them in a second browser window.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631LiveTools",
+      "code_owner": "EchoelStudio/Web/StreamMonitor.html",
+      "baseline_evidence": "Reopened JSON contains only canonical watch links. Duplicate, invalid, private local media and denied host inputs were exercised.",
+      "independent_acceptance": "Open the exported list on an independent remote device and select a live feed.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Worldwide synchronous project editing and clock alignment are separate from a viewing list.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "LIVE_TOOLS_TREE",
+      "ownership_ref": "pr631LiveTools",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631LiveTools"
+        },
+        "automated_tests": {
+          "state": "BROWSER_ACTION_PASS",
+          "ci_ref": "pr631LiveTools",
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "BROWSER_OUTPUT_READ"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-187",
+      "domain": "streaming",
+      "feature": "Find a destination and set up Mixcloud",
+      "musician_action": "Search Add Destination, select Mixcloud and review the required key and transport.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631LiveTools",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/Streaming.swift",
+      "baseline_evidence": "Mixcloud joins the existing StreamPlatform model. App groups public destinations separately from relays and own servers.",
+      "independent_acceptance": "Reopen the preset on iPhone, check the plain-RTMP warning and verify authorized ingest with a suitable account.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Apple UI, account entitlement and real ingest.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "LIVE_TOOLS_TREE",
+      "ownership_ref": "pr631LiveTools",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631LiveTools"
+        },
+        "automated_tests": {
+          "state": "LOCAL_PACKAGE_PASS",
+          "ci_ref": "pr631Genesis",
+          "classes": [
+            "StreamingTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-188",
+      "domain": "accessibility",
+      "feature": "Use the public site menu with a keyboard on a short screen",
+      "musician_action": "Open, traverse and close mobile navigation. Resize to desktop and continue from the navigation.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr632Website",
+      "code_owner": "docs/index.html",
+      "baseline_evidence": "26 actual public pages in Chromium, Firefox and WebKit. Closed dialogs restore focus and the header scrolls out of the way on phones.",
+      "independent_acceptance": "Repeat on physical iPhone with VoiceOver, large text and the artist page.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Physical-device accessibility and live deployment.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "WEBSITE_TREE",
+      "ownership_ref": "pr632Website",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr632Website"
+        },
+        "automated_tests": {
+          "state": "BROWSER_ACTION_PASS",
+          "ci_ref": "pr632Website",
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "BROWSER_OUTPUT_READ"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-189",
+      "domain": "commerce",
+      "feature": "Open direct checkout in one action",
+      "musician_action": "Select the approved instrument offer from the site to enter hosted checkout.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr632Website",
+      "code_owner": "docs/index.html",
+      "baseline_evidence": "scripts/sales_offer.py renders the reviewed offer into docs/index.html. With sales closed it renders no purchase action. Three browser engines opened an intercepted checkout with one activation.",
+      "independent_acceptance": "Run provider sandbox payment, verified event delivery, fulfilment, refund and restore on two actual clients.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Merchant identity, payout onboarding, entitlement service and sales release.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "WEBSITE_TREE",
+      "ownership_ref": "pr632Website",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr632Website"
+        },
+        "automated_tests": {
+          "state": "BROWSER_ACTION_PASS",
+          "ci_ref": "pr632Website",
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "BROWSER_OUTPUT_READ"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-190",
+      "domain": "commerce",
+      "feature": "Restore the same instrument purchase across supported clients",
+      "musician_action": "Link a purchase to a portable identity and restore it from an independently installed client.",
+      "status": "PROPOSED",
+      "evidence_ref": "pr632Website",
+      "code_owner": "UNMAPPED_IN_BASELINE",
+      "baseline_evidence": "Required product contract. A private fixture separately tests three channels and five client roles.",
+      "independent_acceptance": "Prove restore, refund, retry and account isolation from two independent signed installs and verified provider events.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Production account linking, receipts and cross-platform clients.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "UNMAPPED",
+      "ownership_ref": null,
+      "dimensions": {
+        "implementation": {
+          "state": "PROPOSED"
+        },
+        "integration": {
+          "state": "NO_ENTRY",
+          "tree": "pr632Website"
+        },
+        "automated_tests": {
+          "state": "NOT_TRACED",
+          "ci_ref": null,
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-191",
+      "domain": "composition",
+      "feature": "Generate and audition a seeded Genesis composition",
+      "musician_action": "Open Genesis, audition variations, lock selected parts and commit the chosen composition.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631Genesis",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/Genesis.swift",
+      "baseline_evidence": "The #620 composition, preview, offline audition and UI are integrated with #631.",
+      "independent_acceptance": "Reopen a song, compare its notes and audition audio to the preview, then undo the commit.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Native device audition, VoiceOver and saved project acceptance.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "GENESIS_TREE",
+      "ownership_ref": "pr631Genesis",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631Genesis"
+        },
+        "automated_tests": {
+          "state": "LOCAL_PACKAGE_PASS",
+          "ci_ref": "pr631Genesis",
+          "classes": [
+            "GenesisTests",
+            "GenesisPreviewTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-192",
+      "domain": "sound design",
+      "feature": "Save, reopen and morph Genesis Sound DNA",
+      "musician_action": "Save a layered recipe, reopen it, change a morph position and replay the result.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631Genesis",
+      "code_owner": "EchoelStudio/Core/Sources/EchoelCore/GenesisSoundDNA.swift",
+      "baseline_evidence": "Genesis Sound DNA and recipe persistence are present in the combined app and engine candidate.",
+      "independent_acceptance": "Compare the independently rendered sound and retained part locks after export and reopen.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Apple app and physical output acceptance.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "GENESIS_TREE",
+      "ownership_ref": "pr631Genesis",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631Genesis"
+        },
+        "automated_tests": {
+          "state": "LOCAL_PACKAGE_PASS",
+          "ci_ref": "pr631Genesis",
+          "classes": [
+            "GenesisSoundDNATests",
+            "SketchAuditionTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     }
   ],
   "narrative": {
@@ -9017,11 +9433,14 @@
       "CI_FAILING": "A CI job covering this action failed on an earlier candidate; see release blockers.",
       "CI_PASS_EARLIER_CANDIDATE": "CI passed on an earlier candidate; not re-run on #601 for this action.",
       "NOT_TRACED": "No named test was traced to this action.",
-      "BROWSER_ROUNDTRIP_PASS": "Chromium, Firefox and WebKit each passed the offline mixer fixture on the referenced PR revision."
+      "BROWSER_ROUNDTRIP_PASS": "Chromium, Firefox and WebKit each passed the offline mixer fixture on the referenced PR revision.",
+      "BROWSER_ACTION_PASS": "A browser exercised the listed musician action on local release-candidate files. Provider boundaries may use intercepted responses and are described in the row.",
+      "LOCAL_PACKAGE_PASS": "Named Swift package tests passed on Linux on the stated product source. Native app UI and Apple hardware require separate acceptance."
     },
     "independent_validation": {
       "FILE_REFERENCE_HOST_OPEN": "A separate decoder or reference read the output file on a candidate; host and device remain.",
-      "NONE": "No independent check of the result yet."
+      "NONE": "No independent check of the result yet.",
+      "BROWSER_OUTPUT_READ": "A separate reader decoded media, reopened an exported file or inspected actual browser focus, navigation or intercepted provider requests."
     },
     "device_host_acceptance": {
       "PASS_EARLIER_BUILD": "Passed on a device or in a host with an earlier TestFlight build; not repeated on the current candidate.",

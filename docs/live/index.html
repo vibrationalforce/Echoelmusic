@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; frame-src https://www.youtube-nocookie.com https://player.twitch.tv; form-action 'none'; base-uri 'none'">
+<title>Stream monitor — Echoelmusic</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101012;color:#f4f3ee;font:1rem/1.48 system-ui,sans-serif}
+main{width:min(95%,86rem);margin:2rem auto}h1{font-size:clamp(2rem,4vw,4rem);line-height:1.04;margin:.4em 0}
+h2{font-size:1.25rem;overflow-wrap:anywhere}p{max-width:65ch;color:#d1d1cb}button,input,select,a,summary{font:inherit}
+button,select,input,summary,.action{min-height:48px;padding:.65rem .85rem;color:inherit}button,select,input,.action{background:#242429;border:1px solid #83838a;border-radius:.5rem}button,summary{cursor:pointer}a{color:#8ae9af}.action{display:inline-flex;align-items:center}
+label{display:block;font-weight:600;margin:.55em 0}input{width:min(100%,36rem)}.tools,.actions{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.wall{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:1rem;margin:1.5rem 0}
+article,details{padding:1rem;background:#1a1b1e;border:1px solid #45464a;border-radius:.75rem;min-width:0}details{margin:.75rem 0}
+article h2{margin:.1rem 0 .65rem}iframe,video{width:100%;aspect-ratio:16/9;border:0;background:#000;display:block;margin:.5rem 0;min-height:200px}iframe.twitch{min-height:300px}button:focus-visible,summary:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #84dfa3;outline-offset:2px}
+[hidden]{display:none!important}.primary{color:#0e1610;background:#94e6ac;border-color:transparent;font-weight:650}body:fullscreen main{margin:1rem auto}.notice{min-height:1.5em}
+</style></head><body><main>
+<h1>Stream monitor</h1><p>Watch your set from another screen. Add public YouTube videos, Twitch channels or video files from this device. Each player opens on your cue.</p>
+<form id="source"><label for="address">Public watch link</label><div class="tools"><input type="url" required id="address" placeholder="https://…" autocomplete="off" spellcheck="false"><button class="primary">Add stream</button></div></form>
+<details><summary>Local video or collaboration</summary>
+<label for="media">Preview video files from this device</label><input id="media" type="file" accept="video/*" multiple>
+<p>Export a viewing list for another musician. It contains only the public watch links you added. A recipient can open this monitor and import the file.</p>
+<div class="tools"><button id="export" disabled>Save viewing list</button><label for="import">Open viewing list</label><input id="import" type="file" accept="application/json,.json"></div>
+</details><div class="tools"><button id="fullscreen" hidden>Full screen</button></div>
+<p class="notice" role="status" id="notice">Move this browser window to your second display.</p><div class="wall" id="wall"></div>
+<script>
+(() => {
+    const byId = id => document.getElementById(id);
+    const wall = byId('wall'), notice = byId('notice');
+    const entries = new Map(), limit = 8;
+    const say = words => { notice.textContent = words; };
+    function publicSource(value) {
+        const url = new URL(value);
+        if (url.protocol !== 'https:' || url.username || url.password || url.port) throw Error();
+        let id;
+        if (['www.youtube.com','youtube.com','m.youtube.com'].includes(url.hostname)) {
+            id = url.pathname === '/watch' ? url.searchParams.get('v') : /^\/(?:live|shorts)\/([\w-]{11})\/?$/.exec(url.pathname)?.[1];
+        } else if (url.hostname === 'youtu.be') id = /^\/([\w-]{11})\/?$/.exec(url.pathname)?.[1];
+        if (id && /^[\w-]{11}$/.test(id)) return {id, provider:'YouTube', link:'https://www.youtube.com/watch?v='+id};
+        if (['www.twitch.tv','twitch.tv'].includes(url.hostname)) {
+            const channel = /^\/([a-zA-Z0-9_]{3,25})\/?$/.exec(url.pathname)?.[1]?.toLowerCase();
+            if (channel && !['directory','videos','settings','downloads','subscriptions','inventory','wallet','login','signup','creatorcamp'].includes(channel))
+                return {id:channel,provider:'Twitch',link:'https://www.twitch.tv/'+channel};
+        }
+        throw Error();
+    }
+    const button = (text, fn) => {const node=document.createElement('button');node.textContent=text;node.onclick=fn;return node;};
+    function add(item) {
+        const key = item.link || item.object;
+        if (entries.has(key)) return false;
+        if (entries.size >= limit) throw Error();
+        const card = document.createElement('article'), title=document.createElement('h2'), actions=document.createElement('div');
+        const playerArea=document.createElement('div');
+        title.textContent=item.object ? item.name : item.provider+' · '+item.id;
+        actions.className='actions';card.append(title,playerArea,actions);wall.append(card);entries.set(key,item);
+        if (item.object) {
+            const video=document.createElement('video');video.controls=true;video.playsInline=true;video.preload='metadata';video.src=item.object;video.muted=true;
+            video.setAttribute('aria-label',item.name);video.onerror=()=>say('This browser could not play the local video. Try another supported video file.');playerArea.append(video);
+        } else {
+            const link=document.createElement('a'); link.className='action';link.href=item.link;link.target='_blank';link.rel='noopener noreferrer';
+            link.textContent='Watch on '+item.provider;
+            const load=button('Load '+item.provider+' player', () => {
+                if (playerArea.firstChild) { playerArea.replaceChildren();load.textContent='Load '+item.provider+' player';return; }
+                if (!['https:','http:'].includes(location.protocol) || (location.protocol==='http:' && !['localhost','127.0.0.1'].includes(location.hostname))) {
+                    say('Open the provider link, or serve this monitor over HTTPS or localhost to load embedded players.');return;
+                }
+                const minimum=item.provider==='Twitch'?400:200;
+                if (playerArea.clientWidth<minimum) { say('This player needs a wider panel. Use the provider link or a larger screen.');return; }
+                const frame=document.createElement('iframe');frame.title=title.textContent;frame.referrerPolicy='strict-origin-when-cross-origin';
+                frame.allow='fullscreen; encrypted-media'; frame.allowFullscreen=true;
+                frame.src=item.provider==='YouTube'?'https://www.youtube-nocookie.com/embed/'+item.id+'?autoplay=0':
+                    'https://player.twitch.tv/?channel='+item.id+'&parent='+encodeURIComponent(location.hostname)+'&autoplay=false&muted=true';
+                frame.className=item.provider.toLowerCase();playerArea.append(frame);load.textContent='Unload player';
+                say('Player requested. Playback and availability are shown by '+item.provider+'.');
+            });
+            actions.append(load,link);
+            if (typeof ResizeObserver==='function') {
+                const observer=new ResizeObserver(() => {
+                    if (playerArea.firstChild && playerArea.clientWidth<(item.provider==='Twitch'?400:200)) {
+                        playerArea.replaceChildren();load.textContent='Load '+item.provider+' player';say('Panel resized. Use the provider link or load the player in a wider window.');
+                    }
+                });observer.observe(playerArea);item.observer=observer;
+            }
+        }
+        actions.append(button('Remove', () => {
+            item.observer?.disconnect();card.remove();entries.delete(key);if(item.object)URL.revokeObjectURL(item.object);
+            update();byId('address').focus();say('Source removed.');
+        }));
+        update();return true;
+    }
+    function update(){ byId('export').disabled=![...entries.values()].some(item=>item.link); }
+    byId('source').onsubmit=event=>{
+        event.preventDefault();
+        try { const added=add(publicSource(byId('address').value.trim()));byId('address').value='';say(added?'Source added. Load the player to connect to the provider.':'Already on this monitor.'); }
+        catch { say('Use a public YouTube watch link or Twitch channel. Up to eight sources fit on one monitor.'); }
+    };
+    byId('media').onchange=event=>{
+        for(const file of event.target.files){
+            if(entries.size>=limit){say('Eight sources are already on this monitor.');break;}
+            add({object:URL.createObjectURL(file),name:file.name});say('Local video added.');
+        } event.target.value='';
+    };
+    byId('export').onclick=()=>{
+        const list={format:'echoel-viewing-list-1',links:[...entries.values()].filter(item=>item.link).map(item=>item.link)};
+        const url=URL.createObjectURL(new Blob([JSON.stringify(list)],{type:'application/json'}));const link=document.createElement('a');
+        link.href=url;link.download='echoel-viewing-list.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+    };
+    byId('import').onchange=async event=>{
+        const file=event.target.files[0];event.target.value='';if(!file)return;
+        try {
+            if(file.size>8192)throw Error();
+            const list=JSON.parse(await file.text());
+            if(list.format!=='echoel-viewing-list-1'||!Array.isArray(list.links)||list.links.length>limit)throw Error();
+            const items=list.links.map(publicSource);
+            if(new Set([...entries.keys(),...items.map(item=>item.link)]).size>limit)throw Error();
+            items.forEach(add);say('Viewing list opened. Choose which players to load.');
+        } catch {say('Viewing list could not be opened. Existing sources are unchanged.');}
+    };
+    const full=byId('fullscreen');full.hidden=!document.fullscreenEnabled;
+    full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{say('Use your browser’s full-screen control.');}};
+    document.addEventListener('fullscreenchange',()=>full.textContent=document.fullscreenElement?'Exit full screen':'Full screen');
+})();
+</script></main></body></html>

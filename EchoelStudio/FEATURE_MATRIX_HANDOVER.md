@@ -1,5 +1,13 @@
 # Claude Code — Echoelmusic Studio Feature Matrix Handover
-**Snapshot: 2026-12-09 · Public technical handover only. No private strategy copied.**
+**Working handover updated 2026-12-11. The tables below the current candidates retain the historical baseline.**
+
+## Current working candidates · 11 December 2026
+
+The product draft is #631. Its live tools are pinned at `4b95a7c3`, and its integrated Genesis source at `178366a1`. The website is #632 at `cc622375`. The matrix now covers 192 musician actions in 42 domains. Build 10101 predates these fixes.
+
+The public-site navigation, two-bar sound preview and closed-sale checkout template belong to #632. The browser monitor, local EchoelAI rehearsal, streaming picker, Mixcloud preset and staged monitor route belong to #631. The monitor exports public viewing lists. Worldwide synchronized music-making is tracked separately in ST-059. Apple UI, physical displays, VoiceOver, actual provider playback, purchasing and payout acceptance are open. The matrix holds the individual acceptance conditions. Never treat a simulated provider response or a navigation link as a working commercial account.
+
+Run the matrix validator and its unit tests, the Core/DSP/Engine package suites and Web/Tests/live_tools.py. For the website also run scripts/tests/site_navigation.py, beta_visitor_journey.py and direct_sale.py in Chromium, Firefox and WebKit. Social ownership, OAuth permissions and merchant verification belong in the private control-plane record. This public handover contains no account material.
 
 ## Mission and stopping condition
 
