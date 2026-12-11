@@ -49,8 +49,6 @@ struct GenesisPage: View {
     @State private var variantTask: Task<Void, Never>?
     @State private var layeredSound = false
     @State private var soundDNA = GenesisSoundDNA(seed: 0)
-    @State private var soundTarget: GenesisSoundDNA?
-    @State private var soundMorphPercent = 50
     @State private var mapping: MappingPreset?
     @State private var savingRecipe = false
     @State private var openingRecipe = false
@@ -288,28 +286,26 @@ struct GenesisPage: View {
                 }
                 Button("Randomize Sound", systemImage: "dice") {
                     soundDNA = soundDNA.randomized(entropy: UInt64.random(in: 0...Genesis.maximumSeed))
-                    soundTarget = nil
                 }
                 .buttonStyle(EchoelRowButtonStyle())
                 Button("Evolve Sound", systemImage: "arrow.forward.circle") { soundDNA = soundDNA.evolved() }
                     .buttonStyle(EchoelRowButtonStyle())
                 Button("New Sound Morph Target", systemImage: "arrow.triangle.branch") {
                     let target = GenesisSoundDNA(seed: UInt64.random(in: 0...Genesis.maximumSeed))
-                    soundTarget = target
-                    soundDNA = soundDNA.morphing(towards: target, percent: soundMorphPercent)
+                    let amount = soundDNA.hasMorphTarget ? soundDNA.morphPercent : 50
+                    soundDNA = soundDNA.morphing(towards: target, percent: amount)
                 }
                 .buttonStyle(EchoelRowButtonStyle())
-                if let target = soundTarget {
-                    Picker("Sound Morph Amount", selection: Binding(get: { soundMorphPercent }, set: { amount in
-                        soundMorphPercent = amount
-                        soundDNA = soundDNA.morphing(towards: target, percent: amount)
+                if soundDNA.hasMorphTarget {
+                    // A recipe can contain any integer percentage, not only the picker presets.
+                    let choices = Array(Set(Self.morphChoices + [soundDNA.morphPercent])).sorted()
+                    Picker("Sound Morph Amount", selection: Binding(get: { soundDNA.morphPercent }, set: { amount in
+                        soundDNA = soundDNA.withMorphPercent(amount)
                     })) {
-                        ForEach(Self.morphChoices, id: \.self) { Text("\($0) %").tag($0) }
+                        ForEach(choices, id: \.self) { Text("\($0) %").tag($0) }
                     }
-                }
-                if soundDNA.morphPercent > 0 || soundTarget != nil {
                     NoteText("Sound Morph: \(soundDNA.morphPercent) %")
-                    Button("Clear Sound Morph") { soundDNA = soundDNA.withoutMorph; soundTarget = nil }
+                    Button("Clear Sound Morph") { soundDNA = soundDNA.withoutMorph }
                 }
             }
         }
@@ -359,8 +355,6 @@ struct GenesisPage: View {
             chosen = Set(recipe.parts)
             layeredSound = recipe.sound != nil
             soundDNA = recipe.sound ?? GenesisSoundDNA(seed: 0)
-            soundTarget = nil
-            soundMorphPercent = soundDNA.morphPercent
             mapping = recipe.mapping
             feedback = "Recipe loaded. Listen or Add Tracks; the song has not changed."
         } catch { feedback = error.localizedDescription }

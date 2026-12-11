@@ -96,6 +96,17 @@ public struct GenesisSoundDNA: Codable, Equatable, Sendable {
         return copy
     }
 
+    /// The stored target remains available after opening a recipe, even at zero percent.
+    public var hasMorphTarget: Bool { target != nil }
+
+    /// Adjust the existing target without replacing its seeds, evolution or locks.
+    public func withMorphPercent(_ percent: Int) -> Self {
+        guard hasMorphTarget else { return self }
+        var copy = self
+        copy.morphPercent = min(max(percent, 0), 100)
+        return copy
+    }
+
     private static func timbre(_ state: State) -> Timbre {
         let seed = Genesis.derive(state.seed, UInt64(state.evolution) &+ 0x4556_4F4C_5645)
         func unit(_ salt: UInt64) -> Double {

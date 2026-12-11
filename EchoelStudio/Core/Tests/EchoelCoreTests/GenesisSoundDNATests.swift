@@ -23,6 +23,43 @@ final class GenesisSoundDNATests: XCTestCase {
         XCTAssertEqual(evolved.state(for: .bass, layer: 0)?.evolution, Genesis.maximumEvolution)
     }
 
+    func testReopenedRecipeCanAdjustItsOriginalSoundMorphTarget() throws {
+        let base = GenesisSoundDNA(seed: 123).locking(.chords, layer: 1, true)
+        let target = GenesisSoundDNA(seed: 456).evolved()
+        let request = Genesis.GenerationRequest(dna: GenesisDNA(seed: 9, bars: 2),
+            context: MusicalContext(root: 0, scale: .major), meter: TimeSignature(4, 4))
+        let original = base.morphing(towards: target, percent: 37)
+        let recipe = try GenesisRecipe(request: request, sound: original, parts: [.chords, .bass])
+        let data = try recipe.data()
+        // Read both the current writer's output and the earlier layered v1 representation.
+        var legacyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var legacySound = try XCTUnwrap(legacyJSON["sound"] as? [String: Any])
+        legacySound["version"] = 1
+        legacyJSON["sound"] = legacySound
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyJSON)
+        for bytes in [data, legacyData] {
+            let sound = try XCTUnwrap(GenesisRecipe.read(bytes).sound)
+            XCTAssertTrue(sound.hasMorphTarget)
+            XCTAssertEqual(sound.morphPercent, 37)
+            for amount in 0...100 {
+                let adjusted = sound.withMorphPercent(amount)
+                XCTAssertEqual(adjusted, base.morphing(towards: target, percent: amount))
+                XCTAssertEqual(adjusted.timbre(for: .chords, layer: 1), base.timbre(for: .chords, layer: 1))
+            }
+            XCTAssertEqual(sound.withMorphPercent(-1), sound.withMorphPercent(0))
+            XCTAssertEqual(sound.withMorphPercent(101), sound.withMorphPercent(100))
+            XCTAssertEqual(sound.withMorphPercent(100).timbre(for: .bass, layer: 0), target.timbre(for: .bass, layer: 0))
+            let zero = try GenesisRecipe(request: request, sound: sound.withMorphPercent(0), parts: [.chords, .bass])
+            let reopened = try XCTUnwrap(GenesisRecipe.read(zero.data()).sound)
+            XCTAssertTrue(reopened.hasMorphTarget)
+            XCTAssertEqual(reopened.withMorphPercent(37), original)
+            XCTAssertFalse(reopened.withoutMorph.hasMorphTarget)
+            XCTAssertFalse(reopened.randomized(entropy: 8).hasMorphTarget)
+        }
+        XCTAssertFalse(base.hasMorphTarget)
+        XCTAssertEqual(base.withMorphPercent(100), base)
+    }
+
     func testRecipeRoundTripAndRejection() throws {
         let request = Genesis.GenerationRequest(dna: GenesisDNA(seed: 8, bars: 2), context: MusicalContext(root: 2, scale: .minor), meter: TimeSignature(3, 4))
         let sound = GenesisSoundDNA(seed: 1).locking(.chords, layer: 1, true).evolved().morphing(towards: GenesisSoundDNA(seed: 2), percent: 75)
