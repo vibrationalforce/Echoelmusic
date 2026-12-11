@@ -4,7 +4,7 @@ import XCTest
 final class FieldLookPresetTests: XCTestCase {
     func testEveryPresetIsDistinctAndRoundTripsThroughDeviceSettings() {
         let presets = FieldLookPreset.allCases
-        XCTAssertEqual(presets.count, 8)
+        XCTAssertEqual(presets.count, 9)
         XCTAssertEqual(Set(presets.map(\.choice)).count, presets.count)
         XCTAssertEqual(Set(presets.map(\.title)).count, presets.count)
         for preset in presets {

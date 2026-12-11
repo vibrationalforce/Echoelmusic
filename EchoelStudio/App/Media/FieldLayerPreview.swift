@@ -142,7 +142,8 @@ final class FieldLayerPreview: NSObject, MTKViewDelegate {
         let peaks = listeningTo?.fieldSpectrum.peaks ?? .silent
         let heard = FieldLookMotion.hearing(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes, count: peaks.count)
         let look = lookMotion.step(drawing: choice, from: frame, hertz: heard.hertz, drive: heard.drive,
-                                   fieldPhase: shown.fieldPhase, after: seconds, still: still, patternScale: 1)
+                                   fieldPhase: shown.fieldPhase, after: seconds, still: still, patternScale: 1,
+                                   cloudInput: .init(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes, count: peaks.count))
         var plate: ChladniMotion.Shown?
         if look.primary == .chladni || look.partner == .chladni {
             plate = chladniMotion.step(towards: ChladniPlate.modes(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes,

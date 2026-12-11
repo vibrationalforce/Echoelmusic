@@ -142,6 +142,10 @@ struct FieldWindowDock: View {
 struct FieldSurface: View {
     let expand: () -> Void
 
+    @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
+    @AppStorage(FieldGridSetting.shownKey) private var gridShown = false
+    @AppStorage(FieldMeter.storageKey) private var meterName = FieldMeter.off.rawValue
     @State private var showHaptics = false
 
     var body: some View {
@@ -155,15 +159,29 @@ struct FieldSurface: View {
     private var field: some View {
         ZStack(alignment: .topTrailing) {
             FieldView()
-            HStack(spacing: Theme.Space.s) {
-                Button { showHaptics = true } label: { Image(systemName: "waveform.path") }
+            VStack(alignment: .trailing, spacing: Theme.Space.xs) {
+                HStack(spacing: Theme.Space.xs) {
+                    FieldPatternMenu()
+                    Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                        .buttonStyle(ToolButtonStyle())
+                        .accessibilityLabel("Full Screen")
+                }
+                HStack(spacing: Theme.Space.xs) {
+                    Button("Play Grid") {
+                        meterName = FieldMeter.off.rawValue
+                        gridShown = true
+                        expand()
+                    }
                     .buttonStyle(ToolButtonStyle())
-                    .accessibilityLabel("Beat Haptics")
-                FieldPatternMenu()
-                Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                    .buttonStyle(ToolButtonStyle())
-                    .accessibilityLabel("Full Screen")
+                    .disabled(FieldGridView.keysTrack(in: store.project, engine: engine) == nil)
+                    .accessibilityHint("Opens the playable picture using the live instrument track.")
+                    .accessibilityIdentifier("field.playGrid")
+                    Button { showHaptics = true } label: { Label("Haptics", systemImage: "waveform.path") }
+                        .buttonStyle(ToolButtonStyle())
+                        .accessibilityLabel("Beat Haptics")
+                }
             }
+            .dynamicTypeSize(...Theme.Accessibility.denseStripLimit)
             .padding(Theme.Space.m)
             FieldBlendMix()
         }
@@ -254,16 +272,20 @@ struct FieldPatternMenu: View {
                                 Text(pattern.title).tag(pattern.rawValue)
                             }
                         }
-                        Picker("Blend With", selection: $partnerName) {
-                            Text("None").tag("")
-                            ForEach(FieldPattern.allCases, id: \.rawValue) { pattern in
-                                Text(pattern.title).tag(pattern.rawValue)
+                        if choice.primary == .colourClouds {
+                            Text("Colour Clouds uses fixed octave positions. Other-look blends and video overlays need separate safety acceptance.")
+                        } else {
+                            Picker("Blend With", selection: $partnerName) {
+                                Text("None").tag("")
+                                ForEach(FieldPattern.allCases.filter { $0 != .colourClouds }, id: \.rawValue) { pattern in
+                                    Text(pattern.title).tag(pattern.rawValue)
+                                }
                             }
-                        }
-                        Picker("Kaleidoscope", selection: Binding(get: { FieldFold.segments(stored: foldSegments) },
-                                                                 set: { foldSegments = $0 })) {
-                            ForEach(FieldFold.choices, id: \.self) { segments in
-                                Text(FieldFold.title(segments)).tag(segments)
+                            Picker("Kaleidoscope", selection: Binding(get: { FieldFold.segments(stored: foldSegments) },
+                                                                     set: { foldSegments = $0 })) {
+                                ForEach(FieldFold.choices, id: \.self) { segments in
+                                    Text(FieldFold.title(segments)).tag(segments)
+                                }
                             }
                         }
                     }
@@ -369,7 +391,9 @@ struct FieldBlendMix: View {
     var body: some View {
         #if canImport(MetalKit) && canImport(UIKit)
         if MetalField.isAvailable, FieldMeter(stored: meterName) == .off,
-           let partner = FieldPattern.blend(stored: partnerName), partner != FieldPattern(stored: patternName) {
+           FieldPattern(stored: patternName) != .colourClouds,
+           let partner = FieldPattern.blend(stored: partnerName), partner != .colourClouds,
+           partner != FieldPattern(stored: patternName) {
             VStack {
                 Spacer(minLength: 0)
                 HStack {

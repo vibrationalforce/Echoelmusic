@@ -675,6 +675,28 @@ final class FieldLookTests: XCTestCase {
 
     /// The shown looks that listen are what an export analyses its mix for; the stored choice
     /// reads as the Field window reads it.
+    func testColourCloudsCannotAccidentallyBecomeAnUnacceptedBlend() {
+        let choice = FieldLookChoice(primary: .colourClouds, partner: .water, mix: 1, fold: 8)
+        XCTAssertNil(choice.partner)
+        XCTAssertEqual(choice.mix, 0)
+        XCTAssertEqual(choice.fold, 1)
+        XCTAssertFalse(choice.allowsVideoOverlay)
+        XCTAssertEqual(choice.listening, [.colourClouds])
+        XCTAssertNil(FieldLookChoice(primary: .water, partner: .colourClouds, mix: 1).partner)
+        var motion = FieldLookMotion()
+        let input = FieldColourClouds.Input(frequencies: SIMD8(440, 660, 0, 0, 0, 0, 0, 0),
+                                           amplitudes: SIMD8(0.5, 0.3, 0, 0, 0, 0, 0, 0), count: 2)
+        var shown = FieldLookMotion.Shown()
+        for _ in 0..<120 {
+            shown = motion.step(drawing: choice, from: FieldFrame(), fieldPhase: 0,
+                                after: 1.0 / 60, still: false, patternScale: 1, cloudInput: input)
+        }
+        XCTAssertEqual(shown.primary, .colourClouds)
+        XCTAssertFalse(shown.isBlending)
+        XCTAssertEqual(shown.fold, 1)
+        XCTAssertGreaterThan(shown.clouds.weights.max(), 0.2)
+    }
+
     func testTheShownLooksThatListenAreWhatAnExportHearsFor() {
         XCTAssertEqual(FieldLookChoice(primary: .dish, partner: .weave, mix: 1).listening, [.dish])
         XCTAssertEqual(FieldLookChoice(primary: .moire, partner: .aurora, mix: 1).listening, [.aurora])
@@ -804,7 +826,7 @@ final class FieldLookTests: XCTestCase {
         XCTAssertEqual(FieldPattern.blend(stored: "water"), .water)
         XCTAssertNil(FieldPattern.blend(stored: ""))
         XCTAssertNil(FieldPattern.blend(stored: nil))
-        XCTAssertEqual(FieldPattern.allCases.map(\.shaderIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8])
+        XCTAssertEqual(FieldPattern.allCases.map(\.shaderIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
     }
 
     /// The frames where the light has moved by `step` or more against the last extreme in the

@@ -216,6 +216,7 @@ final class VideoMonitor {
 /// Says in the window's bar why the picture is dark while the limit holds it back.
 private struct FlashLimitNote: View {
     let gate: VideoFlashGate
+    var cloudOverlayBlocked = false
 
     var body: some View {
         if gate.isLimiting {
@@ -224,7 +225,16 @@ private struct FlashLimitNote: View {
                 .foregroundStyle(Theme.Color.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .accessibilityLabel("The picture flashes and is dimmed")
+                .accessibilityLabel(cloudOverlayBlocked
+                                    ? "The picture flashes and is dimmed. Colour Clouds is standalone; the video layer is off."
+                                    : "The picture flashes and is dimmed")
+        } else if cloudOverlayBlocked {
+            Text("Field off")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityLabel("Colour Clouds is standalone; the video layer is off.")
         }
     }
 }
@@ -247,6 +257,7 @@ struct VideoWindow: View {
     @State private var monitor = VideoMonitor()
     @AppStorage(VideoExportView.fieldBlendKey) private var fieldBlend = FieldLayer.Blend.off
     @AppStorage(VideoExportView.fieldOpacityKey) private var fieldOpacity = FieldLayer().opacityPercent
+    @AppStorage(FieldPattern.storageKey) private var fieldPattern = FieldPattern.rings.rawValue
 
     var body: some View {
         VStack(spacing: 0) {
@@ -260,7 +271,7 @@ struct VideoWindow: View {
                 Image(systemName: "film")
                     .frame(width: Theme.Size.touch, height: Theme.Size.touch)
                     .accessibilityHidden(true)
-                FlashLimitNote(gate: monitor.frames.flashGate)
+                FlashLimitNote(gate: monitor.frames.flashGate, cloudOverlayBlocked: cloudOverlayBlocked)
                 Spacer(minLength: 0)
                 Button(action: close) { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
@@ -294,7 +305,11 @@ struct VideoWindow: View {
     }
 
     /// The export's layer, as the export takes it.
-    private var layer: FieldLayer { FieldLayer.stored(blend: fieldBlend, percent: fieldOpacity) }
+    private var selectedLayer: FieldLayer { FieldLayer.stored(blend: fieldBlend, percent: fieldOpacity) }
+    private var cloudOverlayBlocked: Bool {
+        FieldPattern(stored: fieldPattern) == .colourClouds && selectedLayer.isVisible
+    }
+    private var layer: FieldLayer { cloudOverlayBlocked ? FieldLayer() : selectedLayer }
 
     private var width: CGFloat { horizontalSizeClass == .regular ? 240 : 160 }
 }
