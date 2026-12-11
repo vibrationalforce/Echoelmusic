@@ -97,9 +97,12 @@
         .project-arrow { color: var(--dim); margin-left: 16px; flex-shrink: 0; transition: color var(--motion-quick); }
         .project-list a:hover .project-arrow { color: var(--text); }
 
+        summary { cursor: pointer; min-height: 48px; padding: 12px 0; font-weight: 700; }
         .venues { color: var(--dim); line-height: 2; }
         .label-list { color: var(--dim); line-height: 2; margin-top: 8px; }
     </style>
+    <link rel="stylesheet" href="navigation.css">
+    <script defer src="navigation.js"></script>
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -116,18 +119,19 @@
                 <a href="support.html">Support</a>
                 <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
-            <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
+            <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <div class="menu-overlay" id="menuOverlay" role="dialog" aria-label="Navigation menu">
+    <dialog class="menu-overlay" id="menuOverlay" aria-label="Navigation menu">
         <nav>
+            <button type="button" class="menu-close" autofocus>Close menu</button>
             <a href="artist.html" aria-current="page">Artist</a>
             <a href="/">App</a>
             <a href="consulting.html">Consulting</a>
             <a href="support.html">Support</a>
             <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
-    </div>
+    </dialog>
 
     <main id="main">
         <div class="subpage subpage--wide">
@@ -155,14 +159,14 @@
             </section>
 
             <section>
-                <h2>Selected venues and festivals</h2>
-                <p class="venues">Documenta Kassel &middot; Ars Electronica Linz &middot; Fusion Festival &middot; Garbicz Festival &middot; Kampnagel Hamburg &middot; Golden Pudel Club Hamburg &middot; Hafenklang Hamburg &middot; Kater Blau Berlin &middot; Ritter Butzke Berlin &middot; Redlight Radio Amsterdam &middot; Canadian Embassy Berlin</p>
+                <details><summary>Selected venues and festivals</summary>
+                <p class="venues">Documenta Kassel &middot; Ars Electronica Linz &middot; Fusion Festival &middot; Garbicz Festival &middot; Kampnagel Hamburg &middot; Golden Pudel Club Hamburg &middot; Hafenklang Hamburg &middot; Kater Blau Berlin &middot; Ritter Butzke Berlin &middot; Redlight Radio Amsterdam &middot; Canadian Embassy Berlin</p></details>
             </section>
 
             <section>
                 <h2>Echoel solo</h2>
                 <p class="venues">Electronic dance music and hip hop instrumentals, partially with vocals. Released on labels worldwide.</p>
-                <p class="label-list">RSNZRFLXN (Hamburg) &middot; LikeBirdz (Hamburg) &middot; Mereia (Hamburg) &middot; Slow Punch (Hamburg) &middot; Magicians on Duty (Miami) &middot; 8K&#x14D; (Singapore) &middot; Akasha MX (Mexico City) &middot; M&#x14E;N&#x245;D&#x245; (Berlin) &middot; Kollektiv Liebe (Karlsruhe)</p>
+                <details><summary>Labels and cities</summary><p class="label-list">RSNZRFLXN (Hamburg) &middot; LikeBirdz (Hamburg) &middot; Mereia (Hamburg) &middot; Slow Punch (Hamburg) &middot; Magicians on Duty (Miami) &middot; 8K&#x14D; (Singapore) &middot; Akasha MX (Mexico City) &middot; M&#x14E;N&#x245;D&#x245; (Berlin) &middot; Kollektiv Liebe (Karlsruhe)</p></details>
             </section>
 
             <div class="contact-box">

@@ -539,6 +539,8 @@
         .footer-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
         @media (max-width: 640px) { .footer-links { grid-template-columns: repeat(2, minmax(0, 1fr)); } .footer-group { align-items: flex-start; } footer { text-align: left; } }
     </style>
+    <link rel="stylesheet" href="navigation.css">
+    <script defer src="navigation.js"></script>
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -555,18 +557,19 @@
                 <a href="support.html">Support</a>
                 <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
-            <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
+            <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <div class="menu-overlay" id="menuOverlay" role="dialog" aria-label="Navigation menu">
+    <dialog class="menu-overlay" id="menuOverlay" aria-label="Navigation menu">
         <nav>
+            <button type="button" class="menu-close" autofocus>Close menu</button>
             <a href="artist.html">Artist</a>
             <a href="/">App</a>
             <a href="consulting.html">Consulting</a>
             <a href="support.html">Support</a>
             <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
-    </div>
+    </dialog>
 
     <main id="main">
         <div class="archive-head">
@@ -833,25 +836,7 @@
     </footer>
 
     <script>
-    (function() {
-        'use strict';
-        var burger = document.getElementById('burger');
-        var overlay = document.getElementById('menuOverlay');
-        function toggleMenu() {
-            var open = burger.classList.toggle('active');
-            overlay.classList.toggle('open');
-            burger.setAttribute('aria-expanded', open);
-            burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-            document.body.style.overflow = open ? 'hidden' : '';
-        }
-        burger.addEventListener('click', toggleMenu);
-        overlay.querySelectorAll('a').forEach(function(a) {
-            a.addEventListener('click', function() { if (burger.classList.contains('active')) toggleMenu(); });
-        });
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && burger.classList.contains('active')) toggleMenu();
-        });
-    })();
+
     </script>
 </body>
 </html>

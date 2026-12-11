@@ -99,3 +99,6 @@ der Vollständigkeit halber. `window-margins.py` und `doorless-state.py` standen
 rot.** Der Wächter verbietet das neue Werkzeug NICHT (#364); er verlangt die Zeile, die
 sagt, wann man es holt. Ein Werkzeug, das niemand findet, ist teurer als keines: es sieht
 aus wie erledigte Arbeit und wird trotzdem noch einmal getippt.
+
+* `tests/site_navigation.py --browser chromium|firefox|webkit` exercises every public page with the shared mobile menu, keyboard and short-screen navigation, sound preview and script-free fallback.
+* `sales_offer.py` checks the optional direct-sale region against `docs/sales-offer.json`. With sales closed the region is empty. To prepare a reviewed release, record the product, price_label, licence, hosted Stripe checkout and the commits for release, fulfilment and owner approval before rendering with `--write`. A sale requires verified provider events and licence recovery independently of the link. Checkout confirmation belongs to the provider.

@@ -303,6 +303,16 @@
         .page { max-width: var(--max-w); margin: 0 auto; padding: 112px 24px 0; }
         .hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 48px; align-items: start; padding-bottom: 56px; }
         .hero h1 { font-size: clamp(34px, 5.6vw, 56px); line-height: 1.05; letter-spacing: -1.5px; font-weight: 700; margin-bottom: 20px; }
+        .sketch { background: var(--surface); padding: clamp(16px,4vw,36px); border-radius: var(--radius-l); border: 1px solid var(--border); }
+        .notes { display: flex; gap: 2%; height: 112px; align-items: flex-end; margin-bottom: 20px; background: repeating-linear-gradient(to top, transparent 0 23px, var(--border) 23px 24px); }
+        .notes i { flex: 1; margin-bottom: calc(var(--pitch) * 7px); height: 6px; border-radius: 2px; background: var(--accent); }
+        .sketch figcaption { font-size: 1.15rem; font-weight: 700; }
+        .sketch button, .build-details summary { font: inherit; min-height: 48px; cursor: pointer; }
+        .sketch button { margin: 12px 8px 0 0; padding: 6px 12px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-m); }
+        #preview-note { color: var(--dim); }
+        .build-details { margin-top: 16px; max-width: 44rem; }
+        .build-details summary { padding: 12px 0; }
+        .build-details p { margin: 8px 0; color: var(--dim); }
         .lede { font-size: clamp(17px, 2vw, 20px); color: var(--dim); line-height: 1.6; max-width: 560px; }
         .status { margin-top: 20px; font-weight: 700; }
         .fineprint { color: var(--dim); margin-top: 12px; }
@@ -387,6 +397,9 @@
             :root { --dim: rgba(224,224,224,0.9); --border: rgba(224,224,224,0.2); }
         }
     </style>
+    <link rel="stylesheet" href="navigation.css">
+    <script defer src="navigation.js"></script>
+    <script defer src="sketch.js"></script>
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -404,76 +417,56 @@
                 <a href="support.html">Support</a>
                 <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
-            <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
+            <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <div class="menu-overlay" id="menuOverlay" role="dialog" aria-label="Navigation menu">
+    <dialog class="menu-overlay" id="menuOverlay" aria-label="Navigation menu">
         <nav>
+            <button type="button" class="menu-close" autofocus>Close menu</button>
             <a href="artist.html">Artist</a>
             <a href="/" aria-current="page">App</a>
             <a href="consulting.html">Consulting</a>
             <a href="support.html">Support</a>
             <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
-    </div>
+    </dialog>
 
     <main id="main" class="page">
 
         <header class="hero">
             <div>
-                <h1>A music workstation for iPhone and iPad</h1>
-                <p class="lede">Write, arrange, record and mix songs with eleven synth engines, a drum kit and a sampler. Then export a WAV, stems or a MIDI file.</p>
-                <p class="status">Free to try in the closed TestFlight beta.</p>
+                <h1>Make a song on your iPhone.</h1>
+                <p class="lede">Play a synth, add drums and record a take. Keep the song on your device or take the tracks to your studio.</p>
+                <p class="status">Free iPhone beta · iOS 18 or later</p>
                 <div class="actions">
                     <a class="button" id="testflight" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
-                    <a class="text-link action-link" href="beta.html#request">Devices and how to request access</a>
+                    <a class="text-link action-link" href="beta.html#request">Check device support</a>
                 </div>
-                <p class="fineprint">Send your device model and OS version. Invitations are limited.</p>
+                <p class="fineprint">Invitations are limited. Hands-on iPad testing is still open.</p>
             </div>
-            <aside class="card" aria-labelledby="glance">
-                <h2 id="glance">At a glance</h2>
-                <dl class="facts">
-                    <dt>Runs on</dt><dd>iPhone with iOS&nbsp;18 or later. iPadOS&nbsp;18 or later is targeted and awaits a hands-on test.</dd>
-                    <dt>Tracks</dt><dd>up to 32 instrument, 64 audio, 8 return</dd>
-                    <dt>Instruments</dt><dd>16-voice synth, drum kit, sampler</dd>
-                    <dt>Effects</dt><dd>thirty-eight built in, up to eight per track</dd>
-                    <dt>Export</dt><dd>24-bit 48&nbsp;kHz WAV, stems, MIDI file</dd>
-                    <dt>Songs</dt><dd>.echoel files on your device</dd>
-                </dl>
-            </aside>
+            <figure class="sketch" aria-labelledby="sketch-name">
+                <div class="notes" aria-hidden="true"><i style="--pitch:3"></i><i style="--pitch:6"></i><i style="--pitch:8"></i><i style="--pitch:7"></i><i style="--pitch:3"></i><i style="--pitch:5"></i><i style="--pitch:8"></i><i style="--pitch:10"></i></div>
+                <figcaption id="sketch-name">A two-bar synth sketch</figcaption>
+                <button hidden type="button" id="play-sketch">Play sound preview</button>
+                <span id="preview-note" role="status">Browser demo · 4 seconds</span>
+            </figure>
         </header>
 
+        <!-- direct-sale:start -->
+        <!-- direct-sale:end -->
         <section class="block" id="build">
-                <h2>What is in the build</h2>
-                <div class="grid-2">
-                    <div class="card">
-                        <h3>Sound</h3>
-                        <p>A 16-voice synth with eleven engines, a drum kit, a sampler and thirty-eight effects. Studio can load compatible Audio Units. Playback and preset recall of third-party units in this build still need a device test.</p>
-                    </div>
-                    <div class="card">
-                        <h3>Write</h3>
-                        <p>Piano roll, drum step grid, arrangement timeline and a session grid. MIDI keyboards by USB, Bluetooth or network.</p>
-                    </div>
-                    <div class="card">
-                        <h3>Record and mix</h3>
-                        <p>MIDI takes and mono audio, a mixer with sends to return tracks, and automation you draw or record.</p>
-                    </div>
-                    <div class="card">
-                        <h3>Export</h3>
-                        <p>Save the stereo mix as a 24-bit, 48&nbsp;kHz WAV, or export the notes as MIDI.</p>
-                        <a class="text-link action-link" href="beta.html#stems">Take individual tracks to another workstation</a>
-                    </div>
-                </div>
-            </section>
-
-            <section class="block">
-                <h2>Your songs are files</h2>
-                <p>Open, documented <a href="https://github.com/vibrationalforce/Echoelmusic/blob/main/docs/FORMAT.md">.echoel files</a> on your device. No account, no ads, no tracking. Optional sources and outputs &mdash; a Bluetooth heart-rate strap as a modulation source, OSC, Art-Net, sACN and MPE out &mdash; stay off until you turn them on (<a href="privacy.html#studio">Privacy</a>).</p>
-            </section>
-
-            <section class="block">
-                <h2>Who makes it</h2>
-                <p>Built in Hamburg by <a href="artist.html">Echoel</a> (Michael Terbuyken): music, performance and immersive, multi-sensory installations. Also <a href="consulting.html">consulting</a> for sound and media production. <a href="faq.html">FAQ</a> &middot; <a href="roadmap.html">Roadmap</a> &middot; <a href="overview.html">earlier app (archive)</a>.</p>
+            <h2>Take your tracks with you</h2>
+            <p>Save your mix as a WAV, export your notes as MIDI or move individual tracks into your DAW.</p>
+            <a class="text-link action-link" href="beta.html#stems">How to export stems</a>
+            <details class="build-details">
+                <summary>Instruments, connections and file format</summary>
+                <p>Eleven synth engines, a drum kit, a sampler and thirty-eight effects. Third-party Audio Unit playback and preset recall still await a hands-on test in this build.</p>
+                <p>Your song is an open <a href="https://github.com/vibrationalforce/Echoelmusic/blob/main/docs/FORMAT.md">.echoel file</a>. Optional body and stage connections stay off until you enable them. <a href="privacy.html#studio">Privacy</a></p>
+            </details>
+        </section>
+        <section class="block">
+            <h2>Music by Echoel</h2>
+            <p>Michael Terbuyken makes music, performs and creates immersive installations in Hamburg. <a href="artist.html">Meet the artist</a></p>
                 <div class="social">
             <a href="https://instagram.com/echoelmusic" aria-label="Instagram" rel="noopener noreferrer" target="_blank">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
@@ -523,41 +516,7 @@
     </footer>
 
     <script>
-    (function() {
-        'use strict';
-        var burger = document.getElementById('burger');
-        var overlay = document.getElementById('menuOverlay');
-        function toggleMenu() {
-            var open = burger.classList.toggle('active');
-            overlay.classList.toggle('open');
-            burger.setAttribute('aria-expanded', open);
-            burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-            document.body.style.overflow = open ? 'hidden' : '';
-        }
-        burger.addEventListener('click', toggleMenu);
-        overlay.querySelectorAll('a').forEach(function(a) {
-            a.addEventListener('click', function() {
-                if (burger.classList.contains('active')) toggleMenu();
-            });
-        });
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && burger.classList.contains('active')) toggleMenu();
-            if (e.key === 'Tab' && burger.classList.contains('active')) {
-                var focusable = overlay.querySelectorAll('a[href], button, [tabindex]:not([tabindex="-1"])');
-                var first = focusable[0];
-                var last = focusable[focusable.length - 1];
-                if (e.shiftKey) {
-                    if (document.activeElement === first || !overlay.contains(document.activeElement)) {
-                        e.preventDefault(); last.focus();
-                    }
-                } else {
-                    if (document.activeElement === last || !overlay.contains(document.activeElement)) {
-                        e.preventDefault(); first.focus();
-                    }
-                }
-            }
-        });
-    })();
+
 
     if ('serviceWorker' in navigator) {
         // Silent update: a new service worker installs in the background and takes over on the
