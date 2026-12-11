@@ -10,7 +10,7 @@
     "AVAILABLE": "Testers outside the team can install it. Needs all three gates YES.",
     "CLOSED_BETA": "A build reaches the team's testers. Needs build_reaches_testers YES.",
     "NOT_SUPPORTED": "The system could run it, but nobody has tested it there.",
-    "NONE": "No app for this device exists."
+    "NONE": "No release of the full workstation for this platform."
   },
   "platforms": [
     {
@@ -44,7 +44,7 @@
       "status_text": "Not supported. Apple can run an iPad app there, but Echoelmusic has not been tested on either.",
       "how_text": "&mdash;",
       "gates": {
-        "build_reaches_testers": {"state": "NOT_TESTED", "evidence": "asc-beta.rb platforms has not yet reported a tester group for these devices"},
+        "build_reaches_testers": {"state": "YES", "evidence": "App Store Connect reported the iPad-compatible build 10101 to the internal group on 2026-12-10, GitHub Actions run 48526866147. Native Mac and visionOS builds are separate."},
         "device_acceptance": {"state": "NOT_TESTED", "evidence": "Never installed on either"},
         "release_approval": {"state": "NO", "evidence": "No release approval given"}
       }
@@ -65,11 +65,11 @@
       "id": "other",
       "device": "Android, Windows, Linux, a web browser",
       "status": "NONE",
-      "status_text": "No app exists",
+      "status_text": "The full workstation has no release on these platforms. The browser project is a separate offline song-file editor.",
       "how_text": "Not available",
       "gates": {
-        "build_reaches_testers": {"state": "NO", "evidence": "No app exists for these systems"},
-        "device_acceptance": {"state": "NOT_TESTED", "evidence": "No app exists for these systems"},
+        "build_reaches_testers": {"state": "NO", "evidence": "No full workstation release for these targets"},
+        "device_acceptance": {"state": "NOT_TESTED", "evidence": "No full workstation release for these targets"},
         "release_approval": {"state": "NO", "evidence": "No release approval given"}
       }
     }

@@ -313,6 +313,7 @@
             transition: opacity var(--motion-quick);
         }
         .button:hover { opacity: 0.85; }
+        .action-link { display: inline-flex; align-items: center; min-height: 48px; }
         .text-link, .text-link:link, .text-link:visited, .block p a, .block p a:link, .block p a:visited, .block li a, .block li a:link, .block li a:visited {
             color: var(--text); text-decoration: underline; text-underline-offset: 3px;
         }
@@ -422,17 +423,17 @@
             <div>
                 <h1>A music workstation for iPhone and iPad</h1>
                 <p class="lede">Write, arrange, record and mix songs with eleven synth engines, a drum kit and a sampler. Then export a WAV, stems or a MIDI file.</p>
-                <p class="status">Free. In TestFlight. Still being tested on devices.</p>
+                <p class="status">Free to try in the closed TestFlight beta.</p>
                 <div class="actions">
                     <a class="button" id="testflight" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
-                    <a class="text-link" href="#build">What is in the build</a>
+                    <a class="text-link action-link" href="beta.html#request">Devices and how to request access</a>
                 </div>
-                <p class="fineprint">You are put on the list and receive the invitation by e-mail once the current build has passed its device tests. No account.</p>
+                <p class="fineprint">Send your device model and OS version. Invitations are limited.</p>
             </div>
             <aside class="card" aria-labelledby="glance">
                 <h2 id="glance">At a glance</h2>
                 <dl class="facts">
-                    <dt>Runs on</dt><dd>iPhone and iPad, iOS&nbsp;18 or later</dd>
+                    <dt>Runs on</dt><dd>iPhone with iOS&nbsp;18 or later. iPadOS&nbsp;18 or later is targeted and awaits a hands-on test.</dd>
                     <dt>Tracks</dt><dd>up to 32 instrument, 64 audio, 8 return</dd>
                     <dt>Instruments</dt><dd>16-voice synth, drum kit, sampler</dd>
                     <dt>Effects</dt><dd>thirty-eight built in, up to eight per track</dd>
@@ -459,7 +460,8 @@
                     </div>
                     <div class="card">
                         <h3>Export</h3>
-                        <p>24-bit, 48&nbsp;kHz WAV with loudness and true peak, stems, or a Standard MIDI File.</p>
+                        <p>Save the stereo mix as a 24-bit, 48&nbsp;kHz WAV, or export the notes as MIDI.</p>
+                        <a class="text-link action-link" href="beta.html#stems">Take individual tracks to another workstation</a>
                     </div>
                 </div>
             </section>
