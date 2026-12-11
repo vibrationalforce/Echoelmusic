@@ -10,6 +10,12 @@ final class OnDeviceModelStatusTests: XCTestCase {
         }
     }
 
+    func testMissingFrameworkIsNotAnOutdatedOperatingSystem() {
+        XCTAssertFalse(OnDeviceModelStatus.frameworkAbsent.isAvailable)
+        XCTAssertNotEqual(OnDeviceModelStatus.frameworkAbsent.sentence, OnDeviceModelStatus.systemTooOld.sentence)
+        XCTAssertTrue(OnDeviceModelStatus.frameworkAbsent.sentence.contains("This build"))
+    }
+
     func testEveryReasonHasItsOwnSentenceAndNoneNamesACase() {
         let sentences = OnDeviceModelStatus.allCases.map(\.sentence)
         XCTAssertEqual(Set(sentences).count, sentences.count, "two reasons read the same")
