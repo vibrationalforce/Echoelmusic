@@ -283,6 +283,7 @@ public final class Whirltool: @unchecked Sendable {
     private var echoLine: (Buffer, Buffer)
     private var slice: (Buffer, Buffer)
     private var glide = 1.0, bypassStep = 1.0
+    private var cutoffGlide = 1.0
     private var phase = 0.0, envelope = 0.0, cutoff = 2_200.0, bypassMix = 0.0, slicePhase = 0.0
     private var primed = false
     private var grain = SIMD2<Double>.zero, s1 = SIMD2<Double>.zero, s2 = SIMD2<Double>.zero
@@ -310,6 +311,7 @@ public final class Whirltool: @unchecked Sendable {
         echoLine = (Buffer(Int(rate * 2.3) + 8), Buffer(Int(rate * 2.3) + 8))
         slice = (Buffer(Int(rate * 3) + 8), Buffer(Int(rate * 3) + 8))
         glide = -Foundation.expm1(-1 / (0.008 * rate))
+        cutoffGlide = 1 - Foundation.exp(-1 / (0.003 * rate))
         bypassStep = 1 / (0.005 * rate)
         writeTargets()
     }
@@ -425,7 +427,7 @@ public final class Whirltool: @unchecked Sendable {
         }
         let reach = (envelope < 1 ? envelope : 1) * v[ID.env]
         let goal = v[ID.cut] * Foundation.exp2(curve * v[ID.depth] + reach + (note - 60) / 12 * v[ID.midi])
-        cutoff += (1 - Foundation.exp(-1 / (0.003 * fs))) * (Self.clamp(goal, 20, 0.43 * fs) - cutoff)
+        cutoff += cutoffGlide * (Self.clamp(goal, 20, 0.43 * fs) - cutoff)
         let g = Foundation.tan(3.141592654 * Self.clamp(cutoff, 20, 0.43 * fs) / fs)
         let d = 1 / v[ID.res]
         let drive = Foundation.pow(10, v[ID.drive] / 20)
