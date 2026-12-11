@@ -120,7 +120,8 @@ public enum PluginCatalogFilter {
     public static func catalogue(managed: [PluginComponent], scanned: [PluginComponent]) -> [PluginComponent] {
         var listed: [PluginComponent] = []
         var seen = Set<PluginComponent>()
-        for component in managed + scanned where component.manufacturer != ownManufacturer {
+        for component in managed + scanned
+        where component.manufacturer != ownManufacturer || component == OwnPlugin.loopmaker.component {
             guard seen.insert(component).inserted else { continue }
             listed.append(component)
         }

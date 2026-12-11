@@ -59,6 +59,26 @@
 				</dict>
 				<dict>
 					<key>name</key>
+					<string>Echoelmusic: Loopmaker</string>
+					<key>description</key>
+					<string>Two-bar instrument with four sound worlds</string>
+					<key>manufacturer</key>
+					<string>Echo</string>
+					<key>type</key>
+					<string>aumu</string>
+					<key>subtype</key>
+					<string>eLmk</string>
+					<key>version</key>
+					<integer>65536</integer>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>tags</key>
+					<array>
+						<string>Synthesizer</string>
+					</array>
+				</dict>
+				<dict>
+					<key>name</key>
 					<string>Echoelmusic: Drums</string>
 					<key>description</key>
 					<string>Synthesized drum kit from Echoelmusic</string>

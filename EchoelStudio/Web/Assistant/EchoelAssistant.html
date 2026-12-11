@@ -35,7 +35,7 @@ shop:['Explore digital products','Digitale Produkte entdecken'], readSource:['Op
 sceneInfo:['An eight-second stereo sketch. Choose a direction and press play to hear and see it move.','Eine achtsekündige Stereoskizze. Wähle die Richtung und drücke Play, um die Bewegung zu sehen und zu hören.'],
 direction:['Movement','Bewegung'],toRight:['Left to right','Links nach rechts'],toLeft:['Right to left','Rechts nach links'],
 saveWave:['Save stereo WAV','Stereo-WAV speichern'],openFilm:['Open Film Director','Film Director öffnen'],
-shopInfo:['Listen to Pulse 150 or explore the studio, plug-ins and EchoelAI. Each product page shows what is available.','Höre Pulse 150 oder entdecke das Studio, die Plug-ins und EchoelAI. Bei jedem Produkt siehst du, was verfügbar ist.'],
+shopInfo:['Make your own music with the workstation, instruments and effects. Open your own song in the browser mixer.','Gestalte deine eigene Musik mit der Workstation, ihren Instrumenten und Effekten. Im Browser-Mixer kannst du deinen eigenen Song öffnen.'],
 shopLink:['Open digital shop','Digitalen Shop öffnen'],
 question:['What would you like to do?','Was möchtest du tun?'], more:['More tasks','Weitere Aufgaben'],back:['Back to EchoelAI','Zurück zu EchoelAI'],
 none:['No matching task. Try “music”, “stream” or “purchase”.','Kein Treffer. Probiere „Musik“, „Stream“ oder „Kauf“.'],
@@ -66,7 +66,7 @@ const lookup={
 Object.assign(lookup, {
  scene:'immersive immersiv audio visual visuell bild klang raumklang stereo panorama film storyboard szene szenerie',
  principles:'axiome axiom principles quellen quelle wissen repo repos grundsätze privacy datenschutz ethics genesis',
- shop:'digital products digitale produkte shop downloads assets loops packs samples stems midi plugin plugins pulse kaufen buy'
+ shop:'digital products digitale produkte shop downloads workstation instruments effekte stems midi plugin plugins kaufen buy'
 });
 const names=Object.keys(lookup);
 const cards=[...JSON.parse(q('repo-knowledge').textContent),...JSON.parse(q('owner-knowledge').textContent)];
@@ -168,6 +168,7 @@ function openTask(id,remember=true){
  if(id==='principles')showKnowledge(group);
  if(id==='shop'){
     note('shopInfo');
+    group.append(button(t('mixer'),()=>openTool('mixer')));
     group.append(link(t('shopLink'),shopURL()));
  }
  if(id==='promote')buildDraft(group);

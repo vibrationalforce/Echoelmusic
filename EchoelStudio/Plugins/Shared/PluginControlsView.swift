@@ -219,6 +219,10 @@ struct PluginControlsView: View {
                     if !model.isUnlocked {
                         note("Demo: two seconds of silence every 30 seconds. \(PluginUnlock.name) in the Echoelmusic app unlocks \(model.title); reload it here after buying.")
                     }
+                    if let x = model.parameters.first(where: { $0.identifier == "loop_x" }),
+                       let y = model.parameters.first(where: { $0.identifier == "loop_y" }) {
+                        LoopmakerWorldPad(model: model, x: x, y: y)
+                    }
                     if model.acceptsSamples { sampleRow }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: EchoelBrand.Space.s)],
                               alignment: .leading, spacing: EchoelBrand.Space.s) {
