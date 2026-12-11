@@ -175,7 +175,7 @@ struct GenesisPage: View {
                 .frame(maxWidth: .infinity, minHeight: Theme.Size.touch, alignment: .leading)
                 .accessibilityLabel(score.chords.map(\.spokenName).joined(separator: ", "))
             if let morph = shown.morph, morph.amount > 0 {
-                NoteText("Morph: \(morphPercent) % of the bars come from the chosen variation.")
+                NoteText("Composition Morph: \(morph.amount.formatted(.percent.precision(.fractionLength(0...6)))).")
             }
         }
     }
@@ -259,6 +259,20 @@ struct GenesisPage: View {
                 Button("Keep Morph", systemImage: "checkmark") { change(shown) }
                 .buttonStyle(EchoelRowButtonStyle())
                 .accessibilityHint("Keeps the blended result. Evolve changes it further; Randomize starts a new one.")
+            } else if let morph = dna.morph {
+                // A saved or kept composition morph already owns its target. Preserve any
+                // fractional amount in the recipe rather than rebuilding the target or rounding.
+                let choices = Array(Set(Self.morphChoices.map { Double($0) / 100 } + [morph.amount])).sorted()
+                Picker("Morph Amount", selection: Binding(get: { dna.morph?.amount ?? 0 }, set: { amount in
+                    change(dna.withMorphAmount(amount), keepVariants: true)
+                })) {
+                    ForEach(choices, id: \.self) { amount in
+                        Text(amount.formatted(.percent.precision(.fractionLength(0...6)))).tag(amount)
+                    }
+                }
+                .pickerStyle(.menu)
+                Button("Clear Morph") { change(dna.withoutMorph, keepVariants: true) }
+                    .buttonStyle(EchoelRowButtonStyle())
             }
         }
     }

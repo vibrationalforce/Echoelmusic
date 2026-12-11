@@ -619,6 +619,14 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
         return copy
     }
 
+    /// Retains the saved target, seeds and locks; adjusts only the amount.
+    public func withMorphAmount(_ amount: Double) -> GenesisDNA {
+        guard let morph else { return self }
+        var copy = self
+        copy.morph = Morph(target: morph.target, amount: amount)
+        return copy
+    }
+
     /// The DNA of variant `offset`: each unlocked part another seed, locked parts unchanged.
     func reseeded(by offset: UInt64) -> GenesisDNA {
         var copy = self

@@ -397,6 +397,29 @@ final class GenesisTests: XCTestCase {
         XCTAssertNil(dna.morphing(towards: GenesisDNA(seed: 1), amount: 0.5).withoutMorph.morph)
     }
 
+    func testReopenedCompositionMorphCanAdjustItsOriginalTarget() throws {
+        let base = GenesisDNA(seed: 41, bars: 8).locking(.bass, true)
+        let target = GenesisDNA(seed: 91, bars: 8).evolved()
+        let dna = base.morphing(towards: target, amount: 0.3745)
+        let request = Genesis.GenerationRequest(dna: dna, context: cMajor, meter: fourFour)
+        let recipe = try GenesisRecipe(request: request, sound: nil, parts: Set(Genesis.Part.allCases))
+        let reopened = try GenesisRecipe.read(recipe.data()).dna
+        XCTAssertEqual(reopened, dna)
+        XCTAssertEqual(reopened.withMorphAmount(0.3745), dna)
+        for percent in stride(from: 0, through: 100, by: 25) {
+            let amount = Double(percent) / 100
+            let adjusted = reopened.withMorphAmount(amount)
+            XCTAssertEqual(adjusted, base.morphing(towards: target, amount: amount))
+            XCTAssertEqual(compose(adjusted), compose(base.morphing(towards: target, amount: amount)))
+            XCTAssertEqual(compose(adjusted).events(.bass), compose(base).events(.bass))
+        }
+        XCTAssertEqual(reopened.withMorphAmount(0).morph?.target, target.parts)
+        XCTAssertEqual(reopened.withMorphAmount(1).withoutMorph, base)
+        XCTAssertEqual(reopened.withMorphAmount(.nan).morph?.amount, 0)
+        XCTAssertEqual(reopened.withMorphAmount(2).morph?.amount, 1)
+        XCTAssertEqual(base.withMorphAmount(0.5), base)
+    }
+
     func testScoreReportsTheActualMorphedHarmony() {
         let a = GenesisDNA(seed: 100, bars: 8)
         let b = GenesisDNA(seed: 200, bars: 8)
