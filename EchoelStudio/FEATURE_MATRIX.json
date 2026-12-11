@@ -20,8 +20,8 @@
     "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git.",
     "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass.",
     "newest_valid_build": 10101,
-    "working_product_revision": "178366a14735ce98304be6aeda3e49939270bd76",
-    "working_website_revision": "888f94eab8a9cefad5636c792679ee9a1268b740",
+    "working_product_revision": "1365377e1373b403011e856dac3d6e500c00648b",
+    "working_website_revision": "52eac2cab9b0367865f99b7adbee4dd535d3da5d",
     "local_test_observation": {
       "source": "178366a14735ce98304be6aeda3e49939270bd76",
       "toolchain": "Swift 6.2.3 Linux x86_64",
@@ -44,6 +44,23 @@
       },
       "dsp_note": "The DSP tree is unchanged between the live and integrated source.",
       "hardware": "Apple Metal pipeline requires an Apple host."
+    },
+    "workstation_test_observation": {
+      "source": "1365377e1373b403011e856dac3d6e500c00648b",
+      "linux_engine": {
+        "executed": 922,
+        "failed": 0
+      },
+      "linux_core_catalog": {
+        "executed": 12,
+        "failed": 0
+      },
+      "browser_engines": [
+        "Chromium",
+        "Firefox",
+        "WebKit"
+      ],
+      "browser_action": "Open, edit, save and reopen a musician's own .echoel project."
     }
   },
   "provenance_refs": {
@@ -73,7 +90,9 @@
     "pr620Genesis": "95ec9fd33bbc40e9e654402a0db2ba88179e5d6e",
     "pr631Genesis": "178366a14735ce98304be6aeda3e49939270bd76",
     "pr632Website": "cc622375101d7fbf4e378617079c360cd3e8cdc4",
-    "pr631Knowledge": "a3cb642c0573662748046762e0f57ea50f17d8b4"
+    "pr631Knowledge": "a3cb642c0573662748046762e0f57ea50f17d8b4",
+    "pr631WorkstationHost": "1365377e1373b403011e856dac3d6e500c00648b",
+    "pr632WorkstationWebsite": "52eac2cab9b0367865f99b7adbee4dd535d3da5d"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -9216,7 +9235,7 @@
       "baseline_evidence": "scripts/sales_offer.py renders the reviewed offer into docs/index.html. With sales closed it renders no purchase action. Three browser engines opened an intercepted checkout with one activation.",
       "independent_acceptance": "Run provider sandbox payment, verified event delivery, fulfilment, refund and restore on two actual clients.",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Merchant identity, payout onboarding, entitlement service and sales release.",
+      "open_gap": "The current website leads with the workstation and a musician's own project. Sales are closed. Merchant setup, entitlements, payment and fulfilment tests and release remain open.",
       "trace": "NOT_FULLY_CORRELATED",
       "ownership_check": "WEBSITE_TREE",
       "ownership_ref": "pr632Website",
@@ -9462,6 +9481,93 @@
           "build": null
         }
       }
+    },
+    {
+      "id": "ST-195",
+      "domain": "plugins",
+      "feature": "Play my own MIDI phrase through Loopmaker",
+      "musician_action": "Load the instrument, play notes and rests, choose a manual key or use incoming MIDI, then move between sound worlds or enable heart-rate modulation.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631WorkstationHost",
+      "code_owner": "EchoelStudio/Engine/Sources/EchoelKernels/LoopmakerKernel.swift",
+      "baseline_evidence": "Eight kernel tests check default silence, note duration, tuning and transposition, inverted triads, audible changes across the pad, tempo and pulse loss. Twelve Core catalog tests passed on Linux.",
+      "independent_acceptance": "Instantiate eLmk in an Apple host, record notes and rests and compare the rendered audio. Repeat using the accessible axis controls and a live pulse mapped to MIDI CC74.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Registration and audition in a physical Apple DAW, VoiceOver and sensor hardware remain open. No VST3 Loopmaker binary has been verified.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "WORKSTATION_HOST_TREE",
+      "ownership_ref": "pr631WorkstationHost",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631WorkstationHost"
+        },
+        "automated_tests": {
+          "state": "LOCAL_PACKAGE_PASS",
+          "ci_ref": "pr631WorkstationHost",
+          "classes": [
+            "LoopmakerTests",
+            "PluginCatalogFilterTests"
+          ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-196",
+      "domain": "plugins",
+      "feature": "Preview and export my song with installed Audio Units on macOS",
+      "musician_action": "Open my .echoel song with active AU instruments or track and master effects, listen to the preview and export the mix.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631WorkstationHost",
+      "code_owner": "EchoelStudio/Native/Mac/MacSongUnits.swift",
+      "baseline_evidence": "The native preview and export share the song's AU preparation and render path. Native/Tests/check_mac_mix.py exercises Apple's high-pass filter on a track and master bus, bypass, and a missing unit with an existing export.",
+      "independent_acceptance": "On macOS decode the filtered and bypassed WAVs and confirm a missing AU preserves an earlier export. Audition a song with an installed third-party instrument in the GUI.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Native Apple runner result and musician audition outstanding. Native hosting on Windows, Linux and Android requires separate implementation and acceptance.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "WORKSTATION_HOST_TREE",
+      "ownership_ref": "pr631WorkstationHost",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631WorkstationHost"
+        },
+        "automated_tests": {
+          "state": "NATIVE_TEST_PENDING",
+          "ci_ref": "pr631WorkstationHost",
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
     }
   ],
   "narrative": {
@@ -9498,7 +9604,7 @@
   "dimension_semantics": {
     "implementation": {
       "OWNER_PATH_ON_MAIN": "The mapped owner file exists on main; for a DOOR_FOUND row every door line also stands on main. A file is not the feature; see integration.",
-      "OWNER_PATH_ON_CANDIDATE": "The mapped owner file exists on the #601 candidate tree but not on main, or for a DOOR_FOUND row a door line stands only on the candidate.",
+      "OWNER_PATH_ON_CANDIDATE": "The mapped file or entry exists in the candidate tree pinned by the row. Shipping and device acceptance are recorded separately.",
       "DRAFT_UNMAPPED": "Draft work without a proven owner file on the candidate tree.",
       "PROPOSED": "Requirement or architecture intention only.",
       "RESEARCH": "Research or feasibility only; no implementation intended yet.",
@@ -9520,7 +9626,8 @@
       "NOT_TRACED": "No named test was traced to this action.",
       "BROWSER_ROUNDTRIP_PASS": "Chromium, Firefox and WebKit each passed the offline mixer fixture on the referenced PR revision.",
       "BROWSER_ACTION_PASS": "A browser exercised the listed musician action on local release-candidate files. Provider boundaries may use intercepted responses and are described in the row.",
-      "LOCAL_PACKAGE_PASS": "Named Swift package tests passed on Linux on the stated product source. Native app UI and Apple hardware require separate acceptance."
+      "LOCAL_PACKAGE_PASS": "Named Swift package tests passed on Linux on the stated product source. Native app UI and Apple hardware require separate acceptance.",
+      "NATIVE_TEST_PENDING": "The executable acceptance test exists and still needs an Apple runner result on the named source."
     },
     "independent_validation": {
       "FILE_REFERENCE_HOST_OPEN": "A separate decoder or reference read the output file on a candidate; host and device remain.",

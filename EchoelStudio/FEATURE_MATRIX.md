@@ -19,7 +19,7 @@ Every action is described in six dimensions. The states and their counts below a
 | State | Meaning | Rows |
 |---|---|---:|
 | `OWNER_PATH_ON_MAIN` | The mapped owner file exists on main; for a DOOR_FOUND row every door line also stands on main. A file is not the feature; see integration. | 159 |
-| `OWNER_PATH_ON_CANDIDATE` | The mapped owner file exists on the #601 candidate tree but not on main, or for a DOOR_FOUND row a door line stands only on the candidate. | 10 |
+| `OWNER_PATH_ON_CANDIDATE` | The mapped file or entry exists in the candidate tree pinned by the row. Shipping and device acceptance are recorded separately. | 12 |
 | `DRAFT_UNMAPPED` | Draft work without a proven owner file on the candidate tree. | 3 |
 | `PROPOSED` | Requirement or architecture intention only. | 13 |
 | `RESEARCH` | Research or feasibility only; no implementation intended yet. | 5 |
@@ -31,7 +31,7 @@ Every action is described in six dimensions. The states and their counts below a
 | State | Meaning | Rows |
 |---|---|---:|
 | `ENTRY_PINNED` | A reachable UI entry, the canonical action path and behaviour tests were read in code. | 19 |
-| `ENTRY_PARTIAL` | An entry exists, but part of the action or its tests is missing. | 42 |
+| `ENTRY_PARTIAL` | An entry exists, but part of the action or its tests is missing. | 44 |
 | `DOOR_FOUND` | A door the musician can use was found in the referenced source: the title of a visible control, a Shortcuts action title, a VoiceOver action or a keyboard shortcut (file:line in the row). The path from it to the song and its tests is not traced. | 52 |
 | `NO_ENTRY` | No entry point found for the musician action. | 5 |
 | `NOT_TRACED` | The entry path has not been traced yet. Not a negative result. | 76 |
@@ -47,14 +47,15 @@ Every action is described in six dimensions. The states and their counts below a
 | `NOT_TRACED` | No named test was traced to this action. | 127 |
 | `BROWSER_ROUNDTRIP_PASS` | Chromium, Firefox and WebKit each passed the offline mixer fixture on the referenced PR revision. | 1 |
 | `BROWSER_ACTION_PASS` | A browser exercised the listed musician action on local release-candidate files. Provider boundaries may use intercepted responses and are described in the row. | 7 |
-| `LOCAL_PACKAGE_PASS` | Named Swift package tests passed on Linux on the stated product source. Native app UI and Apple hardware require separate acceptance. | 3 |
+| `LOCAL_PACKAGE_PASS` | Named Swift package tests passed on Linux on the stated product source. Native app UI and Apple hardware require separate acceptance. | 4 |
+| `NATIVE_TEST_PENDING` | The executable acceptance test exists and still needs an Apple runner result on the named source. | 1 |
 
 ### Independent validation (`independent_validation`)
 
 | State | Meaning | Rows |
 |---|---|---:|
 | `FILE_REFERENCE_HOST_OPEN` | A separate decoder or reference read the output file on a candidate; host and device remain. | 2 |
-| `NONE` | No independent check of the result yet. | 188 |
+| `NONE` | No independent check of the result yet. | 190 |
 | `BROWSER_OUTPUT_READ` | A separate reader decoded media, reopened an exported file or inspected actual browser focus, navigation or intercepted provider requests. | 4 |
 
 ### Device / host (`device_host_acceptance`)
@@ -64,7 +65,7 @@ Every action is described in six dimensions. The states and their counts below a
 | `PASS_EARLIER_BUILD` | Passed on a device or in a host with an earlier TestFlight build; not repeated on the current candidate. | 0 |
 | `PARTIAL_EARLIER_BUILD` | Partly passed on a device with an earlier build. | 9 |
 | `FAIL_EARLIER_BUILD` | Failed on a device with an earlier build; a fix has to be re-checked on a device. | 3 |
-| `NEVER_TESTED_ON_RECORD` | No device or host result recorded for any build. | 182 |
+| `NEVER_TESTED_ON_RECORD` | No device or host result recorded for any build. | 184 |
 
 ### Distribution (`distribution`)
 
@@ -72,7 +73,7 @@ Every action is described in six dimensions. The states and their counts below a
 |---|---|---:|
 | `OWNER_PATH_IN_UPLOADED_BUILD` | The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed); for a DOOR_FOUND row every door line also stood there. A file is not proof the feature was in it. | 105 |
 | `NOT_IN_UPLOADED_BUILD` | The owner file did not exist in the source of the newest VALID build, or for a DOOR_FOUND row a door line was not in it. | 51 |
-| `NOT_DISTRIBUTED` | Proposed, research, deferred or unmapped: not in any build. | 36 |
+| `NOT_DISTRIBUTED` | Proposed, research, deferred or unmapped: not in any build. | 38 |
 | `TESTFLIGHT_GROUP_OFFER` | Apple reports an eligible tester group for each checked device category of this iOS build. | 1 |
 | `FIX_NOT_IN_BUILD` | The named uploaded build predates the change for this action. | 1 |
 
@@ -80,7 +81,7 @@ Every action is described in six dimensions. The states and their counts below a
 
 Results from devices and host apps, each with its TestFlight build and, where recorded, the source commit. `current_candidate` is separate: the #601 candidate has not been built for a device, so a result on an earlier build says nothing about it, and `NEVER_TESTED_ON_RECORD` means no result for any build was found.
 
-Current candidate: `NOT_TESTED` 194.
+Current candidate: `NOT_TESTED` 196.
 
 | Date | Build | ID | Commit | Device / host | Verdict | What was observed |
 |---|---|---|---|---|---|---|
@@ -110,7 +111,7 @@ The single evidence label from the 2026-12-08 audit is kept for continuity; rows
 
 | State | Meaning | Rows |
 |---|---|---:|
-| `SOURCE_CANDIDATE` | Evidence in a source candidate; not equivalent to merged main, host-verified or distributed. | 147 |
+| `SOURCE_CANDIDATE` | Evidence in a source candidate; not equivalent to merged main, host-verified or distributed. | 149 |
 | `DRAFT_ONLY` | Draft PR or a capability represented in the draft; verify exact code and tests. | 3 |
 | `INDEPENDENT_REFERENCE_CANDIDATE` | Independent file/decoder/software fixture passed on a candidate; full hardware/host acceptance remains. | 2 |
 | `CI_PASS_CANDIDATE` | An identified candidate CI build passed; not signed or verified on physical device. | 7 |
@@ -419,7 +420,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-127 | **CarPlay safe limited role** — Avoid operating creative audio/video tools while driving | `DEFERRED` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `DEFERRED` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 | ST-178 | **Siri and Shortcuts actions** — Run play, stop, tempo, track, scene, key, mute and stem-export actions from Shortcuts | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 
-### plugins (8)
+### plugins (10)
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
@@ -431,6 +432,8 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-131 | **Hosting other makers' AUv3 instruments and effects** — Load another maker's instrument or effect, open its interface, save a preset and reload the plugin | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-132 | **A/B compare of effect settings** — Zwei Einstellungen eines Effekts oder Instruments während der Sitzung vergleichen (nicht im Song gespeichert) | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-133 | **Plugin pack purchase and restore** — Plugin-Seite öffnen (Kauf und Wiederherstellen erscheinen erst, wenn PluginUnlock.isOnSale true ist) | `DEFERRED` | `NO_ENTRY` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `DEFERRED` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-195 | **Play my own MIDI phrase through Loopmaker** — Load the instrument, play notes and rests, choose a manual key or use incoming MIDI, then move between sound worlds or enable heart-rate modulation. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `LOCAL_PACKAGE_PASS` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr631WorkstationHost](https://github.com/vibrationalforce/Echoelmusic/pull/631WorkstationHost) |
+| ST-196 | **Preview and export my song with installed Audio Units on macOS** — Open my .echoel song with active AU instruments or track and master effects, listen to the preview and export the mix. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `NATIVE_TEST_PENDING` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr631WorkstationHost](https://github.com/vibrationalforce/Echoelmusic/pull/631WorkstationHost) |
 
 ### project (2)
 
