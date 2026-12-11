@@ -585,7 +585,7 @@ struct TransportBar: View {
             Button("AI") { router.sheet = .agent }
                 .buttonStyle(BarQuietStyle())
                 .accessibilityLabel("EchoelAI")
-                .accessibilityHint("Opens the on-device assistant and composition tools.")
+                .accessibilityHint("Choose a task in EchoelAI.")
                 .accessibilityIdentifier("studio.echoelAI")
 
             Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }

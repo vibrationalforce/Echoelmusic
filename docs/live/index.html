@@ -16,7 +16,7 @@ article h2{margin:.1rem 0 .65rem}iframe,video{width:100%;aspect-ratio:16/9;borde
 </style></head><body><main>
 <h1>Stream monitor</h1><p>Watch your set from another screen. Add public YouTube videos, Twitch channels or video files from this device. Each player opens on your cue.</p>
 <form id="source"><label for="address">Public watch link</label><div class="tools"><input type="url" required id="address" placeholder="https://…" autocomplete="off" spellcheck="false"><button class="primary">Add stream</button></div></form>
-<details><summary>Local video or collaboration</summary>
+<details id="viewing-list"><summary>Local video or collaboration</summary>
 <label for="media">Preview video files from this device</label><input id="media" type="file" accept="video/*" multiple>
 <p>Export a viewing list for another musician. It contains only the public watch links you added. A recipient can open this monitor and import the file.</p>
 <div class="tools"><button id="export" disabled>Save viewing list</button><label for="import">Open viewing list</label><input id="import" type="file" accept="application/json,.json"></div>
@@ -26,6 +26,7 @@ article h2{margin:.1rem 0 .65rem}iframe,video{width:100%;aspect-ratio:16/9;borde
 (() => {
     const byId = id => document.getElementById(id);
     const wall = byId('wall'), notice = byId('notice');
+    if(location.hash==='#viewing-list')document.getElementById('viewing-list').open=true;
     const entries = new Map(), limit = 8;
     const say = words => { notice.textContent = words; };
     function publicSource(value) {

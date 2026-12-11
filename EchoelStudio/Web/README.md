@@ -23,6 +23,14 @@ The offline mixer regression opens a narrow browser window, edits pan, mute and 
 Pass `--song Song.echoel --output edited.zip` to check an existing package and keep the edited copy.
 
 
+## EchoelAI
+
+The app and website share the bilingual task chooser in `Assistant/EchoelAssistant.html`. Run
+`python Assistant/build.py --docs ../../docs` after changing the assistant, browser mixer, monitor or rehearsal.
+Use `--portable EchoelAI.html` to build a single local file. Run `python Tests/assistant.py --browser webkit`
+(or firefox/chromium) to exercise the published routes and offline package. iPhone routes open existing studio
+screens. Opening a task never starts a broadcast or charges a purchase.
+
 ## Live tools
 
 Open `CreatorRehearsal.html` to prepare a fictional channel and show entirely offline. EchoelAI opens the same file on iPhone. Use Go Live for an actual transmission.

@@ -9,6 +9,12 @@ The public-site navigation, two-bar sound preview and closed-sale checkout templ
 
 Run the matrix validator and its unit tests, the Core/DSP/Engine package suites and Web/Tests/live_tools.py. For the website also run scripts/tests/site_navigation.py, beta_visitor_journey.py and direct_sale.py in Chromium, Firefox and WebKit. Social ownership, OAuth permissions and merchant verification belong in the private control-plane record. This public handover contains no account material.
 
+EchoelAI is the shared entry for music, watching streams and show preparation. Further tasks include channel
+dashboards, an editable announcement, collaboration and purchases. The browser test is
+`EchoelStudio/Web/Tests/assistant.py`. Check the embedded chooser, file picker, system browser handoff,
+VoiceOver and native sheet transitions on an iPhone. Actual remote broadcasting, worldwide song editing and
+cross-store recovery retain their separate acceptance gates.
+
 ## Mission and stopping condition
 
 Carry the musician's normal action from UI through `ProjectStore.perform`, the canonical serialized song, tempo/sample/media clocks and the correct audio/MIDI/video/spatial/haptic/network outputs, then prove it with independent decoding, actual receiver packets or device results. The **matrix is fully indexed** when every known action has a status and independent acceptance criterion; the **product is not complete** until those tests and actual platform deliveries pass. Never promote a row because a draft exists or a CI job was green.
