@@ -37,14 +37,20 @@ struct MacSongUnits: Sendable {
                                         rate: Double) async throws -> (AUAudioUnit, HostClock, Int) {
         _ = registered
         let description = StandardEffectUnit.audioComponent(plugin)
-        let answer = await UnitInstantiation.answer(within: UnitInstantiation.deadline, timedOut: ResultBox(nil)) { reply in
-            AUAudioUnit.instantiate(with: description, options: []) { @Sendable unit, _ in reply(ResultBox(unit)) }
-        }
+        let answer = await instantiate(description)
         guard let unit = answer.unit else { throw Failure.missing(plugin.name) }
         let clock = HostClock()
         let layout = try UnitPreparation.prepare(unit, isEffect: effect, sampleRate: rate,
             maximumFrames: EngineCore.maximumFrames, state: state, clock: clock, offline: true)
         return (unit, clock, layout.outputChannels)
+    }
+
+    // Match PluginHost. Start the timeout race outside the main actor and return only
+    // the boxed result to load(), where registration and configuration stay isolated.
+    nonisolated private static func instantiate(_ description: AudioComponentDescription) async -> ResultBox {
+        await UnitInstantiation.answer(within: UnitInstantiation.deadline, timedOut: ResultBox(nil)) { reply in
+            AUAudioUnit.instantiate(with: description, options: []) { @Sendable unit, _ in reply(ResultBox(unit)) }
+        }
     }
 
     @MainActor private static func chain(_ inserts: [Insert], rate: Double) async throws -> [HostedEffect] {
