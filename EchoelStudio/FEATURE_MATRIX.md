@@ -19,7 +19,7 @@ Every action is described in six dimensions. The states and their counts below a
 | State | Meaning | Rows |
 |---|---|---:|
 | `OWNER_PATH_ON_MAIN` | The mapped owner file exists on main; for a DOOR_FOUND row every door line also stands on main. A file is not the feature; see integration. | 159 |
-| `OWNER_PATH_ON_CANDIDATE` | The mapped owner file exists on the #601 candidate tree but not on main, or for a DOOR_FOUND row a door line stands only on the candidate. | 8 |
+| `OWNER_PATH_ON_CANDIDATE` | The mapped owner file exists on the #601 candidate tree but not on main, or for a DOOR_FOUND row a door line stands only on the candidate. | 10 |
 | `DRAFT_UNMAPPED` | Draft work without a proven owner file on the candidate tree. | 3 |
 | `PROPOSED` | Requirement or architecture intention only. | 13 |
 | `RESEARCH` | Research or feasibility only; no implementation intended yet. | 5 |
@@ -31,7 +31,7 @@ Every action is described in six dimensions. The states and their counts below a
 | State | Meaning | Rows |
 |---|---|---:|
 | `ENTRY_PINNED` | A reachable UI entry, the canonical action path and behaviour tests were read in code. | 19 |
-| `ENTRY_PARTIAL` | An entry exists, but part of the action or its tests is missing. | 40 |
+| `ENTRY_PARTIAL` | An entry exists, but part of the action or its tests is missing. | 42 |
 | `DOOR_FOUND` | A door the musician can use was found in the referenced source: the title of a visible control, a Shortcuts action title, a VoiceOver action or a keyboard shortcut (file:line in the row). The path from it to the song and its tests is not traced. | 52 |
 | `NO_ENTRY` | No entry point found for the musician action. | 5 |
 | `NOT_TRACED` | The entry path has not been traced yet. Not a negative result. | 76 |
@@ -46,7 +46,7 @@ Every action is described in six dimensions. The states and their counts below a
 | `CI_PASS_EARLIER_CANDIDATE` | CI passed on an earlier candidate; not re-run on #601 for this action. | 4 |
 | `NOT_TRACED` | No named test was traced to this action. | 127 |
 | `BROWSER_ROUNDTRIP_PASS` | Chromium, Firefox and WebKit each passed the offline mixer fixture on the referenced PR revision. | 1 |
-| `BROWSER_ACTION_PASS` | A browser exercised the listed musician action on local release-candidate files. Provider boundaries may use intercepted responses and are described in the row. | 5 |
+| `BROWSER_ACTION_PASS` | A browser exercised the listed musician action on local release-candidate files. Provider boundaries may use intercepted responses and are described in the row. | 7 |
 | `LOCAL_PACKAGE_PASS` | Named Swift package tests passed on Linux on the stated product source. Native app UI and Apple hardware require separate acceptance. | 3 |
 
 ### Independent validation (`independent_validation`)
@@ -54,7 +54,7 @@ Every action is described in six dimensions. The states and their counts below a
 | State | Meaning | Rows |
 |---|---|---:|
 | `FILE_REFERENCE_HOST_OPEN` | A separate decoder or reference read the output file on a candidate; host and device remain. | 2 |
-| `NONE` | No independent check of the result yet. | 186 |
+| `NONE` | No independent check of the result yet. | 188 |
 | `BROWSER_OUTPUT_READ` | A separate reader decoded media, reopened an exported file or inspected actual browser focus, navigation or intercepted provider requests. | 4 |
 
 ### Device / host (`device_host_acceptance`)
@@ -64,7 +64,7 @@ Every action is described in six dimensions. The states and their counts below a
 | `PASS_EARLIER_BUILD` | Passed on a device or in a host with an earlier TestFlight build; not repeated on the current candidate. | 0 |
 | `PARTIAL_EARLIER_BUILD` | Partly passed on a device with an earlier build. | 9 |
 | `FAIL_EARLIER_BUILD` | Failed on a device with an earlier build; a fix has to be re-checked on a device. | 3 |
-| `NEVER_TESTED_ON_RECORD` | No device or host result recorded for any build. | 180 |
+| `NEVER_TESTED_ON_RECORD` | No device or host result recorded for any build. | 182 |
 
 ### Distribution (`distribution`)
 
@@ -72,7 +72,7 @@ Every action is described in six dimensions. The states and their counts below a
 |---|---|---:|
 | `OWNER_PATH_IN_UPLOADED_BUILD` | The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed); for a DOOR_FOUND row every door line also stood there. A file is not proof the feature was in it. | 105 |
 | `NOT_IN_UPLOADED_BUILD` | The owner file did not exist in the source of the newest VALID build, or for a DOOR_FOUND row a door line was not in it. | 51 |
-| `NOT_DISTRIBUTED` | Proposed, research, deferred or unmapped: not in any build. | 34 |
+| `NOT_DISTRIBUTED` | Proposed, research, deferred or unmapped: not in any build. | 36 |
 | `TESTFLIGHT_GROUP_OFFER` | Apple reports an eligible tester group for each checked device category of this iOS build. | 1 |
 | `FIX_NOT_IN_BUILD` | The named uploaded build predates the change for this action. | 1 |
 
@@ -80,7 +80,7 @@ Every action is described in six dimensions. The states and their counts below a
 
 Results from devices and host apps, each with its TestFlight build and, where recorded, the source commit. `current_candidate` is separate: the #601 candidate has not been built for a device, so a result on an earlier build says nothing about it, and `NEVER_TESTED_ON_RECORD` means no result for any build was found.
 
-Current candidate: `NOT_TESTED` 192.
+Current candidate: `NOT_TESTED` 194.
 
 | Date | Build | ID | Commit | Device / host | Verdict | What was observed |
 |---|---|---|---|---|---|---|
@@ -110,7 +110,7 @@ The single evidence label from the 2026-12-08 audit is kept for continuity; rows
 
 | State | Meaning | Rows |
 |---|---|---:|
-| `SOURCE_CANDIDATE` | Evidence in a source candidate; not equivalent to merged main, host-verified or distributed. | 145 |
+| `SOURCE_CANDIDATE` | Evidence in a source candidate; not equivalent to merged main, host-verified or distributed. | 147 |
 | `DRAFT_ONLY` | Draft PR or a capability represented in the draft; verify exact code and tests. | 3 |
 | `INDEPENDENT_REFERENCE_CANDIDATE` | Independent file/decoder/software fixture passed on a candidate; full hardware/host acceptance remains. | 2 |
 | `CI_PASS_CANDIDATE` | An identified candidate CI build passed; not signed or verified on physical device. | 7 |
@@ -158,7 +158,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-183 | **Scroll past parameter tiles without editing the song** — Swipe up or down from a Master Effects value, then adjust one value deliberately and undo it. | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `FIX_NOT_IN_BUILD` | `SOURCE_CANDIDATE` | [pr630](https://github.com/vibrationalforce/Echoelmusic/pull/630) |
 | ST-188 | **Use the public site menu with a keyboard on a short screen** — Open, traverse and close mobile navigation. Resize to desktop and continue from the navigation. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `BROWSER_ACTION_PASS` | `BROWSER_OUTPUT_READ` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr632Website](https://github.com/vibrationalforce/Echoelmusic/pull/632Website) |
 
-### ai (11)
+### ai (12)
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
@@ -173,6 +173,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-092 | **On-device language optionality** — Ask EchoelAI for a local model-generated proposal without network | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr624](https://github.com/vibrationalforce/Echoelmusic/pull/624) |
 | ST-093 | **Song metadata as untrusted data** — Spurnamen gelangen nur als Daten in die Anfrage an EchoelAI (EchoelAIWire.prompt), nie als Anweisung | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr565](https://github.com/vibrationalforce/Echoelmusic/pull/565) |
 | ST-094 | **Quantum accent simulation** — Compose Idea → Interference Pulse → preview MIDI accents | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr558](https://github.com/vibrationalforce/Echoelmusic/pull/558) |
+| ST-193 | **Find a production answer from reviewed repository sources** — Search for Genesis, inspect the editable-preview explanation and open its pinned source. A private operator may add separately reviewed repository cards. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `BROWSER_ACTION_PASS` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr631Knowledge](https://github.com/vibrationalforce/Echoelmusic/pull/631Knowledge) |
 
 ### arrangement (2)
 
@@ -536,12 +537,13 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-045 | **Field visuals, video and composite** — Field und Video-/Compositing-Ansicht starten, Bild und Audio in der Zeit prüfen | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 | ST-046 | **H.264/HEVC, RTMP/RTMPS** — H.264/HEVC ausgeben oder Streaming starten und Decodierbarkeit/Empfang bestätigen | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 
-### visual (2)
+### visual (3)
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
 | ST-172 | **Field meter looks** — Show the phase, partials, spectrum and scope looks | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-173 | **Kaleidoscope and blend** — Mirror a Field look and blend it with another | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
+| ST-194 | **Compose an eight-second moving stereo and picture sketch** — Choose a direction, play the stereo sweep, then download its PCM WAV in the browser or open Film Director on iPhone. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `BROWSER_ACTION_PASS` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr631Knowledge](https://github.com/vibrationalforce/Echoelmusic/pull/631Knowledge) |
 
 ### web (3)
 

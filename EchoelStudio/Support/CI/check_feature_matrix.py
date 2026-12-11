@@ -30,7 +30,7 @@ VALID_STATUS = {
     "CI_PASS_CANDIDATE", "PROPOSED", "RESEARCH_ONLY", "MIXED",
     "DEFERRED", "BLOCKED_CI", "RELEASE_VALID_ACCESS_UNKNOWN", "BLOCKED_ACCESS",
 }
-OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "PR601_TREE", "LIVE_TOOLS_TREE", "GENESIS_TREE", "WEBSITE_TREE", "UNMAPPED"}
+OWNERSHIP = {"PR569_TREE", "PR574_TREE", "PR575_TREE", "PR601_TREE", "LIVE_TOOLS_TREE", "KNOWLEDGE_TREE", "GENESIS_TREE", "WEBSITE_TREE", "UNMAPPED"}
 
 
 def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
@@ -96,7 +96,7 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
                 errors.append(f"{id_}: mapped code_owner lacks exact-tree proof")
             expected = {"PR569_TREE": "pr569", "PR574_TREE": "pr574",
                         "PR575_TREE": "pr575", "PR601_TREE": "pr601",
-                        "LIVE_TOOLS_TREE": "pr631LiveTools", "GENESIS_TREE": "pr631Genesis",
+                        "LIVE_TOOLS_TREE": "pr631LiveTools", "KNOWLEDGE_TREE": "pr631Knowledge", "GENESIS_TREE": "pr631Genesis",
                         "WEBSITE_TREE": "pr632Website"}.get(owner_status)
             if row.get("ownership_ref") != expected:
                 errors.append(f"{id_}: code_owner tree and source SHA do not match")

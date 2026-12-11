@@ -21,7 +21,7 @@
     "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass.",
     "newest_valid_build": 10101,
     "working_product_revision": "178366a14735ce98304be6aeda3e49939270bd76",
-    "working_website_revision": "cc622375101d7fbf4e378617079c360cd3e8cdc4",
+    "working_website_revision": "888f94eab8a9cefad5636c792679ee9a1268b740",
     "local_test_observation": {
       "source": "178366a14735ce98304be6aeda3e49939270bd76",
       "toolchain": "Swift 6.2.3 Linux x86_64",
@@ -72,7 +72,8 @@
     "pr631LiveTools": "4b95a7c3b45b3581c5f9fff651f7b1228d64ad2f",
     "pr620Genesis": "95ec9fd33bbc40e9e654402a0db2ba88179e5d6e",
     "pr631Genesis": "178366a14735ce98304be6aeda3e49939270bd76",
-    "pr632Website": "cc622375101d7fbf4e378617079c360cd3e8cdc4"
+    "pr632Website": "cc622375101d7fbf4e378617079c360cd3e8cdc4",
+    "pr631Knowledge": "a3cb642c0573662748046762e0f57ea50f17d8b4"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -9363,6 +9364,90 @@
             "GenesisSoundDNATests",
             "SketchAuditionTests"
           ]
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-193",
+      "domain": "ai",
+      "feature": "Find a production answer from reviewed repository sources",
+      "musician_action": "Search for Genesis, inspect the editable-preview explanation and open its pinned source. A private operator may add separately reviewed repository cards.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631Knowledge",
+      "code_owner": "EchoelStudio/Web/Assistant/knowledge.py",
+      "baseline_evidence": "Public cards checked against pinned source objects. Offline search in Chromium, Firefox and WebKit. Owner-only source coverage and escaping tested separately.",
+      "independent_acceptance": "Open the packaged assistant offline on iPhone and follow a knowledge result with VoiceOver.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Owner imports require manual source review. No autonomous model retraining or promotion.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "KNOWLEDGE_TREE",
+      "ownership_ref": "pr631Knowledge",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631Knowledge"
+        },
+        "automated_tests": {
+          "state": "BROWSER_ACTION_PASS",
+          "ci_ref": "pr631Knowledge",
+          "classes": []
+        },
+        "independent_validation": {
+          "state": "NONE"
+        },
+        "device_host_acceptance": {
+          "state": "NEVER_TESTED_ON_RECORD",
+          "current_candidate": "NOT_TESTED",
+          "history": []
+        },
+        "distribution": {
+          "state": "NOT_DISTRIBUTED",
+          "build": null
+        }
+      }
+    },
+    {
+      "id": "ST-194",
+      "domain": "visual",
+      "feature": "Compose an eight-second moving stereo and picture sketch",
+      "musician_action": "Choose a direction, play the stereo sweep, then download its PCM WAV in the browser or open Film Director on iPhone.",
+      "status": "SOURCE_CANDIDATE",
+      "evidence_ref": "pr631Knowledge",
+      "code_owner": "EchoelStudio/Web/Assistant/EchoelAssistant.html",
+      "baseline_evidence": "Three browser engines decoded 192,000 stereo PCM frames and verified reversed channels. Reduced-motion output was sampled. An eight-second two-channel MP4 was independently decoded from a canvas capture.",
+      "independent_acceptance": "Confirm sound, reduced motion and Film Director navigation on iPhone and audition the movement in headphones.",
+      "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
+      "open_gap": "Native device audition and creative review are outstanding. Web sketch exports stereo WAV; the demonstration video was encoded separately.",
+      "trace": "NOT_FULLY_CORRELATED",
+      "ownership_check": "KNOWLEDGE_TREE",
+      "ownership_ref": "pr631Knowledge",
+      "dimensions": {
+        "implementation": {
+          "state": "OWNER_PATH_ON_CANDIDATE"
+        },
+        "integration": {
+          "state": "ENTRY_PARTIAL",
+          "tree": "pr631Knowledge"
+        },
+        "automated_tests": {
+          "state": "BROWSER_ACTION_PASS",
+          "ci_ref": "pr631Knowledge",
+          "classes": []
         },
         "independent_validation": {
           "state": "NONE"

@@ -3,7 +3,7 @@
 
 ## Current working candidates · 11 December 2026
 
-The product draft is #631. Its live tools are pinned at `4b95a7c3`, and its integrated Genesis source at `178366a1`. The website is #632 at `cc622375`. The matrix now covers 192 musician actions in 42 domains. Build 10101 predates these fixes.
+The product draft is #631. Its live tools are pinned at `4b95a7c3`, and its integrated Genesis source at `178366a1`. The website is #632 at `888f94ea`. The matrix now covers 194 musician actions in 42 domains. Build 10101 predates these fixes.
 
 The public-site navigation, two-bar sound preview and closed-sale checkout template belong to #632. The browser monitor, local EchoelAI rehearsal, streaming picker, Mixcloud preset and staged monitor route belong to #631. The monitor exports public viewing lists. Worldwide synchronized music-making is tracked separately in ST-059. Apple UI, physical displays, VoiceOver, actual provider playback, purchasing and payout acceptance are open. The matrix holds the individual acceptance conditions. Never treat a simulated provider response or a navigation link as a working commercial account.
 
@@ -14,6 +14,11 @@ dashboards, an editable announcement, collaboration and purchases. The browser t
 `EchoelStudio/Web/Tests/assistant.py`. Check the embedded chooser, file picker, system browser handoff,
 VoiceOver and native sheet transitions on an iPhone. Actual remote broadcasting, worldwide song editing and
 cross-store recovery retain their separate acceptance gates.
+
+The source-grounded assistant and stereo/visual sketch are pinned at `a3cb642c` (ST-193/194).
+Run `Web/Assistant/knowledge.py --verify-git`, `Web/Tests/test_owner_knowledge.py`, and
+`Web/Tests/immersive_assistant.py` in Chromium, Firefox and WebKit from EchoelStudio.
+Keep portfolios, owner registers and source-export caches outside public builds.
 
 ## Mission and stopping condition
 

@@ -1,5 +1,6 @@
 """Build an owner-only offline edition. Never use its output as a website or app resource."""
 import argparse
+import base64
 import hashlib
 from html import escape
 import json
@@ -104,7 +105,8 @@ def main():
     output = args.owner_file.resolve()
     if output.suffix != ".html" or output.is_relative_to(Path(__file__).resolve().parents[3]):
         parser.error("Choose a private HTML output location outside the product checkout")
-    panels, changes, searchable = review(json.loads(args.register.read_text()),json.loads(args.baseline.read_text()),args.checkouts)
+    register = json.loads(args.register.read_text())
+    panels, changes, searchable = review(register,json.loads(args.baseline.read_text()),args.checkouts)
     with tempfile.TemporaryDirectory() as work:
         file = Path(work)/"base.html"
         write_outputs(portable=file)
@@ -112,9 +114,11 @@ def main():
     marker = '<p id="status" role="status">'
     if html.count(marker) != 1:
         raise ValueError("Assistant entry changed; inspect it before building")
+    encoded = base64.b64encode(json.dumps(register,ensure_ascii=False,indent=2).encode()).decode('ascii')
     box = ('<details><summary>Privates Atelier · Repo-Stand</summary>'
            '<p>Diese Datei ist nur für dich. Die Kundenversion enthält das öffentliche Produktwissen.</p>'
-           '<ul>'+''.join(panels)+'</ul></details>')
+           '<ul>'+''.join(panels)+'</ul>'
+           f'<a download="EchoelAI-Register.json" href="data:application/json;base64,{encoded}">Privates Quellenregister speichern</a></details>')
     empty = '<script id="owner-knowledge" type="application/json">[]</script>'
     if html.count(empty) != 1:
         raise ValueError("Missing or previously populated owner catalog")
