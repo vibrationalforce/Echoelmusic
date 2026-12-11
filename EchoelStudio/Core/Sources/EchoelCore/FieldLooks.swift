@@ -481,6 +481,74 @@ public struct FieldLookChoice: Hashable, Sendable {
     }
 }
 
+/// Eight original starting looks built from the existing Field renderers. They are choices,
+/// not another renderer, clock, song format or entitlement. All are available without sensors.
+/// A musician can edit every parameter afterwards and retain a custom look in the deck's A/B slot.
+public enum FieldLookPreset: String, CaseIterable, Sendable {
+    case pulse, liquid, aurora, resonance, prism, weave, deep, tuning
+
+    public var title: String {
+        switch self {
+        case .pulse: "Pulse Rings"
+        case .liquid: "Liquid"
+        case .aurora: "Aurora"
+        case .resonance: "Resonance"
+        case .prism: "Prism"
+        case .weave: "Key Weave"
+        case .deep: "Deep Water"
+        case .tuning: "Tuning Lines"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .pulse: "Beat and key"
+        case .liquid: "Water and depth"
+        case .aurora: "Light curtains and thin film"
+        case .resonance: "Sound-driven plate and rings"
+        case .prism: "Sixfold thin film and water"
+        case .weave: "Key and bar patterns with tuning lines"
+        case .deep: "Depth and water lattice"
+        case .tuning: "Musical interval interference"
+        }
+    }
+
+    public var choice: FieldLookChoice {
+        switch self {
+        case .pulse: FieldLookChoice(primary: .rings)
+        case .liquid: FieldLookChoice(primary: .water, partner: .depth, mix: 0.30)
+        case .aurora: FieldLookChoice(primary: .aurora, partner: .film, mix: 0.30)
+        case .resonance: FieldLookChoice(primary: .chladni, partner: .rings, mix: 0.20)
+        case .prism: FieldLookChoice(primary: .film, partner: .water, mix: 0.35, fold: 6)
+        case .weave: FieldLookChoice(primary: .weave, partner: .moire, mix: 0.25)
+        case .deep: FieldLookChoice(primary: .depth, partner: .dish, mix: 0.40)
+        case .tuning: FieldLookChoice(primary: .moire)
+        }
+    }
+
+    /// The deck's stored mix is a whole percent. A hidden blend does not distinguish looks.
+    public static func matching(_ current: FieldLookChoice) -> Self? {
+        allCases.first { preset in
+            let candidate = preset.choice
+            guard candidate.primary == current.primary, candidate.fold == current.fold else { return false }
+            let partner = current.partner == current.primary || current.mix <= FieldLookMotion.blendThreshold
+                ? nil : current.partner
+            guard candidate.partner == partner else { return false }
+            return partner == nil || abs(candidate.mix - current.mix) < 0.000_001
+        }
+    }
+
+    /// Predictable cycling, including wrap-around. From a custom look, start at either end.
+    public static func adjacent(to current: FieldLookChoice, forward: Bool = true) -> Self {
+        let cases = allCases
+        guard let match = matching(current), let index = cases.firstIndex(of: match) else {
+            return forward ? .pulse : .tuning
+        }
+        let offset = forward ? 1 : cases.count - 1
+        return cases[(index + offset) % cases.count]
+    }
+}
+
 /// How the looks move from frame to frame and how two of them blend (the earlier app's style A /
 /// style B / blend, ported as its core). The sound the looks hear is the master's partials — the
 /// same analysis the Chladni plate reads: the strongest partial is the pitch that drives the dish
@@ -648,7 +716,16 @@ public struct FieldLookMotion: Equatable, Sendable {
             shown.turns = fieldPhase.isFinite ? fieldPhase - fieldPhase.rounded(.down) : 0
             shown.fold = FieldFold.segments(stored: foldRequest)
         }
-        shown.primary = primary
+        // A new main generator changes the entire frame. Use the existing whole-picture
+        // fold fade for it too, so selecting presets rapidly cannot cut between lit pictures.
+        var foldLightGoal = 1.0
+        if primary != shown.primary {
+            if foldLight.value <= Self.blendThreshold {
+                shown.primary = primary
+            } else {
+                foldLightGoal = 0
+            }
+        }
 
         // The partner: never cut in under a visible mix — fade out, change, fade back in.
         let requested = partner ?? shown.partner
@@ -662,7 +739,6 @@ public struct FieldLookMotion: Equatable, Sendable {
         // changes, the picture fades back. Where no look on screen changes under the fold, it
         // changes at once.
         let foldGoal = FieldFold.segments(stored: foldRequest)
-        var foldLightGoal = 1.0
         if foldGoal != shown.fold {
             let shownLooks = shown.isBlending ? [shown.primary, shown.partner] : [shown.primary]
             if foldLight.value <= Self.blendThreshold || !shownLooks.contains(where: FieldFold.changes) {
