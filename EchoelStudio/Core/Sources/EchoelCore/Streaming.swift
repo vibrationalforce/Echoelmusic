@@ -86,6 +86,7 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
     /// Removed 2026-11-04 (no SRT in Studio v1). Kept so a destination the device stored earlier
     /// still decodes — it shows as unsupported and can be deleted — and never offered again.
     case customSRT
+    case mixcloud
 
     /// The presets a new destination can start from: every platform but the removed SRT one.
     public static var offered: [StreamPlatform] { allCases.filter(\.isOffered) }
@@ -95,6 +96,7 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
 
     public var title: String {
         switch self {
+        case .mixcloud: "Mixcloud"
         case .youtube: "YouTube"
         case .youtubeShorts: "YouTube Shorts"
         case .twitch: "Twitch"
@@ -118,7 +120,7 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
     public var transport: StreamTransport {
         switch self {
         case .youtube, .youtubeShorts, .twitch, .facebook, .instagram, .kick, .x, .linkedin, .vimeo: .rtmps
-        case .tiktok, .restream, .owncast, .peertube, .customRTMP: .rtmp
+        case .mixcloud, .tiktok, .restream, .owncast, .peertube, .customRTMP: .rtmp
         case .customSRT: .srt
         }
     }
@@ -134,6 +136,7 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
         case .twitch: "rtmps://ingest.global-contribute.live-video.net:443/app"
         case .facebook: "rtmps://live-api-s.facebook.com:443/rtmp"
         case .vimeo: "rtmps://rtmp-global.cloud.vimeo.com:443/live"
+        case .mixcloud: "rtmp://rtmp.mixcloud.com/broadcast"
         case .restream: "rtmp://live.restream.io/live"
         case .instagram, .tiktok, .kick, .x, .linkedin, .owncast, .peertube, .customRTMP, .customSRT: nil
         }
@@ -147,7 +150,7 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
         case .youtubeShorts, .tiktok: [.vertical]
         case .instagram: [.vertical, .landscape]
         case .facebook, .linkedin, .x: [.landscape, .vertical, .square]
-        case .youtube, .twitch, .kick, .vimeo, .restream, .owncast, .peertube: [.landscape]
+        case .youtube, .twitch, .kick, .vimeo, .restream, .owncast, .peertube, .mixcloud: [.landscape]
         case .customRTMP, .customSRT: [.landscape, .vertical, .square, .portrait]
         }
     }
@@ -161,13 +164,14 @@ public enum StreamPlatform: String, Codable, Sendable, CaseIterable {
         switch self {
         case .youtube, .youtubeShorts, .twitch, .kick, .vimeo, .restream: 6_000
         case .facebook, .x, .customRTMP, .customSRT: 4_500
-        case .instagram, .tiktok, .linkedin, .owncast, .peertube: 4_000
+        case .mixcloud, .instagram, .tiktok, .linkedin, .owncast, .peertube: 4_000
         }
     }
 
     /// Where the server and the key come from, in one line for the destination's page.
     public var whereToFind: String {
         switch self {
+        case .mixcloud: "Mixcloud Live needs a Pro account. Use the stream key from your Creator Dashboard."
         case .youtube: "YouTube Studio → Go live → Stream: the stream key."
         case .youtubeShorts: "YouTube Studio → Go live → Stream, vertical: the stream key. A vertical live shows in Shorts."
         case .twitch: "Twitch dashboard → Settings → Stream: the primary stream key."

@@ -27,6 +27,11 @@ struct AgentView: View {
                 } footer: {
                     Text("The phrase model learns from the notes in your selected MIDI clip. It runs on this device.")
                 }
+                Section("Live performance") {
+                    NavigationLink("Rehearse a stream") { CreatorRehearsalView() }
+                        .accessibilityIdentifier("studio.echoelAI.rehearsal")
+                    StreamMonitorShare()
+                }
                 Section("Film") {
                     NavigationLink("Film Director") { FilmDirectorView() }
                 }

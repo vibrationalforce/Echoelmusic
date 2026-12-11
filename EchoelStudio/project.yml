@@ -59,6 +59,10 @@ targets:
       - path: Plugins/Shared/NumberText.swift
       # The one switch (EchoelToggleStyle, EchoelSwitch), drawn from EchoelBrand, also in the plugin.
       - path: Plugins/Shared/EchoelToggle.swift
+      - path: Web/CreatorRehearsal.html
+        buildPhase: resources
+      - path: Web/StreamMonitor.html
+        buildPhase: resources
       - path: Support/App/PrivacyInfo.xcprivacy
         type: file
         buildPhase: resources

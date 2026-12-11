@@ -29,3 +29,7 @@ input:not([type=file]):not([type=checkbox]){width:100%;min-height:48px;backgroun
 #tracks{container-type:inline-size}
 @container (max-width:14rem){.track{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:710px){.workspace,.session{grid-template-columns:minmax(0,1fr)}}
+
+main > details { margin-top: 1.5rem; }
+main > details summary, main > details a { min-height: 48px; padding: 0.7rem 0; cursor: pointer; }
+main > details a { display: inline-block; color: #a3edbd; }
