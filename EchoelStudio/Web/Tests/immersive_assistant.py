@@ -1,4 +1,4 @@
-"""Decode the assistant's stereo export independently and exercise its offline evidence and booking routes."""
+"""Decode the assistant's stereo export independently and exercise its offline evidence and digital shop routes."""
 import argparse
 from array import array
 import hashlib
@@ -66,10 +66,10 @@ def main():
         assert sum(abs(x) for x in a[:48000:2]) > 4*sum(abs(x) for x in a[1:48000:2])
         assert sum(abs(x) for x in a[-48000::2]) * 4 < sum(abs(x) for x in a[-47999::2])
         page.locator("#back").click();expect(page.locator("audio")).to_have_count(0)
-        page.get_by_role("searchbox").fill("Beratung");page.locator('[data-task="consult"]').click()
-        assert page.get_by_role("link",name="Termin anfragen").get_attribute("href").endswith("consulting.html#send")
+        page.get_by_role("searchbox").fill("Downloads");page.locator('[data-task="shop"]').click()
+        assert page.get_by_role("link",name="Digitalen Shop öffnen").get_attribute("href") == "https://echoelmusic.com/shop.html"
         assert not requests,requests
-        print(args.browser,"verified five sources and invalid candidates, 8 s × 2 channels, reversed stereo samples, reduced motion, booking, zero outgoing HTTP")
+        print(args.browser,"verified five sources and invalid candidates, 8 s × 2 channels, reversed stereo samples, reduced motion, digital shop, zero outgoing HTTP")
         browser.close()
 
 
