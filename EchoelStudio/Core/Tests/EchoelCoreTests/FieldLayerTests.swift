@@ -82,6 +82,40 @@ final class FieldLayerTests: XCTestCase {
         }
     }
 
+    func testGuardedFootageIsDimmedBeforeEveryBlend() {
+        let screen = FieldLayer(blend: .screen, opacity: 1)
+        XCTAssertEqual(screen.mix(video: 0.8, field: 0.4, footageGain: 0.25), 0.52, accuracy: 1e-12)
+        let add = FieldLayer(blend: .add, opacity: 1)
+        XCTAssertEqual(add.mix(video: 0.8, field: 0.4, footageGain: 0.25), 0.6, accuracy: 1e-12)
+        let normal = FieldLayer(blend: .normal, opacity: 0.5)
+        XCTAssertEqual(normal.mix(video: 0.8, field: 0.4, footageGain: 0.25), 0.3, accuracy: 1e-12)
+        for blend in FieldLayer.Blend.allCases {
+            for opacity in grid {
+                let layer = FieldLayer(blend: blend, opacity: opacity)
+                for video in grid {
+                    for field in grid {
+                        for gain in grid {
+                            XCTAssertEqual(layer.mix(video: video, field: field, footageGain: gain),
+                                           layer.mix(video: video * gain, field: field), accuracy: 1e-12)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testInvalidGainCannotExposeTheVideoOrBlankTheIndependentField() {
+        for gain in [Double.nan, .infinity, -.infinity, -1] {
+            for blend in FieldLayer.Blend.allCases {
+                let layer = FieldLayer(blend: blend, opacity: 0.6)
+                XCTAssertEqual(layer.mix(video: 1, field: 0.4, footageGain: gain),
+                               layer.mix(video: 0, field: 0.4), accuracy: 1e-12)
+            }
+        }
+        XCTAssertEqual(VideoFlashLimit.displayGain(2), 1)
+        XCTAssertEqual(VideoFlashLimit.displayGain(0.25), 0.25)
+    }
+
     func testTheOpacityReadsAsAWholePercent() {
         XCTAssertEqual(FieldLayer(blend: .screen).opacityPercent, 60, "the standard opacity")
         XCTAssertEqual(FieldLayer(blend: .screen, opacity: 0.333).opacityPercent, 33)
