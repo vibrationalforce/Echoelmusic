@@ -58,6 +58,8 @@ extension Genesis {
     public struct Proposal {
         let edit: CreativeSongTool.Preview
         public let isolatedSong: Project
+        /// The unswung destination tick, kept with the transient audition, never stored in a song.
+        public let auditionStart: Tick
         public let score: Score
         public let parts: [Part]
         public let layerCount: Int
@@ -207,6 +209,7 @@ extension Genesis {
         }
         let title = parts.count == 1 ? "Genesis \(parts[0].title)" : "Genesis"
         let edit = try CreativeSongTool.Preview(commands, title: title, detail: details.joined(separator: "\n"), store: store)
-        return Proposal(edit: edit, isolatedSong: isolated, score: score, parts: parts, layerCount: count)
+        return Proposal(edit: edit, isolatedSong: isolated, auditionStart: start,
+                        score: score, parts: parts, layerCount: count)
     }
 }

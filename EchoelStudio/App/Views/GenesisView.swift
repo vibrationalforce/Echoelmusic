@@ -412,9 +412,12 @@ struct GenesisPage: View {
         stopListening()
         feedback = nil
         let song: Project
+        let start: Tick
         do {
-            song = try Genesis.preview(in: store, dna: shown, parts: chosen, fallback: fallback,
-                                       sound: layeredSound ? soundDNA : nil, mapping: mapping, generation: generation).isolatedSong
+            let proposal = try Genesis.preview(in: store, dna: shown, parts: chosen, fallback: fallback,
+                                               sound: layeredSound ? soundDNA : nil, mapping: mapping, generation: generation)
+            song = proposal.isolatedSong
+            start = proposal.auditionStart
         } catch {
             feedback = error.localizedDescription
             return
@@ -423,7 +426,7 @@ struct GenesisPage: View {
         isRendering = true
         // The shared worker serializes auditions; a cancelled or stale render never plays.
         auditionTask = Task { @MainActor in
-            let buffer = await SketchAudition.worker.render(song)
+            let buffer = await SketchAudition.worker.render(song, arrangementSwingOrigin: start)
             guard !Task.isCancelled, auditionGeneration == auditionToken else { return }
             auditionTask = nil
             isRendering = false

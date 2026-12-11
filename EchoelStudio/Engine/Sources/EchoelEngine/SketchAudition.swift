@@ -14,15 +14,15 @@ public enum SketchAudition {
     /// A single off-main-actor worker, shared across views. Cancellation is checked before and
     /// after the bounded synchronous render; a running render is not interrupted mid-block.
     public actor Worker {
-        public func render(_ song: Project) -> SampleBuffer? {
+        public func render(_ song: Project, arrangementSwingOrigin: Tick = 0) -> SampleBuffer? {
             guard !Task.isCancelled else { return nil }
-            let result = SketchAudition.render(song)
+            let result = SketchAudition.render(song, arrangementSwingOrigin: arrangementSwingOrigin)
             return Task.isCancelled ? nil : result
         }
     }
     public static let worker = Worker()
 
-    public static func render(_ song: Project) -> SampleBuffer? {
+    public static func render(_ song: Project, arrangementSwingOrigin: Tick = 0) -> SampleBuffer? {
         guard (1...maximumTracks).contains(song.tracks.count), song.tracks.allSatisfy({
             $0.kind == .instrument && ($0.instrument.device == .synth || $0.instrument.device == .drums)
                 && $0.regions.isEmpty && $0.placements.count == 1 && $0.sends.isEmpty
@@ -38,11 +38,13 @@ public enum SketchAudition {
         }
         // Inserts only in the Field sketch's shape: two delay paths among five tracks.
         guard effects.isEmpty || effects.count == 2 else { return nil }
-        let fixed = OfflineRender.fixedFrameCount(song, sampleRate: sampleRate, tailSeconds: tail)
+        let fixed = OfflineRender.fixedFrameCount(song, sampleRate: sampleRate, tailSeconds: tail,
+                                                  arrangementSwingOrigin: arrangementSwingOrigin)
         guard fixed > 0 else { return nil }
         let count = Int(min(Int64(maximumFrames), fixed))
         let rendered = OfflineRender.render(song, sampleRate: sampleRate, tailSeconds: 0,
-                                            ringOutSeconds: 0, effects: effects, frameCount: count)
+                                            ringOutSeconds: 0, effects: effects, frameCount: count,
+                                            arrangementSwingOrigin: arrangementSwingOrigin)
         guard rendered.frameCount == count, rendered.right.count == count else { return nil }
         return listenable(rendered)
     }

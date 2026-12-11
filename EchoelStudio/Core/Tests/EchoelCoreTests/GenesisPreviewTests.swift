@@ -84,4 +84,62 @@ final class GenesisPreviewTests: XCTestCase {
             }
         }
     }
+
+    func testAuditionAndCommittedNotesShareTheDestinationSwingPhase() async throws {
+        try await MainActor.run {
+            for signature in [TimeSignature(7, 16), TimeSignature(4, 4)] {
+                let start = MusicalTime.ticksPerBar(signature)
+                for amount in [0.0, 0.37, 1.0] {
+                    for ramp in [false, true] {
+                        var song = Project()
+                        song.tempo = 120
+                        song.timeSignature = signature
+                        song.context = MusicalContext(root: 0, scale: .major, swing: amount)
+                        if ramp {
+                            song.tempoChanges = [TempoChange(tick: start + 317, bpm: 173, curve: .linear),
+                                                 TempoChange(tick: start + 619, bpm: 99)]
+                        }
+                        let store = ProjectStore(project: song)
+                        let first = try Genesis.preview(in: store, dna: GenesisDNA(seed: 1, bars: 1), parts: [.bass])
+                        try first.apply(to: store)
+                        let before = store.project
+                        let proposal = try Genesis.preview(in: store, dna: GenesisDNA(seed: 12, bars: 1, density: .balanced),
+                                                           parts: [.chords])
+                        XCTAssertEqual(proposal.auditionStart, start)
+                        XCTAssertEqual(store.project, before)
+                        let audition = PlaybackPlan(compiling: proposal.isolatedSong,
+                                                    arrangementSwingOrigin: proposal.auditionStart)
+                        let local = try XCTUnwrap(audition.tracks.first)
+                        let ordinaryLocal = try XCTUnwrap(PlaybackPlan(compiling: proposal.isolatedSong).tracks.first)
+                        XCTAssertEqual(local.clips, ordinaryLocal.clips, "Session clips keep their own grid")
+                        try proposal.apply(to: store)
+                        let committed = PlaybackPlan(compiling: store.project)
+                        let absolute = try XCTUnwrap(committed.tracks.first { $0.track == local.track })
+                        XCTAssertEqual(local.events.count, absolute.events.count)
+                        XCTAssertFalse(local.events.isEmpty)
+                        for (a, b) in zip(local.events, absolute.events) {
+                            XCTAssertEqual(a.kind, b.kind)
+                            XCTAssertEqual(a.pitch, b.pitch)
+                            XCTAssertEqual(Double(a.tick) + a.nudge,
+                                           Double(b.tick - start) + b.nudge, accuracy: 1e-8)
+                            for rate in [44_100.0, 48_000, 96_000] {
+                                let localClock = TimeConversion(tempoMap: audition.tempoMap, sampleRate: rate)
+                                let songClock = TimeConversion(tempoMap: committed.tempoMap, sampleRate: rate)
+                                let expected = songClock.sample(at: b.tick, nudge: b.nudge) - songClock.sample(at: start)
+                                let actual = localClock.sample(at: a.tick, nudge: a.nudge)
+                                XCTAssertLessThanOrEqual(abs(actual - expected), 1, "One sample is the separate floor rounding bound")
+                            }
+                        }
+                        if signature == TimeSignature(7, 16), amount == 1, !ramp {
+                            let event = try XCTUnwrap(local.events.first { $0.kind == .noteOn })
+                            let clock = TimeConversion(tempoMap: audition.tempoMap, sampleRate: 48_000)
+                            XCTAssertEqual(clock.sample(at: event.tick, nudge: event.nudge), 2_000)
+                        }
+                        store.undo()
+                        XCTAssertEqual(store.project, before)
+                    }
+                }
+            }
+        }
+    }
 }
