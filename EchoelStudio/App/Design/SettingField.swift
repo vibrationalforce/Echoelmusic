@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A whole number that belongs to this device, not to the song — a port, a universe, a DMX
 /// channel, a stream's bit rate — in Echoel's value field: label above, value, a thin bar for where
-/// it sits in its range. It reads and behaves like `ParameterField`: drag up or down (slowly for
+/// it sits in its range. It reads and behaves like `ParameterField`: drag sideways (slowly for
 /// fine steps, quickly across the range, `DragPrecision`), tap to type it on Echoel's number pad
 /// (when the page hosts one, `numberPadHost()`), double-tap for the standard value. A device
 /// setting is no `Command`, so the field hands the new value to `commit` instead of the writer.
@@ -33,7 +33,6 @@ struct SettingField: View {
     var drags = true
     /// Inside an editable canvas, keep a drag local until it finishes with one finger.
     var canvasContacts: ArrangeContacts?
-    @GestureState private var trackingDrag = false
     let commit: (Int) -> Void
     /// Called when a change is complete — a drag lifts, a value is typed, a VoiceOver step or a
     /// reset lands — so a caller that coalesces a drag's commits into one undo step can close it.
@@ -41,7 +40,7 @@ struct SettingField: View {
     /// The drag in progress: the unrounded value it has reached and the translation last read.
     @State private var drag: (value: Double, translation: CGFloat)?
 
-    /// Points of vertical travel for the full range at full speed (as `ParameterField`).
+    /// Points of travel for the full range at full speed (as `ParameterField`).
     private static let travel: CGFloat = 240
 
     var body: some View {
@@ -74,31 +73,24 @@ struct SettingField: View {
             .strokeBorder(engaged ? Theme.Color.accent : Theme.Color.borderStrong, lineWidth: 1))
         .animation(Theme.Motion.quick, value: engaged)
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 2)
-                .updating($trackingDrag) { _, active, _ in active = true }
-                .onChanged { gesture in
-                    guard canvasContacts?.blocksEdits != true else { return }
-                    let reached = drag ?? (value: Double(value), translation: 0)
-                    let moved = gesture.translation.height - reached.translation
-                    let scale = DragPrecision.scale(speed: Double(gesture.velocity.height))
-                    let next = Swift.min(Swift.max(reached.value - Double(moved / Self.travel) * span * scale,
-                                                   Double(range.lowerBound)), Double(range.upperBound))
-                    drag = (value: next, translation: gesture.translation.height)
-                    let landed = snapped(Int(next.rounded()))
-                    if canvasContacts == nil, landed != value { commit(landed) }
-                }
-                .onEnded { _ in
-                    if let canvasContacts, !canvasContacts.blocksEdits, let drag {
-                        let landed = snapped(Int(drag.value.rounded()))
-                        if landed != value { commit(landed) }
-                    }
-                    drag = nil
-                    ended?()
-                },
-            including: drags ? .all : .subviews
-        )
-        .onChange(of: trackingDrag) { _, active in if !active { drag = nil } }
+        .parameterScrub(enabled: drags, changed: { translation, speed in
+            guard canvasContacts?.blocksEdits != true else { return }
+            let reached = drag ?? (value: Double(value), translation: 0)
+            let moved = translation - reached.translation
+            let scale = DragPrecision.scale(speed: Double(speed))
+            let next = Swift.min(Swift.max(reached.value + Double(moved / Self.travel) * span * scale,
+                                           Double(range.lowerBound)), Double(range.upperBound))
+            drag = (value: next, translation: translation)
+            let landed = snapped(Int(next.rounded()))
+            if canvasContacts == nil, landed != value { commit(landed) }
+        }, ended: { completed in
+            if completed, let canvasContacts, !canvasContacts.blocksEdits, let drag {
+                let landed = snapped(Int(drag.value.rounded()))
+                if landed != value { commit(landed) }
+            }
+            drag = nil
+            ended?()
+        })
         .onTapGesture(count: 2) { if canvasContacts?.blocksEdits != true, let standard { finish(snapped(standard)) } }
         .onTapGesture { if canvasContacts?.blocksEdits != true { typeValue() } }
         .sensoryFeedback(.selection, trigger: value) { old, new in
