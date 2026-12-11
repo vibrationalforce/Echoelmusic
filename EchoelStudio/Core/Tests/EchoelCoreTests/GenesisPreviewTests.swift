@@ -122,7 +122,7 @@ final class GenesisPreviewTests: XCTestCase {
                             XCTAssertEqual(a.pitch, b.pitch)
                             XCTAssertEqual(Double(a.tick) + a.nudge,
                                            Double(b.tick - start) + b.nudge, accuracy: 1e-8)
-                            for rate in [44_100.0, 48_000, 96_000] {
+                            for rate in [44_100.0, 48_000.0, 96_000.0] as [Double] {
                                 let localClock = TimeConversion(tempoMap: audition.tempoMap, sampleRate: rate)
                                 let songClock = TimeConversion(tempoMap: committed.tempoMap, sampleRate: rate)
                                 let expected = songClock.sample(at: b.tick, nudge: b.nudge) - songClock.sample(at: start)
