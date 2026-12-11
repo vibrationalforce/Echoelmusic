@@ -31,12 +31,12 @@ const q=id=>document.getElementById(id);
 const words={
 values:['Peaceful creation with care for people, animals and the environment. You decide what to share.','Friedlich gestalten, mit Rücksicht auf Menschen, Tiere und Umwelt. Du entscheidest, was du teilst.'],
 scene:['Create an audiovisual scene','Bild und Raumklang gestalten'], principles:['Principles and sources','Axiome und Quellen'],
-consult:['Request a live setup review','Live-Setup prüfen lassen'], readSource:['Open pinned source','Geprüfte Quelle öffnen'],
+shop:['Explore digital products','Digitale Produkte entdecken'], readSource:['Open pinned source','Geprüfte Quelle öffnen'],
 sceneInfo:['An eight-second stereo sketch. Choose a direction and press play to hear and see it move.','Eine achtsekündige Stereoskizze. Wähle die Richtung und drücke Play, um die Bewegung zu sehen und zu hören.'],
 direction:['Movement','Bewegung'],toRight:['Left to right','Links nach rechts'],toLeft:['Right to left','Rechts nach links'],
 saveWave:['Save stereo WAV','Stereo-WAV speichern'],openFilm:['Open Film Director','Film Director öffnen'],
-reviewOffer:['For studios, venues and creative teams. In a 60-minute online session we review one sound, picture or routing issue. You receive a one-page signal plan and three next steps.','Für Studios, Spielstätten und Kreativteams. In 60 Minuten prüfen wir online eine konkrete Frage zu Ton, Bild oder Routing. Du erhältst einen einseitigen Signalplan und drei nächste Schritte.'],
-requestReview:['Request a session','Termin anfragen'],
+shopInfo:['Listen to Pulse 150 or explore the studio, plug-ins and EchoelAI. Each product page shows what is available.','Höre Pulse 150 oder entdecke das Studio, die Plug-ins und EchoelAI. Bei jedem Produkt siehst du, was verfügbar ist.'],
+shopLink:['Open digital shop','Digitalen Shop öffnen'],
 question:['What would you like to do?','Was möchtest du tun?'], more:['More tasks','Weitere Aufgaben'],back:['Back to EchoelAI','Zurück zu EchoelAI'],
 none:['No matching task. Try “music”, “stream” or “purchase”.','Kein Treffer. Probiere „Musik“, „Stream“ oder „Kauf“.'],
 results:['Matching tasks','Passende Aufgaben'], prompt:['e.g. watch a stream','z. B. Stream ansehen'],
@@ -66,7 +66,7 @@ const lookup={
 Object.assign(lookup, {
  scene:'immersive immersiv audio visual visuell bild klang raumklang stereo panorama film storyboard szene szenerie',
  principles:'axiome axiom principles quellen quelle wissen repo repos grundsätze privacy datenschutz ethics genesis',
- consult:'beratung consulting booking buchen buchenlassen livetechnik venue veranstaltung signalplan workshop'
+ shop:'digital products digitale produkte shop downloads assets loops packs samples stems midi plugin plugins pulse kaufen buy'
 });
 const names=Object.keys(lookup);
 const cards=[...JSON.parse(q('repo-knowledge').textContent),...JSON.parse(q('owner-knowledge').textContent)];
@@ -134,9 +134,13 @@ function openTool(id, list=false){
  frame.srcdoc=new TextDecoder().decode(bytes);
  if(id==='mixer'){frame.id='retained-mixer';q('panel').append(frame);}else q('body').append(frame);
 }
+function shopURL(){
+ return location.protocol==='file:' || Object.hasOwn(packed,'mixer') ? 'https://echoelmusic.com/shop.html' : '../shop.html';
+}
 function nativeRoute(id){native.postMessage(id);}
 function openTask(id,remember=true){
  if(remember){last=id;previousSearch=q('request').value;moreOpen=q('more').open;}
+ if(native&&id==='shop'){nativeRoute('purchase');return;}
  if(native&&['music','watch','purchase'].includes(id)){nativeRoute(id);return;}
  if(id==='music'){openTool('mixer');return;}
  if(id==='watch'){openTool('monitor');return;}
@@ -147,7 +151,7 @@ function openTask(id,remember=true){
  if(id==='collab'){note('collabText');group.append(button(t('shareList'),()=>native?nativeRoute('watch'):openTool('monitor',true)));
    if(native)group.append(button(t('jam'),()=>nativeRoute('collab')));}
  if(id==='purchase'){note('purchaseText');group.append(link(t('help'),'mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20purchase'));
-   if(document.body.dataset.offer==='approved')group.append(link(t('checkout'),'../#purchase-title'));}
+   if(document.body.dataset.offer==='approved')group.append(link(t('checkout'),shopURL()));}
  if(id==='channels'){
    note('channelsText');const picker=element('select','');picker.id='provider';picker.style.maxWidth='100%';
    const label=element('label',t('provider'));label.htmlFor=picker.id;
@@ -162,9 +166,9 @@ function openTask(id,remember=true){
  }
  if(id==='scene')showScene(group);
  if(id==='principles')showKnowledge(group);
- if(id==='consult'){
-    note('reviewOffer');
-    group.append(link(t('requestReview'),'https://echoelmusic.com/consulting.html#send'));
+ if(id==='shop'){
+    note('shopInfo');
+    group.append(link(t('shopLink'),shopURL()));
  }
  if(id==='promote')buildDraft(group);
 }

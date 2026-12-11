@@ -1,3 +1,16 @@
 {
-  "state": "closed"
+  "offers": {
+    "pulse-150": {
+      "state": "closed"
+    },
+    "echoelmusic": {
+      "state": "closed"
+    },
+    "plugins": {
+      "state": "closed"
+    },
+    "echoelai": {
+      "state": "closed"
+    }
+  }
 }

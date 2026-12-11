@@ -82,3 +82,9 @@
   ! Content-Security-Policy
 /echoelai/index.html
   ! Content-Security-Policy
+
+# The digital shop permits audio previews from this site only.
+/shop.html
+  ! Content-Security-Policy
+/shop
+  ! Content-Security-Policy

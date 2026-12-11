@@ -32,9 +32,8 @@ at it) and a footer in four groups
 (App · About · Archive · Legal); a page left out of both must be linked from a page's body, or
 `testNoPageIsAnOrphan` goes red. Measure, do not recite: `grep -o 'Echoel Studio' docs/*.html | wc -l` → 0.
 
-**Two halves since 2026-11-09 (founder: „kompakt auf den Punkt“, „einfachste Menüstruktur“, services =
-online consulting).** The VISITOR pages describe the current app and the consulting only: `index.html`,
-`consulting.html`, `support.html`, `beta.html` (since 2026-12-09: devices, joining, known limits), `faq.html`, `roadmap.html`, `press.html`, `claims.html`, `artist.html`
+**Visitor pages and archive.** The VISITOR pages cover the app, plug-ins, assets and EchoelAI: `index.html`,
+`shop.html`, `support.html`, `beta.html` (since 2026-12-09: devices, joining, known limits), `faq.html`, `roadmap.html`, `press.html`, `claims.html`, `artist.html`
 and the legal pages. The ARCHIVE describes the earlier app (10.79) and is reached through the footer
 group "Archive": `overview.html`, `earlier-app.html` (the earlier-app sections the home page carried
 until that day, moved verbatim), `earlier-app-faq.html` (the earlier-app questions of the FAQ and of
@@ -68,7 +67,7 @@ and reloaded every open sub-page about once a minute. Move all of them together 
 
 **Artist positioning (2026-11-21).** One role line in this order on every page that names him:
 primary *Music · Performance · Immersive and multi-sensory installation*, secondary *audio development ·
-production · consulting*. `artist.html` carries the Person entity (`@id` `…/artist.html#echoel`, name
+production*. `artist.html` carries the Person entity (`@id` `…/artist.html#echoel`, name
 Echoel), the home page's `Organization.founder` points at that `@id`, and the page has its own share
 image `artist-cover.png` (never `og-cover.png`, which advertises the app). No streaming or shop links on the
 page (founder 2026-11-21); `sameAs` holds only the @echoelmusic channels. `robots.txt` lets AI search and
