@@ -49,11 +49,20 @@ def main():
     args = parser.parse_args()
     file = args.docs / "index.html"
     original = file.read_text()
-    result = render(original, json.loads((args.docs / "sales-offer.json").read_text()))
+    config = json.loads((args.docs / "sales-offer.json").read_text())
+    result = render(original, config)
+    assistant = args.docs / "echoelai/index.html"
+    initial_assistant = assistant.read_text()
+    current_assistant, count = re.subn(r'<body data-offer="(?:approved|closed)">',
+                                       f'<body data-offer="{config["state"]}">', initial_assistant)
+    if count != 1:
+        raise ValueError("Missing EchoelAI offer state")
     if args.write:
         file.write_text(result)
-    elif original != result:
+        assistant.write_text(current_assistant)
+    elif original != result or initial_assistant != current_assistant:
         raise SystemExit("Direct-sale HTML differs from the reviewed offer")
+
 
 
 if __name__ == "__main__":

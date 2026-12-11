@@ -72,3 +72,7 @@
 # Screenshots - cache 1 week
 /screenshots/*
   Cache-Control: public, max-age=604800
+
+# The monitor carries its dedicated CSP in its HTML. The inherited X-Frame-Options remains DENY.
+/live/*
+  ! Content-Security-Policy
