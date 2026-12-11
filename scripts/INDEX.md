@@ -101,4 +101,4 @@ sagt, wann man es holt. Ein Werkzeug, das niemand findet, ist teurer als keines:
 aus wie erledigte Arbeit und wird trotzdem noch einmal getippt.
 
 * `tests/site_navigation.py --browser chromium|firefox|webkit` exercises every public page with the shared mobile menu, keyboard and short-screen navigation, sound preview and script-free fallback.
-* `sales_offer.py` validates the four product states in `docs/sales-offer.json` against the shop. Approved offers need price, licence, release, fulfilment and owner approval evidence, plus a direct Stripe or Gumroad checkout. Run with `--write` after updating those details. Only preview assets belong in the static site.
+* `sales_offer.py` validates the software product states in `docs/sales-offer.json` against the shop. Approved offers need price, licence, release, fulfilment and owner approval evidence, plus a direct Stripe or Gumroad checkout. Run with `--write` after updating those details. Only preview assets belong in the static site.

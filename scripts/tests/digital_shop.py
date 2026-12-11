@@ -1,4 +1,4 @@
-"""Exercise the digital catalogue, simulated payment routing and public preview without making purchases."""
+"""Exercise the digital catalogue, simulated payment routing and the workstation entry without making purchases."""
 from argparse import ArgumentParser
 import json
 from pathlib import Path
@@ -25,9 +25,9 @@ def main():
     args = parser.parse_args()
     fixtures = {key: {"state": "closed"} for key in closed}
     assert render_shop(template, closed) == template
-    for changes in ({"echoelai": offer, "plugins": offer}, {"pulse-150": {**offer, "checkout": checkout + "&email=person"}},
-                    {"pulse-150": {**offer, "checkout": "https://example.com/l/sample?wanted=true"}},
-                    {"pulse-150": {**offer, "approval_evidence": ""}}):
+    for changes in ({"echoelai": offer, "plugins": offer}, {"plugins": {**offer, "checkout": checkout + "&email=person"}},
+                    {"plugins": {**offer, "checkout": "https://example.com/l/sample?wanted=true"}},
+                    {"plugins": {**offer, "approval_evidence": ""}}):
         try:
             render_shop(template, {**fixtures, **changes})
         except ValueError:
@@ -45,28 +45,28 @@ def main():
                 calls.append(checkout)
                 route.fulfill(content_type="text/html", body="<h1>Test checkout</h1>")
             elif urlsplit(route.request.url).path == "/shop.html":
-                states = {**fixtures, "pulse-150": offer} if paid else fixtures
+                states = {**fixtures, "plugins": offer} if paid else fixtures
                 route.fulfill(content_type="text/html", body=render_shop(template, states))
             else:
                 serve_site(route, docs, uri)
         page.route("**/*", serve)
         page.goto(uri + "/consulting.html")
-        expect(page.get_by_role("heading", name="Digital shop")).to_be_visible()
-        assert page.locator("main section").count() == 4
+        expect(page.get_by_role("heading", name="Workstation and plug-ins")).to_be_visible()
+        assert page.locator("main section").count() == 3
         assert page.locator('a[href*="gumroad.com"],a[href*="buy.stripe.com"]').count() == 0
-        assert page.locator("audio").evaluate("a=>a.paused && a.preload==='none' && !!a.controls")
+        assert page.locator("audio").count() == 0
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert page.get_by_role("link", name="Open the MP3 preview").get_attribute("href") == "previews/pulse-150.mp3"
+        assert page.get_by_role("link", name="Open your own song in Browser Studio").get_attribute("href") == "echoelai/studio.html"
         paid = True
         page.reload()
         purchase = page.get_by_role("link", name="Buy Demo pack · test price")
-        assert page.locator("#pulse-150").get_by_role("link", name="Buy Demo pack · test price").count() == 1
-        assert page.get_by_text("Paid download coming later.", exact=True).count() == 3 and not calls
+        assert page.locator("#plugins").get_by_role("link", name="Buy Demo pack · test price").count() == 1
+        assert page.get_by_text("Sales are closed.", exact=True).count() == 2 and not calls
         purchase.click()
         expect(page.get_by_role("heading", name="Test checkout")).to_be_visible()
         assert calls == [checkout]
         browser.close()
-        print(args.browser, "legacy URL, accessible preview, four product states and one simulated checkout passed")
+        print(args.browser, "legacy URL, workstation entry, three product states and one simulated checkout passed")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 <html lang="en-US">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
@@ -23,11 +23,11 @@
     </script>
 
     <title>Shop digital products — Echoelmusic</title>
-    <meta name="description" content="Preview Pulse 150 for your next track. Explore Echoelmusic, audio plug-ins, audiovisual assets and EchoelAI.">
+    <meta name="description" content="Make your own music with the Echoelmusic workstation, its instruments and effects. Explore the beta and open your own song in the browser.">
     <meta name="theme-color" content="#000000">
     <meta name="color-scheme" content="dark">
     <meta property="og:title" content="Shop digital products — Echoelmusic">
-    <meta property="og:description" content="Preview Pulse 150 for your next track. Explore Echoelmusic, audio plug-ins, audiovisual assets and EchoelAI.">
+    <meta property="og:description" content="Make your own music with the Echoelmusic workstation, its instruments and effects. Explore the beta and open your own song in the browser.">
     <meta property="og:url" content="https://echoelmusic.com/shop.html">
     <meta property="og:image" content="https://echoelmusic.com/og-cover.png">
     <meta property="og:image:width" content="1200">
@@ -37,7 +37,7 @@
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Shop digital products — Echoelmusic">
-    <meta name="twitter:description" content="Preview Pulse 150 for your next track. Explore Echoelmusic, audio plug-ins, audiovisual assets and EchoelAI.">
+    <meta name="twitter:description" content="Make your own music with the Echoelmusic workstation, its instruments and effects. Explore the beta and open your own song in the browser.">
     <meta name="twitter:image" content="https://echoelmusic.com/og-cover.png">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
@@ -48,11 +48,8 @@
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
     <style>
-        .pack-preview { display:block; width:100%; height:auto; border-radius:1rem; }
-        .shop-audio { display:block; width:min(100%,36rem); margin:1rem 0; }
         .shop-list section { margin-block:2.5rem; }
         .shop-list a { display:inline-flex; align-items:center; min-height:44px; margin-right:1rem; }
-        .shop-list audio:focus-visible { outline:3px solid currentColor; outline-offset:3px; }
     </style>
     <link rel="stylesheet" href="navigation.css">
     <script defer src="navigation.js"></script>
@@ -87,32 +84,23 @@
     </dialog>
 
     <main id="main" class="subpage subpage--wide shop-list">
-        <header class="subpage-hero"><h1>Digital shop</h1><p class="subtitle">Sounds, visuals and tools for your next track.</p></header>
-        <section id="pulse-150" aria-labelledby="name-pulse-150"><h2 id="name-pulse-150">Pulse 150</h2>
-            <img class="pack-preview" src="previews/pulse-150.webp" width="640" height="360" alt="" />
-            <p>Three electronic grooves in D minor at 150 BPM. Drop a stereo mix into your set or arrange the drums, bass, pad and keys yourself. Each four-bar variation includes MIDI. Pair the music with a silent 720p loop or its still frame.</p>
-            <audio class="shop-audio" controls preload="none" aria-label="Pulse 150 audio preview"><source src="previews/pulse-150.mp3" type="audio/mpeg"></audio>
-            <p>Hear Orbit, Shift and Afterglow in sequence, 6.4 seconds each. <a href="previews/pulse-150.mp3">Open the MP3 preview</a></p>
-            <!-- offer:pulse-150:start -->
-            <p>Paid download coming later.</p>
-            <!-- offer:pulse-150:end -->
-        </section>
+        <header class="subpage-hero"><h1>Workstation and plug-ins</h1><p class="subtitle">Start with your own notes, recordings and instruments.</p></header>
         <section id="echoelmusic" aria-labelledby="name-echoelmusic"><h2 id="name-echoelmusic">Echoelmusic</h2>
-            <p>Play, arrange and export a song in the iPhone workstation.</p><a href="beta.html#request">Check beta access and device support</a>
+            <p>Record your own take, edit the notes and export the tracks. Echoelmusic on iPhone can also load Audio Unit instruments and effects. Compatibility depends on the unit and host.</p><a href="beta.html#request">Check beta access and device support</a> <a href="echoelai/studio.html">Open your own song in Browser Studio</a>
             <!-- offer:echoelmusic:start -->
-            <p>Paid download coming later.</p>
+            <p>Sales are closed.</p>
             <!-- offer:echoelmusic:end -->
         </section>
         <section id="plugins" aria-labelledby="name-plugins"><h2 id="name-plugins">Audio plug-ins</h2>
-            <p>Instruments and effects for your studio. Supported operating systems and tested hosts will be listed with each release.</p>
+            <p>Use the Echoelmusic instruments and effects with your own MIDI and audio. The Synth has been tried in AUM on iPhone. Check the format, system and tested host for each release.</p>
             <!-- offer:plugins:start -->
-            <p>Paid download coming later.</p>
+            <p>Sales are closed.</p>
             <!-- offer:plugins:end -->
         </section>
         <section id="echoelai" aria-labelledby="name-echoelai"><h2 id="name-echoelai">EchoelAI</h2>
-            <p>Create an eight-second moving stereo scene in your browser and save it as WAV.</p><a href="echoelai/">Try EchoelAI</a>
+            <p>Open the local mixer, shape a stereo scene or prepare a performance.</p><a href="echoelai/">Try EchoelAI</a>
             <!-- offer:echoelai:start -->
-            <p>Paid download coming later.</p>
+            <p>Sales are closed.</p>
             <!-- offer:echoelai:end -->
         </section>
     </main>

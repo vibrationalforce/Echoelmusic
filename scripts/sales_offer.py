@@ -7,7 +7,7 @@ import re
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCTS = ("pulse-150", "echoelmusic", "plugins", "echoelai")
+PRODUCTS = ("echoelmusic", "plugins", "echoelai")
 
 
 def region(page, name, content, indent):
@@ -64,7 +64,7 @@ def render_shop(page, offers):
             if config["checkout"] in used_links:
                 raise ValueError("A checkout must belong to one product")
             used_links.add(config["checkout"])
-        content = link or "<p>Paid download coming later.</p>"
+        content = link or "<p>Sales are closed.</p>"
         page = region(page, "offer:" + product, content + "\n            ", "            ")
     return page
 
