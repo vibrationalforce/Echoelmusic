@@ -131,7 +131,10 @@ final class GenesisPreviewTests: XCTestCase {
                             }
                         }
                         if signature == TimeSignature(7, 16), amount == 1, !ramp {
-                            let event = try XCTUnwrap(local.events.first { $0.kind == .noteOn })
+                            let event = try XCTUnwrap(local.events.first {
+                                if case .noteOn = $0.kind { return true }
+                                return false
+                            })
                             let clock = TimeConversion(tempoMap: audition.tempoMap, sampleRate: 48_000)
                             XCTAssertEqual(clock.sample(at: event.tick, nudge: event.nudge), 2_000)
                         }
