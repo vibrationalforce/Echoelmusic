@@ -5,16 +5,16 @@
 <title>EchoelAI · Echoelmusic</title>
 <style>
 *{box-sizing:border-box}html{background:#101112;color:#f5f5ef;font:100%/1.5 system-ui,sans-serif}
-body{margin:0}main{margin:auto;max-width:38rem;padding:clamp(1rem,5vw,3rem)}header{display:flex;align-items:center;justify-content:space-between}
+body{margin:0;overflow-wrap:anywhere}main{margin:auto;max-width:38rem;padding:clamp(1rem,5vw,3rem)}header{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}
 h1{font-size:clamp(2rem,7vw,3.8rem);letter-spacing:-.05em;line-height:1.04;margin:.6em 0}h2{font-size:1.6rem;line-height:1.2}
 button,input,textarea,select{font:inherit;color:inherit}button,.action,summary,input,select{min-height:48px}
 button,.action,select,input,textarea{background:#212524;border:1px solid #838b85;border-radius:.65rem;padding:.65rem .85rem}
 button,.action,summary,select{cursor:pointer}a{color:#b4edc8}button,.action{text-align:start}.action{display:block;color:inherit}
 button:hover,.action:hover{border-color:#addec2;background:#303831}button:focus-visible,:focus-visible{outline:3px solid #a9edbd;outline-offset:3px}
 input,textarea{width:100%}textarea{min-height:8rem}label{display:block;margin:1rem 0 .4rem}summary{padding:.75rem 0}
-.grid{display:grid;gap:.55rem;margin:1rem 0}.grid button{text-align:start;font-weight:650}small,p{color:#c1cbc4}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:.55rem;margin:1rem 0}.grid button{text-align:start;font-weight:650}small,p{color:#c1cbc4}
 [hidden]{display:none!important}.frame-main{max-width:none;padding:.6rem}iframe{width:100%;height:78vh;border:0}
-select{max-width:8rem}textarea{resize:vertical}#status{min-height:1.5em}
+select{max-width:min(100%,8rem)}button{max-width:100%;overflow-wrap:anywhere}textarea{resize:vertical}#status{min-height:1.5em}
 </style></head>
 <body data-offer="closed"><main id="main"><header><strong>Echoelmusic</strong><select id="lang" aria-label="Language / Sprache"><option value="en">English</option><option value="de">Deutsch</option></select></header>
 <section id="home"><h1>EchoelAI</h1><p data-t="values"></p><label for="request" data-t="question"></label><input id="request" type="search" maxlength="160" autocomplete="off" placeholder="…">

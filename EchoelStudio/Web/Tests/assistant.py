@@ -95,6 +95,17 @@ def main():
         native = ctx.new_page()
         native.add_init_script("window.routes=[];Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{echoelAction:{postMessage:id=>window.routes.push(id)}}}});")
         native.goto(origin)
+        native.set_viewport_size({"width": 320, "height": 620})
+        large = native.add_style_tag(content="html{font-size:200%!important}button{font-size:32px!important}")
+        native.locator("#more summary").click()
+        assert native.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for control in native.locator("header select, #home button:visible").all():
+            assert control.evaluate("""e => {
+                const r = e.getBoundingClientRect();
+                return r.left >= 0 && r.right <= innerWidth && r.height >= 44 && e.scrollWidth <= e.clientWidth + 1;
+            }""")
+        native.locator("#more summary").click()
+        large.evaluate("e => e.remove()")
         for task, onward, expected in (("music",None,"music"),("watch",None,"watch"),("purchase",None,"purchase"),("show","Sendung einrichten","stage"),("show","Lokale Probe öffnen","rehearsal"),("collab","Jam in der Nähe öffnen","collab")):
             native.locator("#request").fill(task if task in ("show","music","watch","purchase","collab") else expected)
             native.locator('[data-task="'+task+'"]').click()
