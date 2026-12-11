@@ -80,6 +80,20 @@ public enum FieldShader {
         return shown.isFinite ? shown : 0
     }
 
+    // Generate the GPU's fixed cloud geometry and palette from the canonical CPU values.
+    // POSIX decimal formatting is required because the shader is compiled at runtime.
+    private static func cloudLiteral(_ value: Double) -> String {
+        String(format: "%.9f", locale: Locale(identifier: "en_US_POSIX"), value)
+    }
+
+    private static let cloudPalette = FieldColourClouds.colours.map { c in
+        "float3(\(cloudLiteral(c.red)), \(cloudLiteral(c.green)), \(cloudLiteral(c.blue)))"
+    }.joined(separator: ", ")
+
+    private static let cloudCentres = FieldColourClouds.centres.map { p in
+        "float2(\(cloudLiteral(p.x)), \(cloudLiteral(p.y)))"
+    }.joined(separator: ", ")
+
     private static let fieldSource = """
     #include <metal_stdlib>
     using namespace metal;
@@ -102,7 +116,8 @@ public enum FieldShader {
     struct Look { float primary; float partner; float blend;
                   float dishK; float dishStrength; float dishHex;
                   float moireK1; float moireK2; float moirePhase; float rippleK; float filmPhase; float turns;
-                  float auroraRays; float fold; float foldDark; };
+                  float auroraRays; float fold; float foldDark;
+                  float clouds[\(FieldColourClouds.count)]; };
     // The weave (BarWeave.words): how far the newest row has come in, its light (flash-guarded on
     // the CPU), two spare words, then each row on screen, newest first, as its low and high 32
     // bits. All zero is an empty, dark weave.
@@ -515,10 +530,35 @@ public enum FieldShader {
         return abs(look - 1.0) < 0.5 || abs(look - 7.0) < 0.5;
     }
 
+    // Standalone colour clouds. Fixed centres, nonnegative normalized spatial weights,
+    // a bounded light envelope and a fixed chromaticity margin. No touch overlay or dither.
+    constant float3 cloudPalette[\(FieldColourClouds.count)] = { \(cloudPalette) };
+    constant float2 cloudCentres[\(FieldColourClouds.count)] = { \(cloudCentres) };
+
+    float3 colourClouds(float2 uv, constant Uniforms& u, constant Look& l) {
+        float side = min(1.0, u.aspect);
+        if (side <= 0.0) return float3(0.0);
+        float2 point = (uv - 0.5) * float2(u.aspect, 1.0) / side;
+        float3 sum = float3(0.0);
+        float coverage = 0.0;
+        for (int i = 0; i < \(FieldColourClouds.count); ++i) {
+            float2 d = point - cloudCentres[i];
+            float q = max(0.0, 1.0 - dot(d, d) / (\(FieldColourClouds.cloudRadius) * \(FieldColourClouds.cloudRadius)));
+            float shape = q * q * (3.0 - 2.0 * q);
+            sum += cloudPalette[i] * (shape * clamp(l.clouds[i], 0.0, 1.0));
+            coverage += shape;
+        }
+        return sum / max(1.0, coverage);
+    }
+
     // The Field: one look, or two blended (the second's share flash-guarded on the CPU).
     fragment float4 field_fragment(VOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],
                                    constant Chladni& plate [[buffer(1)]], constant Look& look [[buffer(2)]],
                                    constant Weave& weave [[buffer(3)]]) {
+        if (abs(look.primary - \(FieldPattern.colourClouds.shaderIndex)) < 0.5) {
+            float3 clouds = colourClouds(in.uv, u, look) * (1.0 - clamp(look.foldDark, 0.0, 1.0));
+            return float4(clamp(clouds, 0.0, 1.0), 1.0);
+        }
         // Counted on across the song phase's wraps (FieldLookMotion.Shown.turns): fract() of it
         // here would jump every look that turns at a fraction of it, at every wrap.
         float turns = look.turns;

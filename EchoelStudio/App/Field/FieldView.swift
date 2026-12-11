@@ -83,11 +83,17 @@ struct FieldView: View {
 /// pitch, never with the playhead.
 private struct FieldToneReadout: View {
     @Environment(ProjectStore.self) private var store
+    @AppStorage(FieldPattern.storageKey) private var patternName = FieldPattern.rings.rawValue
 
     var body: some View {
         let context = store.project.context
         let tonic = 60 + ((context.root % 12) + 12) % 12
-        if let text = ToneLight.readout(pitch: tonic, concertPitch: context.concertPitch) {
+        #if canImport(MetalKit) && canImport(UIKit)
+        let clouds = MetalField.isAvailable && FieldPattern(stored: patternName) == .colourClouds
+        #else
+        let clouds = false
+        #endif
+        if let text = clouds ? "Measured partials · octave colours" : ToneLight.readout(pitch: tonic, concertPitch: context.concertPitch) {
             Text(text)
                 .font(Theme.Font.caption)
                 .monospacedDigit()
@@ -99,7 +105,7 @@ private struct FieldToneReadout: View {
                 .background(Theme.Color.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
                 .padding(Theme.Space.s)
                 .allowsHitTesting(false)
-                .accessibilityLabel(ToneLight.spokenReadout(pitch: tonic, concertPitch: context.concertPitch) ?? text)
+                .accessibilityLabel(clouds ? "Measured partials of the master output, colours repeat by octave" : (ToneLight.spokenReadout(pitch: tonic, concertPitch: context.concertPitch) ?? text))
         }
     }
 }
@@ -121,7 +127,8 @@ private struct FieldSpokenValue: View {
     }
 
     private var spoken: String {
-        var parts = [engine.isPlaying ? "Playing" : "Stopped"]
+        var parts = [engine.isPlaying ? "Playing" : "Stopped", FieldPattern(stored: patternName).title]
+        if FieldPattern(stored: patternName) == .colourClouds { parts.append("Octave colours from measured master partials") }
         if let bpm = strap.beatsPerMinute { parts.append("pulse \(bpm) beats per minute") }
         // The Moiré look shows the tuning: say the third and its beat.
         if FieldPattern(stored: patternName) == .moire || FieldPattern.blend(stored: partnerName) == .moire {
