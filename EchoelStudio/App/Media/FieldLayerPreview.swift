@@ -95,7 +95,6 @@ final class FieldLayerPreview: NSObject, MTKViewDelegate {
     /// hearing the master live while a shown look listens; and the plate while one is the plate.
     private var lookMotion = FieldLookMotion()
     private var chladniMotion = ChladniMotion()
-    private var platePattern: FieldPattern?
     private weak var listeningTo: AudioEngine?
     private var lastFrameTime = CFAbsoluteTimeGetCurrent()
     private var lastPicture: CVPixelBuffer?
@@ -144,10 +143,6 @@ final class FieldLayerPreview: NSObject, MTKViewDelegate {
         let heard = FieldLookMotion.hearing(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes, count: peaks.count)
         let look = lookMotion.step(drawing: choice, from: frame, hertz: heard.hertz, drive: heard.drive,
                                    fieldPhase: shown.fieldPhase, after: seconds, still: still, patternScale: 1)
-        if platePattern != choice.primary {
-            platePattern = choice.primary
-            chladniMotion = ChladniMotion()
-        }
         var plate: ChladniMotion.Shown?
         if look.primary == .chladni || look.partner == .chladni {
             plate = chladniMotion.step(towards: ChladniPlate.modes(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes,
