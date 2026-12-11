@@ -76,3 +76,9 @@
 # The monitor carries its dedicated CSP in its HTML. The inherited X-Frame-Options remains DENY.
 /live/*
   ! Content-Security-Policy
+
+# The assistant renders its own stereo WAV as a local blob; the page supplies the restrictive CSP.
+/echoelai/
+  ! Content-Security-Policy
+/echoelai/index.html
+  ! Content-Security-Policy

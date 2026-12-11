@@ -31,6 +31,7 @@ struct AgentView: View {
                 case .music: musicTools.navigationTitle("Make music")
                 case .watch: AssistantMonitorView()
                 case .rehearsal: CreatorRehearsalView()
+                case .film: FilmDirectorView()
                 case .stage, .collab, .purchase: EmptyView()
                 }
             }
@@ -43,7 +44,7 @@ struct AgentView: View {
         case .stage: router.sheet = .streaming
         case .collab: router.sheet = .jam
         case .purchase: router.sheet = .store
-        case .music, .watch, .rehearsal: destination = task
+        case .music, .watch, .rehearsal, .film: destination = task
         }
     }
 

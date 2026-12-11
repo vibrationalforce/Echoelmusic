@@ -3,7 +3,7 @@ import WebKit
 
 /// The bundled assistant may open these screens. A route never buys, sends, or changes a song.
 enum AssistantRoute: String, Hashable {
-    case music, watch, stage, rehearsal, collab, purchase
+    case music, watch, stage, rehearsal, collab, purchase, film
 }
 
 struct AssistantHome: UIViewRepresentable {

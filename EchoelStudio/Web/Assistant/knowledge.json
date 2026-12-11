@@ -1,0 +1,82 @@
+[
+  {
+    "id": "principles",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "path": "docs/dev/FOUNDER_PRODUCT_LAW.md",
+    "sha256": "8b7a709cc177c66794947b4ba82a172ddaaabc58f913e7d92264bb7b397864a9",
+    "anchor": "## 4b. No weapons",
+    "title": [
+      "Creative principles",
+      "Kreative Grundsätze"
+    ],
+    "summary": [
+      "People control creative changes. Body inputs are optional. The product rules exclude weapons, surveillance and targeting.",
+      "Menschen entscheiden über kreative Änderungen. Körperdaten sind optional. Die Produktregeln schließen Waffen, Überwachung und Zielerfassung aus."
+    ]
+  },
+  {
+    "id": "genesis",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "path": "EchoelStudio/Core/Tests/EchoelCoreTests/GenesisPreviewTests.swift",
+    "sha256": "6c09336304d1cbdadfc8468d44f959eb7418ee2fdccd63e1adbfd55728902f28",
+    "anchor": "func testPreviewIsUnchangedAndApplyAddsOneTrackPerPartWithOneUndo",
+    "title": [
+      "Composition",
+      "Komposition"
+    ],
+    "summary": [
+      "Genesis can preview parts before adding tracks. Applying a proposal creates one undo step.",
+      "Genesis zeigt einen Entwurf vor dem Anlegen der Spuren. Die Übernahme lässt sich in einem Schritt rückgängig machen."
+    ]
+  },
+  {
+    "id": "spatial",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "path": "EchoelStudio/Engine/Tests/EchoelEngineTests/HeadphoneSpatialTests.swift",
+    "sha256": "e03878ea7c79db8770198736bbcb9d06214aeb295b46d3bcb9926bd443f3081c",
+    "anchor": "func testTheSpatialHeadphoneMixIsWhatTheMonitorPlaysAtEveryBlockSize",
+    "title": [
+      "Spatial sound",
+      "Raumklang"
+    ],
+    "summary": [
+      "The Studio test compares headphone monitoring and the spatial headphone render at several block sizes. The web sketch below uses stereo panning.",
+      "Der Studiotest vergleicht Kopfhörermonitor und gerenderten Kopfhörermix bei mehreren Blockgrößen. Die Webskizze verwendet Stereopanorama."
+    ]
+  },
+  {
+    "id": "film",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
+    "sha256": "55d861c733632a957dede3590eb8c1976937ea615b15a6c72bc4edbf565d2dbf",
+    "anchor": "Button(\"Export Film with Song Mix\")",
+    "title": [
+      "Film and sound",
+      "Film und Ton"
+    ],
+    "summary": [
+      "In Film Director, arrange shots and export a film with the song mix. Device and format acceptance is tracked separately.",
+      "Im Film Director lassen sich Einstellungen anordnen und als Film mit Songmix exportieren. Die Abnahme hängt von Gerät und Format ab."
+    ]
+  },
+  {
+    "id": "motion",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "path": "EchoelStudio/Core/Sources/EchoelCore/VideoFlashLimit.swift",
+    "sha256": "deea75beacc065934f0e38a49c365502b6b87b22c67f52debcb03be0dc2dbe00",
+    "anchor": "public struct VideoFlashLimit: Sendable {",
+    "title": [
+      "Accessible visuals",
+      "Barrierearme Bilder"
+    ],
+    "summary": [
+      "The native video path has a flash limiter. The browser sketch offers a still image with reduced motion.",
+      "Der native Videopfad hat einen Blitzbegrenzer. Bei reduzierter Bewegung zeigt die Webskizze ein Standbild."
+    ]
+  }
+]

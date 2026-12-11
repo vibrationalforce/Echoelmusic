@@ -17,16 +17,26 @@ input,textarea{width:100%}textarea{min-height:8rem}label{display:block;margin:1r
 select{max-width:8rem}textarea{resize:vertical}#status{min-height:1.5em}
 </style></head>
 <body data-offer="closed"><main id="main"><header><strong>Echoelmusic</strong><select id="lang" aria-label="Language / Sprache"><option value="en">English</option><option value="de">Deutsch</option></select></header>
-<section id="home"><h1>EchoelAI</h1><label for="request" data-t="question"></label><input id="request" type="search" maxlength="160" autocomplete="off" placeholder="…">
-<div id="choices" class="grid"></div><details id="more"><summary data-t="more"></summary><div id="extra" class="grid"></div></details><p id="status" role="status"></p></section>
+<section id="home"><h1>EchoelAI</h1><p data-t="values"></p><label for="request" data-t="question"></label><input id="request" type="search" maxlength="160" autocomplete="off" placeholder="…">
+<div id="choices" class="grid"></div><details id="more"><summary data-t="more"></summary><div id="extra" class="grid"></div></details><div id="knowledge-hits"></div><p id="status" role="status"></p></section>
 <section id="panel" hidden><button type="button" id="back" data-t="back"></button><h2 tabindex="-1" id="heading"></h2><div id="body"></div></section>
 <noscript>EchoelAI uses JavaScript on this device. <a href="https://echoelmusic.com/support.html">Echoelmusic support</a></noscript>
 </main>
+<script id="owner-knowledge" type="application/json">[]</script>
+<script id="repo-knowledge" type="application/json">[{"id":"principles","title":["Creative principles","Kreative Grundsätze"],"summary":["People control creative changes. Body inputs are optional. The product rules exclude weapons, surveillance and targeting.","Menschen entscheiden über kreative Änderungen. Körperdaten sind optional. Die Produktregeln schließen Waffen, Überwachung und Zielerfassung aus."],"source":"https://github.com/vibrationalforce/Echoelmusic/blob/6c4c1784b60f591c8af4d12d278ab0ad28f3b939/docs/dev/FOUNDER_PRODUCT_LAW.md#L162"},{"id":"genesis","title":["Composition","Komposition"],"summary":["Genesis can preview parts before adding tracks. Applying a proposal creates one undo step.","Genesis zeigt einen Entwurf vor dem Anlegen der Spuren. Die Übernahme lässt sich in einem Schritt rückgängig machen."],"source":"https://github.com/vibrationalforce/Echoelmusic/blob/6c4c1784b60f591c8af4d12d278ab0ad28f3b939/EchoelStudio/Core/Tests/EchoelCoreTests/GenesisPreviewTests.swift#L7"},{"id":"spatial","title":["Spatial sound","Raumklang"],"summary":["The Studio test compares headphone monitoring and the spatial headphone render at several block sizes. The web sketch below uses stereo panning.","Der Studiotest vergleicht Kopfhörermonitor und gerenderten Kopfhörermix bei mehreren Blockgrößen. Die Webskizze verwendet Stereopanorama."],"source":"https://github.com/vibrationalforce/Echoelmusic/blob/6c4c1784b60f591c8af4d12d278ab0ad28f3b939/EchoelStudio/Engine/Tests/EchoelEngineTests/HeadphoneSpatialTests.swift#L64"},{"id":"film","title":["Film and sound","Film und Ton"],"summary":["In Film Director, arrange shots and export a film with the song mix. Device and format acceptance is tracked separately.","Im Film Director lassen sich Einstellungen anordnen und als Film mit Songmix exportieren. Die Abnahme hängt von Gerät und Format ab."],"source":"https://github.com/vibrationalforce/Echoelmusic/blob/6c4c1784b60f591c8af4d12d278ab0ad28f3b939/EchoelStudio/App/Agent/FilmDirectorView.swift#L197"},{"id":"motion","title":["Accessible visuals","Barrierearme Bilder"],"summary":["The native video path has a flash limiter. The browser sketch offers a still image with reduced motion.","Der native Videopfad hat einen Blitzbegrenzer. Bei reduzierter Bewegung zeigt die Webskizze ein Standbild."],"source":"https://github.com/vibrationalforce/Echoelmusic/blob/6c4c1784b60f591c8af4d12d278ab0ad28f3b939/EchoelStudio/Core/Sources/EchoelCore/VideoFlashLimit.swift#L61"}]</script>
 <script id="pack" type="application/json">{}</script>
 <script>
 'use strict';
 const q=id=>document.getElementById(id);
 const words={
+values:['Peaceful creation with care for people, animals and the environment. You decide what to share.','Friedlich gestalten, mit Rücksicht auf Menschen, Tiere und Umwelt. Du entscheidest, was du teilst.'],
+scene:['Create an audiovisual scene','Bild und Raumklang gestalten'], principles:['Principles and sources','Axiome und Quellen'],
+consult:['Request a live setup review','Live-Setup prüfen lassen'], readSource:['Open pinned source','Geprüfte Quelle öffnen'],
+sceneInfo:['An eight-second stereo sketch. Choose a direction and press play to hear and see it move.','Eine achtsekündige Stereoskizze. Wähle die Richtung und drücke Play, um die Bewegung zu sehen und zu hören.'],
+direction:['Movement','Bewegung'],toRight:['Left to right','Links nach rechts'],toLeft:['Right to left','Rechts nach links'],
+saveWave:['Save stereo WAV','Stereo-WAV speichern'],openFilm:['Open Film Director','Film Director öffnen'],
+reviewOffer:['For studios, venues and creative teams. In a 60-minute online session we review one sound, picture or routing issue. You receive a one-page signal plan and three next steps.','Für Studios, Spielstätten und Kreativteams. In 60 Minuten prüfen wir online eine konkrete Frage zu Ton, Bild oder Routing. Du erhältst einen einseitigen Signalplan und drei nächste Schritte.'],
+requestReview:['Request a session','Termin anfragen'],
 question:['What would you like to do?','Was möchtest du tun?'], more:['More tasks','Weitere Aufgaben'],back:['Back to EchoelAI','Zurück zu EchoelAI'],
 none:['No matching task. Try “music”, “stream” or “purchase”.','Kein Treffer. Probiere „Musik“, „Stream“ oder „Kauf“.'],
 results:['Matching tasks','Passende Aufgaben'], prompt:['e.g. watch a stream','z. B. Stream ansehen'],
@@ -53,7 +63,33 @@ const lookup={
  channels:'channel channels kanal kanäle konto account accounts login youtube instagram tiktok twitch stripe händler dashboard einrichten',
  purchase:'purchase purchases buy kauf käufe kaufen restore wiederherstellen lizenz license bezahlen zahlung checkout zugang'
 };
+Object.assign(lookup, {
+ scene:'immersive immersiv audio visual visuell bild klang raumklang stereo panorama film storyboard szene szenerie',
+ principles:'axiome axiom principles quellen quelle wissen repo repos grundsätze privacy datenschutz ethics genesis',
+ consult:'beratung consulting booking buchen buchenlassen livetechnik venue veranstaltung signalplan workshop'
+});
 const names=Object.keys(lookup);
+const cards=[...JSON.parse(q('repo-knowledge').textContent),...JSON.parse(q('owner-knowledge').textContent)];
+function matchingCards(query){
+ const ignore=new Set(['der','die','das','den','ein','eine','einen','ich','mit','wie','fur','kann','was','und','ist','the','can','for','and','with','how','does','you']);
+ const tokens=normal(query).filter(word=>word.length>2&&!ignore.has(word));
+ return cards.map(card=>{
+     const title=new Set(normal(card.title.join(' ')));
+     const content=new Set(normal(card.summary.join(' ')));
+     const score=tokens.reduce((value,token)=>value+(title.has(token)?3:content.has(token)?1:0),0);
+     return {card,score};
+ }).filter(hit=>hit.score>0).sort((a,b)=>b.score-a.score).slice(0,3).map(hit=>hit.card);
+}
+function showHits(query){
+ const container=q('knowledge-hits');container.replaceChildren();
+ const local=language==='de'?1:0, hits=query?matchingCards(query):[];
+ for(const card of hits){
+     const details=element('details','');
+     details.append(element('summary',card.title[local]),element('p',card.summary[local]),link(t('readSource'),card.source));
+     container.append(details);
+ }
+ return hits.length;
+}
 const native=window.webkit?.messageHandlers?.echoelAction;
 const packed=JSON.parse(q('pack').textContent);
 const routes={mixer:'studio.html',rehearsal:'rehearsal.html',monitor:'../live/'};
@@ -75,14 +111,17 @@ function choices(){
  const query=q('request').value.trim(), ids=query?matches(query):names;
  q('choices').replaceChildren();q('extra').replaceChildren();q('more').hidden=!!query;
  ids.forEach((id,index)=>{const node=button(t(id),()=>openTask(id));node.dataset.task=id;(query||index<3?q('choices'):q('extra')).append(node);});
- q('status').textContent=query?(ids.length?t('results')+' · '+ids.length:t('none')):'';
+ const count=ids.length+showHits(query);
+ q('status').textContent=query?(count?t('results')+' · '+count:t('none')):'';
 }
 function home(restore=true){
+ closeScene();
  active='';if(q('retained-mixer'))q('retained-mixer').hidden=true;q('main').className='';q('panel').hidden=true;q('body').replaceChildren();q('home').hidden=false;
  q('request').value=previousSearch;q('more').open=moreOpen;choices();
  if(restore)(document.querySelector('[data-task="'+last+'"]')||q('request')).focus();
 }
 function panel(id){
+ closeScene();
  active=id;q('home').hidden=true;q('panel').hidden=false;q('main').className='';q('body').replaceChildren();q('heading').textContent=t(id);q('heading').focus();
 }
 function openTool(id, list=false){
@@ -121,6 +160,12 @@ function openTask(id,remember=true){
    const open=link(t('openProvider'),picker.value);picker.onchange=()=>open.href=picker.value;
    group.append(label,picker,open);
  }
+ if(id==='scene')showScene(group);
+ if(id==='principles')showKnowledge(group);
+ if(id==='consult'){
+    note('reviewOffer');
+    group.append(link(t('requestReview'),'https://echoelmusic.com/consulting.html#send'));
+ }
  if(id==='promote')buildDraft(group);
 }
     function publicSource(value) {
@@ -154,8 +199,97 @@ function buildDraft(group){
 }
 function applyLanguage(){document.documentElement.lang=language;q('lang').value=language;document.querySelectorAll('[data-t]').forEach(n=>n.textContent=t(n.dataset.t));
  q('request').placeholder=t('prompt');choices();}
+let closeScene = () => {};
+
+function showKnowledge(group) {
+    const local = language === 'de' ? 1 : 0;
+    for (const card of cards) {
+        const section = element('section', '');
+        section.append(element('h3', card.title[local]), element('p', card.summary[local]),
+                       link(t('readSource'), card.source));
+        group.append(section);
+    }
+}
+
+// One playhead drives the stereo image and the picture. The WAV uses the same samples as the preview.
+function renderSceneWave(reverse) {
+    const rate = 24000, seconds = 8, frames = rate * seconds;
+    const bytes = new ArrayBuffer(44 + frames * 4);
+    const view = new DataView(bytes);
+    function tag(at, value) {
+        for (let i = 0; i < value.length; i++) view.setUint8(at + i, value.charCodeAt(i));
+    }
+    tag(0, 'RIFF'); view.setUint32(4, bytes.byteLength - 8, true); tag(8, 'WAVE');
+    tag(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+    view.setUint16(22, 2, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 4, true);
+    view.setUint16(32, 4, true); view.setUint16(34, 16, true); tag(36, 'data');
+    view.setUint32(40, frames * 4, true);
+    for (let n = 0; n < frames; n++) {
+        const time = n / rate;
+        const progress = n / (frames - 1);
+        const angle = (reverse ? 1 - progress : progress) * Math.PI / 2;
+        const phase = 2 * Math.PI * time;
+        const fade = Math.min(1, time / 0.3, (seconds - time) / 0.6);
+        const tone = fade * (0.15 * Math.sin(phase * 146.83) + 0.075 * Math.sin(phase * 220)
+                          + 0.05 * Math.sin(phase * 293.66) * (0.7 + 0.3 * Math.cos(phase / 2)));
+        view.setInt16(44 + n * 4, Math.round(32767 * tone * Math.cos(angle)), true);
+        view.setInt16(46 + n * 4, Math.round(32767 * tone * Math.sin(angle)), true);
+    }
+    return new Blob([bytes], {type:'audio/wav'});
+}
+
+function showScene(group) {
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const label = element('label', t('direction'));
+    const direction = element('select', '');
+    direction.id = 'scene-direction'; label.htmlFor = direction.id; direction.style.maxWidth = '100%';
+    direction.add(new Option(t('toRight'), 'right')); direction.add(new Option(t('toLeft'), 'left'));
+    const canvas = element('canvas', ''); canvas.width = 720; canvas.height = 240;
+    canvas.style.width = '100%'; canvas.setAttribute('role','img');
+    const audio = element('audio',''); audio.controls = true; audio.preload = 'metadata';
+    audio.style.width = '100%'; audio.setAttribute('aria-label',t('scene'));
+    const save = link(t('saveWave'),'#'); save.download = 'EchoelAI-stereo.wav';
+    group.append(element('p',t('sceneInfo')),label,direction,canvas,audio);
+    if(native) group.append(button(t('openFilm'),()=>nativeRoute('film')));
+    else group.append(save);
+    let objectURL = '', animation = 0;
+    function draw() {
+        const ctx = canvas.getContext('2d');
+        if(!ctx)return;
+        const progress = motion.matches ? 0.5 : Math.min(1, audio.currentTime / 8);
+        const x = direction.value === 'left' ? 1 - progress : progress;
+        const mid = 60 + x * 600;
+        ctx.fillStyle = '#0c1820'; ctx.fillRect(0,0,720,240);
+        ctx.strokeStyle = '#386063'; ctx.lineWidth = 2;
+        for(let i=0;i<5;i++){
+            ctx.beginPath();ctx.ellipse(360,120,308-i*48,80-i*12,0,0,2*Math.PI);ctx.stroke();
+        }
+        ctx.fillStyle = '#a8ebcb';ctx.beginPath();ctx.arc(mid,120,14,0,2*Math.PI);ctx.fill();
+    }
+    function tick() {
+        draw();
+        if(!audio.paused && !audio.ended && !motion.matches) animation = requestAnimationFrame(tick);
+    }
+    function playbackChanged() { cancelAnimationFrame(animation); tick(); }
+    function prepare() {
+        audio.pause();
+        if(objectURL) URL.revokeObjectURL(objectURL);
+        objectURL=URL.createObjectURL(renderSceneWave(direction.value==='left'));
+        audio.src=objectURL; save.href=objectURL;
+        canvas.setAttribute('aria-label', direction.selectedOptions[0].textContent);
+        draw();
+    }
+    for(const event of ['play','pause','seeked','ended'])audio.addEventListener(event,playbackChanged);
+    motion.addEventListener('change',playbackChanged); direction.onchange=prepare; prepare();
+    closeScene=()=>{
+        audio.pause(); cancelAnimationFrame(animation);
+        motion.removeEventListener('change',playbackChanged);
+        audio.removeAttribute('src');audio.load();URL.revokeObjectURL(objectURL);closeScene=()=>{};
+    };
+}
+
 q('back').onclick=()=>home();q('request').oninput=choices;
-q('request').onkeydown=event=>{if(event.key==='Enter'){const items=q('choices').querySelectorAll('button');if(items.length===1)items[0].click();else items[0]?.focus();}};
+q('request').onkeydown=event=>{if(event.key==='Enter'){const items=q('choices').querySelectorAll('button');if(items.length===1)items[0].click();else (items[0]||q('knowledge-hits').querySelector('summary'))?.focus();}};
 q('lang').onchange=()=>{language=q('lang').value;applyLanguage();if(active){
  if(active==='promote'&&q('show-title')){const values=['show-title','watch-url','draft-text'].map(id=>q(id).value), visible=!q('draft-text').parentElement.hidden;openTask(active,false);
  ['show-title','watch-url','draft-text'].forEach((id,i)=>q(id).value=values[i]);q('draft-text').parentElement.hidden=!visible;

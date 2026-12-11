@@ -40,3 +40,20 @@ Open `StreamMonitor.html` in a browser on the second display. Local video files 
 Run `python Tests/live_tools.py --browser chromium` from this directory. Firefox and WebKit are also accepted.
 
 The Pages route is `/live/`. After editing `StreamMonitor.html`, copy it to `docs/live/index.html`. The browser acceptance test checks the staged asset against the app resource byte for byte.
+
+### Reviewed knowledge
+
+The public assistant reads five source cards from its bundled catalog. Run
+`python Assistant/knowledge.py` to check the source digests and anchors offline.
+After a reviewed source change, update its revision, translated summary and digest in
+`Assistant/knowledge.json`, render with `knowledge.py --write`, then build and test both editions.
+`Tests/immersive_assistant.py` reads the exported WAV independently.
+
+The owner edition accepts a separate, private register of repository names, commits and optional
+approved SHA-256 digests. A contributing repository can explicitly export
+`echoelai/export.json` with schema `echoelai-owner-cards/v1` and a list named `cards` of
+`title` and `finding` strings. Review the export in its source repository, then pin its digest.
+Run `Assistant/owner_catalog.py --help` for the offline build. It compares with a baseline,
+reports changes and rejects missing repositories, lost approvals and modified export contents.
+It does not train a model, deploy changes or execute repository text. Keep owner HTML and
+registers outside the public checkout. To revert, use the previous reviewed register and bundle.
