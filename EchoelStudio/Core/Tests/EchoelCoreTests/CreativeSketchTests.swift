@@ -49,7 +49,9 @@ final class CreativeSketchTests: XCTestCase {
             let preview = try CreativeSketch.preview(in: store, bars: 2, seed: 0, feel: .sparse, fallback: .major)
             try store.perform(.addTrack(id: TrackID(), name: "New", kind: .instrument, index: nil))
             let changed = store.project
-            XCTAssertThrowsError(try preview.apply(to: store))
+            XCTAssertThrowsError(try preview.apply(to: store)) { error in
+                XCTAssertEqual(error.localizedDescription, "The song changed. Create a new preview.")
+            }
             XCTAssertEqual(store.project, changed)
             for index in 1..<29 {
                 try store.perform(.addTrack(id: TrackID(), name: "Track \(index)", kind: .instrument, index: nil))

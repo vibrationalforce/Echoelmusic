@@ -47,11 +47,13 @@ public struct AgentPlan: Equatable, Sendable {
     public let remark: String?
 }
 
-public enum AgentError: Error, Equatable, Sendable, CustomStringConvertible {
+public enum AgentError: LocalizedError, Equatable, Sendable, CustomStringConvertible {
     case unknownTrack(String, known: [String])
     case ambiguousTrack(String, matches: [String])
     case wrongTrack(String, reason: String)
     case invalid(String)
+
+    public var errorDescription: String? { description }
 
     /// Written for the model to read and correct itself, and for the musician to read.
     public var description: String {
