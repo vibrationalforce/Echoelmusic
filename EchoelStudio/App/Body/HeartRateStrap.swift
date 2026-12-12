@@ -19,17 +19,7 @@ import os
 @MainActor
 @Observable
 final class HeartRateStrap: NSObject {
-    enum Status: Equatable {
-        case off
-        case unavailable
-        case denied
-        case searching
-        case notFound
-        case connecting(String)
-        case connected(String)
-        case lost(String)
-    }
-
+    typealias Status = StrapConnection
     private(set) var status: Status = .off
     /// The pulse channel: normalized 0 … 1 over 40 … 200 bpm, nil while not measured.
     private(set) var pulse = BodyChannel(maximumAgeMilliseconds: HeartRateStrap.freshMilliseconds)
@@ -87,6 +77,9 @@ final class HeartRateStrap: NSObject {
 
     /// The musician turned the strap on.
     func start() {
+        // Choosing the same source after a timeout is an explicit retry. Keep an
+        // active subscription and its history intact on incidental repeat taps.
+        if status.canRetry { stop() }
         guard !isOn else { return }
         noteLifecycle(lifecycle.start(at: nowMilliseconds))
         apply(.start(.ble, Self.permission(CBCentralManager.authorization)))
@@ -99,13 +92,13 @@ final class HeartRateStrap: NSObject {
         }
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 self?.apply(.tick)
             }
         }
         glide = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Self.glideStepSeconds))
+                do { try await Task.sleep(for: .seconds(Self.glideStepSeconds)) } catch { return }
                 self?.glideTowardsPulse()
             }
         }
@@ -206,17 +199,36 @@ final class HeartRateStrap: NSObject {
         guard isOn else { return }
         let permission = Self.permission(CBCentralManager.authorization)
         apply(.permission(permission, source: .ble, epoch: pulse.epoch))
-        switch central.state {
-        case .poweredOn:
-            guard peripheral == nil else { return }
-            scan(central)
-        case .unauthorized:
-            status = .denied
-        case .poweredOff, .unsupported:
-            status = .unavailable
-        default:
-            break
+        if central.state != .poweredOn {
+            scanTimeout?.cancel()
+            peripheral?.delegate = nil
+            peripheral = nil
+            clearSignal()
+            status = central.state == .unauthorized ? .denied : .unavailable
+            return
         }
+        guard peripheral == nil else { return }
+        scan(central)
+    }
+
+    private func clearSignal() {
+        noteLifecycle(lifecycle.measures(false, at: nowMilliseconds, losing: .disconnected))
+        beatHistory.reset()
+        apply(.suspend)
+        apply(.resume)
+        gliding = [:]
+        measuring = []
+        for source in Self.feeds { output?.set(source, nil) }
+    }
+
+    /// Stop this failed attempt. Re-selecting Heart Rate Strap starts one new bounded scan.
+    private func failed(_ device: CBPeripheral) {
+        guard device == peripheral else { return }
+        device.delegate = nil
+        peripheral = nil
+        if let central, central.state == .poweredOn { central.cancelPeripheralConnection(device) }
+        clearSignal()
+        status = .lost(device.name ?? "Heart rate strap")
     }
 
     private func scan(_ central: CBCentralManager) {
@@ -281,7 +293,7 @@ extension HeartRateStrap: @preconcurrency CBCentralManagerDelegate, @preconcurre
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard isOn, self.peripheral == nil else { return }
+        guard status.acceptsDiscovery, central.state == .poweredOn, self.peripheral == nil else { return }
         connect(peripheral, with: central)
     }
 
@@ -293,37 +305,41 @@ extension HeartRateStrap: @preconcurrency CBCentralManagerDelegate, @preconcurre
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         guard isOn, peripheral == self.peripheral else { return }
-        self.peripheral = nil
-        status = .lost(peripheral.name ?? "Heart rate strap")
+        failed(peripheral)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
         guard isOn, peripheral == self.peripheral else { return }
+        peripheral.delegate = nil
         self.peripheral = nil
-        status = .lost(peripheral.name ?? "Heart rate strap")
-        // A pulse it was measuring is lost here, with this reason, before the glide finds it gone.
-        noteLifecycle(lifecycle.measures(false, at: nowMilliseconds, losing: .disconnected))
-        // The value ends with the strap; a new run starts when it is found again, and its
-        // intervals do not continue the old run's — a gap is not a beat.
-        beatHistory.reset()
-        apply(.suspend)
-        apply(.resume)
-        scan(central)
+        clearSignal()
+        if central.state == .poweredOn { scan(central) }
+        else { status = .unavailable }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard isOn, peripheral == self.peripheral else { return }
-        for service in peripheral.services ?? [] where service.uuid == Self.service {
-            peripheral.discoverCharacteristics([Self.measurement], for: service)
+        guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == Self.service }) else {
+            failed(peripheral)
+            return
         }
+        peripheral.discoverCharacteristics([Self.measurement], for: service)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard isOn, peripheral == self.peripheral else { return }
-        for characteristic in service.characteristics ?? [] where characteristic.uuid == Self.measurement {
-            peripheral.setNotifyValue(true, for: characteristic)
+        guard error == nil, let measurement = service.characteristics?.first(where: { $0.uuid == Self.measurement }) else {
+            failed(peripheral)
+            return
         }
+        peripheral.setNotifyValue(true, for: measurement)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
+                    error: Error?) {
+        guard isOn, peripheral == self.peripheral, characteristic.uuid == Self.measurement else { return }
+        if error != nil || !characteristic.isNotifying { failed(peripheral) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {

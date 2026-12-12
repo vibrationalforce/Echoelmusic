@@ -2,6 +2,25 @@ import XCTest
 @testable import EchoelCore
 
 final class NumberEntryTests: XCTestCase {
+    func testPhysicalKeysMatchSignedMappingDepthWithEitherSeparator() {
+        for text in ["-37,5", "−37.5"] {
+            var entry = NumberEntry(range: -100...100, decimals: 1)
+            for key in text { XCTAssertTrue(entry.typeKey(String(key))) }
+            XCTAssertEqual(entry.value(else: 0), -37.5)
+            XCTAssertTrue(entry.typeKey("9"))
+            XCTAssertEqual(entry.text, "-37.5")
+            entry.deleteLast()
+            XCTAssertTrue(entry.typeKey("2"))
+            XCTAssertTrue(entry.typeKey("+"))
+            XCTAssertEqual(entry.value(else: 0), 37.2)
+            XCTAssertFalse(entry.typeKey("A"))
+            XCTAssertFalse(entry.typeKey("12"))
+        }
+        var whole = NumberEntry(range: 1...8, decimals: 0)
+        for key in ["-", "5", ","] { XCTAssertTrue(whole.typeKey(key)) }
+        XCTAssertEqual(whole.text, "5")
+    }
+
     func testDigitsSignAndSeparatorBuildTheTypedNumber() {
         var entry = NumberEntry(range: -24...24, decimals: 1)
         XCTAssertEqual(entry.value(else: 3), 3, "nothing typed keeps the value that was there")

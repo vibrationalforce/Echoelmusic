@@ -5,6 +5,17 @@ import XCTest
 /// `state`), generated from that file so none is copied by hand. Each case replays its events and
 /// compares state, run, value and outcome after every one. Wave W1, Codex handover A1.
 final class BodyChannelTests: XCTestCase {
+    func testRetryAfterTimeoutOrLossWithoutAcceptingLateDiscoveries() {
+        let retry: [StrapConnection] = [.lost("Strap"), .notFound, .unavailable]
+        let keep: [StrapConnection] = [.off, .denied, .connecting("Strap"), .connected("Strap")]
+        for state in retry + keep {
+            XCTAssertFalse(state.acceptsDiscovery)
+            XCTAssertEqual(state.canRetry, retry.contains(state))
+        }
+        XCTAssertFalse(StrapConnection.searching.canRetry)
+        XCTAssertTrue(StrapConnection.searching.acceptsDiscovery)
+    }
+
     private typealias Event = BodyChannel.Event
     /// One expected step: state, run, value, outcome.
     private struct Expected {
