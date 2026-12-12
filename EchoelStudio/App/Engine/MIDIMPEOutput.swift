@@ -165,6 +165,9 @@ final class MIDIMPEOutput {
         applySlot()
     }
 
+    /// The audio graph may stop rendering before it can enqueue a release.
+    func endStream() { pump.endStream() }
+
     /// The route changed: what follows is scheduled with the latency of the output that sounds now.
     func setLatency(_ latency: TimeInterval) { pump.setLatency(latency) }
 
@@ -438,6 +441,7 @@ final class MPEPump: Sendable {
         var endpoints: [MIDIEndpointRef] = []
         var port = MIDIPortRef()
         var zone = MPEZone()
+        var schedule = MPEOutputSchedule()
         var pressure: ModulationSource?
         var slide: ModulationSource?
         /// What the musician switched on in Connections; off until told otherwise.
@@ -485,12 +489,40 @@ final class MPEPump: Sendable {
     }
 
     func set(core: EngineCore, sampleRate: Double, latency: TimeInterval, modulation: ModulationInputs) {
-        state.withLock {
-            $0.core = core
-            $0.modulation = modulation
-            $0.sampleRate = sampleRate > 0 ? sampleRate : 48_000
-            $0.latency = Swift.max(0, latency.isFinite ? latency : 0)
+        queue.sync {
+            let replaced = state.withLock { current in current.core.map { $0 !== core } ?? false }
+            if replaced { releaseOnQueue() }
+            state.withLock {
+                $0.core = core
+                $0.modulation = modulation
+                $0.sampleRate = sampleRate > 0 ? sampleRate : 48_000
+                $0.latency = Swift.max(0, latency.isFinite ? latency : 0)
+            }
         }
+    }
+
+    /// Called off the audio thread, even if an interruption has already stopped rendering.
+    func endStream() { queue.sync { releaseOnQueue() } }
+
+    private func releaseOnQueue() {
+        let (batch, port) = state.withLock { (current: inout State) -> (Batch?, MIDIPortRef) in
+            if let core = current.core {
+                // A stopped graph's unsent note-ons must not play after this cleanup.
+                for _ in 0..<core.noteOut.capacity { if core.noteOut.pop() == nil { break } }
+                _ = core.takeNoteOutDropped()
+            }
+            guard current.hasOutput else { return (nil, current.port) }
+            let offs = Self.release(&current.zone)
+            let words = MPEOutputWords.midi2(offs, translator: &current.midi2)
+            return (Batch(endpoints: current.endpoints, time: 0, messages: offs,
+                          midi2Source: current.midi2Source, midi2Words: words), current.port)
+        }
+        if let batch { send(batch, port: port) }
+    }
+
+    // Sustain travels on the master. A member's note-off alone cannot lift a held pedal.
+    private static func release(_ zone: inout MPEZone) -> [MPEZone.Message] {
+        [MPEZone.Message(0xB0 | MPEZone.masterChannel, 64, 0)] + zone.allNotesOff()
     }
 
     /// Only the output latency: a route change moved it, nothing else about the output changed.
@@ -513,54 +545,60 @@ final class MPEPump: Sendable {
 
     /// A newly chosen output hears the zone announced first; one let go hears every note end.
     func setEndpoints(_ endpoints: [MIDIEndpointRef]) {
-        let batches = state.withLock { (current: inout State) -> [Batch] in
-            let added = endpoints.filter { !current.endpoints.contains($0) }
-            let removed = current.endpoints.filter { !endpoints.contains($0) }
-            var out: [Batch] = []
-            if !removed.isEmpty {
-                var copy = current.zone
-                out.append(Batch(endpoints: removed, time: 0, messages: copy.allNotesOff()))
+        queue.sync {
+            let batches = state.withLock { (current: inout State) -> [Batch] in
+                let added = endpoints.filter { !current.endpoints.contains($0) }
+                let removed = current.endpoints.filter { !endpoints.contains($0) }
+                var out: [Batch] = []
+                if !removed.isEmpty {
+                    var copy = current.zone
+                    out.append(Batch(endpoints: removed, time: 0, messages: Self.release(&copy)))
+                }
+                if !added.isEmpty {
+                    out.append(Batch(endpoints: added, time: 0, messages: current.zone.configuration()))
+                }
+                if endpoints.isEmpty, current.midi2Source == 0 { _ = current.zone.allNotesOff() }
+                current.endpoints = endpoints
+                return out
             }
-            if !added.isEmpty {
-                out.append(Batch(endpoints: added, time: 0, messages: current.zone.configuration()))
-            }
-            if endpoints.isEmpty, current.midi2Source == 0 { _ = current.zone.allNotesOff() }
-            current.endpoints = endpoints
-            return out
+            let port = state.withLock { $0.port }
+            for batch in batches { send(batch, port: port) }
         }
-        let port = state.withLock { $0.port }
-        for batch in batches { send(batch, port: port) }
         runWhileChosen()
     }
 
     /// The MIDI 2.0 source opens: it hears the zone announced (as MIDI 2.0 RPNs) first.
     func openMIDI2Source(_ source: MIDIEndpointRef) {
-        let batch = state.withLock { (current: inout State) -> Batch in
-            current.midi2Source = source
-            var translator: MIDI2Translator? = MIDI2Translator()
-            let words = MPEOutputWords.midi2(current.zone.configuration(), translator: &translator)
-            current.midi2 = translator
-            return Batch(endpoints: [], time: 0, messages: [], midi2Source: source, midi2Words: words)
+        queue.sync {
+            let batch = state.withLock { (current: inout State) -> Batch in
+                current.midi2Source = source
+                var translator: MIDI2Translator? = MIDI2Translator()
+                let words = MPEOutputWords.midi2(current.zone.configuration(), translator: &translator)
+                current.midi2 = translator
+                return Batch(endpoints: [], time: 0, messages: [], midi2Source: source, midi2Words: words)
+            }
+            send(batch, port: 0)
         }
-        send(batch, port: 0)
         runWhileChosen()
     }
 
     /// The MIDI 2.0 source closes: every note it sounds ends on it, then it is disposed on the
     /// pump's queue, after any drain that still holds it.
     func closeMIDI2Source() {
-        let (batch, source) = state.withLock { (current: inout State) -> (Batch, MIDIEndpointRef) in
-            let source = current.midi2Source
-            var copy = current.zone
-            let offs = copy.allNotesOff()
-            let words = MPEOutputWords.midi2(offs, translator: &current.midi2)
-            if current.endpoints.isEmpty { _ = current.zone.allNotesOff() }
-            current.midi2Source = MIDIEndpointRef()
-            current.midi2 = nil
-            return (Batch(endpoints: [], time: 0, messages: [], midi2Source: source, midi2Words: words), source)
+        queue.sync {
+            let (batch, source) = state.withLock { (current: inout State) -> (Batch, MIDIEndpointRef) in
+                let source = current.midi2Source
+                var copy = current.zone
+                let offs = Self.release(&copy)
+                let words = MPEOutputWords.midi2(offs, translator: &current.midi2)
+                if current.endpoints.isEmpty { _ = current.zone.allNotesOff() }
+                current.midi2Source = MIDIEndpointRef()
+                current.midi2 = nil
+                return (Batch(endpoints: [], time: 0, messages: [], midi2Source: source, midi2Words: words), source)
+            }
+            send(batch, port: 0)
+            if source != 0 { queue.async { MIDIEndpointDispose(source) } }
         }
-        send(batch, port: 0)
-        if source != 0 { queue.async { MIDIEndpointDispose(source) } }
         runWhileChosen()
     }
 
@@ -598,7 +636,7 @@ final class MPEPump: Sendable {
             // A message the ring had no room for may have been a key's release: every note the zone
             // holds ends, after what was just sent, rather than one hanging on the device.
             if core.takeNoteOutDropped(), current.hasOutput {
-                let offs = current.zone.allNotesOff()
+                let offs = Self.release(&current.zone)
                 if !offs.isEmpty {
                     let words = MPEOutputWords.midi2(offs, translator: &current.midi2)
                     out.append(Batch(endpoints: current.endpoints, time: latest, messages: offs,
@@ -633,7 +671,7 @@ final class MPEPump: Sendable {
         case 0x90 where message.data2 > 0: return zone.noteOn(pitch: message.data1, velocity: message.data2)
         case 0x80, 0x90: return zone.noteOff(pitch: message.data1)
         case 0xE0: return zone.masterBend(Int(message.data1) | Int(message.data2) << 7)
-        case 0xB0 where message.data1 == 123 || message.data1 == 120: return zone.allNotesOff()
+        case 0xB0 where message.data1 == 123 || message.data1 == 120: return release(&zone)
         // The wheel, the pedal and every other controller reach the whole zone on its master.
         case 0xB0: return [MPEZone.Message(0xB0 | MPEZone.masterChannel, message.data1, message.data2)]
         default: return []
@@ -696,7 +734,10 @@ final class MPEPump: Sendable {
 
     /// Universal MIDI Packets, message type 2 (MIDI 1.0 channel voice), in order, 32 words to a
     /// list. The raw file owns only its chosen endpoint during an audition.
-    private func send(_ batch: Batch, port: MIDIPortRef) {
+    private func send(_ proposed: Batch, port: MIDIPortRef) {
+        // Queue serialization covers both deciding the time and submitting the whole batch.
+        var batch = proposed
+        batch.time = state.withLock { $0.schedule.time(for: proposed.time, now: mach_absolute_time()) }
         if let words = batch.midi2Words, batch.midi2Source != 0, !words.isEmpty {
             sendMIDI2Words(words, time: batch.time) { _ = MIDIReceivedEventList(batch.midi2Source, $0) }
         }
@@ -755,7 +796,6 @@ final class MPEPump: Sendable {
         guard message.hostTime > 0 else { return 0 }
         let nanos = (Double(message.frame) / sampleRate + latency) * 1e9
         let ticks = nanos * Double(timebase.denom) / Double(timebase.numer)
-        guard ticks.isFinite, ticks >= 0 else { return message.hostTime }
-        return message.hostTime &+ MIDITimeStamp(ticks)
+        return MPEOutputSchedule.adding(ticks: ticks, to: message.hostTime)
     }
 }

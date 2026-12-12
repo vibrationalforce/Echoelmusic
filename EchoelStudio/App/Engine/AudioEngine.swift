@@ -645,6 +645,7 @@ final class AudioEngine {
         // the app may be suspended next, so the lights hear it first.
         if isInBackground { tellSuspending() }
         engine.stop()
+        mpe.endStream()
         sourceNode = nil
         tappedNode = nil            // the stream tap went with the old engine; the rebuild adds it again
         sinkNode = nil
@@ -695,6 +696,7 @@ final class AudioEngine {
         pausesFromOutside &+= 1
         endTakeFromOutside()
         pause()
+        mpe.endStream()
         if let message { say(message) }
         onPausedFromOutside?()
         // Playing kept the engine up in the background; paused, it must not stay up silent. After
@@ -958,6 +960,7 @@ final class AudioEngine {
         suspendedInput = wantsInput
         if wantsInput { idleInput.suspended(document: documentGeneration()) }
         engine.stop()
+        mpe.endStream()
         isRunning = false
         // A stopped graph hears no input: said here like every other stop (`configure`,
         // `replaceEngine`). It stood open while suspended, so `closeInput` rebuilt — and started —
@@ -1058,6 +1061,7 @@ final class AudioEngine {
         endTakeBeforeRebuild()
         step("engine: stop for configure", [("input", input ? 1 : 0)])
         engine.stop()
+        mpe.endStream()
         if preservingTransport, inputPosition == nil, let core {
             inputPosition = InputGraphPosition(core: core, playing: isPlaying, document: documentGeneration())
         }

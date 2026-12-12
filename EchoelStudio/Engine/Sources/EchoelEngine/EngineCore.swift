@@ -419,6 +419,8 @@ public final class EngineCore: @unchecked Sendable {
     static let longAgo: Int64 = 1 << 40
     /// The slot the note out played last chunk (render thread), or −1.
     private var noteOutHeard = -1
+    // A held voice or pedal may still need a sweep when the last route disappears.
+    private var noteOutNeedsRelease = false
 
     /// Per slot, the keys played live into a track that arpeggiates and its phrase (EDIT-2).
     private let arps: LiveArpeggiators
@@ -1140,7 +1142,7 @@ public final class EngineCore: @unchecked Sendable {
         // there no longer reach it, so the device hears all notes off once.
         let noteOutNow = noteOutSlot.load(ordering: .relaxed)
         if noteOutNow != noteOutHeard {
-            if noteOutNow >= 0, noteOutHeard >= 0 { sendNote(0xB0, 123, 0) }
+            if noteOutHeard >= 0, noteOutNow >= 0 || noteOutNeedsRelease { sendNote(0xB0, 123, 0) }
             noteOutHeard = noteOutNow
         }
 
@@ -1513,7 +1515,7 @@ public final class EngineCore: @unchecked Sendable {
             return
         case .pitchBend, .control: soundingNotes.sequencerMovedControllers(lane.slot)
         }
-        if lane.slot == noteOutSlot.load(ordering: .relaxed) {
+        if lane.slot == noteOutHeard {
             switch event.kind {
             case .notePitchBend: break
             case .noteOn(let velocity): sendNote(0x90, event.pitch, velocity, at: offset)
@@ -1564,7 +1566,7 @@ public final class EngineCore: @unchecked Sendable {
     /// All notes off (CC 123) on every built-in device of a slot: held notes release, a drum hit
     /// rings out.
     private func releaseBuiltIns(_ slot: Int) {
-        if slot == noteOutSlot.load(ordering: .relaxed) { sendNote(0xB0, 123, 0) }
+        if slot == noteOutHeard { sendNote(0xB0, 123, 0) }
         for index in 0..<builtInCount { kernel(slot, index)?.receive(status: 0xB0, 123, 0) }
         soundingNotes.swept(slot)
     }
@@ -1572,7 +1574,7 @@ public final class EngineCore: @unchecked Sendable {
     /// Starts every built-in device of a slot over: its voices stop at once and its controllers
     /// come to rest (`EngineInstrumentKernel.reset`).
     private func resetBuiltIns(_ slot: Int) {
-        if slot == noteOutSlot.load(ordering: .relaxed) { sendNote(0xB0, 123, 0) }
+        if slot == noteOutHeard { sendNote(0xB0, 123, 0) }
         for index in 0..<builtInCount { kernel(slot, index)?.reset() }
         soundingNotes.swept(slot)
     }
@@ -2133,7 +2135,7 @@ public final class EngineCore: @unchecked Sendable {
             // release goes to the instrument and the note out too, or that note sounds on.
             let reachedDirectly = released && soundingNotes.isLive(slot, pitch)
             let arpeggiated = arps.isOn(slot) && (kind == 0x80 || kind == 0x90) && !reachedDirectly
-            if slot == noteOutSlot.load(ordering: .relaxed), !arpeggiated, kind == 0x80 || kind == 0x90 || kind == 0xB0 || kind == 0xE0 {
+            if slot == noteOutHeard, !arpeggiated, kind == 0x80 || kind == 0x90 || kind == 0xB0 || kind == 0xE0 {
                 sendNote(kind, pitch, value)
             }
             // A note played after Stop is new sound, not a tail: its lane's mix follows the playhead
@@ -2251,6 +2253,11 @@ public final class EngineCore: @unchecked Sendable {
     private func sendNote(_ status: UInt8, _ data1: UInt8, _ data2: UInt8, at offset: Int = 0) {
         let message = TimedMIDIMessage(hostTime: callHostTime, frame: chunkStart + offset,
                                        status: status, data1: data1 & 0x7F, data2: data2 & 0x7F)
+        if status == 0x90 && data2 > 0 || status == 0xB0 && data1 == 64 && data2 >= 64 {
+            noteOutNeedsRelease = true
+        } else if status == 0xB0 && (data1 == 123 || data1 == 120) {
+            noteOutNeedsRelease = false
+        }
         if !noteOut.push(message) { noteOutDropped.store(true, ordering: .releasing) }
     }
 

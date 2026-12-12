@@ -832,6 +832,25 @@ final class EngineCoreTests: XCTestCase {
         XCTAssertNil(engine.clockOut.pop(), "no clock while stopped")
     }
 
+    func testRemovingLastMPETrackReleasesAHeldNoteExactlyOnce() throws {
+        let s = try song([[Note(pitch: 60, start: 0, length: 960)]])
+        let engine = core()
+        var assigner = SlotAssigner(capacity: engine.slotCapacity)
+        assigner.update(for: s.project)
+        publish(s.project, to: engine)
+        engine.setNoteOut(slot: try XCTUnwrap(assigner.slots[s.tracks[0]]))
+        engine.play()
+        _ = render(engine, frames: 128)
+        var heardOn = false
+        while let event = engine.noteOut.pop() { if event.status == 0x90 { heardOn = true } }
+        XCTAssertTrue(heardOn)
+        engine.setNoteOut(slot: nil)
+        _ = render(engine, frames: 256)
+        XCTAssertEqual(engine.noteOut.pop()?.bytes, [0xB0, 123, 0])
+        _ = render(engine, frames: 256)
+        XCTAssertNil(engine.noteOut.pop())
+    }
+
     /// MPE out's source (W5b): only the chosen slot's notes are timed into `noteOut`, at their
     /// sample, live keys included; a stop sends its all-notes-off; nothing while none is chosen.
     func testNoteOutCarriesOnlyTheChosenSlotsNotesAndItsRelease() throws {
