@@ -1,0 +1,143 @@
+name: One-time CI identity recovery for build 10106
+on:
+  push:
+    branches: [codex/ci-identity-10101-20261212]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  recover:
+    if: >-
+      github.repository == 'vibrationalforce/Echoelmusic' &&
+      github.ref == 'refs/heads/codex/ci-identity-10101-20261212' &&
+      github.event.created && github.event.before == '0000000000000000000000000000000000000000' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: apple-signing
+      cancel-in-progress: false
+    steps:
+      - name: Verify the build and retire only its pinned CI development identity
+        env:
+          READ_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: /usr/bin/python3 -I {0}
+        run: |
+          """One CI identity, one attempt, no fallback certificate or redirects."""
+          import base64, datetime as dt, hashlib, http.client, json, os, re, time
+          from cryptography import x509
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+          REPO = '/repos/vibrationalforce/Echoelmusic'
+          PHONE = '9db25c4a49db4c04e9c8b9c8134203180a01b085'
+          STUDIO = '0d86ef229782a18d99b8600b0aa7fc259091baf9'
+          WATCH = '991aa5d4ba0566abcb740faf87e69e799f792cef'
+          BASE = '9d0e02f95e15a306c2eef6aea031277685022467'
+          # SHA-256 of the entire certificate resource ID installed by job 146245956482.
+          PIN = '8f916a662ff4270788e503ae6c585cee9ee6514b637b3ee9199b90b9faa1de87'
+          UTC = dt.timezone.utc
+
+          def require(test, reason):
+              if not test:
+                  raise SystemExit('::error::Stop: ' + reason)
+
+          def call(host, path, token, method='GET', expected=200):
+              con = http.client.HTTPSConnection(host, timeout=12)
+              try:
+                  con.request(method, path, headers={'Authorization': 'Bearer ' + token,
+                              'User-Agent': 'EchoelStudio-10101-identity-check'})
+                  result = con.getresponse()
+                  require(result.status == expected, f'{host} {method}, HTTP {result.status}. Inspect before any further action.')
+                  return json.loads(result.read()) if expected == 200 else {}
+              finally:
+                  con.close()
+
+          def github():
+              def get(path):
+                  return call('api.github.com', REPO + path, os.environ['READ_TOKEN'])
+              require(get('/git/ref/heads/codex/ci-identity-review-20261212')['object']['sha'] == os.environ['GITHUB_SHA'], 'unreviewed revision')
+              for branch, sha in [('iphone-testflight-parallel-20261212', PHONE),
+                                  ('release-integration-20261212', STUDIO),
+                                  ('watch-receipt-errors-20261212', WATCH)]:
+                  require(get('/git/ref/heads/codex/' + branch)['object']['sha'] == sha, 'branch moved')
+              for run, head in [(47701353809, BASE), (48996756168, PHONE),
+                                (49001008573, STUDIO), (49001014475, STUDIO),
+                                (49010865603, WATCH), (49010865666, WATCH),
+                                (49010862111, WATCH), (49010865690, WATCH)]:
+                  info = get(f'/actions/runs/{run}')
+                  require(info['head_sha'] == head and info['status'] == 'completed'
+                          and info['conclusion'] == 'success', f'check {run} incomplete or unsuccessful')
+              tf = get('/actions/runs/48996756163')
+              require(tf['head_sha'] == PHONE and tf['run_number'] == 106 and tf['run_attempt'] == 1
+                      and tf['status'] == 'completed' and tf['conclusion'] == 'failure', 'attempt changed')
+              job = get('/actions/jobs/150716875084')
+              steps = {step['name']: step['conclusion'] for step in job['steps']}
+              require(job['run_id'] == 48996756163 and job['head_sha'] == PHONE
+                      and steps['Setup signing certificates'] == 'failure'
+                      and steps['Archive'] == steps['Export & upload to TestFlight'] == 'skipped', 'archive state')
+              print('Checks passed. The first attempt stopped before archive.')
+
+          def apple_token():
+              def b64(data):
+                  return base64.urlsafe_b64encode(data).rstrip(b'=')
+              def packed(data):
+                  return b64(json.dumps(data, separators=(',', ':')).encode())
+              now = int(time.time())
+              key = serialization.load_pem_private_key(os.environ['ASC_KEY_CONTENT'].encode(), password=None)
+              require(isinstance(key.curve, ec.SECP256R1), 'signing key')
+              body = packed({'alg':'ES256','kid':os.environ['ASC_KEY_ID'],'typ':'JWT'}) + b'.' + packed({
+                  'iss':os.environ['ASC_ISSUER_ID'], 'iat':now-10, 'exp':now+180, 'aud':'appstoreconnect-v1'})
+              r,s = utils.decode_dss_signature(key.sign(body, ec.ECDSA(hashes.SHA256())))
+              return (body + b'.' + b64(r.to_bytes(32,'big') + s.to_bytes(32,'big'))).decode()
+
+          def pinned(row):
+              cid = row['id']
+              return bool(re.fullmatch('[A-Z0-9]{6}DGR6', cid) and hashlib.sha256(cid.encode()).hexdigest() == PIN
+                          and row['type'] == 'certificates' and row['attributes']['certificateType'] == 'DEVELOPMENT')
+
+          def verify_identity(detail):
+              require(pinned(detail), 'wrong identity or type')
+              attrs = detail['attributes']
+              cert = x509.load_der_x509_certificate(base64.b64decode(''.join(attrs['certificateContent'].split()), validate=True))
+              def values(oid):
+                  return [v.value for v in cert.subject.get_attributes_for_oid(oid)]
+              require(values(x509.NameOID.ORGANIZATIONAL_UNIT_NAME) == [os.environ['TEAM_ID']], 'team differs')
+              names = values(x509.NameOID.COMMON_NAME)
+              require(len(names) == 1 and names[0].startswith('Apple Development: Created via API ('), 'not the CI identity')
+              start = cert.not_valid_before_utc if hasattr(cert,'not_valid_before_utc') else cert.not_valid_before.replace(tzinfo=UTC)
+              require(dt.datetime(2026,12,5,20,3,tzinfo=UTC) <= start <= dt.datetime(2026,12,6,21,5,tzinfo=UTC), 'issuance date')
+
+          def execute():
+              now = dt.datetime.now(UTC)
+              require(dt.datetime(2026,12,12,18,tzinfo=UTC) <= now < dt.datetime(2026,12,14,0,tzinfo=UTC), 'expired')
+              github()
+              token = apple_token()
+              def asc(path, method='GET', expected=200):
+                  return call('api.appstoreconnect.apple.com', '/v1/' + path, token, method, expected)
+              query = 'builds?filter%5Bapp%5D=6757957358&filter%5BpreReleaseVersion.version%5D=1.0&filter%5Bversion%5D='
+              previous = asc(query + '10101')['data']
+              require(len(previous) == 1 and previous[0]['attributes']['processingState'] == 'VALID', '10101 unavailable')
+              require(asc(query + '10106')['data'] == [], '10106 already present')
+              page = asc('certificates?filter%5BcertificateType%5D=DEVELOPMENT&limit=200')
+              require(not page['links'].get('next'), 'partial result')
+              matches = [row for row in page['data'] if pinned(row)]
+              require(len(matches) == 1, 'pinned identity absent or ambiguous')
+              path = 'certificates/' + matches[0]['id']
+              detail = asc(path)['data']
+              verify_identity(detail)
+              require(detail['id'] == matches[0]['id'], 'response changed')
+              print('Matched one development identity ending DGR6. No other identity selected.', flush=True)
+              asc(path, 'DELETE', 204)
+              asc(path, 'GET', 404)
+              print('DGR6 revocation confirmed. Do not repeat this workflow.')
+
+          if __name__ == '__main__':
+              try:
+                  execute()
+              except Exception as error:
+                  raise SystemExit('::error::Stopped. Reconcile before any retry. ' + type(error).__name__) from None
