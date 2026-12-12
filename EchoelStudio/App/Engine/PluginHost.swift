@@ -141,6 +141,7 @@ final class PluginHost {
 
     private struct Request {
         let component: PluginComponent
+        var state: Data?
         let sampleRate: Double
         let number: Int
     }
@@ -345,8 +346,8 @@ final class PluginHost {
         // not survive that): the unit is dropped and loaded again below, and `prepare` applies the
         // settings before its render resources exist — the path a changed plugin already takes.
         func settingsChanged(_ slot: Slot) -> Bool {
-            guard let state = wanted[slot]?.state else { return false }
-            return state != syncedState[slot]
+            // Undo of the first edit restores factory defaults (nil) too.
+            wanted[slot]?.state != syncedState[slot]
         }
         for (slot, entry) in loaded where wanted[slot]?.component != entry.component || entry.sampleRate != sampleRate
             || settingsChanged(slot) {
@@ -359,9 +360,17 @@ final class PluginHost {
             syncedState[slot] = nil
             changed = true
         }
-        for (slot, request) in requests where wanted[slot]?.component != request.component || request.sampleRate != sampleRate {
-            requests[slot] = nil
-            loading.remove(slot)
+        for (slot, request) in requests {
+            guard let target = wanted[slot], target.component == request.component,
+                  request.sampleRate == sampleRate else {
+                requests[slot] = nil
+                loading.remove(slot)
+                continue
+            }
+            // Instantiation is asynchronous. Apply the latest edit (including
+            // an undo to nil) before allocating render resources, without
+            // creating a second instance of the same unit.
+            if request.state != target.state { requests[slot]?.state = target.state }
         }
         failed = failed.filter { wanted[$0.key]?.component == $0.value }
         refused = refused.filter { failed[$0] != nil }
@@ -403,7 +412,7 @@ final class PluginHost {
     private func load(_ component: PluginComponent, for slot: Slot, state: Data?, sampleRate: Double) {
         requestCount += 1
         let number = requestCount
-        requests[slot] = Request(component: component, sampleRate: sampleRate, number: number)
+        requests[slot] = Request(component: component, state: state, sampleRate: sampleRate, number: number)
         loading.insert(slot)
         log.info("plugin: load \(component.name, privacy: .public)")
         let description = AudioComponentDescription(componentType: component.type, componentSubType: component.subtype,
@@ -411,8 +420,7 @@ final class PluginHost {
                                                     componentFlagsMask: 0)
         Task { [weak self] in
             let answer = await Self.instantiate(description)
-            self?.finish(answer.unit, failure: answer.failure, timedOut: answer.timedOut, slot: slot, number: number,
-                         state: state)
+            self?.finish(answer.unit, failure: answer.failure, timedOut: answer.timedOut, slot: slot, number: number)
         }
     }
 
@@ -429,10 +437,10 @@ final class PluginHost {
         }
     }
 
-    private func finish(_ unit: AUAudioUnit?, failure: String?, timedOut: Bool = false, slot: Slot, number: Int,
-                        state: Data?) {
+    private func finish(_ unit: AUAudioUnit?, failure: String?, timedOut: Bool = false, slot: Slot, number: Int) {
         // An answer to a request that was replaced or withdrawn changes nothing.
         guard let request = requests[slot], request.number == number else { return }
+        let state = request.state
         requests[slot] = nil
         loading.remove(slot)
         guard let unit else {
