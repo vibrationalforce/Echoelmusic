@@ -4,6 +4,8 @@
 
 **Snapshot 2026-12-12.** A handover for Claude Code and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.
 
+[Product and release audit](PRODUCT_RELEASE_AUDIT_2026-12-12.md) covers the native code at `9d4bc335` and the [public site](https://echoelmusic.com/) at `5a33237f`. Historical device and source states below retain their original scope.
+
 The release candidate starts at `main@8adc6e4b`. The [combined source](https://github.com/vibrationalforce/Echoelmusic/commit/acb2fb9bc21abaa2029485c94a1aae71ce22157e) includes #631 with Genesis, EchoelAI and touch controls, #612, #614, #622, #625–626, #628, #632–636. The feature rows retain their original evidence. The Field controls below were located again after integration. The website and product require separate distribution checks.
 
 **Not a completion percentage.** Each action carries six separate dimensions. A step in one dimension never implies another: a file is not a feature, a green test is not a device result, and a VALID upload is not an installed app.
@@ -157,7 +159,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 | ST-181 | **VoiceOver magic tap** — Play or stop with a two-finger double tap | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-182 | **Keyboard shortcuts in the note editor** — Select all, duplicate, copy and paste notes with the keyboard | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-183 | **Scroll past parameter tiles without editing the song** — Swipe up or down from a Master Effects value, then adjust one value deliberately and undo it. | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `FIX_NOT_IN_BUILD` | `SOURCE_CANDIDATE` | [pr630](https://github.com/vibrationalforce/Echoelmusic/pull/630) |
-| ST-188 | **Use the public site menu with a keyboard on a short screen** — Open, traverse and close mobile navigation. Resize to desktop and continue from the navigation. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `BROWSER_ACTION_PASS` | `BROWSER_OUTPUT_READ` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr632Website](https://github.com/vibrationalforce/Echoelmusic/pull/632Website) |
+| ST-188 | **Use the public site menu with a keyboard on a short screen** — Reach Features, Artist and Support directly with keyboard or touch, then use the logo to return home. Search the matrix or open groups without scripts. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `BROWSER_ACTION_PASS` | `BROWSER_OUTPUT_READ` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr641Website](https://github.com/vibrationalforce/Echoelmusic/pull/641Website) |
 
 ### ai (12)
 

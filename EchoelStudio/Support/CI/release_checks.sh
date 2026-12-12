@@ -19,6 +19,8 @@ python3 scripts/beta_platforms.py --selftest
 python3 scripts/beta_platforms.py
 python3 scripts/sales_offer.py
 python3 scripts/storefront.py
+python3 scripts/public_features.py --current
+python3 scripts/tests/site_consistency.py
 python3 scripts/tests/test_storefront.py
 python3 docs/research/av-jam/jam_simulation.py
 # Generated pages must be identical to what the app embeds, including the reviewed sources.

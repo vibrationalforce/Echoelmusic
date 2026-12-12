@@ -1,0 +1,68 @@
+/* One set of links, including touch, keyboard, large text and script-free views. */
+:root { --rail: min(89%, 1280px); --paper: #f6f5f0; --muted: #bbbcbf; --rule: #303033; --label: var(--paper); --space-top: clamp(2rem, 6svh, 4rem); }
+html { scroll-padding-top: 1.5rem; }
+.nav { max-width: 100vw; background: var(--bg); color: var(--paper); }
+.nav-bar, .base, .landing { width: var(--rail); margin-inline: auto; }
+.nav-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 1rem; min-height: 84px; padding-block: 6px; }
+.nav-logo, .nav-links a { min-height: 48px; display: inline-flex; align-items: center; }
+.nav-logo { font-size: 1.32rem; font-weight: 700; gap: .36rem; letter-spacing: -.025em; }
+.nav-logo svg { width: 40px; height: 40px; margin-left: -8px; flex: none; }
+.nav-links { display: flex; align-items: center; gap: 0 clamp(1.35rem,3vw,3rem); flex-wrap: wrap; }
+.nav-links a { min-width: 48px; justify-content: center; font-size: 1.04rem; }
+.nav-links a:hover, .nav-links a[aria-current] { text-decoration: underline; text-underline-offset: .36rem; text-decoration-color: var(--label); text-decoration-thickness: 2px; }
+body { min-height: 100svh; display: flex; flex-direction: column; font-size: 1rem; color: var(--paper); }
+main { flex: 1; min-width: 0; }
+.subpage, main.page { width: var(--rail); padding: var(--space-top) 0 4rem; overflow-wrap: anywhere; }
+main > h1, .subpage-hero h1, .subpage > h1 { font-size: clamp(2.4rem, 5vw, 4rem); font-weight: 700; line-height: 1.04; letter-spacing: -.035em; }
+footer.base { border-top: 1px solid var(--rule); display: block; position: relative; padding: .7rem 0;
+    font-size: .94rem; color: var(--muted); }
+.foot-row { margin-right: 5.2rem; display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0 1.6rem; }
+.foot-row small { margin-right: auto; font-size: inherit; }
+.base a, .directory summary { min-height: 48px; min-width: 48px; display: inline-flex; align-items: center; }
+.directory summary { position: absolute; right: 0; top: .7rem; font-weight: 400; padding: 0; cursor: pointer; list-style: none; gap: .5rem; }
+.directory summary::-webkit-details-marker { display:none; }
+.directory summary::after { content: '+'; }
+.directory[open] summary::after { content: '−'; }
+.directory nav { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 12rem),1fr)); gap: 0 1rem; }
+
+.base a:hover, .base a[aria-current], .directory summary:hover { color: var(--paper); text-decoration: underline; text-underline-offset: .25em; }
+@media (prefers-reduced-motion: no-preference) {
+    .nav-logo svg g path { transform-box: fill-box; transform-origin: center; animation: echo-wave 2.7s ease-in-out 1; }
+    .nav-logo svg g path:nth-child(2) { animation-delay: .16s; }
+    .nav-logo svg g path:nth-child(3) { animation-delay: .32s; }
+    @keyframes echo-wave {
+        0%, 50%, 100% { transform: scaleY(1); }
+        25%, 75% { transform: scaleY(-1); }
+    }
+}
+@media (max-width: 800px) {
+    footer.base { font-size: .88rem; }
+    .foot-row { margin-right: 4.1rem; justify-content: space-between; gap: 0 .4rem; }
+    .base .foot-row a { min-width: 44px; }
+    .foot-row small { display: none; }
+}
+.nav-bar a:focus-visible, :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+@media (max-width: 23rem) {
+    .foot-row { margin-right: 0; }
+    .directory summary { position: static; }
+}
+@media (max-width: 660px) {
+    .nav-bar { min-height: 68px; gap: 0 8px; }
+    .nav-logo { font-size: 1.05rem; }
+    .nav-links { gap: 0 1rem; }
+    .nav-links a { font-size: 1rem; }
+}
+@media (max-width: 490px) {
+    .nav-logo { font-size: 1rem; gap: 0; }
+    .nav-links { gap: 0 .85rem; }
+}
+@media (max-width: 374px) {
+    .nav-logo { min-width: 48px; }
+    .nav-logo svg { width: 44px; height: 44px; }
+    .nav-logo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .nav-links { flex: 1; justify-content: space-between; gap: 0 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; }
+}

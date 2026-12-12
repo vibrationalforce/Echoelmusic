@@ -20,8 +20,8 @@
     "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git.",
     "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass.",
     "newest_valid_build": 10101,
-    "working_product_revision": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "working_website_revision": "52eac2cab9b0367865f99b7adbee4dd535d3da5d",
+    "working_product_revision": "9d4bc335be517f20f06c566a76f8af04e3d45b42",
+    "working_website_revision": "5a33237f29d06789751f585a857cbbe526d96bba",
     "local_test_observation": {
       "source": "178366a14735ce98304be6aeda3e49939270bd76",
       "toolchain": "Swift 6.2.3 Linux x86_64",
@@ -61,6 +61,35 @@
         "WebKit"
       ],
       "browser_action": "Open, edit, save and reopen a musician's own .echoel project."
+    },
+    "quality_audit": {
+      "source": "9d4bc335be517f20f06c566a76f8af04e3d45b42",
+      "website": "5a33237f29d06789751f585a857cbbe526d96bba",
+      "report": "PRODUCT_RELEASE_AUDIT_2026-12-12.md",
+      "linux": {
+        "Core": {
+          "executed": 2123,
+          "skipped": 2,
+          "failed": 0
+        },
+        "DSP": {
+          "executed": 912,
+          "skipped": 0,
+          "failed": 0
+        },
+        "Engine": {
+          "executed": 927,
+          "skipped": 0,
+          "failed": 0
+        }
+      },
+      "RT2": {
+        "runs": 3,
+        "blocks": 6552,
+        "over_budget": 3,
+        "mode": "offline",
+        "host": "Linux x86_64"
+      }
     }
   },
   "provenance_refs": {
@@ -93,7 +122,8 @@
     "pr631Knowledge": "a3cb642c0573662748046762e0f57ea50f17d8b4",
     "pr631WorkstationHost": "1365377e1373b403011e856dac3d6e500c00648b",
     "pr632WorkstationWebsite": "52eac2cab9b0367865f99b7adbee4dd535d3da5d",
-    "releaseIntegration": "acb2fb9bc21abaa2029485c94a1aae71ce22157e"
+    "releaseIntegration": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
+    "pr641Website": "5a33237f29d06789751f585a857cbbe526d96bba"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -870,7 +900,7 @@
       "baseline_evidence": "S",
       "independent_acceptance": "four-track edit, save, reopen, launch",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "Independent physical/host verification pending",
+      "open_gap": "On iPhone, verify that a clip selection and timeline scrolling survive loop edits at high text sizes. Confirm the same audio boundaries after reopening the song.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1129,7 +1159,7 @@
       "baseline_evidence": "C #526 #528 #558",
       "independent_acceptance": "loop wrap and tempo transitions",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
+      "open_gap": "The song loop in App/Views/ArrangeView.swift uses a 22 pt strip. Provide independent start and end controls without dragging. Verify bars 5 to 8, reverse drag, recording locks, VoiceOver and repeat boundaries. Test tempo following separately.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1516,7 +1546,7 @@
       "baseline_evidence": "S",
       "independent_acceptance": "deterministic accumulation, source loss",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent physical/host verification pending",
+      "open_gap": "From Modulate, selecting an existing source and target does nothing. Make its depth and removal reachable there. Show signal state and verify one reversible mapping with a lost and restored signal.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1897,7 +1927,7 @@
       "baseline_evidence": "S. The camera pulse source runs after opt-in.",
       "independent_acceptance": "permission, reacquisition and signal loss on a real iPhone",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Independent physical/host verification pending",
+      "open_gap": "Measure loss and reacquisition on hardware after occlusion and after the camera is interrupted. Separate missing frames from low signal quality. Verify a neutral destination while unavailable and bounded resumption on a fresh measurement.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -9187,14 +9217,14 @@
       "id": "ST-188",
       "domain": "accessibility",
       "feature": "Use the public site menu with a keyboard on a short screen",
-      "musician_action": "Open, traverse and close mobile navigation. Resize to desktop and continue from the navigation.",
+      "musician_action": "Reach Features, Artist and Support directly with keyboard or touch, then use the logo to return home. Search the matrix or open groups without scripts.",
       "status": "SOURCE_CANDIDATE",
-      "evidence_ref": "pr632Website",
+      "evidence_ref": "pr641Website",
       "code_owner": "docs/index.html",
-      "baseline_evidence": "26 actual public pages in Chromium, Firefox and WebKit. Closed dialogs restore focus and the header scrolls out of the way on phones.",
-      "independent_acceptance": "Repeat on physical iPhone with VoiceOver, large text and the artist page.",
+      "baseline_evidence": "Checked 28 public page headers on Chromium, Firefox and WebKit. Live browser verification included ST-019, Artist, Support and home. Chromium also upgraded from 10.37 and navigated offline.",
+      "independent_acceptance": "Repeat in Safari on a physical iPhone with VoiceOver, larger text, portrait and landscape, including the footer disclosure.",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Physical-device accessibility and live deployment.",
+      "open_gap": "Physical iPhone and VoiceOver acceptance remains open. Browser checks do not certify the app.",
       "trace": "NOT_FULLY_CORRELATED",
       "ownership_check": "WEBSITE_TREE",
       "ownership_ref": "pr632Website",
@@ -9204,11 +9234,11 @@
         },
         "integration": {
           "state": "ENTRY_PARTIAL",
-          "tree": "pr632Website"
+          "tree": "pr641Website"
         },
         "automated_tests": {
           "state": "BROWSER_ACTION_PASS",
-          "ci_ref": "pr632Website",
+          "ci_ref": "pr641Website",
           "classes": []
         },
         "independent_validation": {
@@ -9574,6 +9604,7 @@
   "narrative": {
     "preamble": [
       "**Snapshot 2026-12-12.** A handover for Claude Code and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
+      "[Product and release audit](PRODUCT_RELEASE_AUDIT_2026-12-12.md) covers the native code at `9d4bc335` and the [public site](https://echoelmusic.com/) at `5a33237f`. Historical device and source states below retain their original scope.",
       "The release candidate starts at `main@8adc6e4b`. The [combined source](https://github.com/vibrationalforce/Echoelmusic/commit/acb2fb9bc21abaa2029485c94a1aae71ce22157e) includes #631 with Genesis, EchoelAI and touch controls, #612, #614, #622, #625–626, #628, #632–636. The feature rows retain their original evidence. The Field controls below were located again after integration. The website and product require separate distribution checks.",
       "**Not a completion percentage.** Each action carries six separate dimensions. A step in one dimension never implies another: a file is not a feature, a green test is not a device result, and a VALID upload is not an installed app.",
       "**Privacy boundary:** the private repository holds founder decisions and research. This public matrix holds only public technical facts and opaque references."
