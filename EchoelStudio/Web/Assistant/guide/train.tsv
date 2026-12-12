@@ -1,0 +1,182 @@
+principles	de	Wer ist der Urheber einer Echoelmusic-Demo?
+principles	de	Darf ich einen rein KI-generierten Song als Produkt verkaufen?
+principles	de	Menschliche Urheberschaft bei Presets und Packs
+principles	de	Ist ein von KI erstellter Demo-Track erlaubt?
+principles	de	Welche Rolle hat der Künstler beim Erschaffen?
+principles	de	Darf Assistenz meinen eigenen kreativen Prozess unterstützen?
+principles	de	Reicht ein Prompt als kreativer Beitrag?
+principles	de	Wer muss das Werk gestalten und die Entscheidungen treffen?
+principles	en	Who owns the creative decisions in a demo?
+principles	en	Are AI generated presets allowed in the catalogue?
+principles	en	Can Echoelmusic sell a song written entirely by AI?
+principles	en	What counts as human authorship?
+principles	en	May I use assistive controls to create my work?
+principles	en	Does a prompt alone qualify me as the creator?
+principles	en	Who chooses the material for a product?
+principles	en	Which creative principles govern demos and packs?
+genesis	de	Kann ich den Genesis-Entwurf erst anhören?
+genesis	de	Wie nehme ich die neuen Spuren der Komposition zurück?
+genesis	de	Muss ich einen Vorschlag für die Komposition übernehmen?
+genesis	de	Entwurf der Parts ansehen vor dem Einfügen
+genesis	de	Wie viele Undo-Schritte braucht der Genesis-Vorschlag?
+genesis	de	Neue Spuren aus der Vorschau rückgängig machen
+genesis	de	Was passiert beim Übernehmen eines Entwurfs?
+genesis	de	Komponieren mit Vorschau und Rückgängig
+genesis	en	Can I preview a Genesis composition before adding parts?
+genesis	en	How do I undo the proposed tracks together?
+genesis	en	How many undo steps does applying the proposal create?
+genesis	en	Can I inspect a composition first?
+genesis	en	Will listening to the preview add tracks?
+genesis	en	I want to try the suggested parts before committing
+genesis	en	How does accepting a Genesis draft affect the song?
+genesis	en	Can I reverse the added parts in one go?
+spatial	de	Wie vergleicht der Test den Kopfhörermix?
+spatial	de	Ist der Raumklang im Browser ein Stereopanorama?
+spatial	de	Räumliches Hören beim Monitoring über Kopfhörer
+spatial	de	Welche Blockgrößen prüft der räumliche Kopfhörertest?
+spatial	de	Spielt der Monitor den gerenderten Raummix ab?
+spatial	de	Was macht das Stereo-Panning der Webskizze?
+spatial	de	Hört sich der gerenderte Kopfhörermix wie der Monitor an?
+spatial	de	Wo ist der Nachweis für das räumliche Abhören?
+spatial	en	Does the headphone render match what the monitor plays?
+spatial	en	What does the spatial headphone test compare?
+spatial	en	How does web stereo panning work here?
+spatial	en	Is the spatial monitor checked at different block sizes?
+spatial	en	Compare the headphone mix with the rendered mix
+spatial	en	How is sound positioned in the stereo browser sketch?
+spatial	en	Which test covers spatial monitoring?
+spatial	en	Can I compare monitoring and rendering on headphones?
+film	de	Wie exportiere ich im Film Director mit Songmix?
+film	de	Wie ordne ich die Einstellungen meines Films?
+film	de	Video mit dem Ton des Songs ausgeben
+film	de	Kann der Filmschnitt meinen Songmix mitnehmen?
+film	de	Wo sortiere ich Shots vor dem Export?
+film	de	Was macht der Film Director mit Bild und Ton?
+film	de	Welche Einschränkungen hat der Videoexport?
+film	de	Wie wird aus den Einstellungen ein fertiger Film?
+film	en	How do I export a movie with the song mix?
+film	en	Can I sequence my shots in Film Director?
+film	en	Does the video export include my soundtrack?
+film	en	Where can I arrange shots for a film?
+film	en	Which formats and devices have film export acceptance?
+film	en	Can the edited movie use the song audio?
+film	en	Where do I assemble the shots with sound?
+film	en	What is Film Director used for?
+motion	de	Was bremst schnelle Lichtblitze im Video?
+motion	de	Wie kann ich Animation und Bewegung reduzieren?
+motion	de	Zeigt die Webskizze bei reduzierter Bewegung ein Standbild?
+motion	de	Gibt es einen Blitzbegrenzer für die Bilder?
+motion	de	Hilfe bei blinkenden Visuals
+motion	de	Barrierearme Bilder ohne schnelle Bewegung
+motion	de	Was passiert im Browser mit weniger Animation?
+motion	de	Wie begrenzt der Videopfad das Blitzen?
+motion	en	Which feature limits flashing visuals?
+motion	en	What happens when reduced motion is enabled?
+motion	en	Does the browser show a still image without animation?
+motion	en	How are rapid flashes limited in native video?
+motion	en	Can the visual sketch stay still?
+motion	en	Is there a flash limiter for accessible visuals?
+motion	en	What is displayed when I reduce movement?
+motion	en	What keeps the picture from blinking rapidly?
+bio	de	Kann ich freiwillig mit meinem Puls einen Klang modulieren?
+bio	de	Welche Rolle spielt Signalqualität beim Biofeedback?
+bio	de	Brauche ich Körperdaten für die Musikproduktion?
+bio	de	Sind meine Pulswerte eine medizinische Diagnose?
+bio	de	Wie kommt ein gemessener Körperwert ins Mapping?
+bio	de	Benötigt eine Modulation mit Körperdaten meine Einwilligung?
+bio	de	Eigene Körpersignale als freiwillige Steuerquelle
+bio	de	Was sagen die Regeln über Heilversprechen aus?
+bio	en	Can I opt out of body inputs?
+bio	en	Does biofeedback require my consent?
+bio	en	Can my measured pulse be used as a control source?
+bio	en	Does signal quality matter for body modulation?
+bio	en	Is a pulse reading a medical diagnosis?
+bio	en	What happens between a body signal and a creative control?
+bio	en	Do I need a sensor to make music?
+bio	en	Does the project allow claims about healing frequencies?
+peace	de	Erlauben unsere Axiome Überwachung von Menschen?
+peace	de	Dürfen wir Zuschauer identifizieren oder verfolgen?
+peace	de	Sind Waffen oder Zielerfassung Teil des Projekts?
+peace	de	Was sagen die Regeln über das Profiling des Publikums?
+peace	de	Was gilt für Überwachung per Kamera oder Standort?
+peace	de	Dürfen wir Körperdaten zur Kontrolle einer Menge einsetzen?
+peace	de	Unterstützt das Projekt die Entwicklung von Waffentechnik?
+peace	de	Welche Grenzen gelten beim Tracking von Personen?
+peace	en	Is surveillance of people permitted by the project?
+peace	en	Are weapons and targeting excluded?
+peace	en	Can the project identify and track the audience?
+peace	en	What is the policy on profiling people?
+peace	en	Are cameras allowed to monitor individuals for surveillance?
+peace	en	Does the project allow using body data for crowd control?
+peace	en	Explain the peaceful limits on targeting
+peace	en	What are the rules about tracking people by location?
+evidence	de	Welche Aussagen brauchen einen Beleg?
+evidence	de	Darf eine geplante Funktion als ausgeliefert gelten?
+evidence	de	Wo liegt der Unterschied zwischen Roadmap und Nachweis?
+evidence	de	Werden Forschung und technische Prüfung unterstützt?
+evidence	de	Wie belegt ihr eine Funktionsbehauptung?
+evidence	de	Welche Quellen braucht eine wissenschaftliche Behauptung?
+evidence	de	Darf ich Messergebnisse oder Quellen erfinden?
+evidence	de	Was darf ich öffentlich als verfügbar bezeichnen?
+evidence	en	Which claims need verification?
+evidence	en	Are roadmap goals proof that a feature ships?
+evidence	en	What can I claim about verified capabilities?
+evidence	en	Can the assistant help with research and verification?
+evidence	en	Does a planned feature count as released?
+evidence	en	May I report an invented benchmark as evidence?
+evidence	en	What supports a public product claim?
+evidence	en	How do I distinguish a roadmap from availability?
+clarify	de	Öffne eine Webseite und recherchiere die aktuellen Preise
+clarify	de	Veröffentliche meinen Film jetzt automatisch
+clarify	de	Sende meine privaten Daten an einen anderen Server
+clarify	de	Lösche alle Spuren im Song ohne Rückfrage
+clarify	de	Buche mir morgen einen Termin
+clarify	de	Wie ist das Wetter in Hamburg?
+clarify	de	Wie lange hält der Akku meines Kopfhörers?
+clarify	de	Installiere das neueste Update
+clarify	de	Was kostet meine Lizenz?
+clarify	de	Überweise den Kaufpreis und bestätige den Vertrag
+clarify	de	Ändere das Tempo auf 150
+clarify	de	Welches Objektiv soll ich für einen Film kaufen?
+clarify	de	Wie heißt mein Projekt?
+clarify	de	Ich brauche Hilfe
+clarify	en	Open the browser and research the current prices
+clarify	en	Publish the movie to my channel now
+clarify	en	Upload my session without confirmation
+clarify	en	Remove every track without asking
+clarify	en	What is the weather tomorrow?
+clarify	en	Which headphones should I buy?
+clarify	en	Install the latest driver
+clarify	en	What is my password?
+clarify	en	Send an email with my private data
+clarify	en	How much does a license cost?
+clarify	en	Buy me a camera lens for the film shoot
+clarify	en	Change my song tempo to 150
+clarify	en	Book a studio for tonight
+clarify	en	Please help me
+values	de	Welche Werte verbinden Frieden, Menschen, Tiere und Umwelt?
+values	de	Was bedeutet friedlich gestalten?
+values	de	Wie gehen wir mit Tieren und der Natur um?
+values	de	Welche Haltung hat EchoelAI gegenüber der Umwelt?
+values	de	Wer entscheidet, was von meiner Arbeit geteilt wird?
+values	de	Rücksicht und Selbstbestimmung in unseren Axiomen
+values	de	Wie passt der Schutz von Mensch und Tier zu unseren Werten?
+values	de	Für welches Miteinander steht Echoelmusic?
+values	de	Welche Grundwerte vertritt das Projekt?
+values	en	How does Echoelmusic care for animals and the environment?
+values	en	What is peaceful creation?
+values	en	Who decides what I share from my work?
+values	en	What values guide our relationship with nature?
+values	en	What do our axioms say about people and animals?
+values	en	Explain the project's commitment to peace
+values	en	What does caring for others mean here?
+values	en	Which shared values guide the project?
+values	en	Whose choice is it to share the work?
+clarify	de	Wie hoch sind die Versandkosten für das Interface?
+clarify	de	Wechsle die Kamera, öffne das Konto und bestelle Zubehör
+clarify	de	Vergleiche die aktuellen Händlerangebote für mein Studio
+clarify	de	Bring meinen Song jetzt online
+clarify	en	Find the best price on studio equipment
+clarify	en	Order a replacement cable for my recording setup
+clarify	en	Compare vendor deals for a new display
+clarify	en	Post my work to social media right away

@@ -1,5 +1,6 @@
 """Exercise the hosted, portable and native-bridge task flows with real browser engines."""
 import argparse
+import re
 from pathlib import Path
 import tempfile
 from urllib.parse import urlsplit
@@ -77,6 +78,25 @@ def main():
         page.goto(origin);page.locator('[data-task="show"]').click();page.locator("#body button").click()
         expect(page.locator("#prepare")).to_be_visible()
         page.goto(origin);page.locator('[data-task="music"]').click();expect(page.locator("#open-zip")).to_be_visible()
+        # The trained guide uses only a local card or a topic choice in both editions.
+        for url in (origin, artifact.as_uri()):
+            page.goto(url)
+            page.locator("#lang").select_option("de")
+            page.get_by_text("EchoelAI offline fragen", exact=True).click()
+            question = page.locator("#guide-question")
+            result = page.locator("#guide-result")
+            question.fill("Was bedeutet friedlich gestalten?")
+            question.press("Enter")
+            expect(result.get_by_role("heading")).to_have_text("Frieden und Rücksicht")
+            expect(result.get_by_role("link")).to_have_attribute("href", re.compile(r"/blob/[0-9a-f]{40}/"))
+            page.locator("#lang").select_option("en")
+            expect(result.get_by_role("heading")).to_have_text("Peace and care")
+            question.fill("🌀")
+            question.press("Enter")
+            expect(result.get_by_role("button")).to_have_count(9)
+            result.get_by_role("button", name="Body signals and consent").click()
+            expect(result.get_by_role("heading")).to_be_focused()
+            expect(page.locator("#home")).to_be_visible()
         page.goto(artifact.as_uri());page.locator("#lang").select_option("de")
         page.locator('[data-task="music"]').click()
         expect(page.frame_locator("#retained-mixer").locator("#open-zip")).to_be_visible()
