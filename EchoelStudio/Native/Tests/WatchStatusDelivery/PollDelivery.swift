@@ -88,6 +88,9 @@ enum PollDelivery {
                     wire.outgoing.count > index + 1 || remote.pending == nil
                 }
                 precondition(wire.outgoing.count == index + 2, "Lost command reply must trigger one receipt query")
+                if mode != "command-timeout" {
+                    precondition(remote.probeMessages.contains("delivery-error-2 " + action.rawValue + " " + id.uuidString))
+                }
                 let poll = request(index + 1)
                 precondition(poll.confirmationID == id && poll.client == command.client && poll.lease == command.lease)
                 precondition(remote.playing == nil && remote.lastCommand == nil && remote.command(action) == nil)
@@ -97,6 +100,13 @@ enum PollDelivery {
                 try await waitFor { remote.probeMessages.contains("callback status " + poll.id.uuidString) }
                 if mode == "command-disconnect" || mode == "command-missing" {
                     precondition(remote.lastCommand == nil, "Missing or stale receipt confirmed the command")
+                    if mode == "command-missing" {
+                        // Deliver the withheld packet once, after its confirmation poll has overtaken it.
+                        guard case .reply(let stale) = phone.begin(command, enabled: true, available: true,
+                                                                  playing: playing, now: command.sentAt + 1),
+                              stale.result == .refresh else { preconditionFailure("Overtaken command took effect") }
+                        precondition(wire.outgoing.count == index + 2)
+                    }
                     break
                 }
                 precondition(remote.lastCommand?.id == id && remote.playing == playing)

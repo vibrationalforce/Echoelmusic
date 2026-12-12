@@ -67,6 +67,7 @@ enum WatchTransportAcceptance {
         _ = reply(begin(request(.play, 10, afterSwitch), enabled: false), .off)
         for offset: TimeInterval in [-30, -6.007, -6, 6, 6.007, 30] { try checkClockOffset(offset) }
         try checkCommandReceipts()
+        checkOutOfOrderDelivery()
         let receipt = "Watch transport acceptance passed (pairing, opt-in, acknowledgement, duplicate, order, age, failure, reconnect, document/peer lease, exact command receipt, bounded JSON).\n"
         FileHandle.standardOutput.write(Data(receipt.utf8))
     }
@@ -84,10 +85,15 @@ enum WatchTransportAcceptance {
             return reply
         }
         guard let lease = status(request(.status, 1), playing: true).lease else { preconditionFailure("Missing lease") }
-        let stop = request(.stop, 2, lease: lease)
-        var poll = request(.status, 3, lease: lease)
+        let missing = request(.stop, 2, lease: lease)
+        var missingPoll = request(.status, 3, lease: lease)
+        missingPoll.confirmationID = missing.id
+        precondition(status(missingPoll, playing: false).commandReceipt == nil) // Stopped alone proves nothing.
+        guard case .reply(let late) = gate.begin(missing, enabled: true, available: true, playing: true, now: now),
+              late.result == .refresh else { preconditionFailure("An overtaken Stop was applied") }
+        let stop = request(.stop, 4, lease: lease)
+        var poll = request(.status, 5, lease: lease)
         poll.confirmationID = stop.id
-        precondition(status(poll, playing: false).commandReceipt == nil) // Stopped alone proves nothing.
         guard case .apply(false) = gate.begin(stop, enabled: true, available: true, playing: true, now: now) else {
             preconditionFailure("Stop was not applied")
         }
@@ -99,12 +105,12 @@ enum WatchTransportAcceptance {
               let receipt = readback.commandReceipt else { preconditionFailure("Missing recorded command") }
         precondition(receipt.verified(for: stop, poll: poll, response: readback)?.id == stop.id)
         precondition(status(poll, playing: true).commandReceipt == nil)
-        let ordinary = request(.status, 4, lease: lease)
+        let ordinary = request(.status, 6, lease: lease)
         precondition(status(ordinary, playing: false).commandReceipt == nil)
         precondition(receipt.verified(for: stop, poll: ordinary, response: readback) == nil)
         var otherID = poll; otherID.confirmationID = UUID()
         precondition(status(otherID, playing: false).commandReceipt == nil)
-        var otherLease = request(.status, 5, lease: UUID()); otherLease.confirmationID = stop.id
+        var otherLease = request(.status, 7, lease: UUID()); otherLease.confirmationID = stop.id
         precondition(status(otherLease, playing: false).commandReceipt == nil)
         precondition(receipt.verified(for: stop, poll: otherLease, response: readback) == nil)
         let wrong = WatchTransportCommandReceipt(id: stop.id, action: .play, lease: lease, playing: true)
@@ -118,22 +124,64 @@ enum WatchTransportAcceptance {
             preconditionFailure("Older status could not be decoded")
         }
         precondition(legacyStatus.commandReceipt == nil)
-        let play = request(.play, 6, lease: lease)
+        let play = request(.play, 8, lease: lease)
         guard case .apply(true) = gate.begin(play, enabled: true, available: true, playing: false, now: now) else {
             preconditionFailure("Play was not applied")
         }
         precondition(gate.finish(play, playing: true).result == .ready)
         precondition(status(poll, playing: false).commandReceipt == nil) // A newer command superseded Stop.
-        let latestStop = request(.stop, 7, lease: lease)
+        let latestStop = request(.stop, 9, lease: lease)
         guard case .apply(false) = gate.begin(latestStop, enabled: true, available: true, playing: true, now: now) else {
             preconditionFailure("New Stop was not applied")
         }
         precondition(gate.finish(latestStop, playing: true).result == .failed)
-        var failed = request(.status, 8, lease: lease); failed.confirmationID = latestStop.id
+        var failed = request(.status, 10, lease: lease); failed.confirmationID = latestStop.id
         precondition(status(failed, playing: false).commandReceipt == nil)
         gate.invalidate()
         let reconnect = status(poll, playing: false)
         precondition(reconnect.lease != lease && reconnect.commandReceipt == nil)
+    }
+
+    private static func checkOutOfOrderDelivery() {
+        var gate = WatchTransportGate()
+        let old = UUID(), next = UUID(), live = UUID()
+        func begin(_ request: WatchTransportRequest, playing: Bool = false) -> WatchTransportGate.Decision {
+            gate.begin(request, enabled: true, available: true, playing: playing, now: 102)
+        }
+        func status(_ client: UUID, _ sequence: UInt64 = 1, lease: UUID? = nil,
+                    confirming command: UUID? = nil) -> WatchTransportReply {
+            var poll = WatchTransportRequest(.status, client: client, sequence: sequence, lease: lease, now: 101)
+            poll.confirmationID = command
+            guard case .reply(let response) = begin(poll) else { preconditionFailure("Status changed playback") }
+            return response
+        }
+        let initial = status(old)
+        let play = WatchTransportRequest(.play, client: old, sequence: 2, lease: initial.lease, now: 100)
+        let answer = status(old, 3, lease: initial.lease, confirming: play.id)
+        precondition(answer.playing == false && answer.commandReceipt == nil)
+        guard case .reply(let late) = begin(play), late.result == .refresh else {
+            preconditionFailure("Overtaken Play started after the phone reported stopped")
+        }
+        // A stale lease must not consume the live sequence.
+        _ = status(old, 100, lease: UUID(), confirming: UUID())
+        let stop = WatchTransportRequest(.stop, client: old, sequence: 4, lease: initial.lease, now: 102)
+        guard case .apply(false) = begin(stop, playing: true) else { preconditionFailure("Stop was refused") }
+        gate.invalidate()
+        gate.invalidate()
+        precondition(status(next).result == .busy)
+        precondition(gate.finish(play, playing: true).result == .refresh)
+        precondition(status(next).result == .busy)
+        precondition(gate.finish(stop, playing: false).result == .refresh)
+        let resumed = status(old)
+        precondition(resumed.result == .ready && resumed.lease != initial.lease && resumed.commandReceipt == nil)
+        precondition(status(next).result == .ready)
+        let current = status(live)
+        precondition(status(old, 5, lease: resumed.lease).result == .refresh)
+        precondition(status(next).result == .refresh)
+        precondition(status(live).lease == current.lease)
+        let fresh = WatchTransportRequest(.play, client: live, sequence: 2, lease: current.lease, now: 102)
+        guard case .apply(true) = begin(fresh) else { preconditionFailure("Delayed poll displaced active client") }
+        precondition(gate.finish(fresh, playing: true).result == .ready)
     }
 
     private static func checkClockOffset(_ offset: TimeInterval) throws {
