@@ -96,7 +96,7 @@ struct ModulationLiveMeter: View {
 
     var body: some View {
         ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
-            let reading = currentReading()
+            let reading = route.enabled ? currentReading() : nil
             let added = Modulation.contribution(of: reading, depth: route.depth, curve: route.curve,
                                                 polarity: route.polarity)
             HStack(spacing: Theme.Space.xs) {
@@ -109,7 +109,7 @@ struct ModulationLiveMeter: View {
                 }
                 .frame(width: 64, height: 6)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
-                Text(reading == nil ? "Not measured" : NumberText.signed(added * 100, decimals: 1, unit: "%"))
+                Text(reading == nil ? idleLabel : NumberText.signed(added * 100, decimals: 1, unit: "%"))
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
                     .monospacedDigit()
@@ -119,9 +119,11 @@ struct ModulationLiveMeter: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Now")
             .accessibilityValue(reading.map { "source \(Int(($0 * 100).rounded())) percent, adds "
-                + NumberText.signed(added * 100, decimals: 1, unit: "percent") } ?? "not measured")
+                + NumberText.signed(added * 100, decimals: 1, unit: "percent") } ?? idleLabel)
         }
     }
+
+    private var idleLabel: String { route.enabled ? "Not measured" : "Mapping off" }
 
     /// The source's reading now: the body and the phone from the engine's inputs, the Bar LFO and
     /// the Bar Weave from the song position, the Envelope Follower from its unit, as the engine

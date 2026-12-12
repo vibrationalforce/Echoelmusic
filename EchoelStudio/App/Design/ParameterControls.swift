@@ -221,8 +221,18 @@ struct ParameterField: View {
 
     var body: some View {
         if let descriptor = store.project.descriptor(for: address), let stored = store.project.value(of: address) {
-            field(descriptor, value: passed ?? stored)
+            VStack(spacing: Theme.Space.xs) {
+                field(descriptor, value: passed ?? stored)
+                if showsBodyMapping { BodyMappingMenu(target: address) }
+            }
         }
+    }
+
+    // The mixer also draws empty sends. They start reaching the bus on the first level edit.
+    private var showsBodyMapping: Bool {
+        guard case .track(let id) = address.owner else { return false }
+        guard let bus = address.key.sendTarget else { return true }
+        return store.project.track(id)?.send(to: bus) != nil
     }
 
     private var owner: String { "\(address)" }

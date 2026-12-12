@@ -172,6 +172,7 @@ extension Modulation {
         case existing([ModulationRoute])
         case available
         case full
+        case preserved
     }
 
     public static func pair(_ source: ModulationSource, to target: ParameterAddress,
@@ -179,5 +180,45 @@ extension Modulation {
         let found = routes.filter { $0.source == source && $0.target == target }
         if !found.isEmpty { return .existing(found) }
         return routes.count < routeLimit ? .available : .full
+    }
+
+    /// Include routes preserved from newer songs. They occupy slots even if this build
+    /// cannot play their curve, and adding a second copy would change the newer song.
+    public static func pair(_ source: ModulationSource, to target: ParameterAddress, in project: Project) -> Pair {
+        let result = pair(source, to: target, in: project.modRoutes)
+        guard result == .available else { return result }
+        if project.storedRoutes.kept.contains(where: { part in
+            guard part.target == target, case .object(let fields) = part.raw else { return false }
+            return fields["source"] == .string(source.rawValue)
+        }) { return .preserved }
+        return project.storedRoutes.count < routeLimit ? .available : .full
+    }
+
+    /// The destinations compiled by the mixer and the currently playing instrument.
+    /// A descriptor can also exist for an inactive patch or a send with no bus tap.
+    public static func targets(for owner: ParameterAddress.Owner, in project: Project) -> [ParameterAddress] {
+        switch owner {
+        case .master: return [.masterVolume, .masterPan]
+        case .project: return []
+        case .track(let id):
+            guard let track = project.track(id), track.kind != .video else { return [] }
+            var targets: [ParameterAddress] = [.volume(id), .pan(id)]
+            targets += track.sends.map { .send(id, to: $0.target) }
+            if track.kind == .instrument {
+                targets += track.instrument.device.parameters.map { ParameterAddress(owner, $0.key) }
+            }
+            return targets
+        }
+    }
+
+    /// Both mapping menus recheck the song at activation, including after Undo or Open.
+    @MainActor public static func newRoute(_ source: ModulationSource, to target: ParameterAddress,
+                                           in store: ProjectStore, generation: Int) -> ModulationRoute? {
+        let project = store.project
+        guard store.documentGeneration == generation,
+              targets(for: target.owner, in: project).contains(target),
+              project.descriptor(for: target) != nil,
+              pair(source, to: target, in: project) == .available else { return nil }
+        return ModulationRoute(source: source, target: target, depth: 0.25)
     }
 }
