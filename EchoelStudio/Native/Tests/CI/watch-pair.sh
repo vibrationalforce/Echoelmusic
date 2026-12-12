@@ -145,14 +145,13 @@ if ! phone_reports watchAppInstalled; then
     cat "$phone_state"
     xcrun simctl shutdown "$watch"
     xcrun simctl bootstatus "$watch" -b
-    # A Watch-only reboot can leave the phone with its pre-install WCSession.
-    # Register first, then activate a fresh phone session before any command.
-    xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --register-watch-transport
-    start_phone
-    for ((i=0; i<15; i++)); do
-      if phone_reports watchAppInstalled; then break; fi
-      sleep 2
-    done
+    # Preserve the activated iPhone across the Watch boot, as in the paired
+    # run 48510089782. Killing both processes can discard a live connection
+    # while the installation flag still lags. Recover a lost phone once.
+    if ! kill -0 "$phone_pid" 2>/dev/null || ! phone_reports isPaired; then
+      echo "Phone session unavailable after Watch restart. Reactivating before transport."
+      start_phone
+    fi
     if ! phone_reports watchAppInstalled; then
       echo "::warning::Companion still unreported after registration. Require both transport receipts."
     fi

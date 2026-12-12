@@ -101,11 +101,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             if request.action == .status {
                 self.clearConnection("No reply from the iPhone.", keepingStatusDelivery: true)
             } else {
-                self.pending = nil
-                self.playing = nil
-                self.confirmation = (request, .now + WatchTransportClock.replyLimit)
-                self.status = "Checking the command with the iPhone…"
-                self.refresh()
+                self.checkReceipt(for: request)
             }
         }
         // WatchConnectivity calls both handlers on its own queue. In a main-actor method an
@@ -117,10 +113,27 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
                 guard let self else { return }
                 if self.statusDelivery?.id == request.id { self.statusDelivery = nil }
                 guard self.pending == request.id else { return }
+                if request.action != .status {
+                    self.checkReceipt(for: request)
+                    return
+                }
                 self.clearConnection("Could not reach the iPhone. Check Apple Watch Remote in Song → Connect.")
             }
         })
         return request.id
+    }
+
+    /// A failed reply can follow a successful transport change. Ask only for
+    /// its receipt on the same connection. Never issue the command again.
+    private func checkReceipt(for command: WatchTransportRequest) {
+        guard active, pending == command.id, command.action != .status,
+              command.client == client, let lease, lease == command.lease else { return }
+        timeout?.cancel()
+        pending = nil
+        playing = nil
+        confirmation = (command, .now + WatchTransportClock.replyLimit)
+        status = "Checking the command with the iPhone…"
+        refresh()
     }
 
     private func received(_ data: Data, for request: WatchTransportRequest, sent: ContinuousClock.Instant) {
@@ -146,7 +159,12 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
                 clearConnection("Incomplete reply from the iPhone.")
                 return
             }
-            if request.action == .status { phoneClock = clock }
+            if request.action == .status {
+                phoneClock = clock
+            } else if lease != request.lease || playing != (request.action == .play) {
+                clearConnection("The iPhone did not confirm this command.")
+                return
+            }
             self.lease = lease
             self.playing = playing
             status = playing ? "Playing on iPhone" : "Stopped on iPhone"

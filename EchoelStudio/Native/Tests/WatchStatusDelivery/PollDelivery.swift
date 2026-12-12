@@ -37,6 +37,74 @@ enum PollDelivery {
             wire.outgoing[index].reply(WatchTransportWire.encode(response))
         }
         precondition(first.action == .status)
+        if mode.hasPrefix("command-") {
+            var phone = WatchTransportGate()
+            func status(_ index: Int, playing: Bool) -> WatchTransportReply {
+                let poll = request(index)
+                precondition(poll.action == .status, "Recovery must never replay a command")
+                guard case .reply(let response) = phone.begin(poll, enabled: true, available: true,
+                                                               playing: playing, now: Date().timeIntervalSince1970) else {
+                    preconditionFailure("A status request changed playback")
+                }
+                return response
+            }
+            wire.outgoing[0].reply(WatchTransportWire.encode(status(0, playing: false)))
+            try await waitFor { remote.pending == nil }
+            var playing = false
+            for action in [WatchTransportAction.play, .stop] {
+                let index = wire.outgoing.count
+                guard let id = remote.command(action) else { preconditionFailure("Expected an enabled command") }
+                let command = request(index)
+                precondition(command.id == id && command.action == action)
+                if mode == "command-lease" || mode == "command-state" {
+                    let invalid = WatchTransportReply(id: id, result: .ready,
+                                                      lease: mode == "command-lease" ? UUID() : command.lease,
+                                                      playing: mode != "command-state")
+                    wire.outgoing[index].reply(WatchTransportWire.encode(invalid))
+                    try await waitFor { remote.pending == nil }
+                    precondition(remote.lastCommand == nil && remote.playing == nil, "Invalid reply confirmed Play")
+                    break
+                }
+                if mode != "command-missing" {
+                    guard case .apply(let desired) = phone.begin(command, enabled: true, available: true,
+                                                                  playing: playing, now: Date().timeIntervalSince1970) else {
+                        preconditionFailure("Expected one transport command")
+                    }
+                    playing = desired
+                    let result = phone.finish(command, playing: playing)
+                    precondition(result.result == .ready)
+                    if mode == "command-ok" {
+                        wire.outgoing[index].reply(WatchTransportWire.encode(result))
+                        try await waitFor { remote.pending == nil }
+                        precondition(remote.lastCommand?.id == id && remote.playing == playing)
+                        precondition(wire.outgoing.count == index + 1)
+                        continue
+                    }
+                }
+                if mode != "command-timeout" {
+                    wire.outgoing[index].error(NSError(domain: "WatchTransportAcceptance", code: 2))
+                }
+                try await waitFor(WatchTransportClock.replyLimit + .seconds(2)) {
+                    wire.outgoing.count > index + 1 || remote.pending == nil
+                }
+                precondition(wire.outgoing.count == index + 2, "Lost command reply must trigger one receipt query")
+                let poll = request(index + 1)
+                precondition(poll.confirmationID == id && poll.client == command.client && poll.lease == command.lease)
+                precondition(remote.playing == nil && remote.lastCommand == nil && remote.command(action) == nil)
+                let response = status(index + 1, playing: playing)
+                if mode == "command-disconnect" { remote.setActive(false) }
+                wire.outgoing[index + 1].reply(WatchTransportWire.encode(response))
+                try await waitFor { remote.probeMessages.contains("callback status " + poll.id.uuidString) }
+                if mode == "command-disconnect" || mode == "command-missing" {
+                    precondition(remote.lastCommand == nil, "Missing or stale receipt confirmed the command")
+                    break
+                }
+                precondition(remote.lastCommand?.id == id && remote.playing == playing)
+                precondition(wire.outgoing.count == index + 2)
+            }
+            FileHandle.standardOutput.write(Data("Passed Watch command delivery: \(mode)\n".utf8))
+            return
+        }
         try await waitFor(WatchTransportClock.replyLimit + .seconds(3)) { remote.pending == nil }
         precondition(remote.pending == nil && remote.playing == nil, "The logical reply timed out")
         for _ in 0..<4 { remote.refresh() }
