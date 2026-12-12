@@ -275,6 +275,7 @@ struct StudioView: View {
         case let .clip(track, clip): ClipEditorView(trackID: track, clipID: clip)
         case .share(let url): ShareSheet(url: url).ignoresSafeArea()
         case .spatialObject(let track): SpatialObjectView(track: track)
+        case .mappingPresets(let track): MappingPresetView(track: track)
         case .effects(let track): EffectsView(owner: .track(track))
         case .masterEffects: EffectsView(owner: .master)
         case .store: StoreView()

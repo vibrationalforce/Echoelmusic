@@ -375,20 +375,23 @@ final class RecordController {
         }
     }
 
-    /// The transport's Stop: ends a take first, so the take never outlives the song playing.
+    @ObservationIgnored private let stopGate = TransportStopGate()
+
+    /// A touch, Magic Tap, Shortcut or Watch Stop can arrive while the writer is
+    /// closing. Join that Stop without consuming the cue or halting a later Play.
     func stopTransport() async {
-        // During a count-in this Stop calls it off and leaves the cue: it is no second Stop.
-        let countedIn = engine.countsIn
-        let ended = await takeEnds()
-        // The song stops as soon as the engine has let go of the take — until then the phase was
-        // `committing` and Record refused — and the take is placed after that. Stopped only after
-        // the placing, the song played on for as long as reading the take took, with Record ready:
-        // a take begun there had the transport halted under it by this, the older, Stop.
-        if countedIn {
-            engine.cancelCountIn()
-        } else {
-            engine.transportStop()
+        var ended: EndedTake?
+        let ownsStop = await stopGate.perform {
+            let countedIn = engine.countsIn
+            ended = await takeEnds()
+            if countedIn {
+                engine.cancelCountIn()
+            } else {
+                engine.transportStop()
+            }
         }
+        guard ownsStop else { return }
+        // Reading the file is outside the gate. A later Stop remains a new press.
         if let ended { await land(ended) }
         await inputFollowsSong()
     }

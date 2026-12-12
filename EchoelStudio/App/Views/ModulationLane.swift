@@ -14,17 +14,30 @@ struct ModulationName: View {
     let route: ModulationRoute
 
     var body: some View {
-        Text(Self.title(of: route, in: store.project))
+        // This column stays on screen as Follow pages the timeline. All editing
+        // actions remain reachable here, including exact entry without dragging.
+        let selection = ModulationRouteSelection(route, generation: store.documentGeneration)
+        Menu {
+            RouteActions(selection: selection)
+        } label: {
+            HStack(spacing: Theme.Space.xs) {
+                Text(Self.title(of: route, in: store.project))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                Image(systemName: "chevron.down").accessibilityHidden(true)
+            }
             .font(Theme.Font.caption)
             .foregroundStyle(route.enabled ? Theme.Color.textSecondary : Theme.Color.textTertiary)
-            .lineLimit(2)
-            .minimumScaleFactor(0.7)
-            .padding(.leading, Theme.Space.l)
+            .padding(.leading, Theme.Space.s)
             .padding(.trailing, Theme.Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: Theme.Size.trackRowHeight * rowScale)
             .background(Theme.Color.background)
-            .accessibilityLabel("Modulation, " + Self.title(of: route, in: store.project))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit mapping, " + Self.spoken(route, in: store.project))
+        .accessibilityValue((route.enabled ? "On, " : "Off, ") + NumberText.percent(route.depth * 100))
     }
 
     static func spoken(_ route: ModulationRoute, in project: Project) -> String {
