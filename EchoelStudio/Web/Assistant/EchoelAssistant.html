@@ -14,7 +14,7 @@ button:hover,.action:hover{border-color:#addec2;background:#303831}button:focus-
 input,textarea{width:100%}textarea{min-height:8rem}label{display:block;margin:1rem 0 .4rem}summary{padding:.75rem 0}
 .grid{display:grid;grid-template-columns:minmax(0,1fr);gap:.55rem;margin:1rem 0}.grid button{text-align:start;font-weight:650}small,p{color:#c1cbc4}
 [hidden]{display:none!important}.frame-main{max-width:none;padding:.6rem}iframe{width:100%;height:78vh;border:0}
-select{max-width:min(100%,8rem)}button{max-width:100%;overflow-wrap:anywhere}textarea{resize:vertical}#status{min-height:1.5em}
+select{max-width:min(100%,8rem)}button{max-width:100%;overflow-wrap:anywhere}textarea{resize:vertical}#body input[type=file]{min-width:0;max-width:100%}#body #work-kind{width:100%}#body button+textarea{margin-top:.7rem}#body textarea+button{display:block;margin-block:1rem}#status{min-height:1.5em}
 </style></head>
 <body data-offer="closed"><main id="main"><header><strong>Echoelmusic</strong><select id="lang" aria-label="Language / Sprache"><option value="en">English</option><option value="de">Deutsch</option></select></header>
 <section id="home"><h1>EchoelAI</h1><p data-t="values"></p><label for="request" data-t="question"></label><input id="request" type="search" maxlength="160" autocomplete="off" placeholder="…">
@@ -29,10 +29,13 @@ select{max-width:min(100%,8rem)}button{max-width:100%;overflow-wrap:anywhere}tex
 'use strict';
 const q=id=>document.getElementById(id);
 const words={
+rights:['Credits and rights','Urheber und Rechte'],
 values:['You create the work. No AI-generated demos or products. Peaceful creation with care for people, animals and the environment. You decide what to share.','Du gestaltest das Werk. Keine KI-generierten Demos oder Produkte. Friedlich gestalten, mit Rücksicht auf Menschen, Tiere und Umwelt. Du entscheidest, was du teilst.'],
 scene:['Create an audiovisual scene','Bild und Raumklang gestalten'], principles:['Principles and sources','Axiome und Quellen'],
 shop:['Explore digital products','Digitale Produkte entdecken'], readSource:['Open pinned source','Geprüfte Quelle öffnen'],
-sceneInfo:['An eight-second stereo sketch. Choose a direction and press play to hear and see it move.','Eine achtsekündige Stereoskizze. Wähle die Richtung und drücke Play, um die Bewegung zu sehen und zu hören.'],
+sceneInfo:['Choose your own mono WAV (16-bit PCM, 8–96 kHz, up to 60 seconds). Set its direction, then press play. The file stays local.','Wähle deine Mono-WAV (16-Bit-PCM, 8–96 kHz, bis 60 Sekunden). Bestimme die Richtung und drücke Play. Die Datei bleibt lokal.'],
+chooseWav:['Your recording','Deine Aufnahme'], badWav:['Choose a valid mono WAV within the limits above.','Wähle eine gültige Mono-WAV innerhalb der genannten Grenzen.'],
+readyWav:['Ready to play','Bereit zum Abspielen'],
 direction:['Movement','Bewegung'],toRight:['Left to right','Links nach rechts'],toLeft:['Right to left','Rechts nach links'],
 saveWave:['Save stereo WAV','Stereo-WAV speichern'],openFilm:['Open Film Director','Film Director öffnen'],
 shopInfo:['Make your own music with the workstation, instruments and effects. Open your own song in the browser mixer.','Gestalte deine eigene Musik mit der Workstation, ihren Instrumenten und Effekten. Im Browser-Mixer kannst du deinen eigenen Song öffnen.'],
@@ -64,6 +67,7 @@ const lookup={
  purchase:'purchase purchases buy kauf käufe kaufen restore wiederherstellen lizenz license bezahlen zahlung checkout zugang'
 };
 Object.assign(lookup, {
+ rights:'credits rights copyright freigabe recht rechte bild text story geschichten geschichte beitrag beiträge rezept ölrezepte öl rezepte recipe lizenz gema gvl musichub publishing release isrc iswc verwertungsgesellschaft',
  scene:'immersive immersiv audio visual visuell bild klang raumklang stereo panorama film storyboard szene szenerie',
  principles:'urheberschaft authorship kreativität creativity axiome axiom principles quellen quelle wissen repo repos grundsätze privacy datenschutz ethics genesis',
  shop:'digital products digitale produkte shop downloads workstation instruments effekte stems midi plugin plugins kaufen buy'
@@ -164,6 +168,7 @@ function openTask(id,remember=true){
    const open=link(t('openProvider'),picker.value);picker.onchange=()=>open.href=picker.value;
    group.append(label,picker,open);
  }
+ if(id==='rights')showRights(group);
  if(id==='scene')showScene(group);
  if(id==='principles')showKnowledge(group);
  if(id==='shop'){
@@ -217,8 +222,34 @@ function showKnowledge(group) {
 }
 
 // One playhead drives the stereo image and the picture. The WAV uses the same samples as the preview.
-function renderSceneWave(reverse) {
-    const rate = 24000, seconds = 8, frames = rate * seconds;
+function readRecording(buffer) {
+    // Limit both parsing and rendering. Accept only canonical signed mono PCM with complete frames.
+    const v = new DataView(buffer);
+    const word = at => v.getUint16(at,true);
+    const size = at => v.getUint32(at,true);
+    const tag = at => String.fromCharCode(...new Uint8Array(buffer,at,4));
+    if(buffer.byteLength<48 || tag(0)!=='RIFF' || tag(8)!=='WAVE' || size(4)!==buffer.byteLength-8) throw Error();
+    let rate=0, offset=0, frames=0;
+    for(let i=12, chunks=0; i<buffer.byteLength; ){
+        if(++chunks>1024 || i+8>buffer.byteLength) throw Error();
+        const code=tag(i), n=size(i+4), a=i+8;
+        i=a+n+(n%2);
+        if(i>buffer.byteLength) throw Error();
+        if(code==='fmt '){
+            if(rate || n<16 || word(a)!==1 || word(a+2)!==1 || word(a+12)!==2 || word(a+14)!==16)throw Error();
+            rate=size(a+4);
+            if(rate<8000 || rate>96000 || size(a+8)!==2*rate)throw Error();
+        }else if(code==='data'){
+            if(offset || n<4 || n%2)throw Error();
+            frames=n/2;offset=a;
+        }
+    }
+    if(!rate || !frames || frames>rate*60)throw Error();
+    return {rate,frames,offset,v};
+}
+
+function renderSceneWave(recording,reverse) {
+    const {rate,frames,offset,v} = recording;
     const bytes = new ArrayBuffer(44 + frames * 4);
     const view = new DataView(bytes);
     function tag(at, value) {
@@ -230,17 +261,90 @@ function renderSceneWave(reverse) {
     view.setUint16(32, 4, true); view.setUint16(34, 16, true); tag(36, 'data');
     view.setUint32(40, frames * 4, true);
     for (let n = 0; n < frames; n++) {
-        const time = n / rate;
         const progress = n / (frames - 1);
         const angle = (reverse ? 1 - progress : progress) * Math.PI / 2;
-        const phase = 2 * Math.PI * time;
-        const fade = Math.min(1, time / 0.3, (seconds - time) / 0.6);
-        const tone = fade * (0.15 * Math.sin(phase * 146.83) + 0.075 * Math.sin(phase * 220)
-                          + 0.05 * Math.sin(phase * 293.66) * (0.7 + 0.3 * Math.cos(phase / 2)));
-        view.setInt16(44 + n * 4, Math.round(32767 * tone * Math.cos(angle)), true);
-        view.setInt16(46 + n * 4, Math.round(32767 * tone * Math.sin(angle)), true);
+        const sample = v.getInt16(offset + 2*n, true);
+        view.setInt16(44 + n * 4, Math.round(sample * Math.cos(angle)), true);
+        view.setInt16(46 + n * 4, Math.round(sample * Math.sin(angle)), true);
     }
     return new Blob([bytes], {type:'audio/wav'});
+}
+
+// In-memory notes survive a task or language switch. No project, sensor or account data is read.
+const rightsNotes = new Map();
+let rightsKind = 'music';
+function showRights(group) {
+    const say=(en,de)=>language==='de'?de:en;
+    const types={
+        music:[say('Music','Musik'),[
+            say('Work · music, lyrics, agreed shares, publisher, IPI or ISWC if assigned','Werk · Musik, Text, vereinbarte Anteile, Verlag, IPI oder ISWC falls vergeben'),
+            say('Recording · performers, master owner, ISRC if assigned','Aufnahme · Mitwirkende, Masterrechte, ISRC falls vergeben'),
+            say('Samples, artwork, licences and existing registrations','Samples, Cover, Lizenzen und bestehende Anmeldungen')
+        ],[
+            ['MusicHub','https://www.music-hub.com/de/angebot-gema-mitglieder'],
+            ['GEMA','https://www.gema.de/de/hilfe/musikurheber/werke-repertoire/werke-anmelden'],
+            ['GVL','https://gvl.de/rechteinhaberinnen/tontraegerherstellerinnen/online-wahrnehmungsvertrag']
+        ]],
+        text:[say('Story, post or recipe','Geschichte, Beitrag oder Rezept'),[
+            say('Who wrote the text? Where is the original version?','Wer hat den Text geschrieben? Wo liegt die Originalfassung?'),
+            say('Facts, ingredients and sources. Mark borrowed wording and permissions.','Fakten, Zutaten und Quellen. Fremde Formulierungen und Erlaubnisse kennzeichnen.'),
+            say('Images, credits and permissions. Check product statements separately.','Bilder, Credits und Einwilligungen. Produktaussagen gesondert prüfen.')
+        ],[['VG WORT','https://vgwort.de/fuer-urheber-und-verlage/urheber/online-e-books/online-e-books']]],
+        image:[say('Image or film','Bild oder Film'),[
+            say('Author, source file and edits','Urheber, Quelldatei und Bearbeitung'),
+            say('Identifiable people and permission for this use','Erkennbare Personen und Erlaubnis für diese Nutzung'),
+            say('Artwork, footage, music and licences','Fremde Werke, Filmmaterial, Musik und Lizenzen')
+        ],[['VG Bild-Kunst','https://www.bildkunst.de/faq/mitgliedschaft/id.258.zu-welcher-berufsgruppe-gehoere-ich/']]]
+    };
+    const mode=element('select','');mode.id='work-kind';mode.style.maxWidth='100%';
+    for(const [key,[title]] of Object.entries(types))mode.add(new Option(title,key));
+    mode.value=rightsKind;
+    const label=element('label',say('What did you make?','Was hast du gestaltet?'));label.htmlFor=mode.id;
+    const fields=element('div','');
+    group.append(label,mode,element('p',say('Private notes until this page is reloaded or closed. Keep sensitive data out. No filing or rights clearance.','Private Notizen bis zum Neuladen oder Schließen. Keine sensiblen Daten eingeben. Keine Anmeldung oder Rechtefreigabe.')),fields);
+    function drawFields(){
+        fields.replaceChildren();
+        const [title,questions,sources]=types[rightsKind];
+        const prompts=[say('Title and version','Titel und Fassung'),...questions,
+            say('Agreed use · media, territories, duration and evidence','Vereinbarte Nutzung · Medien, Gebiete, Dauer und Belege')];
+        const values=rightsNotes.get(rightsKind)||prompts.map(()=>'');
+        const status=element('p','');status.setAttribute('role','status');
+        const result=element('textarea','');result.readOnly=true;result.hidden=true;
+        result.setAttribute('aria-label',say('Your notes','Deine Notizen'));
+        function count(){
+            const filled=values.filter(x=>x.trim()).length;
+            status.textContent=filled+' / '+prompts.length+' '+say('fields completed','Felder ausgefüllt');
+        }
+        prompts.forEach((question,i)=>{
+            const f=element(i?'textarea':'input','');f.id='work-field-'+i;f.value=values[i];
+            f.maxLength=i?2000:160;f.autocomplete='off';f.spellcheck=false;
+            const l=element('label',question);l.htmlFor=f.id;
+            f.oninput=()=>{values[i]=f.value;rightsNotes.set(rightsKind,values);result.hidden=true;result.value='';count();};
+            fields.append(l,f);
+        });
+        count();
+        const summary=button(say('Review my notes','Meine Notizen prüfen'),()=>{
+            const lines=prompts.map((question,i)=>question+'\n'+(values[i].trim()||say('Open','Offen')));
+            result.value=title+'\n\n'+lines.join('\n\n');
+            result.hidden=false;result.focus();result.select();
+        });
+        fields.append(status,summary,result);
+        const clear=button(say('Clear this sheet','Dieses Blatt leeren'),()=>{
+            if(!values.some(v=>v.trim()))return;
+            const yes=button(say('Confirm deletion','Löschen bestätigen'),()=>{rightsNotes.delete(rightsKind);drawFields();q('work-field-0').focus();});
+            const no=button(say('Keep notes','Behalten'),()=>{yes.remove();no.remove();clear.hidden=false;clear.focus();});
+            clear.hidden=true;clear.after(no,yes);no.focus();
+        });
+        fields.append(clear);
+        if(!native){
+            fields.append(element('p',say('External guides for Germany. Only you can submit your work.','Externe Hinweise für Deutschland. Du entscheidest über die Einreichung.')));
+            for(const [name,url] of sources){
+                const a=link(name+' ↗',url);a.target='_blank';a.rel='noopener noreferrer';fields.append(a);
+            }
+        }
+    }
+    mode.onchange=()=>{rightsKind=mode.value;drawFields();};
+    drawFields();
 }
 
 function showScene(group) {
@@ -254,14 +358,17 @@ function showScene(group) {
     const audio = element('audio',''); audio.controls = true; audio.preload = 'metadata';
     audio.style.width = '100%'; audio.setAttribute('aria-label',t('scene'));
     const save = link(t('saveWave'),'#'); save.download = 'EchoelAI-stereo.wav';
-    group.append(element('p',t('sceneInfo')),label,direction,canvas,audio);
+    const file = element('input',''); file.type='file'; file.accept='.wav,audio/wav'; file.id='own-recording';
+    const choose = element('label',t('chooseWav')); choose.htmlFor=file.id;
+    const message = element('p',''); message.setAttribute('role','status');
+    group.append(element('p',t('sceneInfo')),choose,file,message,label,direction,canvas,audio);
     if(native) group.append(button(t('openFilm'),()=>nativeRoute('film')));
     else group.append(save);
-    let objectURL = '', animation = 0;
+    let objectURL = '', animation = 0, recording = null, generation = 0;
     function draw() {
         const ctx = canvas.getContext('2d');
         if(!ctx)return;
-        const progress = motion.matches ? 0.5 : Math.min(1, audio.currentTime / 8);
+        const progress = motion.matches ? 0.5 : Math.min(1, audio.currentTime / (recording ? recording.frames / recording.rate : 1));
         const x = direction.value === 'left' ? 1 - progress : progress;
         const mid = 60 + x * 600;
         ctx.fillStyle = '#0c1820'; ctx.fillRect(0,0,720,240);
@@ -278,15 +385,35 @@ function showScene(group) {
     function playbackChanged() { cancelAnimationFrame(animation); tick(); }
     function prepare() {
         audio.pause();
-        if(objectURL) URL.revokeObjectURL(objectURL);
-        objectURL=URL.createObjectURL(renderSceneWave(direction.value==='left'));
-        audio.src=objectURL; save.href=objectURL;
+        if(objectURL) {URL.revokeObjectURL(objectURL); objectURL='';}
+        audio.removeAttribute('src'); audio.load(); save.removeAttribute('href');
+        save.hidden=audio.hidden=direction.disabled=!recording;
+        if(recording) {
+            objectURL=URL.createObjectURL(renderSceneWave(recording,direction.value==='left'));
+            audio.src=objectURL; save.href=objectURL;
+        }
         canvas.setAttribute('aria-label', direction.selectedOptions[0].textContent);
         draw();
     }
     for(const event of ['play','pause','seeked','ended'])audio.addEventListener(event,playbackChanged);
     motion.addEventListener('change',playbackChanged); direction.onchange=prepare; prepare();
+    file.onchange=async()=>{
+        const token=++generation, source=file.files[0];
+        message.textContent='';recording=null;prepare();
+        if(!source)return;
+        try{
+            if(source.size>12*1024*1024)throw Error();
+            const buffer=await source.arrayBuffer();
+            if(token!==generation)return;
+            recording=readRecording(buffer);
+            prepare();message.textContent=t('readyWav');
+        }catch{
+            if(token!==generation)return;
+            recording=null;prepare();message.textContent=t('badWav');
+        }
+    };
     closeScene=()=>{
+        ++generation;recording=null;file.onchange=null;
         audio.pause(); cancelAnimationFrame(animation);
         motion.removeEventListener('change',playbackChanged);
         audio.removeAttribute('src');audio.load();URL.revokeObjectURL(objectURL);closeScene=()=>{};

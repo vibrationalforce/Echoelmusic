@@ -29,8 +29,5 @@
 /barrierefreiheit /accessibility.html 301
 /gesundheit /health.html 301
 /sicherheit /security.html 301
-/beratung /shop.html 301
-
-/consulting.html /shop.html 301
-/consulting /shop.html 301
-/shop /shop.html 301
+/beratung / 301
+/consulting.html / 301

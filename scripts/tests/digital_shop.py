@@ -14,7 +14,7 @@ template = (docs / "shop.html").read_text()
 closed = json.loads((docs / "sales-offer.json").read_text())["offers"]
 evidence = "ab" * 20
 checkout = "https://demo-store.gumroad.com/l/sample?wanted=true"
-offer = dict(state="approved", product="Demo pack", price_label="test price", licence="Test licence",
+offer = dict(state="approved", kind="desktop", product="Desktop Instrument", price_label="test price", licence="Test licence",
              checkout=checkout, release_evidence=evidence, fulfilment_evidence=evidence, approval_evidence=evidence)
 
 
@@ -50,7 +50,9 @@ def main():
             else:
                 serve_site(route, docs, uri)
         page.route("**/*", serve)
-        page.goto(uri + "/consulting.html")
+        assert page.goto(uri + "/consulting.html").status == 404
+        page.goto(uri + "/shop.html")
+        expect(page.get_by_text("Purchases are currently unavailable.", exact=True)).to_be_visible()
         expect(page.get_by_role("heading", name="Workstation and plug-ins")).to_be_visible()
         assert page.locator("main section").count() == 3
         assert page.locator('a[href*="gumroad.com"],a[href*="buy.stripe.com"]').count() == 0
@@ -59,9 +61,10 @@ def main():
         assert page.get_by_role("link", name="Open your own song in Browser Studio").get_attribute("href") == "echoelai/studio.html"
         paid = True
         page.reload()
-        purchase = page.get_by_role("link", name="Buy Demo pack · test price")
-        assert page.locator("#plugins").get_by_role("link", name="Buy Demo pack · test price").count() == 1
-        assert page.get_by_text("Sales are closed.", exact=True).count() == 2 and not calls
+        purchase = page.get_by_role("link", name="Buy Desktop Instrument · test price")
+        assert page.locator("#plugins").get_by_role("link", name="Buy Desktop Instrument · test price").count() == 1
+        assert page.get_by_text("Purchases are currently unavailable.", exact=True).count() == 0 and not calls
+        assert page.locator("main a[href*='gumroad.com']").count() == 1
         purchase.click()
         expect(page.get_by_role("heading", name="Test checkout")).to_be_visible()
         assert calls == [checkout]

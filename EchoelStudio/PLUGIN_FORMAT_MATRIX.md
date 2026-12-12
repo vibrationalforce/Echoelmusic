@@ -289,7 +289,7 @@ Target: AUv3 audio/MIDI + visual UI; VST3/AU/other audio adapters for AV UI; OFX
 | ST-173 | Kaleidoscope and blend | `SOURCE_CANDIDATE` |
 | ST-174 | OTIO timeline export | `SOURCE_CANDIDATE` |
 | ST-175 | Subtitle export | `SOURCE_CANDIDATE` |
-| ST-194 | Compose an eight-second moving stereo and picture sketch | `SOURCE_CANDIDATE` |
+| ST-194 | Pan my own mono WAV across a stereo field | `SOURCE_CANDIDATE` |
 
 ### Stage / clock / networking (18)
 

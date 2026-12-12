@@ -13,7 +13,7 @@
 
     <!-- Cache Guardian: breaks stale SW/CDN cache loops -->
     <script>
-    (function(){var V='10.36.0',K='echoel-nuke';try{
+    (function(){var V='10.37.0',K='echoel-nuke';try{
     var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
     fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
@@ -46,7 +46,7 @@
     <link rel="alternate" hreflang="en" href="https://echoelmusic.com/privacy.html">
     <link rel="alternate" hreflang="x-default" href="https://echoelmusic.com/privacy.html">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://echoelmusic.com/"},{"@type":"ListItem","position":2,"name":"Privacy Policy","item":"https://echoelmusic.com/privacy.html"}]}</script>
-    <link rel="stylesheet" href="shared.css?v=10.36.0">
+    <link rel="stylesheet" href="shared.css?v=10.37.0">
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="navigation.css">
@@ -63,9 +63,7 @@
             <nav class="nav-links" aria-label="Main">
                 <a href="artist.html">Artist</a>
                 <a href="/">App</a>
-                <a href="shop.html">Shop</a>
                 <a href="support.html">Support</a>
-                <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
             <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
@@ -75,9 +73,7 @@
             <button type="button" class="menu-close" autofocus>Close menu</button>
             <a href="artist.html">Artist</a>
             <a href="/">App</a>
-            <a href="shop.html">Shop</a>
             <a href="support.html">Support</a>
-            <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
     </dialog>
 
@@ -228,7 +224,7 @@
             <h2>This Website</h2>
             <p>Everything above is about the app. This website, echoelmusic.com, is served by GitHub Pages, a service of GitHub. GitHub&rsquo;s own documentation, <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages">About GitHub Pages</a>, says: &ldquo;When a GitHub Pages site is visited, the visitor&rsquo;s IP address is logged and stored for security purposes, regardless of whether the visitor has signed into GitHub or not.&rdquo; That logging is GitHub&rsquo;s, under the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>; that documentation names no retention period for it. Echoelmusic runs no server of its own for this site and keeps no visitor log.</p>
             <p>The information pages set no cookies and load no analytics, advertising, fonts or scripts from other servers: each page&rsquo;s Content Security Policy allows content from this site only, plus images written into the page itself. To make sure you see the current version, a page asks this site for a small version file and, when it has changed, notes the time of that refresh in your browser&rsquo;s session storage, which the browser clears when you close the tab. The site also installs a service worker that keeps copies of this site&rsquo;s own styles, scripts, fonts, images and app manifest, its main pages and each page of it you opened in your browser&rsquo;s cache, so they open without a connection; the small version file is always asked for anew and never kept. A stored copy carries the time it was loaded, so that cache shows which of this site&rsquo;s pages were opened in this browser and when each was last loaded; it stays in your browser and is never sent anywhere, it is replaced when the site changes version, and it goes when you clear this site&rsquo;s data in your browser. Links to Instagram, TikTok, YouTube, GitHub and other sites only take you there when you follow them; from then on that site&rsquo;s privacy policy applies.</p>
-            <p>EchoelAI matches tasks and prepares announcement drafts in your browser. The channel manager opens the provider you choose. Your draft stays on this device until you share it.</p>
+            <p>EchoelAI matches tasks and prepares announcement drafts in your browser. The channel manager opens the provider you choose. Your draft stays on this device until you share it. The stereo tool works on a WAV file you choose locally. Credits and rights notes stay in this page until you clear them, reload or close it. External reference links do not include your notes.</p>
             <p>The <a href="live/">stream monitor</a> keeps local video files and viewing lists in your browser. Its link field sends nothing as you type. Choosing Load player connects your browser to YouTube or Twitch and shares your IP address and the site origin with that provider. Unload player to close that connection. A saved viewing list contains the watch links you added. Share it only with the intended viewers.</p>
         </section>
 
@@ -302,7 +298,6 @@
             </div>
             <div class="footer-group">
                 <p class="footer-head">About</p>
-                <a href="shop.html">Shop</a>
                 <a href="artist.html">Artist</a>
                 <a href="one-clock.html">One Clock</a>
             </div>
@@ -321,9 +316,9 @@
                 <a href="security.html">Security</a>
             </div>
         </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic &middot; in TestFlight</span>
+        <span class="footer-copy">&copy; 2026 Echoelmusic</span>
     </footer>
 
-<script src="shared.js?v=10.36.0"></script>
+<script src="shared.js?v=10.37.0"></script>
 </body>
 </html>

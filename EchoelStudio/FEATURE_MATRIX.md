@@ -546,7 +546,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 |---|---|---|---|---|---|---|---|---|---|
 | ST-172 | **Field meter looks** — Show the phase, partials, spectrum and scope looks | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
 | ST-173 | **Kaleidoscope and blend** — Mirror a Field look and blend it with another | `OWNER_PATH_ON_MAIN` | `DOOR_FOUND` | `NOT_TRACED` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr601](https://github.com/vibrationalforce/Echoelmusic/pull/601) |
-| ST-194 | **Compose an eight-second moving stereo and picture sketch** — Choose a direction, play the stereo sweep, then download its PCM WAV in the browser or open Film Director on iPhone. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `BROWSER_ACTION_PASS` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr631Knowledge](https://github.com/vibrationalforce/Echoelmusic/pull/631Knowledge) |
+| ST-194 | **Pan my own mono WAV across a stereo field** — Choose a local mono 16-bit PCM WAV of up to 60 seconds, select a direction, audition, then save stereo PCM in the browser. | `OWNER_PATH_ON_CANDIDATE` | `ENTRY_PARTIAL` | `BROWSER_ACTION_PASS` | `NONE` | `NEVER_TESTED_ON_RECORD` | `NOT_DISTRIBUTED` | `SOURCE_CANDIDATE` | [pr631Knowledge](https://github.com/vibrationalforce/Echoelmusic/pull/631Knowledge) |
 
 ### web (3)
 

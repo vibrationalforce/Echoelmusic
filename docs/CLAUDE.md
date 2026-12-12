@@ -24,22 +24,21 @@ E-with-three-waves plus the wordmark "Echoelmusic" as written (no uppercase, no 
 titled for the person), the footer says "© 2026 Echoelmusic · in TestFlight". ⛔ The rule that
 stood here (brand Echoel, app "Echoel Studio") is struck; "Echoel Studio" survives only as the NAME OF
 THE CI WORKFLOW (`studio.yml`, read by the merge gates — never rename it from the site's side). The
-navigation is four entries since 2026-11-21 (Artist · App · Consulting · Support, plus the button
-"Request TestFlight access" — a mail link is called a request, not "Join", until a public link exists;
-founder 2026-11-21: artist identity 70–80 % of the profile, so the artist page is the first entry while
-the home page stays the app's page, because `fastlane/metadata/*/marketing_url.txt` points the App Store
-at it) and a footer in four groups
+navigation links to the app, artist and support. No services are offered. The homepage has one
+acquisition link, set by scripts/storefront.py. Keep it a request while access is by invitation.
+Never display unapproved prices, preorders, purchase links or generated demos. Secondary pages have
+a footer in four groups
 (App · About · Archive · Legal); a page left out of both must be linked from a page's body, or
 `testNoPageIsAnOrphan` goes red. Measure, do not recite: `grep -o 'Echoel Studio' docs/*.html | wc -l` → 0.
 
-**Visitor pages and archive.** The VISITOR pages cover the app, plug-ins, assets and EchoelAI: `index.html`,
-`shop.html`, `support.html`, `beta.html` (since 2026-12-09: devices, joining, known limits), `faq.html`, `roadmap.html`, `press.html`, `claims.html`, `artist.html`
+**Visitor pages and archive.** The current app, artist and support pages are `index.html`,
+`support.html`, `beta.html` (since 2026-12-09: devices, joining, known limits), `faq.html`, `roadmap.html`, `press.html`, `claims.html`, `artist.html`
 and the legal pages. The ARCHIVE describes the earlier app (10.79) and is reached through the footer
 group "Archive": `overview.html`, `earlier-app.html` (the earlier-app sections the home page carried
 until that day, moved verbatim), `earlier-app-faq.html` (the earlier-app questions of the FAQ and of
 Support, moved verbatim), `tools.html`, `architecture.html`, `brainstorming.html`, `integrations.html`
 and its four spokes. A sentence about the earlier app belongs in the archive, never on a visitor page;
-the guards that pin earlier-app wording read the archive files. Home, FAQ, Consulting and Support were
+the guards that pin earlier-app wording read the archive files. Home, FAQ and Support were
 written in one pass on 2026-11-09 and are plain HTML files since: every FAQ answer stands TWICE in
 `faq.html` (the visible answer and the FAQPage JSON-LD in the head), and an edit changes both or the two
 drift. `<title>`, meta description, `og:` and `twitter:` descriptions are four more copies of one sentence.

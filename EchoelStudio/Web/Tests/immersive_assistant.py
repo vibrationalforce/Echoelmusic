@@ -59,6 +59,23 @@ def main():
         expect(page.locator("canvas")).to_be_visible()
         assert page.locator("audio").evaluate("a=>a.paused")
         assert page.locator("canvas").evaluate("c=>c.getContext('2d').getImageData(360,120,1,1).data[1]>200")
+        assert page.locator("audio").get_attribute("src") is None
+        save=page.get_by_role("link",name="Stereo-WAV speichern")
+        expect(save).to_have_count(0)
+        source=page.locator("#own-recording")
+        source.set_input_files(dict(name="bad.wav",mimeType="audio/wav",buffer=b"not a wav"))
+        expect(page.get_by_text("Wähle eine gültige",exact=False)).to_be_visible()
+        expect(save).to_have_count(0)
+        # A non-musical PCM test vector exists only in this temporary test directory.
+        pcm=array("h",[(n*739)%12001-6000 for n in range(192000)])
+        if sys.byteorder!="little": pcm.byteswap()
+        original=Path(work)/"input.wav"
+        with wave.open(str(original),"wb") as w:
+            w.setparams((1,2,24000,0,"NONE","not compressed"))
+            w.writeframes(pcm.tobytes())
+        if sys.byteorder!="little": pcm.byteswap()
+        source.set_input_files(original)
+        expect(save).to_be_visible()
         sound=[]
         for direction in ("right","left"):
             page.locator("#scene-direction").select_option(direction)
@@ -66,10 +83,35 @@ def main():
                 page.get_by_role("link",name="Stereo-WAV speichern").click()
             dst=Path(work)/(direction+".wav");downloaded.value.save_as(dst);sound.append(decode(dst))
         a,b=sound
+        assert a[0]==pcm[0] and a[-1]==pcm[-1]
+        assert all(abs((left**2+right**2)**0.5-abs(sample))<1 for sample,left,right in zip(pcm,a[::2],a[1::2]))
+        source.set_input_files(dict(name="truncated.wav", mimeType="audio/wav",buffer=original.read_bytes()[:-2]))
+        expect(save).to_have_count(0)
+        assert page.locator("audio").get_attribute("src") is None
         assert a[0::2]==b[1::2] and a[1::2]==b[0::2]
         assert sum(abs(x) for x in a[:48000:2]) > 4*sum(abs(x) for x in a[1:48000:2])
         assert sum(abs(x) for x in a[-48000::2]) * 4 < sum(abs(x) for x in a[-47999::2])
         page.locator("#back").click();expect(page.locator("audio")).to_have_count(0)
+        page.get_by_role("searchbox").fill("MusicHub")
+        page.locator('[data-task="rights"]').click()
+        expect(page.get_by_role("link",name="GEMA ↗")).to_have_attribute("href", "https://www.gema.de/de/hilfe/musikurheber/werke-repertoire/werke-anmelden")
+        page.locator("#work-field-0").fill("Track <private>")
+        page.locator("#work-kind").select_option("text")
+        assert page.locator("#work-field-0").input_value()==""
+        page.locator("#work-field-0").fill("Private notes")
+        page.get_by_role("button",name="Meine Notizen prüfen").click()
+        result=page.get_by_label("Deine Notizen")
+        assert "Private notes" in result.input_value() and "Offen" in result.input_value()
+        assert "Track <private>" not in result.input_value()
+        page.locator("#work-kind").select_option("image")
+        expect(page.get_by_role("link",name="VG Bild-Kunst ↗")).to_be_visible()
+        page.locator("#work-kind").select_option("music")
+        assert page.locator("#work-field-0").input_value()=="Track <private>"
+        page.get_by_role("button",name="Dieses Blatt leeren").click()
+        page.get_by_role("button",name="Löschen bestätigen").click()
+        assert page.locator("#work-field-0").input_value()==""
+        assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
+        page.locator("#back").click()
         page.get_by_role("searchbox").fill("Downloads");page.locator('[data-task="shop"]').click()
         assert page.get_by_role("link",name="Digitalen Shop öffnen").get_attribute("href") == "https://echoelmusic.com/shop.html"
         assert not requests,requests

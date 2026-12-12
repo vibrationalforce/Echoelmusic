@@ -46,7 +46,7 @@ def main():
     args = parser.parse_args()
     docs = Path(__file__).resolve().parents[2] / "docs"
     pages = sorted(p.name for p in docs.glob("*.html") if 'id="menuOverlay"' in p.read_text())
-    assert len(pages) >= 26
+    assert set(pages) == {p.name for p in docs.glob("*.html")} - {"404.html", "one-clock.html", "og-image.html"}
     origin = "https://echoelmusic.test"
     with sync_playwright() as pw:
         browser = getattr(pw, args.browser).launch(executable_path=args.executable)

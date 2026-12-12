@@ -4,7 +4,7 @@ from html import escape
 import json
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
+import storefront
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTS = ("echoelmusic", "plugins", "echoelai")
@@ -19,38 +19,17 @@ def region(page, name, content, indent):
 
 
 def approved_link(config):
-    if config["state"] == "closed":
+    if config == {"state": "closed"}:
         return ""
-    if config["state"] != "approved":
-        raise ValueError("Unknown sale state")
-    for field in ("release_evidence", "fulfilment_evidence", "approval_evidence"):
-        if not isinstance(config.get(field), str) or not re.fullmatch(r"[a-f0-9]{40}", config[field]):
-            raise ValueError("Missing reviewed evidence for " + field)
-    url = urlsplit(config["checkout"])
-    stripe = (url.netloc == "buy.stripe.com" and re.fullmatch(r"/[A-Za-z0-9]+", url.path)
-              and not url.query)
-    gumroad = (re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*\.gumroad\.com", url.netloc)
-               and re.fullmatch(r"/l/[A-Za-z0-9_-]+", url.path) and url.query == "wanted=true")
-    if url.scheme != "https" or url.fragment or not (stripe or gumroad):
-        raise ValueError("Expected a hosted Stripe Payment Link or direct Gumroad checkout")
-    for field in ("product", "licence", "price_label"):
-        if not isinstance(config.get(field), str) or not config[field].strip():
-            raise ValueError("Missing offer detail: " + field)
-    return (f'<p>{escape(config["licence"])}</p>\n'
-            f'            <a class="button action-link" href="{escape(url.geturl(), quote=True)}">'
-            f'Buy {escape(config["product"])} · {escape(config["price_label"])}</a>')
+    if config.get("state") != "approved":
+        raise ValueError("Invalid catalogue state")
+    url, label, details = storefront.offer(config)
+    return (f'<p>{details}</p>\n'
+            f'            <a class="button action-link" href="{escape(url)}">{escape(label)}</a>')
 
 
 def render(page, config):
-    """Continue supporting the previous single-offer home page format."""
-    link = approved_link(config)
-    block = ""
-    if link:
-        block = ('<section class="block" aria-labelledby="purchase-title">\n'
-                 f'            <h2 id="purchase-title">{escape(config["product"])}</h2>\n            '
-                 + link.replace('class="button action-link"', 'class="button action-link" id="buy-product"')
-                 + '\n        </section>\n        ')
-    return region(page, "direct-sale", block, "        ")
+    return storefront.render(page, {"state": "invitation"} if config == {"state": "closed"} else config)
 
 
 def render_shop(page, offers):
@@ -64,8 +43,9 @@ def render_shop(page, offers):
             if config["checkout"] in used_links:
                 raise ValueError("A checkout must belong to one product")
             used_links.add(config["checkout"])
-        content = link or "<p>Sales are closed.</p>"
-        page = region(page, "offer:" + product, content + "\n            ", "            ")
+        page = region(page, "offer:" + product, (link + "\n            ") if link else "", "            ")
+    message = "" if used_links else "Purchases are currently unavailable."
+    page = region(page, "availability", message + "\n        ", "        ")
     return page
 
 
@@ -81,7 +61,10 @@ def main():
     if "offers" in config:
         offers = config["offers"]
         pages[shop] = render_shop(shop.read_text(), offers)
-        pages[home] = render(home.read_text(), {"state": "closed"})
+        hero = json.loads(storefront.CONFIG.read_text())
+        if hero["state"] == "approved" and hero not in offers.values():
+            raise ValueError("Hero must match one reviewed catalogue entry")
+        pages[home] = storefront.render(home.read_text(), hero)
         state = "approved" if any(item["state"] == "approved" for item in offers.values()) else "closed"
     else:
         pages[home] = render(home.read_text(), config)

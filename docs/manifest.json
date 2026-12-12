@@ -1,7 +1,7 @@
 {
   "name": "Echoelmusic",
   "short_name": "Echoelmusic",
-  "description": "Echoelmusic is a music workstation for iPhone and iPad: write, arrange, record and mix songs, then export WAV, stems or MIDI. Free, in TestFlight.",
+  "description": "Echoelmusic is a music workstation for iPhone. Record and mix songs, then export WAV, stems or MIDI.",
   "start_url": "/",
   "display": "browser",
   "background_color": "#000000",

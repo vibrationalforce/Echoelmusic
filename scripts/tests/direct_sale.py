@@ -11,7 +11,7 @@ home=(root/'docs/index.html').read_text()
 base='https://echoelmusic.test'
 checkout='https://buy.stripe.com/LocalFixture123'
 evidence='ab'*20
-offer=dict(state='approved',product='Echoelmusic Instruments',price_label='test price',licence='Studio instrument licence (test)',checkout=checkout,release_evidence=evidence,fulfilment_evidence=evidence,approval_evidence=evidence)
+offer=dict(state='approved',kind='desktop',product='Echoelmusic Instruments',price_label='test price',licence='Studio instrument licence (test)',checkout=checkout,release_evidence=evidence,fulfilment_evidence=evidence,approval_evidence=evidence)
 
 
 def main():
@@ -19,7 +19,7 @@ def main():
     parser.add_argument('--browser',required=True)
     parser.add_argument('--executable')
     args=parser.parse_args()
-    assert render(home,{'state':'closed'})==home and 'id="buy-product"' not in home
+    assert not any(domain in render(home,{'state':'closed'}) for domain in ('buy.stripe.com','gumroad.com','apps.apple.com'))
     for changes in [{'state':'unknown'},{'checkout':'https://buy.stripe.com.evil.example/a'},{'checkout':'https://buy.stripe.com/test_abc'},{'approval_evidence':''},{'fulfilment_evidence':''},{'price_label':''}]:
         try: render(home,{**offer,**changes})
         except ValueError: pass

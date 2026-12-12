@@ -29,3 +29,9 @@ dialog.menu-overlay :focus-visible { outline: 3px solid currentColor; outline-of
     .burger { min-width: 48px; min-height: 48px; }
     .subpage, main.page { padding-top: 2rem; }
 }
+
+.nav-links a, .nav-logo, .footer-links a { min-height: 48px; display: inline-flex; align-items: center; }
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; }
+}

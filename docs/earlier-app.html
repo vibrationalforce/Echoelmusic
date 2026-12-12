@@ -13,7 +13,7 @@
 
     <!-- Cache Guardian: breaks stale SW/CDN cache loops -->
     <script>
-    (function(){var V='10.36.0',K='echoel-nuke';try{
+    (function(){var V='10.37.0',K='echoel-nuke';try{
     var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
     fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
@@ -553,9 +553,7 @@
             <nav class="nav-links" aria-label="Main">
                 <a href="artist.html">Artist</a>
                 <a href="/">App</a>
-                <a href="shop.html">Shop</a>
                 <a href="support.html">Support</a>
-                <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
             <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
@@ -565,9 +563,7 @@
             <button type="button" class="menu-close" autofocus>Close menu</button>
             <a href="artist.html">Artist</a>
             <a href="/">App</a>
-            <a href="shop.html">Shop</a>
             <a href="support.html">Support</a>
-            <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
     </dialog>
 
@@ -813,7 +809,6 @@
             </div>
             <div class="footer-group">
                 <p class="footer-head">About</p>
-                <a href="shop.html">Shop</a>
                 <a href="artist.html">Artist</a>
                 <a href="one-clock.html">One Clock</a>
             </div>
@@ -832,7 +827,7 @@
                 <a href="security.html">Security</a>
             </div>
         </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic &middot; in TestFlight</span>
+        <span class="footer-copy">&copy; 2026 Echoelmusic</span>
     </footer>
 
     <script>

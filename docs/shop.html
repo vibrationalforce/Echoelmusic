@@ -13,7 +13,7 @@
 
     <!-- Cache Guardian: breaks stale SW/CDN cache loops -->
     <script>
-    (function(){var V='10.36.0',K='echoel-nuke';try{
+    (function(){var V='10.37.0',K='echoel-nuke';try{
     var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
     fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
@@ -44,12 +44,12 @@
     <link rel="apple-touch-icon" sizes="512x512" href="favicon-512.png">
     <link rel="canonical" href="https://echoelmusic.com/shop.html">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://echoelmusic.com/"},{"@type":"ListItem","position":2,"name":"Shop","item":"https://echoelmusic.com/shop.html"}]}</script>
-    <link rel="stylesheet" href="shared.css?v=10.36.0">
+    <link rel="stylesheet" href="shared.css?v=10.37.0">
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
     <style>
         .shop-list section { margin-block:2.5rem; }
-        .shop-list a { display:inline-flex; align-items:center; min-height:44px; margin-right:1rem; }
+        .shop-list a { display:inline-flex; align-items:center; min-height:48px; margin-right:1rem; }
     </style>
     <link rel="stylesheet" href="navigation.css">
     <script defer src="navigation.js"></script>
@@ -67,7 +67,6 @@
                 <a href="/">App</a>
                 <a href="shop.html" aria-current="page">Shop</a>
                 <a href="support.html">Support</a>
-                <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
             <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
@@ -79,28 +78,26 @@
             <a href="/">App</a>
             <a href="shop.html" aria-current="page">Shop</a>
             <a href="support.html">Support</a>
-            <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
     </dialog>
 
     <main id="main" class="subpage subpage--wide shop-list">
-        <header class="subpage-hero"><h1>Workstation and plug-ins</h1><p class="subtitle">Start with your own notes, recordings and instruments.</p></header>
+        <header class="subpage-hero"><h1>Workstation and plug-ins</h1><p class="subtitle"><!-- availability:start -->
+        Purchases are currently unavailable.
+        <!-- availability:end --></p></header>
         <section id="echoelmusic" aria-labelledby="name-echoelmusic"><h2 id="name-echoelmusic">Echoelmusic</h2>
-            <p>Record your own take, edit the notes and export the tracks. Echoelmusic on iPhone can also load Audio Unit instruments and effects. Compatibility depends on the unit and host.</p><a href="beta.html#request">Check beta access and device support</a> <a href="echoelai/studio.html">Open your own song in Browser Studio</a>
+            <p>Record, edit and export your tracks on iPhone.</p><a href="beta.html#request">Check beta access and device support</a> <a href="echoelai/studio.html">Open your own song in Browser Studio</a>
             <!-- offer:echoelmusic:start -->
-            <p>Sales are closed.</p>
             <!-- offer:echoelmusic:end -->
         </section>
         <section id="plugins" aria-labelledby="name-plugins"><h2 id="name-plugins">Audio plug-ins</h2>
-            <p>Use the Echoelmusic instruments and effects with your own MIDI and audio. The Synth has been tried in AUM on iPhone. Check the format, system and tested host for each release.</p>
+            <p>The synth has been tried in AUM on iPhone. Other host tests are pending.</p>
             <!-- offer:plugins:start -->
-            <p>Sales are closed.</p>
             <!-- offer:plugins:end -->
         </section>
         <section id="echoelai" aria-labelledby="name-echoelai"><h2 id="name-echoelai">EchoelAI</h2>
             <p>Open the local mixer, shape a stereo scene or prepare a performance.</p><a href="echoelai/">Try EchoelAI</a>
             <!-- offer:echoelai:start -->
-            <p>Sales are closed.</p>
             <!-- offer:echoelai:end -->
         </section>
     </main>
@@ -136,9 +133,9 @@
                 <a href="security.html">Security</a>
             </div>
         </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic &middot; in TestFlight</span>
+        <span class="footer-copy">&copy; 2026 Echoelmusic</span>
     </footer>
 
-    <script src="shared.js?v=10.36.0"></script>
+    <script src="shared.js?v=10.37.0"></script>
 </body>
 </html>

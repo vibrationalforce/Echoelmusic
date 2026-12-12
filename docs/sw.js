@@ -6,15 +6,13 @@
  * cached, and a page is cached under its path alone: the cache holds its latest copy, no history.
  */
 
-const CACHE_NAME = 'echoelmusic-v10.36.1';
+const CACHE_NAME = 'echoelmusic-v10.37.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/404.html',
   '/shared.css',
   '/shared.js',
-  '/navigation.js',
-  '/navigation.css',
   '/favicon.svg',
   '/app-icon.svg',
   '/manifest.json',
@@ -24,7 +22,9 @@ const STATIC_ASSETS = [
   '/privacy.html',
   '/terms.html',
   '/impressum.html',
-  '/shop.html',
+  '/navigation.js',
+  '/navigation.css',
+  '/beta.html',
   '/faq.html',
   '/support.html',
   '/health.html',

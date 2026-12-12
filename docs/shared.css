@@ -384,7 +384,7 @@ footer {
 .page-404 .logo-link svg { width: 36px; height: 36px; }
 
 /* ===== COMPACT PAGE PARTS (2026-11-09) =====
-   The visitor pages (Home, Consulting, Support, FAQ) are built from four parts: a head that
+   The visitor pages (Home, Support, FAQ) are built from four parts: a head that
    reads from the left, blocks divided by one hairline, cards on the app's surface colour, and
    a fact list. Tokens only. `index.html` carries the same rules inline (docs/CLAUDE.md §6). */
 .block { border-top: 1px solid var(--border); padding: 36px 0; }
