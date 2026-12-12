@@ -653,7 +653,7 @@ final class DocumentController {
             }
             logOpenedSong(project)
             loadMedia(of: project)
-            recoverLostTakes(in: url, of: project)
+            recoverLostTakes(in: url, of: project, fromPrevious: found.fromPrevious)
             return url
         } catch {
             log.error("open failed — \(error.localizedDescription, privacy: .private)")
@@ -665,9 +665,13 @@ final class DocumentController {
     /// thread after the song opens, and put back on a new audio track through the door, as one
     /// Undo step, said in the status line. Not while a take is being recorded or committed, whose
     /// file is in the folder for a moment before the song names it.
-    private func recoverLostTakes(in package: URL, of project: Project) {
+    private func recoverLostTakes(in package: URL, of project: Project, fromPrevious: Bool) {
         guard takesInFlight.isEmpty else { return }
         let song = songsOpened
+        // Snapshot the date before another edit can rotate the save used for recovery.
+        let source = fromPrevious ? ProjectLibrary.previousDocumentName : ProjectLibrary.documentName
+        let saved = (try? package.appendingPathComponent(source).resourceValues(forKeys: [.contentModificationDateKey]))?
+            .contentModificationDate
         Task { [weak self] in
             let takes = await Task.detached(priority: .utility) { () -> [TakeRecovery.Take] in
                 let files = FileManager.default
@@ -679,8 +683,6 @@ final class DocumentController {
                                             modified: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
                                                 .contentModificationDate ?? .distantPast)
                 }
-                let document = package.appendingPathComponent(ProjectLibrary.documentName)
-                let saved = (try? files.attributesOfItem(atPath: document.path))?[.modificationDate] as? Date
                 return TakeRecovery.orphans(in: project, files: listed, documentModified: saved).compactMap { lost in
                     let probe = MediaFile(id: lost.id, name: TakeRecovery.takeName, path: lost.path, frameCount: 1, sampleRate: 1)
                     guard let url = probe.url(in: package), let header = try? AudioFileImport.header(of: url) else { return nil }
@@ -802,6 +804,9 @@ final class DocumentController {
             // plugin capture changed the song (review 2026-10-22).
             saveError = nil
             if isNew { releaseHold(on: url) }
+            // If Files removed the package, its old identity prevented a move before
+            // this write. Finish the requested rename now that this new folder is ours.
+            if isNew, gone != nil { followRenamedSong() }
             refresh()
             return true
         } catch {
