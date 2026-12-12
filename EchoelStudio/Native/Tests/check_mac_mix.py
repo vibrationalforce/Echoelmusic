@@ -1,5 +1,7 @@
 """Drive the built Mac application's render command using real document and audio files."""
+import base64
 import copy
+import plistlib
 import json
 import math
 from pathlib import Path
@@ -61,6 +63,42 @@ def check(executable, folder):
     # Load a real system Audio Unit through the app entry, on the track and master separately.
     def code(text):
         return int.from_bytes(text.encode("ascii"), "big")
+
+    # The built-in response is an offline insert, never an Audio Unit. A one-tap impulse
+    # at half gain should halve both channels without shifting the first audible frame.
+    ir = "3ED10000-0000-4000-8000-000000000002"
+    impulse = media / "room.wav"
+    with wave.open(str(impulse), "wb") as file:
+        file.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        file.writeframes(struct.pack("<h", 16384) + bytes(510))
+    project["media"].append(dict(id=ir, name="Room", path="Media/room.wav", sampleRate=rate, frameCount=256))
+    state = plistlib.dumps({"impulseMedia": ir}, fmt=plistlib.FMT_BINARY)
+    insert = dict(id="94000000-0000-4000-8000-000000000002", isBypassed=False,
+                  state=base64.b64encode(state).decode("ascii"),
+                  plugin=dict(type=code("aufx"), subtype=code("eIR1"), manufacturer=code("Echo"),
+                              name="Convolution (Render)", manufacturerName="Echoelmusic"))
+    track["inserts"] = [insert]
+    result = render()
+    assert result.returncode == 0, result.stderr
+    with wave.open(str(output), "rb") as audio:
+        assert audio.getsampwidth() == 3 and audio.getnchannels() == 2
+        filtered = audio.readframes(offset + count)
+    assert len(filtered) == 6 * (offset + count)
+    assert max(abs(2 * int.from_bytes(filtered[n:n+3], "little", signed=True) - samples[n//3])
+               for n in range(0, len(filtered), 3)) <= 6
+    previous = output.read_bytes()
+    # A replaced impulse with different length must not publish a dry render.
+    with wave.open(str(impulse), "wb") as file:
+        file.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        file.writeframes(bytes(1024))
+    result = render()
+    assert result.returncode != 0 and output.read_bytes() == previous
+    insert["isBypassed"] = True
+    assert render().returncode == 0
+    with wave.open(str(output), "rb") as audio:
+        assert audio.readframes(audio.getnframes()) == raw
+    del track["inserts"]
+    project["media"].pop()
 
     effect = dict(id="94000000-0000-4000-8000-000000000001", isBypassed=False,
                   plugin=dict(type=code("aufx"), subtype=code("hpas"), manufacturer=code("appl"),

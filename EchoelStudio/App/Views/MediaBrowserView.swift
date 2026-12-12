@@ -2,6 +2,7 @@ import EchoelCore
 import EchoelDSP
 import EchoelEngine
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// The sample and media browser (Recovery 7): the open song's files, the library's other songs'
@@ -34,6 +35,9 @@ struct MediaBrowserView: View {
     @AppStorage("browser.listensOnCue") private var listensOnCue = false
     /// The video whose picture shows at the top of the list, until Stop or another one.
     @State private var watching: MediaBrowser.Item?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var autoplay = UIAccessibility.isVideoAutoplayEnabled
+    @State private var replay = 0
 
     var body: some View {
         NavigationStack {
@@ -57,6 +61,11 @@ struct MediaBrowserView: View {
             engine.preview.setCueOutput(listensOnCue)
         }
         // Back from the Files app with new samples: read again.
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.videoAutoplayStatusDidChangeNotification)) { _ in
+            autoplay = UIAccessibility.isVideoAutoplayEnabled
+            if !autoplay { watching = nil }
+        }
+        .onChange(of: reduceMotion) { _, reduced in if reduced { watching = nil } }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { model.stopListening(engine.preview) }
             if phase == .active { model.reload(songs: documents.songs, current: documents.currentURL) }
@@ -197,14 +206,20 @@ struct MediaBrowserView: View {
         }
     }
 
-    /// The watched video's picture, muted and looping, with its name and Stop.
+    /// One silent viewing unless the system permits automatic repeats.
     private func watchingSection(_ item: MediaBrowser.Item, file: URL) -> some View {
-        EchoelSection("Watching", footer: "The picture plays without its sound, over and over, until Stop. Never in an export or a recording.") {
-            VideoPeek(url: file)
+        let repeats = MediaBrowser.repeatsPreview(reduceMotion: reduceMotion, autoplay: autoplay)
+        let footer = repeats ? "The muted preview repeats until Stop." : "The muted preview plays once."
+        return EchoelSection("Watching", footer: footer) {
+            VideoPeek(url: file, repeats: repeats)
+                .id(replay)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
                 .accessibilityLabel("Picture of \(item.name)")
+            if !repeats {
+                Button("Replay", systemImage: "arrow.counterclockwise") { replay &+= 1 }
+            }
             Button("Stop Watching", systemImage: "stop.fill") { watching = nil }
         }
     }

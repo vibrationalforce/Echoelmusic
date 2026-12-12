@@ -31,6 +31,11 @@ public struct FieldFrame: Equatable, Sendable {
     /// The key's pitch classes, bit `n` for pitch class `n` (`BarWeave.keyMask`): the Weave's start.
     public var keyMask: UInt16
 
+    /// Keep a still picture on devices without Metal. VoiceOver continues to read the live frame.
+    public func canvasPicture(reduceMotion: Bool) -> FieldFrame {
+        reduceMotion ? FieldFrame() : self
+    }
+
     public init(beatPhase: Double = 0, barPhase: Double = 0, tonicHz: Double = FieldFrame.middleC,
                 level: Double = 0, pulse: Double? = nil, hrv: Double? = nil, coherence: Double? = nil,
                 breath: Double? = nil, isPlaying: Bool = false, tuningBeat: TuningBeat = .unison,

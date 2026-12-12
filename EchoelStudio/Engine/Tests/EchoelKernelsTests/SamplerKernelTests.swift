@@ -119,7 +119,38 @@ final class SamplerKernelTests: XCTestCase {
         for _ in 0..<63 { XCTAssertTrue(kernel.load(buffer)) }
         XCTAssertFalse(kernel.load(buffer), "the render thread has not taken one of them")
         _ = render(kernel, frames: 16)
-        XCTAssertTrue(kernel.load(buffer), "once it has, the ring is free again")
+        XCTAssertTrue(kernel.load(buffer), "once it has, the writer can resume")
+    }
+
+    func testLatestHostSelectionAndClearSurviveStoppedRendering() throws {
+        let kernel = SamplerKernel(sampleRate: 48_000)
+        let older = try XCTUnwrap(constant(0.5))
+        let newest = try XCTUnwrap(constant(-0.5))
+        for _ in 0..<63 { kernel.loadLatest(older) }
+        kernel.loadLatest(newest)
+        kernel.receive(status: 0x90, 60, 127)
+        XCTAssertLessThan(render(kernel, frames: 960).min() ?? 0, -0.3)
+        for _ in 0..<1024 { kernel.loadLatest(older) }
+        kernel.loadLatest(nil)
+        kernel.receive(status: 0x90, 60, 127)
+        XCTAssertEqual(peak(render(kernel, frames: 960)), 0)
+        XCTAssertTrue(kernel.load(older))
+    }
+
+    func testStalledRenderDoesNotRetainSupersededSamples() throws {
+        let kernel = SamplerKernel(sampleRate: 48_000)
+        weak var stale: SampleBuffer?
+        do {
+            let buffer = try XCTUnwrap(constant(0.5))
+            stale = buffer
+            kernel.loadLatest(buffer)
+        }
+        let newest = try XCTUnwrap(constant(0.2))
+        for _ in 0..<100 { kernel.loadLatest(newest) }
+        XCTAssertNil(stale)
+        _ = render(kernel, frames: 16)
+        kernel.receive(status: 0x90, 60, 127)
+        XCTAssertGreaterThan(peak(render(kernel, frames: 960)), 0.1)
     }
 
     // MARK: Held keys (Codex handover S3)

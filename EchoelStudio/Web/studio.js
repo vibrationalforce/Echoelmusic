@@ -35,6 +35,7 @@ async function readPackage(files, kind) {
     else members.set(name, read);
   }
   if (kind === "folder") {
+    if (files.length && files.every(file => !file.webkitRelativePath)) throw Error(folderHelp);
     for (const file of files) insert(file.webkitRelativePath, () => file.arrayBuffer(), Boolean(file.directory));
   } else {
     const zipBytes = await files[0].arrayBuffer();
@@ -348,6 +349,12 @@ async function exportCopy(files) {
   } catch (error) { message(error.message,true); }
   finally { busy=false;updateButtons(); }
 }
+const folderHelp = "This browser cannot open folders. Zip the .echoel folder and choose Open ZIP.";
+const canUploadFolder = "webkitdirectory" in ui("folder");
+if (!canUploadFolder && typeof window.showDirectoryPicker !== "function") {
+  ui("open-folder").hidden = true;
+  ui("summary").textContent = folderHelp;
+}
 function pick(id) { const input=ui(id);input.value="";input.click(); }
 for (const [id,kind] of [["folder","folder"],["zip","zip"]]) {
   ui("open-"+id).addEventListener("click",async () => {
@@ -362,6 +369,7 @@ for (const [id,kind] of [["folder","folder"],["zip","zip"]]) {
         if (!["SecurityError","NotAllowedError"].includes(error.name)) {message(error.message,true);return;}
       }
     }
+    if (kind === "folder" && !canUploadFolder) { message(folderHelp,true); return; }
     pick(id);
   });
   ui(id).addEventListener("change",event => open(Array.from(event.target.files),kind));

@@ -12,9 +12,10 @@ struct MacSongUnits: Sendable {
     private(set) var master: [HostedEffect] = []
 
     enum Failure: LocalizedError {
-        case missing(String), renderFailed
+        case missing(String), invalidImpulse, renderFailed
         var errorDescription: String? {
             switch self {
+            case .invalidImpulse: "The convolution impulse is missing or changed. Restore it or bypass the insert before exporting."
             case .missing(let name): "Could not load \(name) for this mix. Check that the Audio Unit is installed and available."
             case .renderFailed: "An Audio Unit failed while rendering the mix."
             }
@@ -53,10 +54,14 @@ struct MacSongUnits: Sendable {
         }
     }
 
-    @MainActor private static func chain(_ inserts: [Insert], rate: Double) async throws -> [HostedEffect] {
+    @MainActor private static func chain(_ inserts: [Insert], rate: Double, onTrack: Bool) async throws -> [HostedEffect] {
         var result: [HostedEffect] = []
         for insert in inserts where !insert.isBypassed {
-            guard insert.plugin != ConvolutionInsert.component else { throw Failure.missing(insert.plugin.name) }
+            if insert.plugin == ConvolutionInsert.component {
+                // OfflineRender installs this processor at its saved position among the Audio Units.
+                guard onTrack, ConvolutionInsert.media(of: insert) != nil else { throw Failure.invalidImpulse }
+                continue
+            }
             let (unit, clock, channels) = try await load(insert.plugin, state: insert.state, effect: true, rate: rate)
             result.append(HostedEffect(render: unit.renderBlock, sampleRate: rate, maximumFrames: EngineCore.maximumFrames,
                 owner: unit, insert: insert.id, scheduleParameter: unit.scheduleParameterBlock,
@@ -81,10 +86,10 @@ struct MacSongUnits: Sendable {
                 default: break
                 }
             }
-            let loaded = try await chain(track.inserts, rate: rate)
+            let loaded = try await chain(track.inserts, rate: rate, onTrack: true)
             if !loaded.isEmpty { result.effects[track.id] = loaded }
         }
-        result.master = try await chain(project.masterInserts, rate: rate)
+        result.master = try await chain(project.masterInserts, rate: rate, onTrack: false)
         return result
     }
 

@@ -2,6 +2,15 @@ import XCTest
 @testable import EchoelCore
 
 final class FieldTests: XCTestCase {
+    func testReducedCanvasStaysStillWhileTheSpokenFrameRemainsLive() {
+        let live = FieldFrame(beatPhase: 0.7, barPhase: 0.45, tonicHz: 440, level: 0.8,
+                              pulse: 0.95, coherence: 0.2, isPlaying: true)
+        XCTAssertEqual(live.canvasPicture(reduceMotion: true), FieldFrame())
+        XCTAssertEqual(live.canvasPicture(reduceMotion: false), live)
+        XCTAssertEqual(live.pulse, 0.95)
+        XCTAssertTrue(live.isPlaying)
+    }
+
     func testThePhasesFollowThePlayheadAndRestWhenStopped() {
         let beat = Double(MusicalTime.ticksPerQuarter)
         let playing = FieldFrame.at(tick: beat * 5.5, signature: .common, context: MusicalContext(), level: 0.5,

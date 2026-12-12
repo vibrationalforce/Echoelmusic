@@ -133,6 +133,28 @@ import SwiftUI
                                         mix: prepared.url, duration: 2, options: options, field: layer,
                                         to: root.appendingPathComponent(name + ".mp4"))
         }
+        // A cancelled export cannot replace an existing file or report a codec failure.
+        let cancelled = root.appendingPathComponent("cancelled.mp4")
+        let prior = Data([1, 2, 3])
+        try prior.write(to: cancelled)
+        let stopped = await Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                try await VideoExport.write(segments: parts, files: [video.id: source], mix: nil,
+                                            duration: 2, options: .init(), field: nil, to: cancelled)
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                return false
+            }
+        }.value
+        guard stopped, try Data(contentsOf: cancelled) == prior else { throw CocoaError(.fileWriteUnknown) }
+        try FileManager.default.removeItem(at: cancelled)
+        var tiny: CVPixelBuffer?
+        var cells = VideoFlashCells()
+        guard CVPixelBufferCreate(nil, 2, 2, kCVPixelFormatType_32BGRA, nil, &tiny) == kCVReturnSuccess,
+              let tiny, !VideoExport.measure(tiny, into: &cells) else { throw CocoaError(.fileReadCorruptFile) }
         try await movie("neutral")
         for (name, grade) in [("exposure", ColorGrade(exposure: 1)), ("auto", enhanced), ("matched", matched)] {
             try store.perform(.setRegionGrade(track: picture.id, region.id, grade: grade))

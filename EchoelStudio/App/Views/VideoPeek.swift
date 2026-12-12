@@ -2,9 +2,10 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// The browser's muted looping preview uses the same measured-frame display as the song.
+/// The browser's muted preview uses the same measured-frame display as the song.
 struct VideoPeek: UIViewRepresentable {
     let url: URL
+    let repeats: Bool
 
     @MainActor
     final class Coordinator {
@@ -20,17 +21,22 @@ struct VideoPeek: UIViewRepresentable {
             player.preventsDisplaySleepDuringVideoPlayback = false
         }
 
-        func open(_ file: URL) {
+        func open(_ file: URL, repeats: Bool) {
             guard url != file else { return }
             stop()
             url = file
             orientation = .identity
-            looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
-            player.play()
             loading = Task { @MainActor [weak self] in
                 let transform = await VideoMonitor.preferredTransform(of: file)
-                guard !Task.isCancelled else { return }
-                self?.orientation = transform
+                guard !Task.isCancelled, let self, self.url == file else { return }
+                orientation = transform
+                let item = AVPlayerItem(url: file)
+                if repeats {
+                    looper = AVPlayerLooper(player: player, templateItem: item)
+                } else {
+                    player.insert(item, after: nil)
+                }
+                player.play()
             }
         }
 
@@ -50,7 +56,7 @@ struct VideoPeek: UIViewRepresentable {
     func makeUIView(context: Context) -> CheckedVideoView { CheckedVideoView(frame: .zero) }
     func updateUIView(_ view: CheckedVideoView, context: Context) {
         let coordinator = context.coordinator
-        coordinator.open(url)
+        coordinator.open(url, repeats: repeats)
         view.follow(coordinator.player, frames: coordinator.frames) { coordinator.orientation }
     }
 
