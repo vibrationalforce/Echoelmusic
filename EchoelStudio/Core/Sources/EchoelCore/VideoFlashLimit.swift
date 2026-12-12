@@ -82,6 +82,11 @@ public struct VideoFlashLimit: Sendable {
     /// screen can swing the shown red signal by 3·gain − 2·gain², which stays under the red step
     /// with room for a display's rounding; the luminance moves by at most the gain.
     public static let engagedGain = redCellStep / 4
+
+    /// Boundary for all display/export gains. An unreadable gain must not expose untreated footage.
+    public static func displayGain(_ value: Double) -> Double {
+        value.isFinite ? Swift.min(1, Swift.max(0, value)) : 0
+    }
     /// Quiet time before the gain climbs back, in seconds.
     public static let holdSeconds = 1.0
     /// How fast the gain climbs back, per second: about four seconds from engaged to 1.

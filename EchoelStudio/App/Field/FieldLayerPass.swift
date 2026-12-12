@@ -67,6 +67,9 @@ final class FieldLayerPass: @unchecked Sendable {
                 over picture: MTLTexture?, placement: FieldLayerPlacement?, layer: FieldLayer, gain: Double = 1,
                 into target: MTLTexture,
                 on buffer: MTLCommandBuffer) -> Bool {
+        // Do not blend the new standalone look with arbitrary footage before independent
+        // composite acceptance. A standalone Field/alpha render has no picture underneath.
+        guard picture == nil || look.primary != .colourClouds else { return false }
         guard let field = fieldTexture(width: target.width, height: target.height) else { return false }
         let aspect = target.height > 0 ? Float(target.width) / Float(target.height) : 1
         guard MetalFieldRenderer.encode(shown, look: look, plate: plate, aspect: aspect, pipeline: fieldPipeline,
@@ -154,11 +157,11 @@ final class FieldLayerPass: @unchecked Sendable {
         var product: Float = 0
 
         init(placement: FieldLayerPlacement?, layer: FieldLayer, gain: Double) {
-            let k = layer.coefficients
-            // Apply the gain to the whole composite inside this same drawable.
-            video = Float(k.video * gain)
-            field = Float(k.field * gain)
-            product = Float(k.product * gain)
+            // The same linear-light footage gain for preview and export; the Field has its own guard.
+            let k = layer.coefficientsForFootage(gain: gain)
+            video = Float(k.video)
+            field = Float(k.field)
+            product = Float(k.product)
             guard let placement else { return }
             a = placement.a
             b = placement.b

@@ -199,7 +199,8 @@ public enum FieldExport {
             let sound = FieldLookMotion.hearing(frequencies: heard.frequencies, amplitudes: heard.amplitudes,
                                                 count: heard.count)
             let shown = looks.step(drawing: look, from: frame, hertz: sound.hertz, drive: sound.drive,
-                                   fieldPhase: field.fieldPhase, after: seconds, still: false, patternScale: patternScale)
+                                   fieldPhase: field.fieldPhase, after: seconds, still: false, patternScale: patternScale,
+                                   cloudInput: .init(frequencies: heard.frequencies, amplitudes: heard.amplitudes, count: heard.count))
             // As the window: the plate is stepped only while one of the two looks is the plate.
             var figure: ChladniMotion.Shown?
             if shown.primary == .chladni || shown.partner == .chladni {

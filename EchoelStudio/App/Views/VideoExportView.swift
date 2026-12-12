@@ -27,6 +27,7 @@ struct VideoExportView: View {
     @AppStorage(VideoExportView.fieldBlendKey) private var fieldBlend = FieldLayer.Blend.off
     /// Percent, 0 … 100.
     @AppStorage(VideoExportView.fieldOpacityKey) private var fieldOpacity = FieldLayer().opacityPercent
+    @AppStorage(FieldPattern.storageKey) private var fieldPattern = FieldPattern.rings.rawValue
 
     var body: some View {
         NavigationStack {
@@ -78,7 +79,7 @@ struct VideoExportView: View {
                     Button("Cancel") { dismiss() }.disabled(documents.isExporting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Export") { export() }.disabled(documents.isExporting)
+                    Button("Export") { export() }.disabled(documents.isExporting || cloudOverlayBlocked)
                 }
             }
         }
@@ -127,6 +128,9 @@ struct VideoExportView: View {
                     SettingField(title: "Field Opacity", value: fieldOpacity, range: 0...100, unit: "%",
                                  standard: FieldLayer().opacityPercent, spokenUnit: "percent") { fieldOpacity = $0 }
                 }
+                if cloudOverlayBlocked {
+                    NoteText("Colour Clouds is a standalone look. Choose another look or turn Field Layer off to export this video.", tone: .problem)
+                }
                 NoteText("The Field follows the song's beat, key and mix, with the looks the Field window shows, and the video window shows it as the export will draw it. Body readings are live and not part of the song, so the export leaves them out: two exports of a song with the same looks chosen look the same.")
             }
         }
@@ -134,6 +138,10 @@ struct VideoExportView: View {
 
     /// The layer as chosen, as the video window shows it.
     private var fieldLayer: FieldLayer { FieldLayer.stored(blend: fieldBlend, percent: fieldOpacity) }
+
+    private var cloudOverlayBlocked: Bool {
+        FieldPattern(stored: fieldPattern) == .colourClouds && fieldLayer.isVisible
+    }
 
     private var shortRange: ClosedRange<Tick>? {
         shortSeconds.flatMap { VideoExportPlan.shortRange(in: store.project, startBar: startBar, seconds: $0) }

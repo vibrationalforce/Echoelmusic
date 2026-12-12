@@ -59,7 +59,9 @@ public enum StandardEffectSettings {
         }
         try EffectPresetGenerator.apply(to: insert, track: track, in: store, seed: seed, parameters: { effect in
             EffectKernel.parameters(for: effect).map {
-                .init($0.identifier, $0.range, stepped: $0.unit == .choice || $0.unit == .boolean)
+                // A generated preset must never enable a fictitious loudness calibration.
+                let range = $0.identifier.hasPrefix("linked") ? $0.defaultValue...$0.defaultValue : $0.range
+                return .init($0.identifier, range, stepped: $0.unit == .choice || $0.unit == .boolean)
             }
         }, encode: { values, effect in state(values, for: effect) })
     }

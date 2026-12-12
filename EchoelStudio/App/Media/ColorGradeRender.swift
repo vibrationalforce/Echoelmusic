@@ -33,27 +33,27 @@ final class ColorGradeRenderer: @unchecked Sendable {
     }
 
     /// `image` through `grade`.
-    func graded(_ image: CIImage, by grade: ColorGrade) -> CIImage {
+    private func graded(_ image: CIImage, by grade: ColorGrade) -> CIImage? {
         let held = grade.held
         guard !held.isNeutral else { return image }
         let filter = CIFilter.colorCube()
         filter.cubeDimension = Float(ColorGrade.cubeSize)
         filter.cubeData = cube(for: held)
         filter.inputImage = image
-        return filter.outputImage ?? image
+        return filter.outputImage
     }
 
     /// `image` at `gain` toward black (`ExportFlashGains`): the flash limit of an export, as the
     /// video window shows footage at its gain over black. 1 leaves it as it is.
-    func dimmed(_ image: CIImage, by gain: Double) -> CIImage {
-        guard gain.isFinite, gain < 1 else { return image }
-        let held = CGFloat(Swift.max(0, gain))
+    private func dimmed(_ image: CIImage, by gain: Double) -> CIImage? {
+        let held = CGFloat(VideoFlashLimit.displayGain(gain))
+        guard held < 1 else { return image }
         let filter = CIFilter.colorMatrix()
         filter.inputImage = image
         filter.rVector = CIVector(x: held, y: 0, z: 0, w: 0)
         filter.gVector = CIVector(x: 0, y: held, z: 0, w: 0)
         filter.bVector = CIVector(x: 0, y: 0, z: held, w: 0)
-        return filter.outputImage ?? image
+        return filter.outputImage
     }
 
     /// `source` through `grade`, placed by `placing` — the transform the export's layer
@@ -62,11 +62,12 @@ final class ColorGradeRenderer: @unchecked Sendable {
     /// `downsamples` averages the source over each output pixel when it is drawn much smaller —
     /// the export's flash measuring, whose cell means must see the whole picture.
     func draw(_ source: CVPixelBuffer?, grade: ColorGrade, placing: CGAffineTransform, gain: Double = 1,
-              downsamples: Bool = false, into output: CVPixelBuffer) {
+              downsamples: Bool = false, into output: CVPixelBuffer) -> Bool {
         let frame = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(output), height: CVPixelBufferGetHeight(output))
         var picture = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: frame)
         if let source {
-            let image = dimmed(graded(CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()]), by: grade), by: gain)
+            guard let corrected = graded(CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()]), by: grade),
+                  let image = dimmed(corrected, by: gain) else { return false }
             // Core Image counts from the bottom left; the transform counts from the top left.
             let intoTopLeft = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(CVPixelBufferGetHeight(source)))
             let intoBottomLeft = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: frame.height)
@@ -75,6 +76,7 @@ final class ColorGradeRenderer: @unchecked Sendable {
             picture = placed.composited(over: picture).cropped(to: frame)
         }
         context.render(picture, to: output, bounds: frame, colorSpace: nil)
+        return true
     }
 
     /// `source` through `grade` at `gain` into a new frame of its own size, for a drawing that
@@ -86,7 +88,7 @@ final class ColorGradeRenderer: @unchecked Sendable {
         guard CVPixelBufferCreate(kCFAllocatorDefault, CVPixelBufferGetWidth(source), CVPixelBufferGetHeight(source),
                                   kCVPixelFormatType_32BGRA, attributes as CFDictionary, &made) == kCVReturnSuccess,
               let made else { return nil }
-        draw(source, grade: grade, placing: .identity, gain: gain, into: made)
+        guard draw(source, grade: grade, placing: .identity, gain: gain, into: made) else { return nil }
         return made
     }
 }
@@ -185,8 +187,11 @@ final class ColorGradeCompositor: NSObject, AVVideoCompositing {
         CVBufferSetAttachment(output, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
         let source = instruction.track.flatMap { request.sourceFrame(byTrackID: $0) }
         let gain = instruction.flash?.gain(at: request.compositionTime.seconds) ?? 1
-        ColorGradeRenderer.shared.draw(source, grade: instruction.grade.grade, placing: instruction.placing, gain: gain,
-                                       downsamples: instruction.downsamples, into: output)
+        guard ColorGradeRenderer.shared.draw(source, grade: instruction.grade.grade, placing: instruction.placing, gain: gain,
+                                             downsamples: instruction.downsamples, into: output) else {
+            request.finish(with: Self.failure)
+            return
+        }
         request.finish(withComposedVideoFrame: output)
     }
 

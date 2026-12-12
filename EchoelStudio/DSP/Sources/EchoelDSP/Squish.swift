@@ -154,7 +154,7 @@ public final class Squish: @unchecked Sendable {
         didSet {
             let held = settings.clamped
             if held != settings { settings = held }
-            coefficients()
+            if held != oldValue { coefficients() }
         }
     }
     /// The song's tempo in BPM, which the echo grid counts in; 20 … 500 is used.

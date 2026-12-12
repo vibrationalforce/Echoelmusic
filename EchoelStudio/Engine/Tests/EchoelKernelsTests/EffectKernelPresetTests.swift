@@ -56,6 +56,32 @@ final class EffectKernelPresetTests: XCTestCase {
         }
     }
 
+    func testDisabledLinkedCalibrationRemainsEditableAndDoesNotRaiseGain() throws {
+        for effect in [StandardEffect.deepmaster, .deepmasterLive] {
+            let kernel = EffectKernel(effect: effect, sampleRate: rate)
+            let fields: [String: Float] = ["linkedMode": 0, "linkedTarget": -8.125,
+                                           "linkedReference": -24, "linkedGain": 2, "linkedResponse": 0.75]
+            for (name, value) in fields {
+                let address = try XCTUnwrap(kernel.parameters.first { $0.identifier == name }?.address)
+                kernel.setParameter(address, value)
+            }
+            var left = [Float](repeating: 0.01, count: 64), right = left
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    kernel.process(left: l.baseAddress!, right: r.baseAddress!, frames: l.count)
+                }
+            }
+            let master = try XCTUnwrap(kernel.deepmaster)
+            let saved = try XCTUnwrap(master.settings.linkedLoudness)
+            XCTAssertFalse(saved.isEnabled)
+            XCTAssertEqual(saved.target, -8.125)
+            XCTAssertEqual(saved.reference, -24)
+            XCTAssertEqual(saved.referenceGain, 2)
+            XCTAssertEqual(saved.response, 0.75)
+            XCTAssertEqual(master.linkedGainDB, 0)
+        }
+    }
+
     func testEveryValueIsInsideItsRangeAndTheFirstIsTheDefaults() {
         for effect in [StandardEffect.squish, .deepmaster] {
             let rows = EffectKernel.parameters(for: effect)
