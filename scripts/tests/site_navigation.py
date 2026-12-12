@@ -1,4 +1,4 @@
-"""Exercise the actual public pages, the native modal and the opt-in sound preview."""
+"""Exercise the actual public pages, the native modal and the human-authored track handoff."""
 import argparse
 from pathlib import Path
 
@@ -43,7 +43,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=["chromium", "firefox", "webkit"], required=True)
     parser.add_argument("--executable")
-    parser.add_argument("--allow-missing-audio-output", action="store_true", help="Accept the explicit audio-device failure state on a headless host")
     args = parser.parse_args()
     docs = Path(__file__).resolve().parents[2] / "docs"
     pages = sorted(p.name for p in docs.glob("*.html") if 'id="menuOverlay"' in p.read_text())
@@ -60,21 +59,16 @@ def main():
             except Exception as error:
                 raise RuntimeError(f"{args.browser}: {name}") from error
         page.goto(origin)
-        play = page.get_by_role("button", name="Play sound preview")
-        play.click()
-        status = page.get_by_role("status")
-        if args.allow_missing_audio_output:
-            expect(status).not_to_have_text("Opening audio output…", timeout=7000)
-        if args.allow_missing_audio_output and "Audio output unavailable" in status.inner_text():
-            expect(play).to_be_visible()
-            print(f"{args.browser}: headless host has no audio output; recovery control verified")
-        else:
-            expect(status).to_have_text("Playing the two-bar sketch")
-            page.get_by_role("button", name="Stop sound preview").click()
-            expect(play).to_be_visible()
-            play.click()
-            expect(play).to_be_visible(timeout=9000)
-            print(f"{args.browser}: preview start, stop and automatic end verified")
+        # No unverified musical example in the hero or in the offline cache.
+        expect(page.locator("script[src*='sketch.js'], #play-sketch, .hero audio")).to_have_count(0)
+        assert "/sketch.js" not in (docs / "sw.js").read_text()
+        guide = page.locator(".hero").get_by_role("link", name="How to export stems")
+        expect(guide).to_be_visible()
+        expect(guide).to_have_attribute("href", "beta.html#stems")
+        guide.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#stems")).to_be_visible()
+        print(f"{args.browser}: keyboard route from the hero to the stem guide passed")
         ctx.close()
         ctx = browser.new_context(java_script_enabled=False, viewport={"width":320,"height":550}, service_workers="block")
         ctx.route("**/*", lambda route: serve_site(route, docs, origin))

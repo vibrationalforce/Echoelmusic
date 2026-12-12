@@ -2,17 +2,17 @@
   {
     "id": "principles",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "revision": "1df955030147c760da08c46e928b245cb71b8fed",
     "path": "docs/dev/FOUNDER_PRODUCT_LAW.md",
-    "sha256": "8b7a709cc177c66794947b4ba82a172ddaaabc58f913e7d92264bb7b397864a9",
-    "anchor": "## 4b. No weapons",
+    "sha256": "df20749ce239c68b2669dd4f1bc19905e1db51e954beccb7aecd3cd8faeafbc6",
+    "anchor": "### Human authorship",
     "title": [
       "Creative principles",
       "Kreative Grundsätze"
     ],
     "summary": [
-      "People control creative changes. Body inputs are optional. The product rules exclude weapons, surveillance and targeting.",
-      "Menschen entscheiden über kreative Änderungen. Körperdaten sind optional. Die Produktregeln schließen Waffen, Überwachung und Zielerfassung aus."
+      "People create the work. Echoelmusic tools support their creativity. No AI-generated demos or products. Assistive controls are welcome. Body inputs are optional. The product rules exclude weapons, surveillance and targeting.",
+      "Der Mensch schafft das Werk. Unsere Werkzeuge fördern seine Kreativität. Keine KI-generierten Demos oder Produkte. Assistive Bedienung ist willkommen. Körperdaten sind optional. Die Produktregeln schließen Waffen, Überwachung und Zielerfassung aus."
     ]
   },
   {

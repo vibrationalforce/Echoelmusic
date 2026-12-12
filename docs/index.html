@@ -303,13 +303,8 @@
         .page { max-width: var(--max-w); margin: 0 auto; padding: 112px 24px 0; }
         .hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 48px; align-items: start; padding-bottom: 56px; }
         .hero h1 { font-size: clamp(34px, 5.6vw, 56px); line-height: 1.05; letter-spacing: -1.5px; font-weight: 700; margin-bottom: 20px; }
-        .sketch { background: var(--surface); padding: clamp(16px,4vw,36px); border-radius: var(--radius-l); border: 1px solid var(--border); }
-        .notes { display: flex; gap: 2%; height: 112px; align-items: flex-end; margin-bottom: 20px; background: repeating-linear-gradient(to top, transparent 0 23px, var(--border) 23px 24px); }
-        .notes i { flex: 1; margin-bottom: calc(var(--pitch) * 7px); height: 6px; border-radius: 2px; background: var(--accent); }
-        .sketch figcaption { font-size: 1.15rem; font-weight: 700; }
-        .sketch button, .build-details summary { font: inherit; min-height: 48px; cursor: pointer; }
-        .sketch button { margin: 12px 8px 0 0; padding: 6px 12px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-m); }
-        #preview-note { color: var(--dim); }
+        .hero .block { background: var(--surface); padding: clamp(16px,4vw,36px); border-radius: var(--radius-l); border: 1px solid var(--border); min-width: 0; }
+        .build-details summary { font: inherit; min-height: 48px; cursor: pointer; }
         .build-details { margin-top: 16px; max-width: 44rem; }
         .build-details summary { padding: 12px 0; }
         .build-details p { margin: 8px 0; color: var(--dim); }
@@ -399,7 +394,6 @@
     </style>
     <link rel="stylesheet" href="navigation.css">
     <script defer src="navigation.js"></script>
-    <script defer src="sketch.js"></script>
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -444,26 +438,20 @@
                 </div>
                 <div class="actions fineprint"><a class="action-link" href="shop.html">Explore digital products</a><a class="action-link" href="beta.html#request">Check device support</a></div>
             </div>
-            <figure class="sketch" aria-labelledby="sketch-name">
-                <div class="notes" aria-hidden="true"><i style="--pitch:3"></i><i style="--pitch:6"></i><i style="--pitch:8"></i><i style="--pitch:7"></i><i style="--pitch:3"></i><i style="--pitch:5"></i><i style="--pitch:8"></i><i style="--pitch:10"></i></div>
-                <figcaption id="sketch-name">A two-bar synth sketch</figcaption>
-                <button hidden type="button" id="play-sketch">Play sound preview</button>
-                <span id="preview-note" role="status">Browser demo · 4 seconds</span>
-            </figure>
+            <section class="block" id="build">
+                <h2>Take your tracks with you</h2>
+                <p>Save your mix as a WAV, export your notes as MIDI or move individual tracks into your DAW.</p>
+                <a class="text-link action-link" href="beta.html#stems">How to export stems</a>
+                <details class="build-details">
+                    <summary>Instruments, connections and file format</summary>
+                    <p>Eleven synth engines, a drum kit, a sampler and thirty-eight effects. Third-party Audio Unit playback and preset recall still await a hands-on test in this build.</p>
+                    <p>Your song is an open <a href="https://github.com/vibrationalforce/Echoelmusic/blob/main/docs/FORMAT.md">.echoel file</a>. Optional body and stage connections stay off until you enable them. <a href="privacy.html#studio">Privacy</a></p>
+                </details>
+            </section>
         </header>
 
         <!-- direct-sale:start -->
         <!-- direct-sale:end -->
-        <section class="block" id="build">
-            <h2>Take your tracks with you</h2>
-            <p>Save your mix as a WAV, export your notes as MIDI or move individual tracks into your DAW.</p>
-            <a class="text-link action-link" href="beta.html#stems">How to export stems</a>
-            <details class="build-details">
-                <summary>Instruments, connections and file format</summary>
-                <p>Eleven synth engines, a drum kit, a sampler and thirty-eight effects. Third-party Audio Unit playback and preset recall still await a hands-on test in this build.</p>
-                <p>Your song is an open <a href="https://github.com/vibrationalforce/Echoelmusic/blob/main/docs/FORMAT.md">.echoel file</a>. Optional body and stage connections stay off until you enable them. <a href="privacy.html#studio">Privacy</a></p>
-            </details>
-        </section>
         <section class="block">
             <h2>Music by Echoel</h2>
             <p>Michael Terbuyken makes music, performs and creates immersive installations in Hamburg. <a href="artist.html">Meet the artist</a></p>
