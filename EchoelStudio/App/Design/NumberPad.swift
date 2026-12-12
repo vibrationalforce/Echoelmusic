@@ -80,6 +80,7 @@ struct NumberPad: View {
     let close: () -> Void
     @State private var entry: NumberEntry
     @AccessibilityFocusState private var numberFocused: Bool
+    @FocusState private var typing: Bool
 
     init(request: NumberPadRequest, close: @escaping () -> Void) {
         self.request = request
@@ -99,6 +100,19 @@ struct NumberPad: View {
         .background(Theme.Color.surface)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Color.border).frame(height: 1)
+        }
+        .focusable()
+        .focused($typing)
+        .onAppear { typing = true }
+        .onKeyPress(phases: .down) { press in
+            guard press.modifiers.intersection([.command, .control, .option]).isEmpty else { return .ignored }
+            switch press.key {
+            case .return: commit()
+            case .escape: close()
+            case .delete: entry.deleteLast()
+            default: return entry.typeKey(press.characters) ? .handled : .ignored
+            }
+            return .handled
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Number pad, \(request.title)")

@@ -28,6 +28,7 @@ struct SettingField: View {
     var standard: Int?
     /// Spoken after the number instead of `unit` ("kilobits a second").
     var spokenUnit: String?
+    var spokenTitle: String?
     /// False where every change reopens something (a live connection's port): the value is then
     /// typed or stepped, never dragged through thousands of intermediate values.
     var drags = true
@@ -101,7 +102,7 @@ struct SettingField: View {
                                                        range: Double(range.lowerBound)...Double(range.upperBound))
         }
         .accessibilityElement()
-        .accessibilityLabel(title)
+        .accessibilityLabel(spokenTitle ?? title)
         .accessibilityValue(spokenUnit.map { "\(number) \($0)" } ?? shown)
         .accessibilityAdjustableAction { direction in
             let swipe = Swift.max(adjustStep ?? step, step)
@@ -148,7 +149,7 @@ struct SettingField: View {
         let grid = step
         let deliver = commit
         let close = ended
-        pad.open(NumberPadRequest(owner: owner, title: title,
+        pad.open(NumberPadRequest(owner: owner, title: spokenTitle ?? title,
                                   format: NumberEntryFormat(scale: 1 / divisor, decimals: decimals, unit: unit),
                                   range: Double(bounds.lowerBound)...Double(bounds.upperBound),
                                   value: Double(value), standard: standard.map { Double(Self.snapped($0, step: grid, in: bounds)) }) { typed in

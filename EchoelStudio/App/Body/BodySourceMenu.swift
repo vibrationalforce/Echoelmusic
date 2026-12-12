@@ -45,7 +45,7 @@ struct BodySourceMenu: View {
                     health.stop()
                     strap.start()
                 } label: {
-                    choice("Heart Rate Strap", chosen: strap.isOn)
+                    choice(strap.status.canRetry ? "Retry Heart Rate Strap" : "Heart Rate Strap", chosen: strap.isOn)
                 }
                 // The rear camera reads the pulse from a fingertip over the lens and flash; the frames
                 // never leave the device.

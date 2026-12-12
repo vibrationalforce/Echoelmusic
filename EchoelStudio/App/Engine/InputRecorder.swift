@@ -79,7 +79,7 @@ final class InputRecorder: @unchecked Sendable {
         monitor(list, frames: frames)
         if groupEnabled.load(ordering: .acquiring), let group = simultaneous, group.beginBlock() {
             defer { group.endBlock() }
-            guard core.transportPlays, !core.countsIn else { return }
+            guard core.acceptsRecordedInput else { return }
             let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
             let first = channel.load(ordering: .relaxed), second = secondChannel.load(ordering: .relaxed)
             func input(_ index: Int) -> PairedInputTake.Source? {
@@ -102,7 +102,7 @@ final class InputRecorder: @unchecked Sendable {
         }
         guard armed.load(ordering: .acquiring) else { return }
         // While a count-in clicks nothing is recorded: the take starts on its downbeat.
-        guard !core.countsIn else { return }
+        guard core.acceptsRecordedInput else { return }
         var lead = 0
         if start.load(ordering: .relaxed) < 0 {
             // The frames of this block before a count-in's downbeat inside it are no part of the

@@ -27,6 +27,17 @@ struct ModulationName: View {
             .accessibilityLabel("Modulation, " + Self.title(of: route, in: store.project))
     }
 
+    static func spoken(_ route: ModulationRoute, in project: Project) -> String {
+        let path = title(of: route, in: project).replacingOccurrences(of: " → ", with: " to ")
+        switch route.target.owner {
+        case .track(let id):
+            guard let track = project.track(id) else { return path }
+            return path + ", " + track.name
+        case .master: return path + ", Master"
+        case .project: return path + ", Song"
+        }
+    }
+
     /// "Heart Rate → Cutoff": the source and the value it moves, no depth (the row shows it).
     static func title(of route: ModulationRoute, in project: Project) -> String {
         let source = ModulateMenu.sources.first { $0.0 == route.source }?.1 ?? route.source.rawValue
@@ -42,10 +53,11 @@ struct ModulationLane: View {
     let route: ModulationRoute
 
     var body: some View {
+        let path = ModulationName.spoken(route, in: store.project)
         let selection = ModulationRouteSelection(route, generation: store.documentGeneration)
         HStack(spacing: Theme.Space.s) {
             SettingField(title: "Depth", value: Int((route.depth * 1_000).rounded()), range: -1_000...1_000,
-                         unit: "%", decimals: 1, adjustStep: 10, standard: 250, spokenUnit: "percent",
+                         unit: "%", decimals: 1, adjustStep: 10, standard: 250, spokenUnit: "percent", spokenTitle: "Depth, " + path,
                          canvasContacts: contacts, padOwner: selection.depthPadOwner, commit: { tenths in
                 documents.editMapping(selection) { $0.depth = Double(tenths) / 1_000 }
             })
@@ -55,8 +67,8 @@ struct ModulationLane: View {
             }))
                 .toggleStyle(EchoelToggleStyle())
                 .fixedSize()
-                .accessibilityLabel(route.enabled ? "On" : "Off")
-            Picker("Source", selection: Binding(get: { route.polarity }, set: { polarity in
+                .accessibilityLabel("Mapping, " + path)
+            Picker("Polarity", selection: Binding(get: { route.polarity }, set: { polarity in
                 documents.editMapping(selection) { $0.polarity = polarity }
             })) {
                 Text("From Zero").tag(ModulationRoute.Polarity.unipolar)
@@ -64,7 +76,8 @@ struct ModulationLane: View {
             }
             .pickerStyle(.menu)
             .fixedSize()
-            .accessibilityHint("From zero adds only upward; centred moves the value both ways.")
+            .accessibilityLabel("Polarity, " + path)
+            .accessibilityHint("From zero applies the signed depth in one direction. Centred moves both ways.")
             ModulationLiveMeter(route: route)
             Button(role: .destructive) {
                 documents.removeMapping(selection)
@@ -73,7 +86,7 @@ struct ModulationLane: View {
                     .frame(minWidth: Theme.Size.touch, minHeight: Theme.Size.touch)
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Remove " + ModulationName.title(of: route, in: store.project))
+            .accessibilityLabel("Remove mapping, " + path)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.Space.s)
@@ -116,7 +129,7 @@ struct ModulationLiveMeter: View {
                     .frame(minWidth: 72, alignment: .leading)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Now")
+            .accessibilityLabel("Now, " + ModulationName.spoken(route, in: store.project))
             .accessibilityValue(reading.map { "source \(Int(($0 * 100).rounded())) percent, adds "
                 + NumberText.signed(added * 100, decimals: 1, unit: "percent") } ?? idleLabel)
         }

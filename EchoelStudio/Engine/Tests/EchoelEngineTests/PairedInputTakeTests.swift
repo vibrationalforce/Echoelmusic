@@ -102,6 +102,42 @@ final class PairedInputTakeTests: XCTestCase {
     }
 
     @MainActor
+    func testMissingRecordDestinationsRecoverOnSeparateTracksInOneUndoStep() async throws {
+        for (count, survivors) in [(1, 0), (2, 1), (2, 0)] {
+            var project = Project(name: "Keep both channels", tempo: 120)
+            let ids = [TrackID(), TrackID()]
+            try Command.addTrack(id: TrackID(), name: TakeRecovery.trackName, kind: .audio, index: nil).apply(to: &project)
+            if survivors == 1 {
+                try Command.addTrack(id: ids[1], name: "Keep", kind: .audio, index: nil).apply(to: &project)
+            }
+            let pairs = ids.prefix(count).enumerated().map { n, id in
+                (track: id, media: MediaFile(name: "Take \(n+1)", path: "Media/in\(n).caf",
+                                             frameCount: 48_000, sampleRate: 48_000))
+            }
+            let time = TimeConversion(tempoMap: project.tempoMap, sampleRate: 48_000)
+            let passes = LoopRecording.audioPasses(frameCount: 48_000, startSample: 48_000, startPlayed: 96_000,
+                                                   latency: 240, wraps: [], loop: nil, time: time, meter: project.meterMap)
+            let store = ProjectStore(project: project)
+            try store.perform(LoopRecording.audioCommands(passes, tracks: pairs, in: project, loop: nil), title: "Record")
+            let saved = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+            XCTAssertEqual(saved.tracks.count, count + 1)
+            XCTAssertEqual(Set(saved.tracks.map(\.name)).count, count + 1)
+            XCTAssertTrue(saved.tracks[0].regions.isEmpty)
+            XCTAssertNil(saved.track(ids[0]))
+            for pair in pairs {
+                let lane = try XCTUnwrap(saved.tracks.first { $0.regions.first?.media == pair.media.id })
+                if project.track(pair.track) != nil { XCTAssertEqual(lane.id, pair.track) }
+                XCTAssertEqual(lane.regions.first?.start, passes.first?.start)
+                XCTAssertEqual(lane.regions.first?.length, passes.first?.length)
+            }
+            store.undo()
+            XCTAssertEqual(store.project, project)
+            store.redo()
+            XCTAssertEqual(store.project, saved)
+        }
+    }
+
+    @MainActor
     func testTwoFilesLandOnTheirTracksWithTheSamePassesAndOneUndoAfterSaveReopen() async throws {
         var project = Project(name: "Interface", tempo: 120)
         let ids = [TrackID(), TrackID()]

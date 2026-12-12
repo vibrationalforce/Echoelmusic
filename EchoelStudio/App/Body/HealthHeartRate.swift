@@ -105,13 +105,13 @@ final class HealthHeartRate {
         health.requestAuthorization(toShare: nil, read: [type], completion: answered)
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 self?.apply(.tick)
             }
         }
         glide = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Self.glideStepSeconds))
+                do { try await Task.sleep(for: .seconds(Self.glideStepSeconds)) } catch { return }
                 self?.glideTowardsPulse()
             }
         }

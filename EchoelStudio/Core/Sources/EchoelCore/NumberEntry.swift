@@ -25,6 +25,21 @@ public struct NumberEntry: Sendable, Equatable {
     public var isEmpty: Bool { text.isEmpty }
     public var isNegative: Bool { text.hasPrefix("-") }
 
+    /// Hardware and on-screen keys share sign, precision and length rules. Accept the
+    /// locale's comma or a keypad point without changing the saved decimal notation.
+    @discardableResult public mutating func typeKey(_ key: String) -> Bool {
+        guard key.count == 1, let character = key.first else { return false }
+        switch character {
+        case ".", ",": if allowsDecimal { typeDecimal() }
+        case "-", "−": if allowsNegative { setNegative(true) }
+        case "+": setNegative(false)
+        default:
+            guard let digit = character.wholeNumberValue, (0...9).contains(digit) else { return false }
+            type(digit)
+        }
+        return true
+    }
+
     /// Appends a digit 0…9, unless the text is full or already holds every decimal place. A lone
     /// leading zero is replaced, so "0" then "7" reads "7", not "07".
     public mutating func type(_ digit: Int) {

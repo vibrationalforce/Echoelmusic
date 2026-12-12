@@ -325,9 +325,9 @@ public final class EngineCore: @unchecked Sendable {
     private var askedBefore = false
     /// Render thread: frames rendered while playing (`playedFrames`).
     private var playedCount: Int64 = 0
-    /// Render thread: where the next chunk starts when the last one ended on the loop's end; −1
-    /// for none.
-    private var loopSeek: Int64 = -1
+    /// Render thread: the last chunk ended at the loop boundary. Resolve the start
+    /// on the next chunk, after a tempo update or a switch out of loop mode.
+    private var wrapPending = false
     /// How far this chunk's nudge moved the playhead; audio crossfades across it.
     private var nudgedBy: Int64 = 0
     private var wasPlaying = false
@@ -419,6 +419,8 @@ public final class EngineCore: @unchecked Sendable {
     static let longAgo: Int64 = 1 << 40
     /// The slot the note out played last chunk (render thread), or −1.
     private var noteOutHeard = -1
+    // A held voice or pedal may still need a sweep when the last route disappears.
+    private var noteOutNeedsRelease = false
 
     /// Per slot, the keys played live into a track that arpeggiates and its phrase (EDIT-2).
     private let arps: LiveArpeggiators
@@ -691,6 +693,10 @@ public final class EngineCore: @unchecked Sendable {
 
     /// Whether the transport has been asked to play (`play`) and not since to stop. Any thread.
     public var transportPlays: Bool { isPlayingFlag.load(ordering: .acquiring) }
+
+    /// Arming precedes Play. Neither single nor paired input may write a block
+    /// against a stationary playhead, including before the count-in is requested.
+    public var acceptsRecordedInput: Bool { transportPlays && !countsIn }
 
     /// Stops where it is, as an external clock's Stop asks.
     public func pause() { isPlayingFlag.store(false, ordering: .releasing) }
@@ -1128,7 +1134,12 @@ public final class EngineCore: @unchecked Sendable {
         let transportAsked = asked && countIn == nil
 
         remapped = false
+        let beforeSnapshot = playhead
         let changed = roomy && takePendingSnapshot()
+        // A tempo edit preserves beats but can move the song clock by seconds.
+        // MTC follows absolute time. Reset its label and pending quarter frames
+        // only if the playhead moved, leaving musical clock followers alone.
+        let timecodeMoved = remapped && playhead != beforeSnapshot
         // The box the snapshot replaced stays reachable to this chunk's fade-outs.
         defer { settleSnapshot() }
         spatialOn = spatialFlag.load(ordering: .relaxed)
@@ -1140,7 +1151,7 @@ public final class EngineCore: @unchecked Sendable {
         // there no longer reach it, so the device hears all notes off once.
         let noteOutNow = noteOutSlot.load(ordering: .relaxed)
         if noteOutNow != noteOutHeard {
-            if noteOutNow >= 0, noteOutHeard >= 0 { sendNote(0xB0, 123, 0) }
+            if noteOutHeard >= 0, noteOutNow >= 0 || noteOutNeedsRelease { sendNote(0xB0, 123, 0) }
             noteOutHeard = noteOutNow
         }
 
@@ -1150,15 +1161,16 @@ public final class EngineCore: @unchecked Sendable {
         var seek = roomy ? seekRequest.exchange(-1, ordering: .acquiringAndReleasing) : -1
         let jump = roomy ? jumpRequest.exchange(0, ordering: .relaxed) : 0
         if seek < 0, jump != 0 { seek = Swift.max(0, playhead + jump) }
-        // The loop's wrap, decided where the last chunk ended; a seek asked meanwhile wins.
-        let wrapping = seek < 0 && loopSeek >= 0
-        if wrapping {
-            seek = loopSeek
+        // A manual seek wins. A sample offset from a previous tempo map is stale.
+        var wrapping = false
+        if seek < 0, wrapPending, let box = current, let loop = loopSamples(box.snapshot) {
+            wrapping = true
+            seek = loop.start
             wraps.add(1, ordering: .relaxed)
             // A full ring drops the wrap: the passes after it stay in the one before (Loop record).
             if wrapFlag.load(ordering: .relaxed) { loopWraps.push(playedCount) }
         }
-        loopSeek = -1
+        wrapPending = false
         if seek >= 0 {
             playhead = seek
             position.store(seek, ordering: .relaxed)
@@ -1210,7 +1222,7 @@ public final class EngineCore: @unchecked Sendable {
         } else {
             clockNeedsResume = false
         }
-        let timecoding = sendTimecodeTransport(playing: playing, sought: seek >= 0)
+        let timecoding = sendTimecodeTransport(playing: playing, sought: seek >= 0 || timecodeMoved)
         let stopping = wasPlaying && !playing
         // What a hosted unit learns as "the transport changed": a start, a stop or a jump.
         let transportMoved = stopping || (playing && !wasPlaying) || seek >= 0
@@ -1297,10 +1309,10 @@ public final class EngineCore: @unchecked Sendable {
                 // chunk that has room for the move's fade, the first of the next call if none
                 // of this one has.
                 let rest = requested - frames
-                if rest == 0 || rest >= Int(Self.moveFadeFrames) { loopSeek = loop.start }
+                if rest == 0 || rest >= Int(Self.moveFadeFrames) { wrapPending = true }
             } else if playhead + Int64(frames) >= loop.end {
                 frames = Int(loop.end - playhead)
-                loopSeek = loop.start
+                wrapPending = true
                 meterFall = MeterBank.fall(frames: frames, sampleRate: sampleRate)
             }
         }
@@ -1513,7 +1525,7 @@ public final class EngineCore: @unchecked Sendable {
             return
         case .pitchBend, .control: soundingNotes.sequencerMovedControllers(lane.slot)
         }
-        if lane.slot == noteOutSlot.load(ordering: .relaxed) {
+        if lane.slot == noteOutHeard {
             switch event.kind {
             case .notePitchBend: break
             case .noteOn(let velocity): sendNote(0x90, event.pitch, velocity, at: offset)
@@ -1564,7 +1576,7 @@ public final class EngineCore: @unchecked Sendable {
     /// All notes off (CC 123) on every built-in device of a slot: held notes release, a drum hit
     /// rings out.
     private func releaseBuiltIns(_ slot: Int) {
-        if slot == noteOutSlot.load(ordering: .relaxed) { sendNote(0xB0, 123, 0) }
+        if slot == noteOutHeard { sendNote(0xB0, 123, 0) }
         for index in 0..<builtInCount { kernel(slot, index)?.receive(status: 0xB0, 123, 0) }
         soundingNotes.swept(slot)
     }
@@ -1572,7 +1584,7 @@ public final class EngineCore: @unchecked Sendable {
     /// Starts every built-in device of a slot over: its voices stop at once and its controllers
     /// come to rest (`EngineInstrumentKernel.reset`).
     private func resetBuiltIns(_ slot: Int) {
-        if slot == noteOutSlot.load(ordering: .relaxed) { sendNote(0xB0, 123, 0) }
+        if slot == noteOutHeard { sendNote(0xB0, 123, 0) }
         for index in 0..<builtInCount { kernel(slot, index)?.reset() }
         soundingNotes.swept(slot)
     }
@@ -2133,7 +2145,7 @@ public final class EngineCore: @unchecked Sendable {
             // release goes to the instrument and the note out too, or that note sounds on.
             let reachedDirectly = released && soundingNotes.isLive(slot, pitch)
             let arpeggiated = arps.isOn(slot) && (kind == 0x80 || kind == 0x90) && !reachedDirectly
-            if slot == noteOutSlot.load(ordering: .relaxed), !arpeggiated, kind == 0x80 || kind == 0x90 || kind == 0xB0 || kind == 0xE0 {
+            if slot == noteOutHeard, !arpeggiated, kind == 0x80 || kind == 0x90 || kind == 0xB0 || kind == 0xE0 {
                 sendNote(kind, pitch, value)
             }
             // A note played after Stop is new sound, not a tail: its lane's mix follows the playhead
@@ -2251,6 +2263,11 @@ public final class EngineCore: @unchecked Sendable {
     private func sendNote(_ status: UInt8, _ data1: UInt8, _ data2: UInt8, at offset: Int = 0) {
         let message = TimedMIDIMessage(hostTime: callHostTime, frame: chunkStart + offset,
                                        status: status, data1: data1 & 0x7F, data2: data2 & 0x7F)
+        if status == 0x90 && data2 > 0 || status == 0xB0 && data1 == 64 && data2 >= 64 {
+            noteOutNeedsRelease = true
+        } else if status == 0xB0 && (data1 == 123 || data1 == 120) {
+            noteOutNeedsRelease = false
+        }
         if !noteOut.push(message) { noteOutDropped.store(true, ordering: .releasing) }
     }
 

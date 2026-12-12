@@ -697,6 +697,48 @@ final class EngineCoreTests: XCTestCase {
         }
     }
 
+    func testRecordingWaitsForPlayAndCountInAndStopsAtPause() throws {
+        let project = Project(tempo: 120)
+        let core = core()
+        publish(project, to: core)
+        XCTAssertFalse(core.acceptsRecordedInput)
+        let cue = try XCTUnwrap(CountIn(bars: 1, at: 0, tempoMap: project.tempoMap,
+                                        meterMap: project.meterMap, sampleRate: rate))
+        core.startCountIn(cue)
+        XCTAssertFalse(core.acceptsRecordedInput)
+        _ = render(core, frames: 95_744)
+        XCTAssertFalse(core.acceptsRecordedInput)
+        _ = render(core, frames: 512, block: 512)
+        XCTAssertTrue(core.acceptsRecordedInput)
+        XCTAssertEqual(core.countInLeadFrames, 256)
+        core.pause()
+        XCTAssertFalse(core.acceptsRecordedInput)
+        core.play()
+        XCTAssertTrue(core.acceptsRecordedInput)
+    }
+
+    func testPendingLoopWrapUsesTheIncomingTempoAndHonoursLoopOff() throws {
+        for keepLoop in [true, false] {
+            var s = try song([[]])
+            let core = core()
+            publish(s.project, to: core)
+            core.setLoop(bar..<(2 * bar))
+            core.play()
+            _ = render(core, frames: 192_000)
+            XCTAssertEqual(core.positionSample, 192_000)
+            if keepLoop {
+                try Command.setTempo(bpm: 60).apply(to: &s.project)
+                publish(s.project, to: core)
+            } else {
+                core.setLoop(nil)
+            }
+            // In the new map bar two starts at 192000. With loop off we just run on.
+            _ = render(core, frames: 512)
+            XCTAssertEqual(core.wrapCount, keepLoop ? 1 : 0)
+            XCTAssertEqual(core.positionSample, 192_512, "keep loop: \(keepLoop)")
+        }
+    }
+
     func testSwitchingTheLoopOffLetsTheSongRunOn() throws {
         let s = try song([[]])
         let core = core()
@@ -830,6 +872,25 @@ final class EngineCoreTests: XCTestCase {
         _ = render(engine, frames: 256)
         XCTAssertEqual(engine.clockOut.pop()?.status, 0xFC)
         XCTAssertNil(engine.clockOut.pop(), "no clock while stopped")
+    }
+
+    func testRemovingLastMPETrackReleasesAHeldNoteExactlyOnce() throws {
+        let s = try song([[Note(pitch: 60, start: 0, length: 960)]])
+        let engine = core()
+        var assigner = SlotAssigner(capacity: engine.slotCapacity)
+        assigner.update(for: s.project)
+        publish(s.project, to: engine)
+        engine.setNoteOut(slot: try XCTUnwrap(assigner.slots[s.tracks[0]]))
+        engine.play()
+        _ = render(engine, frames: 128)
+        var heardOn = false
+        while let event = engine.noteOut.pop() { if event.status == 0x90 { heardOn = true } }
+        XCTAssertTrue(heardOn)
+        engine.setNoteOut(slot: nil)
+        _ = render(engine, frames: 256)
+        XCTAssertEqual(engine.noteOut.pop()?.bytes, [0xB0, 123, 0])
+        _ = render(engine, frames: 256)
+        XCTAssertNil(engine.noteOut.pop())
     }
 
     /// MPE out's source (W5b): only the chosen slot's notes are timed into `noteOut`, at their

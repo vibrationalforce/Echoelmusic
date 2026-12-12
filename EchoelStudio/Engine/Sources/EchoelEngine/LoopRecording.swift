@@ -162,13 +162,28 @@ public enum LoopRecording {
     /// limits still apply to a loop pass; every retained pass keeps its original sample offset.
     public static func audioCommands(_ passes: [AudioPass], tracks: [(track: TrackID, media: MediaFile)],
                                      in project: Project, loop: Range<Tick>?) -> [Command] {
-        tracks.flatMap { source -> [Command] in
-            var kept = passes
-            if passes.count > 1, let loop, let track = project.track(source.track) {
-                kept = newest(passes, room: room(on: track, in: project, over: loop))
+        guard !passes.isEmpty else { return [] }
+        var commands: [Command] = []
+        var names = project.tracks.map(\.name)
+        for source in tracks {
+            // The take is read asynchronously. The same song can have lost a track by
+            // the time it lands. Don't resurrect that ID or mix two inputs onto one lane.
+            let destination: TrackID
+            let capacity: Int
+            if let track = project.track(source.track), track.kind == .audio {
+                destination = source.track
+                capacity = loop.map { room(on: track, in: project, over: $0) } ?? passes.count
+            } else {
+                destination = TrackID()
+                let name = Names.unique(TakeRecovery.trackName, taken: names)
+                names.append(name)
+                commands.append(.addTrack(id: destination, name: name, kind: .audio, index: nil))
+                capacity = TakeGroup.maximumTakes
             }
-            return [.addMedia(source.media)] + audioCommands(kept, media: source.media, track: source.track)
+            commands.append(.addMedia(source.media))
+            commands += audioCommands(newest(passes, room: capacity), media: source.media, track: destination)
         }
+        return commands
     }
 
     /// The commands that put `passes` of the take file `media` on `track`, oldest first, each folded
