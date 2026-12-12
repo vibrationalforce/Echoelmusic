@@ -166,6 +166,22 @@ public struct WSOLAStretcher: Sendable {
                     cancelled = true
                     return
                 }
+                // Only part of the last window reaches the output. Align that part
+                // with the mapped end, not the end of a full analysis window. A
+                // cropped map must not bring in audio from beyond the selection.
+                if k == frames - 1 {
+                    let end = position(outputCount - 1)
+                    let before = position(outputCount - 2)
+                    let target = end + (end - before)
+                    if target.isFinite {
+                        let remaining = outputCount - k * hop
+                        let boundary = Int(Swift.min(Double(signal.count), Swift.max(0, target)).rounded())
+                        let latest = signal.count - remaining
+                        chosen = Self.clamp(boundary - remaining, Swift.min(earliest, latest), latest)
+                        offsets.append(chosen)
+                        continue
+                    }
+                }
                 let natural = chosen + hop
                 let nominal = position(k * hop)
                 let center = nominal.isFinite ? Int(nominal.rounded()) : natural
@@ -243,8 +259,9 @@ public struct WSOLAStretcher: Sendable {
         var weight = [Float](repeating: 0, count: total)
         for (k, from) in offsets.enumerated() {
             let at = k * hop
-            guard from >= 0, from + n <= input.count, at + n <= total else { continue }
-            for i in 0..<n {
+            let used = Swift.min(n, outputCount - at)
+            guard used > 0, from >= 0, from + used <= input.count, at + used <= total else { continue }
+            for i in 0..<used {
                 out[at + i] += input[from + i] * window[i]
                 weight[at + i] += window[i]
             }
