@@ -83,6 +83,28 @@ final class SongLFOPlaybackTests: XCTestCase {
         XCTAssertEqual(export(try song(routes: routes), frames: 96_000).left, moving.left, "and two exports agree")
     }
 
+    func testPanGridIsIndependentOfDeviceBuffersAcrossTempoChanges() throws {
+        for ramp in [false, true] {
+            var project = try song { _ in
+                [ModulationRoute(source: .lfo1, target: .masterPan, depth: 0.45, polarity: .bipolar)]
+            }
+            // The change is inside a 4096-frame device block and off the gain grid.
+            try Command.setTempoChange(at: 1_731, bpm: 240).apply(to: &project)
+            if ramp { try Command.setTempoCurve(at: 1_731, curve: .linear).apply(to: &project) }
+            let frames = 55_000
+            let reference = live(project, frames: frames, block: 64)
+            XCTAssertGreaterThan(reference.right.map(abs).max() ?? 0, 0.01)
+            for block in [333, 4_096] {
+                let played = live(project, frames: frames, block: block)
+                var peak: Float = 0
+                for i in 0..<frames {
+                    peak = max(peak, abs(played.left[i] - reference.left[i]), abs(played.right[i] - reference.right[i]))
+                }
+                XCTAssertLessThan(peak, 1e-5, "ramp \(ramp), block \(block)")
+            }
+        }
+    }
+
     /// Live is the export, at device buffers on the 64-frame gain grid and off it alike. A moving
     /// mixer value is evaluated every 64 frames of the song and ramped between; the grid used to
     /// start at each buffer, and the gains have corners — the master's balance at centre, the pan
