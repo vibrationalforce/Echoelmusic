@@ -1,9 +1,9 @@
 {
-  "name": "Echoelmusic",
+  "name": "Echoelmusic · Music tools",
   "short_name": "Echoelmusic",
-  "description": "Echoelmusic is a music workstation for iPhone. Record and mix songs, then export WAV, stems or MIDI.",
-  "start_url": "/",
-  "display": "browser",
+  "description": "Edit a local Echoelmusic song, pan your own WAV or rehearse a performance.",
+  "start_url": "/echoelai/",
+  "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#000000",
   "orientation": "any",
@@ -38,5 +38,6 @@
       "type": "image/svg+xml",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "/"
 }

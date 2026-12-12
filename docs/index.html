@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v10.39.0 — Echoelmusic: the app, the project, the repository and the domain (founder 2026-11-09). Echoel: the artist. This page describes the current app only; the earlier app (10.79) is archived in earlier-app.html. -->
+<!-- v10.39.1 — Echoelmusic: the app, the project, the repository and the domain (founder 2026-11-09). Echoel: the artist. This page describes the current app only; the earlier app (10.79) is archived in earlier-app.html. -->
 <html lang="en-US">
 <head>
     <meta charset="UTF-8">
@@ -13,13 +13,13 @@
     <meta http-equiv="Expires" content="0">
 
     <title>Echoelmusic — Create from within</title>
-    <meta name="description" content="Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.">
+    <meta name="description" content="Edit a song or turn your own recording into a stereo WAV. Open the free tools in your browser. Request access to the free TestFlight beta.">
     <meta name="theme-color" content="#000000">
     <meta name="color-scheme" content="dark">
 
     <!-- Open Graph -->
     <meta property="og:title" content="Echoelmusic — Create from within">
-    <meta property="og:description" content="Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.">
+    <meta property="og:description" content="Edit a song or turn your own recording into a stereo WAV. Open the free tools in your browser. Request access to the free TestFlight beta.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://echoelmusic.com">
     <meta property="og:image" content="https://echoelmusic.com/og-cover.png">
@@ -32,7 +32,7 @@
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Echoelmusic — Create from within">
-    <meta name="twitter:description" content="Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.">
+    <meta name="twitter:description" content="Edit a song or turn your own recording into a stereo WAV. Open the free tools in your browser. Request access to the free TestFlight beta.">
     <meta name="twitter:image" content="https://echoelmusic.com/og-cover.png">
 
     <!-- Apple -->
@@ -61,7 +61,7 @@
       "@id": "https://echoelmusic.com/#website",
       "url": "https://echoelmusic.com",
       "name": "Echoelmusic",
-      "description": "Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.",
+      "description": "Edit a song or turn your own recording into a stereo WAV. Open the free tools in your browser. Request access to the free TestFlight beta.",
       "publisher": {
         "@id": "https://echoelmusic.com/#organization"
       },
@@ -101,9 +101,9 @@
       "@id": "https://echoelmusic.com/#app",
       "name": "Echoelmusic",
       "applicationCategory": "MultimediaApplication",
-      "operatingSystem": "iOS 18 or later",
-      "description": "Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.",
-      "featureList": "Record, arrange, mix and export WAV, stems and MIDI"
+      "operatingSystem": "Web, iOS 18 or later",
+      "description": "Edit a song or turn your own recording into a stereo WAV. Open the free tools in your browser. Request access to the free TestFlight beta.",
+      "featureList": "Browser song editor and stereo WAV export. iPhone beta for recording, arranging and mixing."
     }
   ]
 }
@@ -117,7 +117,7 @@
         .nav { max-width: 100vw; }
         .nav-logo svg { width: 40px; height: 40px; }
     </style>
-    <link rel="stylesheet" href="shared.css?v=10.39.0">
+    <link rel="stylesheet" href="shared.css?v=10.39.1">
     <link rel="stylesheet" href="site-menu.css">
     <link rel="stylesheet" href="studio.css">
 </head>
@@ -132,6 +132,7 @@
             </a>
             <nav class="nav-links" aria-label="Main">
                 <a href="features.html">Features</a>
+                <a href="shop.html">Shop</a>
                 <a href="artist.html">Artist</a>
                 <a href="support.html">Support</a>
             </nav>
@@ -141,11 +142,11 @@
     <main id="main" class="landing">
         <section class="hero" aria-labelledby="headline">
             <h1 id="headline"><span>Create</span> <em>from</em> <span>Within</span></h1>
-            <p class="lede">Record and mix music on iPhone.</p>
+            <p class="lede">Make music with your own recordings.</p>
             <div class="offer" id="testflight">
             <!-- storefront:start -->
-            <a class="button" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%3A%20%0AiOS%20version%3A%20">Request free access <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg></a>
-            <p class="availability">By email · iOS 18+ · <a href="beta.html#request">TestFlight details</a></p>
+            <a class="button" href="echoelai/">Open music tools <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg></a>
+            <p class="availability">Free in your browser · <a href="beta.html#request">iPhone beta</a></p>
             <!-- storefront:end -->
             </div>
         </section>
@@ -191,6 +192,6 @@
         </details>
     </footer>
 
-    <script src="shared.js?v=10.39.0"></script>
+    <script src="shared.js?v=10.39.1"></script>
 </body>
 </html>

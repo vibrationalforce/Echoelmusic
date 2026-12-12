@@ -1,0 +1,89 @@
+"""Test the website as installed content without a real store account, payment or upload."""
+from argparse import ArgumentParser
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import ssl
+import subprocess
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import sync_playwright, expect
+
+DOCS = Path(__file__).resolve().parents[2] / 'docs'
+
+class LocalSite(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+def main():
+    parser = ArgumentParser()
+    parser.add_argument('--browser', choices=['chromium','firefox','webkit'], required=True)
+    parser.add_argument('--executable')
+    parser.add_argument('--screens', type=Path)
+    args = parser.parse_args()
+    manifest = json.loads((DOCS/'manifest.json').read_text())
+    assert manifest['display']=='standalone' and manifest['start_url']=='/echoelai/'
+    assert {i['sizes'] for i in manifest['icons']} >= {'192x192', '512x512'}
+    with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1',0),partial(LocalSite,directory=str(DOCS))) as site, sync_playwright() as pw:
+        # WebKit upgrades same-origin requests to HTTPS under the published CSP.
+        # Only the disposable loopback test server needs this self-signed certificate.
+        use_tls = args.browser == 'webkit'
+        if use_tls:
+            key, cert = Path(tmp)/'key.pem', Path(tmp)/'cert.pem'
+            subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+                            '-keyout',str(key),'-out',str(cert),'-subj','/CN=localhost',
+                            '-addext','subjectAltName=IP:127.0.0.1'], check=True,stderr=subprocess.DEVNULL)
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(cert,key)
+            site.socket = tls.wrap_socket(site.socket,server_side=True)
+        Thread(target=site.serve_forever,daemon=True).start()
+        host = ('https' if use_tls else 'http') + '://127.0.0.1:' + str(site.server_port)
+        browser = getattr(pw,args.browser).launch(executable_path=args.executable)
+        ctx = browser.new_context(ignore_https_errors=use_tls,viewport={'width':393,'height':852},locale='en-US',reduced_motion='reduce')
+        page = ctx.new_page()
+        page.set_default_timeout(15000)
+        failures=[]
+        page.on('pageerror',lambda error: failures.append(str(error)))
+        page.on('response', lambda r: failures.append(str(r.status) + ' ' + r.url) if r.status>=400 else None)
+        page.goto(host + '/')
+        expect(page.get_by_role('link', name='Open music tools')).to_have_attribute('href','echoelai/')
+        if args.screens: page.screenshot(path=str(args.screens/'mobile-home.png'))
+        page.get_by_role('navigation',name='Main',exact=True).get_by_text('Shop').click()
+        page.wait_for_url(host + '/shop.html')
+        expect(page.locator('#web')).to_be_visible()
+        expect(page.locator('link[rel=manifest]')).to_have_attribute('href','manifest.json')
+        assert page.locator('main a[href^="https:"]').count()==0
+        assert page.locator('#install').is_hidden()
+
+        page.locator('main summary').click()
+        expect(page.locator('#offline')).to_contain_text('offline')
+        page.locator('main summary').click()
+        for w,h in [(393,852),(1280,800),(320,620)]:
+            page.set_viewport_size({'width':w,'height':h})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            if args.screens: page.screenshot(path=str(args.screens/f'shop-{w}.png'),full_page=True)
+        for link in page.locator('main a').all():
+            assert link.bounding_box()['height'] >= 48
+        assert not failures, failures
+        # The server is stopped. Neither intercepted routes nor an HTTP cache may fake this path.
+        site.shutdown()
+        site.server_close()
+        if args.browser != 'webkit':
+            ctx.set_offline(True)
+        page.goto(host + manifest['start_url'])
+        expect(page.get_by_role('heading', name='EchoelAI')).to_be_visible()
+        expect(page.locator('#choices button').first).to_be_visible()
+        if args.screens: page.screenshot(path=str(args.screens/'launcher.png'))
+        page.goto(host + '/echoelai/studio.html')
+        expect(page.locator('#open-zip')).to_be_visible()
+        page.goto(host + '/echoelai/rehearsal.html')
+        expect(page.locator('#prepare')).to_be_visible()
+        page.goto(host + '/shop.html')
+        expect(page.locator('#web')).to_be_visible()
+        assert not failures,failures
+        browser.close()
+        print(args.browser,'shop, install metadata and offline launch, editor and rehearsal passed')
+
+if __name__=='__main__':
+    main()
