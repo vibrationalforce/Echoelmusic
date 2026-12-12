@@ -11,17 +11,6 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
 
-    <!-- Cache Guardian: breaks stale SW/CDN cache loops -->
-    <script>
-    (function(){var V='10.37.0',K='echoel-nuke';try{
-    var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
-    fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
-    if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
-    if('caches' in window)p.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))}));
-    if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}));
-    Promise.all(p).then(function(){window.location.reload()});}).catch(function(){});}catch(e){}})();
-    </script>
-
     <title>What the Earlier App Did — Echoelmusic</title>
     <meta name="description" content="What the earlier Echoelmusic app (10.79, frozen) did: heartbeat and breath into music, sent on as WAV, MIDI and OSC. Echoelmusic is in TestFlight now.">
     <meta name="theme-color" content="#000000">
@@ -44,7 +33,7 @@
     <link rel="apple-touch-icon" sizes="512x512" href="favicon-512.png">
     <link rel="canonical" href="https://echoelmusic.com/tools.html">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://echoelmusic.com/"},{"@type":"ListItem","position":2,"name":"Tools","item":"https://echoelmusic.com/tools.html"}]}</script>
-    <link rel="stylesheet" href="shared.css?v=10.37.0">
+    <link rel="stylesheet" href="shared.css?v=10.38.0">
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
 
@@ -99,8 +88,7 @@
         .toolkit-stat .val { font-size: 20px; font-weight: 700; color: var(--text); }
         .toolkit-stat .label { color: var(--dim); font-size: 13px; }
     </style>
-    <link rel="stylesheet" href="navigation.css">
-    <script defer src="navigation.js"></script>
+    <link rel="stylesheet" href="site-menu.css">
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -111,21 +99,12 @@
                 <span>Echoelmusic</span>
             </a>
             <nav class="nav-links" aria-label="Main">
+                <a href="features.html">Features</a>
                 <a href="artist.html">Artist</a>
-                <a href="/">App</a>
                 <a href="support.html">Support</a>
             </nav>
-            <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <dialog class="menu-overlay" id="menuOverlay" aria-label="Navigation menu">
-        <nav>
-            <button type="button" class="menu-close" autofocus>Close menu</button>
-            <a href="artist.html">Artist</a>
-            <a href="/">App</a>
-            <a href="support.html">Support</a>
-        </nav>
-    </dialog>
 
     <main id="main">
         <div class="subpage subpage--wider">
@@ -248,40 +227,33 @@
     </main>
 
     <!-- Footer -->
-    <footer>
-        <nav class="footer-links" aria-label="Site">
-            <div class="footer-group">
-                <p class="footer-head">App</p>
-                <a href="beta.html">Beta</a>
+    <footer class="base">
+        <nav class="foot-row" aria-label="Site">
+            <small>© 2026 Echoelmusic</small>
+            <a href="privacy.html">Privacy</a>
+            <a href="terms.html">Terms</a>
+            <a href="impressum.html">Legal notice</a>
+            <a href="accessibility.html">Accessibility</a>
+        </nav>
+        <details class="directory">
+            <summary>More</summary>
+            <nav aria-label="More pages">
+                <a href="beta.html">Beta &amp; devices</a>
                 <a href="faq.html">FAQ</a>
+                <a href="beta.html#stems">How to export stems</a>
+                <a href="one-clock.html">One Clock</a>
                 <a href="roadmap.html">Roadmap</a>
                 <a href="press.html">Press</a>
                 <a href="claims.html">What we do not claim</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">About</p>
-                <a href="artist.html">Artist</a>
-                <a href="one-clock.html">One Clock</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">Archive</p>
-                <a href="overview.html">Earlier app (10.79)</a>
-                <a href="integrations.html">Integrations (10.79)</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">Legal</p>
-                <a href="privacy.html">Privacy</a>
-                <a href="terms.html">Terms</a>
-                <a href="impressum.html">Legal Notice</a>
-                <a href="accessibility.html">Accessibility</a>
                 <a href="health.html">Health</a>
                 <a href="security.html">Security</a>
-            </div>
-        </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic</span>
+                <a href="overview.html">Earlier app (10.79)</a>
+                <a href="integrations.html">Integrations (10.79)</a>
+            </nav>
+        </details>
     </footer>
 
 
-    <script src="shared.js?v=10.37.0"></script>
+    <script src="shared.js?v=10.38.0"></script>
 </body>
 </html>
