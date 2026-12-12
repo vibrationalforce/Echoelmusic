@@ -29,7 +29,7 @@ GROUPS = {
 }
 LABELS = {
     'implementation': ('Source', {
-        'OWNER_PATH_ON_MAIN':'File on main', 'OWNER_PATH_ON_CANDIDATE':'File in a draft',
+        'OWNER_PATH_ON_MAIN':'File in main branch', 'OWNER_PATH_ON_CANDIDATE':'File in a draft',
         'PROPOSED':'Proposed', 'RESEARCH':'Research', 'DEFERRED':'On hold',
         'UNMEASURED':'Unassessed', 'DRAFT_UNMAPPED':'Draft, source unconfirmed'}),
     'integration': ('Controls', {
@@ -48,20 +48,31 @@ LABELS = {
         'NEVER_TESTED_ON_RECORD':'No result recorded', 'FAIL_EARLIER_BUILD':'Earlier failure',
         'PARTIAL_EARLIER_BUILD':'Earlier partial check', 'PASS_EARLIER_BUILD':'Earlier pass'}),
     'distribution': ('iOS build', {
-        'OWNER_PATH_IN_UPLOADED_BUILD':'Source file present', 'NOT_IN_UPLOADED_BUILD':'Source or control absent',
+        'OWNER_PATH_IN_UPLOADED_BUILD':'File present in build', 'NOT_IN_UPLOADED_BUILD':'Source or control absent',
         'NOT_DISTRIBUTED':'No distribution recorded', 'TESTFLIGHT_GROUP_OFFER':'Offered to an internal group',
-        'FIX_NOT_IN_BUILD':'Fix absent'}),
+        'FIX_NOT_IN_BUILD':'Change absent from build'}),
 }
 # No reviewer notes, names of private resources, internal links, diagnostics or test fixtures.
-NAMES = {
-    'ST-026':'Map sensors to sound', 'ST-056':'Evaluation rules',
-    'ST-067':'Phrase variations', 'ST-070':'Layer drum samples', 'ST-071':'Sample library rights',
-    'ST-093':'Safe handling of song names', 'ST-104':'Retry Watch commands',
-    'ST-118':'Audio thread checks', 'ST-119':'Offline audio timing',
-    'ST-123':'Internal review process', 'ST-124':'Review of new tool ideas',
-    'ST-129':'Shared project and timing model', 'ST-188':'Keyboard navigation on small screens',
-    'ST-189':'Direct checkout simulation · sales closed',
-    'ST-191':'Repeatable Genesis variations', 'ST-193':'Find production guidance in EchoelAI',
+def titles():
+    result = {}
+    for line in (ROOT / 'scripts/feature_titles.tsv').read_text(encoding='utf-8').splitlines():
+        code, name, german = line.split('\t')
+        rid = 'ST-' + code
+        if rid in result or not name.strip() or not german.strip():
+            raise ValueError(f'Check public title and search terms for {rid}')
+        result[rid] = (name, german)
+    return result
+
+NAMES = titles()
+# Optional instructions belong only to the reviewed draft. None imply availability.
+NOTES = {
+    'ST-015':'Monitor a take, then play it back. Check the input and the recorded track separately.',
+    'ST-019':'In the draft, open Arrange → Loop. First bar 5 and last bar 8 repeat four full bars. Opening a song clears this selection.',
+    'ST-021':'Choose WAV for a mix, stems for separate audio tracks or MIDI for editable notes.',
+    'ST-026':'In the draft, open Modulate → Body Source. Pick a live signal and a destination. Use Your mappings to adjust or remove it.',
+    'ST-034':'Optional camera input for music. The draft checks for fresh frames after an interruption. Recovery still needs testing on a phone.',
+    'ST-141':'An earlier check found tempo drift. Verify timing before relying on this for a performance.',
+    'ST-189':'The public site accepts requests for iPhone testing by email. It takes no payment.',
 }
 STATUS = {'review':'Needs review', 'open':'Needs testing', 'test':'Test recorded',
           'plan':'Proposed or on hold', 'output':'Output checked'}
@@ -88,11 +99,13 @@ def describe(row):
     else:
         status = 'test'
     rid = row['id']
-    name = escape(NAMES.get(rid, row['feature']))
+    title, german = NAMES[rid]
+    name = escape(title)
+    note = f'<p class="note">{escape(NOTES[rid])}</p>' if rid in NOTES else ''
     domain = escape(row['domain'])
-    return (f'<details class="entry" id="{rid}" data-status="{status}">'
+    return (f'<details class="entry" id="{rid}" data-status="{status}" data-de="{escape(german)}">'
             f'<summary><span>{name}</span><small>{STATUS[status]}</small></summary>'
-            f'<div><a href="#{rid}">{rid}</a> · {domain}</div><dl>{"".join(items)}</dl></details>')
+            f'{note}<div><a href="#{rid}" aria-label="{rid} · Link to {name}">{rid}</a> · {domain}</div><dl>{"".join(items)}</dl></details>')
 
 def listing(data,rev):
     if data['schema'] != 'echoelmusic-studio-feature-evidence-v2':
@@ -101,6 +114,8 @@ def listing(data,rev):
     ids = {row['id'] for row in rows}
     if not rows or len(ids)!=len(rows) or not all(re.fullmatch('ST-[0-9]{3,}',n) for n in ids):
         raise ValueError('Missing, duplicate or invalid matrix ID')
+    if ids != NAMES.keys() or not set(NOTES).issubset(ids):
+        raise ValueError('Public titles must match every reviewed matrix ID')
     buckets = {k:[] for k in GROUPS}
     for r in rows:
         key, = [k for k,v in GROUPS.items() if r['domain'].replace(' ','_') in v.split()]
@@ -113,7 +128,7 @@ def listing(data,rev):
     stamp = date.fromisoformat(data['snapshot_date']).strftime('%d %b %Y')
     link = f'https://github.com/vibrationalforce/Echoelmusic/blob/{rev}/EchoelStudio/FEATURE_MATRIX.md'
     return ('\n'+f'<p class="stamp">{len(rows)} entries · {stamp}</p>\n'
-            '<p class="scope">Tests include earlier versions. Device and host checks for this draft are still open.</p>\n'
+            '<p class="scope">Includes plans and earlier tests. Device and host checks are pending.</p>\n'
             + '\n'.join(sections)
             + f'\n<p class="source"><a href="{link}">Full evidence on GitHub</a></p>\n        ')
 
