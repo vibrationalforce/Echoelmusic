@@ -9,15 +9,18 @@ public protocol SampleLoadingKernel: InstrumentKernel {
     /// never the render thread. False when the render thread has fallen 63 loads behind — it
     /// is not running; the caller keeps the sample and offers it again.
     @discardableResult func load(_ buffer: SampleBuffer?) -> Bool
+
+    /// A host selection supersedes pending selections, including while the host is stopped.
+    /// Use the same single loading thread as load(_:). Nil explicitly clears the instrument.
+    func loadLatest(_ buffer: SampleBuffer?)
 }
 
 /// The built-in sampler as a plugin plays it: notes transpose the sample from its root key,
 /// with attack, release, level and gate/one-shot. Shared by the Echoel Sampler Audio Unit and
 /// its tests. Nothing allocates on the render thread.
 ///
-/// A new sample reaches the render thread through a ring of slots and a sequence number; the
-/// loading side keeps every buffer it handed over alive until the render thread has moved past
-/// it, so no buffer is ever freed on the render thread or freed while it might still be read.
+/// The loading thread and render thread exchange ownership of preallocated sample slots.
+/// Only the loading thread owns the strong references that keep the DSP's sample alive.
 public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     /// The sampler's Core table (`InstrumentDevice.sampler`); the address of a row is its index.
     public static let parameters = InstrumentDevice.sampler.parameters.map(InstrumentKernelParameter.init)
@@ -25,7 +28,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     /// address; each leaves the root key.
     public static var factoryPresets: [InstrumentKernelPreset] { InstrumentKernelPreset.factory(for: .sampler) }
     /// Computed, not stored: the render thread reads it, and a stored static is a lazy global.
-    private static var ringSize: Int { 64 }
+    private static var slotCount: Int { 4 }
 
     /// Where each row sits, looked up by its Core key once, in `init`.
     private let rootAddress: Int, attackAddress: Int, releaseAddress: Int, levelAddress: Int, modeAddress: Int
@@ -52,13 +55,26 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     private let held: UnsafeMutablePointer<SamplerVoiceHandle?>
     private static var heldCount: Int { 16 * 128 }
 
-    // The sample hand-over.
-    private let slots: UnsafeMutablePointer<UnsafeMutableRawPointer?>
-    private let published = Atomic<Int>(0)
-    private let installed = Atomic<Int>(0)
-    private var renderSequence = 0
-    private var nextSequence = 0
-    private var kept: [(sequence: Int, buffer: SampleBuffer)] = []
+    // One writer, one audio reader. Each side accesses only its own slots. An exchange
+    // releases a slot and acquires the previous one in a single operation. The low two bits
+    // name the slot. Bit 2 means the writer supplied a new selection, including a clear.
+    private struct Slot {
+        var sequence: UInt64 = 0
+        var sample: UnsafeMutableRawPointer?
+    }
+    private let slots: UnsafeMutablePointer<Slot>
+    private let exchangeSlot = Atomic<Int>(2)
+    private let installed = Atomic<UInt64>(0)
+
+    // Audio only. Retire the last sample one exchange *after* replacing it in the DSP.
+    // The writer cannot release it while setSample is still dropping its reference.
+    private var playing = 0
+    private var retired = 1
+
+    // Loading only. A superseded, unplayed selection is reclaimed on this side immediately.
+    private var writing = 3
+    private var nextSequence: UInt64 = 0
+    private var kept = [SampleBuffer?](repeating: nil, count: 4)
 
     public init(sampleRate: Double, maximumFrames: Int = 4_096) {
         let rate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
@@ -78,8 +94,8 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
         held = .allocate(capacity: Self.heldCount)
         // No key holds a voice yet: a note-off for a key that never sounded ends nothing.
         held.initialize(repeating: nil, count: Self.heldCount)
-        slots = .allocate(capacity: Self.ringSize)
-        slots.initialize(repeating: nil, count: Self.ringSize)
+        slots = .allocate(capacity: Self.slotCount)
+        slots.initialize(repeating: Slot(), count: Self.slotCount)
     }
 
     deinit {
@@ -87,6 +103,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
         mono.deallocate()
         held.deinitialize(count: Self.heldCount)
         held.deallocate()
+        slots.deinitialize(count: Self.slotCount)
         slots.deallocate()
     }
 
@@ -109,14 +126,19 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     }
 
     @discardableResult public func load(_ buffer: SampleBuffer?) -> Bool {
+        // Preserve the backpressure contract for clients which want to detect a stalled host.
         let done = installed.load(ordering: .acquiring)
-        kept.removeAll { $0.sequence < done }
-        guard nextSequence + 1 - done < Self.ringSize else { return false }
-        nextSequence += 1
-        slots[nextSequence % Self.ringSize] = buffer.map { Unmanaged.passUnretained($0).toOpaque() }
-        if let buffer { kept.append((nextSequence, buffer)) }
-        published.store(nextSequence, ordering: .releasing)
+        guard nextSequence &- done < 63 else { return false }
+        loadLatest(buffer)
         return true
+    }
+
+    public func loadLatest(_ buffer: SampleBuffer?) {
+        nextSequence &+= 1
+        kept[writing] = buffer
+        slots[writing] = Slot(sequence: nextSequence, sample: buffer.map { Unmanaged.passUnretained($0).toOpaque() })
+        writing = exchangeSlot.exchange(writing | 4, ordering: .acquiringAndReleasing) & 3
+        kept[writing] = nil
     }
 
     // MARK: - Render thread
@@ -196,12 +218,14 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     }
 
     private func takeNewSample() {
-        let newest = published.load(ordering: .acquiring)
-        guard newest != renderSequence else { return }
-        renderSequence = newest
-        let buffer = slots[newest % Self.ringSize].map { Unmanaged<SampleBuffer>.fromOpaque($0).takeUnretainedValue() }
+        guard exchangeSlot.load(ordering: .acquiring) & 4 != 0 else { return }
+        let newest = exchangeSlot.exchange(retired, ordering: .acquiringAndReleasing) & 3
+        let slot = slots[newest]
+        let buffer = slot.sample.map { Unmanaged<SampleBuffer>.fromOpaque($0).takeUnretainedValue() }
         sampler.setSample(buffer)
-        installed.store(newest, ordering: .releasing)
+        retired = playing
+        playing = newest
+        installed.store(slot.sequence, ordering: .releasing)
     }
 
     private func applyPatch() {

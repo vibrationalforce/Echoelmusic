@@ -211,7 +211,7 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         render.releaseBuffers()
         sampleSlot.state.withLock { state in
             if let sample = state.sample, let sampler = kernel as? any SampleLoadingKernel {
-                sampler.load(sample.buffer)
+                sampler.loadLatest(sample.buffer)
             }
             render.kernel = kernel
         }
@@ -242,7 +242,7 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         sampleSlot.state.withLock { state in
             state.unloaded = loaded == nil ? unloaded : nil
             state.sample = loaded
-            (render.kernel as? any SampleLoadingKernel)?.load(loaded?.buffer)
+            (render.kernel as? any SampleLoadingKernel)?.loadLatest(loaded?.buffer)
         }
         let observer = sampleObserver.withLock { $0 }
         observer?()
