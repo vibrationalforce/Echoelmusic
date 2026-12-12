@@ -95,13 +95,15 @@ def paths(page, scripts):
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
 
-def large_text(page):
+def large_text(page, scripts):
     # A fixed negative top offset revealed the wrapped skip link over the menu.
     page.set_viewport_size({"width":320,"height":700})
     for target in ("", "one-clock.html", "artist.html", "features.html", "support.html"):
         page.goto(ORIGIN + "/" + target)
         page.evaluate("document.documentElement.style.fontSize = '200%'")
-        page.evaluate("document.fonts.ready")
+        # Firefox disables FontFaceSet promise callbacks along with page scripts.
+        if scripts:
+            page.wait_for_function("document.fonts.status === 'loaded'", timeout=5000)
         skip = page.locator(".skip-link")
         def above_screen():
             rect = skip.bounding_box()
@@ -142,7 +144,7 @@ def main():
                         check_page(page,name)
                     except Exception as exc:
                         raise RuntimeError(f"{args.browser}: {name}") from exc
-            large_text(page)
+            large_text(page, scripts)
             paths(page,scripts)
             page.emulate_media(reduced_motion="no-preference")
             page.goto(ORIGIN)
