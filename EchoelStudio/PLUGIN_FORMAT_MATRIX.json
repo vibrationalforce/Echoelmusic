@@ -1,0 +1,1266 @@
+{
+  "schema": "echoelmusic-plugin-format-targets-v1",
+  "audit_date": "2026-12-12",
+  "source": {
+    "commit": "8adc6e4b087f999e13c22c9602c03b9e589d98a2",
+    "feature_matrix_blob": "6c53bb889b27b7676fdcd6418923723e55c58aa6",
+    "auv3_plist_blob": "a7ff24b901a17a60174183a8fbdcd0f6ed1d54cd",
+    "feature_snapshot": "2026-12-09"
+  },
+  "note": "Target crosswalk, not delivery evidence. Original six-dimensional ledger remains unchanged. Working product labels are proposals, not allocated AU/VST3 identities or marketing claims.",
+  "formats": [
+    {
+      "id": "AUv3",
+      "kind": "audio_midi",
+      "platforms": "iOS, iPadOS, macOS",
+      "priority": "P0",
+      "contract": "Registered audio instruments and effects in source; add MIDI/generator/music-effect variants after acceptance. Visual editor is not a video-frame bus.",
+      "url": "https://developer.apple.com/documentation/avfaudio/creating-an-audio-unit-extension"
+    },
+    {
+      "id": "VST3",
+      "kind": "audio_midi",
+      "platforms": "macOS, Windows, Linux",
+      "priority": "P0",
+      "contract": "Primary desktop audio adapter; stable processor/controller IDs and per-host validation; separate desktop test products do not prove full Studio parity.",
+      "url": "https://github.com/steinbergmedia/vst3sdk"
+    },
+    {
+      "id": "AUv2",
+      "kind": "audio_midi",
+      "platforms": "macOS",
+      "priority": "P1",
+      "contract": "Native legacy-compatible Audio Unit component for supported Mac hosts; preserve AU identities where appropriate and test duplicate registration.",
+      "url": "https://developer.apple.com/documentation/audiotoolbox/auaudiounit"
+    },
+    {
+      "id": "CLAP",
+      "kind": "audio_midi",
+      "platforms": "macOS, Windows, Linux",
+      "priority": "P2",
+      "contract": "Optional additional native adapter, not core architecture dependency; separately verify host MIDI, state and automation.",
+      "url": "https://github.com/free-audio/clap"
+    },
+    {
+      "id": "LV2",
+      "kind": "audio_midi",
+      "platforms": "Linux; macOS/Windows where host and build support",
+      "priority": "P2",
+      "contract": "Additional open audio adapter; verify LV2 state, ports, Atom/MIDI and UI.",
+      "url": "https://lv2plug.in/"
+    },
+    {
+      "id": "AAX",
+      "kind": "audio_midi",
+      "platforms": "macOS, Windows",
+      "priority": "P2",
+      "contract": "Pro Tools SDK agreement, developer access and PACE signing required for shipping hosts; not implicitly authorized.",
+      "url": "https://developer.avid.com/aax/"
+    },
+    {
+      "id": "OFX",
+      "kind": "video",
+      "platforms": "macOS, Windows, Linux per host",
+      "priority": "P1",
+      "contract": "Actual image/video filter, generator and transition interface; verify pixel/time/alpha contract in each host.",
+      "url": "https://openeffects.org/"
+    },
+    {
+      "id": "FxPlug",
+      "kind": "video",
+      "platforms": "macOS",
+      "priority": "P2",
+      "contract": "Native Final Cut Pro/Motion visual effect path; FxPlug 4 is not supported by Final Cut Pro for iPad.",
+      "url": "https://developer.apple.com/documentation/professional-video-applications/fxplug"
+    },
+    {
+      "id": "FFGL",
+      "kind": "video",
+      "platforms": "macOS, Windows per host",
+      "priority": "P1",
+      "contract": "Real-time VJ effect/source adapter; validate GPU context, texture ownership and frame timing.",
+      "url": "https://github.com/resolume/ffgl"
+    },
+    {
+      "id": "ISF",
+      "kind": "shader",
+      "platforms": "Supported shader hosts on desktop/mobile",
+      "priority": "P1",
+      "contract": "Portable authored GLSL/JSON shader resources, not full audio plug-in binaries.",
+      "url": "https://docs.isf.video/"
+    },
+    {
+      "id": "Adobe SDK",
+      "kind": "video",
+      "platforms": "macOS, Windows per SDK/host",
+      "priority": "P3",
+      "contract": "Separate Adobe effect integration feasibility; SDK/version/licensing and host acceptance open.",
+      "url": "https://developer.adobe.com/"
+    },
+    {
+      "id": "VST2",
+      "kind": "legacy",
+      "platforms": "Legacy host only",
+      "priority": "EXCLUDED",
+      "contract": "Do not start new distribution under discontinued VST2; revisit only with lawful legacy rights and concrete need.",
+      "url": "https://helpcenter.steinberg.de/hc/en-us/articles/4409561018258-VST-2-Discontinued"
+    }
+  ],
+  "products": [
+    {
+      "name": "Echoelmusic: Synth",
+      "manufacturer": "Echo",
+      "type": "aumu",
+      "subtype": "eSyn",
+      "role": "instrument",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Drums",
+      "manufacturer": "Echo",
+      "type": "aumu",
+      "subtype": "eDrm",
+      "role": "instrument",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Sampler",
+      "manufacturer": "Echo",
+      "type": "aumu",
+      "subtype": "eSmp",
+      "role": "instrument",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: EQ",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xEQ5",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Compressor",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xCmp",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Delay",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xDly",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Reverb",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xRvb",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Chorus",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xCho",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Phaser",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xPhs",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Flanger",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xFlg",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Limiter",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xLim",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Saturation",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xSat",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Tremolo",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xTrm",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Bitcrusher",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xBit",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Tape",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xTap",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Stereo Width",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xWid",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Ring Modulator",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xRng",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Frequency Shifter",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xFsh",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Pitch Correction",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xTun",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Harmonizer",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xHrm",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Granular",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xGrn",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Formant Filter",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xFmt",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Transient Designer",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xTrn",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Mid/Side",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xMSd",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Multiband Compressor",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xMbc",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Dynamic EQ",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xDEQ",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Multiband Clipper",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xMCl",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: De-Esser",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xDes",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Squish",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xSqh",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Deepmaster",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xDpm",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Duck",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xDck",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Envelope Follower",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xEnv",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Harmonics",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xHmc",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Whirltool",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xWhl",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Tube Stage",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xTub",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Granular Freeze",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xGFr",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Bus Compressor",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xBus",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Tube EQ",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xTEq",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Valve Compressor",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xVCp",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Console Channel",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xCon",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Multiband Limiter",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xMbL",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Live EQ",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xLEQ",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Deepmaster Live",
+      "manufacturer": "Echo",
+      "type": "aufx",
+      "subtype": "xDpL",
+      "role": "effect",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Synth (earlier sessions)",
+      "manufacturer": "Echo",
+      "type": "aumu",
+      "subtype": "echl",
+      "role": "legacy_alias",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3"
+      ],
+      "adapter_state": "preserve_legacy"
+    }
+  ],
+  "families": [
+    {
+      "id": "instruments",
+      "title": "Synth / Drums / Sampler",
+      "priority": "P0",
+      "scope": "AUv3 instruments with audio-reactive, accessible editors; retain three existing products; expose engine presets before considering separately registered engine variants.",
+      "target": "AUv3, AUv2, VST3; other audio adapters gated per host",
+      "actions": [
+        "ST-001",
+        "ST-002",
+        "ST-005",
+        "ST-066",
+        "ST-135",
+        "ST-136",
+        "ST-137",
+        "ST-144",
+        "ST-164"
+      ]
+    },
+    {
+      "id": "composition",
+      "title": "Genesis / MIDI & composition",
+      "priority": "P1",
+      "scope": "MIDI processor and instrument variants; chord, bass, phrase, groove, arpeggio, Euclidean, tuning, note tools. Preview/apply/undo; preserve timing and note identity. Piano roll and audio-to-MIDI require dedicated UI/offline paths.",
+      "target": "AUv3 MIDI processor/instrument; VST3 event variants, CLAP/LV2, AUv2/AAX only if host accepts corresponding event contract",
+      "actions": [
+        "ST-003",
+        "ST-004",
+        "ST-017",
+        "ST-018",
+        "ST-048",
+        "ST-055",
+        "ST-063",
+        "ST-064",
+        "ST-065",
+        "ST-067",
+        "ST-068",
+        "ST-069",
+        "ST-072",
+        "ST-073",
+        "ST-074",
+        "ST-094",
+        "ST-134",
+        "ST-145",
+        "ST-146",
+        "ST-148",
+        "ST-149",
+        "ST-150",
+        "ST-153",
+        "ST-154",
+        "ST-162"
+      ]
+    },
+    {
+      "id": "effects",
+      "title": "Audio FX / creative processing",
+      "priority": "P0",
+      "scope": "All existing 40 effects; additional vocoder/convolution after implementation evidence; same parameter meaning, presets and automation. Live alternatives for latency-sensitive use.",
+      "target": "AUv3, VST3, AUv2; CLAP, AAX, LV2 after independent acceptance",
+      "actions": [
+        "ST-006",
+        "ST-007",
+        "ST-008",
+        "ST-009",
+        "ST-010",
+        "ST-011",
+        "ST-012",
+        "ST-013",
+        "ST-132",
+        "ST-169",
+        "ST-170"
+      ]
+    },
+    {
+      "id": "mastering",
+      "title": "Mix / mastering / analysis",
+      "priority": "P0",
+      "scope": "Deepmaster and Deepmaster Live, mix/loudness analysis and master tools. Mixer inside workstation. Full-file normalization, stem export and freeze are offline operations, not promised as real-time insert behavior.",
+      "target": "AUv3 FX, VST3, AUv2; other audio adapters; standalone export",
+      "actions": [
+        "ST-020",
+        "ST-021",
+        "ST-022",
+        "ST-168"
+      ]
+    },
+    {
+      "id": "workstation",
+      "title": "Echoelmusic workstation",
+      "priority": "P1",
+      "scope": "Instrument and audio effect plug-in editions of the song workspace, clips, mixer, recording, media, editing, host transport and state. External AU hosting inside an AUv3 must be explicitly tested; never assume nested hosting or unrestricted background I/O.",
+      "target": "AUv3 instrument/music effect; VST3, AUv2; CLAP/AAX/LV2 only where the feature subset fits",
+      "actions": [
+        "ST-014",
+        "ST-015",
+        "ST-016",
+        "ST-019",
+        "ST-023",
+        "ST-024",
+        "ST-131",
+        "ST-138",
+        "ST-139",
+        "ST-140",
+        "ST-142",
+        "ST-155",
+        "ST-156",
+        "ST-157",
+        "ST-158",
+        "ST-159",
+        "ST-160",
+        "ST-161",
+        "ST-163",
+        "ST-176"
+      ]
+    },
+    {
+      "id": "bio",
+      "title": "Bio / Motion / reactive control",
+      "priority": "P1",
+      "scope": "Audio/MIDI/visual modulation from typed, opt-in input. Companion handles sensor access when supported; extension must work with neutral fallback, no implicit sensor or health access. Haptics require supported device. Deferred health features stay deferred.",
+      "target": "AUv3 MIDI/music effect/instrument as appropriate; desktop audio adapters; companion routing",
+      "actions": [
+        "ST-026",
+        "ST-027",
+        "ST-028",
+        "ST-029",
+        "ST-031",
+        "ST-032",
+        "ST-033",
+        "ST-034",
+        "ST-035",
+        "ST-036",
+        "ST-044",
+        "ST-089",
+        "ST-090",
+        "ST-117",
+        "ST-125",
+        "ST-141"
+      ]
+    },
+    {
+      "id": "spatial",
+      "title": "Spatial / immersive audio",
+      "priority": "P1",
+      "scope": "Binaural, object panner, Ambisonics, VBAP and immersive mix candidates; actual layouts, buses and host support determine availability. ADM/IAMF exports remain distinct file paths.",
+      "target": "AUv3 FX, VST3, AUv2; AAX/CLAP/LV2 where channel maps proven; standalone export",
+      "actions": [
+        "ST-030",
+        "ST-037",
+        "ST-038",
+        "ST-039",
+        "ST-041",
+        "ST-042",
+        "ST-043",
+        "ST-088",
+        "ST-115",
+        "ST-171"
+      ]
+    },
+    {
+      "id": "visual",
+      "title": "Field / audiovisual / film VFX",
+      "priority": "P1",
+      "scope": "Audio-reactive AUv3 editor and native visual workspace; generators, spectrum, particles, kaleidoscope, blend, colour and time-synchronised visuals. Actual video frame input/output requires native visual adapters. Camera, export, compositing, subtitles and film editing are not AU audio buses.",
+      "target": "AUv3 audio/MIDI + visual UI; VST3/AU/other audio adapters for AV UI; OFX, FxPlug, FFGL, ISF and Adobe feasibility for video/VJ; standalone media",
+      "actions": [
+        "ST-025",
+        "ST-045",
+        "ST-046",
+        "ST-079",
+        "ST-080",
+        "ST-081",
+        "ST-082",
+        "ST-083",
+        "ST-084",
+        "ST-085",
+        "ST-086",
+        "ST-087",
+        "ST-147",
+        "ST-165",
+        "ST-166",
+        "ST-167",
+        "ST-172",
+        "ST-173",
+        "ST-174",
+        "ST-175"
+      ]
+    },
+    {
+      "id": "stage",
+      "title": "Stage / clock / networking",
+      "priority": "P2",
+      "scope": "Shared timebase, MIDI/OSC/DMX, stage projection and jam. Companion/service owns network and hardware; bounded queue into DSP. Never assume a host exposes video/network buses or zero WAN delay.",
+      "target": "Standalone/companion; audio and MIDI plug-in control endpoints only where host/permissions permit; visual adapters",
+      "actions": [
+        "ST-040",
+        "ST-047",
+        "ST-057",
+        "ST-058",
+        "ST-059",
+        "ST-061",
+        "ST-062",
+        "ST-113",
+        "ST-114",
+        "ST-116",
+        "ST-126",
+        "ST-128",
+        "ST-151",
+        "ST-152",
+        "ST-177"
+      ]
+    },
+    {
+      "id": "assistant",
+      "title": "EchoelAI / creative assistance",
+      "priority": "P2",
+      "scope": "Local tool proposals outside the real-time thread; typed data boundary, preview/apply/undo, optional models, no hidden cloud fallback. Only bounded non-real-time operations in plug-in UI; keep full orchestration in workstation when necessary.",
+      "target": "Workstation UI and supported plug-in editors; no model inference in audio callback",
+      "actions": [
+        "ST-049",
+        "ST-050",
+        "ST-051",
+        "ST-052",
+        "ST-053",
+        "ST-054",
+        "ST-091",
+        "ST-092",
+        "ST-093"
+      ]
+    },
+    {
+      "id": "interchange",
+      "title": "Session / media interoperability",
+      "priority": "P2",
+      "scope": "Preserve song, note events, channels, timecode, frames and media identity in independent exports. Formats such as AAF, DAWproject, OTIO and NDI are interchange/transport, not audio plug-in formats.",
+      "target": "Native app/workstation bridges and format-specific import/export; not disguised as AUv3",
+      "actions": [
+        "ST-075",
+        "ST-076",
+        "ST-077",
+        "ST-078",
+        "ST-095",
+        "ST-096",
+        "ST-097",
+        "ST-098"
+      ]
+    },
+    {
+      "id": "platform",
+      "title": "Format / device adapters",
+      "priority": "P0",
+      "scope": "Per-host adapter, platform builds, companion roles, project state and compatibility; watch/tv/vision/browser roles are not audio plug-in binaries. CarPlay deferral remains.",
+      "target": "iOS/iPadOS AUv3; macOS AUv3/AUv2/VST3; Windows/Linux VST3 and other appropriate adapters; device-specific native roles",
+      "actions": [
+        "ST-060",
+        "ST-099",
+        "ST-100",
+        "ST-101",
+        "ST-102",
+        "ST-103",
+        "ST-104",
+        "ST-105",
+        "ST-106",
+        "ST-107",
+        "ST-108",
+        "ST-109",
+        "ST-110",
+        "ST-111",
+        "ST-112",
+        "ST-127",
+        "ST-178"
+      ]
+    },
+    {
+      "id": "quality",
+      "title": "Release / quality / accessibility",
+      "priority": "P0",
+      "scope": "Apply all governance, content rights, privacy, release, RT performance, accessibility, onboarding and diagnostics gates across every product. Preserve deferred commerce and safety decisions.",
+      "target": "All formats; no separate DSP products implied",
+      "actions": [
+        "ST-056",
+        "ST-070",
+        "ST-071",
+        "ST-118",
+        "ST-119",
+        "ST-120",
+        "ST-121",
+        "ST-122",
+        "ST-123",
+        "ST-124",
+        "ST-129",
+        "ST-130",
+        "ST-133",
+        "ST-143",
+        "ST-179",
+        "ST-180",
+        "ST-181",
+        "ST-182"
+      ]
+    }
+  ],
+  "proposed": [
+    {
+      "id": "AV-01",
+      "name": "Echoelmusic Genesis",
+      "role": "instrument + MIDI processor",
+      "scope": "Generative multitrack ideas, synth/sample/texture layers, deterministic seeds, preview/apply/undo",
+      "family": "composition",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-02",
+      "name": "Echoelmusic Chord & Phrase",
+      "role": "MIDI processor",
+      "scope": "Chord, bass, arpeggio, note, rhythm and tuning tools; actual event output in supported hosts",
+      "family": "composition",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-03",
+      "name": "Echoelmusic Field",
+      "role": "audio effect + visual UI / visual generator",
+      "scope": "Audio-reactive field, spectrum, particle/geometry views and safe visual modulation; separate video renderer",
+      "family": "visual",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-04",
+      "name": "Echoelmusic Visual FX",
+      "role": "visual effect / transition / AV UI",
+      "scope": "Colour, blend, kaleidoscope, feedback and time-based visual transformations; no AU video bus claim",
+      "family": "visual",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-05",
+      "name": "Echoelmusic Bio & Motion",
+      "role": "MIDI processor / music effect",
+      "scope": "Typed sensor modulation; companion and permissions, neutral fallback",
+      "family": "bio",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-06",
+      "name": "Echoelmusic Spatial",
+      "role": "audio effect",
+      "scope": "Binaural, object positioning, Ambisonics and measured layouts",
+      "family": "spatial",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-07",
+      "name": "Echoelmusic Workstation Instrument",
+      "role": "instrument",
+      "scope": "Canonical song, transport, clips, instruments and mix inside host; scope limited by host/extension resources",
+      "family": "workstation",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-08",
+      "name": "Echoelmusic Workstation FX",
+      "role": "music effect / audio effect",
+      "scope": "Audio-input processing with shared workstation controls; not unrestricted recursive plug-in host",
+      "family": "workstation",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-09",
+      "name": "Echoelmusic Analysis",
+      "role": "audio effect / visual UI",
+      "scope": "Spectral, phase, LUFS/TP and signal analysis with bounded RT telemetry",
+      "family": "mastering",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-10",
+      "name": "Echoelmusic Vocoder & Convolution",
+      "role": "audio effect candidates",
+      "scope": "Separate products only after original DSP, state, latency and host acceptance",
+      "family": "effects",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    },
+    {
+      "id": "AV-11",
+      "name": "Echoelmusic Stage",
+      "role": "companion + visual renderer",
+      "scope": "Stage cues, projection and clocked external routing; networks outside real-time audio",
+      "family": "stage",
+      "status": "PROPOSED",
+      "identity": "UNASSIGNED"
+    }
+  ],
+  "acceptance": [
+    "Preserve all existing AU type/subtype/manufacturer and VST3 processor/controller identities; allocate new IDs only with implementation. Keep old parameter addresses and project migrations.",
+    "Use portable JUCE-free DSP/state and native adapters. Respect cross-repository licensing and approved integration boundary. No separate untracked DSP fork.",
+    "Audio callbacks: no locks, heap, I/O, network, GPU waits, model inference or UI. Visual rendering consumes bounded, timestamped snapshots off audio thread; dropping visual frames must never interrupt audio.",
+    "Measure sample latency, host compensation, realtime p50/p95/p99/max, sample rates and block sizes, MIDI/MPE/automation, state reload, sidechains, buses, silence and tails. Zero algorithmic latency only for proven paths; digital lookahead and spectral modes remain honestly labelled.",
+    "AUv3 custom UI: touch targets at least 44x44 pt where practicable, scalable controls, exact values, VoiceOver, keyboard alternatives, Reduce Motion and flash limits. Render may continue when the editor closes; no assumed background visual display.",
+    "Video/VJ adapters: validate pixel/alpha/color space, resolution, timestamp/PTS, GPU ownership, frame pacing, resize, state and export. Audio-feature input must be explicit, timestamped and host-supported or imported; no fictitious audio or video buses.",
+    "Independent host/device acceptance per product/format/OS. Use AUM/Logic Pro for iPad/Cubasis/Loopy Pro where supported and Ableton Live/REAPER/Logic Pro/Bitwig/Pro Tools as appropriate; DaVinci Resolve/Motion/Resolume for visual interfaces. Record exact versions and observed output.",
+    "Package actual binaries with version, architecture, minimum OS, commit, checksums, rollback and accurate release notes; no public availability claim from source registration or a green CI job. AAX access/signing and all licenses remain gates."
+  ]
+}
