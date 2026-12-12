@@ -75,7 +75,7 @@ A module may depend only on modules below it — never the other way round.
     `PluginLicense`); Network MIDI, off until its toggle in the Song menu (`MIDIInput.setNetwork`);
     the live stream, off until Go Live (`StreamPublisher`); the Connections module, each connection
     off until switched on (`UDPSender`); the paired Watch transport, enabled on the iPhone; the local Apple TV stage monitor, enabled for the selected peer (`StageMonitorLink`); and the Jam (W16), MultipeerConnectivity, off until the
-    musician hosts or joins one on its page (Song menu, Connect, Jam…) — `JamLink`. A new connection
+    musician hosts or joins one on its page (Song menu, Connect, Jam…) — `JamLink`. World Jam (`WorldJamView`) opens a bundled WebKit instrument; discovery starts only on creating or answering a private connection code. The peer receives clock and pad events, and live microphone audio only after Share Microphone. A new connection
     is off by default, shows in the Song menu's Connect section, and joins that list in the same commit.
     Measure, do not trust this line: `git grep -n -E "import (Network|StoreKit|MultipeerConnectivity|WatchConnectivity|HaishinKit|RTMPHaishinKit|SRTHaishinKit)\b|URLSession|NWConnection|MIDINetworkSession|WCSession" -- 'EchoelStudio/**/*.swift'`.
 

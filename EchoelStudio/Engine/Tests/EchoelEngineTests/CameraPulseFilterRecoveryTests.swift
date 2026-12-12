@@ -18,8 +18,12 @@ final class CameraPulseFilterRecoveryTests: XCTestCase {
         var right = left
         left.withUnsafeMutableBufferPointer { l in
             right.withUnsafeMutableBufferPointer { r in
+                guard let lp = l.baseAddress, let rp = r.baseAddress else {
+                    XCTFail("The audio probe needs both output buffers")
+                    return
+                }
                 for offset in stride(from: 0, to: l.count, by: 256) {
-                    engine.render(frameCount: 256, left: l.baseAddress! + offset, right: r.baseAddress! + offset)
+                    engine.render(frameCount: 256, left: lp + offset, right: rp + offset)
                 }
             }
         }
