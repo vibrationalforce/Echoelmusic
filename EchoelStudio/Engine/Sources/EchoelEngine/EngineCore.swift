@@ -2291,8 +2291,10 @@ public final class EngineCore: @unchecked Sendable {
             return
         }
         if wasPlaying { emit(0xFC, reserving: 0) }
-        let tick = current?.snapshot.time.tick(atSample: playhead) ?? 0
-        clockNeedsResume = !sendClockLocation(tick: tick, offset: 0)
+        // SPP can address only a sixteenth. Firing Continue at an intervening clock
+        // would put the receiver up to five clocks behind. sendClocks queues SPP,
+        // Continue and the first clock at the same sample, including an exact seek.
+        clockNeedsResume = true
     }
 
     private func sendClockLocation(tick: Tick, offset: Int) -> Bool {
