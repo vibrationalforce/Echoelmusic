@@ -66,9 +66,9 @@
   {
     "id": "motion",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "revision": "2be4cc06cfc9f944952f2eaa488d9f43fbad21eb",
     "path": "EchoelStudio/Core/Sources/EchoelCore/VideoFlashLimit.swift",
-    "sha256": "deea75beacc065934f0e38a49c365502b6b87b22c67f52debcb03be0dc2dbe00",
+    "sha256": "00c74a153b34c964deff7a463bd2444ce103b62932da63faa19bab95a71e481e",
     "anchor": "public struct VideoFlashLimit: Sendable {",
     "title": [
       "Accessible visuals",

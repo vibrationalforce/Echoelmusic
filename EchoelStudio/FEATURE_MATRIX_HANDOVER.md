@@ -1,7 +1,11 @@
 # Claude Code — Echoelmusic Studio Feature Matrix Handover
-**Working handover updated 2026-12-11. The tables below the current candidates retain the historical baseline.**
+**Working handover updated 2026-12-12. The tables below the current candidates retain the historical baseline.**
 
-## Current working candidates · 11 December 2026
+## Release integration · 12 December 2026
+
+The [release checks](docs/RELEASE_CHECKS.md) cover the merged Studio, assistant, website, format inventory and platform tests. Run `bash EchoelStudio/Support/CI/release_checks.sh` from a checkout with history. Source coverage does not change device acceptance or make the storefront public.
+
+## Input candidates · 11 December 2026
 
 The product draft is #631. Workstation and instrument source is pinned at `1365377e`. Website draft #632 at `52eac2ca` opens the musician's own song in Browser Studio. The matrix covers 196 musician actions in 42 domains. Build 10101 predates these changes.
 
@@ -24,7 +28,7 @@ Keep portfolios, owner registers and source-export caches outside public builds.
 
 ## Plug-in format target extension (2026-12-12)
 
-The founder's request for the widest practical AUv3 audio/visual instrument, effect and MIDI suite, plus desktop audio and video format adapters, is indexed in [PLUGIN_FORMAT_MATRIX.md](PLUGIN_FORMAT_MATRIX.md) and its [JSON source](PLUGIN_FORMAT_MATRIX.json). All 182 historical actions are mapped to primary target families and all 44 existing Audio Unit registrations are retained. The original evidence ledger is unchanged. Proposed modules are not allocated identities, builds, host verification or distribution claims. Run `python3 EchoelStudio/Support/CI/check_plugin_format_matrix.py` to check the pinned inventory and generated view before starting a format implementation; use `--write` only after re-auditing any changed inputs.
+The founder's request for the widest practical AUv3 audio/visual instrument, effect and MIDI suite, plus desktop audio and video format adapters, is indexed in [PLUGIN_FORMAT_MATRIX.md](PLUGIN_FORMAT_MATRIX.md) and its [JSON source](PLUGIN_FORMAT_MATRIX.json). All 196 indexed actions are mapped to primary target families and all 44 baseline Audio Unit registrations are retained alongside Loopmaker (eLmk), giving 45 identities. The 12 December ledger follows the combined Field controls. Each historical result stays bound to its original revision. Proposed modules are not allocated identities, builds, host verification or distribution claims. Run `python3 EchoelStudio/Support/CI/check_plugin_format_matrix.py` to check the pinned inventory and generated view before starting a format implementation; use `--write` only after re-auditing any changed inputs.
 
 ## Mission and stopping condition
 

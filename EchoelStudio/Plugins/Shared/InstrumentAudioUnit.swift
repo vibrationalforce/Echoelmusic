@@ -334,7 +334,7 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
             // the edge of its type.
             if let loop = state.loop {
                 var tempo = Double.nan, beat = Double.nan
-                var flags: AUHostTransportStateFlags = []
+                var flags = AUHostTransportStateFlags(rawValue: 0)
                 let clock = state.musicalContext?(&tempo, nil, nil, &beat, nil, nil) == true
                 let transport = state.transport?(&flags, nil, nil, nil) == true
                 loop.follow(tempo: clock ? tempo : nil, beat: clock ? beat : nil,

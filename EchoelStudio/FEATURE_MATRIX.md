@@ -2,9 +2,9 @@
 
 <!-- GENERATED from FEATURE_MATRIX.json by Support/CI/feature_matrix_views.py — do not edit by hand. -->
 
-**Snapshot 2026-12-11.** A handover for Claude Code and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.
+**Snapshot 2026-12-12.** A handover for Claude Code and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.
 
-The baseline is `main@8adc6e4b`. This candidate brings together #611 (matrix), #624 (EchoelAI), #629 (browser touch layout) and #630 (scrollable parameter tiles). Each result below names the revision that was measured.
+The release candidate starts at `main@8adc6e4b`. The [combined source](https://github.com/vibrationalforce/Echoelmusic/commit/acb2fb9bc21abaa2029485c94a1aae71ce22157e) includes #631 with Genesis, EchoelAI and touch controls, #612, #614, #622, #625–626, #628, #632–636. The feature rows retain their original evidence. The Field controls below were located again after integration. The website and product require separate distribution checks.
 
 **Not a completion percentage.** Each action carries six separate dimensions. A step in one dimension never implies another: a file is not a feature, a green test is not a device result, and a VALID upload is not an installed app.
 
@@ -615,7 +615,7 @@ Counts: DOOR_ONLY 52, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-096 `PARTIAL` — entry=App/Views/StudioView.swift:1739 tests=EDLExportTests Resolve import not observed
 - ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1750, App/Views/StudioView.swift:1760 Resolve import of the exported files not observed
 - ST-114 `PINNED_CORE` — path=EngineCore clock ring tests=ClockStopOverflowTests no mioXL or other DIN/USB device observed
-- ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:264 A/V delay on the external display not measured
+- ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:385 A/V delay on the external display not measured
 - ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:103, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path from this door to store.perform and its tests not traced
 - ST-132 `PARTIAL` — entry=App/Views/CompareRow.swift:88 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests comparisons live for the session only; the buttons carry no fixed label text
 - ST-133 `NOT_FOUND` — door=App/Views/StudioView.swift:1640 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false not on sale
@@ -657,8 +657,8 @@ Counts: DOOR_ONLY 52, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-169 `DOOR_ONLY` — door=App/Views/EffectsView.swift:138 path from this door to store.perform and its tests not traced
 - ST-170 `DOOR_ONLY` — door=App/Views/EffectsView.swift:278 path from this door to store.perform and its tests not traced
 - ST-171 `DOOR_ONLY` — door=App/Views/StudioView.swift:1721 path from this door to store.perform and its tests not traced
-- ST-172 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:218 only where MetalField.isAvailable; path and tests not traced
-- ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:237, App/Field/FieldWindow.swift:229 path from this door to store.perform and its tests not traced
+- ST-172 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:306, App/Field/FieldWindow.swift:342 Meter picker found in the Metal and fallback menus. Replay and output validation remain open.
+- ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:298, App/Field/FieldWindow.swift:292 path from this door to store.perform and its tests not traced
 - ST-174 `DOOR_ONLY` — door=App/Views/StudioView.swift:1760 path from this door to store.perform and its tests not traced
 - ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1779, App/Views/StudioView.swift:1783 path from this door to store.perform and its tests not traced
 - ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1542, App/Views/StudioView.swift:1550 path from this door to store.perform and its tests not traced

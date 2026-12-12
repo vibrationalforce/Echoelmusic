@@ -2,12 +2,12 @@
   "schema": "echoelmusic-plugin-format-targets-v1",
   "audit_date": "2026-12-12",
   "source": {
-    "commit": "8adc6e4b087f999e13c22c9602c03b9e589d98a2",
-    "feature_matrix_blob": "6c53bb889b27b7676fdcd6418923723e55c58aa6",
-    "auv3_plist_blob": "a7ff24b901a17a60174183a8fbdcd0f6ed1d54cd",
-    "feature_snapshot": "2026-12-09"
+    "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
+    "feature_matrix_blob": "2afebbde44f585e02a2807ef3bd7b1b872f56a88",
+    "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
+    "feature_snapshot": "2026-12-12"
   },
-  "note": "Target crosswalk, not delivery evidence. Original six-dimensional ledger remains unchanged. Working product labels are proposals, not allocated AU/VST3 identities or marketing claims.",
+  "note": "Each action has a primary family for planning and follow-up. Website, purchase and accessibility work applies across products. Only registered Audio Units have assigned identities. Proposed modules still require implementation and host testing.",
   "formats": [
     {
       "id": "AUv3",
@@ -112,6 +112,23 @@
       "manufacturer": "Echo",
       "type": "aumu",
       "subtype": "eSyn",
+      "role": "instrument",
+      "source_state": "REGISTERED_SOURCE",
+      "target_formats": [
+        "AUv3",
+        "VST3",
+        "AUv2",
+        "CLAP",
+        "LV2",
+        "AAX"
+      ],
+      "adapter_state": "PER_FORMAT_ACCEPTANCE_OPEN"
+    },
+    {
+      "name": "Echoelmusic: Loopmaker",
+      "manufacturer": "Echo",
+      "type": "aumu",
+      "subtype": "eLmk",
       "role": "instrument",
       "source_state": "REGISTERED_SOURCE",
       "target_formats": [
@@ -854,9 +871,9 @@
   "families": [
     {
       "id": "instruments",
-      "title": "Synth / Drums / Sampler",
+      "title": "Synth / Loopmaker / Drums / Sampler",
       "priority": "P0",
-      "scope": "AUv3 instruments with audio-reactive, accessible editors; retain three existing products; expose engine presets before considering separately registered engine variants.",
+      "scope": "AUv3 instruments with accessible editors. Keep the four registered instruments and their stable identities. Expose engine presets before considering separately registered engine variants.",
       "target": "AUv3, AUv2, VST3; other audio adapters gated per host",
       "actions": [
         "ST-001",
@@ -867,7 +884,8 @@
         "ST-136",
         "ST-137",
         "ST-144",
-        "ST-164"
+        "ST-164",
+        "ST-195"
       ]
     },
     {
@@ -901,7 +919,9 @@
         "ST-150",
         "ST-153",
         "ST-154",
-        "ST-162"
+        "ST-162",
+        "ST-191",
+        "ST-192"
       ]
     },
     {
@@ -963,7 +983,8 @@
         "ST-160",
         "ST-161",
         "ST-163",
-        "ST-176"
+        "ST-176",
+        "ST-196"
       ]
     },
     {
@@ -1036,7 +1057,8 @@
         "ST-172",
         "ST-173",
         "ST-174",
-        "ST-175"
+        "ST-175",
+        "ST-194"
       ]
     },
     {
@@ -1060,7 +1082,10 @@
         "ST-128",
         "ST-151",
         "ST-152",
-        "ST-177"
+        "ST-177",
+        "ST-185",
+        "ST-186",
+        "ST-187"
       ]
     },
     {
@@ -1078,7 +1103,9 @@
         "ST-054",
         "ST-091",
         "ST-092",
-        "ST-093"
+        "ST-093",
+        "ST-184",
+        "ST-193"
       ]
     },
     {
@@ -1121,7 +1148,8 @@
         "ST-111",
         "ST-112",
         "ST-127",
-        "ST-178"
+        "ST-178",
+        "ST-190"
       ]
     },
     {
@@ -1148,7 +1176,10 @@
         "ST-179",
         "ST-180",
         "ST-181",
-        "ST-182"
+        "ST-182",
+        "ST-183",
+        "ST-188",
+        "ST-189"
       ]
     }
   ],

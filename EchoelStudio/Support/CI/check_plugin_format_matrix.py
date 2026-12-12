@@ -6,6 +6,7 @@ Run from repository root:
   python3 EchoelStudio/Support/CI/check_plugin_format_matrix.py --write
 This is an inventory/coverage gate, not a DSP, host or release test.
 """
+import argparse
 import hashlib
 import json
 import plistlib
@@ -24,10 +25,10 @@ def cell(value):
 def render(d, ledger):
     out = ["# Echoelmusic — Plug-in & format target matrix", "",
            "<!-- Generated from PLUGIN_FORMAT_MATRIX.json and FEATURE_MATRIX.json. Do not edit by hand. -->", "",
-           f"Audit: {d['audit_date']}. Source: `{d['source']['commit']}`. Historical feature evidence: {d['source']['feature_snapshot']}.", "",
+           f"Audit: {d['audit_date']}. Combined source before ledger refresh: `{d['source']['commit']}`. Feature snapshot: {d['source']['feature_snapshot']}.", "",
            d["note"], "",
            f"**Coverage:** {len(ledger['rows'])} existing actions in {len({r['domain'] for r in ledger['rows']})} domains; {sum(p['role']=='instrument' for p in d['products'])} instruments, {sum(p['role']=='effect' for p in d['products'])} effects and one legacy AU identity. All actions mapped exactly once to a primary target family.", "",
-           "Original evidence: [Feature matrix](FEATURE_MATRIX.md). Each status below refers only to the pinned historical ledger; not to a newly delivered plug-in.", "",
+           "The [feature matrix](FEATURE_MATRIX.md) records the evidence for each action. Format targets remain subject to independent host testing.", "",
            "## Formats", "", "| Format | Platform | Priority | Contract |", "|---|---|---|---|"]
     for f in d["formats"]:
         out.append(f"| [{cell(f['id'])}]({f['url']}) | {cell(f['platforms'])} | {f['priority']} | {cell(f['contract'])} |")
@@ -43,7 +44,7 @@ def render(d, ledger):
     by_id = {r["id"]: r for r in ledger["rows"]}
     for f in d["families"]:
         out += [f"### {f['title']} ({len(f['actions'])})", "", f"Priority: {f['priority']}. {f['scope']}", "",
-                f"Target: {f['target']}", "", "| ID | Feature | Historical evidence label |", "|---|---|---|"]
+                f"Target: {f['target']}", "", "| ID | Feature | Evidence label |", "|---|---|---|"]
         for id_ in f["actions"]:
             row = by_id[id_]
             out.append(f"| {id_} | {cell(row['feature'])} | `{row['status']}` |")
@@ -53,6 +54,9 @@ def render(d, ledger):
 
 def validate(d, ledger, components):
     errors = []
+    if (d["source"]["feature_snapshot"] != ledger["snapshot_date"]
+            or d["source"]["commit"] != ledger["provenance_refs"]["releaseIntegration"]):
+        errors.append("feature snapshot or combined source revision mismatch")
     ids = [r["id"] for r in ledger["rows"]]
     assigned = [a for f in d["families"] for a in f["actions"]]
     if len(assigned) != len(ids) or set(assigned) != set(ids) or len(set(assigned)) != len(assigned):
@@ -60,14 +64,19 @@ def validate(d, ledger, components):
     key = lambda p: (p["manufacturer"], p["type"], p["subtype"], p["name"])
     actual = [key(p) for p in components]
     declared = [key(p) for p in d["products"]]
-    if actual != declared or len(set(actual)) != len(actual):
+    # Display names are editable. A renamed duplicate still conflicts in a host.
+    if actual != declared or len({identity[:3] for identity in actual}) != len(actual):
         errors.append("AudioComponents registry mismatch")
+    if len({f["id"] for f in d["formats"]}) != len(d["formats"]):
+        errors.append("duplicate format")
     formats = {f["id"] for f in d["formats"] if f["priority"] != "EXCLUDED"}
     for p in d["products"]:
-        if p["source_state"] != "REGISTERED_SOURCE" or not set(p["target_formats"]) <= formats:
+        targets = p["target_formats"]
+        if (p["source_state"] != "REGISTERED_SOURCE" or "AUv3" not in targets
+                or len(targets) != len(set(targets)) or not set(targets) <= formats):
             errors.append("invalid source or format claim")
         expected_role = "legacy_alias" if p["subtype"] == "echl" else {"aumu":"instrument","aufx":"effect"}.get(p["type"])
-        if p["role"] != expected_role:
+        if expected_role is None or p["role"] != expected_role:
             errors.append("incorrect AU role")
     family_ids = [f["id"] for f in d["families"]]
     if len(set(family_ids)) != len(family_ids):
@@ -80,12 +89,19 @@ def validate(d, ledger, components):
     return errors
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--built-plist", type=Path, help="Also compare every identity in the built extension")
+    args = parser.parse_args()
     matrix = STUDIO / "FEATURE_MATRIX.json"
     plist = STUDIO / "Plugins/AUv3/Info.plist"
     d = json.loads((STUDIO / "PLUGIN_FORMAT_MATRIX.json").read_text(encoding="utf-8"))
     ledger = json.loads(matrix.read_text(encoding="utf-8"))
     components = plistlib.loads(plist.read_bytes())["NSExtension"]["NSExtensionAttributes"]["AudioComponents"]
     errors = validate(d, ledger, components)
+    if args.built_plist:
+        built = plistlib.loads(args.built_plist.read_bytes())["NSExtension"]["NSExtensionAttributes"]["AudioComponents"]
+        errors.extend("built extension: " + error for error in validate(d, ledger, built))
     if blob(matrix) != d["source"]["feature_matrix_blob"] or blob(plist) != d["source"]["auv3_plist_blob"]:
         errors.append("source blob changed: re-audit the feature crosswalk and AU registry before promotion")
     if errors:
@@ -93,7 +109,7 @@ def main():
         return 1
     view = STUDIO / "PLUGIN_FORMAT_MATRIX.md"
     generated = render(d, ledger)
-    if "--write" in sys.argv:
+    if args.write:
         view.write_text(generated, encoding="utf-8")
     elif view.read_text(encoding="utf-8") != generated:
         print("target matrix view drift; run with --write", file=sys.stderr)

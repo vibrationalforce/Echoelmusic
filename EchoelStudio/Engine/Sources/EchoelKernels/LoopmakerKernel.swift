@@ -284,7 +284,12 @@ public final class LoopmakerKernel: InstrumentKernel, @unchecked Sendable {
         let beatsPerFrame = (hostTempo ?? Double(read(.tempo))) / (60 * sampleRate)
         let x = read(.x), y = read(.y), follows = read(.keySource) == 1
         let root = follows ? rootFromMIDI ?? Int(read(.root)) : Int(read(.root))
-        let scale = (follows ? majorFromMIDI : nil).map { $0 ? 1 : 0 } ?? Int(read(.scale))
+        let scale: Int
+        if follows, let majorFromMIDI {
+            scale = majorFromMIDI ? 1 : 0
+        } else {
+            scale = Int(read(.scale))
+        }
         applyTuning()
         if read(.pulse) == 0 { freshFrames = 0 }
         let bpmRange = PulseScale.plausibleBeats

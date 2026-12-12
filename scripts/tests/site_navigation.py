@@ -31,7 +31,8 @@ def check_page(page, origin, name):
     trigger.click()
     page.set_viewport_size({"width": 1050, "height": 650})
     expect(dialog).to_have_count(0)
-    assert page.evaluate("document.activeElement.closest('.nav-links') !== null")
+    # The dialog close event runs after the resize and may follow the removal of its open attribute.
+    expect(page.locator(".nav-links a:focus")).to_have_count(1)
     page.set_viewport_size({"width": 320, "height": 230})
     trigger.click()
     close.click()

@@ -1,6 +1,6 @@
 {
   "schema": "echoelmusic-studio-feature-evidence-v2",
-  "snapshot_date": "2026-12-11",
+  "snapshot_date": "2026-12-12",
   "metadata": {
     "purpose": "Trace known functionality and concepts for Claude Code without treating drafts as shipped. This is a finite audit snapshot, not an exhaustive proof of all future requirements.",
     "primary_repo": "vibrationalforce/Echoelmusic",
@@ -20,7 +20,7 @@
     "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git.",
     "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass.",
     "newest_valid_build": 10101,
-    "working_product_revision": "1365377e1373b403011e856dac3d6e500c00648b",
+    "working_product_revision": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
     "working_website_revision": "52eac2cab9b0367865f99b7adbee4dd535d3da5d",
     "local_test_observation": {
       "source": "178366a14735ce98304be6aeda3e49939270bd76",
@@ -92,7 +92,8 @@
     "pr632Website": "cc622375101d7fbf4e378617079c360cd3e8cdc4",
     "pr631Knowledge": "a3cb642c0573662748046762e0f57ea50f17d8b4",
     "pr631WorkstationHost": "1365377e1373b403011e856dac3d6e500c00648b",
-    "pr632WorkstationWebsite": "52eac2cab9b0367865f99b7adbee4dd535d3da5d"
+    "pr632WorkstationWebsite": "52eac2cab9b0367865f99b7adbee4dd535d3da5d",
+    "releaseIntegration": "acb2fb9bc21abaa2029485c94a1aae71ce22157e"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -6157,8 +6158,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Field/FieldWindow.swift:264",
+        "tree": "releaseIntegration",
+        "found": "door=App/Field/FieldWindow.swift:385",
         "remaining": "A/V delay on the external display not measured"
       },
       "dimensions": {
@@ -8448,9 +8449,9 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Field/FieldWindow.swift:218",
-        "remaining": "only where MetalField.isAvailable; path and tests not traced"
+        "tree": "releaseIntegration",
+        "found": "door=App/Field/FieldWindow.swift:306, App/Field/FieldWindow.swift:342",
+        "remaining": "Meter picker found in the Metal and fallback menus. Replay and output validation remain open."
       },
       "id": "ST-172",
       "dimensions": {
@@ -8497,8 +8498,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Field/FieldWindow.swift:237, App/Field/FieldWindow.swift:229",
+        "tree": "releaseIntegration",
+        "found": "door=App/Field/FieldWindow.swift:298, App/Field/FieldWindow.swift:292",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-173",
@@ -9538,7 +9539,7 @@
       "baseline_evidence": "The native preview and export share the song's AU preparation and render path. Native/Tests/check_mac_mix.py exercises Apple's high-pass filter on a track and master bus, bypass, and a missing unit with an existing export.",
       "independent_acceptance": "On macOS decode the filtered and bypassed WAVs and confirm a missing AU preserves an earlier export. Audition a song with an installed third-party instrument in the GUI.",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Native Apple runner result and musician audition outstanding. Native hosting on Windows, Linux and Android requires separate implementation and acceptance.",
+      "open_gap": "The #631 Mac reference used the wrong Apple high-pass subtype. Re-run the corrected track and master export, bypass and failed-export preservation on macOS, then audition. Native Windows, Linux and Android hosts need separate acceptance.",
       "trace": "NOT_FULLY_CORRELATED",
       "ownership_check": "WORKSTATION_HOST_TREE",
       "ownership_ref": "pr631WorkstationHost",
@@ -9572,8 +9573,8 @@
   ],
   "narrative": {
     "preamble": [
-      "**Snapshot 2026-12-11.** A handover for Claude Code and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
-      "The baseline is `main@8adc6e4b`. This candidate brings together #611 (matrix), #624 (EchoelAI), #629 (browser touch layout) and #630 (scrollable parameter tiles). Each result below names the revision that was measured.",
+      "**Snapshot 2026-12-12.** A handover for Claude Code and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
+      "The release candidate starts at `main@8adc6e4b`. The [combined source](https://github.com/vibrationalforce/Echoelmusic/commit/acb2fb9bc21abaa2029485c94a1aae71ce22157e) includes #631 with Genesis, EchoelAI and touch controls, #612, #614, #622, #625–626, #628, #632–636. The feature rows retain their original evidence. The Field controls below were located again after integration. The website and product require separate distribution checks.",
       "**Not a completion percentage.** Each action carries six separate dimensions. A step in one dimension never implies another: a file is not a feature, a green test is not a device result, and a VALID upload is not an installed app.",
       "**Privacy boundary:** the private repository holds founder decisions and research. This public matrix holds only public technical facts and opaque references."
     ],

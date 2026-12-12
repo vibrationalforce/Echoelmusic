@@ -63,8 +63,8 @@ def check(executable, folder):
         return int.from_bytes(text.encode("ascii"), "big")
 
     effect = dict(id="94000000-0000-4000-8000-000000000001", isBypassed=False,
-                  plugin=dict(type=code("aufx"), subtype=code("hipf"), manufacturer=code("appl"),
-                              name="AUHighPassFilter", manufacturerName="Apple"))
+                  plugin=dict(type=code("aufx"), subtype=code("hpas"), manufacturer=code("appl"),
+                              name="AUHipass", manufacturerName="Apple"))
     for owner, field in ((track, "inserts"), (project, "masterInserts")):
         owner[field] = [effect]
         result = render()
