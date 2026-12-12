@@ -13,13 +13,13 @@
 013	Apply an impulse response	Faltungshall mit einer Impulsantwort einsetzen
 014	Arrange clips and launch scenes	Clips im Arrangement und Szenen in der Session spielen
 015	Record and monitor audio	Audio aufnehmen und beim Einspielen mithören
-016	Punch in during playback	Beim Abspielen eine Stelle neu aufnehmen
+016	Record a take	Einen Take aufnehmen
 017	Capture MIDI, MPE and UMP	MIDI mit Ausdruck aufnehmen
 018	Edit notes and automation	Noten und Automation im Piano Roll bearbeiten
 019	Loop bars and follow tempo	Takte wiederholen und dem Tempo folgen
 020	Mix tracks, sends and returns	Spuren, Sends und Effektrückwege mischen
 021	Export WAV, stems and MIDI	Mix und Einzelspuren mit Lautheitskontrolle exportieren
-022	Freeze a track or render offline	Spur einfrieren oder offline berechnen
+022	Render audio offline	Audio offline berechnen
 023	Save a song, undo and redo	Song in der Bibliothek speichern und Änderungen rückgängig machen
 024	Open songs from version 10.79	Alte Projekte aus Version 10.79 öffnen
 025	Transcribe audio and slice samples	Audio transkribieren, Untertitel setzen und Samples schneiden
@@ -28,23 +28,23 @@
 028	Start with a mapping preset	Vorlage für eine Zuordnung wählen
 029	Pan in stereo by tilting the phone	Stereopanorama durch Neigung steuern
 030	Position a sound with a joystick	Klang im Raum seitlich und in der Höhe bewegen
-031	Shake to trigger a hit or freeze	Schütteln löst Schlag oder Freeze aus
+031	Shake to play the kick drum	Durch Schütteln die Bassdrum spielen
 032	Calibrate motion sensors	Bewegungssensoren kalibrieren
 033	Connect a Bluetooth heart rate strap	Brustgurt für Herzfrequenz und Atmung verbinden
 034	Camera pulse as a control	Kamerapuls mit dem Finger als Steuerung nutzen
 035	Read heart rate from Apple Health	Herzfrequenz aus Apple Health lesen
-036	Connect a watch and track hand gestures	Uhr verbinden und Handbewegungen verfolgen
+036	Control playback from Apple Watch	Wiedergabe mit der Apple Watch steuern
 037	Hear a spatial mix on headphones	Raumklang über Kopfhörer hören
 038	Encode and rotate Ambisonics	Ambisonics kodieren und drehen
-039	Draw paths for spatial audio objects	Bewegungsbahnen für Klangobjekte zeichnen
+039	Position a track in space	Eine Spur im Raum positionieren
 040	Send OSC, ADM-OSC, Art-Net and sACN	Ton und Licht über das Netzwerk steuern
 041	Export audio objects as ADM BWF	Raumklang als ADM BWF ausgeben
 042	Export an IAMF mix	Immersiven Mix als IAMF exportieren
 043	Master an immersive mix	Räumliche Mischung mastern
-044	Feel a beat or breath as vibration	Rhythmus oder Atem als Vibration spüren
+044	Feel the beat as vibration	Den Takt als Vibration spüren
 045	Layer visuals over video	Visuals mit Video kombinieren
 046	Encode video and stream over RTMP	H.264 und HEVC kodieren und per RTMPS streamen
-047	Connect stage media systems	NDI, Dante, AES67, HAP, VTX und XR verbinden
+047	Export a HAP video for the stage	Ein HAP-Video für die Bühne exportieren
 048	Plan how a phrase continues	Fortsetzung einer musikalischen Phrase planen
 049	Edit a song with rule-based tools	Song mit regelbasierten Werkzeugen bearbeiten
 050	Review optional on-device suggestions	Lokale Vorschläge auf dem Gerät prüfen
@@ -74,7 +74,7 @@
 074	Keep MIDI 2.0 performance data	Ausdruck aus MIDI 2.0 erhalten
 075	Keep channels and pan in DAWproject	Kanäle und Panorama in DAWproject erhalten
 076	Open tracks and stems in REAPER	Spuren und Einzeldateien in REAPER öffnen
-077	Transfer multiple tracks via AAF	Mehrspurton mit einem Desktop-Skript als AAF übertragen
+077	Export multitrack AAF with a desktop script	Mehrspurton mit einem Desktop-Skript als AAF übertragen
 078	Reopen an offline browser mix	Offline-Mix im Browser erneut öffnen
 079	Sketch a storyboard	Storyboard für einen Film entwerfen
 080	Plan the shot order	Reihenfolge der Einstellungen planen
@@ -130,7 +130,7 @@
 130	Choose camera, microphone and network access	Kamera, Mikrofon und Netzwerk freigeben
 131	Load third-party AUv3 plug-ins	Fremde AUv3-Instrumente und Effekte laden
 132	Compare two effect settings	Effekte im A/B-Vergleich hören
-133	Test a plug-in purchase or restore	Plug-in-Paket kaufen oder wiederherstellen
+133	View plug-in access	Zugang zu Plug-ins ansehen
 134	Play an arpeggiator	Akkorde als Arpeggio spielen
 135	Build a wavetable from a file or shape	Wellenform aus Datei oder Grundform erstellen
 136	Play an on-screen instrument	Instrument auf dem Bildschirm spielen

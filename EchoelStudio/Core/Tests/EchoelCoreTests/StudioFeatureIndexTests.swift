@@ -34,4 +34,20 @@ final class StudioFeatureIndexTests: XCTestCase {
         XCTAssertTrue(StudioFeatureIndex.search("ST-019").first?.note?.contains("last bar 8") == true)
         XCTAssertTrue(StudioFeatureIndex.search("ST-026").first?.note?.contains("Your mappings") == true)
     }
+
+    func testCompilationAndCatalogAccessDoNotImplyTestOrPurchase() throws {
+        for id in ["ST-099", "ST-100", "ST-101", "ST-102"] {
+            let item = try XCTUnwrap(StudioFeatureIndex.search(id).first)
+            XCTAssertEqual(item.status, "Needs testing", id)
+            XCTAssertEqual(item.checks.first { $0.label == "Test" }?.value,
+                           "Earlier unsigned build compiled", id)
+        }
+        let pack = try XCTUnwrap(StudioFeatureIndex.search("ST-133").first)
+        XCTAssertEqual(pack.status, "Proposed or on hold")
+        XCTAssertEqual(pack.checks.first { $0.label == "Controls" }?.value,
+                       "Catalog visible, checkout unavailable")
+        XCTAssertTrue(pack.note?.contains("off sale") == true)
+        XCTAssertEqual(StudioFeatureIndex.search("ST-047").first?.german,
+                       "Ein HAP-Video für die Bühne exportieren")
+    }
 }
