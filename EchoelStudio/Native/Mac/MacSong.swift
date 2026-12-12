@@ -33,6 +33,9 @@ enum MacSong {
                 remaining = max(0, remaining - buffer.heldBytes)
             } catch { throw Problem.missingAudio(file.name) }
         }
+        guard OfflineRender.unavailableImpulseResponses(in: project, samples: buffers).isEmpty else {
+            throw MacSongUnits.Failure.invalidImpulse
+        }
         let frames = OfflineRender.fixedFrameCount(project, sampleRate: rate, samples: buffers)
         guard frames > 0 else { throw Problem.emptySong }
         guard frames <= Int64(WAVFile.maximumFrames(.twentyFour)) else { throw WAVWriter.WriteError.tooLong }

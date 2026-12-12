@@ -77,6 +77,20 @@ def test_mixer(args, folder):
         # WebKit emulates offline by rejecting local files as well. In that
         # engine, enforce network isolation with the request guard above.
         page.goto(html.as_uri())
+        # Some browsers return ordinary files from a folder input with no relative path.
+        page.locator("#folder").evaluate("""field => {
+            const files = new DataTransfer();
+            files.items.add(new File(["{}"], "project.json"));
+            field.files = files.files;
+            field.dispatchEvent(new Event('change'));
+        }""")
+        expect(page.locator("#status")).to_contain_text("Open ZIP", timeout=2000)
+        expect(page.locator("#editor")).to_be_hidden()
+        page.add_init_script("""Object.defineProperty(window, 'showDirectoryPicker', {value: undefined});
+                                delete HTMLInputElement.prototype.webkitdirectory;""")
+        page.reload()
+        expect(page.locator("#open-folder")).to_be_hidden()
+        expect(page.locator("#open-zip")).to_be_enabled()
         choose(page, "#open-zip", source)
         expect(page.locator("#status")).to_have_text("Song opened.")
         pan = page.get_by_role("spinbutton", name=f"Track {index + 1} pan", exact=True)

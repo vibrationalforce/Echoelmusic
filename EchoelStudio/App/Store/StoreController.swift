@@ -83,7 +83,7 @@ final class StoreController {
             }
         } catch {
             log.error("purchase failed — \(error.localizedDescription, privacy: .public)")
-            message = "The purchase did not go through. Nothing was charged; try again."
+            message = "The purchase could not be confirmed. Check your App Store purchase history before trying again."
         }
         await refreshOwned()
         if unlocked {
