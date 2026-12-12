@@ -104,7 +104,7 @@ public struct LoudnessMeter: Sendable {
 
     /// The louder channel's true peak in dBTP; `silent` for silence.
     public var truePeak: Double {
-        let peak = Swift.max(leftPeak.peak, rightPeak.peak)
+        let peak = Swift.max(leftPeak.finalPeak, rightPeak.finalPeak)
         return peak > 0 ? 20 * Foundation.log10(Double(peak)) : Self.silent
     }
 }
@@ -178,6 +178,23 @@ struct TruePeak: Sendable {
     private var history = [Float](repeating: 0, count: taps)
     private var position = 0
     private(set) var peak: Float = 0
+
+    /// Finish the delayed interpolation against a virtual silent tail. A meter
+    /// read must neither advance the stream nor allocate a copy of the ring.
+    var finalPeak: Float {
+        var result = peak
+        for offset in 1...(Self.taps / 2) {
+            for phase in 1..<Self.phases {
+                var value: Float = 0
+                for k in 0..<(Self.taps - offset) {
+                    let sample = history[(position + offset + k) % Self.taps]
+                    value += Self.coefficients[phase * Self.taps + k] * sample
+                }
+                result = Swift.max(result, Swift.abs(value))
+            }
+        }
+        return result
+    }
 
     mutating func add(_ sample: Float) {
         history[position] = sample

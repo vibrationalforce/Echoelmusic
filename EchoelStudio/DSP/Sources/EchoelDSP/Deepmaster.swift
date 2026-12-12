@@ -799,7 +799,10 @@ public final class Deepmaster: @unchecked Sendable {
         glueThreshold = s.glueThreshold
         glueKnee = s.glueKnee
         glueRatio = s.glueRatio
-        glueAttack = -Foundation.expm1(-1000 / (rate * s.glueAttack))
+        let attack = -Foundation.expm1(-1000 / (rate * s.glueAttack))
+        // In feedback the error is multiplied by the ratio. Keep the attack
+        // pole nonnegative at the host rate, as in BusCompressor.
+        glueAttack = s.glueFeedback ? Swift.min(attack, 1 / glueRatio) : attack
         glueRelease = -Foundation.expm1(-1000 / (rate * s.glueRelease))
         glueSlowRelease = -Foundation.expm1(-1 / (rate * 2))
         glueDetector = Self.pole(s.glueDetectorHighPass, rate)
