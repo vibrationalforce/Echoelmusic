@@ -1,0 +1,53 @@
+<details id="model-chat"><summary data-t="modelTitle"></summary>
+<form id="model-form"><label for="model-question" data-t="modelQuestion"></label>
+<textarea id="model-question" required maxlength="4000"></textarea>
+<button type="submit" data-t="modelAsk"></button></form>
+<p role="status" id="model-status"></p><p id="model-answer" style="white-space:pre-wrap"></p>
+</details>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    Object.assign(words, {
+        modelTitle: ['Ask the local model', 'Lokales Sprachmodell fragen'],
+        modelQuestion: ['Only your question goes to this model server.', 'Nur deine Frage geht an diesen Modellserver.'],
+        modelAsk: ['Send question', 'Frage senden'],
+        modelWait: ['Waiting for the model…', 'Das Modell antwortet …'],
+        modelReady: ['Answer ready.', 'Antwort bereit.'],
+        modelError: ['No answer. Check that the model server is running and try again.', 'Keine Antwort. Prüfe den Modellserver und versuche es erneut.']
+    });
+    q('home').append(q('model-chat'));
+    applyLanguage();
+    const form = q('model-form'), field = q('model-question'), submit = form.querySelector('button');
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const question = field.value.trim();
+        if (!question || submit.disabled) return;
+        submit.disabled = true;
+        field.readOnly = true;
+        q('model-answer').textContent = '';
+        q('model-status').textContent = t('modelWait');
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 120000);
+        try {
+            const response = await fetch('/v1/chat/completions', {
+                method: 'POST', redirect: 'error', signal: controller.signal,
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({model: 'echoelai', stream: false, max_tokens: 512, messages: [
+                    {role: 'system', content: 'You are EchoelAI, a music production assistant. Reply in the language of the question. You can advise but cannot access or change a song.'},
+                    {role: 'user', content: question}
+                ]})
+            });
+            if (!response.ok) throw Error();
+            const answer = (await response.json()).choices?.[0]?.message?.content;
+            if (typeof answer !== 'string' || !answer.trim()) throw Error();
+            q('model-answer').textContent = answer;
+            q('model-status').textContent = t('modelReady');
+        } catch {
+            q('model-status').textContent = t('modelError');
+        } finally {
+            clearTimeout(timeout);
+            submit.disabled = false;
+            field.readOnly = false;
+        }
+    };
+});
+</script>

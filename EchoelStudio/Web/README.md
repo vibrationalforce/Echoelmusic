@@ -57,3 +57,20 @@ Run `Assistant/owner_catalog.py --help` for the offline build. It compares with 
 reports changes and rejects missing repositories, lost approvals and modified export contents.
 It does not train a model, deploy changes or execute repository text. Keep owner HTML and
 registers outside the public checkout. To revert, use the previous reviewed register and bundle.
+
+### Use a language model without Apple Intelligence
+
+Build the portable assistant with its optional chat and serve it alongside a
+local instruction-tuned GGUF model using llama.cpp. From the repository root:
+
+    mkdir echoelai-web
+    python3 EchoelStudio/Web/Assistant/build.py --portable echoelai-web/EchoelAI.html --model-server
+    llama-server -m path/to/instruct-model.gguf --alias echoelai --path echoelai-web --host 127.0.0.1 --port 8080
+
+Open http://127.0.0.1:8080/EchoelAI.html and choose **Ask the local model**.
+Only the question is sent on submit. The model returns text, and the existing
+music tools run in the browser. Windows, Linux and macOS can run the host.
+A phone or tablet can use the same page from an authenticated HTTPS deployment
+that serves the HTML and the chat endpoint on the same origin. On a phone,
+127.0.0.1 refers to the phone itself. The ordinary portable download still works
+offline without a model server.
