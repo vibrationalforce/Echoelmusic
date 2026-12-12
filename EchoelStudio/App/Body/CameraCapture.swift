@@ -477,8 +477,9 @@ final class CameraCapture: @unchecked Sendable {
 
     private func watch(runtimeError: Bool = false) {
         guard shouldRun, !interrupted else { return }
-        let action = recovery.check(at: ProcessInfo.processInfo.systemUptime, lastFrame: samples.lastFrameTime,
-                                    running: session.isRunning, runtimeError: runtimeError)
+        let action = recovery.poll(lastFrame: { [samples] in samples.lastFrameTime },
+                                   uptime: { ProcessInfo.processInfo.systemUptime },
+                                   running: session.isRunning, runtimeError: runtimeError)
         switch action {
         case .wait:
             return

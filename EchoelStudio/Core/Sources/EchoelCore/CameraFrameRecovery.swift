@@ -20,6 +20,14 @@ public struct CameraFrameRecovery: Sendable {
         confirmingFrame = nil
     }
 
+    /// The frame timestamp and uptime are read on different queues. Always sample uptime
+    /// after taking the frame snapshot or an arriving frame can look like clock corruption.
+    public mutating func poll(lastFrame: () -> Double?, uptime: () -> Double, running: Bool,
+                              runtimeError: Bool = false) -> Action {
+        let frame = lastFrame()
+        return check(at: uptime(), lastFrame: frame, running: running, runtimeError: runtimeError)
+    }
+
     /// Times are monotonic uptime seconds. Runtime errors and missing frames share a limit.
     public mutating func check(at now: Double, lastFrame: Double?, running: Bool,
                                runtimeError: Bool = false) -> Action {
