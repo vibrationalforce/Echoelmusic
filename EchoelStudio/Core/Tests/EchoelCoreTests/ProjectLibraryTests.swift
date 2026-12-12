@@ -110,6 +110,28 @@ final class ProjectLibraryTests: XCTestCase {
         XCTAssertEqual(try ProjectCodec.decode(Data(contentsOf: previous)).tempo, 93)
     }
 
+    func testFallbackUsesTheOriginalSaveDateWhenLookingForUnclaimedTakes() throws {
+        let url = library.newURL(for: "Original")
+        let first = try song("Original")
+        try library.write(first, to: url)
+        let document = url.appendingPathComponent(ProjectLibrary.documentName)
+        let beforeTake = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: beforeTake], ofItemAtPath: document.path)
+        var edited = first
+        try Command.setTempo(bpm: 120).apply(to: &edited)
+        try library.write(edited, to: url)
+        try Data("{".utf8).write(to: document)
+        let recovered = try library.readRecovering(url)
+        let source = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let date = try source.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        XCTAssertEqual(date, beforeTake)
+        let older = MediaID(), newest = MediaID()
+        let files = [TakeRecovery.FolderFile(name: "\(older).caf", modified: beforeTake.addingTimeInterval(-2)),
+                     TakeRecovery.FolderFile(name: "\(newest).caf", modified: beforeTake.addingTimeInterval(2))]
+        let found = TakeRecovery.orphans(in: recovered.project, files: files, documentModified: date)
+        XCTAssertEqual(found.map(\.id), [newest])
+    }
+
     func testRepairRetainsEveryUnreadableDocumentLocallyButDoesNotShareIt() throws {
         let url = library.newURL(for: "Original")
         let export = library.newURL(for: "Copy")

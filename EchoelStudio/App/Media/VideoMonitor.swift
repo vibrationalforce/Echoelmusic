@@ -19,7 +19,8 @@ final class VideoMonitor {
     nonisolated static let seekLeadSeconds = 0.1
 
     private var loop: Task<Void, Never>?
-    private var loaded: (media: MediaID, url: URL)?
+    private var loaded: (media: MediaID, url: URL, offset: Double)?
+    private var seekGeneration: UInt64 = 0
     private var seeking = false
 
     let frames = CheckedVideoFrames()
@@ -71,13 +72,15 @@ final class VideoMonitor {
         // What sounds now: after a jump or the loop's wrap, the shot of the line the song left for
         // the output latency, so the picture does not blank and reload ahead of the sound.
         let position = playing ? engine.heardTick(in: project) : Double(engine.playheadTick(in: project))
-        guard let shot = VideoPlan.shot(in: project, at: position), let file = project.mediaFile(shot.media),
+        let songSeconds = project.tempoMap.seconds(atPosition: position)
+        guard let shot = VideoPlan.shot(in: project, atSeconds: songSeconds), let file = project.mediaFile(shot.media),
               let package, let url = file.url(in: package) else {
             blank()
             return
         }
+        let offset = shot.fileSeconds - songSeconds
         if loaded?.media != shot.media || loaded?.url != url {
-            loaded = (shot.media, url)
+            loaded = (shot.media, url, offset)
             let item = AVPlayerItem(url: url)
             player.replaceCurrentItem(with: item)
             grading = .off
@@ -87,6 +90,11 @@ final class VideoMonitor {
             return
         }
         updateGrade(project: project, shot: shot, url: url)
+        if let previous = loaded?.offset, VideoPlan.isCut(from: previous, to: offset) {
+            loaded?.offset = offset
+            seek(to: shot.fileSeconds, playing: playing, lead: 0)
+            return
+        }
         guard !seeking else { return }
         let observed = player.currentTime().seconds
         guard playing else {
@@ -104,14 +112,19 @@ final class VideoMonitor {
         }
     }
 
-    private func seek(to seconds: Double, playing: Bool) {
+    private func seek(to seconds: Double, playing: Bool, lead: Double = VideoMonitor.seekLeadSeconds) {
         guard seconds.isFinite else { return }
-        let target = Swift.max(0, seconds + (playing ? Self.seekLeadSeconds : 0))
+        let target = Swift.max(0, seconds + (playing ? lead : 0))
+        seekGeneration &+= 1
+        let generation = seekGeneration
         seeking = true
         player.pause()
         player.seek(to: CMTime(seconds: target, preferredTimescale: 48_000), toleranceBefore: .zero,
                     toleranceAfter: .zero) { @Sendable [weak self] _ in
-            Task { @MainActor [weak self] in self?.seeking = false }
+            Task { @MainActor [weak self] in
+                guard let self, self.seekGeneration == generation else { return }
+                self.seeking = false
+            }
         }
         if playing { player.rate = 1 }
     }

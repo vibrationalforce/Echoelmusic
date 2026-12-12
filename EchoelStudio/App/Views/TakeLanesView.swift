@@ -83,8 +83,10 @@ struct TakeLane: View {
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onEnded { value in
             guard !contacts.blocksEdits else { return }
+            let gesture = ArrangeGesture(dx: Double(value.translation.width), dy: Double(value.translation.height))
+            guard gesture != .scroll else { return }
             let from = tick(at: value.startLocation.x)
-            if abs(value.translation.width) < 6 {
+            if gesture == .tap {
                 choose(span.flatMap { TakeComp.stretch(tappedAt: from, in: $0, meter: meter) })
             } else {
                 choose(span.flatMap {
@@ -95,7 +97,8 @@ struct TakeLane: View {
         .accessibilityElement()
         .accessibilityLabel("Take \(row.number) of \(track.name)")
         .accessibilityValue(spokenChoice)
-        .accessibilityHint("Tap a bar to use this take there, or swipe along the lane to use it for a stretch.")
+        .accessibilityHint("Double-tap to use this take in the bar at the playhead.")
+        .accessibilityAction { useAtPlayhead() }
         .accessibilityAction(named: "Use This Take at the Playhead Bar") { useAtPlayhead() }
         .accessibilityAction(named: "Use the Whole Take") { choose(span) }
         .accessibilityAction(named: "Unfold Takes") { unfold() }

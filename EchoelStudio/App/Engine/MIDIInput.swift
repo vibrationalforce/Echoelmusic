@@ -649,7 +649,18 @@ final class MIDIInput {
 
     /// Main thread: the followed clock's messages since the last drain, through the follower.
     private func drainClock() {
-        for message in clockInbox.take() {
+        let messages = clockInbox.take()
+        guard !engine.externalTransportHeld else {
+            // Consume incoming messages, including a queued Start or Song Position.
+            // Never replay them or follow their phase after the audio route changed.
+            follower = ClockFollower()
+            phase.reset()
+            needsLock = false
+            return
+        }
+        for message in messages {
+            // An audio rebuild inside play() can itself raise the hold.
+            guard !engine.externalTransportHeld else { return }
             let time = Double(message.hostTime) * Double(timebase.numer) / Double(timebase.denom) / 1e9
             guard let action = follower.receive(status: message.status, message.data1, message.data2, at: time) else {
                 continue
@@ -671,6 +682,7 @@ final class MIDIInput {
                 engine.seek(toTick: Tick(sixteenths) * MusicalTime.ticksPerQuarter / 4)
             }
         }
+        guard !engine.externalTransportHeld else { return }
         applyClockTempo()
         keepInPhase()
     }

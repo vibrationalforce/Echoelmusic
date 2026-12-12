@@ -655,6 +655,7 @@ final class AudioEngine {
         if isInBackground { tellSuspending() }
         engine.stop()
         mpe.endStream()
+        clock.endStream()
         sourceNode = nil
         tappedNode = nil            // the stream tap went with the old engine; the rebuild adds it again
         sinkNode = nil
@@ -695,6 +696,9 @@ final class AudioEngine {
     /// Called when Play starts a fresh status line; the document controller drops the last
     /// export's loudness from beside the messages there.
     @ObservationIgnored var onPlay: (() -> Void)?
+    /// All automatic transport sources share the same audio-loss interlock.
+    var externalTransportHeld: Bool { timecodeChase.pausedForAudio }
+
     /// External clock Stop and Locate still allow the next timecode run.
     /// A route loss, interruption or audio fault instead needs a successful Play.
     private func pauseForAudioChange(_ message: String?) {
@@ -713,6 +717,7 @@ final class AudioEngine {
         endTakeFromOutside()
         pause()
         mpe.endStream()
+        clock.endStream()
         if let message { say(message) }
         onPausedFromOutside?()
         // Playing kept the engine up in the background; paused, it must not stay up silent. After
@@ -977,6 +982,7 @@ final class AudioEngine {
         if wantsInput { idleInput.suspended(document: documentGeneration()) }
         engine.stop()
         mpe.endStream()
+        clock.endStream()
         isRunning = false
         // A stopped graph hears no input: said here like every other stop (`configure`,
         // `replaceEngine`). It stood open while suspended, so `closeInput` rebuilt — and started —
@@ -1078,6 +1084,8 @@ final class AudioEngine {
         step("engine: stop for configure", [("input", input ? 1 : 0)])
         engine.stop()
         mpe.endStream()
+        // A running song can keep the same core through a microphone change.
+        if !isPlaying { clock.endStream() }
         if preservingTransport, inputPosition == nil, let core {
             inputPosition = InputGraphPosition(core: core, playing: isPlaying, document: documentGeneration())
         }
@@ -1854,7 +1862,9 @@ final class AudioEngine {
     func relock(byTicks ticks: Double, samplesPerTick: Double) {
         guard let core, ticks.isFinite, samplesPerTick.isFinite, samplesPerTick > 0 else { return }
         let samples = (ticks * samplesPerTick).rounded()
-        guard abs(samples) < 1e12 else { return }
+        guard !externalTransportHeld, samples != 0, abs(samples) < 1e12 else { return }
+        // A phase jump is a seek. Close an armed take before crossing its timebase.
+        if take != nil || hasRecordingIntent?() == true { clockWillMovePlayhead() }
         core.jump(bySamples: Int64(samples))
     }
 

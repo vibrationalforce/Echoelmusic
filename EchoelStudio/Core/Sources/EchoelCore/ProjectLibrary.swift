@@ -82,7 +82,13 @@ public struct ProjectLibrary: Sendable {
             if old != data {
                 do {
                     _ = try ProjectCodec.decode(old)
-                    try? old.write(to: url.appendingPathComponent(Self.previousDocumentName), options: .atomic)
+                    // A recovered document must retain its own save time. Giving it the
+                    // copy time hides the take recorded between the two saves.
+                    let spare = url.appendingPathComponent(Self.previousDocumentName)
+                    let date = try? document.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                    if (try? old.write(to: spare, options: .atomic)) != nil, let date {
+                        try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: spare.path)
+                    }
                 } catch {
                     if (error as? ProjectCodec.DecodeError)?.isFromNewerBuild == true { throw error }
                     // A decode failure does not prove corruption. Preserve the exact bytes

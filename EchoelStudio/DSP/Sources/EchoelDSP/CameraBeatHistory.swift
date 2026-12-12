@@ -46,7 +46,12 @@ public struct CameraBeatHistory: Sendable {
             guard time.isFinite, time >= 0, time <= now, lastSeen.map({ time > $0 }) ?? true else { continue }
             lastSeen = time
             guard interval > 250, interval < 2_000 else { continue }
-            if let lastAccepted, time - lastAccepted > maximumAge { clearRun() }
+            // The analyzer can discard a peak or an interval. A compacted array
+            // does not imply adjacent beats, even within the freshness deadline.
+            if let lastAccepted, time - lastAccepted > maximumAge
+                || abs(time - interval / 1_000 - lastAccepted) > RRAdjacency.toleranceSeconds {
+                clearRun()
+            }
             lastAccepted = time
             intervals.append(interval)
             frameSteps.append(frameMilliseconds)
@@ -61,7 +66,10 @@ public struct CameraBeatHistory: Sendable {
             // Only the camera timestamps peaks on a frame grid. A constant period
             // can look like alternating short and long beats. Leave the modulation
             // absent while frame rounding alone explains the whole window.
-            if let step = frameSteps.max(), Self.fitsSteadyPeriod(intervals, frame: step) {
+            // A rejected double interval cannot supply evidence of variation.
+            // Test exactly the continuous runs used for successive differences.
+            let runs = RRIntervalHygiene.acceptedSegments(rrMs: intervals)
+            if let step = frameSteps.max(), runs.allSatisfy({ Self.fitsSteadyPeriod($0, frame: step) }) {
                 readings = .init(hrv: nil, coherence: nil)
             } else {
                 readings = BeatDerivedSources.readings(rrMs: intervals)

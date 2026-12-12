@@ -11,6 +11,8 @@ public struct TimedMIDIMessage: Sendable, Equatable {
     public let status: UInt8
     public let data1: UInt8
     public let data2: UInt8
+    /// Internal transport generation, never a MIDI byte. Fits in the existing padding.
+    var clockGeneration: UInt32 = 0
 
     /// Bytes on the wire: song position carries two data bytes, real-time none; a channel message
     /// two, program change and channel pressure one.

@@ -107,4 +107,57 @@ final class ClockStopOverflowTests: XCTestCase {
         rig.render()
         XCTAssertEqual(rig.drain().prefix(2).map(\.status), [0xFA, 0xF8])
     }
+
+    func testGraphDiesBetweenPauseAndRenderThenPlayReturnsWithoutASilentCallback() {
+        let rig = Rig()
+        let core = rig.engine
+        core.pause()
+        core.endClockStream()
+        // The pump sent Stop directly. Queued and in-flight writes cannot reopen it.
+        let previous = rig.drain()
+        XCTAssertFalse(previous.isEmpty)
+        XCTAssertTrue(previous.allSatisfy { !core.belongsToClockStream($0) })
+        core.play()
+        rig.render()
+        let next = rig.drain()
+        XCTAssertEqual(next.prefix(3).map(\.status), [0xF2, 0xFB, 0xF8])
+        XCTAssertTrue(next.allSatisfy { core.belongsToClockStream($0) })
+        XCTAssertFalse(next.contains { $0.status == 0xFC })
+    }
+
+    func testRepeatedEmergencyStopNeitherReplaysStartNorDuplicatesStop() {
+        let rig = Rig()
+        _ = rig.drain()
+        let core = rig.engine
+        core.seek(toSample: 600)
+        rig.render()
+        core.pause()
+        core.endClockStream()
+        core.endClockStream()
+        let stale = rig.drain()
+        XCTAssertTrue(stale.contains { $0.status == 0xFB })
+        XCTAssertFalse(stale.contains { core.belongsToClockStream($0) })
+        rig.render()
+        XCTAssertTrue(rig.drain().isEmpty)
+        core.seek(toSample: 0)
+        core.play()
+        rig.render()
+        XCTAssertEqual(rig.drain().prefix(2).map(\.status), [0xFA, 0xF8])
+    }
+
+    func testSeekPastSongPositionRangeNeverStartsTheWrongBar() {
+        let rig = Rig()
+        _ = rig.drain()
+        rig.engine.seek(toSample: 16_384 * 600)
+        rig.render()
+        XCTAssertEqual(rig.drain().map(\.status), [0xFC])
+        rig.render()
+        XCTAssertTrue(rig.drain().isEmpty)
+
+        // Back at the last addressable sixteenth, an exact locate still works.
+        rig.engine.seek(toSample: 16_383 * 600)
+        rig.render()
+        XCTAssertEqual(rig.drain().prefix(4).map(\.bytes),
+                       [[0xFC], [0xF2, 127, 127], [0xFB], [0xF8]])
+    }
 }

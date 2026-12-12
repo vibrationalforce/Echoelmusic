@@ -74,6 +74,9 @@ final class MIDIClockOutput {
     /// The route changed: what follows is scheduled with the latency of the output that sounds now.
     func setLatency(_ latency: TimeInterval) { pump.setLatency(latency) }
 
+    /// The graph may stop before another callback can report the pause.
+    func endStream() { pump.endStream() }
+
     func isChosen(_ destination: Destination) -> Bool { chosen.contains(destination.id) }
 
     /// A clock leaves this device now: a chosen output is there.
@@ -213,6 +216,16 @@ final class ClockPump: Sendable {
         }
     }
 
+    /// Serialize with the only reader of clockOut and finish before suspension.
+    /// Leave the ring to its usual bounded drain. Late writes carry the old generation.
+    func endStream() {
+        queue.sync { [self] in
+            let current = state.withLock { $0 }
+            current.core?.endClockStream()
+            delivery.withLock { $0.endStream(now: mach_absolute_time(), send: Self.sender(current.port)) }
+        }
+    }
+
     private func drain() {
         let current = state.withLock { $0 }
         guard let core = current.core else { return }
@@ -221,6 +234,7 @@ final class ClockPump: Sendable {
         delivery.withLock { output in
             for _ in 0..<core.clockOut.capacity {
                 guard let message = core.clockOut.pop() else { break }
+                guard core.belongsToClockStream(message) else { continue }
                 let time = timestamp(message, sampleRate: current.sampleRate, latency: current.latency + current.offset)
                 let word = UInt32(0x1) << 28 | UInt32(message.status) << 16 | UInt32(message.data1) << 8
                     | UInt32(message.data2)

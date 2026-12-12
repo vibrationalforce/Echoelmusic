@@ -16,7 +16,7 @@ struct NumberPadRequest: Identifiable {
     let standard: Double?
     /// A field can require explicit correction before OK, instead of snapping to the nearest endpoint.
     var acceptsEntry: ((String) -> Bool)? = nil
-    let commit: @MainActor (Double) -> Void
+    var commit: @MainActor (Double) -> Void
 }
 
 /// Who is typing, for one page. Not a presentation: the pad docks at the bottom of the page that
@@ -31,13 +31,38 @@ final class NumberPadController {
     /// of them needs to know.
     @ObservationIgnored private var focusBeforeOpening: Any?
 
+    @ObservationIgnored private weak var store: ProjectStore?
+    @ObservationIgnored private var openedIn: Int?
+
+    /// The dock stays visible while Files or the Song menu can replace the document.
+    /// Drop the old field as well as its VoiceOver focus on a document change.
+    func bind(to document: ProjectStore?) {
+        if store !== document || openedIn != document?.documentGeneration {
+            request = nil
+            focusBeforeOpening = nil
+        }
+        store = document
+    }
+
     func open(_ request: NumberPadRequest) {
         focusBeforeOpening = UIAccessibility.isVoiceOverRunning
             ? UIAccessibility.focusedElement(using: .notificationVoiceOver) : nil
-        self.request = request
+        openedIn = store?.documentGeneration
+        let id = request.id
+        let apply = request.commit
+        var guarded = request
+        // OK can arrive before SwiftUI observes the change, or during dismissal.
+        guarded.commit = { [weak self] value in
+            guard let self, self.request?.id == id,
+                  self.openedIn == self.store?.documentGeneration else { return }
+            apply(value)
+        }
+        self.request = guarded
     }
 
-    func close() {
+    func close(_ id: UUID) {
+        guard request?.id == id else { return }
+        if openedIn != store?.documentGeneration { focusBeforeOpening = nil }
         request = nil
         guard let field = focusBeforeOpening else { return }
         focusBeforeOpening = nil
@@ -53,14 +78,16 @@ extension View {
 }
 
 private struct NumberPadHost: ViewModifier {
+    @Environment(ProjectStore.self) private var store: ProjectStore?
     @State private var controller = NumberPadController()
 
     func body(content: Content) -> some View {
         content
             .environment(controller)
+            .onChange(of: store?.documentGeneration, initial: true) { controller.bind(to: store) }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let request = controller.request {
-                    NumberPad(request: request, close: controller.close)
+                    NumberPad(request: request, close: { controller.close(request.id) })
                         .id(request.id)
                         .transition(.opacity)
                 }

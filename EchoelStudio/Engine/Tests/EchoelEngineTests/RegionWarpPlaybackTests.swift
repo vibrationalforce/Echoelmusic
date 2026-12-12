@@ -72,6 +72,20 @@ final class RegionWarpPlaybackTests: XCTestCase {
         return Double(crossings.count - 1) / ((last - first) / rate)
     }
 
+    func testTempoFollowKeepsTheLastInputTransientInTheRegion() throws {
+        var samples = [Float](repeating: 0, count: 48_000)
+        samples[47_999] = 0.8
+        let buffer = try XCTUnwrap(SampleBuffer(samples: samples, sampleRate: rate))
+        for tempo in [100.0, 120, 150] {
+            let s = try song(buffer, tempo: tempo, native: 120)
+            let region = try XCTUnwrap(s.project.track(s.track)?.regions.first)
+            let made = try XCTUnwrap(RegionWarp.render(region, in: s.project, buffer: buffer))
+            XCTAssertEqual(made.frameCount, Int(48_000 * 120 / tempo))
+            let tail = try XCTUnwrap(made.sides(offset: made.frameCount - 1, length: 1))
+            XCTAssertEqual(tail[0][0], 0.8, accuracy: 1e-4)
+        }
+    }
+
     func testAWarpedRegionFollowsTheTempoAndKeepsItsPitch() throws {
         // One second recorded at 120 BPM is two beats: at 80 BPM it lasts 1.5 s, at 150 BPM 0.8 s.
         for tempo in [80.0, 150] {

@@ -105,6 +105,9 @@ public final class EngineCore: @unchecked Sendable {
     /// a key's release, so the render thread then ends everything sounding (`playLiveEvents`).
     private let liveDropped = Atomic<Bool>(false)
     private let clockFlag = Atomic<Bool>(false)
+    private let clockGeneration = Atomic<UInt32>(0)
+    private var renderedClockGeneration: UInt32 = 0
+
     /// Render → MIDI sender: clock (24 per quarter), start/continue/stop and song position,
     /// written only while `setClockOutEnabled(true)`.
     public let clockOut = MIDIClockRing()
@@ -925,6 +928,17 @@ public final class EngineCore: @unchecked Sendable {
     /// so the ring never fills up.
     public func setClockOutEnabled(_ enabled: Bool) { clockFlag.store(enabled, ordering: .relaxed) }
 
+    /// The output pump has to send Stop itself when a graph can no longer render.
+    /// Invalidate packets already queued or still being written by the old callback.
+    public func endClockStream() {
+        _ = clockGeneration.wrappingAdd(1, ordering: .releasing)
+    }
+
+    /// Called only on that same serial pump, between stream cuts.
+    public func belongsToClockStream(_ message: TimedMIDIMessage) -> Bool {
+        message.clockGeneration == clockGeneration.load(ordering: .acquiring)
+    }
+
     /// MTC out: the rate and the timecode of the song's first sample, in frames from
     /// 00:00:00:00 (`Timecode.frameCount(rate:)`); nil switches it off, so the ring never fills
     /// while nothing reads it.
@@ -1124,6 +1138,10 @@ public final class EngineCore: @unchecked Sendable {
         let roomy = chunkStart == 0 || requested >= Int(Self.moveFadeFrames)
         // The transport the main thread asks for, read BEFORE the count-in's request: a Play stored
         // after its count-in then never starts without it. A cancel stops the transport too.
+        // Sample before Play. An in-flight callback may finish after the pump has
+        // closed the old stream. Short subchunks reuse both transport decisions.
+        let previousClockGeneration = renderedClockGeneration
+        if roomy { renderedClockGeneration = clockGeneration.load(ordering: .acquiring) }
         var asked = roomy ? isPlayingFlag.load(ordering: .acquiring) : askedBefore
         if roomy, takeCountIn() { asked = false }
         askedBefore = asked
@@ -1218,7 +1236,8 @@ public final class EngineCore: @unchecked Sendable {
         let playing = transportAsked
         let clocking = clockFlag.load(ordering: .relaxed)
         if clocking {
-            sendTransport(playing: playing, sought: seek >= 0)
+            sendTransport(playing: playing, sought: seek >= 0,
+                          continuing: wasPlaying && previousClockGeneration == renderedClockGeneration)
         } else {
             clockNeedsResume = false
         }
@@ -2255,7 +2274,8 @@ public final class EngineCore: @unchecked Sendable {
     private func emit(_ status: UInt8, _ data1: UInt8 = 0, _ data2: UInt8 = 0,
                       at offset: Int = 0, reserving slots: Int = 1) -> Bool {
         clockOut.push(TimedMIDIMessage(hostTime: callHostTime, frame: chunkStart + offset,
-                                       status: status, data1: data1, data2: data2), reserving: slots)
+                                       status: status, data1: data1, data2: data2,
+                                       clockGeneration: renderedClockGeneration), reserving: slots)
     }
 
     /// One channel message of the `noteOut` slot, at its frame in this chunk. One the ring has no
@@ -2279,18 +2299,18 @@ public final class EngineCore: @unchecked Sendable {
 
     /// Start from the top, or stop · song position · continue from anywhere else, so a device
     /// following the clock lands on the same sixteenth.
-    private func sendTransport(playing: Bool, sought: Bool) {
-        if wasPlaying, !playing {
+    private func sendTransport(playing: Bool, sought: Bool, continuing: Bool) {
+        if !playing {
             clockNeedsResume = false
-            emit(0xFC, reserving: 0)
+            if continuing { emit(0xFC, reserving: 0) }
             return
         }
-        guard playing, !wasPlaying || sought else { return }
-        if !wasPlaying, playhead == 0 {
+        guard playing, !continuing || sought else { return }
+        if !continuing, playhead == 0 {
             clockNeedsResume = !emit(0xFA, reserving: 2)
             return
         }
-        if wasPlaying { emit(0xFC, reserving: 0) }
+        if continuing { emit(0xFC, reserving: 0) }
         // SPP can address only a sixteenth. Firing Continue at an intervening clock
         // would put the receiver up to five clocks behind. sendClocks queues SPP,
         // Continue and the first clock at the same sample, including an exact seek.
@@ -2298,7 +2318,10 @@ public final class EngineCore: @unchecked Sendable {
     }
 
     private func sendClockLocation(tick: Tick, offset: Int) -> Bool {
-        let sixteenth = Swift.min(Swift.max(tick / (MusicalTime.ticksPerQuarter / 4), 0), 0x3FFF)
+        let sixteenth = tick / (MusicalTime.ticksPerQuarter / 4)
+        // SPP is 14-bit. Wait until a loop or seek lands in range, never start a
+        // follower at bar 1024 while this song is somewhere else.
+        guard tick >= 0, sixteenth <= 0x3FFF else { return false }
         guard emit(0xF2, UInt8(sixteenth & 0x7F), UInt8(sixteenth >> 7), at: offset, reserving: 3)
         else { return false }
         // This is the ring's only producer; a reader can only increase the space just reserved.

@@ -29,6 +29,17 @@ final class AudioToMIDITests: XCTestCase {
         try XCTUnwrap(project.track(track)?.regions.first { $0.id == id })
     }
 
+    func testOnlyNotesThatOverlapTheRegionCanTakeItsFirstTick() throws {
+        let (project, track, id) = try song()
+        let notes = [HeardNote(start: -1, length: 0.3, hertz: 220, velocity: 80),
+                     HeardNote(start: -0.5, length: 0.5, hertz: 330, velocity: 85),
+                     HeardNote(start: -0.1, length: 0.6, hertz: 440, velocity: 90)]
+        let result = try XCTUnwrap(AudioToMIDI.clip(heard: notes, region: try region(project, track, id), in: project))
+        XCTAssertEqual(result.notes.map(\.pitch), [69])
+        XCTAssertEqual(result.notes.map(\.start), [0])
+        XCTAssertEqual(result.notes.map(\.length), [quarter])
+    }
+
     func testTheHeardNotesBecomeTicksFromTheRegionsStart() throws {
         let (project, track, id) = try song()
         let made = try XCTUnwrap(AudioToMIDI.clip(heard: melody, region: try region(project, track, id), in: project))

@@ -48,3 +48,5 @@ Review each workflow for the candidate revision. A cancelled, missing or failed 
 ### External timecode after losing an audio output
 
 Chase a continuously running MTC sender with headphones connected. Disconnect the headphones and keep sending full and quarter frames, then reconnect the MIDI source. Playback must stay paused with no speaker output or automatic seek. Check the message in Chase MTC. After a successful Play, a fresh timecode sequence can lock again. Test an ordinary timecode Stop and restart separately, with the audio route unchanged.
+
+Repeat the lost-output check with MIDI Clock Start, Continue and Song Position messages, then with a Jam guest waiting on the announced bar. None may start playback or move the paused playhead. Start locally with the output verified and confirm fresh commands still work. During recording, interrupt a followed clock long enough for a hard phase jump. Verify the take ends before the jump and does not append events from the new timeline position.

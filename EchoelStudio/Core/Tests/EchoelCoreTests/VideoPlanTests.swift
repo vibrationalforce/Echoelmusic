@@ -153,4 +153,41 @@ final class VideoPlanTests: XCTestCase {
         XCTAssertEqual(fit.y, (1_920 - 1_080 * 0.5625) / 2, accuracy: 1e-9)
         XCTAssertNil(VideoExportPlan.placement(sourceWidth: 0, sourceHeight: 1, targetWidth: 1, targetHeight: 1, fit: .fit))
     }
+
+    func testJoiningTwoShotsCannotEraseOrExtendAGrade() throws {
+        for gradeHead in [true, false] {
+            var project = try song()
+            let tail = RegionID()
+            try Command.splitRegion(track: top, shotA, at: 3_840, newID: tail).apply(to: &project)
+            let look = ColorGrade(exposure: 0.5)
+            let firstID = gradeHead ? shotA : tail
+            try Command.setRegionGrade(track: top, firstID, grade: look).apply(to: &project)
+            let before = project
+            let join = Command.consolidateRegions(track: top, [tail, shotA])
+            XCTAssertThrowsError(try join.apply(to: &project))
+            XCTAssertEqual(project.track(top)?.regions.count, 2)
+            project = before
+            try Command.setRegionGrade(track: top, firstID == shotA ? tail : shotA, grade: look).apply(to: &project)
+            try join.apply(to: &project)
+            XCTAssertEqual(project.track(top)?.regions.count, 1)
+            XCTAssertEqual(project.track(top)?.regions.first?.grade, look)
+        }
+    }
+
+    func testSameFileSlipIsACutEvenInsideThePlayerDeadband() throws {
+        var project = try song()
+        let tail = RegionID()
+        try Command.splitRegion(track: top, shotA, at: 3_840, newID: tail).apply(to: &project)
+        let before = try XCTUnwrap(VideoPlan.shot(in: project, atSeconds: 1.99))
+        let after = try XCTUnwrap(VideoPlan.shot(in: project, atSeconds: 2.01))
+        XCTAssertFalse(VideoPlan.isCut(from: before.fileSeconds - 1.99, to: after.fileSeconds - 2.01))
+        for slip in [960, 9_600] {
+            let at = 96_000 + slip
+            try Command.trimRegion(track: top, tail, offset: at, length: first.frameCount - at).apply(to: &project)
+            let changed = try XCTUnwrap(VideoPlan.shot(in: project, atSeconds: 2.01))
+            let a = before.fileSeconds - 1.99, b = changed.fileSeconds - 2.01
+            XCTAssertTrue(VideoPlan.isCut(from: a, to: b))
+            XCTAssertTrue(VideoPlan.isCut(from: b, to: a))
+        }
+    }
 }

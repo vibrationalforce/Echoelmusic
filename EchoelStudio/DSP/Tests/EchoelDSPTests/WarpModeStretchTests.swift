@@ -8,6 +8,29 @@ final class WarpModeStretchTests: XCTestCase {
         (0..<count).map { (index: Int) -> Float in Float(sin(Double(index) * 0.01)) }
     }
 
+    func testTheLastTransientSurvivesAWholeOrPartialFinalHopInBothChannels() {
+        var left = [Float](repeating: 0, count: 48_000)
+        left[0] = 0.3
+        left[47_999] = 0.8
+        let right = left.map { -0.25 * $0 }
+        for length in [32_768, 48_000, 57_600, 65_537, 65_535] {
+            let result = WSOLAStretcher().stretch([left, right], outputCount: length) {
+                Double($0) * Double(left.count) / Double(length)
+            }
+            XCTAssertEqual(result[0].count, length)
+            XCTAssertEqual(result[0][0], 0.3, accuracy: 1e-5)
+            XCTAssertEqual(result[0][length - 1], 0.8, accuracy: 1e-4, "length \(length)")
+            XCTAssertEqual(result[1][length - 1], -0.2, accuracy: 1e-4)
+        }
+    }
+
+    func testTheLastFrameOfAPartialReadNeverPullsInTheEndOfTheFile() {
+        var input = [Float](repeating: 0, count: 12_000)
+        input[11_999] = 1
+        let result = WSOLAStretcher().stretch([input], outputCount: 6_000) { Double($0) }
+        XCTAssertTrue(result[0].allSatisfy { $0 == 0 })
+    }
+
     func testAReadAtWholeFramesIsTheInputAndOutsideItIsSilence() {
         let input = ramp(1_000)
         let out = WSOLAStretcher.resample([input], outputCount: 1_200) { (frame: Int) -> Double in Double(frame) }

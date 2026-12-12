@@ -80,6 +80,7 @@ public enum AudioToMIDI {
         var notes: [Note] = []
         for note in heard.sorted(by: { $0.start < $1.start }) {
             guard note.start.isFinite, note.length.isFinite, note.length > 0, note.start < regionSeconds,
+                  note.start + note.length > 0,
                   var pitch = pitch(ofHertz: note.hertz, concertPitch: project.context.concertPitch),
                   let from = tick(Swift.max(0, note.start)),
                   let to = tick(Swift.min(regionSeconds, note.start + note.length)) else { continue }

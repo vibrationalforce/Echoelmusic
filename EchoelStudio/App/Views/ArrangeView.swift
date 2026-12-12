@@ -478,8 +478,6 @@ private struct LoopStrip: View {
 
     let edit: () -> Void
     static let height: CGFloat = 48
-    /// Points a touch may move and still be a tap.
-    private static let tapSlop: CGFloat = 6
 
     private var locked: Bool {
         !TimelineGeometry.mayLocate(recording: recording.isRecording, exporting: documents.isExporting)
@@ -502,15 +500,15 @@ private struct LoopStrip: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .updating($drawing) { value, state, _ in
-                    guard Swift.abs(value.location.x - value.startLocation.x) >= Self.tapSlop else { return }
+                    guard ArrangeGesture(dx: Double(value.translation.width), dy: Double(value.translation.height)) == .horizontal
+                    else { state = nil; return }
                     state = (value.startLocation.x, value.location.x)
                 }
                 .onEnded { value in
                     guard !locked, !contacts.blocksEdits else { return }
-                    let distance = Swift.abs(value.translation.width)
-                    // A mostly vertical swipe belongs to scrolling, never a loop edit.
-                    guard Swift.abs(value.translation.height) <= Swift.max(distance, Self.tapSlop) else { return }
-                    if distance < Self.tapSlop {
+                    let gesture = ArrangeGesture(dx: Double(value.translation.width), dy: Double(value.translation.height))
+                    guard gesture != .scroll else { return }
+                    if gesture == .tap {
                         let tick = TimelineGeometry.tick(clamping: Double(value.startLocation.x) * ticksPerPoint)
                         switch ArrangementLoopBars.tap(at: tick, region: engine.loopRegion, meter: meter) {
                         case .toggle: toggle()
@@ -616,14 +614,23 @@ private struct RulerLocator: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 0)
-                .updating($finger) { value, state, _ in state = value.location.x }
-                .onEnded { value in if !contacts.blocksEdits { locate(atX: value.location.x) } }
+                .updating($finger) { value, state, _ in
+                    let gesture = ArrangeGesture(dx: Double(value.translation.width), dy: Double(value.translation.height))
+                    state = gesture == .scroll ? nil : value.location.x
+                }
+                .onEnded { value in
+                    guard !contacts.blocksEdits,
+                          ArrangeGesture(dx: Double(value.translation.width), dy: Double(value.translation.height)) != .scroll
+                    else { return }
+                    locate(atX: value.location.x)
+                }
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Play from")
         .accessibilityValue(spokenBar)
         .accessibilityHint(locked ? "Locked while a take records or an export is written."
-                                  : "Swipe up or down to move one bar.")
+                                  : "Double-tap to hear the current bar. Swipe up or down to move one bar.")
+        .accessibilityAction { Theme.Accessibility.announce(Announcement(spokenBar, priority: .normal)) }
         .accessibilityAdjustableAction { direction in step(direction) }
     }
 
@@ -951,6 +958,7 @@ private struct ArrangeLane: View {
             .accessibilityElement()
             .accessibilityLabel("\(track.name) lane")
             .accessibilityHint(laneHint)
+            .accessibilityAction { placeAtEnd() }
             .accessibilityAction(named: endActionName) { placeAtEnd() }
 
             placementBlocks
@@ -986,10 +994,10 @@ private struct ArrangeLane: View {
 
     private var laneHint: String {
         switch track.kind {
-        case .audio: "Tap to import an audio file at that bar."
-        case .instrument: track.clips.isEmpty ? "Tap to create a clip." : ""
+        case .audio: "Double-tap to import audio at the end of the lane."
+        case .instrument: track.clips.isEmpty ? "Double-tap to create a clip." : "Double-tap to place a clip at the end."
         case .returnTrack: ""
-        case .video: "Tap to import a video from the photo library at that bar."
+        case .video: "Double-tap to import video at the end of the lane."
         }
     }
 
