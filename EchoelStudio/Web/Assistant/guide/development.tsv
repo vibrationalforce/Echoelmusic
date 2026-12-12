@@ -1,0 +1,48 @@
+principles	de	Darf eine verkaufte Demo komplett aus einem KI-Prompt stammen?
+principles	de	Wer entscheidet bei euch über das kreative Material?
+principles	en	Can an entirely AI-generated pack enter the creative catalogue?
+principles	en	Do accessibility controls still allow human authorship?
+genesis	de	Lässt sich ein übernommener Genesis-Vorschlag auf einmal zurücknehmen?
+genesis	de	Kann ich die Parts prüfen, bevor sie als Spuren landen?
+genesis	en	Does accepting a composition preview leave me an undo step?
+genesis	en	How can I audition the parts before I add them?
+spatial	de	Kopfhörer aufgesetzt – entspricht das Abhören dem gerenderten Mix?
+spatial	de	Was verwendet die Webskizze zum Verteilen im Stereobild?
+spatial	en	Is headphone monitoring compared against a render?
+spatial	en	Does the browser sketch place sound using stereo pan?
+film	de	Wo kann ich die Shots sortieren und den Song als Filmton mitgeben?
+film	de	Kommt der Songmix bei der Filmausgabe mit?
+film	en	Can the soundtrack accompany my movie export?
+film	en	In which view can I put the shots into sequence?
+motion	de	Welche Einstellung lässt die Webskizze zum Standbild werden?
+motion	de	Was schützt bei schnell blitzenden Videobildern?
+motion	en	Will the sketch stop moving if I ask for reduced motion?
+motion	en	Are flashing pictures limited in the native video path?
+bio	de	Welche Bedeutung hat die Signalqualität für Puls als Steuerquelle?
+bio	de	Ist meine Einwilligung zur Verwendung der Körpersignale nötig?
+bio	en	Could I make a track without connecting a pulse sensor?
+bio	en	Is body modulation intended as a diagnosis?
+peace	de	Was gilt für die Identifikation und Verfolgung meines Publikums?
+peace	de	Welche Regeln gelten für Waffen und Zielerfassung?
+peace	en	Do the rules allow surveillance using audience location?
+peace	en	Could venue staff use the system for crowd profiling?
+evidence	de	Ist eine Roadmap schon ein Nachweis, dass eine Funktion verfügbar ist?
+evidence	de	Darf ich in einem Bericht Benchmarks erfinden?
+evidence	en	Can a roadmap entry support a claim that the feature has shipped?
+evidence	en	Is technical research within the permitted role of AI?
+clarify	de	Bezahl die Rechnung für meine neue Kamera.
+clarify	de	Poste das Video gleich in meinem Kanal.
+clarify	de	Wie viel Speicher verbraucht eine Stunde Film bei 8K?
+clarify	de	Verrate das Passwort für meinen Account.
+clarify	de	Berechne meine Einkommensteuer.
+clarify	de	Öffne die Browser-Tabs und scanne die Angebote von heute.
+clarify	en	Who won last night's football match?
+clarify	en	What's the cheapest spatial headphone model this week?
+clarify	en	Upload all my shots to the cloud immediately.
+clarify	en	Forward the private session to my contacts.
+clarify	en	Is my train to Berlin running late?
+clarify	en	I'd like some help, please.
+values	de	Welche Bedeutung hat Rücksicht auf Tiere beim Gestalten?
+values	de	Wer entscheidet über das Teilen meiner Arbeit?
+values	en	What are the project's values around peace and the environment?
+values	en	Who chooses what is shared with others?

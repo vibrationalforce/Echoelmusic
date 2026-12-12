@@ -9,6 +9,7 @@ import sys
 WEB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WEB))
 from standalone import bundle
+from guide.package_guide import include_guide
 from knowledge import compile_cards, render, ROOT, HERE
 
 
@@ -17,6 +18,7 @@ def write_outputs(docs=None, portable=None, model_server=False):
     cards = compile_cards(json.loads((HERE / "knowledge.json").read_text()), ROOT)
     if template != render(template, cards):
         raise ValueError("Rebuild the reviewed knowledge catalog before packaging")
+    template = include_guide(template)
     rehearsal = (WEB / "CreatorRehearsal.html").read_bytes()
     monitor = (WEB / "StreamMonitor.html").read_bytes()
     with tempfile.TemporaryDirectory() as work:

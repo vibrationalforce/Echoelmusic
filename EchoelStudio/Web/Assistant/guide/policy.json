@@ -1,0 +1,54 @@
+[
+  {
+    "id": "bio",
+    "anchor": "## 4. Bio and science law",
+    "title": [
+      "Body signals and consent",
+      "Körpersignale und Einwilligung"
+    ],
+    "summary": [
+      "Body input is optional. Before a measurement can control a creative parameter, the project requires signal quality, a derived feature and consent. The product rules limit this use to self-observation and creative control. They exclude medical treatment claims.",
+      "Körpersignale sind freiwillig. Bevor ein Messwert einen kreativen Parameter steuert, verlangt das Projekt eine Qualitätsprüfung, ein daraus abgeleitetes Merkmal und deine Einwilligung. Die Produktregeln sehen Selbstbeobachtung und kreative Steuerung vor und schließen medizinische Behandlungsversprechen aus."
+    ]
+  },
+  {
+    "id": "peace",
+    "anchor": "## 4b. No weapons, no surveillance, no targeting",
+    "title": [
+      "Limits on the use of technology",
+      "Grenzen für den Einsatz der Technik"
+    ],
+    "summary": [
+      "Echoelmusic rules exclude weapons, targeting and surveillance of people. They also exclude identifying, tracking or profiling people through camera, body, audio, location or network data and using body data to pressure people.",
+      "Nach den Echoelmusic-Regeln sind Waffen, Zielerfassung und Überwachung von Menschen ausgeschlossen. Das gilt auch für das Identifizieren, Verfolgen oder Profilieren von Personen über Kamera-, Körper-, Audio-, Standort- oder Netzwerkdaten und für Druck auf Menschen durch Körperdaten."
+    ]
+  },
+  {
+    "id": "evidence",
+    "anchor": "AI may help with research, navigation, technical analysis, accessibility and verification.",
+    "title": [
+      "Research and evidence",
+      "Recherche und Nachweise"
+    ],
+    "summary": [
+      "AI may assist with research, navigation, technical analysis, accessibility and verification. Each product claim needs evidence of the capability it describes. A roadmap records a goal. To say a feature ships, check current feature status and release evidence. Invented figures and citations are excluded by the product rules.",
+      "KI darf bei Recherche, Navigation, technischer Analyse, Barrierefreiheit und Prüfung helfen. Jede Produktaussage braucht einen Beleg für genau die beschriebene Fähigkeit. Eine Roadmap beschreibt ein Ziel. Für die Aussage, dass eine Funktion ausgeliefert wurde, prüfe den aktuellen Funktionsstatus und den Release-Nachweis. Erfundene Zahlen und Quellen schließen die Produktregeln aus."
+    ]
+  },
+  {
+    "id": "values",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "5c6cca6a2d231025fc5dd536fc8487958f5a12ad",
+    "path": "EchoelStudio/Web/Assistant/EchoelAssistant.html",
+    "sha256": "e7461bc1d41e2feb062fd7c8c13e88c738d1d3f38d2f67282c1b371935a3ae37",
+    "anchor": "Peaceful creation with care for people, animals and the environment.",
+    "title": [
+      "Peace and care",
+      "Frieden und Rücksicht"
+    ],
+    "summary": [
+      "The aim is peaceful creation with care for people, animals and the environment. You shape the work and decide what to share.",
+      "Wir wollen friedlich gestalten und dabei Rücksicht auf Menschen, Tiere und Umwelt nehmen. Du gestaltest das Werk und entscheidest selbst, was du teilst."
+    ]
+  }
+]
