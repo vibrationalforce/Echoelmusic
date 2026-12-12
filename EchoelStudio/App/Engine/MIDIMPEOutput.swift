@@ -531,16 +531,44 @@ final class MPEPump: Sendable {
     }
 
     func setSources(pressure: ModulationSource?, slide: ModulationSource?) {
-        state.withLock {
+        updateExpression {
             $0.pressure = pressure
             $0.slide = slide
         }
     }
 
-    /// Body sharing as the Connections page has it. Off, pressure and slide stop following a body
-    /// source at the next drain; the notes go on.
+    /// An opted-out reading must not be replayed as the next note's initial
+    /// expression. Serialize the reset with sends, even if rendering has stopped.
     func setConsent(_ consent: BioEgressPolicy.Consent) {
-        state.withLock { $0.consent = consent }
+        updateExpression { $0.consent = consent }
+    }
+
+    private func updateExpression(_ edit: (inout State) -> Void) {
+        queue.sync {
+            let (batch, port) = state.withLock { (current: inout State) -> (Batch?, MIDIPortRef) in
+                edit(&current)
+                let expression = Self.expressionBatch(&current)
+                return (expression, current.port)
+            }
+            if let batch { send(batch, port: port) }
+        }
+    }
+
+    /// Return an absent, unshared or private input to its MPE default. The zone
+    /// remembers both levels even without voices and emits only changed controls.
+    private static func expressionBatch(_ current: inout State) -> Batch? {
+        func reading(_ source: ModulationSource?) -> Double? {
+            guard let source, BioEgressPolicy.allowsLeaving(of: source, consent: current.consent) else { return nil }
+            return current.modulation?.shareableValue(source)
+        }
+        let pressure = reading(current.pressure) ?? 0
+        let slide = reading(current.slide) ?? 0.5
+        var messages = current.zone.setPressure(pressure)
+        messages += current.zone.setSlide(slide)
+        guard current.hasOutput, !messages.isEmpty else { return nil }
+        let words = MPEOutputWords.midi2(messages, translator: &current.midi2)
+        return Batch(endpoints: current.endpoints, time: 0, messages: messages,
+                     midi2Source: current.midi2Source, midi2Words: words)
     }
 
     /// A newly chosen output hears the zone announced first; one let go hears every note end.
@@ -623,7 +651,11 @@ final class MPEPump: Sendable {
             guard let core = current.core else { return ([], current.port) }
             var out: [Batch] = []
             var latest: MIDITimeStamp = 0
-            while let message = core.noteOut.pop() {
+            // Resolve expression before note-on. A source may have become private
+            // since the previous drain, including a change to an Apple Health reading.
+            if current.hasOutput, let expression = Self.expressionBatch(&current) { out.append(expression) }
+            for _ in 0..<core.noteOut.capacity {
+                guard let message = core.noteOut.pop() else { break }
                 guard current.hasOutput else { continue }
                 let time = timestamp(message, sampleRate: current.sampleRate, latency: current.latency)
                 latest = Swift.max(latest, time)
@@ -640,23 +672,6 @@ final class MPEPump: Sendable {
                 if !offs.isEmpty {
                     let words = MPEOutputWords.midi2(offs, translator: &current.midi2)
                     out.append(Batch(endpoints: current.endpoints, time: latest, messages: offs,
-                                     midi2Source: current.midi2Source, midi2Words: words))
-                }
-            }
-            if current.hasOutput, let modulation = current.modulation {
-                var expression: [MPEZone.Message] = []
-                // Only a value that may leave the device: an Apple Health reading never goes out
-                // (REC-1), and a body source only while body sharing is on — a MIDI output is a wire
-                // off the device like the others (`BioEgressPolicy.allowsLeaving`).
-                if let source = current.pressure, BioEgressPolicy.allowsLeaving(of: source, consent: current.consent) {
-                    expression += current.zone.setPressure(modulation.shareableValue(source))
-                }
-                if let source = current.slide, BioEgressPolicy.allowsLeaving(of: source, consent: current.consent) {
-                    expression += current.zone.setSlide(modulation.shareableValue(source))
-                }
-                if !expression.isEmpty {
-                    let words = MPEOutputWords.midi2(expression, translator: &current.midi2)
-                    out.append(Batch(endpoints: current.endpoints, time: 0, messages: expression,
                                      midi2Source: current.midi2Source, midi2Words: words))
                 }
             }

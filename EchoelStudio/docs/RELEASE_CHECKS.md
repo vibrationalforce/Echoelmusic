@@ -56,3 +56,8 @@ Repeat the lost-output check with MIDI Clock Start, Continue and Song Position m
 - Add a fresh delay, note its default timing, choose a clearly different preset and undo once. Check what is heard before leaving the panel, then save and reopen. Both must match the initial timing. Redo must restore the chosen preset.
 - With a slow-loading test unit, undo or redo before instantiation completes. The first rendered buffer after loading must use the final requested settings. Repeat with a track instrument and master insert. No unit may change state on the render thread.
 - Restore a saved instrument sound with edited parameters in a host. Check that the host no longer labels it Init. Explicitly choosing a factory or user preset must still show that preset.
+
+### MPE consent and the stage monitor
+
+- With synthetic inputs driving pressure and slide, hold a note. Turn off body sharing, then immediately play a second note. Check that the held note receives pressure 0 and CC 74 at 64 once, and that the second note starts with these defaults. Repeat with the mapping removed, a missing reading and a local-only reading. Verify that a non-body mapping remains live. Check both MPE and the MIDI 2.0 output.
+- Join a 3/4 session with a local 4/4 project. At tick 3840 both the phone and the stage display must show bar 2, beat 2. Leave the session. At the same tick the saved song must show bar 2, beat 1.

@@ -44,7 +44,8 @@ final class StageMonitorSender {
                             let tick = MusicalTime.integer(engine.heardTick(in: song))
                             let state = StageMonitorSnapshot(session: opened.id, sequence: self.sequence, project: song,
                                                               tick: tick, bpm: engine.playedTempoMap(of: song).bpm(at: tick),
-                                                              playing: engine.isPlaying)
+                                                              playing: engine.isPlaying,
+                                                              playedMeter: engine.playedMeterMap(of: song))
                             do { try opened.send(state); try await Task.sleep(for: .milliseconds(500)) }
                             catch {
                                 if !Task.isCancelled { self.stop("The TV connection ended.") }
