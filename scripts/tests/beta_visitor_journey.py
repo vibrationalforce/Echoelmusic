@@ -30,6 +30,8 @@ def serve_site(route, docs, origin):
 def visit_guides(page, origin, width):
     for fragment in ("request", "stems"):
         page.goto(origin + "/index.html")
+        if fragment == "stems":
+            page.locator(".directory summary").press("Enter")
         link = page.locator(f'a[href="beta.html#{fragment}"]')
         box = link.bounding_box()
         assert box and box["height"] >= 48, f"{fragment}: undersized touch target"

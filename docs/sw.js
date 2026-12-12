@@ -6,7 +6,7 @@
  * cached, and a page is cached under its path alone: the cache holds its latest copy, no history.
  */
 
-const CACHE_NAME = 'echoelmusic-v10.37.0';
+const CACHE_NAME = 'echoelmusic-v10.38.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -22,14 +22,23 @@ const STATIC_ASSETS = [
   '/privacy.html',
   '/terms.html',
   '/impressum.html',
-  '/navigation.js',
-  '/navigation.css',
+  '/features.html',
+  '/features.js',
+  '/artist.html',
+  '/site-menu.css',
+  '/studio.css',
   '/beta.html',
   '/faq.html',
   '/support.html',
   '/health.html',
   '/security.html',
-  '/accessibility.html'
+  '/accessibility.html',
+  '/one-clock.html',
+  '/roadmap.html',
+  '/press.html',
+  '/claims.html',
+  '/overview.html',
+  '/integrations.html'
 ];
 
 const MAX_CACHE_ITEMS = 50;
@@ -52,13 +61,13 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// Activate: Nuke ALL old caches, re-cache fresh assets, notify clients
+// Only retire older versions of this site. Never interrupt an active page.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith('echoelmusic-v') && key !== CACHE_NAME)
           .map((key) => {
             console.log('[SW] Removing old cache:', key);
             return caches.delete(key);
@@ -90,10 +99,6 @@ self.addEventListener('activate', (event) => {
       });
     }).then(() => {
       return trimCache(CACHE_NAME, MAX_CACHE_ITEMS);
-    }).then(() => {
-      return self.clients.matchAll().then(clients => {
-        clients.forEach(client => client.postMessage({ type: 'SW_UPDATED', version: CACHE_NAME }));
-      });
     })
   );
   self.clients.claim();
@@ -132,7 +137,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   // Skip cross-origin requests
-  if (!event.request.url.startsWith(self.location.origin)) return;
+  if (new URL(event.request.url).origin !== self.location.origin) return;
 
   const url = new URL(event.request.url);
 
@@ -188,20 +193,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // CSS/JS: Stale-while-revalidate (serve cached, fetch fresh in background)
+  // Static files are precached under their paths. A versioned link must work offline too.
   if (url.pathname.endsWith('.css') || url.pathname.endsWith('.js')) {
-    event.respondWith(
-      caches.match(event.request).then((cached) => {
-        const networkFetch = fetchWithTimeout(event.request).then((response) => {
-          if (response.status === 200) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        });
-        return cached || networkFetch;
-      })
-    );
+    const key = STATIC_ASSETS.includes(url.pathname) ? url.pathname : event.request;
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const response = await fetchBypassCache(event.request);
+        if (response.ok) await cache.put(key, response.clone()).catch(() => {});
+        return response;
+      } catch {
+        return (await cache.match(key)) || Response.error();
+      }
+    })());
     return;
   }
 

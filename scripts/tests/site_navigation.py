@@ -1,84 +1,134 @@
-"""Exercise the actual public pages, the native modal and the human-authored track handoff."""
+"""Exercise the actual links, narrow layouts, focus, touch, evidence and non-JS fallback."""
 import argparse
 from pathlib import Path
-
 from playwright.sync_api import expect, sync_playwright
 from beta_visitor_journey import serve_site
 
+ORIGIN = "https://echoelmusic.test"
+MENU = {"Features":"features.html", "Artist":"artist.html", "Support":"support.html"}
+CHANNELS = {"Instagram":"https://instagram.com/echoelmusic", "TikTok":"https://tiktok.com/@echoelmusic",
+            "YouTube":"https://youtube.com/@echoelmusic"}
 
-def check_page(page, origin, name):
-    page.set_viewport_size({"width": 320, "height": 230})
-    page.goto(f"{origin}/{name}")
-    trigger = page.get_by_role("button", name="Open menu")
-    trigger.focus()
-    page.keyboard.press("Enter")
-    dialog = page.get_by_role("dialog", name="Navigation menu")
-    expect(dialog).to_be_visible()
-    close = dialog.get_by_role("button", name="Close menu")
-    expect(close).to_be_focused()
-    page.locator("main a[href], footer a[href]").first.evaluate("(link) => link.focus()")
-    expect(close).to_be_focused()
-    links = dialog.get_by_role("link")
-    for link in links.all():
+
+def check_page(page, name):
+    page.set_viewport_size({"width":320,"height":230})
+    page.goto(f"{ORIGIN}/{name}")
+    nav = page.get_by_role("navigation", name="Main", exact=True)
+    expect(nav.get_by_role("link")).to_have_count(3)
+    expect(page.locator("dialog.menu-overlay, #navToggle")).to_have_count(0)
+    logo = page.get_by_role("link", name="Echoelmusic home", exact=True)
+    expect(logo).to_have_attribute("href", "/")
+    expect(page.locator(".base .directory summary")).to_be_visible()
+    expect(page.locator(".foot-row a")).to_have_count(4)
+    logo.focus()
+    for title, path in MENU.items():
         page.keyboard.press("Tab")
+        link = nav.get_by_role("link", name=title, exact=True)
         expect(link).to_be_focused()
-        bounds = link.bounding_box()
-        assert bounds and bounds["height"] >= 48 and bounds["y"] >= -1
-        assert bounds["y"] + bounds["height"] <= 231
-    page.keyboard.press("Escape")
-    expect(dialog).to_have_count(0)
-    expect(trigger).to_be_focused()
-    trigger.click()
-    page.set_viewport_size({"width": 1050, "height": 650})
-    expect(dialog).to_have_count(0)
-    # The dialog close event runs after the resize and may follow the removal of its open attribute.
-    expect(page.locator(".nav-links a:focus")).to_have_count(1)
-    page.set_viewport_size({"width": 320, "height": 230})
-    trigger.click()
-    close.click()
-    expect(trigger).to_be_focused()
+        expect(link).to_have_attribute("href",("/" if name == "404.html" else "") + path)
+        assert (link.get_attribute("aria-current") == "page") == (path == name)
+        rect = link.bounding_box()
+        assert rect["height"]>=48 and rect["width"]>=48 and rect["x"]>=0 and rect["x"]+rect["width"]<=321, rect
+        assert rect["y"]>=-1 and rect["y"]+rect["height"]<=231
+        assert link.evaluate("""a => {const r = a.getBoundingClientRect();
+            return a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));}""")
+    page.set_viewport_size({"width":1050,"height":650})
+    expect(nav.get_by_role("link",name="Support")).to_be_focused()
+    page.set_viewport_size({"width":393,"height":852})
+    nav.get_by_role("link",name="Features").tap()
+    expect(page.locator("h1")).to_have_text("Feature matrix")
+
+
+def paths(page, scripts):
+    page.goto(ORIGIN)
+    expect(page.locator("script[src*='sketch.js'], #play-sketch, .hero audio, .lines")).to_have_count(0)
+    expect(page.locator("h1")).to_have_text("Create from Within")
+    expect(page.locator(".nav-logo g path")).to_have_count(3)
+    expect(page.locator(".nav-logo g path").first).to_have_css("animation-name","none")
+    page.locator("footer .directory summary").press("Enter")
+    guide = page.locator("footer").get_by_role("link",name="How to export stems")
+    expect(guide).to_have_attribute("href","beta.html#stems")
+    guide.press("Enter")
+    expect(page.locator("#stems")).to_be_visible()
+    page.locator(".nav-logo").tap()
+    expect(page.locator(".hero")).to_be_visible()
+    for destination in ("", "artist.html"):
+        if destination:
+            page.locator(".profile").tap()
+            expect(page.locator("h1")).to_have_text("Echoel")
+        for title,href in CHANNELS.items():
+            a = page.locator(".channels").get_by_role("link",name=title)
+            expect(a).to_have_attribute("href",href)
+            expect(a).to_have_attribute("rel","noopener noreferrer")
+            assert min(a.bounding_box()[dim] for dim in ("width","height"))>=48, (title, a.bounding_box())
+    page.locator(".nav-links").get_by_text("Support").press("Enter")
+    expect(page).to_have_url(ORIGIN+"/support.html")
+    page.locator(".nav-links").get_by_text("Features").tap()
+    expect(page.locator("h1")).to_have_text("Feature matrix")
+    ids = page.locator(".entry").evaluate_all("rows=>rows.map(r=>r.id)")
+    assert len(set(ids))==len(ids) and len(ids)>=196
+    assert page.locator(".entry dd").count()==6*len(ids)
+    assert sum(map(int,page.locator(".group>summary span").all_text_contents()))==len(ids)
+    page.locator(".group>summary").filter(has_text="Motion & biofeedback").press("Enter")
+    page.locator("#ST-034>summary").tap()
+    expect(page.locator("#ST-034 dl")).to_be_visible()
+    if not scripts:
+        expect(page.locator("#filters")).to_be_hidden()
+        return
+    search=page.locator("#find")
+    search.fill("pulse Camera")
+    expect(page.locator("#count")).to_have_text("1 match")
+    expect(page.locator("#ST-034")).to_be_visible()
+    page.locator("#state").select_option("plan")
+    expect(page.locator("#count")).to_contain_text("No matches")
+    page.locator("#clear").tap()
+    expect(search).to_be_focused()
+    for state in ("plan","review","test","output","open"):
+        page.locator("#state").select_option(state)
+        expect(page.locator(".entry:visible").first).to_be_visible()
+        assert page.locator(".entry:visible").count()==page.locator(f'.entry[data-status="{state}"]').count()
+    page.goto(ORIGIN+"/features.html#ST-189")
+    expect(page.locator("#ST-189 dl")).to_be_visible()
+    expect(page.locator("#ST-189 summary")).to_contain_text("sales closed")
+    page.goto(ORIGIN+"/features.html#ST-019")
+    expect(page.locator("#ST-019 dl")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--browser", choices=["chromium", "firefox", "webkit"], required=True)
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser",choices=["chromium","firefox","webkit"],required=True)
     parser.add_argument("--executable")
-    args = parser.parse_args()
-    docs = Path(__file__).resolve().parents[2] / "docs"
-    pages = sorted(p.name for p in docs.glob("*.html") if 'id="menuOverlay"' in p.read_text())
-    assert set(pages) == {p.name for p in docs.glob("*.html")} - {"404.html", "one-clock.html", "og-image.html"}
-    origin = "https://echoelmusic.test"
+    args=parser.parse_args()
+    docs=Path(__file__).resolve().parents[2]/"docs"
+    pages=sorted(p.name for p in docs.glob("*.html") if p.name not in {"og-image.html"})
+    assert "/sketch.js" not in (docs/"sw.js").read_text()
     with sync_playwright() as pw:
-        browser = getattr(pw, args.browser).launch(executable_path=args.executable)
-        ctx = browser.new_context(service_workers="block", reduced_motion="reduce")
-        ctx.route("**/*", lambda route: serve_site(route, docs, origin))
-        page = ctx.new_page()
-        for name in pages:
-            try:
-                check_page(page, origin, name)
-            except Exception as error:
-                raise RuntimeError(f"{args.browser}: {name}") from error
-        page.goto(origin)
-        # No unverified musical example in the hero or in the offline cache.
-        expect(page.locator("script[src*='sketch.js'], #play-sketch, .hero audio")).to_have_count(0)
-        assert "/sketch.js" not in (docs / "sw.js").read_text()
-        guide = page.locator(".hero").get_by_role("link", name="How to export stems")
-        expect(guide).to_be_visible()
-        expect(guide).to_have_attribute("href", "beta.html#stems")
-        guide.focus()
-        page.keyboard.press("Enter")
-        expect(page.locator("#stems")).to_be_visible()
-        print(f"{args.browser}: keyboard route from the hero to the stem guide passed")
-        ctx.close()
-        ctx = browser.new_context(java_script_enabled=False, viewport={"width":320,"height":550}, service_workers="block")
-        ctx.route("**/*", lambda route: serve_site(route, docs, origin))
-        page = ctx.new_page()
-        page.goto(origin)
-        expect(page.get_by_role("navigation", name="Main").get_by_role("link", name="Artist")).to_be_visible()
-        expect(page.get_by_role("button", name="Open menu")).to_have_count(0)
-        print(f"{args.browser}: {len(pages)} actual menus, low-height focus, resize and script-free navigation passed")
+        browser=getattr(pw,args.browser).launch(executable_path=args.executable)
+        for scripts in (True,False):
+            ctx=browser.new_context(service_workers="block",has_touch=True,java_script_enabled=scripts,
+                                    viewport={"width":320,"height":580},reduced_motion="reduce")
+            ctx.route("**/*",lambda route:serve_site(route,docs,ORIGIN))
+            page=ctx.new_page()
+            errors=[]
+            page.on("pageerror",lambda e: errors.append(str(e)))
+            if scripts:
+                for name in pages:
+                    try:
+                        check_page(page,name)
+                    except Exception as exc:
+                        raise RuntimeError(f"{args.browser}: {name}") from exc
+            paths(page,scripts)
+            page.emulate_media(reduced_motion="no-preference")
+            page.goto(ORIGIN)
+            waves = page.locator(".nav-logo g path")
+            expect(waves.first).to_have_css("animation-name","echo-wave")
+            expect(waves.last).to_have_css("animation-iteration-count","1")
+            assert not errors, errors[:2]
+            ctx.close()
         browser.close()
+        print(f"{args.browser}: {len(pages)} headers, keyboard, touch, resize, artist, social URLs, matrix and script-free routes passed")
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     main()

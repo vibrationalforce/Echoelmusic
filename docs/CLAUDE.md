@@ -21,20 +21,17 @@ project, the repository and the domain are all **Echoelmusic**; **Echoel** is th
 Terbuyken), and the artist page keeps that name in its body. Page chrome follows: the nav mark is the
 E-with-three-waves plus the wordmark "Echoelmusic" as written (no uppercase, no letter-spacing), every
 `<title>` ends "— Echoelmusic" (two exceptions: the home page leads with the name, and `artist.html` is
-titled for the person), the footer says "© 2026 Echoelmusic · in TestFlight". ⛔ The rule that
+titled for the person), the footer says "© 2026 Echoelmusic". ⛔ The rule that
 stood here (brand Echoel, app "Echoel Studio") is struck; "Echoel Studio" survives only as the NAME OF
 THE CI WORKFLOW (`studio.yml`, read by the merge gates — never rename it from the site's side). The
-navigation links to the app, artist and support. No services are offered. The homepage has one
+wordmark links home. Features, Artist and Support are direct links on every screen. Keep the menu functional without scripts. The public matrix is a dated view of a reviewed commit. Regenerate it with scripts/public_features.py --revision <full SHA> --write and compare its six dimensions before publication. No services are offered. The homepage has one
 acquisition link, set by scripts/storefront.py. Keep it a request while access is by invitation.
-Never display unapproved prices, preorders, purchase links or generated demos. Secondary pages have
-a footer in four groups
-(App · About · Archive · Legal); a page left out of both must be linked from a page's body, or
-`testNoPageIsAnOrphan` goes red. Measure, do not recite: `grep -o 'Echoel Studio' docs/*.html | wc -l` → 0.
+Never display unapproved prices, preorders, purchase links or generated demos. Keep the original “Create from Within” lockup and limit motion to a short ripple in the three logo paths. Keep the shared header and compact legal footer with native More disclosure on every visitor page. Check all links with and without JavaScript.
 
 **Visitor pages and archive.** The current app, artist and support pages are `index.html`,
 `support.html`, `beta.html` (since 2026-12-09: devices, joining, known limits), `faq.html`, `roadmap.html`, `press.html`, `claims.html`, `artist.html`
 and the legal pages. The ARCHIVE describes the earlier app (10.79) and is reached through the footer
-group "Archive": `overview.html`, `earlier-app.html` (the earlier-app sections the home page carried
+under "More": `overview.html`, `earlier-app.html` (the earlier-app sections the home page carried
 until that day, moved verbatim), `earlier-app-faq.html` (the earlier-app questions of the FAQ and of
 Support, moved verbatim), `tools.html`, `architecture.html`, `brainstorming.html`, `integrations.html`
 and its four spokes. A sentence about the earlier app belongs in the archive, never on a visitor page;
@@ -56,9 +53,7 @@ centred, nothing waits for a scroll to become visible.
 120/180 ms as opacity and colour. No hover lifts, glows, blur or slide-in motion. A new rule takes
 a token, not a literal.
 
-**Cache.** `shared.js` carries its own `var V=`, and it must equal `version.json` like every
-inline guardian does: when it read 10.11.0 against 10.24.0, `checkVersion()` cleared the caches
-and reloaded every open sub-page about once a minute. Move all of them together (§4).
+**Cache.** The worker and version.json use the same release. The common script registers the worker silently. Do not reload a visitor's active page or remove unrelated caches. Keep menu links independent of scripts.
 
 ---
 
@@ -68,7 +63,7 @@ and reloaded every open sub-page about once a minute. Move all of them together 
 primary *Music · Performance · Immersive and multi-sensory installation*, secondary *audio development ·
 production*. `artist.html` carries the Person entity (`@id` `…/artist.html#echoel`, name
 Echoel), the home page's `Organization.founder` points at that `@id`, and the page has its own share
-image `artist-cover.png` (never `og-cover.png`, which advertises the app). No streaming or shop links on the
+image `favicon-512.png` (never `og-cover.png`, which advertises the app). No streaming or shop links on the
 page (founder 2026-11-21); `sameAs` holds only the @echoelmusic channels. `robots.txt` lets AI search and
 user-initiated fetches in and keeps training-only crawlers out.
 
@@ -245,21 +240,8 @@ truth here) · multitrack recording · motion as a bio input.
 
 ## 6. `index.html` is the odd one out
 
-16 of 24 pages load `shared.css` + `shared.js`. Eight do not: three directory-index redirect
-stubs (`privacy/`, `terms/`, `support/`, ~450 B each), three screenshot demos, `og-image.html`
-— and **`index.html`**, the largest page in the directory at **63,899 B**, which instead carries
-one inline `<style>` block of **21,942 chars** and no `shared.js` at all.
-
-**`one-clock.html` (2026-10-18) is standalone BY DESIGN and stays that way:** one file, the
-breath cycle anchored to UTC (10 s, 4 in / 6 out), no server, no `shared.css`/`shared.js`, only
-the site's own typeface. It is meant to open on any device in a second and to keep running
-without a connection, so do not "repair" it onto the shared assets. It is linked from the
-homepage footer and listed in the sitemap; rendered headless at 320/390/1024 px with no
-overflow and no console error before it shipped.
-
-That is not automatically a defect (the homepage may want to inline its critical CSS), but it
-means **a change to `shared.css` does not reach the homepage**. Any site-wide visual or a11y
-change has to be made twice, and the second place is easy to miss. State which one you edited.
+The home page and subpages use shared.css. All visitor pages including the standalone One Clock page use site-menu.css. One Clock still uses only its own inline clock script, and must remain usable without loading the stylesheet. The error page uses absolute paths for unknown nested URLs.
+Run scripts/tests/site_navigation.py and scripts/tests/beta_visitor_journey.py in Chromium, WebKit and Firefox.
 
 ## 6b. One wide element takes the whole navigation off the screen
 
