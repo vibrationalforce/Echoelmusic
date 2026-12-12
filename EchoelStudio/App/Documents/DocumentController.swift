@@ -635,7 +635,9 @@ final class DocumentController {
             packageIdentity = ProjectLibrary.identity(of: url)
             // A song read from the copy one save back is not what is on disk: nothing counts as
             // written, so the next save puts it back over the damaged document.
-            savedProject = found.fromPrevious ? nil : project
+            // Opening a fallback is not an edit. Leaving without changes must not rewrite
+            // an unreadable primary. The first changed save preserves it in the package.
+            savedProject = project
             isUnwritten = false
             starterMadeFolder = false
             // A move the open song still owes is still true; another song's went with `moveSettled`.
@@ -645,7 +647,7 @@ final class DocumentController {
             if found.fromPrevious {
                 let name = url.deletingPathExtension().lastPathComponent
                 log.error("the document did not open — opened the copy one save back")
-                lastError = [failedMoveLine, "\(name) was damaged on disk, so Echoelmusic opened it as it was one save earlier.",
+                lastError = [failedMoveLine, "\(name) could not be read. Echoelmusic opened the previous save. The original stays in the song folder.",
                              project.newerBuildNotice]
                     .compactMap { $0 }.joined(separator: " ")
             }
@@ -846,7 +848,12 @@ final class DocumentController {
             moveSettled()
             return
         }
-        guard fileName.shouldMove(for: name, busy: packageIsBusy), let url = currentURL else { return }
+        guard fileName.shouldMove(for: name, busy: packageIsBusy) else { return }
+        // Files may have moved this package and put a different song at its old URL.
+        // Resolve identity before rename, including a deferred rename after an import.
+        followMovedPackage()
+        guard let url = currentURL else { return }
+        if let packageIdentity, ProjectLibrary.identity(of: url) != packageIdentity { return }
         if (isUnwritten || awaitsFirstWriteAtFreeName)
             && (!starterMadeFolder || !FileManager.default.fileExists(atPath: url.path)) {
             // Nothing on disk is the song's yet — the starter's, or a song waiting at a free name —

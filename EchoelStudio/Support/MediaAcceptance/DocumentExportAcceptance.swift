@@ -3,6 +3,44 @@ import EchoelEngine
 import Foundation
 
 @MainActor enum DocumentExportAcceptance {
+    /// The app's actual save-on-leave and rename paths, including a replacement in Files.
+    static func recovery(in root: URL) throws {
+        let directory = root.appendingPathComponent("Document recovery", isDirectory: true)
+        let library = ProjectLibrary(directory: directory)
+        let original = library.newURL(for: "Original")
+        let other = library.newURL(for: "Other")
+        let primary = original.appendingPathComponent(ProjectLibrary.documentName)
+        let broken = Data("{".utf8)
+        let first = Project(name: "Original", tempo: 100)
+        let second = Project(name: "Other")
+        try library.write(first, to: original)
+        try library.write(Project(name: "Original", tempo: 130), to: original)
+        try library.write(second, to: other)
+        try broken.write(to: primary)
+        let store = ProjectStore(project: Project(name: "Empty"))
+        let documents = DocumentController(store: store, directory: directory)
+        guard documents.open(original), store.project == first, documents.open(other),
+              try Data(contentsOf: primary) == broken, documents.open(original) else {
+            throw NSError(domain: "MediaAcceptance.ReadOnlyRecovery", code: 1)
+        }
+        let moved = try library.rename(original, to: "Relocated")
+        let replacement = Project(name: "Replacement", tempo: 87)
+        try library.write(replacement, to: original)
+        documents.renameSong(to: "Restored")
+        guard let restored = documents.currentURL,
+              !FileManager.default.fileExists(atPath: moved.path),
+              try library.read(original) == replacement,
+              try library.read(restored).name == "Restored",
+              try library.read(restored).tempo == 100 else {
+            throw NSError(domain: "MediaAcceptance.IdentityOnRename", code: 2)
+        }
+        let entries = try FileManager.default.contentsOfDirectory(at: restored, includingPropertiesForKeys: nil)
+        guard let copy = entries.first(where: { $0.lastPathComponent.hasPrefix("project.unreadable-") }),
+              try Data(contentsOf: copy) == broken else {
+            throw NSError(domain: "MediaAcceptance.OriginalRetained", code: 3)
+        }
+    }
+
     /// Reopen a real package, then use the document export that supplies the iOS share sheet.
     /// 48,137 source frames plus Studio's two-second tail give a 137-frame final packet.
     static func immersive(in root: URL) async throws {

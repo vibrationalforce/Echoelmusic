@@ -110,6 +110,32 @@ final class ProjectLibraryTests: XCTestCase {
         XCTAssertEqual(try ProjectCodec.decode(Data(contentsOf: previous)).tempo, 93)
     }
 
+    func testRepairRetainsEveryUnreadableDocumentLocallyButDoesNotShareIt() throws {
+        let url = library.newURL(for: "Original")
+        let export = library.newURL(for: "Copy")
+        var project = try song("Original")
+        try library.write(project, to: url)
+        try Command.setTempo(bpm: 117).apply(to: &project)
+        try library.write(project, to: url)
+        let document = url.appendingPathComponent(ProjectLibrary.documentName)
+        let saved = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let previous = try Data(contentsOf: saved)
+        let broken = [Data([0x00, 0x7B, 0xFE]), Data("{\"formatVersion\":".utf8)]
+        for bytes in broken {
+            try bytes.write(to: document)
+            let recovered = try library.readRecovering(url)
+            XCTAssertTrue(recovered.fromPrevious)
+            try library.write(recovered.project, to: url)
+            XCTAssertEqual(try Data(contentsOf: saved), previous)
+        }
+        let files = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+        let local = files.filter { $0.lastPathComponent.hasPrefix("project.unreadable-") }
+        XCTAssertEqual(Set(try local.map { try Data(contentsOf: $0) }), Set(broken))
+        _ = try ProjectLibrary.shareableCopy(of: project, mediaIn: url, at: export)
+        let shared = try FileManager.default.contentsOfDirectory(atPath: export.path)
+        XCTAssertFalse(shared.contains { $0.hasPrefix("project.unreadable-") })
+    }
+
     /// A newer Echoel's song is not damaged, and the copy must not stand in for it: the next save
     /// would write the older song over the newer. Without a usable copy the document's own error
     /// comes back, so the caller still tells a newer song from a damaged one.
