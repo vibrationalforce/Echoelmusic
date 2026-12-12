@@ -114,12 +114,13 @@ final class TiltSoundTests: XCTestCase {
         return block(makeEngine(project, binding: bound ? binding : nil), frames: 8_192)
     }
 
-    private func makeEngine(_ project: Project, binding: HandFilterBinding?) -> EngineCore {
+    private func makeEngine(_ project: Project, binding: HandFilterBinding?, inputs: ModulationInputs? = nil) -> EngineCore {
         let engine = EngineCore(sampleRate: rate, slotCapacity: 1)
         var slots = SlotAssigner(capacity: engine.slotCapacity)
         slots.update(for: project)
         engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project,
-                                      slots: slots.slots, sampleRate: rate, generation: 1, handFilter: binding))
+                                      slots: slots.slots, sampleRate: rate, generation: 1,
+                                      modulation: inputs, handFilter: binding))
         engine.play()
         return engine
     }
@@ -135,6 +136,38 @@ final class TiltSoundTests: XCTestCase {
             result.append(contentsOf: left.prefix(count))
         }
         return result
+    }
+
+    func testDirectBodyMappingMovesTheSoundAndRecoversDuringOneHeldNote() async throws {
+        let song = try Self.fixture()
+        let track = try XCTUnwrap(song.tracks.first).id
+        let cutoff = ParameterAddress(.track(track), SynthParameter.cutoff.key)
+        for source in [ModulationSource.heartRate, .hrv, .coherence, .breath] {
+            let mapped = try await MainActor.run {
+                let store = ProjectStore(project: song)
+                let route = try XCTUnwrap(Modulation.newRoute(source, to: cutoff, in: store,
+                                                               generation: store.documentGeneration))
+                try store.perform([.setModRoute(route)], title: "Modulate")
+                return store.project
+            }
+            let inputs = ModulationInputs()
+            let baseline = makeEngine(song, binding: nil)
+            let engine = makeEngine(mapped, binding: nil, inputs: inputs)
+            func difference(_ reading: Double?, frames: Int) -> Double {
+                inputs.set(source, reading)
+                let reference = block(baseline, frames: frames)
+                let actual = block(engine, frames: frames)
+                XCTAssertGreaterThan(energy(reference), 1e-8)
+                XCTAssertTrue(actual.allSatisfy(\.isFinite))
+                return zip(reference, actual).reduce(0.0) { $0 + abs(Double($1.0 - $1.1)) }
+            }
+            XCTAssertEqual(difference(nil, frames: 2048), 0)
+            let moved = difference(0.8, frames: 4096)
+            XCTAssertGreaterThan(moved, 0.1)
+            _ = difference(nil, frames: 8192) // Let the filter settle after signal loss.
+            XCTAssertLessThan(difference(nil, frames: 4096), moved * 0.01)
+            XCTAssertGreaterThan(difference(0.6, frames: 4096), 0.1)
+        }
     }
 
     func testLosingMotionDuringAHeldNoteReturnsToTheBaseTimbre() throws {

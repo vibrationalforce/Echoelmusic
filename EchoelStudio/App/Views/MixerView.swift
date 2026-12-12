@@ -10,8 +10,8 @@ struct MixerView: View {
     /// mute/solo and output, with their gaps — and of each send, at the standard text size and
     /// growing with it: the fader takes what is left of the view, so with large text it shortens
     /// rather than push the rest of the strip off the screen.
-    @ScaledMetric(relativeTo: .subheadline) private var stripRows: CGFloat = 360
-    @ScaledMetric(relativeTo: .subheadline) private var sendRow: CGFloat = 76
+    @ScaledMetric(relativeTo: .subheadline) private var stripRows: CGFloat = 464
+    @ScaledMetric(relativeTo: .subheadline) private var sendRow: CGFloat = 124
 
     var body: some View {
         // The faders take the height the view has (device video 10021: small faders under a lot
@@ -132,11 +132,13 @@ struct ChannelStrip: View {
                 }
             }
             PanControl(address: pan)
+            BodyMappingMenu(target: pan, prompt: "Map Pan")
             HStack(alignment: .bottom, spacing: Theme.Space.xs) {
                 Fader(address: volume, passed: $passedVolume, height: faderHeight)
                 PeakMeter(title: title, track: track?.id, height: faderHeight)
             }
             levelReadout
+            BodyMappingMenu(target: volume, prompt: "Map Level")
             if let track {
                 HStack(spacing: Theme.Space.xs) {
                     Button("M") { documents.attempt(.setMute(track.id, !track.mixer.isMuted)) }
