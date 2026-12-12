@@ -58,6 +58,12 @@
 #state { min-width: 0; }
 #clear, summary { cursor: pointer; }
 #clear:hover { background: #29292b; }
+.shortcuts { display: flex; flex-wrap: wrap; column-gap: clamp(.55rem, 3vw, 1.65rem); margin-top: .3rem; }
+.shortcuts a { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; color: var(--paper); text-decoration: underline; text-underline-offset: .24em; }
+.shortcuts + #count:empty { display: none; }
+.matrix .shortcuts ~ #count { margin-top: .25rem; }
+.matrix #filters + .stamp { margin-top: .85rem; }
+.matrix .note { line-height: 1.5; max-width: 52ch; padding-block: .35rem; }
 #count:not(:empty) { color: var(--paper); margin-top: 1rem; }
 .matrix summary { display: flex; align-items: center; gap: .75rem; min-height: 56px; padding: .85rem .3rem; line-height: 1.4; list-style: none; }
 .artist-page summary::-webkit-details-marker, .matrix summary::-webkit-details-marker { display:none; }

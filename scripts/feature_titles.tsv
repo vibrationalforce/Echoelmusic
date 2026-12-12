@@ -1,0 +1,196 @@
+001	Play a synth, drum kit or sampler	Synthesizer, Schlagzeug oder Sampler spielen
+002	Shape a bass sound	Bassklang und Spielweise einstellen
+003	Write a bass line from chords	Basslinie zu Akkorden schreiben
+004	Fit the bass to a kick pattern	Bass an die Kickdrum anpassen
+005	Add rim, cowbell and ride sounds	Percussion und Becken ergänzen
+006	Add effects to a track	Effekte auf eine Spur legen
+007	Trigger a sidechain from another track	Sidechain mit einer zweiten Spur steuern
+008	Vary a preset with the XY pad	Klang mit dem XY-Feld verändern
+009	Freeze grains and limit peaks by band	Granular Freeze und Multiband-Limiter einsetzen
+010	Harmonise a voice and correct pitch	Stimme harmonisieren und Tonhöhe korrigieren
+011	EQ and master a live set	Live-Mix mit EQ und Deepmaster bearbeiten
+012	Play a vocoder and inspect the spectrum	Vocoder spielen und Spektrum ansehen
+013	Apply an impulse response	Faltungshall mit einer Impulsantwort einsetzen
+014	Arrange clips and launch scenes	Clips im Arrangement und Szenen in der Session spielen
+015	Record and monitor audio	Audio aufnehmen und beim Einspielen mithören
+016	Punch in during playback	Beim Abspielen eine Stelle neu aufnehmen
+017	Capture MIDI, MPE and UMP	MIDI mit Ausdruck aufnehmen
+018	Edit notes and automation	Noten und Automation im Piano Roll bearbeiten
+019	Loop bars and follow tempo	Takte wiederholen und dem Tempo folgen
+020	Mix tracks, sends and returns	Spuren, Sends und Effektrückwege mischen
+021	Export WAV, stems and MIDI	Mix und Einzelspuren mit Lautheitskontrolle exportieren
+022	Freeze a track or render offline	Spur einfrieren oder offline berechnen
+023	Save a song, undo and redo	Song in der Bibliothek speichern und Änderungen rückgängig machen
+024	Open songs from version 10.79	Alte Projekte aus Version 10.79 öffnen
+025	Transcribe audio and slice samples	Audio transkribieren, Untertitel setzen und Samples schneiden
+026	Map a live signal to sound	Bewegung oder Puls einem Klang zuordnen
+027	Smooth phone motion	Handybewegung glätten
+028	Start with a mapping preset	Vorlage für eine Zuordnung wählen
+029	Pan in stereo by tilting the phone	Stereopanorama durch Neigung steuern
+030	Position a sound with a joystick	Klang im Raum seitlich und in der Höhe bewegen
+031	Shake to trigger a hit or freeze	Schütteln löst Schlag oder Freeze aus
+032	Calibrate motion sensors	Bewegungssensoren kalibrieren
+033	Connect a Bluetooth heart rate strap	Brustgurt für Herzfrequenz und Atmung verbinden
+034	Camera pulse as a control	Kamerapuls mit dem Finger als Steuerung nutzen
+035	Read heart rate from Apple Health	Herzfrequenz aus Apple Health lesen
+036	Connect a watch and track hand gestures	Uhr verbinden und Handbewegungen verfolgen
+037	Hear a spatial mix on headphones	Raumklang über Kopfhörer hören
+038	Encode and rotate Ambisonics	Ambisonics kodieren und drehen
+039	Draw paths for spatial audio objects	Bewegungsbahnen für Klangobjekte zeichnen
+040	Send OSC, ADM-OSC, Art-Net and sACN	Ton und Licht über das Netzwerk steuern
+041	Export audio objects as ADM BWF	Raumklang als ADM BWF ausgeben
+042	Export an IAMF mix	Immersiven Mix als IAMF exportieren
+043	Master an immersive mix	Räumliche Mischung mastern
+044	Feel a beat or breath as vibration	Rhythmus oder Atem als Vibration spüren
+045	Layer visuals over video	Visuals mit Video kombinieren
+046	Encode video and stream over RTMP	H.264 und HEVC kodieren und per RTMPS streamen
+047	Connect stage media systems	NDI, Dante, AES67, HAP, VTX und XR verbinden
+048	Plan how a phrase continues	Fortsetzung einer musikalischen Phrase planen
+049	Edit a song with rule-based tools	Song mit regelbasierten Werkzeugen bearbeiten
+050	Review optional on-device suggestions	Lokale Vorschläge auf dem Gerät prüfen
+051	Apply several edits as one step	Mehrere Änderungen gemeinsam übernehmen
+052	Separate instructions from song text	Befehle und Liedtexte trennen
+053	Run a local model with MLX	Lokales Modell mit MLX ausführen
+054	Choose where a request is processed	Verarbeitung und Datenschutz festlegen
+055	Simulate accents with two qubits	Akzente mit zwei Qubits simulieren
+056	Compare results against fixed criteria	Ergebnisse nach festen Regeln prüfen
+057	Jam with nearby musicians	Mit Musikern in der Nähe spielen
+058	Share musical cues	Einsätze mit anderen abstimmen
+059	Jam remotely with audio and video	Über das Internet zusammen spielen
+060	Work on a song in the browser	Musik im Browser bearbeiten
+061	Send MIDI Clock, MTC and Stop	Takt, Zeitcode und Stopp per MIDI senden
+062	Explore One Clock online	One Clock im Browser ansehen
+063	Transfer the groove of a phrase	Groove einer Phrase übertragen
+064	Set a different cycle for each pad	Unterschiedliche Taktlängen pro Pad einstellen
+065	Retrigger a step up to 16 times	Einzelne Schritte mehrfach auslösen
+066	Set repeatable pad accents	Wiederholbare Akzente pro Pad setzen
+067	Try variations of a phrase	Varianten einer Phrase ausprobieren
+068	Reverse notes with sustain and CC	Noten mit Haltepedal und Controllern umkehren
+069	Transpose or change phrase speed	Phrase transponieren, halbieren oder verdoppeln
+070	Layer drum samples	Schlagzeug-Samples schichten
+071	Check sample library rights	Rechte an der Klangbibliothek prüfen
+072	Build a bass phrase from kick notes	Bassphrase zu Kicknoten schreiben
+073	Keep 14-bit bends and controllers	Hochauflösende Tonhöhen und Controller erhalten
+074	Keep MIDI 2.0 performance data	Ausdruck aus MIDI 2.0 erhalten
+075	Keep channels and pan in DAWproject	Kanäle und Panorama in DAWproject erhalten
+076	Open tracks and stems in REAPER	Spuren und Einzeldateien in REAPER öffnen
+077	Transfer multiple tracks via AAF	Mehrspurton mit einem Desktop-Skript als AAF übertragen
+078	Reopen an offline browser mix	Offline-Mix im Browser erneut öffnen
+079	Sketch a storyboard	Storyboard für einen Film entwerfen
+080	Plan the shot order	Reihenfolge der Einstellungen planen
+081	Render a shot	Filmeinstellung rendern
+082	Add location sound and narration	Originalton und Sprecherstimme hinzufügen
+083	Align warped audio in OTIO and EDL	Gedehnten Ton bildgenau im Schnitt ausrichten
+084	Check a HAP stage video	Bühnenvideo im HAP-Format prüfen
+085	Layer transparent HEVC video	HEVC mit Transparenz überlagern
+086	Tag a spherical video	Metadaten für 360-Grad-Video setzen
+087	Limit flashes in the displayed image	Blitze in der Bildausgabe begrenzen
+088	Align object movement with sound	Objektbewegung mit dem hörbaren Klang synchronisieren
+089	Record a phone movement	Handybewegung als Aufnahme festhalten
+090	Shake to play a chosen drum	Ein Schlaginstrument durch Schütteln spielen
+091	Undo a group of EchoelAI edits	Mehrere EchoelAI-Schritte gemeinsam rückgängig machen
+092	Use the tools without a language model	Werkzeuge ohne Sprachmodell nutzen
+093	Keep song names separate from commands	Songnamen von Befehlen trennen
+094	Inspect simulated quantum accents	Simulierte Quantenakzente prüfen
+095	Move a song via DAWproject	Song als DAWproject austauschen
+096	Keep source names in a CMX EDL	Quelldateien in der Schnittliste erhalten
+097	Check an import in DaVinci Resolve	Import in DaVinci Resolve prüfen
+098	Exchange scene data with Houdini	Szenendaten mit Houdini austauschen
+099	Use AUv3 instruments and effects on Mac	AUv3-Instrumente und Effekte auf macOS nutzen
+100	Preview and export a Mac mix	Mac-Mix im unsignierten Entwurf prüfen und exportieren
+101	Place a track in space on Vision Pro	Spur mit visionOS räumlich platzieren
+102	Use Apple TV as a stage monitor	Bühnenmonitor mit tvOS nutzen
+103	Confirm Watch commands on iPhone	Steuerung der Uhr am iPhone bestätigen
+104	Retry a missed Watch command	Verlorenen Befehl der Uhr erneut senden
+105	Multitask and connect devices on iPad	Externe Geräte und mehrere Fenster am iPad nutzen
+106	Connect an Android device	Android-Gerät verbinden
+107	Work in a native Windows app	Musik unter Windows bearbeiten
+108	Work in a native Linux app	Musik unter Linux bearbeiten
+109	Edit and play a full project online	Vollständiges Projekt im Browser abspielen und bearbeiten
+110	Use a VST3 plug-in on desktop	VST3-Plug-in am Rechner nutzen
+111	Check CLAP desktop support	CLAP-Unterstützung am Rechner prüfen
+112	Test in Ableton Live, AUM and REAPER	Plug-ins in echten Hosts prüfen
+113	Sync two devices with Ableton Link	Zwei Geräte mit Ableton Link synchronisieren
+114	Check MIDI Stop on a busy mioXL	Stopp über USB und DIN unter Last prüfen
+115	Control external equipment via ADM-OSC	Externe Geräte über ADM-OSC steuern
+116	Control stage lights via Art-Net or sACN	Bühnenlicht über Art-Net oder sACN steuern
+117	Test haptic feedback on a device	Vibration am Gerät prüfen
+118	Check the audio thread for interruptions	Audiothread auf Unterbrechungen prüfen
+119	Measure offline audio processing time	Rechenzeit für Audio offline messen
+120	Check TestFlight build 10101	TestFlight-Version 10101 prüfen
+121	Keep Apple signing certificates	Apple-Zertifikate erhalten
+122	Test iPhone and Watch builds in Xcode	iPhone und Uhr in Xcode prüfen
+123	Review internal project notes	Interne Projekthinweise prüfen
+124	Evaluate new tool ideas	Neue Werkzeuge bewerten
+125	Use AirPods or headphone motion	Kopfbewegung mit Kopfhörern nutzen
+126	Connect AirPlay or a second display	AirPlay oder zweiten Bildschirm verbinden
+127	Review limited CarPlay controls	Begrenzte CarPlay-Bedienung prüfen
+128	Deliver stage video via HAP, VTX or NDI	Bühnenvideo als HAP, VTX oder NDI ausgeben
+129	Keep a shared project timeline	Projekt und Zeitbasis gemeinsam führen
+130	Choose camera, microphone and network access	Kamera, Mikrofon und Netzwerk freigeben
+131	Load third-party AUv3 plug-ins	Fremde AUv3-Instrumente und Effekte laden
+132	Compare two effect settings	Effekte im A/B-Vergleich hören
+133	Test a plug-in purchase or restore	Plug-in-Paket kaufen oder wiederherstellen
+134	Play an arpeggiator	Akkorde als Arpeggio spielen
+135	Build a wavetable from a file or shape	Wellenform aus Datei oder Grundform erstellen
+136	Play an on-screen instrument	Instrument auf dem Bildschirm spielen
+137	Play notes on the Field grid	Noten auf dem Raster spielen
+138	Set the metronome and count-in	Metronom und Einzähler einstellen
+139	Tap to find the tempo	Tempo durch Tippen bestimmen
+140	Change tempo and time signature	Tempo und Taktart wechseln
+141	Follow pulse tempo in Flow	Tempo dem Puls folgen lassen
+142	Calibrate headphone delay	Kopfhörerverzögerung ausgleichen
+143	Check audio load and device stability	Auslastung und Stabilität prüfen
+144	Set key, scale and concert pitch	Tonart, Tonleiter, Stimmung und Kammerton einstellen
+145	Find the key of a song	Tonart eines Liedes bestimmen
+146	Choose a style preset	Stilvorlage auswählen
+147	Switch between Cycle Tones and Sky	Ansicht zwischen Cycle Tones und Sky wechseln
+148	Edit a selection of notes	Ausgewählte Noten bearbeiten
+149	Rotate a Euclidean rhythm	Euklidischen Rhythmus verschieben
+150	Assign a controller with MIDI Learn	Regler per MIDI anlernen
+151	Follow external MIDI clock and timecode	Externer MIDI Clock und MTC folgen
+152	Join a network MIDI session	Netzwerk-MIDI verbinden
+153	Pass live MIDI through	MIDI live durchschleifen
+154	Share a clip as a MIDI file	Clip als MIDI-Datei teilen
+155	Combine takes into one performance	Mehrere Aufnahmen zusammenschneiden
+156	Record takes in a loop	In Schleife aufnehmen
+157	Warp, halve or double audio length	Audio dehnen, halbieren oder verdoppeln
+158	Snap edits to hits	Schnitte an Schlägen einrasten lassen
+159	Add markers	Markierungen setzen
+160	Follow the playhead	Abspielposition folgen
+161	Link, split or consolidate clips	Clips verknüpfen, teilen oder zusammenfügen
+162	Convert audio to MIDI	Audio in MIDI umwandeln
+163	Find similar sounds	Ähnliche Klänge in der Bibliothek finden
+164	Listen to a sample before import	Sample vor dem Import vorhören
+165	Record video with the camera	Video mit der Kamera aufnehmen
+166	Import video	Video importieren
+167	Adjust video colour	Videofarben anpassen
+168	Analyse the mix	Mischung analysieren
+169	Choose a mastering style	Mastering-Stil wählen
+170	Apply a vocal chain	Effektkette für Gesang nutzen
+171	Export a spatial headphone mix	Räumlichen Kopfhörermix exportieren
+172	Change the Field meter display	Pegelanzeige im Field ändern
+173	Blend images with a kaleidoscope effect	Bilder mit Kaleidoskop-Effekt mischen
+174	Export an OTIO timeline	Zeitleiste als OTIO ausgeben
+175	Export subtitles	Untertitel exportieren
+176	Share a song file	Projektdatei teilen
+177	Program lighting cues with DMX	Lichtwechsel mit DMX programmieren
+178	Run actions with Siri and Shortcuts	Aktionen über Siri und Kurzbefehle starten
+179	Run a self-test and share diagnostics	Selbsttest starten und Diagnose teilen
+180	Learn the controls	Bedienung kennenlernen
+181	Use VoiceOver Magic Tap	VoiceOver mit Zwei-Finger-Doppeltipp bedienen
+182	Use keyboard shortcuts in the note editor	Tastenkürzel im Noteneditor nutzen
+183	Scroll past controls without changing the song	An Reglern vorbeiscrollen ohne Werte zu ändern
+184	Rehearse a show setup with EchoelAI	Auftritt und Konten mit EchoelAI vorbereiten
+185	Watch streams on another screen	Streams auf einem zweiten Bildschirm ansehen
+186	Share a viewing list with a musician	Wiedergabeliste mit anderen Musikern teilen
+187	Set up Mixcloud as a destination	Mixcloud als Ziel einrichten
+188	Navigate the site with a keyboard	Website und Menü per Tastatur bedienen
+189	Direct checkout test · sales closed	Direktkauf im Test, Verkauf geschlossen
+190	Check instrument purchase recovery	Instrumentenkauf wiederherstellen
+191	Compare repeatable Genesis variations	Genesis-Varianten vergleichen
+192	Save and morph a Genesis sound	Genesis-Klang speichern und verändern
+193	Look up production guidance in EchoelAI	Produktionshinweise in EchoelAI nachschlagen
+194	Pan a mono WAV file in stereo	Eigene WAV-Datei im Panorama bewegen
+195	Play a MIDI phrase in Loopmaker	Eigene MIDI-Phrase im Loopmaker abspielen
+196	Check a Mac mix with installed Audio Units	Mac-Mix mit installierten Audio Units prüfen
