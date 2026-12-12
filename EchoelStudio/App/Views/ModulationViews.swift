@@ -103,7 +103,7 @@ struct ModulateMenu: View {
     static func title(of route: ModulationRoute, in project: Project) -> String {
         let source = sources.first { $0.0 == route.source }?.1 ?? route.source.rawValue
         let target = project.descriptor(for: route.target)?.title ?? route.target.description
-        let depth = NumberText.percent((route.depth * 100).rounded(), signed: true)
+        let depth = NumberText.percent(route.depth * 100, decimals: 1, signed: true)
         return "\(source) → \(target) \(depth)\(route.enabled ? "" : " (off)")"
     }
 }
@@ -220,46 +220,47 @@ private struct RouteMenu: View {
     var body: some View {
         let title = ModulateMenu.title(of: route, in: store.project)
         Menu(title + (signal.map { " · " + $0 } ?? "")) {
-            RouteActions(route: route, generation: generation)
+            RouteActions(selection: ModulationRouteSelection(route, generation: generation))
         }
     }
+}
+
+extension ModulationRouteSelection {
+    var depthPadOwner: String { "modulation.depth.\(generation).\(route.id)" }
 }
 
 /// What one route can do: its depth and sign, its polarity, on or off, removed.
 private struct RouteActions: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
-    let route: ModulationRoute
-    let generation: Int
+    @Environment(NumberPadController.self) private var pad: NumberPadController?
+    let selection: ModulationRouteSelection
 
     var body: some View {
+        let route = selection.route
+        if let pad {
+            Button("Type Depth…") {
+                let name = ModulationName.title(of: route, in: store.project)
+                pad.open(NumberPadRequest(owner: selection.depthPadOwner, title: "Depth · " + name,
+                                          format: ModulationRouteSelection.depthFormat,
+                                          range: -1...1, value: route.depth, standard: 0.25,
+                                          acceptsEntry: { Double($0).map { (-100...100).contains($0) } ?? false }) { depth in
+                    documents.editMapping(selection) { $0.depth = depth }
+                })
+            }
+        }
         ForEach(ModulateMenu.depths, id: \.self) { depth in
-            Button("Depth " + NumberText.percent(depth * 100)) { change { $0.depth = depth * ($0.depth < 0 ? -1 : 1) } }
+            Button("Depth " + NumberText.percent(depth * 100)) {
+                documents.editMapping(selection) { $0.depth = depth * ($0.depth < 0 ? -1 : 1) }
+            }
         }
-        Button("Invert") { change { $0.depth = -$0.depth } }
+        Button("Invert") { documents.editMapping(selection) { $0.depth = -$0.depth } }
         Button(route.polarity == .unipolar ? "Center the Source (Bipolar)" : "Source from Zero (Unipolar)") {
-            change { $0.polarity = $0.polarity == .unipolar ? .bipolar : .unipolar }
+            documents.editMapping(selection) { $0.polarity = $0.polarity == .unipolar ? .bipolar : .unipolar }
         }
-        Button(route.enabled ? "Turn Off" : "Turn On") { change { $0.enabled.toggle() } }
+        Button(route.enabled ? "Turn Off" : "Turn On") { documents.editMapping(selection) { $0.enabled.toggle() } }
         Button("Remove", role: .destructive) {
-            guard isCurrent else { return }
-            documents.attempt([.removeModRoute(route.id)], title: "Remove Modulation")
+            documents.removeMapping(selection)
         }
-    }
-
-    // A menu can outlive undo. Its old “Turn Off” must never turn a route back on.
-    private var isCurrent: Bool {
-        guard store.documentGeneration == generation, Modulation.isCurrent(route, in: store.project.modRoutes) else {
-            Theme.Accessibility.announce(Announcement("Mapping changed. Reopen the mapping menu.", priority: .normal))
-            return false
-        }
-        return true
-    }
-
-    private func change(_ edit: (inout ModulationRoute) -> Void) {
-        guard isCurrent else { return }
-        var changed = route
-        edit(&changed)
-        documents.attempt([.setModRoute(changed)], title: "Modulation")
     }
 }

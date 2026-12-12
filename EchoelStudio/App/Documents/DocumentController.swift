@@ -3194,6 +3194,14 @@ final class DocumentController {
         attempting { try store.perform(commands, title: title) }
     }
 
+    func editMapping(_ selection: ModulationRouteSelection, _ edit: (inout ModulationRoute) -> Void) {
+        _ = attempting { try selection.edit(in: store, edit) }
+    }
+
+    func removeMapping(_ selection: ModulationRouteSelection) {
+        _ = attempting { try selection.remove(from: store) }
+    }
+
     private func attempting(_ edit: () throws -> Void) -> Bool {
         do {
             try edit()

@@ -60,6 +60,36 @@ public struct ModulationRoute: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// An existing mapping as shown when a menu or number pad opened.
+public struct ModulationRouteSelection: Sendable {
+    public let route: ModulationRoute
+    public let generation: Int
+    public static let depthFormat = NumberEntryFormat(scale: 100, decimals: 1, unit: "%")
+
+    public init(_ route: ModulationRoute, generation: Int) {
+        self.route = route
+        self.generation = generation
+    }
+
+    @MainActor public func edit(in store: ProjectStore, _ change: (inout ModulationRoute) -> Void) throws {
+        try requireCurrent(in: store)
+        var changed = route
+        change(&changed)
+        try store.perform([.setModRoute(changed)], title: "Modulation")
+    }
+
+    @MainActor public func remove(from store: ProjectStore) throws {
+        try requireCurrent(in: store)
+        try store.perform([.removeModRoute(route.id)], title: "Remove Modulation")
+    }
+
+    @MainActor private func requireCurrent(in store: ProjectStore) throws {
+        guard store.documentGeneration == generation, Modulation.isCurrent(route, in: store.project.modRoutes) else {
+            throw CommandError.invalidValue(parameter: "route", reason: "the mapping changed. Select it again")
+        }
+    }
+}
+
 /// The rules every route follows, as the G-A contract and its vectors (`ModulationTests`) fix them:
 /// - the base is the automated value where there is one, else the stored one, both 0 … 1;
 /// - a missing, out-of-range or disabled source adds exactly nothing — never a centred stand-in,
