@@ -695,6 +695,9 @@ final class AudioEngine {
     /// Called when Play starts a fresh status line; the document controller drops the last
     /// export's loudness from beside the messages there.
     @ObservationIgnored var onPlay: (() -> Void)?
+    /// All automatic transport sources share the same audio-loss interlock.
+    var externalTransportHeld: Bool { timecodeChase.pausedForAudio }
+
     /// External clock Stop and Locate still allow the next timecode run.
     /// A route loss, interruption or audio fault instead needs a successful Play.
     private func pauseForAudioChange(_ message: String?) {
@@ -1854,7 +1857,9 @@ final class AudioEngine {
     func relock(byTicks ticks: Double, samplesPerTick: Double) {
         guard let core, ticks.isFinite, samplesPerTick.isFinite, samplesPerTick > 0 else { return }
         let samples = (ticks * samplesPerTick).rounded()
-        guard abs(samples) < 1e12 else { return }
+        guard !externalTransportHeld, samples != 0, abs(samples) < 1e12 else { return }
+        // A phase jump is a seek. Close an armed take before crossing its timebase.
+        if take != nil || hasRecordingIntent?() == true { clockWillMovePlayhead() }
         core.jump(bySamples: Int64(samples))
     }
 

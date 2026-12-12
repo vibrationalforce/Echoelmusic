@@ -411,7 +411,7 @@ final class JamSession {
     /// start), or while the audio cannot run.
     func playOnTheNextBar() -> Bool {
         guard role == .hosting, !guests.isEmpty, !startIsPending, midi?.followedSource == nil,
-              let link, let engine, let store, !engine.isPlaying, engine.canPlay() else { return false }
+              let link, let engine, let store, !engine.isPlaying, !engine.externalTransportHeld, engine.canPlay() else { return false }
         let project = store.project
         let playhead = engine.playheadTick(in: project)
         guard let announced = JamCountIn(playhead: playhead, now: JamTime.now(),
@@ -450,6 +450,7 @@ final class JamSession {
     private func beginCountIn() {
         countInTask = nil
         guard startIsPending, let announced = countIn, let engine else { return }
+        guard !engine.externalTransportHeld else { cancelPendingStart(); return }
         startIsPending = false
         // Something else started the song meanwhile (Record, a launch): that start stands, and the
         // host's next word says where it is.
@@ -543,6 +544,12 @@ final class JamSession {
     /// phase check takes out what is left (`JamFollower.correct`).
     private func schedule(_ start: JamStart) {
         startTask?.cancel()
+        guard engine?.externalTransportHeld != true else {
+            startTask = nil
+            follower.started(false)
+            publishPhase()
+            return
+        }
         let delay = Self.secondsUntilHeard(at: start.localTime)
         startTask = Task { @MainActor [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
@@ -562,6 +569,12 @@ final class JamSession {
     private func begin(_ start: JamStart) {
         startTask = nil
         guard let engine, follower.phase == .starting else { return }
+        // The output may have disappeared while waiting for the announced bar.
+        guard !engine.externalTransportHeld else {
+            follower.started(false)
+            publishPhase()
+            return
+        }
         engine.seek(toTick: start.songTick(loop: engine.activeLoop))
         engine.play()
         follower.started(engine.isPlaying)
