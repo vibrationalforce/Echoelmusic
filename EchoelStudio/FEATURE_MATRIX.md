@@ -649,11 +649,11 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:104, App/Views/TakeLanesView.swift:103 path from this door to store.perform and its tests not traced
 - ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:671 Loop toggle plus Record; path to store.perform and its tests not traced
 - ST-157 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163 path from this door to store.perform and its tests not traced
-- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:330 path from this door to store.perform and its tests not traced
-- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:797, App/Views/ArrangeView.swift:870 path from this door to store.perform and its tests not traced
-- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:267 path from this door to store.perform and its tests not traced
-- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1366, App/Views/ArrangeView.swift:1370 path from this door to store.perform and its tests not traced
-- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1753 path from this door to store.perform and its tests not traced
+- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:331 path from this door to store.perform and its tests not traced
+- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:806, App/Views/ArrangeView.swift:879 path from this door to store.perform and its tests not traced
+- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:268 path from this door to store.perform and its tests not traced
+- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1375, App/Views/ArrangeView.swift:1379 path from this door to store.perform and its tests not traced
+- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1762 path from this door to store.perform and its tests not traced
 - ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:243, App/Views/MediaBrowserView.swift:79 path from this door to store.perform and its tests not traced
 - ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:489 path from this door to store.perform and its tests not traced
 - ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116 path from this door to store.perform and its tests not traced

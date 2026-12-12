@@ -140,7 +140,7 @@ struct ArrangeView: View {
         VStack(spacing: Theme.Space.hairline * canvas.scale.y) {
             Button { editLoop() } label: {
                 VStack(spacing: 0) {
-                    Text("Loop").font(Theme.Font.caption)
+                    Text(liveEngine.loopsSong ? "Loop on" : "Loop off").font(Theme.Font.caption)
                     Text(loopLabel).font(Theme.Font.caption).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .foregroundStyle(liveEngine.loopsSong ? Theme.Color.accent : Theme.Color.textSecondary)
@@ -190,7 +190,8 @@ struct ArrangeView: View {
         let meter = project.meterMap
         return ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: Theme.Space.hairline * canvas.scale.y) {
-                LoopStrip(meter: meter, ticksPerPoint: ticksPerPoint, width: laneWidth, edit: editLoop)
+                LoopStrip(meter: meter, ticksPerPoint: ticksPerPoint, width: laneWidth,
+                          endTick: meter.tick(ofBar: Int64(bars)), edit: editLoop)
                 RulerLocator(bars: bars, meter: meter, ticksPerPoint: ticksPerPoint, width: laneWidth)
                     .canvasZoomActions(canvas)
                     .overlay(alignment: .bottomLeading) {
@@ -475,6 +476,7 @@ private struct LoopStrip: View {
     let meter: MeterMap
     let ticksPerPoint: Double
     let width: CGFloat
+    let endTick: Tick
 
     let edit: () -> Void
     static let height: CGFloat = 48
@@ -502,7 +504,11 @@ private struct LoopStrip: View {
         .gesture(
             DragGesture(minimumDistance: 0)
                 .updating($drawing) { value, state, _ in
-                    guard Swift.abs(value.location.x - value.startLocation.x) >= Self.tapSlop else { return }
+                    let horizontal = Swift.abs(value.translation.width)
+                    guard horizontal >= Self.tapSlop, horizontal >= Swift.abs(value.translation.height) else {
+                        state = nil
+                        return
+                    }
                     state = (value.startLocation.x, value.location.x)
                 }
                 .onEnded { value in
@@ -511,7 +517,7 @@ private struct LoopStrip: View {
                     // A mostly vertical swipe belongs to scrolling, never a loop edit.
                     guard Swift.abs(value.translation.height) <= Swift.max(distance, Self.tapSlop) else { return }
                     if distance < Self.tapSlop {
-                        let tick = TimelineGeometry.tick(clamping: Double(value.startLocation.x) * ticksPerPoint)
+                        guard let tick = stripTick(at: value.startLocation.x) else { return }
                         switch ArrangementLoopBars.tap(at: tick, region: engine.loopRegion, meter: meter) {
                         case .toggle: toggle()
                         case .select(let range): select(range)
@@ -547,13 +553,12 @@ private struct LoopStrip: View {
 
     private func wholeSong() {
         guard !locked else { return }
-        engine.setLoopRegion(nil)
-        if !engine.loopsSong { engine.setLoopsSong(true) }
+        engine.selectArrangementLoop(nil, meter: meter, source: "strip")
     }
 
     private func select(_ range: Range<Tick>) {
         guard !locked, !contacts.blocksEdits else { return }
-        engine.setLoopRegion(range)
+        engine.selectArrangementLoop(range, meter: meter, source: "strip")
         Theme.Accessibility.announce(Announcement("Loop \(spoken(range))", priority: .normal))
     }
 
@@ -570,8 +575,12 @@ private struct LoopStrip: View {
 
     /// The bars a drag between two points along the strip draws.
     private func region(from: CGFloat, to: CGFloat) -> Range<Tick>? {
-        Arranging.loopRegion(from: TimelineGeometry.tick(clamping: Double(from) * ticksPerPoint),
-                             to: TimelineGeometry.tick(clamping: Double(to) * ticksPerPoint), meter: meter)
+        guard let start = stripTick(at: from), let end = stripTick(at: to) else { return nil }
+        return Arranging.loopRegion(from: start, to: end, meter: meter)
+    }
+
+    private func stripTick(at x: CGFloat) -> Tick? {
+        ArrangementLoopBars.stripTick(at: Double(x), ticksPerPoint: ticksPerPoint, endTick: endTick)
     }
 
     /// "bars 3 to 4", "bar 3".

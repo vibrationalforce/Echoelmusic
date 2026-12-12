@@ -7830,7 +7830,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:330",
+        "found": "door=App/Views/ArrangeView.swift:331",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-158",
@@ -7879,7 +7879,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:797, App/Views/ArrangeView.swift:870",
+        "found": "door=App/Views/ArrangeView.swift:806, App/Views/ArrangeView.swift:879",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-159",
@@ -7928,7 +7928,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:267",
+        "found": "door=App/Views/ArrangeView.swift:268",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-160",
@@ -7977,7 +7977,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1366, App/Views/ArrangeView.swift:1370",
+        "found": "door=App/Views/ArrangeView.swift:1375, App/Views/ArrangeView.swift:1379",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-161",
@@ -8026,7 +8026,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1753",
+        "found": "door=App/Views/ArrangeView.swift:1762",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-162",
