@@ -60,6 +60,36 @@ public struct ModulationRoute: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// An existing mapping as shown when a menu or number pad opened.
+public struct ModulationRouteSelection: Sendable {
+    public let route: ModulationRoute
+    public let generation: Int
+    public static let depthFormat = NumberEntryFormat(scale: 100, decimals: 1, unit: "%")
+
+    public init(_ route: ModulationRoute, generation: Int) {
+        self.route = route
+        self.generation = generation
+    }
+
+    @MainActor public func edit(in store: ProjectStore, _ change: (inout ModulationRoute) -> Void) throws {
+        try requireCurrent(in: store)
+        var changed = route
+        change(&changed)
+        try store.perform([.setModRoute(changed)], title: "Modulation")
+    }
+
+    @MainActor public func remove(from store: ProjectStore) throws {
+        try requireCurrent(in: store)
+        try store.perform([.removeModRoute(route.id)], title: "Remove Modulation")
+    }
+
+    @MainActor private func requireCurrent(in store: ProjectStore) throws {
+        guard store.documentGeneration == generation, Modulation.isCurrent(route, in: store.project.modRoutes) else {
+            throw CommandError.invalidValue(parameter: "route", reason: "the mapping changed. Select it again")
+        }
+    }
+}
+
 /// The rules every route follows, as the G-A contract and its vectors (`ModulationTests`) fix them:
 /// - the base is the automated value where there is one, else the stored one, both 0 … 1;
 /// - a missing, out-of-range or disabled source adds exactly nothing — never a centred stand-in,
@@ -172,6 +202,7 @@ extension Modulation {
         case existing([ModulationRoute])
         case available
         case full
+        case preserved
     }
 
     public static func pair(_ source: ModulationSource, to target: ParameterAddress,
@@ -179,5 +210,45 @@ extension Modulation {
         let found = routes.filter { $0.source == source && $0.target == target }
         if !found.isEmpty { return .existing(found) }
         return routes.count < routeLimit ? .available : .full
+    }
+
+    /// Include routes preserved from newer songs. They occupy slots even if this build
+    /// cannot play their curve, and adding a second copy would change the newer song.
+    public static func pair(_ source: ModulationSource, to target: ParameterAddress, in project: Project) -> Pair {
+        let result = pair(source, to: target, in: project.modRoutes)
+        guard result == .available else { return result }
+        if project.storedRoutes.kept.contains(where: { part in
+            guard part.target == target, case .object(let fields) = part.raw else { return false }
+            return fields["source"] == .string(source.rawValue)
+        }) { return .preserved }
+        return project.storedRoutes.count < routeLimit ? .available : .full
+    }
+
+    /// The destinations compiled by the mixer and the currently playing instrument.
+    /// A descriptor can also exist for an inactive patch or a send with no bus tap.
+    public static func targets(for owner: ParameterAddress.Owner, in project: Project) -> [ParameterAddress] {
+        switch owner {
+        case .master: return [.masterVolume, .masterPan]
+        case .project: return []
+        case .track(let id):
+            guard let track = project.track(id), track.kind != .video else { return [] }
+            var targets: [ParameterAddress] = [.volume(id), .pan(id)]
+            targets += track.sends.map { .send(id, to: $0.target) }
+            if track.kind == .instrument {
+                targets += track.instrument.device.parameters.map { ParameterAddress(owner, $0.key) }
+            }
+            return targets
+        }
+    }
+
+    /// Both mapping menus recheck the song at activation, including after Undo or Open.
+    @MainActor public static func newRoute(_ source: ModulationSource, to target: ParameterAddress,
+                                           in store: ProjectStore, generation: Int) -> ModulationRoute? {
+        let project = store.project
+        guard store.documentGeneration == generation,
+              targets(for: target.owner, in: project).contains(target),
+              project.descriptor(for: target) != nil,
+              pair(source, to: target, in: project) == .available else { return nil }
+        return ModulationRoute(source: source, target: target, depth: 0.25)
     }
 }

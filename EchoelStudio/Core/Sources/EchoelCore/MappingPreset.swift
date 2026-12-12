@@ -78,12 +78,10 @@ public enum MappingPreset: String, CaseIterable, Sendable {
                 }
             }
             guard project.descriptor(for: spec.target) != nil else { throw Failure.unsupportedTarget }
-            let known = project.modRoutes.contains { $0.source == spec.source && $0.target == spec.target }
-            let kept = project.storedRoutes.kept.contains { part in
-                guard part.target == spec.target, case .object(let fields) = part.raw else { return false }
-                return fields["source"] == .string(spec.source.rawValue)
+            switch Modulation.pair(spec.source, to: spec.target, in: project) {
+            case .existing, .preserved: throw Failure.existingPair
+            case .available, .full: break // Check capacity for the entire preset below.
             }
-            guard !known, !kept else { throw Failure.existingPair }
         }
         guard project.modRoutes.count + project.keptRouteCount + specs.count <= Modulation.routeLimit else {
             throw Failure.capacity
