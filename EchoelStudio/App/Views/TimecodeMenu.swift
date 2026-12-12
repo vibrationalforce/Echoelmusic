@@ -71,6 +71,8 @@ struct TimecodeMenu: View {
                 Text(error)
             } else if let chosen = engine.timecodeChase.chased, !available.contains(where: { $0.id == chosen }) {
                 Text("Waiting for the selected MIDI source to reconnect.")
+            } else if engine.timecodeChase.chased != nil, engine.timecodeChase.pausedForAudio {
+                Text("Audio paused. Check the output and press Play to resume timecode.")
             } else if available.isEmpty {
                 Text("No MIDI timecode sources connected.")
             }

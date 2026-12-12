@@ -24,6 +24,15 @@ final class MTCChaseInput {
             engine?.timecodeRuns = isLocked
         }
     }
+    private(set) var pausedForAudio = false
+
+    func setAudioHold(_ held: Bool) {
+        guard pausedForAudio != held else { return }
+        pausedForAudio = held
+        receiver.setAudioHold(held)
+        if held { isLocked = false }
+    }
+
     private(set) var lastError: String?
 
     @ObservationIgnored weak var engine: AudioEngine?
@@ -202,6 +211,8 @@ final class MTCChaseInput {
                 isLocked = true
                 engine.seek(toSeconds: seconds + along + engine.outputLatencySeconds)
                 engine.play()
+                // A failed activation must not be retried on every quarter-frame series.
+                if !engine.isPlaying { setAudioHold(true) }
                 return
             }
             switch receiver.correction(gap: seconds - heard) {
