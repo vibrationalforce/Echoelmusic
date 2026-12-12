@@ -59,6 +59,71 @@ final class MIDIFileImportTests: XCTestCase {
         XCTAssertEqual(content.timeSignature, TimeSignature(3, 4))
     }
 
+    @MainActor
+    func testImportedMarkerMapSurvivesASecondExportAndSingleUndo() async throws {
+        let start: [UInt8] = [0, 0xFF, 6, 3, 0x49, 0x6E, 0x74]
+        let drop = Array("Übergang 🌀".utf8)
+        let cues = join(start, vlq(960), [0xFF, 6, UInt8(drop.count)], drop)
+        let keys: [UInt8] = [0, 0x90, 60, 120, 120, 0x80, 60, 0]
+        let bytes = file(format: 1, division: 480, tracks: [cues, keys])
+        let content = try MIDIFileImport.read(bytes)
+        let expected = [Marker(tick: 0, name: "Int"), Marker(tick: 1920, name: "Übergang 🌀")]
+        let empty = Project(tempo: 120)
+        let store = ProjectStore(project: empty)
+        try store.perform(MIDIFileImport.commands(for: content, fileName: "Live", in: empty), title: "Import MIDI")
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+        XCTAssertEqual(reopened.markers, expected)
+        let second = try MIDIFileImport.read(MIDIFile.data(for: reopened))
+        var copy = empty
+        for command in try MIDIFileImport.commands(for: second, fileName: "Copy", in: copy) {
+            try command.apply(to: &copy)
+        }
+        XCTAssertEqual(copy.markers, expected)
+        store.undo()
+        XCTAssertEqual(store.project, empty)
+        store.redo()
+        XCTAssertEqual(store.project, reopened)
+    }
+
+    func testMarkerImportPreservesExistingCuesAndSkipsDuplicateOrBlankLabels() throws {
+        let events: [UInt8] = [0, 0xFF, 6, 1, 65, 0, 0xFF, 6, 1, 66, 1, 0xFF, 6, 1, 32,
+                               1, 0xFF, 6, 1, 67, 0, 0x90, 60, 100, 120, 0x80, 60, 0]
+        let parsed = try MIDIFileImport.read(file(format: 0, division: 960, tracks: [events]))
+        for existing in [false, true] {
+            var project = Project(tempo: 120)
+            if existing { try Command.addMarker(at: 0, name: "My cue").apply(to: &project) }
+            for command in try MIDIFileImport.commands(for: parsed, fileName: "Live", in: project) {
+                try command.apply(to: &project)
+            }
+            XCTAssertEqual(project.markers, [Marker(tick: 0, name: existing ? "My cue" : "A"),
+                                             Marker(tick: 2, name: "C")])
+            let before = project.markers
+            for command in try MIDIFileImport.commands(for: parsed, fileName: "Layer", in: project) {
+                try command.apply(to: &project)
+            }
+            XCTAssertEqual(project.markers, before)
+        }
+    }
+
+    func testConductorMarkerBudgetIsSharedAndLayeringKeepsTheRuler() throws {
+        var cues: [UInt8] = []
+        for _ in 0..<Marker.maximumCount { cues += [1, 0xFF, 6, 1, 65] }
+        let notes: [UInt8] = [0, 0xFF, 6, 1, 66, 0, 0x90, 60, 120, 120, 0x80, 60, 0]
+        let all = try MIDIFileImport.read(file(format: 1, division: 960, tracks: [cues, notes]))
+        XCTAssertEqual(all.markers.count, Marker.maximumCount)
+        XCTAssertEqual(all.markers.first?.tick, 1)
+        let layer = try MIDIFileImport.read(file(format: 0, division: 960, tracks: [notes]))
+        var project = Project(tempo: 120)
+        for command in try MIDIFileImport.commands(for: layer, fileName: "Lead", in: project) {
+            try command.apply(to: &project)
+        }
+        let first = project.markers
+        for command in try MIDIFileImport.commands(for: all, fileName: "Pad", in: project) {
+            try command.apply(to: &project)
+        }
+        XCTAssertEqual(project.markers, first)
+    }
+
     func testTicksAreScaledToTheDocumentResolution() throws {
         // 96 per quarter: a quarter note at the second beat lands on 960, one quarter long.
         let track = join(vlq(96), [0x90, 60, 100], vlq(96), [0x80, 60, 0])
