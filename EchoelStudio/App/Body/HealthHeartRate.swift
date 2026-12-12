@@ -168,7 +168,7 @@ final class HealthHeartRate {
     }
 
     private func glideTowardsPulse() {
-        guard let target = pulse.value else {
+        guard let target = pulse.freshValue(at: nowMilliseconds) else {
             if gliding != nil {
                 gliding = nil
                 output?.set(.heartRate, nil, mayLeaveDevice: false)

@@ -84,8 +84,7 @@ final class CameraPulseSource {
     @ObservationIgnored private var gliding: [ModulationSource: Double] = [:]
     /// Frames per second the loop actually drains, smoothed; seeded at the nominal rate so a
     /// fresh start never reads as a stall.
-    @ObservationIgnored private var inboundRate: Double = 15
-    @ObservationIgnored private var loopTicks = 0
+    @ObservationIgnored private var cadence = CameraFrameCadence(startedAt: 0)
     /// When the cue became `.finding` and stayed there, in host milliseconds; 0 while it is not.
     @ObservationIgnored private var findingSince: Int64 = 0
     @ObservationIgnored private var stallWasRhythmless: Bool?
@@ -256,8 +255,7 @@ final class CameraPulseSource {
         capture.setTorch(true)
         analyzer.start()
         exposure.reset()
-        inboundRate = 15
-        loopTicks = 0
+        cadence = CameraFrameCadence(startedAt: ProcessInfo.processInfo.systemUptime)
         tick = 0
         status = .measuring
         cue = .coverLens
@@ -292,8 +290,7 @@ final class CameraPulseSource {
         beatHistory = CameraBeatHistory(maximumAgeSeconds: PulseAnalyzer.maximumCaptureGapSeconds)
         findingSince = 0
         stallWasRhythmless = nil
-        inboundRate = 15
-        loopTicks = 0
+        cadence = CameraFrameCadence(startedAt: ProcessInfo.processInfo.systemUptime)
     }
 
     static func words(for error: Error) -> String {
@@ -363,16 +360,14 @@ final class CameraPulseSource {
     }
 
     /// One tick: the frames since the last one into the analyzer, in order and with their capture
-    /// times; then the exposure policy, the cue, and every tenth tick the channel.
+    /// times; then the exposure policy, the cue, and the channel on acquisition or every tenth tick.
     private func poll() {
         guard status == .measuring || status == .interrupted, let capture else { return }
         let drained = capture.samples.drain()
         for sample in drained {
             analyzer.process(red: sample.red, green: sample.green, blue: sample.blue, at: sample.time)
         }
-        loopTicks += 1
-        let seconds = Double(Self.tickMilliseconds) / 1_000
-        inboundRate = inboundRate * 0.9 + Double(drained.count) / seconds * 0.1
+        cadence.record(count: drained.count, lastFrame: drained.last?.time, at: ProcessInfo.processInfo.systemUptime)
         apply(.tick)
         guard status == .measuring else { return }
 
@@ -381,11 +376,12 @@ final class CameraPulseSource {
         if !drained.isEmpty { steerExposure(capture, trusted: trusted) }
         let uptime = ProcessInfo.processInfo.systemUptime
         let measuredAt = analyzer.trustedMeasurementTime(at: uptime)
-        let enoughFrames = loopTicks < 50 || inboundRate >= Self.minMeasurableInboundHz
+        let enoughFrames = cadence.warmingUp || cadence.rate >= Self.minMeasurableInboundHz
         updateCue(trusted: measuredAt != nil && enoughFrames)
 
         tick += 1
-        guard tick % Self.publishEveryTicks == 0 else { return }
+        // A trustworthy new measurement can restore a missing source immediately.
+        guard tick % Self.publishEveryTicks == 0 || pulse.freshValue(at: Int64(uptime * 1_000)) == nil else { return }
         // A camera throttled to a trickle cannot carry the pulse band: publish nothing, and the
         // channel runs stale by itself.
         guard enoughFrames else { return }
@@ -438,7 +434,9 @@ final class CameraPulseSource {
     /// know: how long a clean contact has produced nothing. Assigned only on change.
     private func updateCue(trusted: Bool) {
         var next: PulseCue
-        if trusted, analyzer.estimatedBPM > 0 {
+        if cadence.waitingForFrames {
+            next = .noFrames
+        } else if trusted, analyzer.estimatedBPM > 0 {
             next = .locked
         } else if capture?.isTorchUnavailable == true {
             next = .noLight

@@ -56,3 +56,33 @@ public struct CameraFrameRecovery: Sendable {
         return .rebuild
     }
 }
+
+/// Tracks delivered frames on the same monotonic clock as capture. A delayed main actor
+/// can drain several seconds of frames at once. A burst is not an increase in frame rate.
+public struct CameraFrameCadence: Sendable {
+    private let started: Double
+    private var previous: Double
+    private var latest: Double?
+    public private(set) var rate: Double = 15
+
+    public init(startedAt time: Double) {
+        started = time
+        previous = time
+    }
+
+    /// The cue changes earlier than the session watchdog. A frozen frame says nothing
+    /// about finger placement. The channel's measurement expiry is independent.
+    public var waitingForFrames: Bool { previous - (latest ?? started) > 1 }
+    public var warmingUp: Bool { previous - started < 5 }
+
+    public mutating func record(count: Int, lastFrame: Double?, at now: Double) {
+        guard now.isFinite, now > previous else { return }
+        let seconds = now - previous
+        previous = now
+        let valid = count > 0 && lastFrame.map { $0.isFinite && $0 <= now && $0 > (latest ?? started) } == true
+        if valid { latest = lastFrame }
+        // Match the former 10% update at 100 ms. A late poll spans more of the window.
+        let weight = min(1, seconds)
+        rate = rate * (1 - weight) + (valid ? Double(count) * (weight / seconds) : 0)
+    }
+}
