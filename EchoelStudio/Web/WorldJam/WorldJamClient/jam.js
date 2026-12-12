@@ -75,14 +75,14 @@
       return;
     }
     if (!s.ready) {
-      status("Link timing ready. Your partner’s pads play one bar later.");
+      status(s.mode === "bar" ? "Link ready. Your partner’s pads play one bar later." : "Link ready. Your partner’s pads play on arrival.");
       s.ready = true;
     }
     const barMs = 240000 / s.bpm;
     ui("timing").textContent = "Round trip " + Math.round(best.rtt) +
       " ms · clock estimate ±" + Math.ceil(best.rtt / 2) +
-      " ms at the probe · pad delay 1 bar (" + Math.round(barMs) + " ms at " + s.bpm +
-      " BPM) · late notes skipped " + s.late + ". Microphone audio follows the network.";
+      " ms at the probe · " + (s.mode === "bar" ? "pad delay 1 bar (" + Math.round(barMs) + " ms at " + s.bpm + " BPM)" :
+      "live pads on arrival") + " · late notes skipped " + s.late + ". Microphone audio follows the network.";
     ui("click").disabled = s.hostAnchor === null;
   }
 
@@ -120,13 +120,22 @@
       if (!s.host && Number.isFinite(m.anchor)) s.hostAnchor = m.anchor;
       updateTiming(s);
     } else if (m.type === "pad" && Number.isInteger(m.key) && m.key >= 0 && m.key < pitches.length &&
-               Number.isFinite(m.at) && Number.isSafeInteger(m.id) && m.id > s.lastPad) {
-      s.lastPad = m.id;
+               Number.isFinite(m.at) && Number.isSafeInteger(m.id) && m.id > 0) {
+      // Unordered delivery keeps the next strike moving if a packet disappears.
+      if (m.id <= s.lastPad - 128 || s.seenPads.has(m.id)) return;
+      s.lastPad = Math.max(s.lastPad, m.id);
+      s.seenPads.add(m.id);
+      for (const id of s.seenPads) if (id <= s.lastPad - 128) s.seenPads.delete(id);
       const best = clock(s);
       if (!best || context?.state !== "running") return;
       const bar = 240000 / s.bpm;
-      const ahead = m.at - best.offset + bar - arrival;
-      if (ahead < 12 || ahead > bar + best.rtt / 2 + 25) {
+      const playedAt = m.at - best.offset;
+      if (s.mode === "live" && arrival - playedAt <= bar && playedAt <= arrival + best.rtt / 2 + 25) {
+        pitch(m.key, context.currentTime);
+        return;
+      }
+      const ahead = playedAt + bar - arrival;
+      if (s.mode === "live" || ahead < 12 || ahead > bar + best.rtt / 2 + 25) {
         s.late++;
         updateTiming(s);
         return;
@@ -171,10 +180,10 @@
     return {iceTransportPolicy: "relay", iceServers: [{urls, username: ui("user").value, credential: ui("pass").value}]};
   }
 
-  function begin(host, bpm) {
+  function begin(host, bpm, mode) {
     if (!window.RTCPeerConnection) throw new Error("WebRTC is unavailable. Open World Jam in a supported browser.");
     const pc = new RTCPeerConnection(iceConfig());
-    const s = {pc, host, bpm, probes: [], pending: new Map(), serial: 0, lastProbe: 0, nextPad: 0,
+    const s = {pc, host, bpm, mode, seenPads: new Set(), probes: [], pending: new Map(), serial: 0, lastProbe: 0, nextPad: 0,
                lastPad: 0, lastClick: -1, hostAnchor: null, late: 0, windowStart: now(), messages: 0};
     session = s;
     ui("setup").disabled = true;
@@ -188,9 +197,9 @@
     };
     pc.ontrack = event => {
       if (session !== s || event.track.kind !== "audio") return;
-      s.remote?.disconnect();
-      s.remote = context.createMediaStreamSource(new MediaStream([event.track]));
-      s.remote.connect(context.destination);
+      const player = ui("partner-audio");
+      player.srcObject = new MediaStream([event.track]);
+      player.play().catch(() => { if (session === s) ui("listen").hidden = false; });
     };
     pc.ondatachannel = event => wireChannel(s, event.channel);
     return s;
@@ -217,7 +226,7 @@
     if (session !== s) return;
     const {type, sdp} = s.pc.localDescription;
     if (!sdp.includes("a=candidate:")) throw new Error("No usable network address was found. Check your discovery or TURN server.");
-    ui("outgoing").value = JSON.stringify({v: 1, type, bpm: s.bpm, sdp});
+    ui("outgoing").value = JSON.stringify({v: 1, type, bpm: s.bpm, mode: s.mode, sdp});
     ui("outbox").hidden = false;
     ui("code-label").textContent = s.host ? "Your invitation" : "Your reply";
     status(s.host ? "Send your invitation privately. Then paste your partner’s reply and use their code." :
@@ -233,6 +242,7 @@
     if (code?.v !== 1 || !["offer", "answer"].includes(code.type) || typeof code.sdp !== "string" ||
         !Number.isInteger(code.bpm) || code.bpm < 40 || code.bpm > 240)
       throw new Error("Paste a complete World Jam invitation or reply.");
+    if (!["bar", "live"].includes(code.mode)) throw new Error("Use the same World Jam version on both devices.");
     return code;
   }
 
@@ -244,16 +254,17 @@
     try {
       const code = host ? null : readCode();
       const bpm = host ? Number(ui("tempo").value) : code.bpm;
+      const mode = host ? ui("mode").value : code.mode;
       if (!Number.isInteger(bpm) || bpm < 40 || bpm > 240) throw new Error("Choose a whole tempo from 40 to 240 BPM.");
       await enableAudio();
       if (host || code.type === "offer") {
         if (session) throw new Error("End the current connection before using another invitation.");
-        owner = begin(host, bpm);
+        owner = begin(host, bpm, mode);
         created = true;
         status("Gathering connection details…");
         if (host) {
           owner.audio = owner.pc.addTransceiver("audio", {direction: "sendrecv"});
-          wireChannel(owner, owner.pc.createDataChannel("echoel-jam-v1"));
+          wireChannel(owner, owner.pc.createDataChannel("echoel-jam-v1", {ordered: false, maxRetransmits: 0}));
           await localCode(owner, await owner.pc.createOffer());
         } else {
           await owner.pc.setRemoteDescription({type: code.type, sdp: code.sdp});
@@ -261,10 +272,11 @@
           if (!owner.audio) throw new Error("The invitation has no audio connection.");
           owner.audio.direction = "sendrecv";
           ui("tempo").value = bpm;
+          ui("mode").value = mode;
           await localCode(owner, await owner.pc.createAnswer());
         }
       } else {
-        if (!owner?.host || owner.pc.signalingState !== "have-local-offer" || bpm !== owner.bpm)
+        if (!owner?.host || owner.pc.signalingState !== "have-local-offer" || bpm !== owner.bpm || mode !== owner.mode)
           throw new Error("A reply belongs on the device that created its invitation.");
         await owner.pc.setRemoteDescription({type: code.type, sdp: code.sdp});
         if (session === owner && owner.channel?.readyState !== "open") status("Joining your partner…");
@@ -282,7 +294,10 @@
       clearInterval(s.timer);
       s.cancelGather?.();
       s.stream?.getTracks().forEach(track => track.stop());
-      s.remote?.disconnect();
+      const player = ui("partner-audio");
+      player.pause();
+      player.srcObject = null;
+      ui("listen").hidden = true;
       s.channel?.close();
       s.pc.close();
     }
@@ -303,6 +318,11 @@
     ui("timing").textContent = "Link timing appears after connection.";
     status(message);
   }
+
+  ui("listen").onclick = async () => {
+    try { await ui("partner-audio").play(); ui("listen").hidden = true; }
+    catch { status("Playback is paused by your browser. Allow audio and tap Hear partner again."); }
+  };
 
   ui("mic").onclick = async () => {
     const s = session;

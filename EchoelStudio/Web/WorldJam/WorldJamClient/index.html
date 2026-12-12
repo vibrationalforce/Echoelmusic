@@ -8,10 +8,12 @@
 </head>
 <body><main>
 <header><span>Echoelmusic</span><h1>World Jam</h1>
-<p>Play your pads locally. Your partner hears each note in the same position one bar later. For live instruments, you can share microphone audio at the link’s natural delay.</p></header>
+<p>Play your pads locally. Choose when your partner hears them. For live instruments, you can share microphone audio at the link’s natural delay.</p></header>
 <section aria-labelledby="pair-title"><h2 id="pair-title">Connect two players</h2>
 <p>Both players open World Jam. Exchange the invitation and reply privately. These codes include connection details and may reveal your network address to your partner.</p>
 <fieldset id="setup"><label for="tempo">Host tempo (BPM, 4/4)</label><input id="tempo" type="number" min="40" max="240" value="150" step="1">
+<label for="mode">Partner’s pad timing</label><select id="mode">
+<option value="bar">One bar later · keep the groove</option><option value="live">Live · play on arrival</option></select>
 <details><summary>Network settings</summary>
 <label for="route">Connection method</label><select id="route"><option value="internet">Internet · Google STUN</option><option value="local">Local network · direct</option><option value="relay">Private TURN relay · relay only</option></select>
 
@@ -31,6 +33,7 @@
 <button data-key="0">C</button><button data-key="1">D</button><button data-key="2">E</button><button data-key="3">G</button>
 <button data-key="4">A</button><button data-key="5">C ↑</button><button data-key="6">D ↑</button><button data-key="7">E ↑</button>
 </div><div class="actions"><button id="click" aria-pressed="false" disabled>Metronome</button><button id="mic" aria-pressed="false" disabled>Share microphone</button></div>
+<audio id="partner-audio" autoplay playsinline></audio><button id="listen" hidden>Hear partner’s microphone</button>
 <p id="timing">Link timing appears after connection. Headphones are recommended for live audio.</p>
 </section></main>
 <script src="jam.js"></script></body></html>

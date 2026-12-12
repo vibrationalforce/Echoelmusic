@@ -2,6 +2,9 @@
 import argparse
 import asyncio
 import json
+import math
+import struct
+import wave
 from pathlib import Path
 import subprocess
 import sys
@@ -69,10 +72,52 @@ async def wait_clock(page):
     await page.wait_for_function("document.querySelector('#timing').textContent.includes('Round trip')")
 
 
-async def test(options, url):
+async def check_microphone(page):
+    player = page.locator("#partner-audio")
+    if await page.locator("#listen").is_visible():
+        await page.click("#listen")
+    await page.wait_for_function("""async () => [...(await pcs.at(-1).getStats()).values()]
+        .some(s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.totalAudioEnergy > 0)""")
+    # Capture the media element that plays to the listener. Decode its audio and
+    # compare the injected 330 Hz tone with a frequency absent from the source.
+    levels = await player.evaluate("""async el => {
+        if (el.paused || el.muted || !el.volume) throw Error('Remote player is silent');
+        const recorder = new MediaRecorder(el.captureStream(), {mimeType:'audio/webm;codecs=opus'});
+        const chunks = [];
+        recorder.ondataavailable = e => chunks.push(e.data);
+        const done = new Promise((resolve, reject) => {
+          recorder.onstop = resolve;
+          recorder.onerror = e => reject(e.error);
+        });
+        recorder.start();
+        await new Promise(resolve => setTimeout(resolve, 1100));
+        recorder.stop();
+        await done;
+        const decoder = new AudioContext();
+        try {
+          const buffer = await decoder.decodeAudioData(await new Blob(chunks).arrayBuffer());
+          const pcm = buffer.getChannelData(0);
+          const length = Math.min(Math.floor(buffer.sampleRate / 5), pcm.length >> 1);
+          const start = pcm.length >> 1;
+          return [330, 1000].map(hz => {
+            let re = 0, im = 0;
+            for (let i = 0; i < length; i++) {
+              const phase = i * 2 * Math.PI * hz / buffer.sampleRate;
+              re += pcm[start+i] * Math.cos(phase);
+              im += pcm[start+i] * Math.sin(phase);
+            }
+            return 2 * Math.hypot(re, im) / length;
+          });
+        } finally { await decoder.close(); }
+    }""")
+    assert levels[0] > max(0.001, levels[1] * 8), levels
+    print(f"Remote player PCM: 330 Hz {levels[0]:.4f}, 1 kHz {levels[1]:.5f}")
+
+
+async def test(options, url, microphone):
     async with async_playwright() as pw:
         launch = dict(executable_path=options.chromium, args=[
-            "--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+            "--no-sandbox", "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={microphone}", "--use-fake-ui-for-media-stream",
             "--allow-loopback-in-peer-connection", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
         ])
         browsers = [await pw.chromium.launch(**launch) for _ in range(2)]
@@ -137,17 +182,33 @@ async def test(options, url):
             await host.click("#click")
             await host.click("#mic")
             await host.wait_for_function("document.querySelector('#mic').getAttribute('aria-pressed') === 'true'")
-            await guest.wait_for_function("""async () => [...(await pcs[0].getStats()).values()]
-                .some(s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.totalAudioEnergy > 0)""")
-            await guest.wait_for_function("sounding.length > 0")
+            await check_microphone(guest)
             await host.evaluate("window.testMic = pcs[0].getSenders().find(s => s.track).track")
             await host.click("#mic")
             assert await host.evaluate("testMic.readyState === 'ended'")
             await guest.click("#mic")
             await guest.wait_for_function("document.querySelector('#mic').getAttribute('aria-pressed') === 'true'")
+            await check_microphone(host)
             await guest.evaluate("window.testMic = pcs[0].getSenders().find(s => s.track).track")
             await host.click("#leave")
             await guest.wait_for_function("document.querySelector('#leave').hidden && testMic.readyState === 'ended'")
+            # Rejoin with a fresh code in live mode. 220 ms of simulated transit
+            # should be audible here, with none of the intentional extra bar.
+            await host.select_option("#mode", "live")
+            await host.click("#host")
+            await guest.fill("#incoming", await code(host))
+            await guest.click("#accept")
+            await host.fill("#incoming", await code(guest))
+            await host.click("#accept")
+            await asyncio.gather(wait_clock(host), wait_clock(guest))
+            await host.evaluate("window.noteDelay = 220")
+            await guest.evaluate("sounding.length = 0")
+            await host.locator('[data-key="4"]').click()
+            await guest.wait_for_function("sounding.length > 0")
+            live_delay = await guest.evaluate("sounding[0]") - await host.evaluate("struck")
+            assert 180 < live_delay < 550, live_delay
+            print(f"Live pad with 220 ms injected delay: {live_delay:.1f} ms")
+            await host.click("#leave")
             assert not errors, errors
             print("ICE path:", json.dumps(candidates), "· bidirectional pads, late drop, live microphone and teardown passed")
         finally:
@@ -164,4 +225,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         portable = Path(tmp) / "WorldJam.html"
         subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "WorldJam/standalone.py", portable], check=True)
-        asyncio.run(test(options, portable.as_uri()))
+        microphone = Path(tmp) / "microphone.wav"
+        with wave.open(str(microphone), "wb") as wav:
+            wav.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            wav.writeframes(b"".join(struct.pack("<h", round(8192 * math.sin(2 * math.pi * 330 * i / 48000)))
+                                     for i in range(48000)))
+        asyncio.run(test(options, portable.as_uri(), microphone))
