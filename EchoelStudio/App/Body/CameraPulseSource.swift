@@ -109,12 +109,20 @@ final class CameraPulseSource {
 
     var isOn: Bool { status != .off }
 
+    var canRetry: Bool {
+        switch status {
+        case .unavailable, .denied: true
+        case .off, .starting, .measuring, .interrupted: false
+        }
+    }
+
     // MARK: - On and off
 
     /// The musician chose the camera. Asks for access the first time, then opens the camera and
     /// lights the flash. A build without the camera permission text refuses here, visibly, instead
     /// of letting iOS end the app at the first access.
     func start() {
+        if canRetry { stop() }
         guard !isOn else { return }
         noteLifecycle(lifecycle.start(at: nowMilliseconds))
         guard CameraCapture.hasUsageDescription else {
@@ -127,18 +135,15 @@ final class CameraPulseSource {
         let run = generation
         suspended = false
         carry(arbitration.choosePulse())
+        for event in arbitration.pulseStart(permission: CameraCapture.permission()) { apply(event) }
         if takeHoldsCamera {
-            // Production wins: the pulse is on, and waits for the camera.
             suspended = true
             status = .interrupted
-            apply(.start(.camera, CameraCapture.permission()))
-            apply(.suspend)
             return
         }
         status = .starting
-        apply(.start(.camera, CameraCapture.permission()))
         Task { @MainActor [weak self] in
-            await self?.open(run: run, resuming: false)
+            await self?.open(run: run)
         }
     }
 
@@ -217,18 +222,17 @@ final class CameraPulseSource {
         status = .starting
         apply(.resume)
         Task { @MainActor [weak self] in
-            await self?.open(run: run, resuming: true)
+            await self?.open(run: run)
         }
     }
 
     /// Ask, open, light, run the loops — unless a stop or another start came first.
-    private func open(run: UInt64, resuming: Bool) async {
+    private func open(run: UInt64) async {
         let granted = await CameraCapture.requestAccess()
         guard run == generation, isOn else { return }
-        if !resuming {
-            apply(.permission(granted ? .granted : .denied, source: .camera, epoch: pulse.epoch))
-        }
+        apply(.permission(granted ? .granted : .denied, source: .camera, epoch: pulse.epoch))
         guard granted else {
+            stop()
             status = .denied
             cue = .cameraDenied
             return
@@ -245,6 +249,7 @@ final class CameraPulseSource {
                 return
             }
             log.warning("camera pulse could not start: \(String(describing: error), privacy: .public)")
+            stop()
             status = .unavailable(Self.words(for: error))
             return
         }
@@ -328,13 +333,10 @@ final class CameraPulseSource {
             if status != .measuring { status = .measuring }
         case .failed(let reason):
             noteLifecycle(lifecycle.measures(false, at: nowMilliseconds, losing: .failed))
-            generation &+= 1
-            closeCamera()
-            apply(.stop)
-            forgetTake()
-            beatsPerMinute = nil
+            // Release the lens and the request together. A subsequent video take
+            // must never resume a stopped channel or turn its torch back on.
+            stop()
             status = .unavailable(reason)
-            cue = .coverLens
         }
     }
 

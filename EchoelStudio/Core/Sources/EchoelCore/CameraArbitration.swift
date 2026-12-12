@@ -54,6 +54,14 @@ public struct CameraArbitration: Equatable, Sendable {
         }
     }
 
+    /// Called only on an explicit selection. A previous capture interruption can
+    /// outlive Off in BodyChannel. Only a current take should keep the new run suspended.
+    public func pulseStart(permission: BodyChannel.Permission) -> [BodyChannel.Event] {
+        guard pulseChosen else { return [] }
+        let start = BodyChannel.Event.start(.camera, permission)
+        return holder == .take ? [start, .suspend] : [.resume, start]
+    }
+
     /// The musician turned the camera pulse off.
     public mutating func dropPulse() -> [Step] {
         guard pulseChosen else { return [] }

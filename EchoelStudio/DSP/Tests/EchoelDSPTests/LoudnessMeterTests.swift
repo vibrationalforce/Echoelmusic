@@ -3,6 +3,32 @@ import XCTest
 @testable import EchoelDSP
 
 final class LoudnessMeterTests: XCTestCase {
+    func testFinalInterSamplePeakDoesNotDependOnPaddingOrAPreviousRead() {
+        for left in [true, false] {
+            var meter = LoudnessMeter(sampleRate: 48_000)
+            let sound: [Float] = [0.5, 0.5]
+            let silence = [Float](repeating: 0, count: 12)
+            meter.process(left: left ? sound : silence, right: left ? silence : sound, count: 2)
+            let atEnd = meter.truePeak
+            XCTAssertEqual(atEnd, -4.02, accuracy: 0.1)
+            XCTAssertEqual(meter.truePeak, atEnd)
+            meter.process(left: silence, right: silence, count: silence.count)
+            XCTAssertEqual(meter.truePeak, atEnd, accuracy: 1e-6)
+        }
+
+        // Reading an unfinished stream must not insert actual silence.
+        var chunked = LoudnessMeter(sampleRate: 48_000)
+        var whole = LoudnessMeter(sampleRate: 48_000)
+        let pair: [Float] = [0.5, 0.5]
+        for _ in 0..<4 {
+            chunked.process(left: pair, right: pair, count: 2)
+            _ = chunked.truePeak
+        }
+        let eight = [Float](repeating: 0.5, count: 8)
+        whole.process(left: eight, right: eight, count: 8)
+        XCTAssertEqual(chunked.truePeak, whole.truePeak, accuracy: 1e-6)
+    }
+
     private let rate = 48_000.0
 
     private func measure(seconds: Double, rate: Double = 48_000, _ sample: (Int) -> (Float, Float)) -> LoudnessMeter {

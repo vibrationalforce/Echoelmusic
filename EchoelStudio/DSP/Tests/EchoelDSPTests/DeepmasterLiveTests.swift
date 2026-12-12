@@ -3,6 +3,27 @@ import XCTest
 
 /// Deepmaster Live: the chain with no wait (`Deepmaster/tests/live_test.cpp` of the desktop plug-in).
 final class DeepmasterLiveTests: XCTestCase {
+    func testFastFeedbackAttackCannotExceedTheStaticReductionOnTheFirstFrame() {
+        var settings = Deepmaster.Settings()
+        settings.glueFeedback = true
+        settings.glueMix = 100
+        settings.glueRatio = 10
+        settings.glueAttack = 0.1
+        settings.glueThreshold = -24
+        settings.glueDetectorHighPass = 20
+        settings.glueKnee = 0
+        let peak = 0.5
+        let limit = (20 * log10(peak) - settings.glueThreshold) * (1 - 1 / settings.glueRatio)
+        for rate in [44_100.0, 48_000, 88_200, 96_000, 192_000] {
+            let master = Deepmaster(sampleRate: rate, settings: settings, live: true)
+            let first = master.tick(peak, -peak)
+            let reduction = 20 * log10(peak / abs(first.0))
+            XCTAssertGreaterThan(reduction, 1)
+            XCTAssertLessThanOrEqual(reduction, limit + 0.01, "at \(rate) Hz")
+            XCTAssertEqual(first.0, -first.1, accuracy: 1e-8)
+        }
+    }
+
     private let rate = 48_000.0
 
     private func sine(_ frequency: Double, amplitude: Double, at index: Int) -> Double {

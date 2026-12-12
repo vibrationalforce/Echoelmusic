@@ -16,6 +16,19 @@ final class BodyChannelTests: XCTestCase {
         XCTAssertTrue(StrapConnection.searching.acceptsDiscovery)
     }
 
+    func testStrapRequiresSubscriptionAndRejectsLateValuesAfterTimeout() {
+        let pending = StrapConnection.connecting("A")
+        let live = StrapConnection.connected("A")
+        XCTAssertTrue(pending.awaitingSubscription)
+        XCTAssertFalse(pending.acceptsMeasurement)
+        XCTAssertTrue(live.acceptsMeasurement)
+        XCTAssertFalse(live.awaitingSubscription)
+        for state in [StrapConnection.off, .unavailable, .denied, .searching, .notFound, .lost("A")] {
+            XCTAssertFalse(state.awaitingSubscription)
+            XCTAssertFalse(state.acceptsMeasurement)
+        }
+    }
+
     private typealias Event = BodyChannel.Event
     /// One expected step: state, run, value, outcome.
     private struct Expected {

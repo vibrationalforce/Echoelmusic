@@ -38,3 +38,13 @@ The render comparison uses the 33 static matches at main revision `8adc6e4b`. It
 The simulator may report an installed watch late. The harness registers the companion again after a reboot and reopens the phone once before testing. Success requires matching command results from both devices in the same run. A session activation alone cannot pass.
 
 Review each workflow for the candidate revision. A cancelled, missing or failed run leaves the affected platform open. TestFlight uses its own exact-revision Studio check. A PR merge simulation cannot replace that check. Before broad availability, confirm individual access, actual installation, song compatibility and device results. The website retains its separate beta, purchase and publication decisions.
+
+### Sensor recovery on iPhone
+
+- With the sky camera visible, choose Camera Pulse, make a short video take, switch the pulse off during the take, then finish the take. The torch stays off until a new explicit selection. On retry, accept fresh samples only. Also test denial followed by granting access in Settings.
+- Interrupt the pulse capture until it reports failure. A later video take must leave the failed pulse off and release the lens to the previous owner. Choose Retry Camera Pulse once and confirm that the displayed input and the mapped target recover together.
+- With a Bluetooth test peripheral advertising Heart Rate, withhold the connection, services, characteristics or notification acknowledgement in separate runs. Each setup must allow retry after 20 seconds. An old callback cannot restore a value. Confirm successful notification setup remains live past the deadline and Off clears all mapped values.
+
+### External timecode after losing an audio output
+
+Chase a continuously running MTC sender with headphones connected. Disconnect the headphones and keep sending full and quarter frames, then reconnect the MIDI source. Playback must stay paused with no speaker output or automatic seek. Check the message in Chase MTC. After a successful Play, a fresh timecode sequence can lock again. Test an ordinary timecode Stop and restart separately, with the audio route unchanged.

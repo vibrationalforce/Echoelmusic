@@ -524,7 +524,8 @@ public final class MTCInbox: Sendable {
         return post(Event(hostTime: hostTime, data: 0, fullFrame: frame))
     }
 
-    private let ring = SPSCRing<Event>(capacity: 512, filler: Event(hostTime: 0, data: 0, fullFrame: nil))
+    private static let inboxCapacity = 512
+    private let ring = SPSCRing<Event>(capacity: MTCInbox.inboxCapacity, filler: Event(hostTime: 0, data: 0, fullFrame: nil))
     private let scheduled = Atomic<Bool>(false)
 
     public init() {}
@@ -533,6 +534,14 @@ public final class MTCInbox: Sendable {
     public func post(_ event: Event) -> Bool {
         ring.push(event)
         return !scheduled.exchange(true, ordering: .acquiringAndReleasing)
+    }
+
+    /// Main consumer only. A complete queue is the upper bound even with a busy writer.
+    fileprivate func discardPending() {
+        for _ in 0...Self.inboxCapacity {
+            if next() == nil { break }
+        }
+        sysex.withLock { $0 = MTCSysExReader() }
     }
 
     /// Main thread: the next waiting event; nil clears the ask, so the next post asks again.
@@ -551,6 +560,18 @@ public struct MTCChaseReceiver: Sendable {
 
     public init(start: Timecode) { follower = MTCChase(start: start) }
 
+    private var audioHeld = false
+
+    /// A timecode sender runs continuously, even after an output disappears.
+    /// Discard pre-pause state and queued messages on both sides of the break.
+    /// Reconnecting a MIDI endpoint must not cancel an audio hold.
+    public mutating func setAudioHold(_ held: Bool) {
+        guard audioHeld != held else { return }
+        audioHeld = held
+        follower = MTCChase(start: follower.start)
+        selected?.discardPending()
+    }
+
     public mutating func select(_ input: MTCInbox?) {
         selected = input
         follower = MTCChase(start: follower.start)
@@ -561,6 +582,7 @@ public struct MTCChaseReceiver: Sendable {
         guard input === selected else { return nil }
         follower.start = start
         while let event = input.next() {
+            if audioHeld { continue }
             let action: MTCChase.Action?
             if let frame = event.fullFrame { action = follower.receiveFullFrame(frame) }
             else { action = follower.receiveQuarterFrame(event.data, at: seconds(event.hostTime)) }

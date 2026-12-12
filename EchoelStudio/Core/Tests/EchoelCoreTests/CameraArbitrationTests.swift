@@ -3,6 +3,41 @@ import XCTest
 
 /// One camera, one producer: a take wins over the pulse and gives the camera back (wave W7).
 final class CameraArbitrationTests: XCTestCase {
+    func testOffDuringTakeThenExplicitRetryAcceptsOnlyTheNewRun() throws {
+        var camera = CameraArbitration()
+        var channel = BodyChannel()
+        _ = camera.beginTake()
+        _ = camera.choosePulse()
+        for event in camera.pulseStart(permission: .granted) { _ = try channel.step(event, at: 1) }
+        XCTAssertEqual(channel.state, .suspended)
+        let oldEpoch = channel.epoch
+        _ = camera.dropPulse()
+        _ = try channel.step(.stop, at: 2)
+        XCTAssertEqual(camera.endTake(), [.closeTake])
+        XCTAssertTrue(camera.pulseStart(permission: .granted).isEmpty)
+        _ = camera.choosePulse()
+        for event in camera.pulseStart(permission: .granted) { _ = try channel.step(event, at: 3) }
+        XCTAssertEqual(channel.state, .waiting)
+        for epoch in [oldEpoch, channel.epoch] {
+            _ = try channel.step(.sample(.init(source: .camera, epoch: epoch, sequence: 1,
+                                               capturedMilliseconds: 4, value: 0.6, quality: 1)), at: 4)
+            XCTAssertEqual(channel.value, epoch == oldEpoch ? nil : 0.6)
+        }
+    }
+
+    func testFailedPulseReleasesTheLensAndNeverResumesAfterATake() {
+        var camera = CameraArbitration()
+        _ = camera.wantSky()
+        _ = camera.choosePulse()
+        let retired = camera.generation
+        XCTAssertEqual(camera.dropPulse(), [.closePulse, .openSky])
+        XCTAssertEqual(camera.beginTake(), [.closeSky, .openTake])
+        XCTAssertEqual(camera.endTake(), [.closeTake, .openSky])
+        XCTAssertFalse(camera.isCurrent(retired))
+        XCTAssertEqual(camera.choosePulse(), [.closeSky, .openPulse])
+        XCTAssertEqual(camera.pulseStart(permission: .denied), [.resume, .start(.camera, .denied)])
+    }
+
     func testATakeSuspendsThePulseAndGivesTheCameraBack() {
         var camera = CameraArbitration()
         let opened = camera.choosePulse()

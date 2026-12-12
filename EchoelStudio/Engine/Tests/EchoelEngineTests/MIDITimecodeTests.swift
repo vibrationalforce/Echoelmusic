@@ -364,6 +364,35 @@ final class MIDITimecodeTests: XCTestCase {
         XCTAssertNil(receiver.next(from: fresh, start: start, seconds: Double.init))
     }
 
+    func testTimecodeCannotRestartAPausedOutputUntilPlayEvenAfterReconnect() throws {
+        let start = Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0)
+        var receiver = MTCChaseReceiver(start: start)
+        let old = MTCInbox(), fresh = MTCInbox()
+        let parts = quarterFrames(fromFrame: 90_250, quarters: 32)
+        let frame = MTCFullFrame(timecode: start, rate: .fps25)
+        func send(_ range: Range<Int>, to inbox: MTCInbox) {
+            for i in range { _ = inbox.post(.init(hostTime: UInt64(i + 1), data: parts[i].0, fullFrame: nil)) }
+        }
+        receiver.select(old)
+        send(0..<8, to: old)
+        receiver.setAudioHold(true)
+        send(8..<16, to: old)
+        XCTAssertNil(receiver.next(from: old, start: start, seconds: Double.init))
+        receiver.select(fresh)
+        send(0..<8, to: fresh)
+        XCTAssertNil(receiver.next(from: fresh, start: start, seconds: Double.init))
+        XCTAssertNil(receiver.check(at: 20))
+        _ = fresh.post(.init(hostTime: 9, data: 0, fullFrame: frame))
+        send(8..<15, to: fresh)
+        receiver.setAudioHold(false)
+        send(15..<16, to: fresh)
+        XCTAssertNil(receiver.next(from: fresh, start: start, seconds: Double.init))
+        send(16..<24, to: fresh)
+        let result = try XCTUnwrap(receiver.next(from: fresh, start: start, seconds: { Double($0) / 100 }))
+        guard case .follow = result.action else { return XCTFail("Expected a fresh follow") }
+        XCTAssertEqual(result.hostTime, 24)
+    }
+
     func testReconnectedChaseNeedsItsOwnQuarterFrameSeriesAndTimesOutOnce() throws {
         let start = Timecode(hours: 1, minutes: 0, seconds: 0, frames: 0)
         var receiver = MTCChaseReceiver(start: start)

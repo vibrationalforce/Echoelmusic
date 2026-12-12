@@ -6,6 +6,7 @@ public struct CameraBeatHistory: Sendable {
 
     private let maximumAge: Double
     private var intervals: [Double] = []
+    private var frameSteps: [Double] = []
     private var lastSeen: Double?
     private var lastAccepted: Double?
     private var breathing = BreathEstimator()
@@ -18,6 +19,7 @@ public struct CameraBeatHistory: Sendable {
     /// A later scan may repeat an expired window. Keep the cursor when discarding the old run.
     private mutating func clearRun() {
         intervals.removeAll(keepingCapacity: true)
+        frameSteps.removeAll(keepingCapacity: true)
         lastAccepted = nil
         readings = .init(hrv: nil, coherence: nil)
         breathing.reset()
@@ -47,13 +49,45 @@ public struct CameraBeatHistory: Sendable {
             if let lastAccepted, time - lastAccepted > maximumAge { clearRun() }
             lastAccepted = time
             intervals.append(interval)
+            frameSteps.append(frameMilliseconds)
             breathing.add(intervalMilliseconds: interval, endingAt: time, resolutionMilliseconds: frameMilliseconds)
             changed = true
         }
         if changed {
-            if intervals.count > 64 { intervals.removeFirst(intervals.count - 64) }
-            readings = BeatDerivedSources.readings(rrMs: intervals)
+            if intervals.count > 64 {
+                frameSteps.removeFirst(intervals.count - 64)
+                intervals.removeFirst(intervals.count - 64)
+            }
+            // Only the camera timestamps peaks on a frame grid. A constant period
+            // can look like alternating short and long beats. Leave the modulation
+            // absent while frame rounding alone explains the whole window.
+            if let step = frameSteps.max(), Self.fitsSteadyPeriod(intervals, frame: step) {
+                readings = .init(hrv: nil, coherence: nil)
+            } else {
+                readings = BeatDerivedSources.readings(rrMs: intervals)
+            }
         }
         age(to: now)
+    }
+
+    /// For N beats between two rounded peaks the total timing error is at most
+    /// one frame, regardless of N. Intersect the possible periods of every span.
+    /// The coarsest frame in the retained window also covers a change of rate.
+    /// At most 2,080 spans on the camera polling path, never on the audio thread.
+    private static func fitsSteadyPeriod(_ intervals: [Double], frame: Double) -> Bool {
+        var minimum = 0.0
+        var maximum = Double.infinity
+        let tolerance = frame + 1e-5  // milliseconds, for timestamp subtraction
+        for start in intervals.indices {
+            var elapsed = 0.0
+            for end in start..<intervals.count {
+                elapsed += intervals[end]
+                let count = Double(end - start + 1)
+                minimum = Swift.max(minimum, (elapsed - tolerance) / count)
+                maximum = Swift.min(maximum, (elapsed + tolerance) / count)
+                if minimum > maximum { return false }
+            }
+        }
+        return true
     }
 }

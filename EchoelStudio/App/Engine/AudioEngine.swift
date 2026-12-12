@@ -555,7 +555,7 @@ final class AudioEngine {
                     let wasRecording = self.take != nil || self.hasRecordingIntent?() == true
                     self.outputBreaks &+= 1
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
-                    self.pauseFromOutside(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
+                    self.pauseForAudioChange(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
                     self.interrupted.began(playing: wasPlaying, recording: wasRecording)
                 case .ended:
                     let restart = self.interrupted.ended(shouldResume: options.contains(.shouldResume))
@@ -581,7 +581,7 @@ final class AudioEngine {
                 if lost { self.interrupted = InterruptionPlayback() }
                 if lost, self.isPlaying {
                     self.step("route: output device gone while playing, pausing")
-                    self.pauseFromOutside("Paused: the headphones or the audio interface were disconnected.")
+                    self.pauseForAudioChange("Paused: the headphones or the audio interface were disconnected.")
                 }
                 self.hintWirelessOutput()
                 self.reattachOutputLatency()
@@ -596,7 +596,7 @@ final class AudioEngine {
                 // Only paused, never played on: the musician starts it again (round 4, C6).
                 let wasPlaying = self.isPlaying || self.playingWhenServicesLost
                 self.playingWhenServicesLost = false
-                self.pauseFromOutside(wasPlaying ? "Paused: the audio system restarted. Press Play to go on." : nil)
+                self.pauseForAudioChange(wasPlaying ? "Paused: the audio system restarted. Press Play to go on." : nil)
                 self.replaceEngine()
                 self.resume(after: "media services reset")
             }
@@ -609,7 +609,7 @@ final class AudioEngine {
                 guard let self else { return }
                 self.step("engine: media services lost")
                 if self.isPlaying { self.playingWhenServicesLost = true }
-                self.pauseFromOutside(self.isPlaying ? "Paused: the audio system stopped. Press Play to go on once it is back." : nil)
+                self.pauseForAudioChange(self.isPlaying ? "Paused: the audio system stopped. Press Play to go on once it is back." : nil)
             }
         }
     }
@@ -695,6 +695,13 @@ final class AudioEngine {
     /// Called when Play starts a fresh status line; the document controller drops the last
     /// export's loudness from beside the messages there.
     @ObservationIgnored var onPlay: (() -> Void)?
+    /// External clock Stop and Locate still allow the next timecode run.
+    /// A route loss, interruption or audio fault instead needs a successful Play.
+    private func pauseForAudioChange(_ message: String?) {
+        pauseFromOutside(message)
+        timecodeChase.setAudioHold(true)
+    }
+
     /// Counts `pauseFromOutside`, so `canPlay` can tell that its own repair stopped the song.
     @ObservationIgnored private var pausesFromOutside = 0
 
@@ -735,7 +742,7 @@ final class AudioEngine {
         take.recorder.disarm()
         guard takeLife.phase == .recording else { return }
         step("record: take ends before rebuild")
-        pauseFromOutside("Paused: the audio setup changed, so the take ended. It keeps what it recorded.")
+        pauseForAudioChange("Paused: the audio setup changed, so the take ended. It keeps what it recorded.")
     }
 
     /// Rebuilds the graph after an interruption or a reset. Also when the last start failed: such
@@ -931,7 +938,7 @@ final class AudioEngine {
             // Rebuilt and still silent: the song pauses (a take ends with what it has) and Play
             // becomes Restart audio, the one door that rebuilds a graph the engine calls running.
             step("engine: render still stalled after rebuilds", [("buffers", renderedBuffers)], level: .error)
-            pauseFromOutside("The audio stopped responding, so the song paused. Tap Restart Audio.")
+            pauseForAudioChange("The audio stopped responding, so the song paused. Tap Restart Audio.")
             isStalled = true
         }
     }
@@ -944,7 +951,7 @@ final class AudioEngine {
         lockScreen = LockScreenTransport(play: { [weak self] in
             guard let self, !self.isPlaying else { return }
             self.play()
-        }, pause: { [weak self] in self?.pauseFromOutside(nil) })
+        }, pause: { [weak self] in self?.pauseForAudioChange(nil) })
         updateLockScreen()
     }
 
@@ -1172,7 +1179,7 @@ final class AudioEngine {
                 var resumeTick: Tick?
                 if let old = core {
                     if isPlaying, inputPosition == nil {
-                        pauseFromOutside("The song stopped: the audio interface changed its sample rate. Press Play to go on.")
+                        pauseForAudioChange("The song stopped: the audio interface changed its sample rate. Press Play to go on.")
                     }
                     if let fresh = beforeRateChange?() { project = fresh }
                     resumeTick = project.map {
@@ -1281,7 +1288,7 @@ final class AudioEngine {
                 tellSuspending()
                 suspendedInput = wantsInput
                 if isPlaying {
-                    pauseFromOutside("Audio paused in the background. Return to the app, then press Play.")
+                    pauseForAudioChange("Audio paused in the background. Return to the app, then press Play.")
                 }
                 isStalled = false
                 lastError = "Audio could not start in the background. Return to the app to restart it."
@@ -1386,7 +1393,7 @@ final class AudioEngine {
     /// A delayed writer must never pause another take that already owns this graph.
     private func recordingStopped(_ url: URL, message: String) {
         guard take?.url == url else { return }
-        pauseFromOutside(message)
+        pauseForAudioChange(message)
     }
 
     /// Stops the take and closes its file. Nil when nothing was captured; the empty file is gone.
@@ -1625,6 +1632,7 @@ final class AudioEngine {
             core.play()
         }
         isPlaying = true
+        timecodeChase.setAudioHold(false)
         startLoadWindow()
         watchRendering()
     }

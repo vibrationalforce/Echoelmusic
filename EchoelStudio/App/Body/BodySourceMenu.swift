@@ -54,7 +54,7 @@ struct BodySourceMenu: View {
                     health.stop()
                     camera.start()
                 } label: {
-                    choice("Camera (fingertip on the rear lens)", chosen: camera.isOn)
+                    choice(camera.canRetry ? "Retry Camera Pulse" : "Camera (fingertip on the rear lens)", chosen: camera.isOn)
                 }
                 // Apple Health: read only, never written, never sent off the device. A Watch reading
                 // comes only when Health syncs, which iOS does not time, so it modulates slowly and never

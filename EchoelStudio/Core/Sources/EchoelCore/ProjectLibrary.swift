@@ -85,7 +85,11 @@ public struct ProjectLibrary: Sendable {
                     try? old.write(to: url.appendingPathComponent(Self.previousDocumentName), options: .atomic)
                 } catch {
                     if (error as? ProjectCodec.DecodeError)?.isFromNewerBuild == true { throw error }
-                    // A damaged primary can still be repaired by saving its recovered spare.
+                    // A decode failure does not prove corruption. Preserve the exact bytes
+                    // before replacing anything, even when repairing from the previous save.
+                    // Share Song builds a new package and never copies these local files.
+                    let original = url.appendingPathComponent("project.unreadable-\(UUID().uuidString).json")
+                    try old.write(to: original, options: .withoutOverwriting)
                 }
             }
         }
