@@ -54,8 +54,8 @@
         a { color: var(--text); }
         a:link, a:visited { text-decoration: underline; text-underline-offset: 3px; }
         a:focus-visible, button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
-        .skip-link { position: absolute; left: 16px; top: -48px; padding: 8px 12px; background: var(--text); color: #000; border-radius: 6px; }
-        .skip-link:focus { top: 16px; }
+        .skip-link { position: absolute; left: 16px; top: 0; transform: translateY(-110%); z-index: 2; padding: 8px 12px; background: var(--text); color: #000; border-radius: 6px; }
+        .skip-link:focus { transform: translateY(16px); }
         main { width: min(89%, 640px); margin: 0 auto; padding: 2rem 0 4rem; }
         h1 { font-size: 1.75rem; font-weight: 700; line-height: 1.2; margin-bottom: 8px; }
         .lead { color: var(--dim); margin-bottom: 32px; }

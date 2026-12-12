@@ -1,16 +1,16 @@
 .landing { display: flex; flex-direction: column; }
 .hero { flex: 1; text-align: center; display: flex; flex-direction: column; justify-content: center;
     align-items: center; padding: clamp(2.4rem, 6svh, 6rem) 0; }
-.hero h1 { font-size: clamp(3.9rem, min(20.8vw, 14.5svh), 9.375rem); font-weight: 700;
+.hero h1 { font-size: clamp(min(3.9rem, 29vw), min(20.8vw, 14.5svh), 9.375rem); font-weight: 700;
     line-height: .9; letter-spacing: -.04em; }
 .hero h1 span, .hero h1 em { display: block; }
-.hero h1 em { font-size: max(1.38rem, .27em); font-weight: 400; color: var(--muted);
+.hero h1 em { font-size: clamp(.27em, 1.38rem, .36em); font-weight: 400; color: var(--muted);
     line-height: 1; letter-spacing: .04em; margin: .38em 0 .27em; }
 .lede, .bio { color: var(--muted); font-size: clamp(1.04rem, 1.65vw, 1.34rem); line-height: 1.45; }
 .lede { margin: clamp(1.55rem,4svh,2.7rem) 0 1.4rem; }
-.offer { display: flex; flex-direction: column; align-items: center; }
+.offer { max-width: 100%; display: flex; flex-direction: column; align-items: center; }
 .offer a.button { background: var(--paper); color: var(--bg); display: inline-flex; align-items: center; justify-content: center;
-    font-weight: bold; font-size: 1.065rem; min-height: 54px; padding: .8rem 1.45rem; gap: 1.35rem; border-radius: 50px; border: 0; }
+    font-weight: bold; font-size: 1.065rem; min-height: 54px; max-width: 100%; overflow-wrap: anywhere; padding: .8rem min(1.45rem, 6vw); gap: min(1.35rem, 5vw); border-radius: 50px; border: 0; }
 .offer a.button:focus-visible { outline-color: var(--paper); }
 .offer a.button:hover { background: #d7d7d7; }
 .button svg { width: 1.16em; height: 1.16em; flex: none; }
