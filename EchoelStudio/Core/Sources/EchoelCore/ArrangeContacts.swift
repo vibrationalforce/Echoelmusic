@@ -22,3 +22,17 @@ public final class ArrangeContacts {
 
     public func resetContacts() { active = 0 }
 }
+
+/// Ruler, loop strip and take lanes share the same six-point tap tolerance.
+/// A vertical scroll must never seek, toggle the loop or change a comp.
+public enum ArrangeGesture: Equatable, Sendable {
+    case tap, horizontal, scroll
+
+    public init(dx: Double, dy: Double) {
+        guard dx.isFinite, dy.isFinite, abs(dy) <= max(abs(dx), 6) else {
+            self = .scroll
+            return
+        }
+        self = abs(dx) < 6 ? .tap : .horizontal
+    }
+}
