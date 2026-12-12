@@ -23,6 +23,32 @@ struct AgentView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    #if canImport(FoundationModels)
+                    if #available(iOS 26.0, *), OnDeviceModel.status.isAvailable {
+                        NavigationLink {
+                            EchoelAILanguageView()
+                        } label: {
+                            Text("Ask EchoelAI").frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .accessibilityHint("Describe a song change and review it before applying.")
+                        .accessibilityIdentifier("studio.echoelAI.direct")
+                    }
+                    #endif
+                    NavigationLink {
+                        SongToolsView()
+                    } label: {
+                        Text("Song Tools").frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .accessibilityHint("Choose and preview a change without a language model.")
+                    .accessibilityIdentifier("studio.echoelAI.tools")
+                }
+                .buttonStyle(.bordered)
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+                .background(.bar)
+            }
             .navigationTitle("EchoelAI")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
