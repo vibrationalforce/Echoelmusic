@@ -843,6 +843,40 @@ final class EngineCoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(clocks, 1)
     }
 
+    func testSeekBetweenSixteenthsResumesClockAtTheNextRepresentablePosition() throws {
+        for (start, boundary) in [(3_000, 6_000), (5_999, 6_000), (6_000, 6_000), (6_001, 12_000)] {
+            let engine = core()
+            publish(Project(tempo: 120), to: engine)
+            engine.setClockOutEnabled(true)
+            engine.play()
+            _ = render(engine, frames: 512)
+            while engine.clockOut.pop() != nil {}
+            engine.seek(toSample: Int64(start))
+            _ = render(engine, frames: 6_144, block: 6_144)
+            let messages = Array(sequence(state: engine.clockOut) { $0.pop() })
+            XCTAssertEqual(messages.first?.status, 0xFC)
+            XCTAssertEqual(messages.first?.frame, 0)
+            let resumed = messages.dropFirst().prefix(3)
+            XCTAssertEqual(resumed.map(\.status), [0xF2, 0xFB, 0xF8])
+            XCTAssertEqual(resumed.first?.bytes, [0xF2, UInt8(boundary / 6_000), 0])
+            XCTAssertEqual(resumed.map(\.frame), Array(repeating: boundary - start, count: 3))
+        }
+    }
+
+    func testStopBeforeFirstRepresentableSixteenthCancelsClockResume() throws {
+        let engine = core()
+        publish(Project(tempo: 120), to: engine)
+        engine.setClockOutEnabled(true)
+        engine.seek(toSample: 3_000)
+        engine.play()
+        _ = render(engine, frames: 1_024)
+        XCTAssertNil(engine.clockOut.pop())
+        engine.pause()
+        _ = render(engine, frames: 8_192)
+        XCTAssertEqual(engine.clockOut.pop()?.status, 0xFC)
+        XCTAssertNil(engine.clockOut.pop())
+    }
+
     func testMIDIClockStartsTicks24PerQuarterAndRepositionsOnASeek() throws {
         let s = try song([[]])
         let engine = core()

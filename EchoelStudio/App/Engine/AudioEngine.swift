@@ -318,11 +318,13 @@ final class AudioEngine {
     /// The bars the musician drew on the loop strip; nil loops the whole song. Kept for this song
     /// while the app runs, never in the song file (Law 3); a song opened clears it.
     private(set) var loopRegion: Range<Tick>?
+    @ObservationIgnored private var drawnMeter: MeterMap?
 
     /// Loops `region` instead of the whole song, and turns the loop on; nil goes back to the whole
     /// song.
     func setLoopRegion(_ region: Range<Tick>?) {
         loopRegion = region.flatMap { $0.isEmpty ? nil : $0 }
+        drawnMeter = loopRegion == nil ? nil : (project?.meterMap ?? songMeter)
         if loopRegion != nil, !loopsSong { setLoopsSong(true) } else { applyLoop() }
     }
 
@@ -357,6 +359,13 @@ final class AudioEngine {
     var loopWrapCount: Int64 { core?.wrapCount ?? 0 }
 
     private func applyLoop() {
+        // Follow changes to the document meter, never a guest clock's temporary
+        // meter. Keep the span on which an active take was started until it ends.
+        if take == nil, captureLoop == nil, !freeMIDITake, let region = loopRegion,
+           let old = drawnMeter, let current = project?.meterMap, current != old {
+            loopRegion = ArrangementLoopBars.rebase(region, from: old, to: current)
+            drawnMeter = loopRegion == nil ? nil : current
+        }
         core?.setLoop(loopRuns ? playedLoop : nil)
     }
 

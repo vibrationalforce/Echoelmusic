@@ -103,14 +103,7 @@ trap report_pair_failure EXIT
 
 # Read only state written by this launch. The OS may register the companion after activation.
 phone_reports() {
-  [[ -s "$phone_state" ]] && python3 - "$phone_state" "$run_id" "$1" <<'PYTHON'
-import json
-import sys
-with open(sys.argv[1]) as source:
-    state = json.load(source)
-ready = state["runID"] == sys.argv[2] and state["sessionActivated"] and state["isPaired"]
-sys.exit(0 if ready and state[sys.argv[3]] else 1)
-PYTHON
+  [[ -s "$phone_state" ]] && python3 EchoelStudio/Native/Tests/CI/watch_receipt.py --link "$phone_state" "$run_id" "$1" "${2:-0}"
 }
 start_phone() {
   local phone_output i
@@ -148,7 +141,22 @@ if ! phone_reports watchAppInstalled; then
     # Preserve the activated iPhone across the Watch boot, as in the paired
     # run 48510089782. Killing both processes can discard a live connection
     # while the installation flag still lags. Recover a lost phone once.
-    if ! kill -0 "$phone_pid" 2>/dev/null || ! phone_reports isPaired; then
+    # Do not let a cached state from before reboot count as a fresh paired session.
+    baseline=$(python3 - "$phone_state" <<'PYTHON'
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        sample = json.load(f).get("sample", 0)
+    print(sample if type(sample) is int else 0)
+except (OSError, ValueError):
+    print(0)
+PYTHON
+    )
+    for ((i=0; i<10; i++)); do
+      if ! kill -0 "$phone_pid" 2>/dev/null || phone_reports isPaired "$baseline"; then break; fi
+      sleep 1
+    done
+    if ! kill -0 "$phone_pid" 2>/dev/null || ! phone_reports isPaired "$baseline"; then
       echo "Phone session unavailable after Watch restart. Reactivating before transport."
       start_phone
     fi

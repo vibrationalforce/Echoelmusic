@@ -16,7 +16,7 @@ struct ModulateMenu: View {
     @Environment(HealthHeartRate.self) private var health
     @Environment(PhoneMotionSource.self) private var phoneMotion
     let owner: ParameterAddress.Owner
-    @State private var showPresets = false
+    @Environment(StudioRouter.self) private var router
 
     /// The sources a route can be made from today, with the words the menu uses: a body source's
     /// pulse and what its beat-to-beat intervals carry. HRV needs 8 beats and coherence 16
@@ -53,7 +53,10 @@ struct ModulateMenu: View {
                 }
             }
             if case .track(let id) = owner, project.track(id)?.kind != .video {
-                Button("Mapping Presets…") { showPresets = true }
+                Button("Mapping Presets…") {
+                    guard store.documentGeneration == generation, store.project.track(id) != nil else { return }
+                    router.sheet = .mappingPresets(id)
+                }
             }
             // Prefer a live source. Keep every manual mapping available with sensors off.
             if !measuring.isEmpty {
@@ -87,9 +90,6 @@ struct ModulateMenu: View {
             }
         }
         .disabled(routable.isEmpty)
-        .sheet(isPresented: $showPresets) {
-            if case .track(let id) = owner { MappingPresetView(track: id) }
-        }
     }
 
     /// The menu's first line: which sources a route would follow right now. HRV, coherence and
@@ -230,7 +230,7 @@ extension ModulationRouteSelection {
 }
 
 /// What one route can do: its depth and sign, its polarity, on or off, removed.
-private struct RouteActions: View {
+struct RouteActions: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(NumberPadController.self) private var pad: NumberPadController?

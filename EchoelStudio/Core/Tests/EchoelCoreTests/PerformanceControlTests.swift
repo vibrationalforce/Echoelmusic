@@ -17,6 +17,23 @@ final class PerformanceControlTests: XCTestCase {
         XCTAssertFalse(ticks.contains(8 * bar))
     }
 
+    func testDrawnLoopKeepsBarNumbersThroughMeterEditAndUndo() throws {
+        let span = (2 * bar)..<(4 * bar)
+        let triple = MeterMap(signature: TimeSignature(3, 4))
+        let mixed = MeterMap(signature: .common, changes: [.init(tick: 3 * bar, signature: TimeSignature(7, 8))])
+        for meter in [triple, mixed, common] {
+            let changed = try XCTUnwrap(ArrangementLoopBars.rebase(span, from: common, to: meter))
+            XCTAssertEqual(changed.lowerBound, meter.tick(ofBar: 2))
+            XCTAssertEqual(changed.upperBound, meter.tick(ofBar: 4))
+            let editor = ArrangementLoopBars(region: changed, songBars: 16, visibleBars: 24, meter: meter)
+            XCTAssertEqual(editor.start, 3)
+            XCTAssertEqual(editor.end, 4)
+            XCTAssertEqual(editor.ticks(in: meter), changed)
+            XCTAssertEqual(ArrangementLoopBars.rebase(changed, from: meter, to: common), span)
+        }
+        XCTAssertNil(ArrangementLoopBars.rebase(0..<0, from: common, to: triple))
+    }
+
     func testMeterChangeAndOneBarSelection() throws {
         let meter = MeterMap(signature: .common, changes: [.init(tick: 5 * bar, signature: TimeSignature(7, 8))])
         var selection = ArrangementLoopBars(region: nil, songBars: 1, visibleBars: 10, meter: meter)

@@ -14,6 +14,7 @@ final class StudioIntentBridge {
 
     weak var store: ProjectStore?
     weak var engine: AudioEngine?
+    weak var recording: RecordController?
     weak var documents: DocumentController?
     /// Hands a finished export to the share sheet; set by the studio's root view.
     var share: ((URL) -> Void)?
@@ -206,7 +207,10 @@ struct StopIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try StudioIntentBridge.shared.requireEngine().transportStop()
+        guard let recording = StudioIntentBridge.shared.recording else {
+            throw IntentFailure("Echoelmusic is still opening. Try again in a moment.")
+        }
+        await recording.stopTransport()
         return .result(dialog: "Stopped.")
     }
 }

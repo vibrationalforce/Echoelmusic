@@ -34,6 +34,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     }
     var probeConnection: [String: Bool] {
         ["sceneActive": active, "sessionActivated": session?.activationState == .activated,
+         "companionAppInstalled": session?.activationState == .activated && session?.isCompanionAppInstalled == true,
          "sessionReachable": session?.isReachable == true, "requestPending": pending != nil]
     }
     #endif

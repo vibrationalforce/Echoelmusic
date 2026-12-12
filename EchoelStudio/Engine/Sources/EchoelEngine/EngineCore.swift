@@ -2291,8 +2291,10 @@ public final class EngineCore: @unchecked Sendable {
             return
         }
         if wasPlaying { emit(0xFC, reserving: 0) }
-        let tick = current?.snapshot.time.tick(atSample: playhead) ?? 0
-        clockNeedsResume = !sendClockLocation(tick: tick, offset: 0)
+        // SPP can address only a sixteenth. Firing Continue at an intervening clock
+        // would put the receiver up to five clocks behind. sendClocks queues SPP,
+        // Continue and the first clock at the same sample, including an exact seek.
+        clockNeedsResume = true
     }
 
     private func sendClockLocation(tick: Tick, offset: Int) -> Bool {
@@ -2620,12 +2622,15 @@ public final class EngineCore: @unchecked Sendable {
             below = Swift.max(below, loop.start)
             above = Swift.min(above, loop.end)
         }
-        // A body take can end abruptly at a tick. Evaluate its grid samples on the real tempo
-        // map, including ramps, independently of the boundaries of the current audio buffer.
-        let recordedClock = current?.snapshot.rendersRecordedMotion == true && curve.usesRecordedTime ? current?.snapshot.time : nil
-        let atBelow = curve.gains(at: recordedClock?.position(atSample: below) ?? tick(at: Int(below - mixSample), of: frames))
+        // A buffer can straddle a tempo change and the grid can extend past its end.
+        // Query absolute sample positions for every nonconstant map. The linear
+        // shortcut is exact only at a steady tempo. Recorded edges keep their clock.
+        let mapped = (current?.snapshot.time.tempoMap.segments.count ?? 1) > 1
+        let recorded = current?.snapshot.rendersRecordedMotion == true && curve.usesRecordedTime
+        let gridClock = mapped || recorded ? current?.snapshot.time : nil
+        let atBelow = curve.gains(at: gridClock?.position(atSample: below) ?? tick(at: Int(below - mixSample), of: frames))
         guard sample != below, above > below else { return atBelow }
-        let atAbove = curve.gains(at: recordedClock?.position(atSample: above) ?? tick(at: Int(above - mixSample), of: frames))
+        let atAbove = curve.gains(at: gridClock?.position(atSample: above) ?? tick(at: Int(above - mixSample), of: frames))
         guard sample != above else { return atAbove }
         let t = Float(sample - below) / Float(above - below)
         return (atBelow.0 + (atAbove.0 - atBelow.0) * t, atBelow.1 + (atAbove.1 - atBelow.1) * t)

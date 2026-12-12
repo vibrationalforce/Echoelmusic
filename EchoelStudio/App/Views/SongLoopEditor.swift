@@ -68,7 +68,7 @@ struct SongLoopEditor: View {
                 }
                 .disabled(!editable)
                 if !editable {
-                    Text("Loop changes are locked. Reopen after recording, export or a song change.")
+                    Text("Loop changes are locked. Reopen after recording, export, or a change of song or time signature.")
                 } else if engine.timecodeRuns {
                     Text("Looping resumes when external timecode stops.")
                 }

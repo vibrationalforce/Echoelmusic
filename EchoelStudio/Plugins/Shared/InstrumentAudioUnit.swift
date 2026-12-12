@@ -36,6 +36,7 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
     /// The unloaded bytes survive a low-memory restore until the musician replaces the sample.
     /// Load, restore, host snapshot and kernel replacement use this one off-render lock.
     struct SampleState: Sendable {
+        var request: UInt64 = 0
         var sample: LoadedSample?
         var unloaded: (frames: Data, rate: Double, name: String)?
         var title: String? { sample?.name ?? unloaded?.name }
@@ -43,6 +44,32 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
 
     final class SampleSlot: Sendable {
         fileprivate let state = Mutex(SampleState())
+        // File picks, Clear and host session restores share one order across windows.
+        // Reserve before decoding. The final check and publication share the same lock.
+        func reserve() -> UInt64 {
+            state.withLock { state in
+                state.request &+= 1
+                return state.request
+            }
+        }
+
+        func isCurrent(_ request: UInt64) -> Bool {
+            state.withLock { $0.request == request }
+        }
+
+        // Try only off the audio thread, with the same writer lock as loadLatest.
+        // A sleeping host may not have acknowledged yet. Back off and leave any
+        // remaining hold to the next load or deinit, never poll indefinitely.
+        func reclaim(_ kernel: SamplerKernel, attempt: Int = 0) {
+            guard attempt < 4 else { return }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(50 << (attempt * 2))) {
+                [weak self, weak kernel] in
+                guard let self, let kernel else { return }
+                let done = self.state.withLock { _ in kernel.collectRetiredSamples() }
+                if !done { self.reclaim(kernel, attempt: attempt + 1) }
+            }
+        }
+
         var display: (name: String?, unloaded: Bool) {
             state.withLock { ($0.title, $0.unloaded != nil) }
         }
@@ -228,24 +255,31 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
     deinit { render.ownerAlive.store(false, ordering: .releasing) }
 
     /// Makes `buffer` the sample, or takes the sample away. Off the render thread.
-    func installSample(_ buffer: SampleBuffer?, name: String) {
-        guard acceptsSamples else { return }
-        install(buffer, name: name)
+    @discardableResult
+    func installSample(_ buffer: SampleBuffer?, name: String, request: UInt64) -> Bool {
+        guard acceptsSamples else { return false }
+        return install(buffer, name: name, request: request)
     }
 
     /// Makes `buffer` the sample, or none — keeping `unloaded`, a session's sample the memory
     /// refused, when there is none. The window is told once: two notices could reach it in either
     /// order (ninth night review, 2026-10-23).
-    private func install(_ buffer: SampleBuffer?, name: String,
-                         unloaded: (frames: Data, rate: Double, name: String)? = nil) {
+    @discardableResult
+    private func install(_ buffer: SampleBuffer?, name: String, request: UInt64,
+                         unloaded: (frames: Data, rate: Double, name: String)? = nil) -> Bool {
         let loaded = buffer.map { LoadedSample(buffer: $0, name: name) }
-        sampleSlot.state.withLock { state in
+        let accepted = sampleSlot.state.withLock { state -> Bool in
+            guard request == state.request else { return false }
             state.unloaded = loaded == nil ? unloaded : nil
             state.sample = loaded
             (render.kernel as? any SampleLoadingKernel)?.loadLatest(loaded?.buffer)
+            if let sampler = render.kernel as? SamplerKernel { sampleSlot.reclaim(sampler) }
+            return true
         }
+        guard accepted else { return false }
         let observer = sampleObserver.withLock { $0 }
         observer?()
+        return true
     }
 
     func observeSample(_ observer: (@Sendable () -> Void)?) {
@@ -283,10 +317,11 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         set {
             super.fullState = InstrumentState.forBaseRestore(newValue, subtype: componentDescription.componentSubType)
             guard acceptsSamples else { return }
+            let request = sampleSlot.reserve()
             guard let data = newValue?[StateKey.frames] as? Data, let rate = newValue?[StateKey.rate] as? Double,
                   rate.isFinite, rate > 0, Double(data.count / 4) / rate <= Self.maximumSampleSeconds,
                   data.count / 4 <= Self.maximumSampleFrames else {
-                install(nil, name: "")
+                install(nil, name: "", request: request)
                 return
             }
             // Copied from the session straight into the sample's own memory: held once beside the
@@ -297,11 +332,11 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
                 let buffer = try SampleBuffer(capacity: count, sampleRate: rate) { frames in
                     data.copyBytes(to: frames) / MemoryLayout<Float>.size
                 }
-                install(buffer, name: name)
+                install(buffer, name: name, request: request)
             } catch {
                 // Only the memory refuses here: silent for now, and the session keeps its sample.
                 log.error("sample not loaded at restore: no free memory")
-                install(nil, name: "", unloaded: (frames: data, rate: rate, name: name))
+                install(nil, name: "", request: request, unloaded: (frames: data, rate: rate, name: name))
             }
         }
     }

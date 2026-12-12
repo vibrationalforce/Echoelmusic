@@ -39,6 +39,16 @@ public struct ArrangementLoopBars: Equatable, Sendable {
         return a..<b
     }
 
+    /// Keep a drawn loop on the numbered bars when editing the time signature.
+    /// Return nil rather than moving an out-of-range start to a different bar.
+    public static func rebase(_ region: Range<Tick>, from old: MeterMap, to new: MeterMap) -> Range<Tick>? {
+        guard !region.isEmpty, region.lowerBound >= 0, region.upperBound <= MusicalTime.maximumTick else { return nil }
+        guard old != new else { return region }
+        let bars = Self(region: region, songBars: 1, visibleBars: 1, meter: old)
+        guard bars.start <= new.bar(at: MusicalTime.maximumTick - 1) + 1 else { return nil }
+        return bars.ticks(in: new)
+    }
+
     public enum Tap: Equatable, Sendable {
         case toggle, select(Range<Tick>), ignore
     }

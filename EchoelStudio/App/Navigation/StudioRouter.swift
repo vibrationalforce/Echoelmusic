@@ -23,6 +23,7 @@ enum StudioSheet: Identifiable, Hashable {
     case importClip(TrackID, SceneID)
     /// A track's insert effects.
     case effects(TrackID)
+    case mappingPresets(TrackID)
     case spatialObject(TrackID)
     /// The master's insert effects.
     case masterEffects

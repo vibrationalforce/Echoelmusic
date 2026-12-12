@@ -76,6 +76,7 @@ struct EchoelStudioApp: App {
         // The external display's Field draws from the same store, engine and strap (REC-1).
         ExternalFieldStage.shared.attach(store: store, engine: engine, strap: strap)
         let recording = RecordController(engine: engine, documents: documents, store: store)
+        StudioIntentBridge.shared.recording = recording
         _recording = State(initialValue: recording)
         _watchTransport = State(initialValue: WatchTransportController(engine: engine, recording: recording))
         let writer = ParameterWriter(store: store, engine: engine)

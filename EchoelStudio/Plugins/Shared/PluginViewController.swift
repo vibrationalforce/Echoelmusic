@@ -121,7 +121,9 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
         if let instrument = unit as? InstrumentAudioUnit, instrument.acceptsSamples {
             let slot = instrument.sampleSlot
             let sampler = PluginControlsModel(tree: tree, title: unit.title, isUnlocked: unit.isUnlocked, help: unit.help,
-                                              installSample: { buffer, name in instrument.installSample(buffer, name: name) })
+                                              sampleSlot: slot, installSample: { buffer, name, request in
+                instrument.installSample(buffer, name: name, request: request)
+            })
             // Subscribe before the first read. A delayed notification must display the latest
             // sample even if the host restored two different sessions before this task ran.
             instrument.observeSample { @Sendable [weak sampler] in

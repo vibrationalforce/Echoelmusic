@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reads a Standard MIDI File (format 0 or 1) — the counterpart of `MIDIFile`, which writes one —
-/// and imports notes, controller changes, pitch bend, tempo and meter in one undo step.
+/// and imports notes, controller changes, pitch bend, markers, tempo and meter in one undo step.
 /// Format 0 splits by channel. A format 1 track with channel-wide expression also splits when
 /// needed so one instrument never receives another channel’s bend. Programs, pressure, channel
 /// modes and system exclusive are skipped. Ticks are scaled to the document’s 960 per quarter.
@@ -66,6 +66,8 @@ public enum MIDIFileImport {
         /// Later time signatures, each on a bar line of the one before it; a change the file puts
         /// off a bar line is dropped (a song cannot hold it).
         public var timeSignatureChanges: [TimeSignatureChange] = []
+        /// Named FF 06 events. At a shared document tick the first usable label wins.
+        public var markers: [Marker] = []
     }
 
     // MARK: Reading
@@ -89,6 +91,8 @@ public enum MIDIFileImport {
         var parsed: [ParsedTrack] = []
         var noteCount = 0
         var remainingControls = maximumControls
+        // Bound all chunks together, including conductor tracks that hold no notes.
+        var markers: [Tick: String] = [:]
         while reader.remaining >= 8 {
             let tag = reader.tag()
             let size = try reader.u32()
@@ -96,7 +100,7 @@ public enum MIDIFileImport {
             guard length <= reader.remaining else { throw ReadError.damaged }
             if tag == "MTrk" {
                 var track = ByteReader(bytes: reader.bytes, at: reader.at, end: reader.at + length)
-                let one = try parseTrack(&track, division: Int64(division), remainingControls: &remainingControls)
+                let one = try parseTrack(&track, division: Int64(division), remainingControls: &remainingControls, markers: &markers)
                 noteCount += one.notes.count
                 guard noteCount <= maximumNotes else { throw ReadError.tooManyNotes }
                 parsed.append(one)
@@ -138,7 +142,8 @@ public enum MIDIFileImport {
                        tempoChanges: tempos.filter { $0.key > 0 }.sorted { $0.key < $1.key }
                            .map { TempoChange(tick: $0.key, bpm: $0.value) },
                        timeSignature: signature,
-                       timeSignatureChanges: changes)
+                       timeSignatureChanges: changes,
+                       markers: markers.map { Marker(tick: $0.key, name: $0.value) }.sorted { $0.tick < $1.tick })
     }
 
     /// A note as read, with its channel, before the file's tracks become the song's.
@@ -155,7 +160,8 @@ public enum MIDIFileImport {
         var signatures: [(tick: Tick, signature: TimeSignature)] = []
     }
 
-    static func parseTrack(_ reader: inout ByteReader, division: Int64, remainingControls: inout Int) throws -> ParsedTrack {
+    static func parseTrack(_ reader: inout ByteReader, division: Int64, remainingControls: inout Int,
+                           markers: inout [Tick: String]) throws -> ParsedTrack {
         var track = ParsedTrack()
         var raw: Int64 = 0
         var status: UInt8?
@@ -191,6 +197,9 @@ public enum MIDIFileImport {
                 case 0x03 where track.name == nil:
                     let name = String(decoding: payload, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                     if !name.isEmpty { track.name = name }
+                case 0x06 where markers.count < Marker.maximumCount && tick <= MusicalTime.maximumTick && markers[tick] == nil:
+                    let text = String(decoding: payload, as: UTF8.self)
+                    if let name = try? Names.validated(text, parameter: "name") { markers[tick] = name }
                 case 0x51 where payload.count == 3:
                     let micros = Int(payload[0]) << 16 | Int(payload[1]) << 8 | Int(payload[2])
                     if micros > 0 {
@@ -280,6 +289,15 @@ public enum MIDIFileImport {
         var commands: [Command] = []
         var meter = project.meterMap
         if !project.arrangementHasEvents && !project.arrangementHasSound {
+            // Accept timeline metadata with the conductor, never rewrite an existing cue
+            // and never add markers when layering more MIDI over an arrangement.
+            var occupied = Set(project.markers.map(\.tick))
+            for marker in content.markers {
+                guard occupied.count < Marker.maximumCount else { break }
+                if occupied.insert(marker.tick).inserted {
+                    commands.append(.addMarker(at: marker.tick, name: marker.name))
+                }
+            }
             if let fileSignature = content.timeSignature {
                 // The file's meter replaces the song's: changes go last first, so each removal
                 // and each addition leaves every later change on a bar line.

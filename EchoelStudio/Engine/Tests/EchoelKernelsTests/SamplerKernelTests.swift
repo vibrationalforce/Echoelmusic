@@ -137,6 +137,43 @@ final class SamplerKernelTests: XCTestCase {
         XCTAssertTrue(kernel.load(older))
     }
 
+    func testNewLoadReleasesSamplesAlreadyReplacedByTheRenderThread() throws {
+        let kernel = SamplerKernel(sampleRate: 48_000)
+        weak var first: SampleBuffer?
+        do {
+            let buffer = try XCTUnwrap(constant(0.5))
+            first = buffer
+            kernel.loadLatest(buffer)
+        }
+        _ = render(kernel, frames: 16)
+        kernel.loadLatest(try XCTUnwrap(constant(0.2)))
+        XCTAssertNotNil(first)
+        _ = render(kernel, frames: 16)
+        kernel.loadLatest(try XCTUnwrap(constant(0.3)))
+        XCTAssertNil(first, "writer must release an acknowledged old generation")
+    }
+
+    func testAcknowledgedClearCanReleaseTheSampleWithoutANewFilePick() throws {
+        let kernel = SamplerKernel(sampleRate: 48_000)
+        weak var held: SampleBuffer?
+        do {
+            let buffer = try XCTUnwrap(constant(0.5))
+            held = buffer
+            kernel.loadLatest(buffer)
+        }
+        XCTAssertFalse(kernel.collectRetiredSamples())
+        _ = render(kernel, frames: 16)
+        XCTAssertTrue(kernel.collectRetiredSamples())
+        XCTAssertNotNil(held)
+        kernel.loadLatest(nil)
+        XCTAssertFalse(kernel.collectRetiredSamples())
+        XCTAssertNotNil(held, "the DSP has not yet observed Clear")
+        _ = render(kernel, frames: 16)
+        XCTAssertNotNil(held, "audio must not perform the last release")
+        XCTAssertTrue(kernel.collectRetiredSamples())
+        XCTAssertNil(held)
+    }
+
     func testStalledRenderDoesNotRetainSupersededSamples() throws {
         let kernel = SamplerKernel(sampleRate: 48_000)
         weak var stale: SampleBuffer?

@@ -133,7 +133,21 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
         return true
     }
 
+    /// Call only from the same serialized writer as loadLatest, never from audio.
+    /// The release-store after setSample guarantees older buffers have left the DSP.
+    /// Reclaim those holds even if the kernel's slot has not yet rotated back to us.
+    /// Only the writer changes slot.sequence. The reader never touches kept.
+    @discardableResult public func collectRetiredSamples() -> Bool {
+        let done = installed.load(ordering: .acquiring)
+        for i in kept.indices where kept[i] != nil {
+            let age = done &- slots[i].sequence
+            if age > 0, age < (UInt64.max / 2) { kept[i] = nil }
+        }
+        return done == nextSequence
+    }
+
     public func loadLatest(_ buffer: SampleBuffer?) {
+        collectRetiredSamples()
         nextSequence &+= 1
         kept[writing] = buffer
         slots[writing] = Slot(sequence: nextSequence, sample: buffer.map { Unmanaged.passUnretained($0).toOpaque() })
