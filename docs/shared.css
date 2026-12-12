@@ -249,15 +249,16 @@ code, kbd, samp { overflow-wrap: anywhere; }
     display: flex; justify-content: space-between; align-items: center;
     font-weight: 600; color: var(--dim);
 }
+summary.faq-question::-webkit-details-marker { display: none; }
 .faq-question:hover { color: var(--text); }
 .faq-question::after {
-    content: '+'; font-size: 20px; color: var(--dim);
+    content: '+'; content: '+' / ''; font-size: 20px; color: var(--dim);
     flex-shrink: 0; margin-left: 16px;
 }
-.faq-item.open .faq-question { color: var(--text); }
-.faq-item.open .faq-question::after { transform: rotate(45deg); }
+.faq-item.open .faq-question, .faq-item[open] .faq-question { color: var(--text); }
+.faq-item.open .faq-question::after, .faq-item[open] .faq-question::after { transform: rotate(45deg); }
 .faq-answer { padding: 0 0 18px; color: var(--dim); line-height: 1.7; display: none; }
-.faq-item.open .faq-answer { display: block; }
+.faq-item.open .faq-answer, .faq-item[open] .faq-answer { display: block; }
 .faq-answer a, .faq-answer a:visited { color: var(--text); }
 .faq-answer a:hover { text-decoration: underline; }
 .faq-answer ul { margin: 10px 0; padding-left: 20px; }
@@ -383,7 +384,7 @@ footer {
 .page-404 .logo-link svg { width: 36px; height: 36px; }
 
 /* ===== COMPACT PAGE PARTS (2026-11-09) =====
-   The visitor pages (Home, Consulting, Support, FAQ) are built from four parts: a head that
+   The visitor pages (Home, Support, FAQ) are built from four parts: a head that
    reads from the left, blocks divided by one hairline, cards on the app's surface colour, and
    a fact list. Tokens only. `index.html` carries the same rules inline (docs/CLAUDE.md §6). */
 .block { border-top: 1px solid var(--border); padding: 36px 0; }

@@ -13,7 +13,7 @@
 
     <!-- Cache Guardian: breaks stale SW/CDN cache loops -->
     <script>
-    (function(){var V='10.36.0',K='echoel-nuke';try{
+    (function(){var V='10.37.0',K='echoel-nuke';try{
     var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
     fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
@@ -30,7 +30,7 @@
 
     <!-- Open Graph -->
     <meta property="og:title" content="Echoel — Music · Performance · Immersive Installation">
-    <meta property="og:description" content="Hamburg artist for electronic music, live performance and walk-in, multi-sensory installations where sound becomes water, light and vibration. Also audio developer, producer and consultant.">
+    <meta property="og:description" content="Hamburg artist for electronic music, live performance and walk-in, multi-sensory installations where sound becomes water, light and vibration. Also audio developer and producer.">
     <meta property="og:type" content="profile">
     <meta property="og:url" content="https://echoelmusic.com/artist.html">
     <meta property="og:image" content="https://echoelmusic.com/artist-cover.png">
@@ -42,7 +42,7 @@
     <meta property="og:site_name" content="Echoelmusic">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Echoel — Music · Performance · Immersive Installation">
-    <meta name="twitter:description" content="Hamburg artist for electronic music, live performance and walk-in, multi-sensory installations where sound becomes water, light and vibration. Also audio developer, producer and consultant.">
+    <meta name="twitter:description" content="Hamburg artist for electronic music, live performance and walk-in, multi-sensory installations where sound becomes water, light and vibration. Also audio developer and producer.">
     <meta name="twitter:image" content="https://echoelmusic.com/artist-cover.png">
     <meta name="twitter:image:alt" content="Echoel — Music, Performance, Immersive and multi-sensory installation. Hamburg.">
 
@@ -60,8 +60,8 @@
       "alternateName": "Michael Terbuyken",
       "url": "https://echoelmusic.com/artist.html",
       "image": "https://echoelmusic.com/artist-cover.png",
-      "description": "Hamburg artist for electronic music, live performance and immersive, multi-sensory water, light and sound installations. Also audio developer, producer and consultant.",
-      "jobTitle": ["Musician", "Performance artist", "Installation artist", "Audio developer", "Music producer", "Consultant"],
+      "description": "Hamburg artist for electronic music, live performance and immersive, multi-sensory water, light and sound installations. Also audio developer and producer.",
+      "jobTitle": ["Musician", "Performance artist", "Installation artist", "Audio developer", "Music producer"],
       "knowsAbout": ["Electronic music", "Live performance", "Immersive installations", "Multi-sensory installations", "Sound art", "Spatial audio", "Water, light and sound installations", "Music production", "Audio software development"],
       "address": { "@type": "PostalAddress", "addressLocality": "Hamburg", "addressCountry": "DE" },
       "memberOf": { "@type": "Organization", "name": "Tropical Drones", "url": "https://www.tropicaldrones.com/" },
@@ -73,7 +73,7 @@
     }
     </script>
 
-    <link rel="stylesheet" href="shared.css?v=10.36.0">
+    <link rel="stylesheet" href="shared.css?v=10.37.0">
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
 
@@ -97,9 +97,12 @@
         .project-arrow { color: var(--dim); margin-left: 16px; flex-shrink: 0; transition: color var(--motion-quick); }
         .project-list a:hover .project-arrow { color: var(--text); }
 
+        summary { cursor: pointer; min-height: 48px; padding: 12px 0; font-weight: 700; }
         .venues { color: var(--dim); line-height: 2; }
         .label-list { color: var(--dim); line-height: 2; margin-top: 8px; }
     </style>
+    <link rel="stylesheet" href="navigation.css">
+    <script defer src="navigation.js"></script>
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -112,22 +115,19 @@
             <nav class="nav-links" aria-label="Main">
                 <a href="artist.html" aria-current="page">Artist</a>
                 <a href="/">App</a>
-                <a href="consulting.html">Consulting</a>
                 <a href="support.html">Support</a>
-                <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
-            <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
+            <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <div class="menu-overlay" id="menuOverlay" role="dialog" aria-label="Navigation menu">
+    <dialog class="menu-overlay" id="menuOverlay" aria-label="Navigation menu">
         <nav>
+            <button type="button" class="menu-close" autofocus>Close menu</button>
             <a href="artist.html" aria-current="page">Artist</a>
             <a href="/">App</a>
-            <a href="consulting.html">Consulting</a>
             <a href="support.html">Support</a>
-            <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
-    </div>
+    </dialog>
 
     <main id="main">
         <div class="subpage subpage--wide">
@@ -135,11 +135,11 @@
                 <h1>Echoel</h1>
                 <p class="roles">Music &middot; Performance &middot; Immersive and multi-sensory installation</p>
                 <p class="subtitle">Sound you can stand inside: electronic music, live performance and walk-in installations where sound becomes water, light and vibration. Michael Terbuyken, Hamburg.</p>
-                <p class="roles-secondary">Also: audio development &middot; production &middot; consulting</p>
+                <p class="roles-secondary">Also: audio development &middot; production</p>
             </div>
 
             <section>
-                <p class="artist-bio">Since 2006 Echoel has made electronic music, played it live and built walk-in installations in which vibrating water, light and sound let one piece of music be heard, seen and felt at once &mdash; most recently a <a href="https://www.instagram.com/reel/C8HI8lstsir/" target="_blank" rel="noopener noreferrer">vibration pontoon and sound mirror workshop</a> at Burgbeben STRNBRG 2024. Echoel makes music with the <a href="https://www.tropicaldrones.com/" target="_blank" rel="noopener noreferrer">Tropical Drones</a> collective and built the music app <a href="/">Echoelmusic</a>.</p>
+                <p class="artist-bio">Since 2006 Echoel has made electronic music, played it live and built walk-in installations in which vibrating water, light and sound let one piece of music be heard, seen and felt at once &mdash; most recently a <a href="https://www.instagram.com/reel/C8HI8lstsir/" target="_blank" rel="noopener noreferrer">vibration pontoon and sound mirror</a> at Burgbeben STRNBRG 2024. Echoel makes music with the <a href="https://www.tropicaldrones.com/" target="_blank" rel="noopener noreferrer">Tropical Drones</a> collective and built the music app <a href="/">Echoelmusic</a>.</p>
             </section>
 
             <section>
@@ -155,14 +155,14 @@
             </section>
 
             <section>
-                <h2>Selected venues and festivals</h2>
-                <p class="venues">Documenta Kassel &middot; Ars Electronica Linz &middot; Fusion Festival &middot; Garbicz Festival &middot; Kampnagel Hamburg &middot; Golden Pudel Club Hamburg &middot; Hafenklang Hamburg &middot; Kater Blau Berlin &middot; Ritter Butzke Berlin &middot; Redlight Radio Amsterdam &middot; Canadian Embassy Berlin</p>
+                <details><summary>Selected venues and festivals</summary>
+                <p class="venues">Documenta Kassel &middot; Ars Electronica Linz &middot; Fusion Festival &middot; Garbicz Festival &middot; Kampnagel Hamburg &middot; Golden Pudel Club Hamburg &middot; Hafenklang Hamburg &middot; Kater Blau Berlin &middot; Ritter Butzke Berlin &middot; Redlight Radio Amsterdam &middot; Canadian Embassy Berlin</p></details>
             </section>
 
             <section>
                 <h2>Echoel solo</h2>
                 <p class="venues">Electronic dance music and hip hop instrumentals, partially with vocals. Released on labels worldwide.</p>
-                <p class="label-list">RSNZRFLXN (Hamburg) &middot; LikeBirdz (Hamburg) &middot; Mereia (Hamburg) &middot; Slow Punch (Hamburg) &middot; Magicians on Duty (Miami) &middot; 8K&#x14D; (Singapore) &middot; Akasha MX (Mexico City) &middot; M&#x14E;N&#x245;D&#x245; (Berlin) &middot; Kollektiv Liebe (Karlsruhe)</p>
+                <details><summary>Labels and cities</summary><p class="label-list">RSNZRFLXN (Hamburg) &middot; LikeBirdz (Hamburg) &middot; Mereia (Hamburg) &middot; Slow Punch (Hamburg) &middot; Magicians on Duty (Miami) &middot; 8K&#x14D; (Singapore) &middot; Akasha MX (Mexico City) &middot; M&#x14E;N&#x245;D&#x245; (Berlin) &middot; Kollektiv Liebe (Karlsruhe)</p></details>
             </section>
 
             <div class="contact-box">
@@ -198,7 +198,6 @@
             </div>
             <div class="footer-group">
                 <p class="footer-head">About</p>
-                <a href="consulting.html">Consulting</a>
                 <a href="artist.html" aria-current="page">Artist</a>
                 <a href="one-clock.html">One Clock</a>
             </div>
@@ -217,9 +216,9 @@
                 <a href="security.html">Security</a>
             </div>
         </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic &middot; in TestFlight</span>
+        <span class="footer-copy">&copy; 2026 Echoelmusic</span>
     </footer>
 
-    <script src="shared.js?v=10.36.0"></script>
+    <script src="shared.js?v=10.37.0"></script>
 </body>
 </html>
