@@ -1,32 +1,25 @@
-1.0 — Classic-style effects, a Compressor that hears another track, more drum models, clips that follow the song's tempo
+1.0 — Edit the song loop by bar, map live signals and search the Feature Matrix offline
 
-This build carries the main line plus the plug-in work of the last days. The version is now 1.0, the
-number of the first store version; builds up to 10098 carried 11.0.0. Nothing below is verified on a
-device yet, and this file is a test list, not a promise. (Second cut of the same list.)
+What is new since 10101
+- Arrange → Loop lets you set First bar and Last bar without dragging. You can return
+  to Loop Whole Song. Opening a song clears the selection.
+- A track's Modulate menu puts Body Source, Map a live signal and Your mappings
+  together. The camera checks for fresh frames after an interruption.
+- The Echoelmusic mark → App → Learn… → Feature Matrix opens 196 entries in nine
+  groups. Search in English or German or by ID. The list includes plans and earlier
+  tests across platforms. It does not confirm availability in this build.
+- Field's experimental Fractal Lab renders stills separately from song playback.
 
-New since 10098
-- Effects: Bus Compressor, Tube EQ, Valve Compressor, Console Channel, Multiband Limiter and Granular
-  Freeze are free effects in every host. Harmonizer can follow the song's key.
-- Key Input on Compressor and Squish: choose another track as the key the compressor listens to.
-- Squish has its twelve programs; effect pages show factory presets (Deepmaster has seven).
-- On an effect's page: XY Pad, Vary and Randomize. Each is one undo step.
-- Drums: second models for kick, snare and clap; a rim on note 37 chosen per kit; mid tom and ride by
-  choice; cowbell and clave stay silent until the kit's row says "Cowbell, Clave".
-- Loops: Loop Points… for an audio clip, and Follow Song Tempo so an imported clip plays at the song's
-  tempo. Editing the loop of a playing clip crossfades.
-- Note editor: Idea… rolls new pitches or a new rhythm for the chosen notes; Delete, arrows, Copy and
-  Paste work; chosen notes can be moved, lengthened and pasted by a step. VoiceOver's Magic Tap plays
-  and stops. A small line under the transport shows the render load.
+These changes still need an iPhone check. Sound and movement are under your control.
 
 Five device checks
-1. Put Bus Compressor, Console Channel and Valve Compressor on a playing track one after another, then
-   switch between them and bypass each while the song plays. Is there no click, no silence that stays
-   and no jump louder than the bypassed sound?
-2. On a track with a Compressor open Key Input and choose the kick track. Does the compression follow the
-   kick, and does choosing no key go back to normal compression without a click?
-3. On a drum kit play the second kick, snare and clap models and the rim on note 37. Does an older song
-   with notes 56 and 75 still sound exactly as before, with cowbell and clave silent until you choose them?
-4. Place an imported audio clip in Session, open Loop Points…, move the loop while it plays, then turn on
-   Follow Song Tempo and change the song's tempo. Does the sound fade without a click and follow the tempo?
-5. On an effect's page use XY Pad, Vary and Randomize, each followed by one undo. Does the sound return to
-   what it was before? In the note editor, does Idea… then undo return the original notes?
+1. In a 16-bar song with VoiceOver on, open Arrange → Loop, set bars 5 to 8 and
+   choose Loop Selected Bars. Does bar 8 return to bar 5 without dragging?
+2. In Modulate, map phone tilt to pan, change its depth in Your mappings and undo.
+   Is the earlier depth back with exactly one mapping?
+3. Try the rear camera with a still fingertip, switch apps and return. With the
+   fingertip back in place, does a fresh reading resume without restarting the app?
+4. In airplane mode, search Learn… → Feature Matrix for “Takte wiederholen”.
+   Does ST-019 open with the bar example and all six checks?
+5. Record a short take, save and reopen the song, then export a WAV. Does it play
+   back with the same beginning and ending in another app?
