@@ -1,6 +1,7 @@
 import CoreAudioKit
 import EchoelCore
 import SwiftUI
+import Synchronization
 #if os(macOS)
 import AppKit
 private typealias PluginHostingController = NSHostingController<PluginControlsView>
@@ -29,6 +30,8 @@ extension EchoelPluginUnit {
 /// to the demo until the purchase is found, and show its controls. The subclass says only how
 /// to make each unit.
 class PluginViewController: AUViewController, AUAudioUnitFactory {
+    // A host can request another unit before the first MainActor task runs.
+    nonisolated private let creation = Atomic<UInt64>(0)
     private var audioUnit: (any EchoelPluginUnit)?
     private var hosting: PluginHostingController?
     /// The controls on screen, so a license found after they appeared can lift their demo text.
@@ -53,17 +56,20 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
     nonisolated func createAudioUnit(with componentDescription: AudioComponentDescription) throws -> AUAudioUnit {
         let unit = try Self.makeUnit(componentDescription)
         let box = UnitBox(unit)
+        let sequence = creation.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
         guard unit.needsPurchase else {
             unit.isUnlocked = true
-            Task { await MainActor.run { self.adopt(box.unit) } }
+            Task { await MainActor.run { self.adopt(box.unit, sequence: sequence) } }
             return unit
         }
         unit.isUnlocked = false
         Task {
-            await MainActor.run { self.adopt(box.unit) }
+            await MainActor.run { self.adopt(box.unit, sequence: sequence) }
             guard await PluginLicense.isUnlocked() else { return }
             box.unit.isUnlocked = true
-            await MainActor.run { self.unlock() }
+            await MainActor.run {
+                if self.creation.load(ordering: .acquiring) == sequence, self.audioUnit === box.unit { self.unlock() }
+            }
         }
         return unit
     }
@@ -88,7 +94,8 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
         if let audioUnit { show(audioUnit) }
     }
 
-    private func adopt(_ unit: any EchoelPluginUnit) {
+    private func adopt(_ unit: any EchoelPluginUnit, sequence: UInt64) {
+        guard creation.load(ordering: .acquiring) == sequence else { return }
         audioUnit = unit
         if isViewLoaded { show(unit) }
     }
@@ -106,18 +113,25 @@ class PluginViewController: AUViewController, AUAudioUnitFactory {
             #endif
             hosting.view.removeFromSuperview()
             hosting.removeFromParent()
+            self.hosting = nil
+            self.model = nil
         }
         guard let tree = unit.parameterTree else { return }
         let model: PluginControlsModel
         if let instrument = unit as? InstrumentAudioUnit, instrument.acceptsSamples {
+            let slot = instrument.sampleSlot
             let sampler = PluginControlsModel(tree: tree, title: unit.title, isUnlocked: unit.isUnlocked, help: unit.help,
-                                              sampleName: instrument.sampleTitle,
                                               installSample: { buffer, name in instrument.installSample(buffer, name: name) })
-            // A host's session restore or preset changes the sample without this window.
-            if instrument.sampleIsUnloaded { sampler.showSample(instrument.sampleTitle, notLoaded: true) }
-            instrument.observeSample { @Sendable [weak sampler] name, notLoaded in
-                Task { @MainActor in sampler?.showSample(name, notLoaded: notLoaded) }
+            // Subscribe before the first read. A delayed notification must display the latest
+            // sample even if the host restored two different sessions before this task ran.
+            instrument.observeSample { @Sendable [weak sampler] in
+                Task { @MainActor in
+                    let current = slot.display
+                    sampler?.showSample(current.name, notLoaded: current.unloaded)
+                }
             }
+            let initial = slot.display
+            sampler.showSample(initial.name, notLoaded: initial.unloaded)
             model = sampler
         } else {
             model = PluginControlsModel(tree: tree, title: unit.title, isUnlocked: unit.isUnlocked, help: unit.help)

@@ -28,25 +28,28 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
 
     /// The sample a sampler kernel plays, kept here so a new kernel (a new sample rate) and the
     /// host's saved session both get it back.
-    struct LoadedSample {
+    struct LoadedSample: Sendable {
         let buffer: SampleBuffer
         let name: String
     }
-    private(set) var sample: LoadedSample?
-    /// A sample the host's session holds that the free memory could not load at the restore: its
-    /// bytes are kept as they came, so the next save hands the session back what it gave. Without
-    /// them, a moment of low memory in the extension erased the sample from the host's song
-    /// (seventh night review, 2026-10-23). Any sample installed replaces it.
-    private var unloadedSample: (frames: Data, rate: Double, name: String)?
-    /// What the window names: the sample that plays, or one the session holds that the free memory
-    /// could not load — shown as no sample, it could not be cleared while every save kept it
-    /// (eighth night review, 2026-10-23). `sampleIsUnloaded` says which, so the window gives the
-    /// reason its own line instead of a suffix the one-line title cuts off (ninth night review).
-    var sampleTitle: String? { sample?.name ?? unloadedSample?.name }
-    var sampleIsUnloaded: Bool { sample == nil && unloadedSample != nil }
-    /// Told the new sample's name (nil: none) after every change — from the window, or from a
-    /// host restoring its session or loading a preset — so an open window names what plays.
-    private let sampleObserver = Mutex<(@Sendable (String?, Bool) -> Void)?>(nil)
+
+    /// The unloaded bytes survive a low-memory restore until the musician replaces the sample.
+    /// Load, restore, host snapshot and kernel replacement use this one off-render lock.
+    struct SampleState: Sendable {
+        var sample: LoadedSample?
+        var unloaded: (frames: Data, rate: Double, name: String)?
+        var title: String? { sample?.name ?? unloaded?.name }
+    }
+
+    final class SampleSlot: Sendable {
+        fileprivate let state = Mutex(SampleState())
+        var display: (name: String?, unloaded: Bool) {
+            state.withLock { ($0.title, $0.unloaded != nil) }
+        }
+    }
+
+    let sampleSlot = SampleSlot()
+    private let sampleObserver = Mutex<(@Sendable () -> Void)?>(nil)
     /// The longest sample the plugin takes. A host keeps it inside its session, so it stays short.
     static let maximumSampleSeconds: Double = 30
     /// The same limit in frames — 30 s at 192 kHz, 23 MB. Seconds alone let a 768 kHz file take
@@ -80,6 +83,19 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         /// kernel at the start of its next call, so the voices have one writer.
         let resetRequested = Atomic<Bool>(false)
         var demoFrame: Int64 = 0
+        let ownerAlive = Atomic<Bool>(true)
+
+        func releaseBuffers() {
+            left?.deallocate()
+            right?.deallocate()
+            left = nil
+            right = nil
+            capacity = 0
+        }
+
+        // A host can retain the render block beyond the unit. Storage follows the block.
+        deinit { releaseBuffers() }
+
         init(kernel: any InstrumentKernel) { self.kernel = kernel }
     }
 
@@ -190,10 +206,15 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
             kernel.setParameter(index, render.kernel.parameter(index))
         }
         log.info("allocate \(self.title, privacy: .public) \(format.sampleRate, privacy: .public) Hz, \(frames, privacy: .public) frames")
-        if let sample, let sampler = kernel as? any SampleLoadingKernel { sampler.load(sample.buffer) }
-        // A host may allocate twice with no deallocation between: the earlier buffers go first.
-        releaseBuffers()
-        render.kernel = kernel
+        // A host may allocate twice. The sample and kernel must change together:
+        // a load between a snapshot and publication would go only to the old kernel.
+        render.releaseBuffers()
+        sampleSlot.state.withLock { state in
+            if let sample = state.sample, let sampler = kernel as? any SampleLoadingKernel {
+                sampler.load(sample.buffer)
+            }
+            render.kernel = kernel
+        }
         render.loop = kernel as? LoopmakerKernel
         render.musicalContext = render.loop == nil ? nil : musicalContextBlock
         render.transport = render.loop == nil ? nil : transportStateBlock
@@ -203,21 +224,8 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         render.demoFrame = 0
     }
 
-    /// Frees the buffers a host may ask the render block to supply. Never while a render call
-    /// runs: a host renders only between allocation and deallocation.
-    private func releaseBuffers() {
-        render.left?.deallocate()
-        render.right?.deallocate()
-        render.left = nil
-        render.right = nil
-        render.capacity = 0
-    }
-
-    /// A host may let the unit go without deallocating its render resources.
-    deinit {
-        render.left?.deallocate()
-        render.right?.deallocate()
-    }
+    // A render already in progress retains its state. Later invocations fail closed.
+    deinit { render.ownerAlive.store(false, ordering: .releasing) }
 
     /// Makes `buffer` the sample, or takes the sample away. Off the render thread.
     func installSample(_ buffer: SampleBuffer?, name: String) {
@@ -231,14 +239,16 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
     private func install(_ buffer: SampleBuffer?, name: String,
                          unloaded: (frames: Data, rate: Double, name: String)? = nil) {
         let loaded = buffer.map { LoadedSample(buffer: $0, name: name) }
-        unloadedSample = loaded == nil ? unloaded : nil
-        sample = loaded
-        (render.kernel as? any SampleLoadingKernel)?.load(loaded?.buffer)
+        sampleSlot.state.withLock { state in
+            state.unloaded = loaded == nil ? unloaded : nil
+            state.sample = loaded
+            (render.kernel as? any SampleLoadingKernel)?.load(loaded?.buffer)
+        }
         let observer = sampleObserver.withLock { $0 }
-        observer?(sampleTitle, sampleIsUnloaded)
+        observer?()
     }
 
-    func observeSample(_ observer: (@Sendable (String?, Bool) -> Void)?) {
+    func observeSample(_ observer: (@Sendable () -> Void)?) {
         sampleObserver.withLock { $0 = observer }
     }
 
@@ -257,12 +267,13 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         get {
             var state = super.fullState ?? [:]
             state[InstrumentState.markerKey] = 1
-            if acceptsSamples, let sample {
+            let snapshot = sampleSlot.state.withLock { $0 }
+            if acceptsSamples, let sample = snapshot.sample {
                 // Straight from the sample's memory into the session's bytes, no array between.
                 state[StateKey.frames] = sample.buffer.withFrames { Data(buffer: $0) }
                 state[StateKey.rate] = sample.buffer.sampleRate
                 state[StateKey.name] = sample.name
-            } else if acceptsSamples, let unloadedSample {
+            } else if acceptsSamples, let unloadedSample = snapshot.unloaded {
                 state[StateKey.frames] = unloadedSample.frames
                 state[StateKey.rate] = unloadedSample.rate
                 state[StateKey.name] = unloadedSample.name
@@ -296,13 +307,14 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
     }
 
     override func deallocateRenderResources() {
-        releaseBuffers()
+        render.releaseBuffers()
         super.deallocateRenderResources()
     }
 
     override var internalRenderBlock: AUInternalRenderBlock {
         let state = render
         return { _, timestamp, frameCount, _, outputData, eventList, _ in
+            guard state.ownerAlive.load(ordering: .acquiring) else { return kAudioUnitErr_Uninitialized }
             let frames = Int(frameCount)
             let buffers = UnsafeMutableAudioBufferListPointer(outputData)
             guard buffers.count >= 2, let ownLeft = state.left, let ownRight = state.right else {
