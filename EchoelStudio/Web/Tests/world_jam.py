@@ -1,0 +1,167 @@
+"""Play the portable World Jam in two Chromium processes. No external discovery service."""
+import argparse
+import asyncio
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright
+
+# Tap the actual Web Audio output and timestamp non-silent samples against the
+# host's wall clock. The pass-through preserves the application's normal graph.
+PROBE = """
+(() => {
+  const rtc = window.RTCPeerConnection;
+  window.pcs = [];
+  window.RTCPeerConnection = class extends rtc {
+    constructor(...args) { super(...args); pcs.push(this); }
+  };
+  window.sounding = [];
+  const connect = AudioNode.prototype.connect;
+  const taps = new WeakMap();
+  AudioNode.prototype.connect = function(target, ...args) {
+    if (target === this.context.destination) {
+      let analyser = taps.get(this.context);
+      if (!analyser) {
+        analyser = this.context.createAnalyser();
+        analyser.fftSize = 256;
+        const values = new Float32Array(analyser.fftSize);
+        setInterval(() => {
+          analyser.getFloatTimeDomainData(values);
+          if (values.some(v => Math.abs(v) > 0.0008)) sounding.push(performance.timeOrigin + performance.now());
+        }, 5);
+        // Keep the tap in the rendered graph with zero gain.
+        const silent = this.context.createGain();
+        silent.gain.value = 0;
+        connect.call(analyser, silent);
+        connect.call(silent, target);
+        taps.set(this.context, analyser);
+      }
+      connect.call(this, analyser);
+    }
+    return connect.call(this, target, ...args);
+  };
+  const send = RTCDataChannel.prototype.send;
+  window.noteDelay = 0;
+  RTCDataChannel.prototype.send = function(data) {
+    if (JSON.parse(data).type === "pad" && window.noteDelay) {
+      setTimeout(() => { if (this.readyState === "open") send.call(this, data); }, window.noteDelay);
+    } else send.call(this, data);
+  };
+  document.addEventListener("pointerdown", e => {
+    if (e.target.closest("[data-key]")) window.struck = performance.timeOrigin + performance.now();
+  }, true);
+})();
+"""
+
+
+async def code(page):
+    try:
+        await page.wait_for_function("document.querySelector('#outgoing').value.length > 0", timeout=25000)
+    except PlaywrightTimeout as exc:
+        raise AssertionError(await page.locator("#status").inner_text()) from exc
+    return await page.locator("#outgoing").input_value()
+
+
+async def wait_clock(page):
+    await page.wait_for_function("document.querySelector('#timing').textContent.includes('Round trip')")
+
+
+async def test(options, url):
+    async with async_playwright() as pw:
+        launch = dict(executable_path=options.chromium, args=[
+            "--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+            "--allow-loopback-in-peer-connection", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+        ])
+        browsers = [await pw.chromium.launch(**launch) for _ in range(2)]
+        try:
+            pages = []
+            errors = []
+            for browser in browsers:
+                page = await browser.new_page(viewport={"width": 360, "height": 780})
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                await page.add_init_script(PROBE)
+                await page.goto(url)
+                await page.locator("summary").click()
+                await page.select_option("#route", "relay" if options.turn else "local")
+                if options.turn:
+                    await page.fill("#relay", options.turn)
+                    await page.fill("#user", options.turn_user)
+                    await page.fill("#pass", options.turn_password)
+                assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth && pcs.length === 0")
+                assert await page.locator("#mic").is_disabled()
+                pages.append(page)
+            host, guest = pages
+            await guest.fill("#incoming", "incomplete")
+            await guest.click("#accept")
+            assert "complete World Jam" in await guest.locator("#status").inner_text()
+            await host.click("#host")
+            await guest.fill("#incoming", await code(host))
+            await guest.click("#accept")
+            await host.fill("#incoming", await code(guest))
+            await host.click("#accept")
+            await asyncio.gather(wait_clock(host), wait_clock(guest))
+            for page in pages:
+                assert await page.evaluate("pcs[0].getSenders().every(s => s.track === null)")
+            candidates = await host.evaluate("""async () => {
+                const stats = await pcs[0].getStats();
+                const transport = [...stats.values()].find(x => x.type === 'transport');
+                const pair = stats.get(transport.selectedCandidatePairId);
+                return [pair.localCandidateId, pair.remoteCandidateId].map(id => stats.get(id).candidateType);
+            }""")
+            if options.turn:
+                assert candidates == ["relay", "relay"], candidates
+            # The sender sounds with no network wait. Added note transit delay should
+            # not move a remote note that arrives inside the one-bar window.
+            for sender, receiver in [(host, guest), (guest, host)]:
+                await sender.evaluate("sounding.length = 0; window.noteDelay = 220")
+                await receiver.evaluate("sounding.length = 0")
+                await sender.locator('[data-key="3"]').click()
+                await receiver.wait_for_function("sounding.length > 0", timeout=5000)
+                hit, local = await sender.evaluate("[struck, sounding[0]]")
+                remote = await receiver.evaluate("sounding[0]")
+                assert 0 <= local - hit < 180, local - hit
+                assert abs((remote - hit) - 1600) < 140, remote - hit
+                print(f"PCM at browser output: local {local-hit:.1f} ms; remote {remote-hit:.1f} ms")
+                await receiver.wait_for_timeout(350)
+            await host.evaluate("window.noteDelay = 1950")
+            await guest.evaluate("sounding.length = 0")
+            await host.locator('[data-key="0"]').focus()
+            await host.keyboard.press("Space")
+            await guest.wait_for_function("document.querySelector('#timing').textContent.includes('skipped 1')")
+            assert not await guest.evaluate("sounding.length")
+            await host.click("#click")
+            assert await host.locator("#click").get_attribute("aria-pressed") == "true"
+            await host.click("#click")
+            await host.click("#mic")
+            await host.wait_for_function("document.querySelector('#mic').getAttribute('aria-pressed') === 'true'")
+            await guest.wait_for_function("""async () => [...(await pcs[0].getStats()).values()]
+                .some(s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.totalAudioEnergy > 0)""")
+            await guest.wait_for_function("sounding.length > 0")
+            await host.evaluate("window.testMic = pcs[0].getSenders().find(s => s.track).track")
+            await host.click("#mic")
+            assert await host.evaluate("testMic.readyState === 'ended'")
+            await guest.click("#mic")
+            await guest.wait_for_function("document.querySelector('#mic').getAttribute('aria-pressed') === 'true'")
+            await guest.evaluate("window.testMic = pcs[0].getSenders().find(s => s.track).track")
+            await host.click("#leave")
+            await guest.wait_for_function("document.querySelector('#leave').hidden && testMic.readyState === 'ended'")
+            assert not errors, errors
+            print("ICE path:", json.dumps(candidates), "· bidirectional pads, late drop, live microphone and teardown passed")
+        finally:
+            await asyncio.gather(*(b.close() for b in browsers))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chromium")
+    parser.add_argument("--turn", help="optional test TURN URI")
+    parser.add_argument("--turn-user", default="jam-test")
+    parser.add_argument("--turn-password", default="jam-test")
+    options = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        portable = Path(tmp) / "WorldJam.html"
+        subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "WorldJam/standalone.py", portable], check=True)
+        asyncio.run(test(options, portable.as_uri()))

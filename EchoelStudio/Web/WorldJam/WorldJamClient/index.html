@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="referrer" content="no-referrer">
+<title>World Jam — Echoelmusic</title>
+<link rel="stylesheet" href="jam.css">
+</head>
+<body><main>
+<header><span>Echoelmusic</span><h1>World Jam</h1>
+<p>Play your pads locally. Your partner hears each note in the same position one bar later. For live instruments, you can share microphone audio at the link’s natural delay.</p></header>
+<section aria-labelledby="pair-title"><h2 id="pair-title">Connect two players</h2>
+<p>Both players open World Jam. Exchange the invitation and reply privately. These codes include connection details and may reveal your network address to your partner.</p>
+<fieldset id="setup"><label for="tempo">Host tempo (BPM, 4/4)</label><input id="tempo" type="number" min="40" max="240" value="150" step="1">
+<details><summary>Network settings</summary>
+<label for="route">Connection method</label><select id="route"><option value="internet">Internet · Google STUN</option><option value="local">Local network · direct</option><option value="relay">Private TURN relay · relay only</option></select>
+
+<div id="relay-fields" hidden><label for="relay">TURN server URL</label><input id="relay" placeholder="turns:your-server.example:5349" spellcheck="false">
+<label for="user">TURN username</label><input id="user" autocomplete="off">
+<label for="pass">TURN credential</label><input id="pass" type="password" autocomplete="off"></div>
+</details><p id="network-note">Creating or answering a code contacts Google’s discovery server with your IP address. Restricted networks may need a TURN relay on both devices.</p></fieldset>
+<label for="incoming">Code from your partner</label><textarea id="incoming" rows="2" spellcheck="false" autocapitalize="off"></textarea>
+<div class="actions"><button id="host">Create invitation</button><button id="accept">Use partner’s code</button></div>
+<div id="outbox" hidden><label for="outgoing" id="code-label">Your code</label>
+<textarea id="outgoing" rows="2" readonly spellcheck="false"></textarea><button id="copy">Copy code</button></div>
+<p id="status" role="status">Ready to play locally.</p>
+<button id="leave" hidden>End connection</button>
+</section>
+<section aria-labelledby="instrument"><h2 id="instrument">Play</h2>
+<div id="pads" aria-label="Instrument pads">
+<button data-key="0">C</button><button data-key="1">D</button><button data-key="2">E</button><button data-key="3">G</button>
+<button data-key="4">A</button><button data-key="5">C ↑</button><button data-key="6">D ↑</button><button data-key="7">E ↑</button>
+</div><div class="actions"><button id="click" aria-pressed="false" disabled>Metronome</button><button id="mic" aria-pressed="false" disabled>Share microphone</button></div>
+<p id="timing">Link timing appears after connection. Headphones are recommended for live audio.</p>
+</section></main>
+<script src="jam.js"></script></body></html>

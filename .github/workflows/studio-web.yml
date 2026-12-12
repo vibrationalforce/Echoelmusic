@@ -33,3 +33,6 @@ jobs:
         env:
           BROWSER: ${{ matrix.browser }}
         run: runuser -u pwuser -- python EchoelStudio/Web/Tests/mixer_roundtrip.py --browser "$BROWSER"
+      - name: Play a two-browser World Jam and check the rendered output
+        if: matrix.browser == 'chromium'
+        run: runuser -u pwuser -- python EchoelStudio/Web/Tests/world_jam.py

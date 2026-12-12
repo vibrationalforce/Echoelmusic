@@ -384,16 +384,10 @@ final class CameraPulseSource {
         // A camera throttled to a trickle cannot carry the pulse band: publish nothing, and the
         // channel runs stale by itself.
         guard loopTicks < 50 || inboundRate >= Self.minMeasurableInboundHz else { return }
-        guard let measuredAt else { return }
-        let bpm = analyzer.estimatedBPM
-        let quality = PulseTrust.quality(confidence: analyzer.confidence, autoStrength: analyzer.autoStrength)
+        guard let sample = analyzer.cameraSample(at: uptime, epoch: pulse.epoch, sequence: sequence + 1) else { return }
         sequence += 1
-        // The analyzer's own estimate moves the song, as measured and never rounded to a whole beat
-        // first (BR-12): on the scale Apple Health shares (`PulseScale`), outside 40 … 200 bpm no
-        // pulse. Only the number shown is whole beats.
-        let normalized = PulseScale.normalized(beatsPerMinute: bpm)
-        apply(.sample(.init(source: .camera, epoch: pulse.epoch, sequence: sequence,
-                            capturedMilliseconds: Int64(measuredAt * 1_000), value: normalized, quality: quality)))
+        let bpm = analyzer.estimatedBPM
+        apply(.sample(sample))
         if pulse.value != nil {
             let shown = Int(bpm.rounded())
             if beatsPerMinute != shown { beatsPerMinute = shown }

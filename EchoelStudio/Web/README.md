@@ -21,3 +21,13 @@ The offline mixer regression opens a narrow browser window, edits pan, mute and 
     python3 EchoelStudio/Web/Tests/mixer_roundtrip.py --browser firefox
 
 Pass `--song Song.echoel --output edited.zip` to check an existing package and keep the edited copy.
+
+## World Jam
+
+Open [World Jam](WorldJam/WorldJamClient/index.html) in both browsers, or open **Song → Jam → World Jam** in an iOS build containing this feature. For the portable browser file, run `python3 EchoelStudio/Web/WorldJam/standalone.py Echoelmusic-World-Jam.html`. The client also works from an HTTPS static host. Microphone support depends on browser permissions and secure-context support.
+
+The host selects the tempo and creates an invitation. The guest pastes it, chooses **Use partner’s code**, and sends the reply back. The host pastes the reply and chooses **Use partner’s code**. Exchange codes with the intended partner through a private channel. For restrictive NATs or firewalls select **Private TURN relay** on both ends and enter the operator’s short-lived credentials. The app supplies no relay or account. The selected discovery/relay service is first contacted when creating or answering a code.
+
+Both players hear local pads immediately through their own audio hardware. Remote pad events preserve the strike’s beat position one 4/4 bar later. The host owns the fixed tempo. The optional metronome shares its phase. Clock offset uses the midpoint of the freshest low-RTT probes, so directional network asymmetry can shift playback. The display reports the sample’s RTT and offset uncertainty. Events missing their scheduling deadline are skipped. **Share microphone** adds live WebRTC audio with the delay of that device and network. Headphones prevent the partner’s audio feeding back. End the connection on either device to stop sharing.
+
+Run the two-browser check with `python3 EchoelStudio/Web/Tests/world_jam.py --chromium /path/to/chromium`. It uses local connections and a synthetic microphone. A two-country headphone/loopback recording remains a separate acceptance test.
