@@ -37,7 +37,7 @@ struct SongToolsView: View {
                 Section("Preview") {
                     Text(preview.detail)
                     if preview.changesSong {
-                        Button("Apply", role: tool == .removeTrack ? .destructive : nil) {
+                        ApplySongPreview(confirm: tool.requiresConfirmation(for: preview, entries: entries)) {
                             do {
                                 try preview.apply(to: store)
                                 tell("Change applied.")
@@ -147,6 +147,29 @@ struct SongToolsView: View {
         case .parameter: return "volume"
         case .rotation, .curve: return "0"
         default: return ""
+        }
+    }
+}
+
+/// Keep the current preview on cancellation. The preview checks the document and
+/// original song again on the final tap, including changes while this dialog was open.
+struct ApplySongPreview: View {
+    let confirm: Bool
+    let apply: () -> Void
+    @State private var asking = false
+
+    var body: some View {
+        if confirm {
+            Button("Review and Apply…") { asking = true }
+                .accessibilityHint("Asks before removing or replacing song content.")
+                .confirmationDialog("Apply the changes in this preview?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Apply Changes", role: .destructive, action: apply)
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This can remove or replace song content. You can undo the changes together.")
+                }
+        } else {
+            Button("Apply", action: apply)
         }
     }
 }

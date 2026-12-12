@@ -153,7 +153,8 @@
     "pr632WorkstationWebsite": "52eac2cab9b0367865f99b7adbee4dd535d3da5d",
     "releaseIntegration": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
     "pr641Website": "5a33237f29d06789751f585a857cbbe526d96bba",
-    "performanceControls": "2de4dbde55972929ca82ca4fbe806dffbf052adc"
+    "performanceControls": "2de4dbde55972929ca82ca4fbe806dffbf052adc",
+    "directBodyMapping": "741ce46bc1f2b085989fd39526435bfc3a1590a2"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -1580,10 +1581,10 @@
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/Modulation.swift",
-      "baseline_evidence": "S | Modulate > Body Source, then Map a live signal > source > destination. Your mappings edits the existing pair, even while muted. The 64-route limit blocks additions only.",
-      "independent_acceptance": "Measure the baseline, map one source at 25%, adjust, mute, disconnect, restore and undo. Compare parameter values and route IDs.",
+      "baseline_evidence": "Sound > Cutoff > Map Body, or Mixer > Map Pan / Map Level. Choose Body Source explicitly, then Heart Rate, HRV, Coherence or Breath. At 48 kHz a synthetic reading for each changed the rendered note. After loss the sample difference from the unmapped reference fell below 1% of the active difference, then increased on recovery.",
+      "independent_acceptance": "Measure baseline, map one source at 25%, adjust, mute, disconnect, restore and undo. Compare parameter values and route IDs. Check VoiceOver and the sensor status on iPhone.",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Confirm that the nested menu is reachable with VoiceOver. Verify no second route, no stale signal and no audio jump on recovery.",
+      "open_gap": "Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1594,13 +1595,17 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "performanceControls"
+          "tree": "directBodyMapping"
         },
         "automated_tests": {
           "state": "LOCAL_PACKAGE_PASS",
-          "ci_ref": "performanceControls",
+          "ci_ref": "directBodyMapping",
           "classes": [
-            "PerformanceControlTests"
+            "PerformanceControlTests",
+            "MappingPresetTests",
+            "TiltSoundTests",
+            "MixModulationTests",
+            "ModulationInputsTests"
           ]
         },
         "independent_validation": {
@@ -1618,9 +1623,9 @@
       },
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "performanceControls",
-        "found": "door=App/Views/ModulationViews.swift:56",
-        "remaining": "Confirm that the nested menu is reachable with VoiceOver. Verify no second route, no stale signal and no audio jump on recovery."
+        "tree": "directBodyMapping",
+        "found": "door=App/Views/ModulationViews.swift:152, App/Views/MixerView.swift:135, App/Views/MixerView.swift:141 → Modulation.newRoute → setModRoute → EngineSnapshot",
+        "remaining": "Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback."
       }
     },
     {

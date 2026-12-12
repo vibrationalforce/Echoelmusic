@@ -157,6 +157,100 @@ final class PerformanceControlTests: XCTestCase {
         XCTAssertEqual(policy.check(at: 42, lastFrame: .infinity, running: true), .stop)
     }
 
+    func testDirectMappingSurvivesReopenAndUndoesAsOneEdit() async throws {
+        try await MainActor.run {
+            var song = Project()
+            let id = TrackID()
+            try Command.addTrack(id: id, name: "Lead", kind: .instrument, index: nil).apply(to: &song)
+            let store = ProjectStore(project: song)
+            let target = ParameterAddress(.track(id), SynthParameter.cutoff.key)
+            let generation = store.documentGeneration
+            for source in [ModulationSource.heartRate, .hrv, .coherence, .breath] {
+                let route = try XCTUnwrap(Modulation.newRoute(source, to: target, in: store, generation: generation))
+                XCTAssertEqual(route.source, source)
+                XCTAssertEqual(route.target, target)
+                XCTAssertEqual(route.depth, 0.25)
+                try store.perform([.setModRoute(route)], title: "Modulate")
+                XCTAssertNil(Modulation.newRoute(source, to: target, in: store, generation: generation))
+                XCTAssertEqual(store.project.value(of: target), song.value(of: target))
+                XCTAssertEqual(store.undoStack.count, 1)
+                let reopened = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+                XCTAssertEqual(reopened.modRoutes, [route])
+                store.undo()
+                XCTAssertEqual(store.project, song)
+            }
+            store.open(song)
+            XCTAssertNil(Modulation.newRoute(.heartRate, to: target, in: store, generation: generation))
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
+    func testPendingDepthAndRemoveCannotChangeAReopenedSongOrRestoreAnOldRoute() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let route = ModulationRoute(source: .breath, target: .masterPan, depth: 0.25)
+            try store.perform(.setModRoute(route))
+            let pending = ModulationRouteSelection(route, generation: store.documentGeneration)
+            let saved = try ProjectCodec.encode(store.project)
+
+            let format = ModulationRouteSelection.depthFormat
+            var entry = format.entry(for: -1...1)
+            entry.setNegative(true)
+            entry.type(3)
+            entry.type(7)
+            entry.typeDecimal()
+            entry.type(5)
+            let depth = format.parameter(fromDisplay: entry.value(else: 25))
+            try pending.edit(in: store) { $0.depth = depth }
+            let edited = store.project
+            XCTAssertEqual(edited.modRoutes.first?.depth, -0.375)
+            XCTAssertThrowsError(try pending.remove(from: store))
+            XCTAssertThrowsError(try pending.edit(in: store) { $0.enabled = false })
+            XCTAssertEqual(store.project, edited)
+            XCTAssertEqual(store.undoStack.count, 2)
+
+            store.undo()
+            XCTAssertEqual(store.project.modRoutes, [route])
+            try pending.remove(from: store)
+            XCTAssertThrowsError(try pending.edit(in: store) { $0.depth = 0.5 })
+            XCTAssertTrue(store.project.modRoutes.isEmpty)
+            store.undo()
+            XCTAssertEqual(store.project.modRoutes, [route])
+
+            // Same saved route, same ID and fields, different open document.
+            try store.open(ProjectCodec.decode(saved))
+            XCTAssertThrowsError(try pending.edit(in: store) { $0.depth = -1 })
+            XCTAssertThrowsError(try pending.remove(from: store))
+            XCTAssertEqual(store.project.modRoutes, [route])
+            XCTAssertFalse(store.canUndo)
+            let fresh = ModulationRouteSelection(route, generation: store.documentGeneration)
+            try fresh.edit(in: store) { $0.depth = -0.375 }
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(store.project)), edited)
+        }
+    }
+
+    func testDirectMappingChecksThePlayingDeviceAndActualSendsAtTheTap() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let generation = store.documentGeneration
+            let id = TrackID(), bus = TrackID()
+            try store.perform(.addTrack(id: id, name: "Synth", kind: .instrument, index: nil))
+            try store.perform(.addTrack(id: bus, name: "Return", kind: .returnTrack, index: nil))
+            let filter = ParameterAddress(.track(id), SynthParameter.cutoff.key)
+            let send = ParameterAddress.send(id, to: bus)
+            XCTAssertNil(Modulation.newRoute(.heartRate, to: .tempo, in: store, generation: generation))
+            XCTAssertNil(Modulation.newRoute(.heartRate, to: send, in: store, generation: generation))
+            try store.perform(.setSend(track: id, to: bus, db: -12))
+            for target in [filter, send, .volume(id), .pan(id), .masterVolume, .masterPan] {
+                XCTAssertNotNil(Modulation.newRoute(.heartRate, to: target, in: store, generation: generation))
+            }
+            try store.perform(.setInstrumentDevice(id, .drums))
+            try store.perform(.setSend(track: id, to: bus, db: nil))
+            XCTAssertNil(Modulation.newRoute(.heartRate, to: filter, in: store, generation: generation))
+            XCTAssertNil(Modulation.newRoute(.heartRate, to: send, in: store, generation: generation))
+        }
+    }
+
     func testBodyRouteEditRetainsIdentityAndMissingPulseIsNeutral() throws {
         var song = Project()
         let target = ParameterAddress.masterPan

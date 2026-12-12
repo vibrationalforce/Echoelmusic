@@ -42,19 +42,23 @@ struct ModulationLane: View {
     let route: ModulationRoute
 
     var body: some View {
+        let selection = ModulationRouteSelection(route, generation: store.documentGeneration)
         HStack(spacing: Theme.Space.s) {
             SettingField(title: "Depth", value: Int((route.depth * 1_000).rounded()), range: -1_000...1_000,
-                         unit: "%", decimals: 1, adjustStep: 10, standard: 250, spokenUnit: "percent", canvasContacts: contacts, commit: { tenths in
-                var changed = route
-                changed.depth = Double(tenths) / 1_000
-                try? store.perform(.setModRoute(changed), coalescingKey: "modulation.depth.\(route.id)")
-            }, ended: { store.endGesture() })
+                         unit: "%", decimals: 1, adjustStep: 10, standard: 250, spokenUnit: "percent",
+                         canvasContacts: contacts, padOwner: selection.depthPadOwner, commit: { tenths in
+                documents.editMapping(selection) { $0.depth = Double(tenths) / 1_000 }
+            })
             .frame(width: 150)
-            Toggle("On", isOn: Binding(get: { route.enabled }, set: { on in change { $0.enabled = on } }))
+            Toggle("On", isOn: Binding(get: { route.enabled }, set: { on in
+                documents.editMapping(selection) { $0.enabled = on }
+            }))
                 .toggleStyle(EchoelToggleStyle())
                 .fixedSize()
                 .accessibilityLabel(route.enabled ? "On" : "Off")
-            Picker("Source", selection: Binding(get: { route.polarity }, set: { polarity in change { $0.polarity = polarity } })) {
+            Picker("Source", selection: Binding(get: { route.polarity }, set: { polarity in
+                documents.editMapping(selection) { $0.polarity = polarity }
+            })) {
                 Text("From Zero").tag(ModulationRoute.Polarity.unipolar)
                 Text("Centred").tag(ModulationRoute.Polarity.bipolar)
             }
@@ -63,7 +67,7 @@ struct ModulationLane: View {
             .accessibilityHint("From zero adds only upward; centred moves the value both ways.")
             ModulationLiveMeter(route: route)
             Button(role: .destructive) {
-                documents.attempt([.removeModRoute(route.id)], title: "Remove Modulation")
+                documents.removeMapping(selection)
             } label: {
                 Image(systemName: "trash")
                     .frame(minWidth: Theme.Size.touch, minHeight: Theme.Size.touch)
@@ -75,12 +79,7 @@ struct ModulationLane: View {
         .padding(.horizontal, Theme.Space.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Theme.Color.surface.opacity(route.enabled ? 1 : 0.5))
-    }
-
-    private func change(_ edit: (inout ModulationRoute) -> Void) {
-        var changed = route
-        edit(&changed)
-        documents.attempt([.setModRoute(changed)], title: "Modulation")
+        .id(selection.generation)
     }
 }
 
@@ -96,7 +95,7 @@ struct ModulationLiveMeter: View {
 
     var body: some View {
         ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
-            let reading = currentReading()
+            let reading = route.enabled ? currentReading() : nil
             let added = Modulation.contribution(of: reading, depth: route.depth, curve: route.curve,
                                                 polarity: route.polarity)
             HStack(spacing: Theme.Space.xs) {
@@ -109,7 +108,7 @@ struct ModulationLiveMeter: View {
                 }
                 .frame(width: 64, height: 6)
                 .clipShape(RoundedRectangle(cornerRadius: 2))
-                Text(reading == nil ? "Not measured" : NumberText.signed(added * 100, decimals: 1, unit: "%"))
+                Text(reading == nil ? idleLabel : NumberText.signed(added * 100, decimals: 1, unit: "%"))
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
                     .monospacedDigit()
@@ -119,9 +118,11 @@ struct ModulationLiveMeter: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Now")
             .accessibilityValue(reading.map { "source \(Int(($0 * 100).rounded())) percent, adds "
-                + NumberText.signed(added * 100, decimals: 1, unit: "percent") } ?? "not measured")
+                + NumberText.signed(added * 100, decimals: 1, unit: "percent") } ?? idleLabel)
         }
     }
+
+    private var idleLabel: String { route.enabled ? "Not measured" : "Mapping off" }
 
     /// The source's reading now: the body and the phone from the engine's inputs, the Bar LFO and
     /// the Bar Weave from the song position, the Envelope Follower from its unit, as the engine

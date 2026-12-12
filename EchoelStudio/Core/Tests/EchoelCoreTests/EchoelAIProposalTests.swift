@@ -2,6 +2,20 @@ import XCTest
 @testable import EchoelCore
 
 final class EchoelAIProposalTests: XCTestCase {
+    func testFormAndLanguagePlanShareTheSameConfirmationRule() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let preview = try CreativeSongTool.tempo.preview([.bpm: "120"], in: store)
+            for tool in [CreativeSongTool.removeTrack, .removeEffect, .automate, .percussion] {
+                XCTAssertTrue(tool.requiresConfirmation(for: preview, entries: [:]))
+            }
+            XCTAssertTrue(CreativeSongTool.notes.requiresConfirmation(for: preview, entries: [.replace: " on "]))
+            XCTAssertFalse(CreativeSongTool.notes.requiresConfirmation(for: preview, entries: [.replace: "off"]))
+            XCTAssertFalse(CreativeSongTool.tempo.requiresConfirmation(for: preview, entries: [.bpm: "120"]))
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
     func testProposalIsReadOnlyUntilApplyAndUndoRestoresSong() async throws {
         try await MainActor.run {
             let store = ProjectStore()

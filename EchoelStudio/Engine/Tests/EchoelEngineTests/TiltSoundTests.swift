@@ -114,18 +114,19 @@ final class TiltSoundTests: XCTestCase {
         return block(makeEngine(project, binding: bound ? binding : nil), frames: 8_192)
     }
 
-    private func makeEngine(_ project: Project, binding: HandFilterBinding?) -> EngineCore {
+    private func makeEngine(_ project: Project, binding: HandFilterBinding?, inputs: ModulationInputs? = nil) -> EngineCore {
         let engine = EngineCore(sampleRate: rate, slotCapacity: 1)
         var slots = SlotAssigner(capacity: engine.slotCapacity)
         slots.update(for: project)
         engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project,
-                                      slots: slots.slots, sampleRate: rate, generation: 1, handFilter: binding))
+                                      slots: slots.slots, sampleRate: rate, generation: 1,
+                                      modulation: inputs, handFilter: binding))
         engine.play()
         return engine
     }
 
     // Render in the same fixed-size blocks as the audio callback.
-    private func block(_ engine: EngineCore, frames: Int) -> [Float] {
+    private func block(_ engine: EngineCore, frames: Int, includeRight: Bool = false) -> [Float] {
         var result: [Float] = []
         var left = [Float](repeating: 0, count: 256)
         var right = left
@@ -133,8 +134,78 @@ final class TiltSoundTests: XCTestCase {
             let count = min(256, frames - start)
             engine.render(frameCount: count, left: &left, right: &right)
             result.append(contentsOf: left.prefix(count))
+            if includeRight { result.append(contentsOf: right.prefix(count)) }
         }
         return result
+    }
+
+    func testDirectBodyMappingMovesTheSoundAndRecoversDuringOneHeldNote() async throws {
+        let song = try Self.fixture()
+        let track = try XCTUnwrap(song.tracks.first).id
+        let cutoff = ParameterAddress(.track(track), SynthParameter.cutoff.key)
+        for source in [ModulationSource.heartRate, .hrv, .coherence, .breath] {
+            let mapped = try await MainActor.run {
+                let store = ProjectStore(project: song)
+                let route = try XCTUnwrap(Modulation.newRoute(source, to: cutoff, in: store,
+                                                               generation: store.documentGeneration))
+                try store.perform([.setModRoute(route)], title: "Modulate")
+                return store.project
+            }
+            let inputs = ModulationInputs()
+            let baseline = makeEngine(song, binding: nil)
+            let engine = makeEngine(mapped, binding: nil, inputs: inputs)
+            func difference(_ reading: Double?, frames: Int) -> Double {
+                inputs.set(source, reading)
+                let reference = block(baseline, frames: frames)
+                let actual = block(engine, frames: frames)
+                XCTAssertGreaterThan(energy(reference), 1e-8)
+                XCTAssertTrue(actual.allSatisfy(\.isFinite))
+                return zip(reference, actual).reduce(0.0) { $0 + abs(Double($1.0 - $1.1)) }
+            }
+            XCTAssertEqual(difference(nil, frames: 2048), 0)
+            let moved = difference(0.8, frames: 4096)
+            XCTAssertGreaterThan(moved, 0.1)
+            _ = difference(nil, frames: 8192) // Let the filter settle after signal loss.
+            XCTAssertLessThan(difference(nil, frames: 4096), moved * 0.01)
+            XCTAssertGreaterThan(difference(0.6, frames: 4096), 0.1)
+        }
+    }
+
+    func testTypedBreathDepthMatchesStaticPanSampleForSampleAfterReopen() async throws {
+        let song = try Self.fixture()
+        let track = try XCTUnwrap(song.tracks.first).id
+        let reopened = try await MainActor.run {
+            let store = ProjectStore(project: song)
+            let route = try XCTUnwrap(Modulation.newRoute(.breath, to: .pan(track), in: store,
+                                                           generation: store.documentGeneration))
+            try store.perform(.setModRoute(route))
+            let format = ModulationRouteSelection.depthFormat
+            var entry = format.entry(for: -1...1)
+            entry.setNegative(true)
+            entry.type(3)
+            entry.type(7)
+            entry.typeDecimal()
+            entry.type(5)
+            let selection = ModulationRouteSelection(route, generation: store.documentGeneration)
+            try selection.edit(in: store) { $0.depth = format.parameter(fromDisplay: entry.value(else: 25)) }
+            return try ProjectCodec.decode(ProjectCodec.encode(store.project))
+        }
+        func stereo(_ project: Project, inputs: ModulationInputs? = nil) -> [Float] {
+            block(makeEngine(project, binding: nil, inputs: inputs), frames: 8_192, includeRight: true)
+        }
+
+        // Starting from centre, −37.5% of the full pan travel lands at −0.75.
+        var reference = song
+        try Command.setPan(.track(track), pan: -0.75).apply(to: &reference)
+        let centered = stereo(song)
+        let expected = stereo(reference)
+        XCTAssertGreaterThan(energy(expected), 1e-8)
+        XCTAssertNotEqual(expected, centered)
+        let inputs = ModulationInputs()
+        inputs.set(.breath, 1)
+        XCTAssertEqual(stereo(reopened, inputs: inputs), expected)
+        inputs.set(.breath, nil)
+        XCTAssertEqual(stereo(reopened, inputs: inputs), centered)
     }
 
     func testLosingMotionDuringAHeldNoteReturnsToTheBaseTimbre() throws {

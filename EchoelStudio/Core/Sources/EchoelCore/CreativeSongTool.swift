@@ -18,6 +18,13 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
         case value = "Value", hits = "Hits", steps = "Steps", rotation = "Rotation"
     }
 
+    /// The form and language view must warn about the same removals and replacements.
+    public func requiresConfirmation(for preview: Preview, entries: [Field: String]) -> Bool {
+        preview.removesNotes || self == .removeTrack || self == .removeEffect
+            || self == .percussion || self == .automate
+            || (self == .notes && entries[.replace]?.trimmingCharacters(in: .whitespacesAndNewlines) == "on")
+    }
+
     public var fields: [Field] {
         switch self {
         case .tempo: [.bpm]

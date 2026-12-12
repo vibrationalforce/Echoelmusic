@@ -47,7 +47,7 @@ struct EchoelAILanguageView: View {
                 Section("Preview") {
                     Text(prepared.preview.detail)
                     if prepared.preview.changesSong {
-                        Button("Apply", role: prepared.requiresDestructiveConfirmation ? .destructive : nil) {
+                        ApplySongPreview(confirm: prepared.requiresDestructiveConfirmation) {
                             do {
                                 try prepared.preview.apply(to: store)
                                 tell("Change applied.")
@@ -98,7 +98,11 @@ struct EchoelAILanguageView: View {
                 guard !Task.isCancelled, token == current else { return }
                 prepared = nil
                 // No retry, raw model output, or error feedback to the model.
-                tell("No valid preview. Try describing the song changes in smaller steps, or use Song Tools.")
+                if case EchoelAIWire.Failure.staleProject = error {
+                    tell("The song changed. Create a new preview.")
+                } else {
+                    tell("Could not create a preview. Try Song Tools or check the on-device model in Settings.")
+                }
             }
         }
     }

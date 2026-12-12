@@ -125,6 +125,8 @@ final class MappingPresetTests: XCTestCase {
             let before = try ProjectCodec.encode(store.project)
             XCTAssertTrue(store.project.modRoutes.isEmpty)
             XCTAssertEqual(store.project.keptRouteCount, 1)
+            XCTAssertEqual(Modulation.pair(.motionTiltY, to: cutoff, in: store.project), .preserved)
+            XCTAssertNil(Modulation.newRoute(.motionTiltY, to: cutoff, in: store, generation: store.documentGeneration))
             XCTAssertNoThrow(try MappingPreset.tiltPan.plan(in: store.project, track: id))
 
             XCTAssertThrowsError(try MappingPreset.motionXY.preview(in: store, track: id)) {
@@ -132,6 +134,13 @@ final class MappingPresetTests: XCTestCase {
             }
             XCTAssertFalse(store.canUndo)
             XCTAssertEqual(try ProjectCodec.encode(store.project), before)
+            for _ in 1..<Modulation.routeLimit {
+                try store.perform(.setModRoute(ModulationRoute(source: .breath, target: .masterPan,
+                                                              depth: 0.25, enabled: false)))
+            }
+            XCTAssertEqual(Modulation.pair(.heartRate, to: cutoff, in: store.project), .full)
+            XCTAssertEqual(Modulation.pair(.breath, to: .masterPan, in: store.project), .existing(store.project.modRoutes))
+            XCTAssertNil(Modulation.newRoute(.heartRate, to: cutoff, in: store, generation: store.documentGeneration))
         }
     }
 

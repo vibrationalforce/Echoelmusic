@@ -11,7 +11,6 @@ import SwiftUI
 /// `ProjectStore.perform` (`modulation.set` / `modulation.remove`), one undo step each.
 struct ModulateMenu: View {
     @Environment(ProjectStore.self) private var store
-    @Environment(DocumentController.self) private var documents
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(HealthHeartRate.self) private var health
@@ -22,35 +21,22 @@ struct ModulateMenu: View {
     /// The sources a route can be made from today, with the words the menu uses: a body source's
     /// pulse and what its beat-to-beat intervals carry. HRV needs 8 beats and coherence 16
     /// before they add anything, the breath a few slow, even breaths.
-    static let sources: [(ModulationSource, String)] = [(.heartRate, "Heart Rate"), (.hrv, "HRV"),
-                                                        (.coherence, "Coherence"), (.breath, "Breath"),
-                                                        (.motionTiltX, "Tilt Left/Right"), (.motionTiltY, "Tilt Forward/Back"),
-                                                        (.motionRotation, "Turning"), (.motionEnergy, "Movement"),
-                                                        (.lfo1, "Bar LFO"), (.weave1, "Bar Weave"),
-                                                        (.envelope1, "Envelope Follower")]
+    static let pulseSources: [(ModulationSource, String)] = [
+        (.heartRate, "Heart Rate"), (.hrv, "HRV"), (.coherence, "Coherence"), (.breath, "Breath")
+    ]
+    static let sources: [(ModulationSource, String)] = pulseSources + [
+        (.motionTiltX, "Tilt Left/Right"), (.motionTiltY, "Tilt Forward/Back"),
+        (.motionRotation, "Turning"), (.motionEnergy, "Movement"),
+        (.lfo1, "Bar LFO"), (.weave1, "Bar Weave"), (.envelope1, "Envelope Follower")
+    ]
+
     /// The depths offered, as a share of the control's travel.
     static let depths: [Double] = [0.1, 0.25, 0.5, 1]
 
-    /// The values a route can move: the mixer's volume and pan, the track's sends, and on an instrument track the
-    /// values of the built-in instrument it plays (a plugin's parameters are not routable yet).
-    private func targets(in project: Project) -> [ParameterAddress] {
-        switch owner {
-        case .master: return [.masterVolume, .masterPan]
-        case .project: return []
-        case .track(let id):
-            var list: [ParameterAddress] = [.volume(id), .pan(id)]
-            guard let track = project.track(id) else { return list }
-            list += track.sends.map { .send(id, to: $0.target) }
-            if track.kind == .instrument {
-                list += track.instrument.device.parameters.map { ParameterAddress(.track(id), $0.key) }
-            }
-            return list
-        }
-    }
-
     var body: some View {
         let project = store.project
-        let routable = targets(in: project)
+        let generation = store.documentGeneration
+        let routable = Modulation.targets(for: owner, in: project)
         let routes = project.modRoutes.filter { routable.contains($0.target) }
         let measuring = strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
         Menu("Modulate", systemImage: "waveform.path.ecg") {
@@ -62,7 +48,7 @@ struct ModulateMenu: View {
             if !routes.isEmpty {
                 Section("Your mappings") {
                     ForEach(routes) { route in
-                        Menu(Self.title(of: route, in: project)) { RouteActions(route: route) }
+                        RouteMenu(route: route, generation: generation)
                     }
                 }
             }
@@ -76,14 +62,14 @@ struct ModulateMenu: View {
                         Menu(title) {
                             ForEach(routable, id: \.self) { target in
                                 if let name = project.descriptor(for: target)?.title {
-                                    pair(source, target, label: name, in: project)
+                                    MappingChoice(source: source, target: target, label: name, generation: generation)
                                 }
                             }
                         }
                     }
                 }
             }
-            if project.modRoutes.count >= Modulation.routeLimit {
+            if project.modRoutes.count + project.keptRouteCount >= Modulation.routeLimit {
                 Text("All mapping slots are in use. Remove a mapping before adding another.")
             }
             Section("By destination") {
@@ -91,7 +77,9 @@ struct ModulateMenu: View {
                     if let descriptor = project.descriptor(for: target) {
                         Menu(descriptor.title) {
                             ForEach(Self.sources, id: \.0) { source, title in
-                                pair(source, target, label: title + (measuring.contains(source) ? " · live" : ""), in: project)
+                                MappingChoice(source: source, target: target,
+                                              label: title + (measuring.contains(source) ? " · live" : ""),
+                                              generation: generation)
                             }
                         }
                     }
@@ -101,30 +89,6 @@ struct ModulateMenu: View {
         .disabled(routable.isEmpty)
         .sheet(isPresented: $showPresets) {
             if case .track(let id) = owner { MappingPresetView(track: id) }
-        }
-    }
-
-    @ViewBuilder private func pair(_ source: ModulationSource, _ target: ParameterAddress,
-                                   label: String, in project: Project) -> some View {
-        let generation = store.documentGeneration
-        switch Modulation.pair(source, to: target, in: project.modRoutes) {
-        case .existing(let matches):
-            ForEach(matches) { route in
-                Menu(Self.title(of: route, in: project)) { RouteActions(route: route) }
-            }
-        case .available:
-            Button(label + " · 25%") {
-                let current = store.project
-                guard store.documentGeneration == generation, current.descriptor(for: target) != nil,
-                      Modulation.pair(source, to: target, in: current.modRoutes) == .available else { return }
-                let route = ModulationRoute(source: source, target: target, depth: 0.25)
-                if documents.attempt([.setModRoute(route)], title: "Modulate") {
-                    Theme.Accessibility.announce(Announcement(Self.title(of: route, in: current), priority: .normal))
-                }
-            }
-            .accessibilityHint("Adds a mapping at 25 percent. Adjust it in Your mappings or undo.")
-        case .full:
-            Text(label + " · full")
         }
     }
 
@@ -139,45 +103,164 @@ struct ModulateMenu: View {
     static func title(of route: ModulationRoute, in project: Project) -> String {
         let source = sources.first { $0.0 == route.source }?.1 ?? route.source.rawValue
         let target = project.descriptor(for: route.target)?.title ?? route.target.description
-        let depth = NumberText.percent((route.depth * 100).rounded(), signed: true)
+        let depth = NumberText.percent(route.depth * 100, decimals: 1, signed: true)
         return "\(source) → \(target) \(depth)\(route.enabled ? "" : " (off)")"
     }
+}
+
+/// The button is a sibling of the scrub control, so opening the source picker never
+/// starts a drag, opens the number pad or resets the parameter.
+struct BodyMappingMenu: View {
+    @Environment(ProjectStore.self) private var store
+    @Environment(HeartRateStrap.self) private var strap
+    @Environment(CameraPulseSource.self) private var camera
+    @Environment(HealthHeartRate.self) private var health
+    @Environment(MIDIInput.self) private var midi
+    let target: ParameterAddress
+    var prompt = "Map Body"
+
+    private var measuring: Set<ModulationSource> {
+        strap.measuring.union(camera.measuring).union(health.measuring)
+    }
+
+    private func signal(_ source: ModulationSource) -> String {
+        if measuring.contains(source) { return "Live" }
+        return strap.isOn || camera.isOn || health.isOn ? "No signal" : "Source off"
+    }
+
+    var body: some View {
+        let project = store.project
+        let generation = store.documentGeneration
+        let routes = project.modRoutes.filter { route in
+            route.target == target && ModulateMenu.pulseSources.contains { $0.0 == route.source }
+        }
+        let status = summary(routes)
+        Menu {
+            BodySourceMenu()
+            if camera.isOn && !measuring.contains(.heartRate) {
+                Text(PulseReading.words(for: camera.status, cue: camera.cue))
+            } else if strap.isOn && !measuring.contains(.heartRate) {
+                Text(PulseReading.words(for: strap.status))
+            }
+            Section(project.descriptor(for: target)?.title ?? prompt) {
+                ForEach(ModulateMenu.pulseSources, id: \.0) { source, title in
+                    MappingChoice(source: source, target: target, label: title + " · " + signal(source),
+                                  generation: generation, signal: { signal(source) })
+                }
+            }
+        } label: {
+            Label(status ?? prompt, systemImage: "waveform.path.ecg")
+                .font(Theme.Font.caption)
+                .foregroundStyle(status == nil ? Theme.Color.textSecondary : Theme.Color.accent)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: Theme.Size.touch)
+                .contentShape(Rectangle())
+        }
+        .disabled(midi.isLearning)
+        .accessibilityLabel(prompt + ", " + (project.descriptor(for: target)?.title ?? target.description))
+        .accessibilityValue(status ?? "No body mapping")
+        .accessibilityHint("Choose a pulse source or edit a mapping. Body Source connects a sensor.")
+    }
+
+    private func summary(_ routes: [ModulationRoute]) -> String? {
+        guard let first = routes.first else { return nil }
+        if routes.count == 1 {
+            let name = ModulateMenu.pulseSources.first { $0.0 == first.source }?.1 ?? first.source.rawValue
+            return name + " · " + (first.enabled ? signal(first.source) : "Mapping off")
+        }
+        let active = routes.filter { $0.enabled && measuring.contains($0.source) }
+        return "\(routes.count) mapped · \(active.count) live"
+    }
+}
+
+/// A pair has one creation path in the parameter and track menus. A second tap
+/// opens the existing route, including when that route is switched off.
+private struct MappingChoice: View {
+    @Environment(ProjectStore.self) private var store
+    @Environment(DocumentController.self) private var documents
+    let source: ModulationSource
+    let target: ParameterAddress
+    let label: String
+    let generation: Int
+    var signal: (@MainActor () -> String)? = nil
+
+    var body: some View {
+        switch Modulation.pair(source, to: target, in: store.project) {
+        case .existing(let matches):
+            ForEach(matches) { route in
+                RouteMenu(route: route, generation: generation, signal: signal?())
+            }
+        case .available:
+            Button(label + " · 25%") {
+                guard let route = Modulation.newRoute(source, to: target, in: store, generation: generation) else {
+                    Theme.Accessibility.announce(Announcement("Mapping changed. Reopen the mapping menu.", priority: .normal))
+                    return
+                }
+                if documents.attempt([.setModRoute(route)], title: "Modulate") {
+                    let title = ModulateMenu.title(of: route, in: store.project)
+                    let suffix = signal.map { ", " + $0() } ?? ""
+                    Theme.Accessibility.announce(Announcement(title + suffix, priority: .normal))
+                }
+            }
+            .accessibilityHint("Adds a mapping at 25 percent. Choose it again to edit, or undo.")
+        case .full:
+            Text(label + " · mapping limit reached")
+        case .preserved:
+            Text(label + " · mapped in a newer version")
+        }
+    }
+}
+
+private struct RouteMenu: View {
+    @Environment(ProjectStore.self) private var store
+    let route: ModulationRoute
+    let generation: Int
+    var signal: String? = nil
+
+    var body: some View {
+        let title = ModulateMenu.title(of: route, in: store.project)
+        Menu(title + (signal.map { " · " + $0 } ?? "")) {
+            RouteActions(selection: ModulationRouteSelection(route, generation: generation))
+        }
+    }
+}
+
+extension ModulationRouteSelection {
+    var depthPadOwner: String { "modulation.depth.\(generation).\(route.id)" }
 }
 
 /// What one route can do: its depth and sign, its polarity, on or off, removed.
 private struct RouteActions: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
-    let route: ModulationRoute
+    @Environment(NumberPadController.self) private var pad: NumberPadController?
+    let selection: ModulationRouteSelection
 
     var body: some View {
+        let route = selection.route
+        if let pad {
+            Button("Type Depth…") {
+                let name = ModulationName.title(of: route, in: store.project)
+                pad.open(NumberPadRequest(owner: selection.depthPadOwner, title: "Depth · " + name,
+                                          format: ModulationRouteSelection.depthFormat,
+                                          range: -1...1, value: route.depth, standard: 0.25,
+                                          acceptsEntry: { Double($0).map { (-100...100).contains($0) } ?? false }) { depth in
+                    documents.editMapping(selection) { $0.depth = depth }
+                })
+            }
+        }
         ForEach(ModulateMenu.depths, id: \.self) { depth in
-            Button("Depth " + NumberText.percent(depth * 100)) { change { $0.depth = depth * ($0.depth < 0 ? -1 : 1) } }
+            Button("Depth " + NumberText.percent(depth * 100)) {
+                documents.editMapping(selection) { $0.depth = depth * ($0.depth < 0 ? -1 : 1) }
+            }
         }
-        Button("Invert") { change { $0.depth = -$0.depth } }
+        Button("Invert") { documents.editMapping(selection) { $0.depth = -$0.depth } }
         Button(route.polarity == .unipolar ? "Center the Source (Bipolar)" : "Source from Zero (Unipolar)") {
-            change { $0.polarity = $0.polarity == .unipolar ? .bipolar : .unipolar }
+            documents.editMapping(selection) { $0.polarity = $0.polarity == .unipolar ? .bipolar : .unipolar }
         }
-        Button(route.enabled ? "Turn Off" : "Turn On") { change { $0.enabled.toggle() } }
+        Button(route.enabled ? "Turn Off" : "Turn On") { documents.editMapping(selection) { $0.enabled.toggle() } }
         Button("Remove", role: .destructive) {
-            guard isCurrent else { return }
-            documents.attempt([.removeModRoute(route.id)], title: "Remove Modulation")
+            documents.removeMapping(selection)
         }
-    }
-
-    // A menu can outlive undo. Its old “Turn Off” must never turn a route back on.
-    private var isCurrent: Bool {
-        guard Modulation.isCurrent(route, in: store.project.modRoutes) else {
-            Theme.Accessibility.announce(Announcement("Mapping changed. Reopen Modulate.", priority: .normal))
-            return false
-        }
-        return true
-    }
-
-    private func change(_ edit: (inout ModulationRoute) -> Void) {
-        guard isCurrent else { return }
-        var changed = route
-        edit(&changed)
-        documents.attempt([.setModRoute(changed)], title: "Modulation")
     }
 }

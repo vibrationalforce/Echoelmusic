@@ -69,8 +69,9 @@ NOTES = {
     'ST-015':'Monitor a take, then play it back. Check the input and the recorded track separately.',
     'ST-019':'In the draft, open Arrange → Loop. First bar 5 and last bar 8 repeat four full bars. Opening a song clears this selection.',
     'ST-021':'Choose WAV for a mix, stems for separate audio tracks or MIDI for editable notes.',
-    'ST-026':'In the draft, open Modulate → Body Source. Pick a live signal and a destination. Use Your mappings to adjust or remove it.',
+    'ST-026':'In the draft, choose Map Body in Sound or Mixer. Pick a signal and a destination. Open Your mappings in Modulate to adjust it with Type Depth or remove it.',
     'ST-034':'Optional camera input for music. The draft checks for fresh frames after an interruption. Recovery still needs testing on a phone.',
+    'ST-133':'Purchases and restores are hidden while the pack is off sale.',
     'ST-141':'An earlier check found tempo drift. Verify timing before relying on this for a performance.',
     'ST-189':'The public site accepts requests for iPhone testing by email. It takes no payment.',
 }
@@ -83,9 +84,15 @@ def evidence(row):
     if set(d) != set(LABELS) or d['device_host_acceptance']['current_candidate'] != 'NOT_TESTED':
         raise ValueError(f"{row['id']}: review device coverage and update public wording")
     states = {k:v['state'] for k,v in d.items()}
+    build_only = (states['automated_tests'] == 'CI_PASS_EARLIER_CANDIDATE'
+                  and not d['automated_tests'].get('classes'))
     items = []
     for key,(title,names) in LABELS.items():
         value = names[states[key]]
+        if key == 'automated_tests' and build_only:
+            value = 'Earlier unsigned build compiled'
+        if key == 'integration' and row['id'] == 'ST-133' and states[key] == 'NO_ENTRY':
+            value = 'Catalog visible, checkout unavailable'
         if key == 'distribution' and d[key].get('build'):
             value += ' · ' + str(d[key]['build'])
         items.append((title, value))
@@ -95,7 +102,7 @@ def evidence(row):
         status = 'review'
     elif states['independent_validation']!='NONE':
         status = 'output'
-    elif states['automated_tests'] in ('TESTS_NOT_RESOLVED','NOT_TRACED','NATIVE_TEST_PENDING'):
+    elif build_only or states['automated_tests'] in ('TESTS_NOT_RESOLVED','NOT_TRACED','NATIVE_TEST_PENDING'):
         status = 'open'
     else:
         status = 'test'

@@ -108,9 +108,7 @@ public struct EchoelAIRequest {
             }
         }
         let preview = try tool.preview(entries, in: store)
-        let destructive = preview.removesNotes || tool == .removeTrack || tool == .removeEffect
-            || tool == .percussion || tool == .automate
-            || (tool == .notes && entries[.replace]?.trimmingCharacters(in: .whitespacesAndNewlines) == "on")
+        let destructive = tool.requiresConfirmation(for: preview, entries: entries)
         return Prepared(preview: preview, requiresDestructiveConfirmation: destructive)
     }
 }

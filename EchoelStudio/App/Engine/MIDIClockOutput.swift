@@ -65,6 +65,7 @@ final class MIDIClockOutput {
 
     /// The core whose clock is sent, its rate, and how long after its render call a frame is heard.
     func attach(_ core: EngineCore, sampleRate: Double, latency: TimeInterval) {
+        if self.core !== core { self.core?.setClockOutEnabled(false) }
         self.core = core
         pump.set(core: core, sampleRate: sampleRate, latency: latency)
         core.setClockOutEnabled(!pump.endpointsAreEmpty)
@@ -122,6 +123,9 @@ final class ClockPump: Sendable {
         var port = MIDIPortRef()
     }
 
+    // Taps, driver callbacks and core replacement may overlap a drain. All transport
+    // changes and actual sends are serialized on the pump, never on the render thread.
+    private let delivery = Mutex(ClockDelivery())
     private let state = Mutex(State())
     private let queue = DispatchQueue(label: "com.echoelmusic.studio.clock", qos: .userInteractive)
     /// Runs only while an output is chosen: an idle pump woke 500 times a second for the app's
@@ -142,16 +146,24 @@ final class ClockPump: Sendable {
     }
 
     func set(core: EngineCore, sampleRate: Double, latency: TimeInterval) {
-        state.withLock {
-            $0.core = core
-            $0.sampleRate = sampleRate > 0 ? sampleRate : 48_000
-            $0.latency = Swift.max(0, latency.isFinite ? latency : 0)
+        queue.async { [self] in
+            let previous = state.withLock { $0 }
+            if previous.core != nil, previous.core !== core {
+                delivery.withLock { $0.endStream(now: mach_absolute_time(), send: Self.sender(previous.port)) }
+            }
+            state.withLock {
+                $0.core = core
+                $0.sampleRate = sampleRate.isFinite && sampleRate > 0 ? sampleRate : 48_000
+                $0.latency = Swift.max(0, latency.isFinite ? latency : 0)
+            }
         }
     }
 
     /// Only the output latency: a route change moved it, nothing else about the output changed.
     func setLatency(_ latency: TimeInterval) {
-        state.withLock { $0.latency = Swift.max(0, latency.isFinite ? latency : 0) }
+        queue.async { [self] in
+            state.withLock { $0.latency = Swift.max(0, latency.isFinite ? latency : 0) }
+        }
     }
 
     /// Bounded so a stored value can never schedule a clock seconds away.
@@ -162,6 +174,10 @@ final class ClockPump: Sendable {
 
     func setEndpoints(_ endpoints: [MIDIEndpointRef]) {
         state.withLock { $0.endpoints = endpoints }
+        queue.async { [self] in
+            let port = state.withLock { $0.port }
+            delivery.withLock { $0.select(endpoints, now: mach_absolute_time(), send: Self.sender(port)) }
+        }
         runWhileChosen()
     }
 
@@ -183,21 +199,32 @@ final class ClockPump: Sendable {
         }
     }
 
+    private static func sender(_ port: MIDIPortRef) -> ClockDelivery.Send {
+        { endpoint, word, time in
+            guard port != 0 else { return false }
+            var list = MIDIEventList()
+            var value = word
+            return withUnsafeMutablePointer(to: &list) { pointer in
+                let packet = MIDIEventListInit(pointer, ._1_0)
+                guard MIDIEventListAdd(pointer, MemoryLayout<MIDIEventList>.size, packet, time, 1, &value) != nil
+                else { return false }
+                return MIDISendEventList(port, endpoint, pointer) == noErr
+            }
+        }
+    }
+
     private func drain() {
         let current = state.withLock { $0 }
         guard let core = current.core else { return }
-        while let message = core.clockOut.pop() {
-            guard !current.endpoints.isEmpty else { continue }
-            let time = timestamp(message, sampleRate: current.sampleRate, latency: current.latency + current.offset)
-            // A Universal MIDI Packet, message type 1: system common and real-time.
-            let word = UInt32(0x1) << 28 | UInt32(message.status) << 16 | UInt32(message.data1) << 8
-                | UInt32(message.data2)
-            var list = MIDIEventList()
-            var words = [word]
-            withUnsafeMutablePointer(to: &list) { pointer in
-                let packet = MIDIEventListInit(pointer, ._1_0)
-                _ = MIDIEventListAdd(pointer, MemoryLayout<MIDIEventList>.size, packet, time, 1, &words)
-                for endpoint in current.endpoints { MIDISendEventList(current.port, endpoint, pointer) }
+        // Return to queued route changes even if the producer keeps refilling the ring.
+        let send = Self.sender(current.port)
+        delivery.withLock { output in
+            for _ in 0..<core.clockOut.capacity {
+                guard let message = core.clockOut.pop() else { break }
+                let time = timestamp(message, sampleRate: current.sampleRate, latency: current.latency + current.offset)
+                let word = UInt32(0x1) << 28 | UInt32(message.status) << 16 | UInt32(message.data1) << 8
+                    | UInt32(message.data2)
+                output.deliver(word: word, at: time, now: mach_absolute_time(), send: send)
             }
         }
     }
@@ -207,13 +234,14 @@ final class ClockPump: Sendable {
         guard message.hostTime > 0 else { return 0 }
         let nanos = (Double(message.frame) / sampleRate + latency) * 1e9
         let ticks = nanos * Double(timebase.denom) / Double(timebase.numer)
-        guard ticks.isFinite else { return 0 }
+        guard ticks.isFinite, abs(ticks) < Double(UInt64.max) else { return 0 }
         // A negative offset moves EVERY pulse earlier by the same amount, so their spacing stays
         // even; a time already past is sent at once by CoreMIDI.
         if ticks < 0 {
             let back = MIDITimeStamp(-ticks)
             return message.hostTime > back ? message.hostTime - back : 0
         }
-        return message.hostTime &+ MIDITimeStamp(ticks)
+        let (stamp, overflow) = message.hostTime.addingReportingOverflow(MIDITimeStamp(ticks))
+        return overflow ? 0 : stamp
     }
 }
