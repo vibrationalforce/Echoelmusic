@@ -11,11 +11,11 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
 
-    <title>Shop digital products — Echoelmusic</title>
+    <title>Shop — Echoelmusic</title>
     <meta name="description" content="Make your own music with the Echoelmusic workstation, its instruments and effects. Explore the beta and open your own song in the browser.">
     <meta name="theme-color" content="#000000">
     <meta name="color-scheme" content="dark">
-    <meta property="og:title" content="Shop digital products — Echoelmusic">
+    <meta property="og:title" content="Shop — Echoelmusic">
     <meta property="og:description" content="Make your own music with the Echoelmusic workstation, its instruments and effects. Explore the beta and open your own song in the browser.">
     <meta property="og:url" content="https://echoelmusic.com/shop.html">
     <meta property="og:image" content="https://echoelmusic.com/og-cover.png">
@@ -25,7 +25,7 @@
     <meta property="og:site_name" content="Echoelmusic">
     <meta property="og:type" content="website">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Shop digital products — Echoelmusic">
+    <meta name="twitter:title" content="Shop — Echoelmusic">
     <meta name="twitter:description" content="Make your own music with the Echoelmusic workstation, its instruments and effects. Explore the beta and open your own song in the browser.">
     <meta name="twitter:image" content="https://echoelmusic.com/og-cover.png">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -33,12 +33,34 @@
     <link rel="apple-touch-icon" sizes="512x512" href="favicon-512.png">
     <link rel="canonical" href="https://echoelmusic.com/shop.html">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://echoelmusic.com/"},{"@type":"ListItem","position":2,"name":"Shop","item":"https://echoelmusic.com/shop.html"}]}</script>
-    <link rel="stylesheet" href="shared.css?v=10.39.0">
+    <link rel="stylesheet" href="shared.css?v=10.39.1">
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="manifest" href="manifest.json">
+    <script defer src="install.js"></script>
     <style>
-        .shop-list section { margin-block:2.5rem; }
-        .shop-list a { display:inline-flex; align-items:center; min-height:48px; margin-right:1rem; }
+        .shop-list { width:var(--rail); margin:auto; padding-block:clamp(2rem,7vh,5rem); max-width:1100px; }
+        .shop-list h1 { font-size:clamp(2.4rem,6.7vw,5.25rem); letter-spacing:-.04em; line-height:1.04; margin:0; }
+        .shop-list :is(h1,h2,p,a,summary) { overflow-wrap:anywhere; }
+        .shop-list h2 { font-size:clamp(1.45rem,3vw,2rem); letter-spacing:-.03em; margin:0; line-height:1.1; }
+        .shop-list p { max-width:44ch; color:var(--muted); line-height:1.5; margin:.6rem 0 0; }
+        .shop-list a, .shop-list button { display:inline-flex; align-items:center; min-height:48px; color:inherit; text-decoration:underline; text-underline-offset:.25rem; }
+        .shop-list .button { background:var(--paper); color:var(--bg); padding:.75rem 1.4rem; border-radius:2rem; font-weight:bold; text-decoration:none; text-align:center; justify-content:center; }
+        .shop-list section { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); align-items:center; gap:1.5rem; border-top:1px solid var(--rule); padding:clamp(1.5rem,4vw,2.4rem) 0; }
+        .shop-list .actions { display:flex; flex-wrap:wrap; gap:.3rem 1.2rem; align-items:center; justify-content:flex-end; }
+        .shop-list .actions p { width:100%; text-align:right; }
+        .shop-list header { margin-bottom:clamp(2rem,5vw,4rem); }
+        .shop-list summary { min-height:48px; cursor:pointer; padding-block:.8rem; }
+        .shop-list details { grid-column:1/-1; }
+        .shop-list details p { max-width:72ch; }
+        .shop-list button { cursor:pointer; background:none; border:none; font:inherit; }
+        .shop-list [hidden] { display:none; }
+        .shop-list .status { font-size:.94rem; color:var(--muted); }
+        @media(max-width:720px) {
+            .shop-list section { grid-template-columns:minmax(0,1fr); gap:.85rem; }
+            .shop-list .actions { justify-content:flex-start; }
+            .shop-list .actions p { text-align:left; }
+        }
     </style>
     <link rel="stylesheet" href="site-menu.css">
 </head>
@@ -52,31 +74,58 @@
             </a>
             <nav class="nav-links" aria-label="Main">
                 <a href="features.html">Features</a>
+                <a href="shop.html" aria-current="page">Shop</a>
                 <a href="artist.html">Artist</a>
                 <a href="support.html">Support</a>
             </nav>
         </div>
     </header>
 
-    <main id="main" class="subpage subpage--wide shop-list">
-        <header class="subpage-hero"><h1>Workstation and plug-ins</h1><p class="subtitle"><!-- availability:start -->
-        Purchases are currently unavailable.
-        <!-- availability:end --></p></header>
-        <section id="echoelmusic" aria-labelledby="name-echoelmusic"><h2 id="name-echoelmusic">Echoelmusic</h2>
-            <p>Record, edit and export your tracks on iPhone.</p><a href="beta.html#request">Check beta access and device support</a> <a href="echoelai/studio.html">Open your own song in Browser Studio</a>
-            <!-- offer:echoelmusic:start -->
-            <!-- offer:echoelmusic:end -->
-        </section>
-        <section id="plugins" aria-labelledby="name-plugins"><h2 id="name-plugins">Audio plug-ins</h2>
-            <p>The synth has been tried in AUM on iPhone. Other host tests are pending.</p>
-            <!-- offer:plugins:start -->
-            <!-- offer:plugins:end -->
-        </section>
-        <section id="echoelai" aria-labelledby="name-echoelai"><h2 id="name-echoelai">EchoelAI</h2>
-            <p>Open the local mixer, shape a stereo scene or prepare a performance.</p><a href="echoelai/">Try EchoelAI</a>
-            <!-- offer:echoelai:start -->
+    <main id="main" class="shop-list">
+        <header><h1>Music tools</h1></header>
+        <section id="echoelai" aria-labelledby="web">
+            <div><h2 id="web">In your browser</h2>
+                <p>Edit a song or move your recording through stereo space. Your files stay on your device.</p>
+                <p class="status">Android · Windows · Linux · macOS · iPhone · iPad</p>
+            </div>
+            <div class="actions">
+                <a class="button" href="echoelai/">Open free tools</a>
+                <a href="echoelai/studio.html" aria-label="Open your own song in Browser Studio">Open an .echoel song</a>
+                <button hidden type="button" id="install">Install web app</button>
+                <!-- offer:echoelai:start -->
             <!-- offer:echoelai:end -->
+            </div>
+            <details><summary>Install the web app</summary>
+                <p>In Chrome or Edge, open the browser menu and choose Install or Add to Home Screen if offered. On iPhone or iPad, use Safari → Share → Add to Home Screen.</p>
+                <p>Open the tools once online. Keep a copy of your exported files. The browser editor works with existing songs and does not include the native workstation or plug-ins.</p>
+                <p id="offline" role="status"></p>
+            </details>
         </section>
+        <section id="echoelmusic" aria-labelledby="name-echoelmusic">
+            <div><h2 id="name-echoelmusic">iPhone &amp; iPad</h2>
+                <p>Record tracks and export audio or MIDI. Closed TestFlight beta for iOS 18 and later.</p>
+            </div>
+            <div class="actions">
+                <a href="beta.html#request">Request beta access</a>
+                <!-- offer:echoelmusic:start -->
+            <!-- offer:echoelmusic:end -->
+            </div>
+        </section>
+        <section id="plugins" aria-labelledby="name-plugins">
+            <div><h2 id="name-plugins">Audio plug-ins</h2>
+                <p>The AUv3 synth has been tried in AUM on iPhone. Desktop downloads are pending.</p>
+            </div>
+            <div class="actions">
+                <a href="features.html#ST-112">Check plug-in support</a>
+                <!-- offer:plugins:start -->
+            <!-- offer:plugins:end -->
+            </div>
+        </section>
+        <div id="store-links" class="actions"><!-- platforms:start -->
+        <!-- platforms:end --></div>
+        <p class="status"><!-- availability:start -->
+        Purchases are currently unavailable.
+        <!-- availability:end --></p>
     </main>
 
     <footer class="base">
@@ -105,6 +154,6 @@
         </details>
     </footer>
 
-    <script src="shared.js?v=10.39.0"></script>
+    <script src="shared.js?v=10.39.1"></script>
 </body>
 </html>

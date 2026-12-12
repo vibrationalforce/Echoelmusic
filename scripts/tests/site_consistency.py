@@ -39,7 +39,7 @@ def check():
     pages = {f.name: Page(f) for f in ROOT.glob("*.html") if f.name != "og-image.html"}
     errors = []
     for name, page in pages.items():
-        if page.menu != ["features.html", "artist.html", "support.html"]:
+        if page.menu != ["features.html", "shop.html", "artist.html", "support.html"]:
             errors.append(f"{name} has a different primary menu")
         if page.legal != ["privacy.html", "terms.html", "impressum.html", "accessibility.html"]:
             errors.append(f"{name} has a different legal footer")

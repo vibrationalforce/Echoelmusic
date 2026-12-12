@@ -63,10 +63,10 @@
     },
     {
       "id": "other",
-      "device": "Android, Windows, Linux, a web browser",
+      "device": "Android, Windows and Linux",
       "status": "NONE",
-      "status_text": "The full workstation has no release on these platforms. The browser project is a separate offline song-file editor.",
-      "how_text": "Not available",
+      "status_text": "The native workstation has no release here. Use the separate browser tools to edit a song or pan a WAV.",
+      "how_text": "Open the web tools below",
       "gates": {
         "build_reaches_testers": {"state": "NO", "evidence": "No full workstation release for these targets"},
         "device_acceptance": {"state": "NOT_TESTED", "evidence": "No full workstation release for these targets"},

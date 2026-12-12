@@ -32,7 +32,36 @@ def render(page, config):
     return storefront.render(page, {"state": "invitation"} if config == {"state": "closed"} else config)
 
 
-def render_shop(page, offers):
+# Build the official URL from an approved product identifier. No redirects,
+# checkout parameters or test endpoints come from user input or the device.
+PLATFORMS = {
+    'android': ('Google Play', r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+',
+                'https://play.google.com/store/apps/details?id='),
+    'windows': ('Microsoft Store', r'[A-Z0-9]{12}', 'https://apps.microsoft.com/detail/'),
+    'linux': ('Flathub', r'[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*){2,}',
+              'https://flathub.org/apps/'),
+    'macos': ('Mac App Store', r'[1-9][0-9]{6,11}', 'https://apps.apple.com/app/id'),
+}
+
+def platform_links(platforms):
+    if set(platforms) != set(PLATFORMS):
+        raise ValueError('Missing or unknown platform')
+    links = []
+    for key, (title, pattern, prefix) in PLATFORMS.items():
+        row = platforms[key]
+        if row == {'state':'closed'}:
+            continue
+        required = ('release_evidence', 'fulfilment_evidence', 'approval_evidence')
+        if set(row) != {'state', 'listing_id', *required} or row['state'] != 'approved':
+            raise ValueError('Unreviewed listing for ' + key)
+        if any(not re.fullmatch('[a-f0-9]{40}', row[field]) for field in required):
+            raise ValueError('Missing evidence for ' + key)
+        if not re.fullmatch(pattern, row['listing_id']):
+            raise ValueError('Invalid product identifier for ' + key)
+        links.append(f'<a href="{prefix}{row["listing_id"]}">{title}</a>')
+    return '\n        '.join(links)
+
+def render_shop(page, offers, platforms=None):
     if set(offers) != set(PRODUCTS):
         raise ValueError("Each digital product needs its own release state")
     used_links = set()
@@ -44,7 +73,11 @@ def render_shop(page, offers):
                 raise ValueError("A checkout must belong to one product")
             used_links.add(config["checkout"])
         page = region(page, "offer:" + product, (link + "\n            ") if link else "", "            ")
-    message = "" if used_links else "Purchases are currently unavailable."
+    if platforms is None:
+        platforms = {k:{'state':'closed'} for k in PLATFORMS}
+    listings = platform_links(platforms)
+    page = region(page, "platforms", listings + ("\n        " if listings else ""), "        ")
+    message = "" if used_links or listings else "Purchases are currently unavailable."
     page = region(page, "availability", message + "\n        ", "        ")
     return page
 
@@ -60,7 +93,7 @@ def main():
     pages = {}
     if "offers" in config:
         offers = config["offers"]
-        pages[shop] = render_shop(shop.read_text(), offers)
+        pages[shop] = render_shop(shop.read_text(), offers, config["platforms"])
         hero = json.loads(storefront.CONFIG.read_text())
         if hero["state"] == "approved" and hero not in offers.values():
             raise ValueError("Hero must match one reviewed catalogue entry")

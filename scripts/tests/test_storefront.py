@@ -22,7 +22,7 @@ class StorefrontTests(unittest.TestCase):
         self.assertEqual(sf.render(HOME, config), HOME)
         self.assertEqual(HOME.count('class="button"'), 1)
         if config['state'] == 'invitation':
-            self.assertIn('Request free access', HOME)
+            self.assertIn('Open music tools', HOME)
             self.assertNotRegex(HOME, r'PreOrder|buy\.stripe|gumroad\.com|apps\.apple\.com|Buy ')
             self.assertNotRegex(HOME, r'<audio|<video|sketch\.js')
 
@@ -31,15 +31,19 @@ class StorefrontTests(unittest.TestCase):
         self.assertEqual(checked.count(BASE['checkout']), 1)
         self.assertIn('Buy Test &lt;Instrument&gt; · USD 10', checked)
         self.assertIn('Windows &amp; Mac', checked)
-        self.assertNotIn('Request free access', checked)
+        self.assertNotIn('Open music tools', checked)
         self.assertNotIn('free TestFlight beta', checked)
         self.assertEqual(sf.render(checked, json.loads(sf.CONFIG.read_text())), HOME)
 
     def test_apple_listing(self):
-        result = sf.render(HOME, dict(BASE, checkout='https://apps.apple.com/app/echoelmusic/id123456789', kind='ios'))
+        result = sf.render(HOME, dict(BASE, checkout='https://apps.apple.com/app/echoelmusic/id6757957358', kind='ios'))
         self.assertIn('View on the App Store', result)
+        self.assertEqual(result.count('apple-itunes-app'), 1)
+        self.assertEqual(sf.render(result, {'state':'invitation'}), HOME)
+        with self.assertRaises(ValueError):
+            sf.offer(dict(BASE, kind='ios', checkout='https://apps.apple.com/app/id123456789'))
         self.assertNotIn('USD 10', result)
-        self.assertNotIn('Request free access', result)
+        self.assertNotIn('Open music tools', result)
 
     def test_missing_evidence_and_unreviewed_routes(self):
         for key in ('approval_evidence','fulfilment_evidence','release_evidence','price_label','licence','product'):

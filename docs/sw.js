@@ -6,7 +6,7 @@
  * cached, and a page is cached under its path alone: the cache holds its latest copy, no history.
  */
 
-const CACHE_NAME = 'echoelmusic-v10.39.0';
+const CACHE_NAME = 'echoelmusic-v10.39.1';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -16,6 +16,15 @@ const STATIC_ASSETS = [
   '/favicon.svg',
   '/app-icon.svg',
   '/manifest.json',
+  '/favicon-192.png',
+  '/favicon-512.png',
+  '/shop.html',
+  '/install.js',
+  '/echoelai/',
+  '/echoelai/index.html',
+  '/echoelai/studio.html',
+  '/echoelai/rehearsal.html',
+  '/live/',
   '/fonts/atkinson-regular.woff2',
   '/fonts/atkinson-bold.woff2',
   '/fonts/atkinson-italic.woff2',
@@ -41,12 +50,13 @@ const STATIC_ASSETS = [
   '/integrations.html'
 ];
 
-const MAX_CACHE_ITEMS = 50;
+const MAX_CACHE_ITEMS = 70;
 async function trimCache(cacheName, maxItems) {
   const cache = await caches.open(cacheName);
   const keys = await cache.keys();
   if (keys.length > maxItems) {
-    await Promise.all(keys.slice(0, keys.length - maxItems).map(k => cache.delete(k)));
+    const others = keys.filter(k => !STATIC_ASSETS.includes(new URL(k.url).pathname));
+    await Promise.all(others.slice(0, keys.length - maxItems).map(k => cache.delete(k)));
   }
 }
 

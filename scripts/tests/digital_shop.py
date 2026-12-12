@@ -53,7 +53,7 @@ def main():
         assert page.goto(uri + "/consulting.html").status == 404
         page.goto(uri + "/shop.html")
         expect(page.get_by_text("Purchases are currently unavailable.", exact=True)).to_be_visible()
-        expect(page.get_by_role("heading", name="Workstation and plug-ins")).to_be_visible()
+        expect(page.get_by_role("heading", name="Music tools")).to_be_visible()
         assert page.locator("main section").count() == 3
         assert page.locator('a[href*="gumroad.com"],a[href*="buy.stripe.com"]').count() == 0
         assert page.locator("audio").count() == 0

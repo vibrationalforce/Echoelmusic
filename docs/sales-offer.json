@@ -9,5 +9,19 @@
     "echoelai": {
       "state": "closed"
     }
+  },
+  "platforms": {
+    "android": {
+      "state": "closed"
+    },
+    "windows": {
+      "state": "closed"
+    },
+    "linux": {
+      "state": "closed"
+    },
+    "macos": {
+      "state": "closed"
+    }
   }
 }
