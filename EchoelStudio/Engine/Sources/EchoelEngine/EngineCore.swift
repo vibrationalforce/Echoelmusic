@@ -1134,7 +1134,12 @@ public final class EngineCore: @unchecked Sendable {
         let transportAsked = asked && countIn == nil
 
         remapped = false
+        let beforeSnapshot = playhead
         let changed = roomy && takePendingSnapshot()
+        // A tempo edit preserves beats but can move the song clock by seconds.
+        // MTC follows absolute time. Reset its label and pending quarter frames
+        // only if the playhead moved, leaving musical clock followers alone.
+        let timecodeMoved = remapped && playhead != beforeSnapshot
         // The box the snapshot replaced stays reachable to this chunk's fade-outs.
         defer { settleSnapshot() }
         spatialOn = spatialFlag.load(ordering: .relaxed)
@@ -1217,7 +1222,7 @@ public final class EngineCore: @unchecked Sendable {
         } else {
             clockNeedsResume = false
         }
-        let timecoding = sendTimecodeTransport(playing: playing, sought: seek >= 0)
+        let timecoding = sendTimecodeTransport(playing: playing, sought: seek >= 0 || timecodeMoved)
         let stopping = wasPlaying && !playing
         // What a hosted unit learns as "the transport changed": a start, a stop or a jump.
         let transportMoved = stopping || (playing && !wasPlaying) || seek >= 0

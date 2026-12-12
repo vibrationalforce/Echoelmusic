@@ -268,6 +268,27 @@ final class MIDITimecodeTests: XCTestCase {
             timecode: Timecode(hours: 0, minutes: 0, seconds: 2, frames: 0), rate: .fps30))
     }
 
+    func testTempoRemapRelocatesTimecodeImmediatelyInBothDirections() throws {
+        for (bpm, frame) in [(240.0, 125), (60.0, 500)] {
+            let engine = timecodeEngine()
+            engine.seek(toSample: 432_000)
+            engine.play()
+            render(engine, frames: 48_000)
+            XCTAssertEqual(engine.positionSample, 480_000)
+            _ = drainTimecode(engine)
+            let project = Project(tempo: bpm)
+            let slots = SlotAssigner(capacity: engine.slotCapacity)
+            engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
+                                          sampleRate: rate, generation: 2, outputChannels: 2))
+            render(engine, frames: 1_920)
+            let messages = drainTimecode(engine)
+            XCTAssertEqual(messages.first?.fullFrame?.timecode, Timecode(frameCount: Int64(90_000 + frame), rate: .fps25))
+            XCTAssertEqual(messages.filter { $0.status == 0xF1 }.count, 4)
+            render(engine, frames: 1_920)
+            XCTAssertEqual(drainTimecode(engine).map(\.status), [0xF1, 0xF1, 0xF1, 0xF1])
+        }
+    }
+
     private func timecodeEngine() -> EngineCore {
         let engine = EngineCore(sampleRate: rate)
         let project = Project(tempo: 120)
