@@ -74,6 +74,13 @@ public enum VideoPlan {
     /// Rate change per second of drift beyond the deadband.
     public static let slewPerSecondOfDrift: Double = 0.5
 
+    /// One source file can appear on both sides of an edit. Compare the offsets
+    /// on the timeline so an uninterrupted split plays through, but even a one-frame
+    /// jump bypasses drift correction. Ignore rounding below half a media sample.
+    public static func isCut(from previousOffset: Double, to offset: Double) -> Bool {
+        abs(offset - previousOffset) > 0.5 / MediaFile.videoTimeBase
+    }
+
     /// The correction for a player showing `observed` seconds of its file while the clock asks for
     /// `expected`. Drift above 0 means the picture runs ahead (slow down), below 0 behind (speed up).
     /// Only the drift beyond the deadband is corrected, so the rate leaves 1 continuously.

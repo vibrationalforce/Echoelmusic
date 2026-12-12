@@ -1409,7 +1409,7 @@ extension Command {
             }
             guard let joined = project.joinedWithoutRendering(regions) else {
                 throw CommandError.invalidValue(parameter: "regions",
-                                                reason: "only pieces of one file that follow each other join without a bounce; overlapping or separate audio needs a bounce")
+                                                reason: "only consecutive parts of one file with matching settings and colour grades can join without rendering")
             }
             let chosen = Set(ids)
             project.tracks[t].regions.removeAll { chosen.contains($0.id) && $0.id != joined.id }
@@ -1802,6 +1802,7 @@ extension Project {
         // between two pieces, or two levels, would be lost by the join and needs a bounce.
         guard ordered.allSatisfy({ $0.gainDB == first.gainDB && $0.nativeBPM == first.nativeBPM
                                     && $0.followsTempo == first.followsTempo && $0.warpMode == first.warpMode
+                                    && ($0.grade ?? .neutral) == (first.grade ?? .neutral)
                                     && $0.playedTransposeCents == first.playedTransposeCents }),
               ordered.dropFirst().allSatisfy({ ($0.fadeIn ?? 0) == 0 }),
               ordered.dropLast().allSatisfy({ ($0.fadeOut ?? 0) == 0 }) else { return nil }
