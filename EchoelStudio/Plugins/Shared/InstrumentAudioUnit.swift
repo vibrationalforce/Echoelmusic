@@ -316,6 +316,9 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         }
         set {
             super.fullState = InstrumentState.forBaseRestore(newValue, subtype: componentDescription.componentSubType)
+            // A restored session need not match Init or the previously chosen
+            // sound. An explicit preset selection publishes its name afterwards.
+            selectedPreset = nil
             guard acceptsSamples else { return }
             let request = sampleSlot.reserve()
             guard let data = newValue?[StateKey.frames] as? Data, let rate = newValue?[StateKey.rate] as? Double,

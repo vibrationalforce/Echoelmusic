@@ -3,6 +3,22 @@ import XCTest
 @testable import EchoelCore
 
 final class StageMonitorTests: XCTestCase {
+    func testGuestFollowsThePlayedMeterWithoutChangingTheSongOrTheWireFormat() throws {
+        let session = UUID(), song = Project(tempo: 120)
+        let downbeat = 4 * MusicalTime.ticksPerQuarter
+        let local = StageMonitorSnapshot(session: session, sequence: 1, project: song,
+                                         tick: downbeat, bpm: 120, playing: true)
+        let guest = StageMonitorSnapshot(session: session, sequence: 2, project: song,
+                                         tick: downbeat, bpm: 137, playing: true,
+                                         playedMeter: MeterMap(signature: TimeSignature(3, 4)))
+        XCTAssertEqual([local.bar, local.beat], [2, 1])
+        XCTAssertEqual([guest.bar, guest.beat], [2, 2])
+        XCTAssertEqual(guest.version, local.version)
+        let data = try JSONEncoder().encode(guest)
+        XCTAssertEqual(try JSONDecoder().decode(StageMonitorSnapshot.self, from: data), guest)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("playedMeter"))
+    }
+
     func testStageShowsTheCurrentSongAndRejectsStaleCallbacksAcrossReconnects() throws {
         let session = UUID(), secondSession = UUID(), link = UUID(), nextLink = UUID()
         let song = Project(name: "Stage reference", tempo: 137)

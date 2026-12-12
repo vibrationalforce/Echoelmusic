@@ -11,14 +11,16 @@ public struct StageMonitorSnapshot: Codable, Equatable, Sendable {
     public let bar: Int64
     public let beat: Int64
 
-    public init(session: UUID, sequence: UInt64, project: Project, tick: Tick, bpm: Double, playing: Bool) {
+    public init(session: UUID, sequence: UInt64, project: Project, tick: Tick, bpm: Double, playing: Bool,
+                playedMeter: MeterMap? = nil) {
         version = 1
         self.session = session
         self.sequence = sequence
         title = String(project.name.prefix(128))
         self.playing = playing
         self.bpm = bpm
-        let position = TimelineGeometry.position(at: tick, meter: project.meterMap)
+        // A guest follows the playing signature without editing the saved song.
+        let position = TimelineGeometry.position(at: tick, meter: playedMeter ?? project.meterMap)
         bar = position.bar
         beat = position.beat
     }
