@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v10.36.0 — Echoelmusic: the app, the project, the repository and the domain (founder 2026-11-09). Echoel: the artist. This page describes the current app only; the earlier app (10.79) is archived in earlier-app.html. -->
+<!-- v10.37.0 — Echoelmusic: the app, the project, the repository and the domain (founder 2026-11-09). Echoel: the artist. This page describes the current app only; the earlier app (10.79) is archived in earlier-app.html. -->
 <html lang="en-US">
 <head>
     <meta charset="UTF-8">
@@ -14,7 +14,7 @@
 
     <!-- Cache Guardian: breaks stale SW/CDN cache loops — runs BEFORE anything else -->
     <script>
-    (function(){var V='10.36.0',K='echoel-nuke';try{
+    (function(){var V='10.37.0',K='echoel-nuke';try{
     var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
     fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
@@ -23,14 +23,14 @@
     Promise.all(p).then(function(){window.location.reload()});}).catch(function(){});}catch(e){}})();
     </script>
 
-    <title>Echoelmusic — Music Workstation for iPhone and iPad</title>
-    <meta name="description" content="Echoelmusic is a music workstation for iPhone and iPad: write, arrange, record and mix songs, then export WAV, stems or MIDI. Free, in TestFlight.">
+    <title>Echoelmusic — Music studio for iPhone</title>
+    <meta name="description" content="Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.">
     <meta name="theme-color" content="#000000">
     <meta name="color-scheme" content="dark">
 
     <!-- Open Graph -->
-    <meta property="og:title" content="Echoelmusic — Music Workstation for iPhone and iPad">
-    <meta property="og:description" content="A music workstation for iPhone and iPad: eleven synth engines, a drum kit and a sampler, a piano roll and a session grid, recording, mixing and export. Free, in TestFlight, still being tested on devices.">
+    <meta property="og:title" content="Echoelmusic — Music studio for iPhone">
+    <meta property="og:description" content="Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://echoelmusic.com">
     <meta property="og:image" content="https://echoelmusic.com/og-cover.png">
@@ -42,8 +42,8 @@
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Echoelmusic — Music Workstation for iPhone and iPad">
-    <meta name="twitter:description" content="A music workstation for iPhone and iPad: eleven synth engines, a drum kit and a sampler, a piano roll and a session grid, recording, mixing and export. Free, in TestFlight, still being tested on devices.">
+    <meta name="twitter:title" content="Echoelmusic — Music studio for iPhone">
+    <meta name="twitter:description" content="Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.">
     <meta name="twitter:image" content="https://echoelmusic.com/og-cover.png">
 
     <!-- Apple -->
@@ -72,13 +72,13 @@
       "@id": "https://echoelmusic.com/#website",
       "url": "https://echoelmusic.com",
       "name": "Echoelmusic",
-      "description": "Echoelmusic is a music workstation for iPhone and iPad, free and in TestFlight. Built in Hamburg by Echoel (Michael Terbuyken), who also offers online consulting for sound and media production.",
+      "description": "Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.",
       "publisher": {
         "@id": "https://echoelmusic.com/#organization"
       },
       "inLanguage": "en-US",
       "datePublished": "2024-01-01",
-      "dateModified": "2026-11-09"
+      "dateModified": "2026-12-12"
     },
     {
       "@type": "Organization",
@@ -112,21 +112,14 @@
       "@id": "https://echoelmusic.com/#app",
       "name": "Echoelmusic",
       "applicationCategory": "MultimediaApplication",
-      "operatingSystem": "iOS, iPadOS",
-      "description": "A music workstation for iPhone and iPad, in TestFlight and still being tested on devices: instrument, audio and return tracks, a 16-voice synth with eleven engines, a synthesized drum kit and a sampler, a piano roll, a drum step grid, an arrangement timeline and a session grid, MIDI and audio recording, a mixer with sends and automation, and export as WAV, stems or a MIDI file. Songs are open .echoel files on your device. No account.",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD",
-        "availability": "https://schema.org/PreOrder"
-      },
-      "featureList": "Instrument, audio and return tracks (up to 32, 64 and 8), A 16-voice synth with eleven engines (Classic, Supersaw, FM, Sub, Morph, Mallet, DDSP, Choir, Pluck, Wavetable, Texture), A synthesized eight-piece drum kit, A sampler that plays an imported audio file across the keyboard, Installed stereo Audio Unit instruments and effects on tracks, Up to eight insert effects per track and on the master from thirty-eight built-in effects, Piano roll and drum step grid, Arrangement timeline and session grid, MIDI keyboards by USB, Bluetooth or network MIDI, MIDI recording as clips, Mono audio recording from the microphone or an interface input, Mixer with sends to return tracks, Automation, A Bluetooth heart-rate strap as a modulation source, Export as 24-bit 48 kHz WAV with loudness and true peak reported, stems or a Standard MIDI file"
+      "operatingSystem": "iOS 18 or later",
+      "description": "Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI. Request access to the free TestFlight beta.",
+      "featureList": "Record, arrange, mix and export WAV, stems and MIDI"
     }
   ]
 }
-    </script>
+</script>
 
-    <meta name="keywords" content="Echoelmusic, music workstation iPhone, music workstation iPad, music production app, synthesizer app, drum machine, sampler, piano roll, session grid, Audio Units, MIDI, MPE out, OSC, Art-Net, sACN, WAV export, stems, TestFlight">
     <meta name="author" content="Echoel (Michael Terbuyken)">
     <meta name="robots" content="index, follow, max-image-preview:large">
 
@@ -298,94 +291,64 @@
         .menu-overlay.open a:nth-child(10) { transition-delay: 0.30s; }
         .menu-overlay a:hover { color: var(--text); background: var(--surface-raised); }
 
-        /* ============ PAGE ============ */
-        /* The compact parts of shared.css, repeated because this page loads no shared.css. */
-        .page { max-width: var(--max-w); margin: 0 auto; padding: 112px 24px 0; }
-        .hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 48px; align-items: start; padding-bottom: 56px; }
-        .hero h1 { font-size: clamp(34px, 5.6vw, 56px); line-height: 1.05; letter-spacing: -1.5px; font-weight: 700; margin-bottom: 20px; }
-        .lede { font-size: clamp(17px, 2vw, 20px); color: var(--dim); line-height: 1.6; max-width: 560px; }
-        .status { margin-top: 20px; font-weight: 700; }
-        .fineprint { color: var(--dim); margin-top: 12px; }
-        .actions { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 24px; }
-        .button, .button:link, .button:visited, .button:active {
-            display: inline-flex; align-items: center; background: var(--text); color: #000;
-            padding: 12px 24px; border-radius: var(--radius-m); font-weight: 700; text-decoration: none;
-            transition: opacity var(--motion-quick);
+        /* The lines are typography-scale decoration. No audio, sensors or animation. */
+        body { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
+        .nav { background: var(--bg); border: 0; padding: 0; }
+        .nav-bar, footer, .hero { width: min(100% - 11vw, 1340px); max-width: none; margin-inline: auto; }
+        .nav-bar { height: 88px; }
+        .nav-links a, .nav-logo, footer a { min-height: 48px; display: inline-flex; align-items: center; }
+        .nav-logo { gap: 7px; }
+        .nav-logo svg { width: 38px; height: 38px; }
+        .nav-logo span { position: static; transform: none; font-size: 1.24rem; }
+        .nav-links { gap: .6rem; }
+        .nav-links a:link, .nav-links a:visited { font-size: 1rem; color: #b7bfbe; }
+        main.landing { flex: 1; display: flex; position: relative; isolation: isolate; overflow: hidden; }
+        .hero { display:flex; flex-direction:column; justify-content:center; padding: 134px 0 64px; }
+        .lines { position: absolute; z-index: -1; pointer-events: none; width: min(73vw, 1130px); left: 39%; top: 52%; transform: translateY(-50%); mask-image: linear-gradient(90deg, transparent 0%, #000 24%); }
+        h1 { font-size: clamp(4.5rem, 7.7vw, 7.9rem); line-height: .96; letter-spacing: -.047em; color: #f5f6f2; font-weight: 700; }
+        h1 span { color: #a4f6dd; display: block; }
+        .lede { max-width: min(35vw, 23rem); font-size: clamp(1.16rem,1.52vw,1.4rem); line-height: 1.4; margin: 1.6rem 0 2.2rem; color: #c8d0cf; text-wrap: pretty; }
+        .offer { display: flex; flex-direction: column; align-items: flex-start; gap: .38rem; }
+        .button { max-width: 100%; overflow-wrap: anywhere; display: inline-flex; align-items: center; justify-content: center; min-height: 56px; gap: 1.4rem;
+            padding: .84rem 1.6rem; border-radius: 999px; background: #e7fff5; color: #081815; font-size: 1.12rem; font-weight: bold; }
+        .button:hover { background: #a4f6dd; }
+        .button svg { width: 1.2em; height: 1.2em; flex: none; }
+        .availability { font-size: .96rem; color: #abb9b6; }
+        .availability a { text-decoration: underline; text-underline-offset: .23em; display: inline-flex; min-height: 48px; align-items: center; padding-inline: .24rem; }
+        .guide { display: inline-flex; width: fit-content; align-items: center; min-height: 48px; margin-top: .9rem; gap: .63rem; font-size: 1rem; }
+        .guide svg { width: 18px; height: 18px; }
+        .guide:hover, footer a:hover, .availability a:hover { color: #a4f6dd; text-decoration: underline; text-underline-offset: .25em; }
+        footer { display: flex; align-items: center; justify-content: space-between; padding: 1rem 0;
+                 border-top: 1px solid #29302e; font-size: .95rem; gap: 0 1.5rem; color: #b4bfbb; flex-wrap: wrap; }
+        footer nav { display: flex; flex-wrap: wrap; gap: 0 1.55rem; }
+        :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+        @media (max-width: 899px) {
+            .nav-bar { height: 65px; grid-template-columns: 1fr auto; }
+            .hero { padding: 42px 0 28px; }
+            h1 { font-size: clamp(3.2rem, 8.3vw, 5rem); }
+            .lines { width: 81vw; left: 44%; }
+            .lede { max-width: 41vw; }
         }
-        .button:hover { opacity: 0.85; }
-        .text-link, .text-link:link, .text-link:visited, .block p a, .block p a:link, .block p a:visited, .block li a, .block li a:link, .block li a:visited {
-            color: var(--text); text-decoration: underline; text-underline-offset: 3px;
-        }
-        .text-link:hover, .block p a:hover, .block li a:hover { text-decoration: none; }
-        .block { border-top: 1px solid var(--border); padding: 40px 0; }
-        .block > h2 { font-size: clamp(22px, 3vw, 28px); letter-spacing: -0.4px; line-height: 1.2; margin-bottom: 8px; }
-        .block > p { color: var(--dim); max-width: 680px; line-height: 1.7; }
-        .block > p + p { margin-top: 12px; }
-        .block > .note { margin-bottom: 20px; }
-        .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-        .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-l); padding: 20px; }
-        .card h2 { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
-        .card h3 { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
-        .card p { color: var(--dim); line-height: 1.6; }
-        .facts { display: grid; grid-template-columns: max-content 1fr; }
-        .facts dt, .facts dd { padding: 10px 0; border-bottom: 1px solid var(--border); line-height: 1.5; }
-        .facts dt { color: var(--dim); padding-right: 24px; }
-        .facts dt:last-of-type, .facts dd:last-of-type { border-bottom: 0; padding-bottom: 0; }
-        .plain-list { list-style: none; max-width: 760px; }
-        .plain-list li { padding: 12px 0; border-bottom: 1px solid var(--border); color: var(--dim); line-height: 1.6; }
-        .plain-list li:last-child { border-bottom: 0; }
-        .plain-list strong { color: var(--text); }
-
-        /* ============ SOCIAL ============ */
-        .social {
-            display: flex; gap: 12px; padding: 0 0 8px; margin-left: -13px;
-            position: relative; z-index: 1;
-        }
-        .social a, .social a:visited, .social a:active, .social a:link {
-            width: 44px; height: 44px; border-radius: 12px;
-            display: flex; align-items: center; justify-content: center;
-            color: var(--dim); transition: color var(--motion-quick); text-decoration: none;
-        }
-        .social a:hover { color: var(--text); }
-        .social a svg { width: 18px; height: 18px; }
-
-        /* ============ FOOTER ============ */
-        footer {
-            padding: 32px 24px 40px; max-width: var(--max-w); margin: 32px auto 0;
-            border-top: 1px solid var(--border);
-            display: flex; flex-direction: column; gap: 24px;
-            position: relative; z-index: 1;
-        }
-        .footer-copy { color: var(--dim); }
-        .footer-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
-        .footer-group { display: flex; flex-direction: column; gap: 6px; }
-        .footer-head { color: var(--text); font-weight: 700; margin-bottom: 2px; }
-        .footer-links a, .footer-links a:visited, .footer-links a:active, .footer-links a:link { color: var(--dim); transition: color var(--motion-quick); text-decoration: none; }
-        .footer-links a:hover { color: var(--text); }
-
-        /* ============ RESPONSIVE ============ */
-        @media (max-width: 900px) {
-            .hero { grid-template-columns: 1fr; gap: 32px; padding-bottom: 40px; }
-        }
-        @media (max-width: 720px) {
-            .grid-2 { grid-template-columns: 1fr; }
-        }
-        @media (max-width: 640px) {
-            .page { padding: 96px 16px 0; }
-            .footer-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
-        @media (max-width: 480px) {
-            .facts { grid-template-columns: 1fr; }
-            .facts dt { border-bottom: 0; padding-bottom: 0; }
-            .facts dd { padding-top: 2px; }
+        @media (max-width: 730px), (max-width: 980px) and (max-aspect-ratio: 9/10) {
+            .hero { padding: 0 0 18px; }
+            .lines { position: relative; inset: auto; transform: none; mask-image: none; width: 125vw; margin: -4vw 0 -3vw -14vw; height: clamp(145px,35svh,78vw); }
+            h1 { font-size: clamp(3.2rem, 13.55vw, 5rem); line-height: .97; }
+            .lede { margin: 1rem 0 1.4rem; max-width: 23rem; font-size: 1.14rem; }
+            .guide { margin-top: .24rem; }
+            .availability { font-size: .93rem; }
+            footer { font-size: .9rem; gap: .2rem; padding: .45rem 0; }
+            footer nav { gap: 0 1.2rem; }
+            footer small { display: none; }
+            .nav-logo span { font-size: 1.08rem; }
         }
         @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after { animation: none !important; transition: none !important; }
+            html { scroll-behavior: auto; }
+            *, *::before, *::after { transition: none !important; }
         }
-        @media (prefers-contrast: high) {
-            :root { --dim: rgba(224,224,224,0.9); --border: rgba(224,224,224,0.2); }
-        }
+        @media (forced-colors: active) { .lines { display: none; } .button { border: 2px solid ButtonText; } }
     </style>
+    <link rel="stylesheet" href="navigation.css">
+    <script defer src="navigation.js"></script>
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -399,163 +362,130 @@
             <nav class="nav-links" aria-label="Main">
                 <a href="artist.html">Artist</a>
                 <a href="/" aria-current="page">App</a>
-                <a href="consulting.html">Consulting</a>
                 <a href="support.html">Support</a>
-                <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
-            <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
+            <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <div class="menu-overlay" id="menuOverlay" role="dialog" aria-label="Navigation menu">
+    <dialog class="menu-overlay" id="menuOverlay" aria-label="Navigation menu">
         <nav>
+            <button type="button" class="menu-close" autofocus>Close menu</button>
             <a href="artist.html">Artist</a>
             <a href="/" aria-current="page">App</a>
-            <a href="consulting.html">Consulting</a>
             <a href="support.html">Support</a>
-            <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
-    </div>
+    </dialog>
 
-    <main id="main" class="page">
-
-        <header class="hero">
-            <div>
-                <h1>A music workstation for iPhone and iPad</h1>
-                <p class="lede">Write, arrange, record and mix songs with eleven synth engines, a drum kit and a sampler. Then export a WAV, stems or a MIDI file.</p>
-                <p class="status">Free. In TestFlight. Still being tested on devices.</p>
-                <div class="actions">
-                    <a class="button" id="testflight" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
-                    <a class="text-link" href="#build">What is in the build</a>
-                </div>
-                <p class="fineprint">You are put on the list and receive the invitation by e-mail once the current build has passed its device tests. No account.</p>
-            </div>
-            <aside class="card" aria-labelledby="glance">
-                <h2 id="glance">At a glance</h2>
-                <dl class="facts">
-                    <dt>Runs on</dt><dd>iPhone and iPad, iOS&nbsp;18 or later</dd>
-                    <dt>Tracks</dt><dd>up to 32 instrument, 64 audio, 8 return</dd>
-                    <dt>Instruments</dt><dd>16-voice synth, drum kit, sampler</dd>
-                    <dt>Effects</dt><dd>thirty-eight built in, up to eight per track</dd>
-                    <dt>Export</dt><dd>24-bit 48&nbsp;kHz WAV, stems, MIDI file</dd>
-                    <dt>Songs</dt><dd>.echoel files on your device</dd>
-                </dl>
-            </aside>
-        </header>
-
-        <section class="block" id="build">
-                <h2>What is in the build</h2>
-                <div class="grid-2">
-                    <div class="card">
-                        <h3>Sound</h3>
-                        <p>A 16-voice synth with eleven engines, a drum kit, a sampler and thirty-eight effects. Studio can load compatible Audio Units. Playback and preset recall of third-party units in this build still need a device test.</p>
-                    </div>
-                    <div class="card">
-                        <h3>Write</h3>
-                        <p>Piano roll, drum step grid, arrangement timeline and a session grid. MIDI keyboards by USB, Bluetooth or network.</p>
-                    </div>
-                    <div class="card">
-                        <h3>Record and mix</h3>
-                        <p>MIDI takes and mono audio, a mixer with sends to return tracks, and automation you draw or record.</p>
-                    </div>
-                    <div class="card">
-                        <h3>Export</h3>
-                        <p>24-bit, 48&nbsp;kHz WAV with loudness and true peak, stems, or a Standard MIDI File.</p>
-                    </div>
-                </div>
-            </section>
-
-            <section class="block">
-                <h2>Your songs are files</h2>
-                <p>Open, documented <a href="https://github.com/vibrationalforce/Echoelmusic/blob/main/docs/FORMAT.md">.echoel files</a> on your device. No account, no ads, no tracking. Optional sources and outputs &mdash; a Bluetooth heart-rate strap as a modulation source, OSC, Art-Net, sACN and MPE out &mdash; stay off until you turn them on (<a href="privacy.html#studio">Privacy</a>).</p>
-            </section>
-
-            <section class="block">
-                <h2>Who makes it</h2>
-                <p>Built in Hamburg by <a href="artist.html">Echoel</a> (Michael Terbuyken): music, performance and immersive, multi-sensory installations. Also <a href="consulting.html">consulting</a> for sound and media production. <a href="faq.html">FAQ</a> &middot; <a href="roadmap.html">Roadmap</a> &middot; <a href="overview.html">earlier app (archive)</a>.</p>
-                <div class="social">
-            <a href="https://instagram.com/echoelmusic" aria-label="Instagram" rel="noopener noreferrer" target="_blank">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
-            </a>
-            <a href="https://tiktok.com/@echoelmusic" aria-label="TikTok" rel="noopener noreferrer" target="_blank">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-5.2 1.74 2.89 2.89 0 012.31-4.64 2.93 2.93 0 01.88.13V9.4a6.84 6.84 0 00-1-.05A6.33 6.33 0 005 20.1a6.34 6.34 0 0010.86-4.43v-7a8.16 8.16 0 004.77 1.52v-3.4a4.85 4.85 0 01-1-.1z"/></svg>
-            </a>
-            <a href="https://youtube.com/@echoelmusic" aria-label="YouTube" rel="noopener noreferrer" target="_blank">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
-            </a>
-            </div>
-        </section>
+    <main id="main" class="landing">
+        <div class="hero">
+        <svg class="lines" aria-hidden="true" focusable="false" viewBox="0 0 1000 665" preserveAspectRatio="xMidYMid slice">
+            <defs>
+                <linearGradient id="tint" x1="0%" y1="0%" x2="95%" y2="15%">
+                    <stop stop-color="#081320" stop-opacity="0"/>
+                    <stop offset=".19" stop-color="#477ee4"/>
+                    <stop offset=".42" stop-color="#75f3d9"/>
+                    <stop offset=".62" stop-color="#e6f4ce"/>
+                    <stop offset=".77" stop-color="#ff9d73"/>
+                    <stop offset="1" stop-color="#b25485"/>
+                </linearGradient>
+            </defs>
+            <g fill="none" stroke="url(#tint)" stroke-width="1.42">
+                <path d="M -55 414.0 C 186 650.0 176.0 48.0 396.0 216.0 S 669.0 706.0 826 284.0 S 1054 160.0 1180 270.0" stroke-opacity="0.34"/>
+                <path d="M -55 412.0 C 186 644.1 177.7 54.3 396.4 219.4 S 668.2 695.1 826 282.1 S 1054 166.6 1180 271.3" stroke-opacity="0.37"/>
+                <path d="M -55 409.9 C 186 638.2 179.4 60.6 396.9 222.8 S 667.5 684.2 826 280.2 S 1054 173.2 1180 272.6" stroke-opacity="0.39"/>
+                <path d="M -55 407.9 C 186 632.4 181.1 66.8 397.3 226.1 S 666.7 673.4 826 278.4 S 1054 179.9 1180 274.0" stroke-opacity="0.42"/>
+                <path d="M -55 405.9 C 186 626.5 182.8 73.1 397.8 229.5 S 665.9 662.5 826 276.5 S 1054 186.5 1180 275.3" stroke-opacity="0.44"/>
+                <path d="M -55 403.9 C 186 620.6 184.5 79.4 398.2 232.9 S 665.2 651.6 826 274.6 S 1054 193.1 1180 276.6" stroke-opacity="0.47"/>
+                <path d="M -55 401.8 C 186 614.7 186.1 85.7 398.6 236.3 S 664.4 640.7 826 272.7 S 1054 199.7 1180 277.9" stroke-opacity="0.49"/>
+                <path d="M -55 399.8 C 186 608.8 187.8 92.0 399.1 239.7 S 663.6 629.8 826 270.8 S 1054 206.3 1180 279.3" stroke-opacity="0.52"/>
+                <path d="M -55 397.8 C 186 602.9 189.5 98.2 399.5 243.1 S 662.9 618.9 826 268.9 S 1054 212.9 1180 280.6" stroke-opacity="0.54"/>
+                <path d="M -55 395.7 C 186 597.1 191.2 104.5 400.0 246.4 S 662.1 608.1 826 267.1 S 1054 219.6 1180 281.9" stroke-opacity="0.57"/>
+                <path d="M -55 393.7 C 186 591.2 192.9 110.8 400.4 249.8 S 661.4 597.2 826 265.2 S 1054 226.2 1180 283.2" stroke-opacity="0.59"/>
+                <path d="M -55 391.7 C 186 585.3 194.6 117.1 400.9 253.2 S 660.6 586.3 826 263.3 S 1054 232.8 1180 284.6" stroke-opacity="0.61"/>
+                <path d="M -55 389.6 C 186 579.4 196.3 123.4 401.3 256.6 S 659.8 575.4 826 261.4 S 1054 239.4 1180 285.9" stroke-opacity="0.63"/>
+                <path d="M -55 387.6 C 186 573.5 198.0 129.6 401.7 260.0 S 659.1 564.5 826 259.5 S 1054 246.0 1180 287.2" stroke-opacity="0.66"/>
+                <path d="M -55 385.6 C 186 567.6 199.7 135.9 402.2 263.4 S 658.3 553.6 826 257.6 S 1054 252.6 1180 288.5" stroke-opacity="0.68"/>
+                <path d="M -55 383.6 C 186 561.8 201.4 142.2 402.6 266.7 S 657.5 542.8 826 255.8 S 1054 259.3 1180 289.9" stroke-opacity="0.70"/>
+                <path d="M -55 381.5 C 186 555.9 203.1 148.5 403.1 270.1 S 656.8 531.9 826 253.9 S 1054 265.9 1180 291.2" stroke-opacity="0.72"/>
+                <path d="M -55 379.5 C 186 550.0 204.8 154.8 403.5 273.5 S 656.0 521.0 826 252.0 S 1054 272.5 1180 292.5" stroke-opacity="0.74"/>
+                <path d="M -55 377.5 C 186 544.1 206.4 161.0 403.9 276.9 S 655.2 510.1 826 250.1 S 1054 279.1 1180 293.8" stroke-opacity="0.75"/>
+                <path d="M -55 375.4 C 186 538.2 208.1 167.3 404.4 280.3 S 654.5 499.2 826 248.2 S 1054 285.7 1180 295.1" stroke-opacity="0.77"/>
+                <path d="M -55 373.4 C 186 532.4 209.8 173.6 404.8 283.6 S 653.7 488.4 826 246.4 S 1054 292.4 1180 296.5" stroke-opacity="0.79"/>
+                <path d="M -55 371.4 C 186 526.5 211.5 179.9 405.3 287.0 S 652.9 477.5 826 244.5 S 1054 299.0 1180 297.8" stroke-opacity="0.80"/>
+                <path d="M -55 369.4 C 186 520.6 213.2 186.1 405.7 290.4 S 652.2 466.6 826 242.6 S 1054 305.6 1180 299.1" stroke-opacity="0.82"/>
+                <path d="M -55 367.3 C 186 514.7 214.9 192.4 406.1 293.8 S 651.4 455.7 826 240.7 S 1054 312.2 1180 300.4" stroke-opacity="0.83"/>
+                <path d="M -55 365.3 C 186 508.8 216.6 198.7 406.6 297.2 S 650.6 444.8 826 238.8 S 1054 318.8 1180 301.8" stroke-opacity="0.84"/>
+                <path d="M -55 363.3 C 186 502.9 218.3 205.0 407.0 300.6 S 649.9 433.9 826 236.9 S 1054 325.4 1180 303.1" stroke-opacity="0.85"/>
+                <path d="M -55 361.2 C 186 497.1 220.0 211.3 407.5 303.9 S 649.1 423.1 826 235.1 S 1054 332.1 1180 304.4" stroke-opacity="0.86"/>
+                <path d="M -55 359.2 C 186 491.2 221.7 217.5 407.9 307.3 S 648.4 412.2 826 233.2 S 1054 338.7 1180 305.7" stroke-opacity="0.87"/>
+                <path d="M -55 357.2 C 186 485.3 223.4 223.8 408.4 310.7 S 647.6 401.3 826 231.3 S 1054 345.3 1180 307.1" stroke-opacity="0.88"/>
+                <path d="M -55 355.1 C 186 479.4 225.0 230.1 408.8 314.1 S 646.8 390.4 826 229.4 S 1054 351.9 1180 308.4" stroke-opacity="0.89"/>
+                <path d="M -55 353.1 C 186 473.5 226.7 236.4 409.2 317.5 S 646.1 379.5 826 227.5 S 1054 358.5 1180 309.7" stroke-opacity="0.89"/>
+                <path d="M -55 351.1 C 186 467.6 228.4 242.7 409.7 320.9 S 645.3 368.6 826 225.6 S 1054 365.1 1180 311.0" stroke-opacity="0.89"/>
+                <path d="M -55 349.1 C 186 461.8 230.1 248.9 410.1 324.2 S 644.5 357.8 826 223.8 S 1054 371.8 1180 312.4" stroke-opacity="0.90"/>
+                <path d="M -55 347.0 C 186 455.9 231.8 255.2 410.6 327.6 S 643.8 346.9 826 221.9 S 1054 378.4 1180 313.7" stroke-opacity="0.90"/>
+                <path d="M -55 345.0 C 186 450.0 233.5 261.5 411.0 331.0 S 643.0 336.0 826 220.0 S 1054 385.0 1180 315.0" stroke-opacity="0.90"/>
+                <path d="M -55 343.0 C 186 444.1 235.2 267.8 411.4 334.4 S 642.2 325.1 826 218.1 S 1054 391.6 1180 316.3" stroke-opacity="0.90"/>
+                <path d="M -55 340.9 C 186 438.2 236.9 274.1 411.9 337.8 S 641.5 314.2 826 216.2 S 1054 398.2 1180 317.6" stroke-opacity="0.90"/>
+                <path d="M -55 338.9 C 186 432.4 238.6 280.3 412.3 341.1 S 640.7 303.4 826 214.4 S 1054 404.9 1180 319.0" stroke-opacity="0.89"/>
+                <path d="M -55 336.9 C 186 426.5 240.3 286.6 412.8 344.5 S 639.9 292.5 826 212.5 S 1054 411.5 1180 320.3" stroke-opacity="0.89"/>
+                <path d="M -55 334.9 C 186 420.6 242.0 292.9 413.2 347.9 S 639.2 281.6 826 210.6 S 1054 418.1 1180 321.6" stroke-opacity="0.89"/>
+                <path d="M -55 332.8 C 186 414.7 243.6 299.2 413.6 351.3 S 638.4 270.7 826 208.7 S 1054 424.7 1180 322.9" stroke-opacity="0.88"/>
+                <path d="M -55 330.8 C 186 408.8 245.3 305.5 414.1 354.7 S 637.6 259.8 826 206.8 S 1054 431.3 1180 324.3" stroke-opacity="0.87"/>
+                <path d="M -55 328.8 C 186 402.9 247.0 311.7 414.5 358.1 S 636.9 248.9 826 204.9 S 1054 437.9 1180 325.6" stroke-opacity="0.86"/>
+                <path d="M -55 326.7 C 186 397.1 248.7 318.0 415.0 361.4 S 636.1 238.1 826 203.1 S 1054 444.6 1180 326.9" stroke-opacity="0.85"/>
+                <path d="M -55 324.7 C 186 391.2 250.4 324.3 415.4 364.8 S 635.4 227.2 826 201.2 S 1054 451.2 1180 328.2" stroke-opacity="0.84"/>
+                <path d="M -55 322.7 C 186 385.3 252.1 330.6 415.9 368.2 S 634.6 216.3 826 199.3 S 1054 457.8 1180 329.6" stroke-opacity="0.83"/>
+                <path d="M -55 320.6 C 186 379.4 253.8 336.9 416.3 371.6 S 633.8 205.4 826 197.4 S 1054 464.4 1180 330.9" stroke-opacity="0.82"/>
+                <path d="M -55 318.6 C 186 373.5 255.5 343.1 416.7 375.0 S 633.1 194.5 826 195.5 S 1054 471.0 1180 332.2" stroke-opacity="0.80"/>
+                <path d="M -55 316.6 C 186 367.6 257.2 349.4 417.2 378.4 S 632.3 183.6 826 193.6 S 1054 477.6 1180 333.5" stroke-opacity="0.79"/>
+                <path d="M -55 314.6 C 186 361.8 258.9 355.7 417.6 381.7 S 631.5 172.8 826 191.8 S 1054 484.3 1180 334.9" stroke-opacity="0.77"/>
+                <path d="M -55 312.5 C 186 355.9 260.6 362.0 418.1 385.1 S 630.8 161.9 826 189.9 S 1054 490.9 1180 336.2" stroke-opacity="0.75"/>
+                <path d="M -55 310.5 C 186 350.0 262.2 368.2 418.5 388.5 S 630.0 151.0 826 188.0 S 1054 497.5 1180 337.5" stroke-opacity="0.74"/>
+                <path d="M -55 308.5 C 186 344.1 263.9 374.5 418.9 391.9 S 629.2 140.1 826 186.1 S 1054 504.1 1180 338.8" stroke-opacity="0.72"/>
+                <path d="M -55 306.4 C 186 338.2 265.6 380.8 419.4 395.3 S 628.5 129.2 826 184.2 S 1054 510.7 1180 340.1" stroke-opacity="0.70"/>
+                <path d="M -55 304.4 C 186 332.4 267.3 387.1 419.8 398.6 S 627.7 118.4 826 182.4 S 1054 517.4 1180 341.5" stroke-opacity="0.68"/>
+                <path d="M -55 302.4 C 186 326.5 269.0 393.4 420.3 402.0 S 626.9 107.5 826 180.5 S 1054 524.0 1180 342.8" stroke-opacity="0.66"/>
+                <path d="M -55 300.4 C 186 320.6 270.7 399.6 420.7 405.4 S 626.2 96.6 826 178.6 S 1054 530.6 1180 344.1" stroke-opacity="0.63"/>
+                <path d="M -55 298.3 C 186 314.7 272.4 405.9 421.1 408.8 S 625.4 85.7 826 176.7 S 1054 537.2 1180 345.4" stroke-opacity="0.61"/>
+                <path d="M -55 296.3 C 186 308.8 274.1 412.2 421.6 412.2 S 624.6 74.8 826 174.8 S 1054 543.8 1180 346.8" stroke-opacity="0.59"/>
+                <path d="M -55 294.3 C 186 302.9 275.8 418.5 422.0 415.6 S 623.9 63.9 826 172.9 S 1054 550.4 1180 348.1" stroke-opacity="0.57"/>
+                <path d="M -55 292.2 C 186 297.1 277.5 424.8 422.5 418.9 S 623.1 53.1 826 171.1 S 1054 557.1 1180 349.4" stroke-opacity="0.54"/>
+                <path d="M -55 290.2 C 186 291.2 279.2 431.0 422.9 422.3 S 622.4 42.2 826 169.2 S 1054 563.7 1180 350.7" stroke-opacity="0.52"/>
+                <path d="M -55 288.2 C 186 285.3 280.9 437.3 423.4 425.7 S 621.6 31.3 826 167.3 S 1054 570.3 1180 352.1" stroke-opacity="0.49"/>
+                <path d="M -55 286.1 C 186 279.4 282.5 443.6 423.8 429.1 S 620.8 20.4 826 165.4 S 1054 576.9 1180 353.4" stroke-opacity="0.47"/>
+                <path d="M -55 284.1 C 186 273.5 284.2 449.9 424.2 432.5 S 620.1 9.5 826 163.5 S 1054 583.5 1180 354.7" stroke-opacity="0.44"/>
+                <path d="M -55 282.1 C 186 267.6 285.9 456.2 424.7 435.9 S 619.3 -1.4 826 161.6 S 1054 590.1 1180 356.0" stroke-opacity="0.42"/>
+                <path d="M -55 280.1 C 186 261.8 287.6 462.4 425.1 439.2 S 618.5 -12.2 826 159.8 S 1054 596.8 1180 357.4" stroke-opacity="0.39"/>
+                <path d="M -55 278.0 C 186 255.9 289.3 468.7 425.6 442.6 S 617.8 -23.1 826 157.9 S 1054 603.4 1180 358.7" stroke-opacity="0.37"/>
+                <path d="M -55 276.0 C 186 250.0 291.0 475.0 426.0 446.0 S 617.0 -34.0 826 156.0 S 1054 610.0 1180 360.0" stroke-opacity="0.34"/>
+            </g>
+        </svg>
+        <h1>Your music.<span>Your files.</span></h1>
+        <p class="lede">Record and mix on iPhone. Export your tracks as WAV, stems or MIDI.</p>
+        <div class="offer" id="testflight">
+            <!-- storefront:start -->
+            <a class="button" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%3A%20%0AiOS%20version%3A%20">Request free access <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg></a>
+            <p class="availability">By email · iOS 18+ · <a href="beta.html#request">TestFlight details</a></p>
+            <!-- storefront:end -->
+        </div>
+        <a class="guide" id="build" href="beta.html#stems">How to export stems
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+        </a>
+        </div>
     </main>
-
     <footer>
-        <nav class="footer-links" aria-label="Site">
-            <div class="footer-group">
-                <p class="footer-head">App</p>
-                <a href="beta.html">Beta</a>
-                <a href="faq.html">FAQ</a>
-                <a href="roadmap.html">Roadmap</a>
-                <a href="press.html">Press</a>
-                <a href="claims.html">What we do not claim</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">About</p>
-                <a href="consulting.html">Consulting</a>
-                <a href="artist.html">Artist</a>
-                <a href="one-clock.html">One Clock</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">Archive</p>
-                <a href="overview.html">Earlier app (10.79)</a>
-                <a href="integrations.html">Integrations (10.79)</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">Legal</p>
-                <a href="privacy.html">Privacy</a>
-                <a href="terms.html">Terms</a>
-                <a href="impressum.html">Legal Notice</a>
-                <a href="accessibility.html">Accessibility</a>
-                <a href="health.html">Health</a>
-                <a href="security.html">Security</a>
-            </div>
+        <small>© 2026 Echoelmusic</small>
+        <nav aria-label="Site">
+            <a href="accessibility.html">Accessibility</a>
+            <a href="privacy.html">Privacy</a>
+            <a href="terms.html">Terms</a>
+            <a href="impressum.html">Legal notice</a>
         </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic &middot; in TestFlight</span>
     </footer>
 
     <script>
-    (function() {
-        'use strict';
-        var burger = document.getElementById('burger');
-        var overlay = document.getElementById('menuOverlay');
-        function toggleMenu() {
-            var open = burger.classList.toggle('active');
-            overlay.classList.toggle('open');
-            burger.setAttribute('aria-expanded', open);
-            burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-            document.body.style.overflow = open ? 'hidden' : '';
-        }
-        burger.addEventListener('click', toggleMenu);
-        overlay.querySelectorAll('a').forEach(function(a) {
-            a.addEventListener('click', function() {
-                if (burger.classList.contains('active')) toggleMenu();
-            });
-        });
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && burger.classList.contains('active')) toggleMenu();
-            if (e.key === 'Tab' && burger.classList.contains('active')) {
-                var focusable = overlay.querySelectorAll('a[href], button, [tabindex]:not([tabindex="-1"])');
-                var first = focusable[0];
-                var last = focusable[focusable.length - 1];
-                if (e.shiftKey) {
-                    if (document.activeElement === first || !overlay.contains(document.activeElement)) {
-                        e.preventDefault(); last.focus();
-                    }
-                } else {
-                    if (document.activeElement === last || !overlay.contains(document.activeElement)) {
-                        e.preventDefault(); first.focus();
-                    }
-                }
-            }
-        });
-    })();
+
 
     if ('serviceWorker' in navigator) {
         // Silent update: a new service worker installs in the background and takes over on the

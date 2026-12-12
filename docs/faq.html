@@ -13,7 +13,7 @@
 
     <!-- Cache Guardian: breaks stale SW/CDN cache loops -->
     <script>
-    (function(){var V='10.36.0',K='echoel-nuke';try{
+    (function(){var V='10.37.0',K='echoel-nuke';try{
     var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
     fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
@@ -44,10 +44,12 @@
     <link rel="apple-touch-icon" sizes="512x512" href="favicon-512.png">
     <link rel="canonical" href="https://echoelmusic.com/faq.html">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://echoelmusic.com/"},{"@type":"ListItem","position":2,"name":"FAQ","item":"https://echoelmusic.com/faq.html"}]}</script>
-    <link rel="stylesheet" href="shared.css?v=10.36.0">
+    <link rel="stylesheet" href="shared.css?v=10.37.0">
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is Echoelmusic?","acceptedAnswer":{"@type":"Answer","text":"A music workstation for iPhone and iPad, in TestFlight and still being tested on devices: instruments, effects, a piano roll and a drum grid, an arrangement timeline, a session grid for live sets, audio and MIDI recording, mixing, automation and export. Songs are files on your device in an open, documented format, and the app needs no account."}},{"@type":"Question","name":"How do I get it?","acceptedAnswer":{"@type":"Answer","text":"Echoelmusic is in TestFlight, not in the App Store. Request access by e-mail and name your device; you are put on the list, and the invitation comes by e-mail once the current build has passed its device tests. There is no public link yet."}},{"@type":"Question","name":"Which devices does it run on?","acceptedAnswer":{"@type":"Answer","text":"iPhone and iPad with iOS 18 or later."}},{"@type":"Question","name":"What does it cost?","acceptedAnswer":{"@type":"Answer","text":"The app is free: no ads, no tracking, no account. A one-time purchase for Echoelmusic’s own instruments, for use in other music apps, is planned; there is no subscription, and nothing is on sale yet."}},{"@type":"Question","name":"Which instruments and effects does it have?","acceptedAnswer":{"@type":"Answer","text":"A 16-voice synth with eleven engines (Classic, Supersaw, FM, Sub, Morph, Mallet, DDSP, Choir, Pluck, Wavetable and Texture), a synthesized eight-piece drum kit with a step grid, and a sampler that plays an imported audio file across the keyboard. Thirty-eight built-in effects, among them EQ, compressor, delay, reverb, pitch correction and a harmonizer, with up to eight on every track and on the master. Installed stereo Audio Unit instruments and effects from other apps play on tracks too."}},{"@type":"Question","name":"Can I record, and what does it export?","acceptedAnswer":{"@type":"Answer","text":"Record a MIDI performance onto an armed instrument track, or mono audio from the microphone or one interface input onto an armed audio track; takes stay on the device. Export the arrangement as a 24-bit, 48 kHz stereo WAV with its loudness (LUFS) and true peak reported, as stems (one WAV per track, before the master effects), or as a Standard MIDI File (.mid)."}},{"@type":"Question","name":"Where are my songs, and who owns them?","acceptedAnswer":{"@type":"Answer","text":"Songs save automatically as .echoel files that the Files app shows, in an open, documented format. Everything you create with Echoelmusic belongs to you; the Terms say so in full."}},{"@type":"Question","name":"Do its instruments and effects work in other apps?","acceptedAnswer":{"@type":"Answer","text":"Echoelmusic’s synth, drums, sampler and built-in effects are also Audio Units for other apps. They have not yet been tested in a host app on a device, and the instruments are not on sale yet."}},{"@type":"Question","name":"Can it stream, send OSC or drive lights?","acceptedAnswer":{"@type":"Answer","text":"Yes, each off until you switch it on. The Connections page sends OSC, ADM-OSC, Art-Net and sACN out to your local network; body values are sent only while you allow body sharing on that page. Go Live streams the Field’s picture and the master mix over RTMP or RTMPS to a service you choose; nothing goes out until you press Go Live. None of this has been checked on a device yet."}},{"@type":"Question","name":"Does Echoelmusic read my body?","acceptedAnswer":{"@type":"Answer","text":"Only if you choose a body source. A Bluetooth heart-rate chest strap can be a modulation source: heart rate, HRV or coherence on a fader, pan, send or synth parameter. Without a strap the control stays where you set it, and an export never reads the strap. The Privacy page lists every source the app can read and what happens to the values. Body values are for self-observation, not a medical diagnosis."}},{"@type":"Question","name":"Is this a medical device?","acceptedAnswer":{"@type":"Answer","text":"No. Echoelmusic is a creative tool, not a medical device. Heart rate, HRV and coherence are used for creative control and self-observation only; they are not clinically validated measurements. See the Health Disclaimer."}},{"@type":"Question","name":"Can the picture or connected lights flash?","acceptedAnswer":{"@type":"Answer","text":"Echoelmusic caps flashes in its own picture at three per second, and light sent over Art-Net or sACN is rate-limited as well. Venue rigs can still be bright and fast, so check any light rig before an audience. If you have photosensitive epilepsy or a history of seizures, consult a physician before use and stop at once if you feel discomfort. Details are on the Health page."}},{"@type":"Question","name":"Is my data safe?","acceptedAnswer":{"@type":"Answer","text":"Your songs and takes stay on your device. No account, no analytics, no tracking or advertising SDKs, and no server of ours. What leaves the device, and only when you switch it on, is listed in the Privacy Policy; see also the Security page."}},{"@type":"Question","name":"Is Echoelmusic accessible?","acceptedAnswer":{"@type":"Answer","text":"It has VoiceOver labels on the primary controls and a dark, high-contrast interface. What works and what is still missing is listed on the Accessibility page. The interface is in English."}}]}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is Echoelmusic?","acceptedAnswer":{"@type":"Answer","text":"A music workstation for iPhone and iPad, in TestFlight and still being tested on devices: instruments, effects, a piano roll and a drum grid, an arrangement timeline, a session grid for live sets, audio and MIDI recording, mixing, automation and export. Songs are files on your device in an open, documented format, and the app needs no account."}},{"@type":"Question","name":"How do I get it?","acceptedAnswer":{"@type":"Answer","text":"Echoelmusic is in closed TestFlight testing. Request access with your device model and OS version. Invitations depend on available places and device testing."}},{"@type":"Question","name":"Which devices does it run on?","acceptedAnswer":{"@type":"Answer","text":"The beta targets iPhone with iOS 18 or later and iPad with iPadOS 18 or later. The iPad still awaits a hands-on test."}},{"@type":"Question","name":"What does it cost?","acceptedAnswer":{"@type":"Answer","text":"The app is free: no ads, no tracking, no account. A one-time purchase for Echoelmusic’s own instruments, for use in other music apps, is planned; there is no subscription, and nothing is on sale yet."}},{"@type":"Question","name":"Which instruments and effects does it have?","acceptedAnswer":{"@type":"Answer","text":"A 16-voice synth with eleven engines (Classic, Supersaw, FM, Sub, Morph, Mallet, DDSP, Choir, Pluck, Wavetable and Texture), a synthesized eight-piece drum kit with a step grid, and a sampler that plays an imported audio file across the keyboard. Thirty-eight built-in effects, among them EQ, compressor, delay, reverb, pitch correction and a harmonizer, with up to eight on every track and on the master. Installed stereo Audio Unit instruments and effects from other apps play on tracks too."}},{"@type":"Question","name":"Can I record, and what does it export?","acceptedAnswer":{"@type":"Answer","text":"Record a MIDI performance onto an armed instrument track, or mono audio from the microphone or one interface input onto an armed audio track; takes stay on the device. Export the arrangement as a 24-bit, 48 kHz stereo WAV with its loudness (LUFS) and true peak reported, as stems (one WAV per track, before the master effects), or as a Standard MIDI File (.mid)."}},{"@type":"Question","name":"Where are my songs, and who owns them?","acceptedAnswer":{"@type":"Answer","text":"Songs save automatically as .echoel files that the Files app shows, in an open, documented format. Everything you create with Echoelmusic belongs to you; the Terms say so in full."}},{"@type":"Question","name":"Do its instruments and effects work in other apps?","acceptedAnswer":{"@type":"Answer","text":"Echoelmusic’s own synth has been tried as an Audio Unit in AUM on an iPhone. The other instruments and effects still need testing in hosts on devices. The instruments are not on sale yet."}},{"@type":"Question","name":"Can it stream, send OSC or drive lights?","acceptedAnswer":{"@type":"Answer","text":"Yes, each off until you switch it on. The Connections page sends OSC, ADM-OSC, Art-Net and sACN out to your local network; body values are sent only while you allow body sharing on that page. Go Live streams the Field’s picture and the master mix over RTMP or RTMPS to a service you choose; nothing goes out until you press Go Live. None of this has been checked on a device yet."}},{"@type":"Question","name":"Does Echoelmusic read my body?","acceptedAnswer":{"@type":"Answer","text":"Only if you choose a body source. A Bluetooth heart-rate chest strap can be a modulation source: heart rate, HRV or coherence on a fader, pan, send or synth parameter. Without a strap the control stays where you set it, and an export never reads the strap. The Privacy page lists every source the app can read and what happens to the values. Body values are for self-observation, not a medical diagnosis."}},{"@type":"Question","name":"Is this a medical device?","acceptedAnswer":{"@type":"Answer","text":"No. Echoelmusic is a creative tool, not a medical device. Heart rate, HRV and coherence are used for creative control and self-observation only; they are not clinically validated measurements. See the Health Disclaimer."}},{"@type":"Question","name":"Can the picture or connected lights flash?","acceptedAnswer":{"@type":"Answer","text":"Echoelmusic caps flashes in its own picture at three per second, and light sent over Art-Net or sACN is rate-limited as well. Venue rigs can still be bright and fast, so check any light rig before an audience. If you have photosensitive epilepsy or a history of seizures, consult a physician before use and stop at once if you feel discomfort. Details are on the Health page."}},{"@type":"Question","name":"Is my data safe?","acceptedAnswer":{"@type":"Answer","text":"Your songs and takes stay on your device. No account, no analytics, no tracking or advertising SDKs, and no server of ours. What leaves the device, and only when you switch it on, is listed in the Privacy Policy; see also the Security page."}},{"@type":"Question","name":"Is Echoelmusic accessible?","acceptedAnswer":{"@type":"Answer","text":"It has VoiceOver labels on the primary controls and a dark, high-contrast interface. What works and what is still missing is listed on the Accessibility page. The interface is in English."}}]}</script>
+    <link rel="stylesheet" href="navigation.css">
+    <script defer src="navigation.js"></script>
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -60,22 +62,19 @@
             <nav class="nav-links" aria-label="Main">
                 <a href="artist.html">Artist</a>
                 <a href="/">App</a>
-                <a href="consulting.html">Consulting</a>
                 <a href="support.html">Support</a>
-                <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
-            <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
+            <button class="burger" id="navToggle" aria-haspopup="dialog" aria-controls="menuOverlay" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <div class="menu-overlay" id="menuOverlay" role="dialog" aria-label="Navigation menu">
+    <dialog class="menu-overlay" id="menuOverlay" aria-label="Navigation menu">
         <nav>
+            <button type="button" class="menu-close" autofocus>Close menu</button>
             <a href="artist.html">Artist</a>
             <a href="/">App</a>
-            <a href="consulting.html">Consulting</a>
             <a href="support.html">Support</a>
-            <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
         </nav>
-    </div>
+    </dialog>
 
     <main id="main" class="subpage subpage--wide">
         <div class="subpage-hero">
@@ -84,62 +83,62 @@
         </div>
 
         <div class="faq-section">
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">What is Echoelmusic?</div>
+            <details class="faq-item">
+                <summary class="faq-question">What is Echoelmusic?</summary>
                 <div class="faq-answer"><strong>A music workstation for iPhone and iPad</strong>, in TestFlight and still being tested on devices: instruments, effects, a piano roll and a drum grid, an arrangement timeline, a session grid for live sets, audio and MIDI recording, mixing, automation and export. Songs are files on your device in an open, documented format, and the app needs no account.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">How do I get it?</div>
-                <div class="faq-answer">Echoelmusic is in TestFlight, not in the App Store. <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request access by e-mail</a> and name your device; you are put on the list, and the invitation comes by e-mail once the current build has passed its device tests. There is no public link yet.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Which devices does it run on?</div>
-                <div class="faq-answer">iPhone and iPad with iOS&nbsp;18 or later.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">What does it cost?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">How do I get it?</summary>
+                <div class="faq-answer">Echoelmusic is in closed TestFlight testing. <a href="beta.html#request">Request access</a> with your device model and OS version. Invitations depend on available places and device testing.</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Which devices does it run on?</summary>
+                <div class="faq-answer">The beta targets iPhone with iOS 18 or later and iPad with iPadOS 18 or later. The iPad still awaits a hands-on test.</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">What does it cost?</summary>
                 <div class="faq-answer">The app is free: no ads, no tracking, no account. A one-time purchase for Echoelmusic&rsquo;s own instruments, for use in other music apps, is planned; there is no subscription, and nothing is on sale yet.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Which instruments and effects does it have?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Which instruments and effects does it have?</summary>
                 <div class="faq-answer">A <strong>16-voice synth</strong> with eleven engines (Classic, Supersaw, FM, Sub, Morph, Mallet, DDSP, Choir, Pluck, Wavetable and Texture), a synthesized eight-piece <strong>drum kit</strong> with a step grid, and a <strong>sampler</strong> that plays an imported audio file across the keyboard. Thirty-eight built-in effects, among them EQ, compressor, delay, reverb, pitch correction and a harmonizer, with up to eight on every track and on the master. Installed stereo Audio&nbsp;Unit instruments and effects from other apps play on tracks too.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Can I record, and what does it export?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Can I record, and what does it export?</summary>
                 <div class="faq-answer">Record a MIDI performance onto an armed instrument track, or mono audio from the microphone or one interface input onto an armed audio track; takes stay on the device. Export the arrangement as a 24-bit, 48&nbsp;kHz stereo <strong>WAV</strong> with its loudness (LUFS) and true peak reported, as <strong>stems</strong> (one WAV per track, before the master effects), or as a <strong>Standard MIDI File (.mid)</strong>.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Where are my songs, and who owns them?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Where are my songs, and who owns them?</summary>
                 <div class="faq-answer">Songs save automatically as .echoel files that the Files app shows, in an open, documented format. Everything you create with Echoelmusic belongs to you; the <a href="terms.html">Terms</a> say so in full.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Do its instruments and effects work in other apps?</div>
-                <div class="faq-answer">Echoelmusic&rsquo;s synth, drums, sampler and built-in effects are also Audio Units for other apps. They have not yet been tested in a host app on a device, and the instruments are not on sale yet.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Can it stream, send OSC or drive lights?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Do its instruments and effects work in other apps?</summary>
+                <div class="faq-answer">Echoelmusic’s own synth has been tried as an Audio Unit in AUM on an iPhone. The other instruments and effects still need testing in hosts on devices. The instruments are not on sale yet.</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Can it stream, send OSC or drive lights?</summary>
                 <div class="faq-answer">Yes, each off until you switch it on. The <strong>Connections</strong> page sends OSC, ADM-OSC, Art-Net and sACN out to your local network; body values are sent only while you allow body sharing on that page. <strong>Go Live</strong> streams the Field&rsquo;s picture and the master mix over RTMP or RTMPS to a service you choose; nothing goes out until you press Go Live. None of this has been checked on a device yet.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Does Echoelmusic read my body?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Does Echoelmusic read my body?</summary>
                 <div class="faq-answer">Only if you choose a body source. A <strong>Bluetooth heart-rate chest strap</strong> can be a modulation source: heart rate, HRV or coherence on a fader, pan, send or synth parameter. Without a strap the control stays where you set it, and an export never reads the strap. The <a href="privacy.html#studio">Privacy</a> page lists every source the app can read and what happens to the values. Body values are for self-observation, not a medical diagnosis.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Is this a medical device?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Is this a medical device?</summary>
                 <div class="faq-answer"><strong>No.</strong> Echoelmusic is a creative tool, not a medical device. Heart rate, HRV and coherence are used for creative control and self-observation only; they are not clinically validated measurements. See the <a href="health.html">Health Disclaimer</a>.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Can the picture or connected lights flash?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Can the picture or connected lights flash?</summary>
                 <div class="faq-answer">Echoelmusic caps flashes in its own picture at three per second, and light sent over Art-Net or sACN is rate-limited as well. Venue rigs can still be bright and fast, so check any light rig before an audience. If you have photosensitive epilepsy or a history of seizures, consult a physician before use and stop at once if you feel discomfort. Details are on the <a href="health.html">Health</a> page.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Is my data safe?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Is my data safe?</summary>
                 <div class="faq-answer">Your songs and takes stay on your device. No account, no analytics, no tracking or advertising SDKs, and no server of ours. What leaves the device, and only when you switch it on, is listed in the <a href="privacy.html#studio">Privacy Policy</a>; see also the <a href="security.html">Security</a> page.</div>
-            </div>
-            <div class="faq-item">
-                <div class="faq-question" role="button" tabindex="0" aria-expanded="false">Is Echoelmusic accessible?</div>
+            </details>
+            <details class="faq-item">
+                <summary class="faq-question">Is Echoelmusic accessible?</summary>
                 <div class="faq-answer">It has VoiceOver labels on the primary controls and a dark, high-contrast interface. What works and what is still missing is listed on the <a href="accessibility.html">Accessibility</a> page. The interface is in English.</div>
-            </div>
+            </details>
         </div>
 
         <section class="block">
@@ -160,7 +159,6 @@
             </div>
             <div class="footer-group">
                 <p class="footer-head">About</p>
-                <a href="consulting.html">Consulting</a>
                 <a href="artist.html">Artist</a>
                 <a href="one-clock.html">One Clock</a>
             </div>
@@ -179,22 +177,9 @@
                 <a href="security.html">Security</a>
             </div>
         </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic &middot; in TestFlight</span>
+        <span class="footer-copy">&copy; 2026 Echoelmusic</span>
     </footer>
 
-    <script src="shared.js?v=10.36.0"></script>
-    <script>
-    document.querySelectorAll('.faq-question').forEach(function(q) {
-        function toggle() {
-            var item = q.parentElement;
-            var isOpen = item.classList.toggle('open');
-            q.setAttribute('aria-expanded', isOpen);
-        }
-        q.addEventListener('click', toggle);
-        q.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
-        });
-    });
-    </script>
+    <script src="shared.js?v=10.37.0"></script>
 </body>
 </html>
