@@ -20,14 +20,18 @@ final class PluginControlsModel {
     /// For a sampler: what it plays, and the last problem loading one.
     private(set) var sampleName: String?
     private(set) var sampleMessage: String?
-    var acceptsSamples: Bool { installSample != nil }
-    @ObservationIgnored private let installSample: ((SampleBuffer?, String) -> Void)?
+    private(set) var loadingRequest: UInt64?
+    var acceptsSamples: Bool { sampleSlot != nil && installSample != nil }
+    @ObservationIgnored private let sampleSlot: InstrumentAudioUnit.SampleSlot?
+    @ObservationIgnored private let installSample: ((SampleBuffer?, String, UInt64) -> Bool)?
     @ObservationIgnored private var token: AUParameterObserverToken?
     @ObservationIgnored private let tree: AUParameterTree
 
     init(tree: AUParameterTree, title: String, isUnlocked: Bool, help: String? = nil, sampleName: String? = nil,
-         installSample: ((SampleBuffer?, String) -> Void)? = nil) {
+         sampleSlot: InstrumentAudioUnit.SampleSlot? = nil,
+         installSample: ((SampleBuffer?, String, UInt64) -> Bool)? = nil) {
         self.sampleName = sampleName
+        self.sampleSlot = sampleSlot
         self.installSample = installSample
         self.tree = tree
         self.title = title
@@ -42,7 +46,11 @@ final class PluginControlsModel {
 
     /// Reads the file off the main thread, then hands it to the unit.
     func loadSample(from url: URL, maximumSeconds: Double, maximumFrames: Int) async {
-        guard let installSample else { return }
+        guard let installSample, let sampleSlot, !Task.isCancelled else { return }
+        let request = sampleSlot.reserve()
+        loadingRequest = request
+        sampleMessage = nil
+        defer { if loadingRequest == request { loadingRequest = nil } }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         // Decoded straight into the sample's own memory, as the app imports: an array on the way
@@ -54,9 +62,10 @@ final class PluginControlsModel {
                                                 fill: { try reader.read(into: $0) }) else { throw SampleFile.ReadError.empty }
             return buffer
         }.result
+        guard !Task.isCancelled, sampleSlot.isCurrent(request) else { return }
         let name = String(url.deletingPathExtension().lastPathComponent.prefix(60))
         do {
-            installSample(try result.get(), name)
+            guard installSample(try result.get(), name, request) else { return }
             sampleName = name
             sampleMessage = nil
         } catch SampleFile.ReadError.tooLong(let seconds) {
@@ -76,7 +85,10 @@ final class PluginControlsModel {
     }
 
     func clearSample() {
-        installSample?(nil, "")
+        guard let sampleSlot, let installSample else { return }
+        let request = sampleSlot.reserve()
+        loadingRequest = nil
+        guard installSample(nil, "", request) else { return }
         sampleName = nil
         sampleMessage = nil
     }
@@ -258,12 +270,12 @@ struct PluginControlsView: View {
     private var sampleRow: some View {
         VStack(alignment: .leading, spacing: EchoelBrand.Space.xs) {
             HStack(spacing: EchoelBrand.Space.s) {
-                Text(model.sampleName ?? "No Sample")
+                Text(model.loadingRequest != nil ? "Loading…" : (model.sampleName ?? "No Sample"))
                     .font(EchoelBrand.Font.label)
                     .foregroundStyle(model.sampleName == nil ? EchoelBrand.Color.textSecondary : EchoelBrand.Color.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if model.sampleName != nil {
+                if model.sampleName != nil || model.loadingRequest != nil {
                     Button("Clear") { model.clearSample() }
                         .buttonStyle(PluginButtonStyle())
                         .accessibilityLabel("Clear Sample")
