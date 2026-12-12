@@ -77,7 +77,8 @@ NOTES = {
 STATUS = {'review':'Needs review', 'open':'Needs testing', 'test':'Test recorded',
           'plan':'Proposed or on hold', 'output':'Output checked'}
 
-def describe(row):
+def evidence(row):
+    """The same six reviewed fields for Learn and the website."""
     d = row['dimensions']
     if set(d) != set(LABELS) or d['device_host_acceptance']['current_candidate'] != 'NOT_TESTED':
         raise ValueError(f"{row['id']}: review device coverage and update public wording")
@@ -87,7 +88,7 @@ def describe(row):
         value = names[states[key]]
         if key == 'distribution' and d[key].get('build'):
             value += ' · ' + str(d[key]['build'])
-        items.append(f'<dt>{title}</dt><dd>{escape(value)}</dd>')
+        items.append((title, value))
     if not states['implementation'].startswith('OWNER_PATH_'):
         status = 'plan'
     elif states['device_host_acceptance']=='FAIL_EARLIER_BUILD' or states['automated_tests']=='CI_FAILING' or states['integration']=='NO_ENTRY':
@@ -98,6 +99,11 @@ def describe(row):
         status = 'open'
     else:
         status = 'test'
+    return status, items
+
+def describe(row):
+    status, pairs = evidence(row)
+    items = [f'<dt>{title}</dt><dd>{escape(value)}</dd>' for title, value in pairs]
     rid = row['id']
     title, german = NAMES[rid]
     name = escape(title)
@@ -107,7 +113,7 @@ def describe(row):
             f'<summary><span>{name}</span><small>{STATUS[status]}</small></summary>'
             f'{note}<div><a href="#{rid}" aria-label="{rid} · Link to {name}">{rid}</a> · {domain}</div><dl>{"".join(items)}</dl></details>')
 
-def listing(data,rev):
+def grouped_rows(data):
     if data['schema'] != 'echoelmusic-studio-feature-evidence-v2':
         raise ValueError('Unsupported matrix format')
     rows = data['rows']
@@ -119,12 +125,17 @@ def listing(data,rev):
     buckets = {k:[] for k in GROUPS}
     for r in rows:
         key, = [k for k,v in GROUPS.items() if r['domain'].replace(' ','_') in v.split()]
-        buckets[key].append(describe(r))
+        buckets[key].append(r)
+    return buckets
+
+def listing(data, rev):
+    buckets = grouped_rows(data)
+    rows = data["rows"]
     sections = []
     for name,entries in buckets.items():
         if entries:
             sections.append(f'<details class="group"><summary>{escape(name)}<span>{len(entries)}</span></summary>\n'
-                            + '\n'.join(entries) + '\n</details>')
+                            + '\n'.join(map(describe, entries)) + '\n</details>')
     stamp = date.fromisoformat(data['snapshot_date']).strftime('%d %b %Y')
     link = f'https://github.com/vibrationalforce/Echoelmusic/blob/{rev}/EchoelStudio/FEATURE_MATRIX.md'
     return ('\n'+f'<p class="stamp">{len(rows)} entries · {stamp}</p>\n'

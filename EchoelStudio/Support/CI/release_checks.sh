@@ -5,6 +5,7 @@ cd "$(dirname "$0")/../../.."
 ci=EchoelStudio/Support/CI
 web=EchoelStudio/Web
 python3 "$ci/check_feature_matrix.py" --paths
+python3 scripts/iphone_features.py
 python3 "$ci/test_feature_matrix.py"
 python3 "$ci/check_plugin_format_matrix.py"
 python3 "$ci/test_plugin_format_matrix.py"

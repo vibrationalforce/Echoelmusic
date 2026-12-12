@@ -11,13 +11,24 @@ struct LearnView: View {
 
     var body: some View {
         let found = LearnGuide.search(query)
+        let count = StudioFeatureIndex.search(query).count
         NavigationStack {
             List {
-                if found.isEmpty {
-                    EchoelSection {
-                        NoteText("No chapter mentions “\(query)”.")
+                EchoelSection {
+                    NavigationLink {
+                        FeatureMatrixView(initialQuery: count == 0 ? "" : query)
+                    } label: {
+                        FeatureRow(title: "Feature Matrix",
+                                   detail: query.isEmpty || count == 0
+                                       ? "\(StudioFeatureIndex.entries.count) entries · Includes plans and earlier tests"
+                                       : "\(count) matching entries")
                     }
-                } else {
+                }
+                if found.isEmpty && count == 0 {
+                    EchoelSection {
+                        NoteText("No chapter or entry mentions “\(query)”.")
+                    }
+                } else if !found.isEmpty {
                     EchoelSection {
                         ForEach(found) { chapter in
                             NavigationLink {
@@ -83,5 +94,106 @@ private struct LearnChapterView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, Theme.Space.xxs)
             .accessibilityLabel(LearnChapter.spoken(path))
+    }
+}
+
+private struct FeatureRow: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(title)
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Color.text)
+                .fixedSize(horizontal: false, vertical: true)
+            NoteText(detail)
+        }
+        .frame(maxWidth: .infinity, minHeight: Theme.Size.touch, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Search all entries together, or browse nine small lists. Stay in Learn's stack.
+private struct FeatureMatrixView: View {
+    @State private var query: String
+
+    init(initialQuery: String) {
+        _query = State(initialValue: initialQuery)
+    }
+
+    var body: some View {
+        let matches = StudioFeatureIndex.search(query)
+        List {
+            EchoelSection {
+                NoteText("Snapshot · \(StudioFeatureIndex.date). Includes plans and earlier tests. Device and host checks are pending.")
+            }
+            if matches.isEmpty {
+                EchoelSection {
+                    NoteText("No matches. Try a name in English or German, or an ID such as ST-019.")
+                }
+            }
+            ForEach(StudioFeatureIndex.groups, id: \.self) { group in
+                let items = matches.filter { $0.group == group }
+                if query.isEmpty {
+                    NavigationLink {
+                        List {
+                            EchoelSection { featureLinks(items) }
+                        }
+                        .echoelList()
+                        .navigationTitle(group)
+                        .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        FeatureRow(title: group, detail: "\(items.count) entries")
+                    }
+                    .listRowBackground(Theme.Color.surface)
+                } else if !items.isEmpty {
+                    EchoelSection(group) { featureLinks(items) }
+                }
+            }
+        }
+        .echoelList()
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "English, Deutsch or ID")
+        .navigationTitle("Feature Matrix")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func featureLinks(_ items: [StudioFeature]) -> some View {
+        ForEach(items) { item in
+            NavigationLink {
+                FeatureDetailView(item: item)
+            } label: {
+                FeatureRow(title: item.title, detail: "\(item.status) · \(item.id)")
+            }
+        }
+    }
+}
+
+private struct FeatureDetailView: View {
+    let item: StudioFeature
+
+    var body: some View {
+        List {
+            EchoelSection {
+                FeatureRow(title: item.title, detail: item.status)
+                if let note = item.note { ParagraphText(note) }
+                if let chapter = item.chapter {
+                    NavigationLink {
+                        LearnChapterView(chapter: chapter)
+                    } label: {
+                        FeatureRow(title: chapter.title, detail: "Related chapter in Learn")
+                    }
+                }
+            }
+            EchoelSection("Earlier checks · \(StudioFeatureIndex.date)",
+                          footer: "An earlier result does not confirm this build on your device.") {
+                ForEach(item.checks, id: \.label) { check in
+                    FeatureRow(title: check.label, detail: check.value)
+                }
+            }
+        }
+        .echoelList()
+        .navigationTitle(item.id)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
