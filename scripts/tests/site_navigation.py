@@ -95,6 +95,30 @@ def paths(page, scripts):
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
 
+def large_text(page):
+    # A fixed negative top offset revealed the wrapped skip link over the menu.
+    page.set_viewport_size({"width":320,"height":700})
+    for target in ("", "one-clock.html", "artist.html", "features.html", "support.html"):
+        page.goto(ORIGIN + "/" + target)
+        page.evaluate("document.documentElement.style.fontSize = '200%'")
+        page.evaluate("document.fonts.ready")
+        skip = page.locator(".skip-link")
+        def above_screen():
+            rect = skip.bounding_box()
+            return rect["y"] + rect["height"] <= 0
+        assert above_screen(), target
+        skip.focus()
+        expect(skip).to_be_focused()
+        assert 0 <= skip.bounding_box()["y"] < 100
+        page.keyboard.press("Tab")
+        expect(page.locator(".nav-logo")).to_be_focused()
+        assert above_screen(), target
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), target
+        for item in page.locator(".nav-links a, .hero h1, .hero a").all():
+            rect = item.bounding_box()
+            assert rect["x"] >= 0 and rect["x"] + rect["width"] <= 321, (target,rect)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser",choices=["chromium","firefox","webkit"],required=True)
@@ -118,6 +142,7 @@ def main():
                         check_page(page,name)
                     except Exception as exc:
                         raise RuntimeError(f"{args.browser}: {name}") from exc
+            large_text(page)
             paths(page,scripts)
             page.emulate_media(reduced_motion="no-preference")
             page.goto(ORIGIN)
