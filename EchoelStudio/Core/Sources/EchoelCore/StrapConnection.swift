@@ -5,6 +5,18 @@ public enum StrapConnection: Equatable, Sendable {
 
     public var acceptsDiscovery: Bool { self == .searching }
 
+    /// A Bluetooth link alone cannot deliver a pulse. Keep the setup deadline
+    /// armed until the measurement characteristic has subscribed successfully.
+    public var awaitingSubscription: Bool {
+        if case .connecting = self { return true }
+        return false
+    }
+
+    public var acceptsMeasurement: Bool {
+        if case .connected = self { return true }
+        return false
+    }
+
     public var canRetry: Bool {
         switch self {
         case .unavailable, .lost, .notFound: true
