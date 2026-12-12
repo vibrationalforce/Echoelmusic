@@ -90,6 +90,35 @@
         "mode": "offline",
         "host": "Linux x86_64"
       }
+    },
+    "performance_controls": {
+      "source": "2de4dbde55972929ca82ca4fbe806dffbf052adc",
+      "report": "PRODUCT_VISION.md",
+      "linux": {
+        "Core": {
+          "executed": 2132,
+          "skipped": 2,
+          "failed": 0
+        },
+        "DSP": {
+          "executed": 912,
+          "skipped": 0,
+          "failed": 0
+        },
+        "Engine": {
+          "executed": 927,
+          "skipped": 0,
+          "failed": 0
+        }
+      },
+      "RT2": {
+        "runs": 1,
+        "blocks": 2184,
+        "over_budget": 0,
+        "mode": "offline",
+        "host": "Linux x86_64",
+        "data": "Support/CI/rt2-performance-controls.csv"
+      }
     }
   },
   "provenance_refs": {
@@ -123,7 +152,8 @@
     "pr631WorkstationHost": "1365377e1373b403011e856dac3d6e500c00648b",
     "pr632WorkstationWebsite": "52eac2cab9b0367865f99b7adbee4dd535d3da5d",
     "releaseIntegration": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "pr641Website": "5a33237f29d06789751f585a857cbbe526d96bba"
+    "pr641Website": "5a33237f29d06789751f585a857cbbe526d96bba",
+    "performanceControls": "2de4dbde55972929ca82ca4fbe806dffbf052adc"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -900,7 +930,7 @@
       "baseline_evidence": "S",
       "independent_acceptance": "four-track edit, save, reopen, launch",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "On iPhone, verify that a clip selection and timeline scrolling survive loop edits at high text sizes. Confirm the same audio boundaries after reopening the song.",
+      "open_gap": "Check scrolling and clip selection at large text sizes while editing a loop. Opening a song clears the session loop. Saved clip loop points must round-trip independently.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1152,14 +1182,14 @@
       "id": "ST-019",
       "domain": "arrangement",
       "feature": "Loop points and tempo following",
-      "musician_action": "Clip-Loop einstellen, Songtempo verändern und musikalisch korrekte Wiederholungen hören",
+      "musician_action": "Takt 5 bis 8 ohne Ziehen wiederholen und einen Clip im Songtempo abspielen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/LoopRecording.swift",
-      "baseline_evidence": "C #526 #528 #558",
-      "independent_acceptance": "loop wrap and tempo transitions",
+      "baseline_evidence": "C #526 #528 #558 | Arrange > Loop > First bar 5 > Last bar 8 > Loop Selected Bars. ArrangementLoopBars resolves each boundary in the meter map. Clip loops have separate tests.",
+      "independent_acceptance": "Record four wraps and inspect the first and last sample at each boundary, including a meter change. Check clip tempo following separately.",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "The song loop in App/Views/ArrangeView.swift uses a 22 pt strip. Provide independent start and end controls without dragging. Verify bars 5 to 8, reverse drag, recording locks, VoiceOver and repeat boundaries. Test tempo following separately.",
+      "open_gap": "Verify the 48 pt strip, tap inside and outside, reverse drag, VoiceOver steppers, cancel, document change, external timecode, recording and export locks on iPhone. The song loop is session-only.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1179,13 +1209,10 @@
           "tree": "pr569"
         },
         "automated_tests": {
-          "state": "LINUX_CI_PASS_ON_CANDIDATE",
-          "ci_ref": "pr601",
+          "state": "LOCAL_PACKAGE_PASS",
+          "ci_ref": "performanceControls",
           "classes": [
-            "AudioClipLoopPointsTests",
-            "ClipWarpPlaybackTests",
-            "ClipWarpTests",
-            "LoopPointsTests"
+            "PerformanceControlTests"
           ]
         },
         "independent_validation": {
@@ -1214,9 +1241,19 @@
           ]
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "state": "FIX_NOT_IN_BUILD",
           "build": "10101"
         }
+      },
+      "previous_clip_tests": {
+        "state": "LINUX_CI_PASS_ON_CANDIDATE",
+        "ci_ref": "pr601",
+        "classes": [
+          "AudioClipLoopPointsTests",
+          "ClipWarpPlaybackTests",
+          "ClipWarpTests",
+          "LoopPointsTests"
+        ]
       }
     },
     {
@@ -1539,14 +1576,14 @@
       "id": "ST-026",
       "domain": "sensors",
       "feature": "ModulationRoute, 64 route limit",
-      "musician_action": "Modulate öffnen, mehrere Routen einrichten, Grenzfall 64 und Ausfall prüfen",
+      "musician_action": "Ein Live-Signal einem Klangparameter zuordnen und die Tiefe direkt ändern",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
       "code_owner": "EchoelStudio/Core/Sources/EchoelCore/Modulation.swift",
-      "baseline_evidence": "S",
-      "independent_acceptance": "deterministic accumulation, source loss",
+      "baseline_evidence": "S | Modulate > Body Source, then Map a live signal > source > destination. Your mappings edits the existing pair, even while muted. The 64-route limit blocks additions only.",
+      "independent_acceptance": "Measure the baseline, map one source at 25%, adjust, mute, disconnect, restore and undo. Compare parameter values and route IDs.",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "From Modulate, selecting an existing source and target does nothing. Make its depth and removal reachable there. Show signal state and verify one reversible mapping with a lost and restored signal.",
+      "open_gap": "Confirm that the nested menu is reachable with VoiceOver. Verify no second route, no stale signal and no audio jump on recovery.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1556,13 +1593,15 @@
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "DOOR_FOUND",
+          "tree": "performanceControls"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LOCAL_PACKAGE_PASS",
+          "ci_ref": "performanceControls",
+          "classes": [
+            "PerformanceControlTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -1573,9 +1612,15 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "state": "FIX_NOT_IN_BUILD",
           "build": "10101"
         }
+      },
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "performanceControls",
+        "found": "door=App/Views/ModulationViews.swift:56",
+        "remaining": "Confirm that the nested menu is reachable with VoiceOver. Verify no second route, no stale signal and no audio jump on recovery."
       }
     },
     {
@@ -1920,14 +1965,14 @@
       "id": "ST-034",
       "domain": "bio",
       "feature": "Camera pulse",
-      "musician_action": "Camera-Pulse freigeben, Signal erfassen, entziehen und Wiederaufnahme prüfen",
+      "musician_action": "Den Kamerapuls als freiwillige Steuerung nutzen und den Klang nach Signalverlust weiterspielen",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
       "code_owner": "EchoelStudio/App/Body/CameraPulseSource.swift",
-      "baseline_evidence": "S. The camera pulse source runs after opt-in.",
-      "independent_acceptance": "permission, reacquisition and signal loss on a real iPhone",
+      "baseline_evidence": "S. The camera pulse source runs after opt-in. | Modulate > Body Source > Camera. CameraFrameRecovery separates session starts from advancing frames. The retry budget is shared across stalls and runtime errors.",
+      "independent_acceptance": "Interrupt capture and separately obscure the lens. Time the last frame, unavailable signal, first fresh frame and first valid reading. Inspect the destination independently.",
       "device_status": "NOT_CONFIRMED_BY_THIS_AUDIT",
-      "open_gap": "Measure loss and reacquisition on hardware after occlusion and after the camera is interrupted. Separate missing frames from low signal quality. Verify a neutral destination while unavailable and bounded resumption on a fresh measurement.",
+      "open_gap": "Real hardware must distinguish poor signal from a stalled capture. Confirm neutral modulation during loss, recovery after interruption, explicit failure on exhaustion and a clean manual restart.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1937,13 +1982,15 @@
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "DOOR_FOUND",
+          "tree": "performanceControls"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LOCAL_PACKAGE_PASS",
+          "ci_ref": "performanceControls",
+          "classes": [
+            "PerformanceControlTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -1954,9 +2001,15 @@
           "history": []
         },
         "distribution": {
-          "state": "OWNER_PATH_IN_UPLOADED_BUILD",
+          "state": "FIX_NOT_IN_BUILD",
           "build": "10101"
         }
+      },
+      "entry_pin": {
+        "verdict": "DOOR_ONLY",
+        "tree": "performanceControls",
+        "found": "door=App/Body/BodySourceMenu.swift:57",
+        "remaining": "Real hardware must distinguish poor signal from a stalled capture. Confirm neutral modulation during loss, recovery after interruption, explicit failure on exhaustion and a clean manual restart."
       }
     },
     {
@@ -4902,8 +4955,8 @@
       "origin_note": "Founder request / external source intake 2026-12-08; PR link is related public code context, NOT proof the vendor/video feature was implemented or licensed",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1750, App/Views/StudioView.swift:1760",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1754, App/Views/StudioView.swift:1764",
         "remaining": "Resolve import of the exported files not observed"
       },
       "dimensions": {
@@ -4912,7 +4965,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -6770,8 +6823,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:696, App/Views/StudioView.swift:725",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:700, App/Views/StudioView.swift:729",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-138",
@@ -6781,7 +6834,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -6819,8 +6872,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1585, App/Views/TempoCalculatorView.swift:126",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1589, App/Views/TempoCalculatorView.swift:126",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-139",
@@ -6830,7 +6883,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -6917,8 +6970,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1611",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1615",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-141",
@@ -6928,7 +6981,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -6975,8 +7028,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1602",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1606",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-142",
@@ -6986,7 +7039,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7024,8 +7077,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1605",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1609",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-143",
@@ -7035,7 +7088,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7090,8 +7143,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1835, App/Views/StudioView.swift:1842",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1839, App/Views/StudioView.swift:1846",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-144",
@@ -7101,7 +7154,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7139,8 +7192,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1587, App/Views/KeyFinderView.swift:67",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1591, App/Views/KeyFinderView.swift:67",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-145",
@@ -7150,7 +7203,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7433,8 +7486,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1981, App/Views/TimecodeMenu.swift:60",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1985, App/Views/TimecodeMenu.swift:60",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-151",
@@ -7444,7 +7497,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7482,8 +7535,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:2001, App/Views/StudioView.swift:2014",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:2005, App/Views/StudioView.swift:2018",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-152",
@@ -7493,7 +7546,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7531,8 +7584,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:2065",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:2069",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-153",
@@ -7542,7 +7595,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7678,8 +7731,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:667",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:671",
         "remaining": "Loop toggle plus Record; path to store.perform and its tests not traced"
       },
       "id": "ST-156",
@@ -7689,7 +7742,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7776,8 +7829,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Views/ArrangeView.swift:290",
+        "tree": "performanceControls",
+        "found": "door=App/Views/ArrangeView.swift:330",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-158",
@@ -7787,7 +7840,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr601"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7825,8 +7878,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Views/ArrangeView.swift:730, App/Views/ArrangeView.swift:803",
+        "tree": "performanceControls",
+        "found": "door=App/Views/ArrangeView.swift:797, App/Views/ArrangeView.swift:870",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-159",
@@ -7836,7 +7889,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr601"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7874,8 +7927,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Views/ArrangeView.swift:227",
+        "tree": "performanceControls",
+        "found": "door=App/Views/ArrangeView.swift:267",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-160",
@@ -7885,7 +7938,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr601"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7923,8 +7976,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Views/ArrangeView.swift:1299, App/Views/ArrangeView.swift:1303",
+        "tree": "performanceControls",
+        "found": "door=App/Views/ArrangeView.swift:1366, App/Views/ArrangeView.swift:1370",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-161",
@@ -7934,7 +7987,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr601"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -7972,8 +8025,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Views/ArrangeView.swift:1686",
+        "tree": "performanceControls",
+        "found": "door=App/Views/ArrangeView.swift:1753",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-162",
@@ -7983,7 +8036,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr601"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -8430,8 +8483,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1721",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1725",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-171",
@@ -8441,7 +8494,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -8577,8 +8630,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1760",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1764",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-174",
@@ -8588,7 +8641,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -8626,8 +8679,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1779, App/Views/StudioView.swift:1783",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1783, App/Views/StudioView.swift:1787",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-175",
@@ -8637,7 +8690,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -8675,8 +8728,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1542, App/Views/StudioView.swift:1550",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1546, App/Views/StudioView.swift:1554",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-176",
@@ -8686,7 +8739,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -8871,8 +8924,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:1653",
+        "tree": "performanceControls",
+        "found": "door=App/Views/StudioView.swift:1657",
         "remaining": "path and LearnGuideTests not traced to this door"
       },
       "id": "ST-180",
@@ -8882,7 +8935,7 @@
         },
         "integration": {
           "state": "DOOR_FOUND",
-          "tree": "pr624"
+          "tree": "performanceControls"
         },
         "automated_tests": {
           "state": "NOT_TRACED",
@@ -9603,7 +9656,8 @@
   ],
   "narrative": {
     "preamble": [
-      "**Snapshot 2026-12-12.** A handover for Claude Code and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
+      "**[Product vision and release decisions](PRODUCT_VISION.md)** · Draft #637. The latest bar-loop, live mapping and camera recovery policies passed local Core tests at `2de4dbde5`. The app controls and physical signal path still need Apple verification. Earlier candidate results below keep their original scope.",
+      "**Snapshot 2026-12-12.** An evidence register for musicians and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
       "[Product and release audit](PRODUCT_RELEASE_AUDIT_2026-12-12.md) covers the native code at `9d4bc335` and the [public site](https://echoelmusic.com/) at `5a33237f`. Historical device and source states below retain their original scope.",
       "The release candidate starts at `main@8adc6e4b`. The [combined source](https://github.com/vibrationalforce/Echoelmusic/commit/acb2fb9bc21abaa2029485c94a1aae71ce22157e) includes #631 with Genesis, EchoelAI and touch controls, #612, #614, #622, #625–626, #628, #632–636. The feature rows retain their original evidence. The Field controls below were located again after integration. The website and product require separate distribution checks.",
       "**Not a completion percentage.** Each action carries six separate dimensions. A step in one dimension never implies another: a file is not a feature, a green test is not a device result, and a VALID upload is not an installed app.",

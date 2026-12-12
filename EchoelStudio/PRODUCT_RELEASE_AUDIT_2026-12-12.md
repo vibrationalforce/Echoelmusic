@@ -2,6 +2,8 @@
 
 12. Dezember 2026 · [App-Quellstand 9d4bc335](https://github.com/vibrationalforce/Echoelmusic/commit/9d4bc335be517f20f06c566a76f8af04e3d45b42) · [Website 5a33237f](https://github.com/vibrationalforce/Echoelmusic/pull/641) · [Integrationsentwurf #637](https://github.com/vibrationalforce/Echoelmusic/pull/637)
 
+> **Nachtrag vom 12. Dezember** · [Produktvision, Änderungen und erneute Messung](PRODUCT_VISION.md). Die Bedienbefunde in diesem Bericht beschreiben den früheren Stand vor den Änderungen an Loop, Modulation und Kamera.
+
 ## Entscheidung
 
 Die [Website](https://echoelmusic.com/) ist veröffentlicht. Für die iPhone-App bleibt der Zugang per Einladung sinnvoll. Eine allgemeine Kaufempfehlung oder Freigabe für weitere Plattformen lässt sich aus den vorliegenden Tests noch nicht ableiten. Die Änderungen an Website, Prüfungen und Dokumentation lassen die hier gemessenen Swift-Pakete unverändert.
