@@ -26,11 +26,14 @@ final class RGBSampleQueue: @unchecked Sendable {
     private let lock = NSLock()
     private var samples: [Sample] = []
     private var acceptedEpoch: UInt64 = 0
+    private var lastAccepted: Double?
+    var lastFrameTime: Double? { lock.withLock { lastAccepted } }
 
     /// Accept frames of `epoch` from now on; anything queued before is gone.
     func begin(epoch: UInt64) {
         lock.withLock {
             acceptedEpoch = epoch
+            lastAccepted = nil
             samples.removeAll(keepingCapacity: true)
         }
     }
@@ -39,13 +42,16 @@ final class RGBSampleQueue: @unchecked Sendable {
     func end() {
         lock.withLock {
             acceptedEpoch = 0
+            lastAccepted = nil
             samples.removeAll(keepingCapacity: true)
         }
     }
 
     func push(_ sample: Sample, epoch: UInt64) {
         lock.withLock {
-            guard epoch != 0, epoch == acceptedEpoch else { return }
+            guard epoch != 0, epoch == acceptedEpoch, sample.time.isFinite, sample.time >= 0,
+                  sample.time > (lastAccepted ?? -1) else { return }
+            lastAccepted = sample.time
             if samples.count >= Self.capacity {
                 samples.removeFirst(samples.count - Self.capacity + 1)
             }
@@ -70,32 +76,16 @@ import AVFoundation
 import UIKit
 #endif
 
-/// When the last frame arrived, written on the capture queue, read by the watchdog.
-private final class FrameClock: @unchecked Sendable {
-    private let milliseconds = Atomic<UInt64>(0)
-
-    func mark(_ uptimeSeconds: Double) {
-        guard uptimeSeconds.isFinite, uptimeSeconds >= 0 else { return }
-        milliseconds.store(UInt64(uptimeSeconds * 1_000), ordering: .relaxed)
-    }
-
-    var lastSeconds: Double {
-        Double(milliseconds.load(ordering: .relaxed)) / 1_000
-    }
-}
-
 /// The capture output's delegate, one per session start, carrying that start's epoch: it averages
 /// the centre of every frame on the capture queue and pushes the three numbers. Nothing of the
 /// frame survives this call — no pixel buffer leaves the queue, nothing is written anywhere.
 private final class FrameSink: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let epoch: UInt64
     let queue: RGBSampleQueue
-    let clock: FrameClock
 
-    init(epoch: UInt64, queue: RGBSampleQueue, clock: FrameClock) {
+    init(epoch: UInt64, queue: RGBSampleQueue) {
         self.epoch = epoch
         self.queue = queue
-        self.clock = clock
         super.init()
     }
 
@@ -103,7 +93,6 @@ private final class FrameSink: NSObject, AVCaptureVideoDataOutputSampleBufferDel
                                    from connection: AVCaptureConnection) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let uptime = ProcessInfo.processInfo.systemUptime
-        clock.mark(uptime)
         guard let average = Self.centreAverage(of: pixelBuffer) else { return }
         queue.push(RGBSampleQueue.Sample(red: average.red, green: average.green, blue: average.blue, time: uptime),
                    epoch: epoch)
@@ -176,7 +165,6 @@ final class CameraCapture: @unchecked Sendable {
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.echoelmusic.studio.camera.session")
     private let captureQueue = DispatchQueue(label: "com.echoelmusic.studio.camera.frames", qos: .userInitiated)
-    private let frameClock = FrameClock()
     /// 1 while the torch is wanted but gives no light; a byte, read from the main actor.
     private let torchUnavailable = Atomic<UInt8>(0)
     private let onEvent: @Sendable (Event) -> Void
@@ -189,15 +177,7 @@ final class CameraCapture: @unchecked Sendable {
     private var torchWanted = false
     private var shouldRun = false
     private var interrupted = false
-    private var lastRestartUptime: Double = 0
-    private var restarts = 0
-
-    /// Frames stall this long with the session up → rebuild it (device logs: silent ~50–70 s
-    /// freezes without any error).
-    static let stallSeconds: Double = 4
-    /// Rebuilds are at least this far apart, and at most this many in a row before the take fails.
-    static let restartCooldownSeconds: Double = 6
-    static let maxRestarts = 6
+    private var recovery = CameraFrameRecovery(startedAt: 0)
 
     init(onEvent: @escaping @Sendable (Event) -> Void) {
         self.onEvent = onEvent
@@ -244,13 +224,12 @@ final class CameraCapture: @unchecked Sendable {
                 do {
                     self.epoch = epoch
                     self.interrupted = false
-                    self.restarts = 0
                     try self.configureSession()
                     self.installObservers()
                     self.samples.begin(epoch: epoch)
                     self.session.startRunning()
                     self.shouldRun = true
-                    self.frameClock.mark(ProcessInfo.processInfo.systemUptime)
+                    self.recovery = CameraFrameRecovery(startedAt: ProcessInfo.processInfo.systemUptime)
                     self.startWatchdog()
                     continuation.resume()
                 } catch {
@@ -321,7 +300,7 @@ final class CameraCapture: @unchecked Sendable {
         let output = AVCaptureVideoDataOutput()
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         output.alwaysDiscardsLateVideoFrames = true
-        let sink = FrameSink(epoch: epoch, queue: samples, clock: frameClock)
+        let sink = FrameSink(epoch: epoch, queue: samples)
         output.setSampleBufferDelegate(sink, queue: captureQueue)
         self.sink = sink
         guard session.canAddOutput(output) else { throw StartError.configurationFailed }
@@ -473,7 +452,7 @@ final class CameraCapture: @unchecked Sendable {
         guard shouldRun, interrupted else { return }
         interrupted = false
         if !session.isRunning { session.startRunning() }
-        frameClock.mark(ProcessInfo.processInfo.systemUptime)
+        recovery.resumed(at: ProcessInfo.processInfo.systemUptime)
         applyTorch()
         log.notice("camera resumed after interruption")
         onEvent(.resumed)
@@ -481,10 +460,8 @@ final class CameraCapture: @unchecked Sendable {
 
     private func recover(after reason: String) {
         guard shouldRun, !interrupted else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastRestartUptime > Self.restartCooldownSeconds else { return }
-        log.warning("camera runtime error (\(reason, privacy: .public)) — rebuilding the session")
-        restartSession(at: now)
+        log.warning("camera runtime error (\(reason, privacy: .public))")
+        watch(runtimeError: true)
     }
 
     /// Every 2 s: a session that should run but delivers no frames is rebuilt, cooldown-guarded
@@ -498,30 +475,36 @@ final class CameraCapture: @unchecked Sendable {
         watchdog = timer
     }
 
-    private func watch() {
+    private func watch(runtimeError: Bool = false) {
         guard shouldRun, !interrupted else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        let stalled = !session.isRunning || now - frameClock.lastSeconds > Self.stallSeconds
-        guard stalled else {
-            restarts = 0
+        let action = recovery.check(at: ProcessInfo.processInfo.systemUptime, lastFrame: samples.lastFrameTime,
+                                    running: session.isRunning, runtimeError: runtimeError)
+        switch action {
+        case .wait:
             return
-        }
-        guard now - lastRestartUptime > Self.restartCooldownSeconds else { return }
-        guard restarts < Self.maxRestarts else {
-            log.error("camera delivers no frames after \(Self.maxRestarts) rebuilds — giving up this take")
+        case .stop:
+            log.error("camera recovery exhausted after \(self.recovery.attempts) rebuilds")
             shouldRun = false
             watchdog?.cancel()
             watchdog = nil
+            samples.end()
+            torchWanted = false
+            applyTorch()
+            applyExposure(locked: false)
+            tearDownSession()
             onEvent(.failed("The camera stopped delivering frames. Turn the camera off and on again."))
-            return
+        case .rebuild:
+            log.warning("camera stalled — rebuilding the session (attempt \(self.recovery.attempts))")
+            restartSession()
         }
-        restarts += 1
-        log.warning("camera stalled — rebuilding the session (attempt \(self.restarts))")
-        restartSession(at: now)
     }
 
-    private func restartSession(at now: Double) {
-        lastRestartUptime = now
+    private func restartSession() {
+        // Close the old delegate's epoch before touching the session. A late callback
+        // must neither feed the new analyzer window nor replenish the retry budget.
+        samples.end()
+        epoch &+= 1
+        if epoch == 0 { epoch = 1 }
         if session.isRunning { session.stopRunning() }
         do {
             try configureSession()
@@ -533,8 +516,9 @@ final class CameraCapture: @unchecked Sendable {
             onEvent(.failed("The camera could not be restarted. Turn the camera off and on again."))
             return
         }
+        samples.begin(epoch: epoch)
         session.startRunning()
-        frameClock.mark(now)
+        recovery.resumed(at: ProcessInfo.processInfo.systemUptime)
         applyTorch()
         onEvent(.restarted)
     }

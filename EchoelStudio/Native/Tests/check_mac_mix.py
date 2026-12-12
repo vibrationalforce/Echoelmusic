@@ -58,6 +58,35 @@ def check(executable, folder):
         assert 100 < scale < 280 and residual < 5, (channel, scale, residual)
     assert not any(samples[2 * (offset + count + 512):])
 
+    # Load a real system Audio Unit through the app entry, on the track and master separately.
+    def code(text):
+        return int.from_bytes(text.encode("ascii"), "big")
+
+    effect = dict(id="94000000-0000-4000-8000-000000000001", isBypassed=False,
+                  plugin=dict(type=code("aufx"), subtype=code("hpas"), manufacturer=code("appl"),
+                              name="AUHipass", manufacturerName="Apple"))
+    for owner, field in ((track, "inserts"), (project, "masterInserts")):
+        owner[field] = [effect]
+        result = render()
+        assert result.returncode == 0, result.stderr
+        with wave.open(str(output), "rb") as audio:
+            wet = audio.readframes(audio.getnframes())
+        difference = max(abs(int.from_bytes(wet[n:n+3], "little", signed=True) -
+                             int.from_bytes(raw[n:n+3], "little", signed=True))
+                         for n in range(2*offset*3, 2*(offset+count)*3, 3))
+        assert difference > 100, (field, difference)
+        effect["isBypassed"] = True
+        assert render().returncode == 0
+        with wave.open(str(output), "rb") as audio:
+            assert audio.readframes(audio.getnframes()) == raw
+        effect["isBypassed"] = False
+        del owner[field]
+    track["inserts"] = [dict(effect, plugin=dict(effect["plugin"], manufacturer=code("NoAU")))]
+    previous = output.read_bytes()
+    result = render()
+    assert result.returncode != 0 and output.read_bytes() == previous
+    del track["inserts"]
+
     track["mixer"]["isMuted"] = True
     result = render()
     assert result.returncode == 0, result.stderr

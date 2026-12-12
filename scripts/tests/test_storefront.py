@@ -72,6 +72,8 @@ class StorefrontTests(unittest.TestCase):
                 if url.scheme or url.netloc:
                     continue
                 filename = (url.path.lstrip('/') or 'index.html') if url.path else page
+                if filename.endswith('/'):
+                    filename += 'index.html'
                 self.assertTrue((docs/filename).is_file(), (page, raw))
                 if filename in pages:
                     if url.fragment:

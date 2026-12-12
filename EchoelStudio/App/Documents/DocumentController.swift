@@ -2485,6 +2485,12 @@ final class DocumentController {
     /// its URL for the share sheet. Nothing in the song changes; the export writes one new file.
     func exportVideo(plugins: PluginHost, options: VideoExport.Options) async -> URL? {
         guard !isExporting else { return nil }
+        // Freeze the look before the first suspension and reject an unaccepted composite.
+        let look = FieldLookChoice.onThisDevice
+        guard !options.fieldLayer.isVisible || look.allowsVideoOverlay else {
+            lastError = "Colour Clouds is a standalone look. Choose another look or turn Field Layer off before exporting video."
+            return nil
+        }
         // The Field Layer's GPU pass (W15) first: a device that cannot draw it says so before the
         // mix is rendered, never after.
         var fieldPass: FieldLayerPass?
@@ -2530,9 +2536,7 @@ final class DocumentController {
             for region in track.regions { if let grade = region.grade { grading[region.id] = grade } }
         }
         let grades = grading
-        // The looks of the Field window, as they are when the export starts; a change meanwhile
-        // does not change this film.
-        let look = FieldLookChoice.onThisDevice
+        // The look was frozen before rendering the mix, so a change meanwhile cannot affect it.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
         let url = folder.appendingPathComponent(ProjectLibrary.safeFileName(for: songName)).appendingPathExtension("mp4")
         let result: Result<MixLoudness.Report?, Error> = await Task.detached(priority: .userInitiated) { () async -> Result<MixLoudness.Report?, Error> in

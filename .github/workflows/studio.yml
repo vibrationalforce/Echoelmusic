@@ -23,6 +23,20 @@ env:
   XCODE_VERSION: '26.2'
 
 jobs:
+  integration:
+    name: Studio, AUv3 and website consistency
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Device evidence and the assistant cite specific historical sources.
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash EchoelStudio/Support/CI/release_checks.sh
+
   core:
     name: Core + DSP + Engine
     runs-on: macos-26
@@ -47,6 +61,11 @@ jobs:
           sys.path.insert(0, "EchoelStudio/Support/CI")
           import swift_imports as swift
           allowed = {
+              # These WebKit views load bundled files into a nonpersistent store.
+              # The assistant opens HTTPS links on a tap. The stream monitor also loads
+              # the chosen provider's player when the musician activates its preview.
+              "EchoelStudio/App/Agent/AssistantHome.swift",
+              "EchoelStudio/App/Agent/CreatorRehearsalView.swift",
               "EchoelStudio/App/Store/StoreController.swift",
               "EchoelStudio/App/Store/StoreView.swift",
               "EchoelStudio/Plugins/Shared/PluginLicense.swift",
@@ -182,23 +201,13 @@ jobs:
               2>&1 | tee -a ../../engine-ios.log | tail -40
           done
 
-      - name: Build for iOS
-        working-directory: EchoelStudio/Core
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -scheme EchoelCore \
-            -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee ../../core-ios.log | tail -40
-
       - name: Print logs on failure
         if: failure()
         run: |
           tail -150 core-test.log || true
           tail -150 dsp-test.log || true
           tail -150 engine-test.log || true
-          grep -n "error:" core-ios.log dsp-ios.log engine-ios.log | head -60 || true
+          grep -n "error:" dsp-ios.log engine-ios.log | head -60 || true
 
   app:
     name: App (iPhone + iPad)
@@ -225,6 +234,17 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json, sys; d = json.load(sys.stdin)['devices']; print(next(x['udid'] for r, l in d.items() if 'iOS' in r for x in l if x['name'].startswith('iPhone')))")
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
+
+      # The previous combined job was cancelled during this build. Use the simulator boot interval.
+      - name: Build Core for iOS
+        working-directory: EchoelStudio/Core
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -scheme EchoelCore \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee ../../core-ios.log | tail -40
 
       - name: Generate project
         run: xcodegen generate --spec EchoelStudio/project.yml
@@ -253,6 +273,7 @@ jobs:
           APP=$(find build/sim/Build/Products/Debug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
           EXT="$APP/PlugIns/EchoelPlugins.appex"
           test -d "$EXT" || { echo "::error::no EchoelPlugins.appex in the simulator build"; exit 1; }
+          python3 EchoelStudio/Support/CI/check_plugin_format_matrix.py --built-plist "$EXT/Info.plist"
           scan() {
             while IFS= read -r f; do
               file -b "$f" | grep -q 'Mach-O' || continue
@@ -317,5 +338,6 @@ jobs:
       - name: Print errors on failure
         if: failure()
         run: |
+          grep -n "error:" core-ios.log | head -60 || true
           bash EchoelStudio/Support/CI/build-issues.sh app-sim.log "$RUNNER_TEMP/studio-simulator.xcresult"
           bash EchoelStudio/Support/CI/build-issues.sh app-device.log "$RUNNER_TEMP/studio-device.xcresult"

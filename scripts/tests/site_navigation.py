@@ -76,6 +76,14 @@ def paths(page, scripts):
         expect(page.locator("#filters")).to_be_hidden()
         return
     search=page.locator("#find")
+    for phrase, target in (("Takte wiederholen", "019"), ("Kamerapuls", "034"),
+                           ("Zuordnung", "028"), ("qqQKeinTreffer", None), ("Schuetteln", "090"),
+                           ("Kammerton", "144"), ("Kopfhörer", "037")):
+        search.fill(phrase)
+        if target:
+            expect(page.locator("#ST-" + target)).to_be_visible()
+        else:
+            expect(page.locator("#count")).to_contain_text("No matches")
     search.fill("pulse Camera")
     expect(page.locator("#count")).to_have_text("1 match")
     expect(page.locator("#ST-034")).to_be_visible()
@@ -92,6 +100,16 @@ def paths(page, scripts):
     expect(page.locator("#ST-189 summary")).to_contain_text("sales closed")
     page.goto(ORIGIN+"/features.html#ST-019")
     expect(page.locator("#ST-019 dl")).to_be_visible()
+    for target in ("019", "026", "015", "021"):
+        search.fill("Kammerton")
+        jump=page.locator(f'.shortcuts a[href="#ST-{target}"]')
+        assert min(jump.bounding_box()[dim] for dim in ("width","height"))>=48
+        jump.press("Enter")
+        expect(page.locator(f"#ST-{target} dl")).to_be_visible()
+        expect(page.locator(f"#ST-{target}>summary")).to_be_focused()
+        expect(search).to_have_value("")
+    page.locator("#clear").tap()
+    assert page.locator(".entry[open]").count()==0
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
 

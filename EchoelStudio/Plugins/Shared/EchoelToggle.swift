@@ -1,4 +1,8 @@
 import SwiftUI
+#if os(iOS)
+import EchoelCore
+import UIKit
+#endif
 
 /// The one switch style. The system switch is a green pill with a sliding knob; Echoel's is a
 /// small rectangle with the earlier instrument's radius: bio-green when on (the accent means
@@ -77,3 +81,78 @@ struct EchoelSwitch: View {
             .frame(width: Self.height - 2 * Self.inset, height: Self.height - 2 * Self.inset)
     }
 }
+
+// Shared by the app and its AUv3 editor. A recognizer that fails before it begins
+// lets the surrounding scroll view own the entire vertical pan.
+extension View {
+    func parameterScrub(enabled: Bool = true,
+                        changed: @escaping (CGFloat, CGFloat) -> Void,
+                        ended: @escaping (Bool) -> Void) -> some View {
+        #if os(iOS)
+        gesture(ParameterPan(enabled: enabled, changed: changed, ended: ended))
+        #else
+        // The native Mac editor uses a mouse drag; trackpad scrolling is a separate event.
+        gesture(DragGesture(minimumDistance: 2)
+            .onChanged { changed(-$0.translation.height, -$0.velocity.height) }
+            .onEnded { _ in ended(true) }, including: enabled ? .all : .subviews)
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct ParameterPan: UIGestureRecognizerRepresentable {
+    let enabled: Bool
+    let changed: (CGFloat, CGFloat) -> Void
+    let ended: (Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        pan.isEnabled = enabled
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        if pan.isEnabled != enabled { pan.isEnabled = enabled }
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let travel = pan.translation(in: nil).x
+        switch pan.state {
+        case .began:
+            context.coordinator.lastTranslation = 0
+            pan.setTranslation(.zero, in: nil)
+        case .changed, .ended:
+            if travel != context.coordinator.lastTranslation {
+                context.coordinator.lastTranslation = travel
+                changed(travel, pan.velocity(in: nil).x)
+            }
+            if pan.state == .ended { ended(true) }
+        case .cancelled:
+            ended(false)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var lastTranslation: CGFloat = 0
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let travel = pan.translation(in: nil)
+            return DragPrecision.startsHorizontalEdit(x: Double(travel.x), y: Double(travel.y))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard let scroll = other.view as? UIScrollView, other === scroll.panGestureRecognizer,
+                  let view = gestureRecognizer.view else { return false }
+            return view === scroll || view.isDescendant(of: scroll)
+        }
+    }
+}
+#endif

@@ -30,7 +30,8 @@ public enum EffectVariation {
 
     static let levels: Set<String> = ["output", "makeup", "muMakeup", "glueMakeup", "gain", "push", "consoleDrive",
                                       "ceiling", "input", "inputGain", "midGain", "sideGain", "tapeAutoGain",
-                                      "bandAutoGain", "discTrim", "vinyl"]
+                                      "bandAutoGain", "discTrim", "vinyl", "linkedMode", "linkedTarget",
+                                      "linkedReference", "linkedGain", "linkedResponse"]
     static let monitors: Set<String> = ["listen", "freeze"]
     static let frame: Set<String> = ["key", "scale", "tuning", "reference"]
 

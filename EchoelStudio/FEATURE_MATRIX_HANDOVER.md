@@ -1,5 +1,34 @@
 # Claude Code — Echoelmusic Studio Feature Matrix Handover
-**Snapshot: 2026-12-09 · Public technical handover only. No private strategy copied.**
+**Working handover updated 2026-12-12. The tables below the current candidates retain the historical baseline.**
+
+## Release integration · 12 December 2026
+
+The [release checks](docs/RELEASE_CHECKS.md) cover the merged Studio, assistant, website, format inventory and platform tests. Run `bash EchoelStudio/Support/CI/release_checks.sh` from a checkout with history. Source coverage does not change device acceptance or make the storefront public.
+
+## Input candidates · 11 December 2026
+
+The product draft is #631. Workstation and instrument source is pinned at `1365377e`. Website draft #632 at `52eac2ca` opens the musician's own song in Browser Studio. The matrix covers 196 musician actions in 42 domains. Build 10101 predates these changes.
+
+Loopmaker starts with incoming MIDI notes and rests (ST-195). Players can choose a key, change timbre on the XY pad and opt into pulse modulation. The generating modes are optional. The native Mac preview and WAV export can resolve a song's installed Audio Units in source (ST-196). Run `Native/Tests/check_mac_mix.py` with the built Mac app on an Apple runner. Native DAW audition and physical screen-reader and pulse tests remain open. The Linux desktop VST3 test host and the browser project mixer are separate from native workstation hosting on Windows, Linux and Android.
+
+The website presents the workstation, instruments and effects. Direct sales are closed. The browser monitor, local EchoelAI rehearsal, streaming picker, Mixcloud preset and staged monitor route belong to #631. The monitor exports public viewing lists. Worldwide synchronized music-making is tracked separately in ST-059. Apple UI, physical displays, VoiceOver, actual provider playback, purchasing and payout acceptance are open. The matrix holds the individual acceptance conditions. Never treat a simulated provider response or a navigation link as a working commercial account.
+
+Run the matrix validator and its unit tests, the Core/DSP/Engine package suites and Web/Tests/live_tools.py. For the website also run scripts/tests/site_navigation.py, beta_visitor_journey.py and direct_sale.py in Chromium, Firefox and WebKit. Social ownership, OAuth permissions and merchant verification belong in the private control-plane record. This public handover contains no account material.
+
+EchoelAI is the shared entry for music, watching streams and show preparation. Further tasks include channel
+dashboards, an editable announcement, collaboration and purchases. The browser test is
+`EchoelStudio/Web/Tests/assistant.py`. Check the embedded chooser, file picker, system browser handoff,
+VoiceOver and native sheet transitions on an iPhone. Actual remote broadcasting, worldwide song editing and
+cross-store recovery retain their separate acceptance gates.
+
+The source-grounded assistant and stereo/visual sketch are pinned at `a3cb642c` (ST-193/194).
+Run `Web/Assistant/knowledge.py --verify-git`, `Web/Tests/test_owner_knowledge.py`, and
+`Web/Tests/immersive_assistant.py` in Chromium, Firefox and WebKit from EchoelStudio.
+Keep portfolios, owner registers and source-export caches outside public builds.
+
+## Plug-in format target extension (2026-12-12)
+
+The founder's request for the widest practical AUv3 audio/visual instrument, effect and MIDI suite, plus desktop audio and video format adapters, is indexed in [PLUGIN_FORMAT_MATRIX.md](PLUGIN_FORMAT_MATRIX.md) and its [JSON source](PLUGIN_FORMAT_MATRIX.json). All 196 indexed actions are mapped to primary target families and all 44 baseline Audio Unit registrations are retained alongside Loopmaker (eLmk), giving 45 identities. The 12 December ledger follows the combined Field controls. Each historical result stays bound to its original revision. Proposed modules are not allocated identities, builds, host verification or distribution claims. Run `python3 EchoelStudio/Support/CI/check_plugin_format_matrix.py` to check the pinned inventory and generated view before starting a format implementation; use `--write` only after re-auditing any changed inputs.
 
 ## Mission and stopping condition
 

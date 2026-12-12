@@ -4,7 +4,12 @@ on:
   pull_request:
     paths:
       - 'EchoelStudio/Web/**'
-      - 'docs/fonts/**'
+      - 'docs/**'
+      - 'EchoelStudio/Core/Sources/EchoelCore/Streaming.swift'
+      - 'EchoelStudio/Support/CI/release_web.sh'
+      - 'scripts/tests/*.py'
+      - 'scripts/sales_offer.py'
+      - 'scripts/beta_platforms.py'
       - '.github/workflows/studio-web.yml'
   workflow_dispatch:
 
@@ -29,7 +34,13 @@ jobs:
           persist-credentials: false
       - name: Install the driver matching the image's browser engines
         run: python -m pip install --disable-pip-version-check playwright==1.62.0
-      - name: Edit, export and reopen a mix offline
+      - name: Install local test media encoder when missing
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Exercise the mixer, assistant, live tools and visitor journeys
         env:
           BROWSER: ${{ matrix.browser }}
-        run: runuser -u pwuser -- python EchoelStudio/Web/Tests/mixer_roundtrip.py --browser "$BROWSER"
+        run: runuser -u pwuser -- bash EchoelStudio/Support/CI/release_web.sh "$BROWSER"

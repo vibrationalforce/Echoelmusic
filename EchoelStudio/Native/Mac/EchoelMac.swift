@@ -5,7 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main enum EchoelMac {
-    @MainActor static func main() {
+    @MainActor static func main() async {
         let args = CommandLine.arguments
         if args.dropFirst().first == "--render" {
             guard args.count == 4 else {
@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
             }
             do {
                 let package = URL(fileURLWithPath: args[2])
-                try MacSong.render(NativeSongFile.open(package), package: package, to: URL(fileURLWithPath: args[3]))
+                try await MacSong.render(NativeSongFile.open(package), package: package, to: URL(fileURLWithPath: args[3]))
             } catch {
                 FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
                 exit(EXIT_FAILURE)
@@ -138,7 +138,7 @@ private struct MacMixView: View {
         Task {
             defer { busy = false }
             do {
-                try await Task.detached { try MacSong.render(project, package: source, to: file) }.value
+                try await Task.detached { try await MacSong.render(project, package: source, to: file) }.value
                 if preview {
                     previewFile = file
                     let made = try AVAudioPlayer(contentsOf: file)

@@ -142,6 +142,10 @@ struct FieldWindowDock: View {
 struct FieldSurface: View {
     let expand: () -> Void
 
+    @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
+    @AppStorage(FieldGridSetting.shownKey) private var gridShown = false
+    @AppStorage(FieldMeter.storageKey) private var meterName = FieldMeter.off.rawValue
     @State private var showHaptics = false
 
     var body: some View {
@@ -155,15 +159,29 @@ struct FieldSurface: View {
     private var field: some View {
         ZStack(alignment: .topTrailing) {
             FieldView()
-            HStack(spacing: Theme.Space.s) {
-                Button { showHaptics = true } label: { Image(systemName: "waveform.path") }
+            VStack(alignment: .trailing, spacing: Theme.Space.xs) {
+                HStack(spacing: Theme.Space.xs) {
+                    FieldPatternMenu()
+                    Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                        .buttonStyle(ToolButtonStyle())
+                        .accessibilityLabel("Full Screen")
+                }
+                HStack(spacing: Theme.Space.xs) {
+                    Button("Play Grid") {
+                        meterName = FieldMeter.off.rawValue
+                        gridShown = true
+                        expand()
+                    }
                     .buttonStyle(ToolButtonStyle())
-                    .accessibilityLabel("Beat Haptics")
-                FieldPatternMenu()
-                Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                    .buttonStyle(ToolButtonStyle())
-                    .accessibilityLabel("Full Screen")
+                    .disabled(FieldGridView.keysTrack(in: store.project, engine: engine) == nil)
+                    .accessibilityHint("Opens the playable picture using the live instrument track.")
+                    .accessibilityIdentifier("field.playGrid")
+                    Button { showHaptics = true } label: { Label("Haptics", systemImage: "waveform.path") }
+                        .buttonStyle(ToolButtonStyle())
+                        .accessibilityLabel("Beat Haptics")
+                }
             }
+            .dynamicTypeSize(...Theme.Accessibility.denseStripLimit)
             .padding(Theme.Space.m)
             FieldBlendMix()
         }
@@ -178,8 +196,17 @@ struct FieldSurface: View {
 /// the bar still fits a phone held upright. Leaving the full screen ends every note the grid holds.
 struct FieldFullscreen: View {
     let close: () -> Void
+    @State private var showFractalLab = false
 
     var body: some View {
+        if showFractalLab {
+            FieldFractalLab(close: { showFractalLab = false })
+        } else {
+            liveField
+        }
+    }
+
+    private var liveField: some View {
         ZStack(alignment: .topTrailing) {
             Theme.Color.background.ignoresSafeArea()
             FieldView().ignoresSafeArea()
@@ -193,6 +220,11 @@ struct FieldFullscreen: View {
                         .accessibilityLabel("Leave Full Screen")
                 }
                 FieldGridControls()
+                Button { showFractalLab = true } label: {
+                    Label("Fractal Lab", systemImage: "cube")
+                        .frame(minHeight: 44)
+                }.buttonStyle(ToolButtonStyle())
+                .accessibilityHint("Open experimental static 3D preview")
             }
             .padding(Theme.Space.m)
             FieldBlendMix()
@@ -200,59 +232,148 @@ struct FieldFullscreen: View {
     }
 }
 
-/// The Field's picture: a menu of the patterns, the blended look and the meters, beside the
-/// full-screen button. A named choice, so
-/// a picker (never a number); kept on this device, so it changes no song and needs no command.
-/// Shown only where the GPU draws the Field — the Canvas draws the rings alone.
+/// Playable look deck: one tap advances, a named menu selects a starting look or opens the
+/// existing precise controls. A/B restores the exact former device choice, including the meter.
+/// No new sheet, no change to the canonical song, no changes to audio transport.
 struct FieldPatternMenu: View {
     @AppStorage(FieldPattern.storageKey) private var patternName = FieldPattern.rings.rawValue
     @AppStorage(FieldPattern.blendStorageKey) private var partnerName = ""
+    @AppStorage(FieldPattern.blendMixStorageKey) private var mixPercent = FieldPattern.standardMixPercent
     @AppStorage(FieldMeter.storageKey) private var meterName = FieldMeter.off.rawValue
     @AppStorage(FieldFold.storageKey) private var foldSegments = 1
+    @State private var previous: Selection?
+
+    private struct Selection {
+        let choice: FieldLookChoice
+        let meter: FieldMeter
+    }
+
+    private var choice: FieldLookChoice {
+        FieldLookChoice(storedPattern: patternName, storedPartner: partnerName,
+                        mixPercent: mixPercent, storedFold: foldSegments)
+    }
+
+    private var meter: FieldMeter { FieldMeter(stored: meterName) }
+    private var preset: FieldLookPreset? { FieldLookPreset.matching(choice) }
+    private var title: String { meter == .off ? (preset?.title ?? "Custom Look") : meter.title }
 
     var body: some View {
         #if canImport(MetalKit) && canImport(UIKit)
         if MetalField.isAvailable {
+            HStack(spacing: Theme.Space.xs) {
+                Menu {
+                    Section("Quick Looks") {
+                        ForEach(FieldLookPreset.allCases, id: \.self) { look in
+                            Button {
+                                select(look)
+                            } label: {
+                                Label(look.title, systemImage: meter == .off && preset == look ? "checkmark" : "paintpalette")
+                            }
+                            .accessibilityHint(look.detail)
+                        }
+                    }
+                    Section("Compare") {
+                        Button("Previous Look", systemImage: "chevron.left") {
+                            select(FieldLookPreset.adjacent(to: choice, forward: false))
+                        }
+                        Button("A/B Compare", systemImage: "arrow.left.arrow.right") { compare() }
+                            .disabled(previous == nil)
+                            .accessibilityHint("Swaps with the look before your last quick selection.")
+                    }
+                    Menu("Fine Tune", systemImage: "slider.horizontal.3") {
+                        Picker("Pattern", selection: $patternName) {
+                            ForEach(FieldPattern.allCases, id: \.rawValue) { pattern in
+                                Text(pattern.title).tag(pattern.rawValue)
+                            }
+                        }
+                        if choice.primary == .colourClouds {
+                            Text("Colour Clouds uses fixed octave positions. Other-look blends and video overlays need separate safety acceptance.")
+                        } else {
+                            Picker("Blend With", selection: $partnerName) {
+                                Text("None").tag("")
+                                ForEach(FieldPattern.allCases.filter { $0 != .colourClouds }, id: \.rawValue) { pattern in
+                                    Text(pattern.title).tag(pattern.rawValue)
+                                }
+                            }
+                            Picker("Kaleidoscope", selection: Binding(get: { FieldFold.segments(stored: foldSegments) },
+                                                                     set: { foldSegments = $0 })) {
+                                ForEach(FieldFold.choices, id: \.self) { segments in
+                                    Text(FieldFold.title(segments)).tag(segments)
+                                }
+                            }
+                        }
+                    }
+                    Picker("Show", selection: $meterName) {
+                        ForEach(FieldMeter.allCases, id: \.rawValue) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    externalDisplay
+                } label: {
+                    VStack(spacing: 2) {
+                        Text("Looks")
+                            .font(Theme.Font.caption)
+                            .foregroundStyle(Theme.Color.textSecondary)
+                        Text(title)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: 100)
+                }
+                .menuStyle(.button)
+                .buttonStyle(ToolButtonStyle())
+                .accessibilityLabel("Visual Looks")
+                .accessibilityValue(title)
+                .accessibilityHint("Choose a quick look, compare, fine tune, show a meter, or set up an external display.")
+                .accessibilityIdentifier("field.lookDeck")
+                Button {
+                    select(FieldLookPreset.adjacent(to: choice))
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .buttonStyle(ToolButtonStyle())
+                .accessibilityLabel("Next Visual Look")
+                .accessibilityHint("Changes only the picture, not the song or audio.")
+                .accessibilityIdentifier("field.nextLook")
+            }
+        } else {
+            // The ring fallback and the external display remain reachable without a GPU.
             Menu {
-                // The picture, or a meter of the master in its place.
                 Picker("Show", selection: $meterName) {
-                    ForEach(FieldMeter.allCases, id: \.rawValue) { meter in
-                        Text(meter.title).tag(meter.rawValue)
+                    ForEach(FieldMeter.allCases, id: \.rawValue) { mode in
+                        Text(mode.title).tag(mode.rawValue)
                     }
                 }
-                Picker("Pattern", selection: $patternName) {
-                    ForEach(FieldPattern.allCases, id: \.rawValue) { pattern in
-                        Text(pattern.title).tag(pattern.rawValue)
-                    }
-                }
-                // A second look over the first; its share is the Blend field on the picture.
-                Picker("Blend With", selection: $partnerName) {
-                    Text("None").tag("")
-                    ForEach(FieldPattern.allCases, id: \.rawValue) { pattern in
-                        Text(pattern.title).tag(pattern.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-                // The Field folded round its centre; never the video under it, the plate or the weave.
-                Picker("Kaleidoscope", selection: Binding(get: { FieldFold.segments(stored: foldSegments) },
-                                                          set: { foldSegments = $0 })) {
-                    ForEach(FieldFold.choices, id: \.self) { segments in
-                        Text(FieldFold.title(segments)).tag(segments)
-                    }
-                }
-                .pickerStyle(.menu)
+                Text("Advanced looks need Metal graphics.")
                 externalDisplay
             } label: {
-                // The grid glyph belongs to the note grid's switch, as in the earlier app.
-                Image(systemName: "paintpalette")
+                Label("Looks", systemImage: "paintpalette")
             }
             .menuStyle(.button)
             .buttonStyle(ToolButtonStyle())
-            .accessibilityLabel("Pattern")
-            .accessibilityValue(FieldMeter(stored: meterName) == .off ? FieldPattern(stored: patternName).title
-                                                                       : FieldMeter(stored: meterName).title)
+            .accessibilityLabel("Visual Looks")
+            .accessibilityValue(meter == .off ? "Rings fallback" : meter.title)
         }
         #endif
+    }
+
+    private func select(_ preset: FieldLookPreset) {
+        previous = Selection(choice: choice, meter: meter)
+        apply(Selection(choice: preset.choice, meter: .off))
+    }
+
+    private func compare() {
+        guard let saved = previous else { return }
+        previous = Selection(choice: choice, meter: meter)
+        apply(saved)
+    }
+
+    private func apply(_ selection: Selection) {
+        patternName = selection.choice.primary.rawValue
+        partnerName = selection.choice.partner?.rawValue ?? ""
+        mixPercent = Int((selection.choice.mix * 100).rounded())
+        foldSegments = selection.choice.fold
+        meterName = selection.meter.rawValue
     }
 
     /// The Field on a projector or second screen (REC-1): on while one is connected unless
@@ -284,7 +405,9 @@ struct FieldBlendMix: View {
     var body: some View {
         #if canImport(MetalKit) && canImport(UIKit)
         if MetalField.isAvailable, FieldMeter(stored: meterName) == .off,
-           let partner = FieldPattern.blend(stored: partnerName), partner != FieldPattern(stored: patternName) {
+           FieldPattern(stored: patternName) != .colourClouds,
+           let partner = FieldPattern.blend(stored: partnerName), partner != .colourClouds,
+           partner != FieldPattern(stored: patternName) {
             VStack {
                 Spacer(minLength: 0)
                 HStack {

@@ -6,7 +6,7 @@
  * cached, and a page is cached under its path alone: the cache holds its latest copy, no history.
  */
 
-const CACHE_NAME = 'echoelmusic-v10.38.0';
+const CACHE_NAME = 'echoelmusic-v10.39.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

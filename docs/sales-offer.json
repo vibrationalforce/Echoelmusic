@@ -1,0 +1,13 @@
+{
+  "offers": {
+    "echoelmusic": {
+      "state": "closed"
+    },
+    "plugins": {
+      "state": "closed"
+    },
+    "echoelai": {
+      "state": "closed"
+    }
+  }
+}
