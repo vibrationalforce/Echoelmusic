@@ -108,9 +108,15 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         // unannotated closure inherits isolation and traps before it can hop to the actor.
         session.sendMessageData(WatchTransportWire.encode(request), replyHandler: { @Sendable [weak self] data in
             Task { @MainActor in self?.received(data, for: request, sent: sent) }
-        }, errorHandler: { @Sendable [weak self] _ in
+        }, errorHandler: { @Sendable [weak self] error in
+            #if WATCH_TRANSPORT_ACCEPTANCE
+            let code = (error as NSError).code
+            #endif
             Task { @MainActor in
                 guard let self else { return }
+                #if WATCH_TRANSPORT_ACCEPTANCE
+                self.trace("delivery-error-\(code)", request)
+                #endif
                 if self.statusDelivery?.id == request.id { self.statusDelivery = nil }
                 guard self.pending == request.id else { return }
                 if request.action != .status {

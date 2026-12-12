@@ -159,13 +159,24 @@ private struct RouteActions: View {
             change { $0.polarity = $0.polarity == .unipolar ? .bipolar : .unipolar }
         }
         Button(route.enabled ? "Turn Off" : "Turn On") { change { $0.enabled.toggle() } }
-        Button("Remove", role: .destructive) { documents.attempt([.removeModRoute(route.id)], title: "Remove Modulation") }
+        Button("Remove", role: .destructive) {
+            guard isCurrent else { return }
+            documents.attempt([.removeModRoute(route.id)], title: "Remove Modulation")
+        }
+    }
+
+    // A menu can outlive undo. Its old “Turn Off” must never turn a route back on.
+    private var isCurrent: Bool {
+        guard Modulation.isCurrent(route, in: store.project.modRoutes) else {
+            Theme.Accessibility.announce(Announcement("Mapping changed. Reopen Modulate.", priority: .normal))
+            return false
+        }
+        return true
     }
 
     private func change(_ edit: (inout ModulationRoute) -> Void) {
-        // An open menu may outlive undo or a route removal. Do not resurrect it.
-        guard var changed = store.project.modRoutes.first(where: { $0.id == route.id }),
-              changed.source == route.source, changed.target == route.target else { return }
+        guard isCurrent else { return }
+        var changed = route
         edit(&changed)
         documents.attempt([.setModRoute(changed)], title: "Modulation")
     }
