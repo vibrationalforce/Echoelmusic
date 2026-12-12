@@ -5,12 +5,26 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import ssl
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
 DOCS = Path(__file__).resolve().parents[2] / 'docs'
+sys.path.insert(0, str(DOCS.parent / 'scripts'))
+import sales_offer
+import storefront
+
+def expected_links():
+    catalogue = json.loads((DOCS / 'sales-offer.json').read_text())
+    sales_offer.platform_links(catalogue['platforms'])
+    links = [storefront.offer(row)[0] for row in catalogue['offers'].values()
+             if row != {'state': 'closed'}]
+    for key, row in catalogue['platforms'].items():
+        if row['state'] == 'approved':
+            links.append(sales_offer.PLATFORMS[key][2] + row['listing_id'])
+    return sorted(links)
 
 class LocalSite(SimpleHTTPRequestHandler):
     def log_message(self, *args):
@@ -47,14 +61,30 @@ def main():
         page.on('pageerror',lambda error: failures.append(str(error)))
         page.on('response', lambda r: failures.append(str(r.status) + ' ' + r.url) if r.status>=400 else None)
         page.goto(host + '/')
-        expect(page.get_by_role('link', name='Open music tools')).to_have_attribute('href','echoelai/')
+        address, label, _ = storefront.offer(json.loads(storefront.CONFIG.read_text()))
+        expect(page.get_by_role('link', name=label, exact=True)).to_have_attribute('href',address)
         if args.screens: page.screenshot(path=str(args.screens/'mobile-home.png'))
         page.get_by_role('navigation',name='Main',exact=True).get_by_text('Shop').click()
         page.wait_for_url(host + '/shop.html')
         expect(page.locator('#web')).to_be_visible()
         expect(page.locator('link[rel=manifest]')).to_have_attribute('href','manifest.json')
-        assert page.locator('main a[href^="https:"]').count()==0
-        assert page.locator('#install').is_hidden()
+        external = page.locator('main a').evaluate_all(
+            'links => links.filter(a => a.origin !== location.origin).map(a => a.href)')
+        assert sorted(external) == expected_links(), external
+        # Exercise only the site's prompt handling. No OS install or store navigation.
+        install = page.locator('#install')
+        page.evaluate("window.dispatchEvent(new Event('appinstalled'))")
+        expect(install).to_be_hidden()
+        page.evaluate("""() => {
+            window.promptCount = 0
+            const event = new Event('beforeinstallprompt', {cancelable: true})
+            event.prompt = async () => { window.promptCount++ }
+            window.dispatchEvent(event)
+        }""")
+        expect(install).to_be_visible()
+        install.click()
+        expect(install).to_be_hidden()
+        assert page.evaluate('window.promptCount') == 1
 
         page.locator('main summary').click()
         expect(page.locator('#offline')).to_contain_text('offline')
