@@ -6,11 +6,10 @@ import Foundation
 /// The document operations shared by the window and the native command-line renderer.
 enum MacSong {
     enum Problem: LocalizedError {
-        case hostedUnits, missingAudio(String), emptySong, waveRequired
+        case missingAudio(String), emptySong, waveRequired
 
         var errorDescription: String? {
             switch self {
-            case .hostedUnits: "This song uses an Audio Unit or an unrecognized instrument. Open it in the full Studio to render its mix."
             case .missingAudio(let name): "The song cannot load \(name). Check its Media folder and the available memory."
             case .emptySong: "Place notes or audio on the timeline before exporting."
             case .waveRequired: "Choose a WAV file for the output."
@@ -19,13 +18,10 @@ enum MacSong {
     }
 
     /// Publish the destination only after the last block and WAV header have been written.
-    static func render(_ project: Project, package: URL, to output: URL) throws {
+    static func render(_ project: Project, package: URL, to output: URL) async throws {
         guard output.pathExtension.lowercased() == "wav" else { throw Problem.waveRequired }
-        let usesHostedInstrument = project.tracks.contains {
-            $0.kind == .instrument && ($0.instrument.device == .plugin || $0.instrument.device == .unrecognized)
-        }
-        guard !usesHostedInstrument, !project.masterInserts.contains(where: { !$0.isBypassed }),
-              !project.tracks.contains(where: { $0.inserts.contains { !$0.isBypassed } }) else { throw Problem.hostedUnits }
+        let rate = 48_000.0
+        let units = try await MacSongUnits.prepare(project, rate: rate)
         var buffers: [MediaID: SampleBuffer] = [:]
         var remaining = AudioFileImport.songBudgetBytes
         for id in project.audibleMedia where buffers[id] == nil {
@@ -37,7 +33,6 @@ enum MacSong {
                 remaining = max(0, remaining - buffer.heldBytes)
             } catch { throw Problem.missingAudio(file.name) }
         }
-        let rate = 48_000.0
         let frames = OfflineRender.fixedFrameCount(project, sampleRate: rate, samples: buffers)
         guard frames > 0 else { throw Problem.emptySong }
         guard frames <= Int64(WAVFile.maximumFrames(.twentyFour)) else { throw WAVWriter.WriteError.tooLong }
@@ -45,9 +40,11 @@ enum MacSong {
         let files = FileManager.default
         defer { try? files.removeItem(at: temporary) }
         let writer = try WAVWriter(url: temporary, sampleRate: rate)
-        _ = try OfflineRender.render(project, sampleRate: rate, samples: buffers) { left, right, count in
+        _ = try OfflineRender.render(project, sampleRate: rate, samples: buffers, units: units.instruments,
+                                     effects: units.effects, masterEffects: units.master) { left, right, count in
             try writer.append(left: left, right: right, count: count)
         }
+        try units.verifyRendered()
         try writer.finish(cues: WAVFile.cues(for: project, sampleRate: rate))
         if files.fileExists(atPath: output.path) {
             _ = try files.replaceItemAt(output, withItemAt: temporary)

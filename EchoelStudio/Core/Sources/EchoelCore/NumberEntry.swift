@@ -155,6 +155,12 @@ public struct NumberEntryFormat: Sendable, Equatable {
 /// `fullSpeed`, all of it; in between, a straight blend — so a musician gets precision by slowing
 /// down, without a modifier key a phone does not have.
 public enum DragPrecision {
+    /// A scrollable value field accepts a clear horizontal start in either direction.
+    /// A diagonal or vertical start belongs to the page for the lifetime of that touch.
+    public static func startsHorizontalEdit(x: Double, y: Double) -> Bool {
+        x.isFinite && y.isFinite && abs(x) >= 8 && abs(x) > 1.5 * abs(y)
+    }
+
     public static let fineSpeed: Double = 60
     public static let fullSpeed: Double = 320
     public static let fineScale: Double = 0.22

@@ -5,35 +5,78 @@ struct AgentView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
+    @Environment(StudioRouter.self) private var router
+    @State private var destination: AssistantRoute?
+
     var body: some View {
         NavigationStack {
-            List {
-                #if canImport(FoundationModels)
-                if #available(iOS 26.0, *) {
-                    Section {
-                        NavigationLink("Ask EchoelAI") { EchoelAILanguageView() }
-                    } footer: {
-                        Text("Propose a song change with the on-device language model and review it before applying.")
+            Group {
+                if let file = Bundle.main.url(forResource: "EchoelAssistant", withExtension: "html") {
+                    AssistantHome(file: file, route: open)
+                } else {
+                    List {
+                        Button("Make music") { open(.music) }
+                        Button("Watch streams") { open(.watch) }
+                        Button("Set up a broadcast") { open(.stage) }
+                        Button("Nearby Jam") { open(.collab) }
+                        Button("Purchases and access") { open(.purchase) }
                     }
-                }
-                #endif
-                Section {
-                    NavigationLink("Continue a MIDI Phrase") { PhraseContinuationView() }
-                } footer: {
-                    Text("The phrase model learns from the notes in your selected MIDI clip. It runs on this device.")
-                }
-                Section("Film") {
-                    NavigationLink("Film Director") { FilmDirectorView() }
-                }
-                Section("Rule-Based Tools") {
-                    NavigationLink("Composition Plan") { CompositionPlanView(project: store.project) }
-                    NavigationLink("Song Tools") { SongToolsView() }
                 }
             }
             .navigationTitle("EchoelAI")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .navigationDestination(item: $destination) { task in
+                switch task {
+                case .music: musicTools.navigationTitle("Make music")
+                case .watch: AssistantMonitorView()
+                case .rehearsal: CreatorRehearsalView()
+                case .film: FilmDirectorView()
+                case .stage, .collab, .purchase: EmptyView()
+                }
+            }
         }
         .id(store.documentGeneration)
+    }
+
+    private func open(_ task: AssistantRoute) {
+        switch task {
+        case .stage: router.sheet = .streaming
+        case .collab: router.sheet = .jam
+        case .purchase: router.sheet = .store
+        case .music, .watch, .rehearsal, .film: destination = task
+        }
+    }
+
+    private var musicTools: some View {
+        List {
+            Section {
+                Text(OnDeviceModel.status.sentence)
+                    .accessibilityIdentifier("studio.echoelAI.status")
+                #if canImport(FoundationModels)
+                if #available(iOS 26.0, *) {
+                    NavigationLink("Ask EchoelAI") { EchoelAILanguageView() }
+                        .accessibilityIdentifier("studio.echoelAI.ask")
+                }
+                #endif
+            } header: {
+                Text("On-device assistant")
+            } footer: {
+                Text("Review song changes before applying. Composition Plan and Song Tools below work without the language model.")
+            }
+            Section {
+                NavigationLink("Continue a MIDI Phrase") { PhraseContinuationView() }
+            } footer: {
+                Text("The phrase model learns from the notes in your selected MIDI clip. It runs on this device.")
+            }
+            Section("Film") {
+                NavigationLink("Film Director") { FilmDirectorView() }
+            }
+            Section("Rule-Based Tools") {
+                NavigationLink("Composition Plan") { CompositionPlanView(project: store.project) }
+                NavigationLink("Genesis") { GenesisPage().navigationTitle("Genesis") }
+                NavigationLink("Song Tools") { SongToolsView() }
+            }
+        }
     }
 }

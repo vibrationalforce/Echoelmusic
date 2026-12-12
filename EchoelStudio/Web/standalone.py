@@ -18,6 +18,9 @@ def bundle(destination):
     for script in ("vendor/jszip.min.js", "studio.js"):
         source = (web / script).read_text(encoding="utf-8").replace("</script", "<\\/script")
         html = html.replace(f'<script src="{script}"></script>', "<script>" + source + "</script>")
+    for tool in ("StreamMonitor.html", "CreatorRehearsal.html"):
+        content = base64.b64encode((web / tool).read_bytes()).decode("ascii")
+        html = html.replace(f'href="{tool}"', f'href="data:text/html;base64,{content}"')
     font_license = checkout / "Resources/Fonts/OFL.txt"
     if font_license.is_file():
         font_text = font_license.read_text(encoding="utf-8")
