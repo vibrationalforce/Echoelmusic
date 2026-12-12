@@ -20,6 +20,33 @@ final class CameraBeatHistoryTests: XCTestCase {
         }
     }
 
+    func testMissingOrRejectedPeaksCannotDefeatTheFrameResolutionCheck() {
+        let frame = 1_000.0 / 15
+        for missing in [2, 7, 23] {
+            for compacted in [true, false] {
+                var history = CameraBeatHistory(maximumAgeSeconds: 3)
+                var intervals: [Double] = [], times: [Double] = []
+                var time = 0.0
+                for beat in 0..<48 {
+                    let step = Double(beat.isMultiple(of: 2) ? 7 : 8) * frame
+                    time += step / 1_000
+                    if beat == missing {
+                        if compacted { continue }
+                        // A missed peak left one double interval in the stream.
+                        time += 0.5
+                        intervals.append(step + 500)
+                    } else {
+                        intervals.append(step)
+                    }
+                    times.append(time)
+                }
+                history.receive(intervals: intervals, endingAt: times, frameMilliseconds: frame, now: time)
+                XCTAssertNil(history.readings.hrv, "missing beat \(missing), compacted \(compacted)")
+                XCTAssertNil(history.readings.coherence)
+            }
+        }
+    }
+
     func testChangingPeriodsAreDistinguishableEvenWithTheSameTwoFrameLengths() {
         let frame = 1_000.0 / 15
         // Both this and a constant 120 bpm have only seven- and eight-frame gaps.
