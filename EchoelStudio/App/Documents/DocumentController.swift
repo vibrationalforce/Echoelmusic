@@ -3052,6 +3052,14 @@ final class DocumentController {
         return ReadTake(frames: frameCount, rate: sampleRate, buffer: buffer, source: source, strandedIn: strandedIn)
     }
 
+    /// Only a replacement destination adds a track in this transaction.
+    private static func recoveredRecordingNotices(_ commands: [Command]) -> [String] {
+        commands.compactMap { command in
+            guard case let .addTrack(_, name, _, _) = command else { return nil }
+            return "The original recording track is gone. Find the take on \(name)."
+        }
+    }
+
     /// Both targets remain in flight until a single history entry owns both media files. A failed
     /// read never installs half a performance; the original CAFs stay available for recovery.
     func commitRecording(_ take: RecordedTake, lanes: [RecordingLane]) async {
@@ -3108,7 +3116,7 @@ final class DocumentController {
         }
         let silenced = store.project.newlySilencedMedia(budget: AudioFileImport.songBudgetBytes, comparedTo: before,
                                                         channels: mediaChannels)
-        var notices: [String] = []
+        var notices = Self.recoveredRecordingNotices(commands)
         for (file, read) in zip(files, reads) {
             if let folder = read.strandedIn {
                 notices.append("\(file.name) is in the folder \(folder) in Files; it could not be moved into the song.")
@@ -3138,16 +3146,13 @@ final class DocumentController {
         let time = TimeConversion(tempoMap: tempoMap, sampleRate: take.sampleRate)
         // One region, as every take was — or, when the song looped while it recorded, one region
         // per pass of the loop, all cut from this one file at their own offsets (Loop record).
-        var passes = LoopRecording.audioPasses(frameCount: frameCount, startSample: take.startSample,
+        let passes = LoopRecording.audioPasses(frameCount: frameCount, startSample: take.startSample,
                                                startPlayed: take.startPlayed, latency: take.latency,
                                                wraps: take.wraps, loop: take.loop, time: time,
                                                meter: store.project.meterMap)
         guard !passes.isEmpty else {
             try? FileManager.default.removeItem(at: source)
             return
-        }
-        if passes.count > 1, let loop = take.loop, let held = store.project.track(track) {
-            passes = LoopRecording.newest(passes, room: LoopRecording.room(on: held, in: store.project, over: loop))
         }
         if let buffer { samples[target.id] = buffer }
         // What the writer wrote — one input, or a pair (`TakeWriter`) — as an import counts it
@@ -3161,7 +3166,8 @@ final class DocumentController {
         // Every pass of a loop folds the same way, oldest first, so the newest sounds — and the
         // whole loop record is ONE undo step, as a take always was: one Record, one Stop, one
         // file; an undo per pass would leave the file in the song after the last pass went.
-        let commands: [Command] = [.addMedia(file)] + LoopRecording.audioCommands(passes, media: file, track: track)
+        let commands = LoopRecording.audioCommands(passes, tracks: [(track: track, media: file)],
+                                                   in: store.project, loop: take.loop)
         // A take is never refused, but one that takes the song past its memory budget is said, by
         // the files the song plays that the next open would leave silent (R9) — which, not how
         // many: a take can push one out while a leftover drops back in (second night review).
@@ -3169,6 +3175,9 @@ final class DocumentController {
         perform(commands, title: passes.count > 1 ? "Loop Record" : "Record Take")
         let committed = store.project.media.contains { $0.id == file.id }
         dropBufferUnlessHeld(file.id)
+        if committed, let notice = Self.recoveredRecordingNotices(commands).first {
+            lastError = lastError.map { "\($0) \(notice)" } ?? notice
+        }
         if let strandedIn {
             let line = "The take could not be moved into the song and stays in the folder \(strandedIn) in the Files app; it is missing the next time the song opens."
             lastError = lastError.map { "\($0) \(line)" } ?? line
