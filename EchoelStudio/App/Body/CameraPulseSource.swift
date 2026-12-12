@@ -60,10 +60,6 @@ final class CameraPulseSource {
     nonisolated static let tickMilliseconds = 100
     /// Every tenth tick publishes to the channel — about once a second, like the strap's packets.
     nonisolated static let publishEveryTicks = 10
-    /// The sources the camera feeds. The breath joined with its producer (W12b).
-    nonisolated static let feeds: [ModulationSource] = [.heartRate, .hrv, .coherence, .breath]
-    nonisolated static let glideSeconds = 0.6
-    nonisolated static let glideStepSeconds = 1.0 / 30
     /// Frames per second below which the pulse band cannot be measured (the camera throttled to a trickle).
     nonisolated static let minMeasurableInboundHz = 6.0
     /// The analyzer's window counts as full from here (150 samples at 15 fps).
@@ -81,7 +77,7 @@ final class CameraPulseSource {
     @ObservationIgnored private var sequence: Int64 = 0
     @ObservationIgnored private var tick = 0
     @ObservationIgnored private var beatHistory = CameraBeatHistory(maximumAgeSeconds: PulseAnalyzer.maximumCaptureGapSeconds)
-    @ObservationIgnored private var gliding: [ModulationSource: Double] = [:]
+    @ObservationIgnored private var modulation = CameraPulseModulation()
     /// Frames per second the loop actually drains, smoothed; seeded at the nominal rate so a
     /// fresh start never reads as a stall.
     @ObservationIgnored private var inboundRate: Double = 15
@@ -282,8 +278,7 @@ final class CameraPulseSource {
         capture?.stop()
         analyzer.reset()
         exposure.reset()
-        for source in Self.feeds { output?.set(source, nil) }
-        gliding = [:]
+        modulation.clear(output: output)
         if !measuring.isEmpty { measuring = [] }
     }
 
@@ -352,7 +347,7 @@ final class CameraPulseSource {
         glide?.cancel()
         glide = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(CameraPulseSource.glideStepSeconds))
+                try? await Task.sleep(for: .seconds(CameraPulseModulation.stepSeconds))
                 guard let self, !Task.isCancelled else { break }
                 self.glideTowardsPulse()
             }
@@ -464,34 +459,9 @@ final class CameraPulseSource {
     /// One step of the glide: each source towards its measurement, or absent at once without one.
     /// HRV, coherence and the breath exist only while the pulse does — they come from its beats.
     private func glideTowardsPulse() {
-        let factor = 1 - Foundation.exp(-Self.glideStepSeconds / Self.glideSeconds)
         let uptime = ProcessInfo.processInfo.systemUptime
-        let pulseValue = pulse.freshValue(at: Int64(uptime * 1_000))
         beatHistory.age(to: uptime)
-        for source in Self.feeds {
-            let target: Double? = switch source {
-            case .heartRate: pulseValue
-            case .hrv: pulseValue == nil ? nil : beatHistory.readings.hrv
-            case .coherence: pulseValue == nil ? nil : beatHistory.readings.coherence
-            case .breath: pulseValue == nil ? nil : beatHistory.breath
-            default: nil
-            }
-            guard let target else {
-                if gliding.removeValue(forKey: source) != nil { output?.set(source, nil) }
-                continue
-            }
-            // The breath is already a curve in time, turned to now at every step; a glide would
-            // put it behind the breath again.
-            let next: Double
-            if source == .breath {
-                next = target
-            } else {
-                next = gliding[source].map { $0 + (target - $0) * factor } ?? target
-            }
-            gliding[source] = next
-            output?.set(source, next)
-        }
-        let now = Set(gliding.keys)
+        let now = modulation.update(pulse: pulse, at: Int64(uptime * 1_000), history: beatHistory, output: output)
         if now != measuring {
             measuring = now
             noteLifecycle(lifecycle.measures(!now.isEmpty, at: nowMilliseconds))
@@ -499,8 +469,7 @@ final class CameraPulseSource {
     }
 
     private func clearMeasured() {
-        for source in Self.feeds { output?.set(source, nil) }
-        gliding = [:]
+        modulation.clear(output: output)
         if !measuring.isEmpty { measuring = [] }
         if beatsPerMinute != nil { beatsPerMinute = nil }
     }

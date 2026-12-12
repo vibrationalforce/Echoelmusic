@@ -194,6 +194,9 @@ async def test(options, url, microphone):
             await guest.wait_for_function("document.querySelector('#leave').hidden && testMic.readyState === 'ended'")
             # Rejoin with a fresh code in live mode. 220 ms of simulated transit
             # should be audible here, with none of the intentional extra bar.
+            if options.turn:
+                for page in pages:
+                    await page.fill("#pass", options.turn_password)
             await host.select_option("#mode", "live")
             await host.click("#host")
             await guest.fill("#incoming", await code(host))

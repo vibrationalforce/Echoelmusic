@@ -48,6 +48,8 @@ final class CameraPulseFilterRecoveryTests: XCTestCase {
         let base = render(song, inputs: inputs)
         XCTAssertGreaterThan(base.map(abs).max() ?? 0, 0.0001)
         var sequence: Int64 = 0
+        var modulation = CameraPulseModulation()
+        let history = CameraBeatHistory(maximumAgeSeconds: PulseAnalyzer.maximumCaptureGapSeconds)
 
         func poll(_ seconds: Double) throws {
             let time = Int64(seconds * 1_000)
@@ -56,18 +58,23 @@ final class CameraPulseFilterRecoveryTests: XCTestCase {
             if let sample = analyzer.cameraSample(at: seconds, epoch: channel.epoch, sequence: sequence) {
                 _ = try channel.step(.sample(sample), at: time)
             }
-            inputs.set(.heartRate, channel.freshValue(at: time))
+            modulation.update(pulse: channel, at: time, history: history, output: inputs)
         }
         func frames(from start: Double, hz: Double) throws {
             for i in 0..<451 {
                 let t = Double(i) / 15
                 let red = Float(0.45 + 0.012 * sin(2 * .pi * hz * t))
                 analyzer.process(red: red, green: 0.15, blue: 0.1, at: start + t)
-                if i.isMultiple(of: 15) { try poll(start + t) }
+                let seconds = start + t
+                if i.isMultiple(of: 15) { try poll(seconds) }
+                // The device runs the glide twice between these 15 Hz camera frames.
+                for offset in [0.0, CameraPulseModulation.stepSeconds] {
+                    modulation.update(pulse: channel, at: Int64((seconds + offset) * 1_000), history: history, output: inputs)
+                }
             }
         }
         func audioDifference(_ a: [Float], _ b: [Float]) -> Double {
-            sqrt(zip(a,b).reduce(0.0) { $0 + pow(Double($1.0 - $1.1), 2) } / Double(a.count))
+            sqrt(zip(a, b).reduce(0.0) { $0 + pow(Double($1.0 - $1.1), 2) } / Double(a.count))
         }
 
         try frames(from: 0, hz: 1.1)
@@ -76,7 +83,10 @@ final class CameraPulseFilterRecoveryTests: XCTestCase {
         XCTAssertGreaterThan(audioDifference(first, base), 0.001)
         for i in 1...433 {
             try poll(30 + Double(i) / 10)
-            if i > 30 { XCTAssertNil(channel.value) }
+            if i > 30 {
+                XCTAssertNil(channel.value)
+                XCTAssertNil(inputs.value(.heartRate))
+            }
             if [31, 220, 433].contains(i) {
                 XCTAssertEqual(audioDifference(render(song, inputs: inputs), base), 0, accuracy: 1e-7)
             }
@@ -85,7 +95,7 @@ final class CameraPulseFilterRecoveryTests: XCTestCase {
         analyzer.process(red: 0.45, green: 0.15, blue: 0.1, at: restart)
         try poll(restart)
         XCTAssertNil(channel.value)
-        try frames(from: restart + 1.0/15, hz: 1.6)
+        try frames(from: restart + 1.0 / 15, hz: 1.6)
         XCTAssertEqual(analyzer.estimatedBPM, 96, accuracy: 5)
         let recovered = render(song, inputs: inputs)
         XCTAssertGreaterThan(audioDifference(recovered, base), 0.001)
