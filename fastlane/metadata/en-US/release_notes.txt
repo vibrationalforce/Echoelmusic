@@ -1,12 +1,5 @@
-Echoelmusic 1.0 is a new app, rebuilt as a music workstation for iPhone and iPad.
+Record a part and play another one over it. Move clips in the arrangement, try scenes and export a mix, individual tracks or MIDI.
 
-- Eleven synth engines, a drum kit and a sampler; installed Audio Unit instruments and effects on tracks
-- Piano roll, drum step grid, arrangement timeline and a session grid for live sets
-- On-screen keys, MIDI keyboards and controllers, MIDI Learn, MIDI clock in and out
-- Audio recording from the microphone or an interface; MIDI recording as clips
-- Mixer with sends and return tracks, automation, and a Bluetooth heart-rate strap as a modulation source
-- Export as 24-bit WAV, stems or a Standard MIDI file (.mid); songs are open .echoel files
+Search Learn in English or German. The Feature Matrix marks planned work separately.
 
 Songs from earlier versions of Echoelmusic are not imported by this version.
-
-Feedback welcome: echoel@tropicaldrones.com
