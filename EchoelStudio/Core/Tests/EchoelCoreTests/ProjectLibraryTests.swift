@@ -128,11 +128,39 @@ final class ProjectLibraryTests: XCTestCase {
             XCTAssertEqual($0 as? ProjectCodec.DecodeError, .newerFormat(found: 99, supported: Project.currentFormatVersion))
         }
 
+        let futureBytes = try Data(contentsOf: document)
+        XCTAssertThrowsError(try library.write(project, to: url)) {
+            XCTAssertEqual($0 as? ProjectCodec.DecodeError, .newerFormat(found: 99, supported: Project.currentFormatVersion))
+        }
+        XCTAssertEqual(try Data(contentsOf: document), futureBytes)
+
         try Data("not a song".utf8).write(to: document)
         try Data("nor this".utf8).write(to: url.appendingPathComponent(ProjectLibrary.previousDocumentName))
         XCTAssertThrowsError(try library.readRecovering(url)) {
             XCTAssertNotNil($0 as? DecodingError, "the document's own error, not the copy's")
         }
+    }
+
+    func testNewerInstrumentCannotFallBackToASpareOrBeOverwrittenByAnOpenEditor() throws {
+        let url = library.newURL(for: "Future")
+        let editor = try song("Future")
+        try library.write(editor, to: url)
+        let document = url.appendingPathComponent(ProjectLibrary.documentName)
+        let previous = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let spare = try Data(contentsOf: document)
+        try spare.write(to: previous)
+        var future = editor
+        var synth = Track(name: "New instrument", kind: .instrument)
+        synth.instrument.values["synth.engine"] = 11
+        future.tracks.append(synth)
+        let bytes = try ProjectCodec.encode(future)
+        try bytes.write(to: document, options: .atomic)
+        let expected = ProjectCodec.DecodeError.needsNewerBuild(field: "synth.engine", name: "11")
+        XCTAssertThrowsError(try library.read(url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
+        XCTAssertThrowsError(try library.readRecovering(url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
+        XCTAssertThrowsError(try library.write(editor, to: url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
+        XCTAssertEqual(try Data(contentsOf: document), bytes)
+        XCTAssertEqual(try Data(contentsOf: previous), spare)
     }
 
     func testNamesAreMadeSafeForFiles() {

@@ -75,8 +75,19 @@ public struct ProjectLibrary: Sendable {
     public func write(_ project: Project, to url: URL) throws {
         let data = try ProjectCodec.encode(project)
         let document = url.appendingPathComponent(Self.documentName)
-        if let old = try? Data(contentsOf: document), old != data, (try? ProjectCodec.decode(old)) != nil {
-            try? old.write(to: url.appendingPathComponent(Self.previousDocumentName), options: .atomic)
+        if FileManager.default.fileExists(atPath: document.path) {
+            // Another editor may have saved a newer song since this window opened.
+            // Read errors must not be interpreted as permission to replace it either.
+            let old = try Self.boundedContents(of: document)
+            if old != data {
+                do {
+                    _ = try ProjectCodec.decode(old)
+                    try? old.write(to: url.appendingPathComponent(Self.previousDocumentName), options: .atomic)
+                } catch {
+                    if (error as? ProjectCodec.DecodeError)?.isFromNewerBuild == true { throw error }
+                    // A damaged primary can still be repaired by saving its recovered spare.
+                }
+            }
         }
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         try data.write(to: document, options: .atomic)
@@ -164,7 +175,7 @@ public struct ProjectLibrary: Sendable {
         do {
             return Recovered(project: try read(url), fromPrevious: false)
         } catch {
-            if case ProjectCodec.DecodeError.newerFormat = error { throw error }
+            if (error as? ProjectCodec.DecodeError)?.isFromNewerBuild == true { throw error }
             if case LibraryError.notAPackage = error { throw error }
             let previous = url.appendingPathComponent(Self.previousDocumentName)
             guard let data = try? Self.boundedContents(of: previous), let project = try? ProjectCodec.decode(data) else { throw error }

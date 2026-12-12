@@ -10,6 +10,8 @@ import Foundation
 enum PulseCue: Equatable, Sendable {
     /// Camera access is off in Settings: no placement coaching can help.
     case cameraDenied
+    /// No new image. Do not coach placement based on a frozen frame.
+    case noFrames
     /// The flash gives no light (the phone is hot, or the lamp failed): a dark lens reads nothing.
     case noLight
     /// A pulse is trusted right now.
@@ -39,6 +41,7 @@ enum PulseCue: Equatable, Sendable {
     /// The sentence for a line that may wrap.
     var fullHint: String {
         switch self {
+        case .noFrames: "Waiting for camera frames. Recovery is automatic."
         case .cameraDenied: "Camera access is off. Allow it in Settings to read your pulse."
         case .noLight: "No light from the flash right now. The phone may be hot: let it cool, or hold your finger against a bright lamp."
         case .locked: "Locked"
@@ -57,6 +60,7 @@ enum PulseCue: Equatable, Sendable {
     /// The same fact at the width of the transport readout.
     var shortLabel: String {
         switch self {
+        case .noFrames: "Waiting for camera"
         case .cameraDenied: "Camera off"
         case .noLight: "No light"
         case .locked: "Locked"

@@ -115,9 +115,10 @@ final class HeartRateStrap: NSObject {
     /// one. HRV, coherence and the breath exist only while the pulse does — they come from its beats.
     private func glideTowardsPulse() {
         let factor = 1 - Foundation.exp(-Self.glideStepSeconds / Self.glideSeconds)
-        let pulseValue = pulse.value
+        let sampleTime = nowMilliseconds
+        let pulseValue = pulse.freshValue(at: sampleTime)
         // The breath is turned to now, and ages while no interval comes.
-        beatHistory.age(to: Double(nowMilliseconds) / 1_000)
+        beatHistory.age(to: Double(sampleTime) / 1_000)
         for source in Self.feeds {
             let target: Double? = switch source {
             case .heartRate: pulseValue

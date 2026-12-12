@@ -88,6 +88,37 @@ final class PerformanceControlTests: XCTestCase {
         XCTAssertFalse(Modulation.isCurrent(shown, in: [changed]))
     }
 
+    func testDelayedCameraDrainUsesElapsedTimeAndFrozenFramesDoNotCoachPlacement() {
+        var cadence = CameraFrameCadence(startedAt: 10)
+        cadence.record(count: 45, lastFrame: 12.99, at: 13)
+        XCTAssertEqual(cadence.rate, 15, accuracy: 1e-8)
+        XCTAssertFalse(cadence.waitingForFrames)
+        cadence.record(count: 0, lastFrame: nil, at: 14.1)
+        XCTAssertEqual(cadence.rate, 0)
+        XCTAssertTrue(cadence.waitingForFrames)
+        cadence.record(count: 1, lastFrame: 12.99, at: 14.2)
+        XCTAssertTrue(cadence.waitingForFrames)
+        cadence.record(count: 1, lastFrame: 20, at: 14.3)
+        XCTAssertTrue(cadence.waitingForFrames)
+        cadence.record(count: 14, lastFrame: 15.29, at: 15.3)
+        XCTAssertFalse(cadence.warmingUp)
+        XCTAssertFalse(cadence.waitingForFrames)
+        XCTAssertEqual(cadence.rate, 14, accuracy: 1e-8)
+    }
+
+    func testGlideDeadlineForEachSignalBetweenProducerTicks() throws {
+        for source in [BodyChannel.Source.ble, .camera, .health] {
+            let age: Int64 = source == .health ? HealthPulse.freshMilliseconds : 3_000
+            var channel = BodyChannel(maximumAgeMilliseconds: age)
+            _ = try channel.step(.start(source, .granted), at: 0)
+            _ = try channel.step(.sample(.init(source: source, epoch: channel.epoch, sequence: 1,
+                                             capturedMilliseconds: 10, value: 0.25, quality: 1)), at: 11)
+            XCTAssertEqual(channel.freshValue(at: 10 + age), 0.25)
+            XCTAssertNil(channel.freshValue(at: 11 + age))
+            XCTAssertEqual(channel.state, .valid)
+        }
+    }
+
     func testNoFrameCannotResetRestartBudgetAndFailureOccursOnce() {
         var policy = CameraFrameRecovery(startedAt: 0)
         for attempt in 1...6 {
