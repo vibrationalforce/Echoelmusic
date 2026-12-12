@@ -6,7 +6,7 @@ struct LoopmakerWorldPad: View {
     let x: AUParameter
     let y: AUParameter
     @State private var editing = false
-    private let names = ["Self-observation", "Meditation", "Broken Beat", "House"]
+    private let names = ["Self-observation", "Still tones", "Broken Beat", "House"]
 
     private var horizontal: CGFloat { CGFloat(model.values[x.address] ?? x.value) }
     private var vertical: CGFloat { CGFloat(model.values[y.address] ?? y.value) }
@@ -39,7 +39,7 @@ struct LoopmakerWorldPad: View {
                     Spacer()
                     Button("Done") { editing = false }.frame(minWidth: 52, minHeight: 44)
                 }
-                Text("Top: Broken Beat to House. Bottom: Self-observation to Meditation.")
+                Text("Top: Broken Beat to House. Bottom: Self-observation to Still tones.")
                 GeometryReader { area in
                     let width = max(1, area.size.width), height = max(1, area.size.height)
                     ZStack {

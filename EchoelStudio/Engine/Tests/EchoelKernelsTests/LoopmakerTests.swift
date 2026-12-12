@@ -20,8 +20,11 @@ final class LoopmakerTests: XCTestCase {
         var r = l
         l.withUnsafeMutableBufferPointer { left in
             r.withUnsafeMutableBufferPointer { right in
+                guard let leftStart = left.baseAddress, let rightStart = right.baseAddress else {
+                    return XCTFail("Missing loop test buffer")
+                }
                 for i in stride(from: 0, to: frames, by: block) {
-                    k.render(frames: min(block, frames-i), left: left.baseAddress!+i, right: right.baseAddress!+i, gain: 1)
+                    k.render(frames: min(block, frames-i), left: leftStart + i, right: rightStart + i, gain: 1)
                 }
             }
         }
@@ -36,10 +39,10 @@ final class LoopmakerTests: XCTestCase {
         play(k)
         XCTAssertEqual(audio(k,12_000),[Float](repeating:0,count:12_000))
         k.receive(status:0x90,65,108)
-        XCTAssertGreaterThan(audio(k,12_000).map(abs).max()!,0.01)
+        XCTAssertGreaterThan(try XCTUnwrap(audio(k,12_000).map(abs).max()),0.01)
         k.receive(status:0x80,65,0)
         _ = audio(k,48_000)
-        XCTAssertLessThan(audio(k,12_000).map(abs).max()!,0.00005)
+        XCTAssertLessThan(try XCTUnwrap(audio(k,12_000).map(abs).max()),0.00005)
     }
 
     func testManualKeyKeepsNoteOffAfterRetuningAndPadChangesOnlySound() {
@@ -52,7 +55,7 @@ final class LoopmakerTests: XCTestCase {
         XCTAssertGreaterThan(delta(audio(a,4000),audio(b,4000)),0.01)
         a.setParameter(K.Control.root.rawValue,8)
         a.receive(status:0x81,63,0); _ = audio(a,48_000)
-        XCTAssertLessThan(audio(a,6000).map(abs).max()!,0.00005)
+        XCTAssertLessThan(try XCTUnwrap(audio(a,6000).map(abs).max()),0.00005)
     }
 
     func testWorldsAndGridAreAudible() {
@@ -60,7 +63,7 @@ final class LoopmakerTests: XCTestCase {
         for (x,y): (Float,Float) in [(0,0),(1,0),(0,1),(1,1),(0.5,0.5)] {
             let k = unit(x,y); play(k)
             let result = audio(k, 96_000)
-            XCTAssertGreaterThan(result.map(abs).max()!, 0.01)
+            XCTAssertGreaterThan(try XCTUnwrap(result.map(abs).max()), 0.01)
             for previous in renders { XCTAssertGreaterThan(delta(previous,result),0.015) }
             renders.append(result)
         }
@@ -99,7 +102,7 @@ final class LoopmakerTests: XCTestCase {
         play(k)
         XCTAssertEqual(audio(k,320),[Float](repeating:0,count:320))
         k.receive(status:0x92,64,100)
-        XCTAssertGreaterThan(audio(k,1000).map(abs).max()!,0.01)
+        XCTAssertGreaterThan(try XCTUnwrap(audio(k,1000).map(abs).max()),0.01)
         k.receive(status:0x92,64,0)
         XCTAssertEqual(audio(k,320),[Float](repeating:0,count:320))
         k.setParameter(K.Control.trigger.rawValue,1)

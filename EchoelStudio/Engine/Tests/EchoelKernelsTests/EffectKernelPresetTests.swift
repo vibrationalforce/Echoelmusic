@@ -68,7 +68,10 @@ final class EffectKernelPresetTests: XCTestCase {
             var left = [Float](repeating: 0.01, count: 64), right = left
             left.withUnsafeMutableBufferPointer { l in
                 right.withUnsafeMutableBufferPointer { r in
-                    kernel.process(left: l.baseAddress!, right: r.baseAddress!, frames: l.count)
+                    guard let leftStart = l.baseAddress, let rightStart = r.baseAddress else {
+                        return XCTFail("Missing stereo test buffer")
+                    }
+                    kernel.process(left: leftStart, right: rightStart, frames: l.count)
                 }
             }
             let master = try XCTUnwrap(kernel.deepmaster)

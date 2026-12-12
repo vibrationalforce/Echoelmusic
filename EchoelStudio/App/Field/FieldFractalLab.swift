@@ -1,6 +1,7 @@
 import CoreTransferable
 import EchoelCore
 import Foundation
+import Observation
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -16,7 +17,7 @@ struct FieldFractalLab: View {
     @State private var loaded = false
     @State private var section = Section.shape
     @State private var focusMissed = false
-    @StateObject private var renderer = StillRenderer()
+    @State private var renderer = StillRenderer()
     @State private var reference: Still?
     @State private var showingReference = false
 
@@ -318,14 +319,15 @@ private struct StillPNG: Transferable {
 }
 
 @MainActor
-private final class StillRenderer: ObservableObject {
-    @Published private(set) var still: Still?
-    @Published private(set) var busy = false
-    @Published private(set) var progress = 0.0
-    @Published private(set) var status: String?
-    @Published var paused = false
-    private var generation = UUID()
-    private var worker: Task<Void, Never>?
+@Observable
+private final class StillRenderer {
+    private(set) var still: Still?
+    private(set) var busy = false
+    private(set) var progress = 0.0
+    private(set) var status: String?
+    var paused = false
+    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var worker: Task<Void, Never>?
 
     func cancel() {
         guard busy else { return }

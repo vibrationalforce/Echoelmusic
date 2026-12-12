@@ -28,7 +28,9 @@ final class FractalMetalTests: XCTestCase {
             let renderer=FractalRenderer.Prepared(scene)
             let words=try XCTUnwrap(renderer.metalWords(width:width,height:height))
             let input=try XCTUnwrap(words.withUnsafeBytes { bytes in
-                device.makeBuffer(bytes:bytes.baseAddress!,length:bytes.count,options:.storageModeShared)
+                bytes.baseAddress.flatMap { address in
+                    device.makeBuffer(bytes: address, length: bytes.count, options: .storageModeShared)
+                }
             })
             let output=try XCTUnwrap(device.makeBuffer(length:count*16,options:.storageModeShared))
             let cmd=try XCTUnwrap(queue.makeCommandBuffer())
