@@ -661,12 +661,16 @@ struct TransportBar: View {
             RecordButton(width: stretches ? .stretch : .touch)
                 .shortcut(.record)
 
-            Button { engine.setLoopsSong(!engine.loopsSong) } label: { Image(systemName: "repeat") }
+            Button {
+                guard TimelineGeometry.mayLocate(recording: recording.isRecording, exporting: documents.isExporting) else { return }
+                engine.setLoopsSong(!engine.loopsSong)
+            } label: { Image(systemName: "repeat") }
+                .disabled(recording.isRecording || documents.isExporting)
                 .buttonStyle(BarCellStyle(isActive: engine.loopsSong, width: stretches ? .stretch : .touch))
                 .shortcut(.loop)
                 .accessibilityLabel("Loop")
                 .accessibilityValue(engine.loopsSong ? (engine.timecodeRuns ? "On, resting while timecode runs" : "On") : "Off")
-                .accessibilityHint("Plays the song from bar 1 again after its last bar.")
+                .accessibilityHint("Repeats the selected bars or the whole song. Edit the range in Arrange.")
         }
     }
 

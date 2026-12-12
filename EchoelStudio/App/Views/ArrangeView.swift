@@ -52,6 +52,7 @@ struct ArrangeView: View {
     @State private var viewport = ArrangeViewport()
     /// The height Arrange has on screen, so the track rows can share what the lanes leave free.
     @State private var visibleHeight: CGFloat = 0
+    @State private var loopEdit: SongLoopEdit?
     private var contacts: ArrangeContacts { canvas.contacts }
     /// Empty bars drawn past the song's end, so there is always room to place the next clip.
     private static let spareBars = 8
@@ -87,6 +88,9 @@ struct ArrangeView: View {
         .canvasRows(canvas)
         .background { canvas.observer(gutter: nameWidth, header: Self.headerHeight) }
         .environment(\.arrangeVerticalZoom, canvas.scale.y)
+        .sheet(item: $loopEdit) { edit in
+            SongLoopEditor(edit: edit)
+        }
         .environment(contacts)
         .environment(\.arrangeRowHeight, rowHeight(project))
         .safeAreaInset(edge: .bottom, spacing: 0) { arrangeBar }
@@ -108,17 +112,53 @@ struct ArrangeView: View {
         bars == 1 ? "1 bar" : "\(bars) bars"
     }
 
+    private var canEditLoop: Bool {
+        TimelineGeometry.mayLocate(recording: liveRecording.isRecording,
+                                   exporting: documents.isExporting)
+    }
+
+    private var loopLabel: String {
+        guard let region = liveEngine.loopRegion else { return "All" }
+        let meter = store.project.meterMap
+        let first = meter.bar(at: region.lowerBound) + 1
+        let last = meter.bar(at: region.upperBound - 1) + 1
+        return first == last ? "Bar \(first)" : "\(first)–\(last)"
+    }
+
+    private func editLoop() {
+        guard canEditLoop else { return }
+        let bars = Arranging.songBars(of: store.project)
+        loopEdit = SongLoopEdit(generation: store.documentGeneration, meter: store.project.meterMap,
+                                selection: ArrangementLoopBars(region: liveEngine.loopRegion,
+                                    songBars: bars, visibleBars: bars + Self.spareBars, meter: store.project.meterMap))
+    }
+
     /// The names on the left: the song's length over the ruler, then every track and its lanes.
     /// Apart from `body` so each expression stays small enough to type-check.
 
     private func nameColumn(_ project: Project, hits: [Tick]) -> some View {
         VStack(spacing: Theme.Space.hairline * canvas.scale.y) {
+            Button { editLoop() } label: {
+                VStack(spacing: 0) {
+                    Text("Loop").font(Theme.Font.caption)
+                    Text(loopLabel).font(Theme.Font.caption).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .foregroundStyle(liveEngine.loopsSong ? Theme.Color.accent : Theme.Color.textSecondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: LoopStrip.height)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit loop bars")
+            .accessibilityValue(loopLabel + (liveEngine.loopsSong ? ", on" : ", off"))
+            .accessibilityHint("Set the first and last bar without dragging.")
+            .disabled(!canEditLoop)
             Text(Self.barsLabel(Arranging.songBars(of: project)))
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(height: Self.headerHeight)
+                .frame(height: Self.rulerRowHeight)
                 .accessibilityLabel("Song length " + Self.barsLabel(Arranging.songBars(of: project)))
                 .contextMenu {
                     AutomateMenu(owner: .master)
@@ -150,7 +190,7 @@ struct ArrangeView: View {
         let meter = project.meterMap
         return ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: Theme.Space.hairline * canvas.scale.y) {
-                LoopStrip(meter: meter, ticksPerPoint: ticksPerPoint, width: laneWidth)
+                LoopStrip(meter: meter, ticksPerPoint: ticksPerPoint, width: laneWidth, edit: editLoop)
                 RulerLocator(bars: bars, meter: meter, ticksPerPoint: ticksPerPoint, width: laneWidth)
                     .canvasZoomActions(canvas)
                     .overlay(alignment: .bottomLeading) {
@@ -436,7 +476,8 @@ private struct LoopStrip: View {
     let ticksPerPoint: Double
     let width: CGFloat
 
-    static let height: CGFloat = 22
+    let edit: () -> Void
+    static let height: CGFloat = 48
     /// Points a touch may move and still be a tap.
     private static let tapSlop: CGFloat = 6
 
@@ -466,28 +507,54 @@ private struct LoopStrip: View {
                 }
                 .onEnded { value in
                     guard !locked, !contacts.blocksEdits else { return }
-                    if Swift.abs(value.location.x - value.startLocation.x) < Self.tapSlop {
-                        if engine.loopRegion != nil { engine.setLoopsSong(!engine.loopsSong) }
+                    let distance = Swift.abs(value.translation.width)
+                    // A mostly vertical swipe belongs to scrolling, never a loop edit.
+                    guard Swift.abs(value.translation.height) <= Swift.max(distance, Self.tapSlop) else { return }
+                    if distance < Self.tapSlop {
+                        let tick = TimelineGeometry.tick(clamping: Double(value.startLocation.x) * ticksPerPoint)
+                        switch ArrangementLoopBars.tap(at: tick, region: engine.loopRegion, meter: meter) {
+                        case .toggle: toggle()
+                        case .select(let range): select(range)
+                        case .ignore: break
+                        }
                         return
                     }
                     guard let drawn = self.region(from: value.startLocation.x, to: value.location.x) else { return }
-                    engine.setLoopRegion(drawn)
-                    Theme.Accessibility.announce(Announcement("Loop \(spoken(drawn))", priority: .normal))
+                    select(drawn)
                 }
         )
         .contextMenu {
+            Button("Edit Loop Bars…", systemImage: "repeat", action: edit)
             if engine.loopRegion != nil {
-                Button("Loop the Whole Song", systemImage: "arrow.left.and.right") { engine.setLoopRegion(nil) }
+                Button("Loop the Whole Song", systemImage: "arrow.left.and.right", action: wholeSong)
             }
-            Button(engine.loopsSong ? "Loop Off" : "Loop On", systemImage: "repeat") { engine.setLoopsSong(!engine.loopsSong) }
+            Button(engine.loopsSong ? "Loop Off" : "Loop On", systemImage: "repeat", action: toggle)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loop Region")
         .accessibilityValue((region.map(spoken) ?? "Whole song") + (engine.loopsSong ? ", on" : ", off"))
-        .accessibilityHint(locked ? "Locked while a take records or an export is written."
-                                  : "Drag across it to choose the bars the song loops over.")
-        .accessibilityAction(named: "Loop the Whole Song") { engine.setLoopRegion(nil) }
-        .accessibilityAction(named: engine.loopsSong ? "Loop Off" : "Loop On") { engine.setLoopsSong(!engine.loopsSong) }
+        .accessibilityHint(locked ? "Locked while recording or exporting." : "Double-tap to edit the first and last bars.")
+        .accessibilityAction { edit() }
+        .accessibilityAction(named: "Loop the Whole Song") { wholeSong() }
+        .accessibilityAction(named: engine.loopsSong ? "Loop Off" : "Loop On") { toggle() }
+        .disabled(locked)
+    }
+
+    private func toggle() {
+        guard !locked else { return }
+        engine.setLoopsSong(!engine.loopsSong)
+    }
+
+    private func wholeSong() {
+        guard !locked else { return }
+        engine.setLoopRegion(nil)
+        if !engine.loopsSong { engine.setLoopsSong(true) }
+    }
+
+    private func select(_ range: Range<Tick>) {
+        guard !locked, !contacts.blocksEdits else { return }
+        engine.setLoopRegion(range)
+        Theme.Accessibility.announce(Announcement("Loop \(spoken(range))", priority: .normal))
     }
 
     /// The drawn bars as a band: the accent while the loop is on, an outline while it is off.
