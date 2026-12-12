@@ -154,6 +154,50 @@ final class PerformanceControlTests: XCTestCase {
         }
     }
 
+    func testPendingDepthAndRemoveCannotChangeAReopenedSongOrRestoreAnOldRoute() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let route = ModulationRoute(source: .breath, target: .masterPan, depth: 0.25)
+            try store.perform(.setModRoute(route))
+            let pending = ModulationRouteSelection(route, generation: store.documentGeneration)
+            let saved = try ProjectCodec.encode(store.project)
+
+            let format = ModulationRouteSelection.depthFormat
+            var entry = format.entry(for: -1...1)
+            entry.setNegative(true)
+            entry.type(3)
+            entry.type(7)
+            entry.typeDecimal()
+            entry.type(5)
+            let depth = format.parameter(fromDisplay: entry.value(else: 25))
+            try pending.edit(in: store) { $0.depth = depth }
+            let edited = store.project
+            XCTAssertEqual(edited.modRoutes.first?.depth, -0.375)
+            XCTAssertThrowsError(try pending.remove(from: store))
+            XCTAssertThrowsError(try pending.edit(in: store) { $0.enabled = false })
+            XCTAssertEqual(store.project, edited)
+            XCTAssertEqual(store.undoStack.count, 2)
+
+            store.undo()
+            XCTAssertEqual(store.project.modRoutes, [route])
+            try pending.remove(from: store)
+            XCTAssertThrowsError(try pending.edit(in: store) { $0.depth = 0.5 })
+            XCTAssertTrue(store.project.modRoutes.isEmpty)
+            store.undo()
+            XCTAssertEqual(store.project.modRoutes, [route])
+
+            // Same saved route, same ID and fields, different open document.
+            try store.open(ProjectCodec.decode(saved))
+            XCTAssertThrowsError(try pending.edit(in: store) { $0.depth = -1 })
+            XCTAssertThrowsError(try pending.remove(from: store))
+            XCTAssertEqual(store.project.modRoutes, [route])
+            XCTAssertFalse(store.canUndo)
+            let fresh = ModulationRouteSelection(route, generation: store.documentGeneration)
+            try fresh.edit(in: store) { $0.depth = -0.375 }
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(store.project)), edited)
+        }
+    }
+
     func testDirectMappingChecksThePlayingDeviceAndActualSendsAtTheTap() async throws {
         try await MainActor.run {
             let store = ProjectStore()

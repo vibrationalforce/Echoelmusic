@@ -33,6 +33,8 @@ struct SettingField: View {
     var drags = true
     /// Inside an editable canvas, keep a drag local until it finishes with one finger.
     var canvasContacts: ArrangeContacts?
+    /// Several rows can have the same title while editing different values.
+    var padOwner: String?
     let commit: (Int) -> Void
     /// Called when a change is complete — a drag lifts, a value is typed, a VoiceOver step or a
     /// reset lands — so a caller that coalesces a drag's commits into one undo step can close it.
@@ -137,7 +139,7 @@ struct SettingField: View {
 
     private var shown: String { unit.isEmpty ? number : "\(number) \(unit)" }
 
-    private var owner: String { "setting.\(title)" }
+    private var owner: String { padOwner ?? "setting.\(title)" }
 
     /// The value on Echoel's number pad, whole numbers; it lands on the field's grid.
     private func typeValue() {
