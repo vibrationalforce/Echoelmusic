@@ -54,6 +54,36 @@ final class PerformanceControlTests: XCTestCase {
         XCTAssertFalse(ticks.isEmpty)
     }
 
+    func testLoopStripReadsDrawnBarLinesAtEveryZoomAndStopsAtTheLastVisibleBar() throws {
+        let meter = MeterMap(signature: .common, changes: [.init(tick: 5 * bar, signature: TimeSignature(7, 8))])
+        let edges = (0...32).map { index in
+            Int64(min(index, 5)) * bar + Int64(max(0, index - 5)) * 3_360
+        }
+        let end = try XCTUnwrap(edges.last)
+        for zoom in [0.25, 0.3, 0.7, 1, 1.1, 1.7, 2.1, 7.99, 8] {
+            let scale = ArrangeZoom.ticksPerPoint(zoom, meter: meter)
+            func tick(_ x: Double) throws -> Tick {
+                try XCTUnwrap(ArrangementLoopBars.stripTick(at: x, ticksPerPoint: scale, endTick: end))
+            }
+            for edge in edges.dropLast() {
+                let x = TimelineGeometry.x(ofTick: edge, ticksPerPoint: scale)
+                XCTAssertEqual(try tick(x), edge)
+                if edge > 0 { XCTAssertEqual(try tick(x - 0.25 / scale), edge - 1) }
+            }
+            let right = TimelineGeometry.x(ofTick: end, ticksPerPoint: scale)
+            for x in [right, right + 100] {
+                let last = try tick(x)
+                XCTAssertEqual(ArrangementLoopBars.tap(at: last, region: nil, meter: meter), .select(edges[31]..<end))
+                let first = try tick(-100)
+                XCTAssertEqual(Arranging.loopRegion(from: first, to: last, meter: meter), 0..<end)
+                XCTAssertEqual(Arranging.loopRegion(from: last, to: first, meter: meter), 0..<end)
+            }
+        }
+        XCTAssertNil(ArrangementLoopBars.stripTick(at: .nan, ticksPerPoint: 1, endTick: end))
+        XCTAssertNil(ArrangementLoopBars.stripTick(at: 10, ticksPerPoint: 0, endTick: end))
+        XCTAssertNil(ArrangementLoopBars.stripTick(at: 10, ticksPerPoint: 1, endTick: 0))
+    }
+
     func testNoFrameCannotResetRestartBudgetAndFailureOccursOnce() {
         var policy = CameraFrameRecovery(startedAt: 0)
         for attempt in 1...6 {

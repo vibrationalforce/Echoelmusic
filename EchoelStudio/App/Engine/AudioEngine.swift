@@ -326,6 +326,13 @@ final class AudioEngine {
         if loopRegion != nil, !loopsSong { setLoopsSong(true) } else { applyLoop() }
     }
 
+    /// Only explicit selections get a receipt. Opening a document also clears the region.
+    func selectArrangementLoop(_ region: Range<Tick>?, meter: MeterMap, source: StaticString) {
+        setLoopRegion(region)
+        if !loopsSong { setLoopsSong(true) }
+        DiagnosticLog.app.noteArrangementLoop(loopRegion, meter: meter, source: source)
+    }
+
     /// What plays round while the loop is on: the drawn region, else bar 1 to the song's end.
     private var playedLoop: Range<Tick>? { loopRegion ?? songLoop }
 
