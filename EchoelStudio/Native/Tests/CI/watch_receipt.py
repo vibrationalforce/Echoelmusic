@@ -5,6 +5,14 @@ import sys
 import uuid
 
 
+def fresh_link(state, run_id, field, baseline=0):
+    """Only an activated pair observed after this run's last restart counts."""
+    seq = state.get("sample")
+    return (state.get("runID") == run_id and type(seq) is int and seq > baseline
+            and state.get("sessionActivated") is True and state.get("isPaired") is True
+            and state.get(field) is True)
+
+
 def verify(watch, phone, run_id):
     run = uuid.UUID(run_id)
     if uuid.UUID(watch["runID"]) != run or uuid.UUID(phone["runID"]) != run:
@@ -30,5 +38,8 @@ def verify(watch, phone, run_id):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--link":
+        state = json.loads(Path(sys.argv[2]).read_text())
+        sys.exit(0 if fresh_link(state, sys.argv[3], sys.argv[4], int(sys.argv[5])) else 1)
     verify(json.loads(Path(sys.argv[1]).read_text()), json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
     print("Both devices confirmed the same Play and Stop commands in order.")

@@ -36,6 +36,9 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
         }
         if session?.activationState != .activated { session?.activate() }
         refresh()
+        #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+        sampleSimulatorLink()
+        #endif
     }
 
     func setEnabled(_ value: Bool) {
@@ -65,6 +68,23 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
 
     #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
     @ObservationIgnored private var probeMessages: [String] = []
+    @ObservationIgnored private var probeSample = 0
+    @ObservationIgnored private var samplingLink = false
+
+    // Delegate callbacks alone can leave a pre-reboot snapshot on disk. Observe
+    // without calling refresh(), touching the command gate or issuing requests.
+    private func sampleSimulatorLink() {
+        guard !samplingLink, ProcessInfo.processInfo.arguments.contains("--watch-transport-run") else { return }
+        samplingLink = true
+        Task { @MainActor [weak self] in
+            defer { self?.samplingLink = false }
+            for _ in 0..<600 {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, self.enabled, let session = self.session else { return }
+                self.writeSimulatorState(session)
+            }
+        }
+    }
 
     private func traceSimulator(_ event: String) {
         if probeMessages.count == 24 { probeMessages.removeFirst() }
@@ -81,7 +101,9 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
             let activated = session.activationState == .activated
+            probeSample += 1
             let state: [String: Any] = [
+                "sample": probeSample,
                 "runID": run.uuidString, "sessionActivated": activated,
                 "isPaired": activated && session.isPaired,
                 "watchAppInstalled": activated && session.isWatchAppInstalled,
@@ -98,7 +120,12 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
     private var running: Bool { engine.isPlaying || engine.countsIn || recording.isRecording }
 
     private func receive(_ data: Data, from sender: ObjectIdentifier) async -> Data {
-        guard let request = WatchTransportWire.decode(WatchTransportRequest.self, data) else { return Data() }
+        guard let request = WatchTransportWire.decode(WatchTransportRequest.self, data) else {
+            #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+            traceSimulator("undecodable")
+            #endif
+            return Data()
+        }
         checkDocument()
         // The delegate has already received a direct message from the companion. The iPhone's
         // reachability and installation reports govern initiating transfers in the other direction.

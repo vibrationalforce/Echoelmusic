@@ -7,6 +7,7 @@ public protocol WCSessionDelegate: AnyObject {}
     public weak var delegate: WCSessionDelegate?
     public var activationState = WCSessionActivationState.activated
     public nonisolated let isReachable = true
+    public nonisolated let isCompanionAppInstalled = true
     public struct Outgoing {
         public let bytes: Data
         public let reply: @Sendable (Data) -> Void

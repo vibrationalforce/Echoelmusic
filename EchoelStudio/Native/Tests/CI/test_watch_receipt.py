@@ -1,7 +1,7 @@
 import unittest
 import uuid
 
-from watch_receipt import verify
+from watch_receipt import fresh_link, verify
 
 
 class WatchReceiptTests(unittest.TestCase):
@@ -13,6 +13,17 @@ class WatchReceiptTests(unittest.TestCase):
                                     f"stop {self.stop} ready age=0.2"])
         self.watch = dict(runID=self.run, stage="completed", passed=True,
                           play=dict(id=self.play, playing=True), stop=dict(id=self.stop, playing=False))
+
+    def test_a_paired_snapshot_before_reboot_is_not_current(self):
+        state = dict(self.phone, sample=7, watchAppInstalled=False)
+        self.assertTrue(fresh_link(state, self.run, "isPaired"))
+        self.assertFalse(fresh_link(state, self.run, "watchAppInstalled"))
+        self.assertFalse(fresh_link(state, self.run, "isPaired", 7))
+        self.assertTrue(fresh_link(dict(state, sample=8), self.run, "isPaired", 7))
+        for changed in [dict(runID=self.stop), dict(sessionActivated=False), dict(isPaired=False),
+                        dict(sample=True), dict(sample=0), dict(sample="8")]:
+            self.assertFalse(fresh_link(dict(state, **changed), self.run, "isPaired"))
+        self.assertFalse(fresh_link(self.phone, self.run, "isPaired"))
 
     def test_receipt_recovery_poll(self):
         verify(self.watch, self.phone, self.run)
