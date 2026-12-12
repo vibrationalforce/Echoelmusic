@@ -6,6 +6,8 @@ import json
 import unittest
 from unittest.mock import patch
 
+from unittest.mock import Mock
+
 import anthropic_code_review as review
 
 
@@ -18,6 +20,14 @@ def packet(**changes):
 
 
 class ReviewRequestTests(unittest.TestCase):
+    def setUp(self):
+        self.ledger = Mock()
+        self.reserve = self.enterContext(patch.object(review.budget, "reserve"))
+        self.settle = self.enterContext(patch.object(review.budget, "settle"))
+
+    def send(self, payload):
+        return review.review(payload, self.ledger, "task", "7")
+
     @patch.object(review, "HTTPSConnection")
     def test_redirect_is_an_error_after_one_request(self, connection):
         for status in (301, 302, 303, 307, 308):
@@ -40,7 +50,7 @@ class ReviewRequestTests(unittest.TestCase):
                 "stop_reason": "end_turn", "content": [{"type": "text", "text": note}]}
         request.side_effect = [{"input_tokens": 9}, body]
         with contextlib.redirect_stdout(io.StringIO()) as output:
-            review.review(packet())
+            self.send(packet())
         estimate, metrics, line = output.getvalue().splitlines()
         self.assertIn("estimated_max_usd=", estimate)
         self.assertIn("input_tokens=9 output_tokens=8", metrics)
@@ -53,6 +63,9 @@ class ReviewRequestTests(unittest.TestCase):
         self.assertEqual(sent["model"], "claude-fable-5-2")
         self.assertEqual(sent["output_config"], {"effort": "medium"})
         self.assertEqual(sent["max_tokens"], 4096)
+        self.assertEqual(sent["service_tier"], "standard_only")
+        self.assertEqual(sent["inference_geo"], "global")
+        self.settle.assert_called_once_with(self.ledger, "task", "7", 392)
 
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-placeholder"})
     @patch.object(review, "request_json")
@@ -62,7 +75,8 @@ class ReviewRequestTests(unittest.TestCase):
                 request.reset_mock()
                 request.return_value = {"input_tokens": tokens}
                 with self.assertRaisesRegex(ValueError, "token estimate"):
-                    review.review(packet())
+                    self.send(packet())
+                self.settle.assert_called_with(self.ledger, "task", "7", 0, skipped=True)
                 request.assert_called_once()
                 self.assertEqual(request.call_args.args[0], "/v1/messages/count_tokens")
 
@@ -74,12 +88,12 @@ class ReviewRequestTests(unittest.TestCase):
                         {"messages": [{"role": "user", "content": "x" * 32001}]}):
             with self.subTest(changes=list(changes)):
                 with self.assertRaises(ValueError):
-                    review.review(packet(**changes))
+                    self.send(packet(**changes))
                 request.assert_not_called()
 
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": ""})
     @patch.object(review, "request_json")
     def test_missing_key_never_calls_api(self, request):
         with self.assertRaisesRegex(ValueError, "Missing"):
-            review.review(packet())
+            self.send(packet())
         request.assert_not_called()
