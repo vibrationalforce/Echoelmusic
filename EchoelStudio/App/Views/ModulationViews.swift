@@ -192,7 +192,10 @@ private struct MappingChoice: View {
             }
         case .available:
             Button(label + " · 25%") {
-                guard let route = Modulation.newRoute(source, to: target, in: store, generation: generation) else { return }
+                guard let route = Modulation.newRoute(source, to: target, in: store, generation: generation) else {
+                    Theme.Accessibility.announce(Announcement("Mapping changed. Reopen the mapping menu.", priority: .normal))
+                    return
+                }
                 if documents.attempt([.setModRoute(route)], title: "Modulate") {
                     let title = ModulateMenu.title(of: route, in: store.project)
                     let suffix = signal.map { ", " + $0() } ?? ""
@@ -229,31 +232,33 @@ private struct RouteActions: View {
     let route: ModulationRoute
     let generation: Int
 
-    private var current: ModulationRoute? {
-        guard store.documentGeneration == generation else { return nil }
-        return store.project.modRoutes.first {
-            $0.id == route.id && $0.source == route.source && $0.target == route.target
-        }
-    }
-
     var body: some View {
         ForEach(ModulateMenu.depths, id: \.self) { depth in
             Button("Depth " + NumberText.percent(depth * 100)) { change { $0.depth = depth * ($0.depth < 0 ? -1 : 1) } }
         }
         Button("Invert") { change { $0.depth = -$0.depth } }
         Button(route.polarity == .unipolar ? "Center the Source (Bipolar)" : "Source from Zero (Unipolar)") {
-            change { $0.polarity = route.polarity == .unipolar ? .bipolar : .unipolar }
+            change { $0.polarity = $0.polarity == .unipolar ? .bipolar : .unipolar }
         }
-        Button(route.enabled ? "Turn Off" : "Turn On") { change { $0.enabled = !route.enabled } }
+        Button(route.enabled ? "Turn Off" : "Turn On") { change { $0.enabled.toggle() } }
         Button("Remove", role: .destructive) {
-            guard let current else { return }
-            documents.attempt([.removeModRoute(current.id)], title: "Remove Modulation")
+            guard isCurrent else { return }
+            documents.attempt([.removeModRoute(route.id)], title: "Remove Modulation")
         }
     }
 
+    // A menu can outlive undo. Its old “Turn Off” must never turn a route back on.
+    private var isCurrent: Bool {
+        guard store.documentGeneration == generation, Modulation.isCurrent(route, in: store.project.modRoutes) else {
+            Theme.Accessibility.announce(Announcement("Mapping changed. Reopen the mapping menu.", priority: .normal))
+            return false
+        }
+        return true
+    }
+
     private func change(_ edit: (inout ModulationRoute) -> Void) {
-        // An open menu may outlive undo or a route removal. Do not resurrect it.
-        guard var changed = current else { return }
+        guard isCurrent else { return }
+        var changed = route
         edit(&changed)
         documents.attempt([.setModRoute(changed)], title: "Modulation")
     }

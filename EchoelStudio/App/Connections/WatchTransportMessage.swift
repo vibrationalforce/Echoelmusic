@@ -101,7 +101,18 @@ struct WatchTransportGate {
     private var inFlight: UUID?
     private var lastReceipt: WatchTransportCommandReceipt?
 
-    mutating func invalidate() { self = Self() }
+    // A client is replaced whenever the remote clears its connection. An older status can
+    // arrive up to nine seconds later (three seconds of skew plus the six second age limit).
+    private var retired: [UUID: TimeInterval] = [:]
+
+    mutating func invalidate() {
+        // A Stop can still be finishing a take on the main actor. Only finish may release
+        // its lockout. Rotate the lease now so that completion cannot confirm the old tap.
+        client = nil
+        lease = UUID()
+        sequence = 0
+        lastReceipt = nil
+    }
 
     mutating func begin(_ request: WatchTransportRequest, enabled: Bool, available: Bool,
                         playing: Bool, now: TimeInterval) -> Decision {
@@ -117,7 +128,22 @@ struct WatchTransportGate {
         }
         guard inFlight == nil else { return answer(.busy) }
         if request.action == .status {
-            if client != request.client { invalidate(); client = request.client }
+            if client != request.client {
+                retired = retired.filter { $0.value >= now }
+                guard retired[request.client] == nil else { return answer(.refresh, phoneTime: now) }
+                if let previous = client {
+                    // Bound space even if a faulty peer changes identifiers on every packet.
+                    guard retired.count < 16 else { return answer(.busy) }
+                    retired[previous] = now + 9
+                }
+                invalidate()
+                client = request.client
+            }
+            // A receipt query is sent only after the remote has abandoned a command reply.
+            // If it overtakes the command, never apply that older tap after reporting state.
+            if request.lease == lease, request.confirmationID != nil {
+                sequence = max(sequence, request.sequence)
+            }
             var status = WatchTransportReply(id: request.id, result: .ready, lease: lease, playing: playing, phoneTime: now)
             if let lastReceipt, request.lease == lease, request.confirmationID == lastReceipt.id,
                lastReceipt.playing == playing {
@@ -140,6 +166,9 @@ struct WatchTransportGate {
     mutating func finish(_ request: WatchTransportRequest, playing: Bool) -> WatchTransportReply {
         guard inFlight == request.id else { return .init(id: request.id, result: .refresh, lease: nil, playing: nil) }
         inFlight = nil
+        guard request.lease == lease, request.client == client else {
+            return .init(id: request.id, result: .refresh, lease: nil, playing: nil)
+        }
         let success = playing == (request.action == .play)
         if success {
             lastReceipt = WatchTransportCommandReceipt(id: request.id, action: request.action, lease: lease, playing: playing)

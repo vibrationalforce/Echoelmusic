@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import WatchConnectivity
+#if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+import os
+#endif
 
 /// WatchConnectivity's reply block may be completed asynchronously on the main actor.
 private struct WatchTransportResponder: @unchecked Sendable { let send: (Data) -> Void }
@@ -125,6 +128,11 @@ final class WatchTransportController: NSObject, WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessageData data: Data, replyHandler: @escaping (Data) -> Void) {
+        #if WATCH_TRANSPORT_ACCEPTANCE && targetEnvironment(simulator)
+        // Observe entry before the main-actor hop. Never log the payload or any device identifier.
+        Logger(subsystem: "com.echoelmusic.studio", category: "watch")
+            .notice("watch transport delegate entered, bytes: \(data.count, privacy: .public)")
+        #endif
         let responder = WatchTransportResponder(send: replyHandler)
         let sender = ObjectIdentifier(session)
         Task { @MainActor [weak self] in responder.send(await self?.receive(data, from: sender) ?? Data()) }

@@ -68,6 +68,11 @@ public struct ModulationRoute: Codable, Equatable, Sendable, Identifiable {
 ///   route, never after each one.
 /// Validation runs off the render thread, when routes are compiled; `value` is plain arithmetic.
 public enum Modulation {
+    /// Only perform a menu action on the exact mapping the musician saw.
+    public static func isCurrent(_ shown: ModulationRoute, in routes: [ModulationRoute]) -> Bool {
+        routes.first(where: { $0.id == shown.id }) == shown
+    }
+
     /// The most routes a song may hold, disabled ones included — a capacity, not a speed proof.
     public static let routeLimit = 64
 

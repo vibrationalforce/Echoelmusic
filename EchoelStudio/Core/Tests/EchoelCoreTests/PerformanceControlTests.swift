@@ -54,6 +54,40 @@ final class PerformanceControlTests: XCTestCase {
         XCTAssertFalse(ticks.isEmpty)
     }
 
+    func testPollWithFrameArrivingBetweenReadsDoesNotRestartAHealthySession() {
+        var policy = CameraFrameRecovery(startedAt: 0)
+        var clock = 10.0
+        let decision = policy.poll(lastFrame: {
+            clock += 0.001
+            return clock
+        }, uptime: { clock }, running: true)
+        XCTAssertEqual(decision, .wait)
+        XCTAssertEqual(policy.attempts, 0)
+        // A truly invalid timestamp must not conceal a stalled camera.
+        XCTAssertEqual(policy.poll(lastFrame: { 25 }, uptime: { 20 }, running: true), .rebuild)
+    }
+
+    func testOldMappingMenuCannotInvertUndoOrRemoveAnEditedRoute() {
+        let shown = ModulationRoute(source: .heartRate, target: .masterPan, depth: 0.25)
+        XCTAssertTrue(Modulation.isCurrent(shown, in: [shown]))
+        XCTAssertFalse(Modulation.isCurrent(shown, in: []))
+        var changed = shown
+        changed.enabled.toggle()
+        XCTAssertFalse(Modulation.isCurrent(shown, in: [changed]))
+        changed = shown
+        changed.depth *= -1
+        XCTAssertFalse(Modulation.isCurrent(shown, in: [changed]))
+        changed = shown
+        changed.polarity = .bipolar
+        XCTAssertFalse(Modulation.isCurrent(shown, in: [changed]))
+        changed = shown
+        changed.curve = .square
+        XCTAssertFalse(Modulation.isCurrent(shown, in: [changed]))
+        changed = shown
+        changed.target = .masterVolume
+        XCTAssertFalse(Modulation.isCurrent(shown, in: [changed]))
+    }
+
     func testNoFrameCannotResetRestartBudgetAndFailureOccursOnce() {
         var policy = CameraFrameRecovery(startedAt: 0)
         for attempt in 1...6 {
