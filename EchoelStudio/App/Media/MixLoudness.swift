@@ -93,6 +93,7 @@ enum MixLoudness {
         file.framePosition = first
         var position = first
         while position < last {
+            try Task.checkCancellation()
             let want = AVAudioFrameCount(Swift.min(Int64(buffer.frameCapacity), last - position))
             try file.read(into: buffer, frameCount: want)
             let count = Int(buffer.frameLength)

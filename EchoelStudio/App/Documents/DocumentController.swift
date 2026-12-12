@@ -1139,8 +1139,9 @@ final class DocumentController {
         let depth: WAVFile.BitDepth = !loudness.changesMix ? .twentyFour : .float32
         // Block by block into the file: a long song never sits in memory whole.
         // Measured on the way, as the file receives it (BS.1770 / EBU R 128).
-        let result: Result<(report: MixLoudness.Report, frames: Int, sectionsFailed: Bool), Error> = await Task.detached(priority: .userInitiated) {
+        let mixWork = Task.detached(priority: .userInitiated) { () -> Result<(report: MixLoudness.Report, frames: Int, sectionsFailed: Bool), Error> in
             Result {
+                try Task.checkCancellation()
                 // The finished file `url`, read back for the stretches between the markers.
                 func finished(_ report: MixLoudness.Report, _ frames: Int) -> (report: MixLoudness.Report, frames: Int, sectionsFailed: Bool) {
                     guard measuresSections, frames > 0 else { return (report, frames, false) }
@@ -1165,6 +1166,7 @@ final class DocumentController {
                                                  effects: offline.chains.mapValues { $0 as [any HostedProcessor] },
                                                  masterEffects: offline.masterChain,
                                                  headphoneSpatial: headphoneSpatial) { left, right, count in
+                        try Task.checkCancellation()
                         try writer.append(left: left, right: right, count: count)
                         meter.process(left: left, right: right, count: count)
                     }.frameCount
@@ -1183,7 +1185,12 @@ final class DocumentController {
                                                    cues: WAVFile.cues(for: project, sampleRate: rate))
                 return finished(report, frames)
             }
-        }.value
+        }
+        let result = await withTaskCancellationHandler { await mixWork.value } onCancel: { mixWork.cancel() }
+        if Task.isCancelled {
+            if case .success = result { try? FileManager.default.removeItem(at: url) }
+            return .stopped
+        }
         // The file is the earlier song's; shared from the next one's screen it would pass for that
         // one, and its loudness and missing plugins are not that song's news.
         guard exportedSong == songsOpened else {
@@ -2484,7 +2491,7 @@ final class DocumentController {
     /// brought to `options.loudness`, under what the video tracks show in the chosen frame. Returns
     /// its URL for the share sheet. Nothing in the song changes; the export writes one new file.
     func exportVideo(plugins: PluginHost, options: VideoExport.Options) async -> URL? {
-        guard !isExporting else { return nil }
+        guard !isExporting, !Task.isCancelled else { return nil }
         // Freeze the look before the first suspension and reject an unaccepted composite.
         let look = FieldLookChoice.onThisDevice
         guard !options.fieldLayer.isVisible || look.allowsVideoOverlay else {
@@ -2539,8 +2546,12 @@ final class DocumentController {
         // The look was frozen before rendering the mix, so a change meanwhile cannot affect it.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
         let url = folder.appendingPathComponent(ProjectLibrary.safeFileName(for: songName)).appendingPathExtension("mp4")
-        let result: Result<MixLoudness.Report?, Error> = await Task.detached(priority: .userInitiated) { () async -> Result<MixLoudness.Report?, Error> in
+        // Render beside the destination. A cancelled or failed attempt must leave an earlier film intact.
+        let pending = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("mp4")
+        defer { try? FileManager.default.removeItem(at: pending) }
+        let videoWork = Task.detached(priority: .userInitiated) { () async -> Result<MixLoudness.Report?, Error> in
             do {
+                try Task.checkCancellation()
                 let prepared = try mix.flatMap {
                     // The mix is analysed for partials only when the Field layer draws a look that listens.
                     try VideoExport.preparedMix($0, from: span.from, to: span.to, loudness: options.loudness,
@@ -2556,15 +2567,25 @@ final class DocumentController {
                                                  partials: prepared?.partials ?? [])
                 }
                 try await VideoExport.write(segments: segments, files: sources, grades: grades, mix: prepared?.url,
-                                            duration: span.to - span.from, options: options, field: field, to: url)
+                                            duration: span.to - span.from, options: options, field: field, to: pending)
                 return .success(prepared?.loudness)
             } catch {
                 return .failure(error)
             }
-        }.value
-        guard exportedSong == songsOpened else {
-            if case .success = result { try? FileManager.default.removeItem(at: url) }
-            return exportStopped(songName)
+        }
+        let rendered = await withTaskCancellationHandler { await videoWork.value } onCancel: { videoWork.cancel() }
+        guard !Task.isCancelled else { return nil }
+        guard exportedSong == songsOpened else { return exportStopped(songName) }
+        let result = rendered.flatMap { report in
+            Result { () throws -> MixLoudness.Report? in
+                let manager = FileManager.default
+                if manager.fileExists(atPath: url.path) {
+                    _ = try manager.replaceItemAt(url, withItemAt: pending)
+                } else {
+                    try manager.moveItem(at: pending, to: url)
+                }
+                return report
+            }
         }
         switch result {
         case .success(let loudness):

@@ -3,6 +3,13 @@ import XCTest
 @testable import EchoelCore
 
 final class MediaBrowserTests: XCTestCase {
+    func testOnlyExplicitlyAllowedAutomaticRepeats() {
+        XCTAssertTrue(MediaBrowser.repeatsPreview(reduceMotion: false, autoplay: true))
+        XCTAssertFalse(MediaBrowser.repeatsPreview(reduceMotion: true, autoplay: true))
+        XCTAssertFalse(MediaBrowser.repeatsPreview(reduceMotion: true, autoplay: false))
+        XCTAssertFalse(MediaBrowser.repeatsPreview(reduceMotion: false, autoplay: false))
+    }
+
     private typealias Item = MediaBrowser.Item
 
     private func item(_ name: String, _ kind: MediaBrowser.Kind = .audio, origin: MediaBrowser.Origin = .song,

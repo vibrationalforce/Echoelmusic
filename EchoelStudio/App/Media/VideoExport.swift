@@ -104,6 +104,7 @@ enum VideoExport {
                 framePeaks.add(left: left, right: right, count: count)
             }
         } catch {
+            try Task.checkCancellation()
             throw ExportError.unreadableMix
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -142,6 +143,7 @@ enum VideoExport {
     /// `ColorGradeCompositor`, the drawing the video window shows it with.
     static func write(segments: [VideoPlan.Segment], files: [MediaID: URL], grades: [RegionID: ColorGrade] = [:],
                       mix: URL?, duration: Double, options: Options, field: FieldOverPicture?, to url: URL) async throws {
+        try Task.checkCancellation()
         let timescale: CMTimeScale = 48_000
         func moment(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: timescale) }
         let composition = AVMutableComposition()
@@ -157,6 +159,7 @@ enum VideoExport {
             cursor = end
         }
         for segment in segments {
+            try Task.checkCancellation()
             guard let fileURL = files[segment.media] else {
                 if options.shape == .spherical { throw ExportError.unreadablePicture }
                 continue
@@ -214,7 +217,8 @@ enum VideoExport {
         // The film's flash limit (2026-11-19): every frame of the footage measured small, in order,
         // before the film is written; a frame that flashes is drawn darker, as the video window
         // shows it. Footage that never flashes leaves the film as it was.
-        let measured = try flashGains(of: composition, picture: picture, shots: shots, frame: frame,
+        try Task.checkCancellation()
+        let measured = try flashGains(of: composition, end: total.seconds, picture: picture, shots: shots, frame: frame,
                                       blended: layered != nil)
         let flash = measured.dims ? measured : nil
 
@@ -263,12 +267,15 @@ enum VideoExport {
         guard let session = AVAssetExportSession(asset: composition, presetName: preset) else { throw ExportError.cannotEncode }
         session.videoComposition = video
         session.shouldOptimizeForNetworkUse = options.shape != .spherical
+        try Task.checkCancellation()
         try? FileManager.default.removeItem(at: url)
         do {
             try await session.export(to: url, as: .mp4)
+            try Task.checkCancellation()
             if options.shape == .spherical { try SphericalVideoMetadata.markNewExport(at: url) }
         } catch {
             try? FileManager.default.removeItem(at: url)
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
             // A frame the GPU could not draw stops the whole export: most often the app was left
             // while it ran, and iOS allows no GPU work in the background.
             if layered != nil, (error as? AVError)?.code == .videoCompositorFailed { throw ExportError.fieldLayerStopped }
@@ -278,9 +285,8 @@ enum VideoExport {
 
     /// Reads the film's footage once, each frame drawn as the export draws it (placed, graded) but
     /// at `VideoFlashCells.pixelsPerSide` a side, and counts it with the flash limit. Every frame
-    /// adds one gain, so a gain's index is its frame; a frame that cannot be read counts as the one
-    /// before it.
-    private static func flashGains(of composition: AVComposition, picture: AVCompositionTrack, shots: [Shot],
+    /// adds one gain. A timestamp gap holds the previous frame. An unreadable sample stops export.
+    private static func flashGains(of composition: AVComposition, end: Double, picture: AVCompositionTrack, shots: [Shot],
                                    frame: CGSize, blended: Bool) throws -> ExportFlashGains {
         var gains = ExportFlashGains(framesPerSecond: FieldExport.framesPerSecond, blended: blended)
         guard frame.width > 0, frame.height > 0 else { return gains }
@@ -305,10 +311,13 @@ enum VideoExport {
         guard reader.startReading() else { throw ExportError.unreadablePicture }
         var cells = VideoFlashCells()
         let rate = Double(FieldExport.framesPerSecond)
+        defer { if reader.status == .reading { reader.cancelReading() } }
+        guard end.isFinite, end > 0 else { throw ExportError.unreadablePicture }
         var reading = true
         while reading {
+            try Task.checkCancellation()
             // Each frame's decoder leftovers go with it, as in every reader loop of the app.
-            autoreleasepool {
+            try autoreleasepool {
                 guard let sample = output.copyNextSampleBuffer() else {
                     reading = false
                     return
@@ -316,31 +325,38 @@ enum VideoExport {
                 // The frame's place in the film is its own time, not the count of frames read: a
                 // skipped frame is counted as the one before it, a repeated one only once.
                 let seconds = CMSampleBufferGetOutputPresentationTimeStamp(sample).seconds
-                let index = seconds.isFinite ? Int((seconds * rate).rounded()) : gains.gains.count
+                guard seconds.isFinite, seconds >= 0, seconds <= end,
+                      let index = Int(exactly: (seconds * rate).rounded()) else {
+                    throw ExportError.unreadablePicture
+                }
                 guard index >= gains.gains.count else { return }
-                while gains.gains.count < index { gains.add(cells) }
-                if let buffer = CMSampleBufferGetImageBuffer(sample) {
-                    measure(buffer, into: &cells)
+                while gains.gains.count < index {
+                    try Task.checkCancellation()
+                    gains.add(cells)
+                }
+                guard let buffer = CMSampleBufferGetImageBuffer(sample), measure(buffer, into: &cells) else {
+                    throw ExportError.unreadablePicture
                 }
                 gains.add(cells)
             }
         }
-        guard reader.status == .completed else {
-            reader.cancelReading()
+        try Task.checkCancellation()
+        guard reader.status == .completed, !gains.gains.isEmpty else {
             throw ExportError.unreadablePicture
         }
         return gains
     }
 
-    /// One read frame into `cells`; a frame without readable pixels leaves them as they were.
-    private static func measure(_ buffer: CVPixelBuffer, into cells: inout VideoFlashCells) {
-        guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
+    /// A failed read must never masquerade as an unchanged frame.
+    static func measure(_ buffer: CVPixelBuffer, into cells: inout VideoFlashCells) -> Bool {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return false }
         let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
         let height = CVPixelBufferGetHeight(buffer)
-        let bytes = UnsafeRawBufferPointer(start: base, count: rowBytes * height)
-        cells.measure(bgra: bytes, width: CVPixelBufferGetWidth(buffer), height: height, bytesPerRow: rowBytes)
+        let bytes = UnsafeRawBufferPointer(start: base, count: CVPixelBufferGetDataSize(buffer))
+        return cells.measure(bgra: bytes, width: CVPixelBufferGetWidth(buffer), height: height, bytesPerRow: rowBytes)
     }
 
     /// The transform that turns a source picture upright and places it in `frame` — the export's,

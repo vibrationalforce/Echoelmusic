@@ -69,10 +69,10 @@ struct FieldView: View {
                 .accessibilityHidden(true)
                 .overlay { FieldSpokenValue().allowsHitTesting(false) }
         } else {
-            FieldCanvasView()
+            FieldCanvasView(reduceMotion: motionReduced)
         }
         #else
-        FieldCanvasView()
+        FieldCanvasView(reduceMotion: motionReduced)
         #endif
     }
 }
@@ -192,16 +192,18 @@ extension FieldFrame {
 /// reads one `FieldFrame` per drawn frame in this leaf (Law 6). A slow ring for each beat, the key
 /// as its colour, the level as its size, the pulse and coherence as a breathing centre.
 struct FieldCanvasView: View {
+    let reduceMotion: Bool
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @State private var light = FieldLight()
 
     var body: some View {
-        ForegroundTimeline(.animation(minimumInterval: 1.0 / 30)) { date in
+        ForegroundTimeline(.animation(minimumInterval: reduceMotion ? 0.5 : 1.0 / 30)) { date in
             let frame = FieldFrame.current(store: store, engine: engine)
-            let shown = light.shown(frame, at: date)
+            let picture = frame.canvasPicture(reduceMotion: reduceMotion)
+            let shown = reduceMotion ? Shown(beat: 0, centre: 0) : light.shown(frame, at: date)
             Canvas { canvas, size in
-                FieldCanvasView.draw(frame, shown, in: &canvas, size: size)
+                FieldCanvasView.draw(picture, shown, in: &canvas, size: size)
             }
             .background(Theme.Color.background)
             .accessibilityElement(children: .ignore)

@@ -18,6 +18,8 @@ struct VideoExportView: View {
     @Environment(StudioRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
 
+    @State private var exportTask: Task<Void, Never>?
+    @State private var stopping = false
     @State private var options = VideoExport.Options()
     /// Seconds a short export is about; nil exports the whole song.
     @State private var shortSeconds: Double?
@@ -76,15 +78,23 @@ struct VideoExportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(documents.isExporting)
+                    Button(stopping ? "Stopping…" : "Cancel") {
+                        if let exportTask {
+                            stopping = true
+                            exportTask.cancel()
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .disabled(stopping || (documents.isExporting && exportTask == nil))
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Export") { export() }.disabled(documents.isExporting || cloudOverlayBlocked)
+                    Button("Export") { export() }.disabled(exportTask != nil || documents.isExporting || cloudOverlayBlocked)
                 }
             }
         }
         .preferredColorScheme(.dark)
-        .interactiveDismissDisabled(documents.isExporting)
+        .interactiveDismissDisabled(exportTask != nil || documents.isExporting)
         .onAppear {
             // The bar the playhead stands in: read once, never observed.
             startBar = Int(clamping: store.project.meterMap.bar(at: Swift.max(0, engine.playheadTick(in: store.project)))) + 1
@@ -95,7 +105,9 @@ struct VideoExportView: View {
     /// button that started it. The failure stood only on the strip under the sheet, where nobody
     /// saw it (W18, M7); VoiceOver hears it from the strip, so it is shown here, not said twice.
     @ViewBuilder private var exportStatus: some View {
-        if documents.isExporting {
+        if stopping {
+            EchoelSection { NoteText("Stopping the export…") }
+        } else if documents.isExporting {
             EchoelSection { NoteText(documents.exportProgress ?? "Exporting the song…") }
         } else if let failure {
             EchoelSection { NoteText(failure, tone: .problem) }
@@ -154,12 +166,16 @@ struct VideoExportView: View {
     }
 
     private func export() {
+        guard exportTask == nil, !documents.isExporting else { return }
         var chosen = options
         chosen.range = shortRange
         chosen.fieldLayer = fieldLayer
         failure = nil
-        Task {
-            if let url = await documents.exportVideo(plugins: engine.plugins, options: chosen) {
+        exportTask = Task { @MainActor in
+            defer { exportTask = nil; stopping = false }
+            let exported = await documents.exportVideo(plugins: engine.plugins, options: chosen)
+            guard !Task.isCancelled else { dismiss(); return }
+            if let url = exported {
                 router.share(url)
                 dismiss()
             } else {

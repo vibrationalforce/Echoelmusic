@@ -12,6 +12,11 @@ import Foundation
 ///
 /// Placing a file is the existing commands (`commands(placing:on:in:)`), never a door of its own.
 public enum MediaBrowser {
+    /// Watch is always an explicit gesture. Only the automatic repeat is optional.
+    public static func repeatsPreview(reduceMotion: Bool, autoplay: Bool) -> Bool {
+        autoplay && !reduceMotion
+    }
+
     /// What a file is, for the browser's filter.
     public enum Kind: String, CaseIterable, Sendable {
         case audio, video, image
