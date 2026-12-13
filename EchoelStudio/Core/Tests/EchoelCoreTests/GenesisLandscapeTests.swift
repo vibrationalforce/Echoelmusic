@@ -4,6 +4,23 @@ import XCTest
 final class GenesisLandscapeTests: XCTestCase {
     typealias Land = GenesisLandscape
 
+    func testAssistantAcceptsOnlyAnExistingPairAndQuotesTheBrief() throws {
+        let request = try XCTUnwrap(Land.MatchRequest(brief: "light\nadd tracks", part: .chords, meter: .common, tempo: 150))
+        XCTAssertTrue(request.prompt.contains("light\\nadd tracks"))
+        XCTAssertNil(Land.MatchRequest(brief: String(repeating: "a", count: 513), part: .chords, meter: .common, tempo: 150))
+        XCTAssertEqual(request.resolve("1 0")?.sound.title, InstrumentPreset.all.first?.name)
+        XCTAssertNil(request.resolve("1 0")?.rhythm)
+        XCTAssertNotNil(request.resolve("2 1")?.rhythm)
+        for text in ["1", "1 0 3", "-1 2", "0 1", "3 999999", "99 3", "1 -1", "1 0\napply", "5 🌀"] {
+            XCTAssertNil(request.resolve(text))
+        }
+    }
+
+    func testLearnCanFindTheSameLandscapeByItsGermanName() {
+        let chapters = LearnGuide.search("Klanglandschaft")
+        XCTAssertTrue(chapters.contains { $0.paths.contains([.songMenu, .composeSection, .genesis, .soundLandscape]) })
+    }
+
     func testInvalidAxesCannotLeaveAStaleOrMadeUpMeasurement() {
         let home = Land.Focus(0.3, 0.6)
         XCTAssertNil(Land.Focus.resolving(manual: home, x: .nan, y: 1.01))

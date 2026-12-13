@@ -61,7 +61,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     // Help with the song's frame: its key, a style's parts, exact lengths.
     case findKey, styles, useStyle, tempoCalculator, useForSong, idea, another, addToTrack
     // Genesis: generated parts with locks, new seeds, small steps and a blend between variations.
-    case genesis, randomize, evolve, morph, listen, addTracks
+    case genesis, soundLandscape, randomize, evolve, morph, listen, addTracks
 
     /// The name as it stands on the screen (or, for a button drawn as an icon, as VoiceOver says it).
     public var title: String {
@@ -248,6 +248,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .another: "Another"
         case .addToTrack: "Add to Track"
         case .genesis: "Genesis…"
+        case .soundLandscape: "Sound Landscape"
         case .randomize: "Randomize"
         case .evolve: "Evolve"
         case .morph: "Morph"
@@ -448,7 +449,8 @@ public enum LearnGuide {
             ],
             paths: [[.songMenu, .composeSection, .findKey], [.songMenu, .composeSection, .styles],
                     [.songMenu, .composeSection, .tempoCalculator], [.songMenu, .composeSection, .idea],
-                    [.songMenu, .composeSection, .genesis]],
+                    [.songMenu, .composeSection, .genesis],
+                    [.songMenu, .composeSection, .genesis, .soundLandscape]],
             keywords: ["key", "scale", "style", "genre", "tempo", "calculator", "delay", "hertz", "swing", "exact",
                        "idea", "chords", "compose", "progression", "genesis", "sound landscape", "klanglandschaft", "bass", "melody", "arpeggio", "texture",
                        "generate", "variation", "seed", "lock", "evolve", "morph"]),

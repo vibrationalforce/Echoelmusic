@@ -209,7 +209,8 @@ extension Genesis {
             var common: [Command] = [
                 .addTrack(id: track, name: name, kind: .instrument, index: nil),
                 .setInstrumentDevice(track, bed.file == nil ? .drums : .sampler),
-                .setVolume(.track(track), db: -16)
+                // Several accented kit voices can coincide. Leave room for the eight synth layers.
+                .setVolume(.track(track), db: bed.file == nil ? -25 : -18)
             ]
             if let file = bed.file {
                 // Already part of the song. Only the transient project needs a media declaration.

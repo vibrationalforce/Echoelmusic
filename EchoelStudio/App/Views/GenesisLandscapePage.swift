@@ -3,6 +3,9 @@ import EchoelDSP
 import EchoelEngine
 import Foundation
 import SwiftUI
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 /// A proposal scoped to this navigation entry. Popping it discards all uncommitted choices.
 struct GenesisLandscapePage: View {
@@ -28,6 +31,8 @@ struct GenesisLandscapePage: View {
     }
 
     @State private var choices: Choices
+    @State private var brief = ""
+    @State private var asking = false
     @State private var browser = MediaBrowserModel()
     @State private var family = Land.Kind.sound
     @State private var anchor = Land.Focus(0.5, 0.5)
@@ -114,7 +119,7 @@ struct GenesisLandscapePage: View {
             }
         }
         .echoelList()
-        .navigationTitle("Sound Landscape")
+        .navigationTitle(StudioPlace.soundLandscape.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -167,6 +172,9 @@ struct GenesisLandscapePage: View {
             Text("\(choices.scene.part.title) · \(choices.scene.preset ?? "Current sound")")
                 .font(.headline)
             Text("\(rhythmName) · \(tempo.formatted(.number.precision(.fractionLength(0...2)))) BPM")
+            if choices.scene.preset != nil {
+                Text("Blend \(choices.scene.blend.formatted(.percent))")
+            }
             if let feedback { NoteText(feedback) }
             if committed {
                 Button("Return to Genesis") { dismiss() }.buttonStyle(EchoelRowButtonStyle())
@@ -205,6 +213,7 @@ struct GenesisLandscapePage: View {
                 .buttonStyle(EchoelRowButtonStyle())
                 .disabled(locked || busy || committed)
                 .accessibilityHint("Local rules match your part, density, meter and destination tempo.")
+            assistant
             Picker("Browse", selection: $family) {
                 ForEach(Land.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -219,6 +228,59 @@ struct GenesisLandscapePage: View {
             }
         }
     }
+
+    @ViewBuilder private var assistant: some View {
+        let status = OnDeviceModel.status
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *), status.isAvailable {
+            TextField("Describe a sound and groove", text: $brief, axis: .vertical)
+                .frame(minHeight: Theme.Size.touch)
+                .disabled(busy)
+            Button("Ask EchoelAI for a Match", systemImage: "sparkles") { ask() }
+                .buttonStyle(EchoelRowButtonStyle())
+                .disabled(!ready || busy || locked || brief.utf8.count > 512
+                          || brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityHint("Picks a built-in sound and an optional rhythm locally. Adds no tracks.")
+            if brief.utf8.count > 512 { NoteText("Shorten the description to 512 UTF-8 bytes.") }
+            if asking { ProgressView("Choosing a local match") }
+        } else {
+            NoteText(status.sentence + " Suggest Sound and Rhythm still works locally.")
+        }
+        #else
+        NoteText(status.sentence + " Suggest Sound and Rhythm still works locally.")
+        #endif
+    }
+
+    #if canImport(FoundationModels)
+    @available(iOS 26.0, *)
+    private func ask() {
+        guard ready, !busy, !locked, !committed, OnDeviceModel.status.isAvailable,
+              let request = Land.MatchRequest(brief: brief, part: choices.scene.part,
+                                              meter: generation.request.meter, tempo: tempo) else { return }
+        stop()
+        let current = choices
+        busy = true
+        asking = true
+        feedback = nil
+        task = Task { @MainActor in
+            do {
+                let model = LanguageModelSession(tools: [], instructions: Land.MatchRequest.instructions)
+                let reply = try await model.respond(to: request.prompt).content
+                guard !Task.isCancelled, ready, choices == current else { return }
+                stop()
+                guard let match = request.resolve(reply) else {
+                    inform("No usable match. Try Suggest Sound and Rhythm.")
+                    return
+                }
+                applySuggestion(sound: match.sound, rhythm: match.rhythm)
+            } catch {
+                guard !Task.isCancelled else { return }
+                stop()
+                inform("The model could not choose a match. Try Suggest Sound and Rhythm.")
+            }
+        }
+    }
+    #endif
 
     @ViewBuilder private var controls: some View {
         if choices.scene.rhythm != nil || needsNewSelection {
@@ -342,12 +404,16 @@ struct GenesisLandscapePage: View {
         let request = generation.request
         let match = Land.suggestion(for: choices.scene.part, density: request.dna.density, at: anchor,
                                     meter: request.meter, tempo: tempo)
-        choices.scene.preset = match.sound?.title
+        applySuggestion(sound: match.sound, rhythm: match.rhythm)
+    }
+
+    private func applySuggestion(sound: Land.Point?, rhythm: Land.Point?) {
+        choices.scene.preset = sound?.title
         choices.scene.blend = 1
-        choices.scene.rhythm = match.rhythm.map { .style($0.id) }
-        choices.scene.speed = .nearest(source: match.rhythm?.bpm, song: tempo)
+        choices.scene.rhythm = rhythm.map { .style($0.id) }
+        choices.scene.speed = .nearest(source: rhythm?.bpm, song: tempo)
         needsNewSelection = false
-        inform("\(match.sound?.title ?? "Current sound") · \(match.rhythm?.title ?? "No kit pattern in this meter").")
+        inform("\(sound?.title ?? "Current sound") · \(rhythm?.title ?? "No kit pattern in this meter").")
     }
 
     private func analyze(_ point: Land.Point, speed: Land.Speed, drive: Double) {
@@ -376,7 +442,10 @@ struct GenesisLandscapePage: View {
                 choices.scene.drive = drive
                 needsNewSelection = false
                 inform("\(rhythmName) selected.")
-            } catch { inform(error.localizedDescription) }
+            } catch {
+                needsNewSelection = true
+                inform(error.localizedDescription)
+            }
         }
     }
 
@@ -452,7 +521,9 @@ struct GenesisLandscapePage: View {
     private func stop() {
         task?.cancel()
         task = nil
+        if pendingAudio != nil { needsNewSelection = false }
         pendingAudio = nil
+        asking = false
         busy = false
         if let take, engine.preview.isPlaying(take) { engine.preview.stop() }
         take = nil

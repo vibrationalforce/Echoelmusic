@@ -89,7 +89,7 @@ struct GenesisPage: View {
                         GenesisLandscapePage(generation: ready, chosen: chosen, fallback: fallback,
                                              sound: layeredSound ? soundDNA : nil, mapping: mapping)
                     } label: {
-                        Label("Sound Landscape", systemImage: "point.3.filled.connected.trianglepath.dotted")
+                        Label(StudioPlace.soundLandscape.title, systemImage: "point.3.filled.connected.trianglepath.dotted")
                             .frame(minHeight: Theme.Size.touch)
                     }
                     .accessibilityHint("Browse by touch, a list, body signals or a MIDI controller.")

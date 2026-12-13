@@ -1,4 +1,5 @@
 import EchoelCore
+import EchoelEngine
 import Foundation
 import SwiftUI
 
@@ -6,7 +7,7 @@ import SwiftUI
 struct GenesisNavigator: View {
     private typealias Focus = GenesisLandscape.Focus
     private enum Control: String, CaseIterable {
-        case touch = "Manual", pulse = "Breath and pulse", tilt = "Phone tilt", member = "MPE slide and pressure"
+        case touch = "Manual", pulse = "Breath and pulse", tilt = "Phone tilt", member = "MIDI slide and pressure"
     }
     private enum Display: String, CaseIterable { case flat = "Map", depth = "3D", text = "List" }
     private struct Poll: Equatable {
@@ -86,6 +87,7 @@ struct GenesisNavigator: View {
                         .frame(maxWidth: .infinity, minHeight: Theme.Size.touch, alignment: .leading)
                 }
                 .buttonStyle(EchoelRowButtonStyle())
+                .accessibilityValue("Colour \(Int((cursor.colour * 100).rounded())) percent, drive \(Int((cursor.drive * 100).rounded())) percent")
                 .accessibilityHint("Selects this match and holds the current musical settings.")
                 .accessibilityIdentifier("studio.genesis.pin")
                 .disabled(!allowed)
