@@ -84,6 +84,36 @@ jobs:
           set -o pipefail
           swift test --package-path EchoelStudio/Engine 2>&1 | tee engine-linux.log
 
+      # The Swift container normally runs as root. It can replace a writable file in a
+      # read-only directory, so the real WAV/BW64 refusal fixture skips in the full suite.
+      # Run the same compiled test without elevated file access. Require a case-level pass:
+      # XCTSkip and a selector matching zero cases can both exit successfully.
+      - name: Verify that a refused replacement preserves the previous export
+        if: ${{ !cancelled() && steps.engine-build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          bin=$(swift build --package-path EchoelStudio/Engine --show-bin-path)
+          method=testFailedFileReplacementNeverOverwritesAnExistingExportInPlace
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          install -m 0755 "$bin/EchoelEnginePackageTests.xctest" "$work/engine.xctest"
+          chmod 0755 "$work"
+          mkdir -m 0700 "$work/home"
+          launch=()
+          if [[ $(id -u) == 0 ]]; then
+            uid=$(id -u nobody)
+            gid=$(id -g nobody)
+            [[ "$uid" != 0 ]]
+            chown "$uid:$gid" "$work/home"
+            launch=(setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs)
+          fi
+          (
+            cd "$work"
+            "${launch[@]}" env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work/home" \
+              ./engine.xctest "EchoelEngineTests.ExportTests/$method"
+          ) 2>&1 | tee "$work/output"
+          grep -Fq "Test Case 'ExportTests.$method' passed (" "$work/output"
+
       - name: Print logs on failure
         if: failure()
         run: |
