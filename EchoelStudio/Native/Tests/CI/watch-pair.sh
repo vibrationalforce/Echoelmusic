@@ -124,24 +124,30 @@ start_phone() {
   fi
   echo "iPhone confirmed its active paired session for run $run_id."
 }
-start_phone
-# Give WatchConnectivity a foreground launch to register the newly installed companion.
-# Register WCSession without queuing disposable status polls ahead of the acceptance client.
-if ! phone_reports watchAppInstalled; then
-  xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --register-watch-transport
-  for ((i=0; i<15; i++)); do
-    if phone_reports watchAppInstalled; then break; fi
-    sleep 2
+# The registration launch opens WCSession without sending any status or transport request.
+# A paired phone alone cannot prove that the restarted Watch has registered (run 49101718985).
+wait_for_companion() {
+  local baseline=$1 seconds=$2 i
+  for ((i=0; i<seconds; i++)); do
+    if ! kill -0 "$phone_pid" 2>/dev/null; then return 1; fi
+    if phone_reports companion "$baseline"; then return 0; fi
+    sleep 1
   done
-  if phone_reports isPaired && ! phone_reports watchAppInstalled; then
-    echo "iPhone still reports no installed companion. Rebooting the dedicated Watch simulator once before transport."
-    cat "$phone_state"
+  phone_reports companion "$baseline"
+}
+register_watch() {
+  xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --register-watch-transport
+}
+start_phone
+if ! phone_reports companion; then
+  register_watch
+  if ! wait_for_companion 0 30; then
+    echo "No companion registration. Restarting the dedicated Watch simulator once before transport."
+    cat "$phone_state" || true
     xcrun simctl shutdown "$watch"
     xcrun simctl bootstatus "$watch" -b
-    # Preserve the activated iPhone across the Watch boot, as in the paired
-    # run 48510089782. Killing both processes can discard a live connection
-    # while the installation flag still lags. Recover a lost phone once.
-    # Do not let a cached state from before reboot count as a fresh paired session.
+    # A reboot has killed the registration process. Restore it before testing the phone link.
+    register_watch
     baseline=$(python3 - "$phone_state" <<'PYTHON'
 import json, sys
 try:
@@ -152,16 +158,14 @@ except (OSError, ValueError):
     print(0)
 PYTHON
     )
-    for ((i=0; i<10; i++)); do
-      if ! kill -0 "$phone_pid" 2>/dev/null || phone_reports isPaired "$baseline"; then break; fi
-      sleep 1
-    done
-    if ! kill -0 "$phone_pid" 2>/dev/null || ! phone_reports isPaired "$baseline"; then
-      echo "Phone session unavailable after Watch restart. Reactivating before transport."
+    if ! wait_for_companion "$baseline" 20; then
+      # Preserve working connections even if the installation flag lags. A phone with
+      # neither signal gets exactly one fresh activation while the Watch is in front.
+      echo "No fresh registration after Watch restart. Reactivating Studio once."
       start_phone
-    fi
-    if ! phone_reports watchAppInstalled; then
-      echo "::warning::Companion still unreported after registration. Require both transport receipts."
+      if ! wait_for_companion 0 15; then
+        echo "::warning::Companion still unreported. Both transport receipts remain mandatory."
+      fi
     fi
   fi
 fi

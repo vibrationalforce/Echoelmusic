@@ -13,6 +13,12 @@ def fresh_link(state, run_id, field, baseline=0):
             and state.get(field) is True)
 
 
+def companion_seen(state, run_id, baseline=0):
+    """Registration is a startup hint only. The command receipts still decide the test."""
+    return any(fresh_link(state, run_id, key, baseline)
+               for key in ("watchAppInstalled", "sessionReachable"))
+
+
 def verify(watch, phone, run_id):
     run = uuid.UUID(run_id)
     if uuid.UUID(watch["runID"]) != run or uuid.UUID(phone["runID"]) != run:
@@ -40,6 +46,9 @@ def verify(watch, phone, run_id):
 if __name__ == "__main__":
     if sys.argv[1] == "--link":
         state = json.loads(Path(sys.argv[2]).read_text())
-        sys.exit(0 if fresh_link(state, sys.argv[3], sys.argv[4], int(sys.argv[5])) else 1)
+        run_id, field, baseline = sys.argv[3], sys.argv[4], int(sys.argv[5])
+        ready = (companion_seen(state, run_id, baseline) if field == "companion"
+                 else fresh_link(state, run_id, field, baseline))
+        sys.exit(0 if ready else 1)
     verify(json.loads(Path(sys.argv[1]).read_text()), json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
     print("Both devices confirmed the same Play and Stop commands in order.")
