@@ -6247,7 +6247,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "releaseIntegration",
-        "found": "door=App/Field/FieldWindow.swift:385",
+        "found": "door=App/Field/FieldWindow.swift:403",
         "remaining": "A/V delay on the external display not measured"
       },
       "dimensions": {
@@ -8538,7 +8538,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "releaseIntegration",
-        "found": "door=App/Field/FieldWindow.swift:306, App/Field/FieldWindow.swift:342",
+        "found": "door=App/Field/FieldWindow.swift:322, App/Field/FieldWindow.swift:360",
         "remaining": "Meter picker found in the Metal and fallback menus. Replay and output validation remain open."
       },
       "id": "ST-172",
@@ -8587,7 +8587,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "releaseIntegration",
-        "found": "door=App/Field/FieldWindow.swift:298, App/Field/FieldWindow.swift:292",
+        "found": "door=App/Field/FieldWindow.swift:314, App/Field/FieldWindow.swift:308",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-173",

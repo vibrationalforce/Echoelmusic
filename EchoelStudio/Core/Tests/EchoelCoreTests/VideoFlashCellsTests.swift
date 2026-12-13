@@ -159,7 +159,7 @@ final class VideoFlashCellsTests: XCTestCase {
             let isRed = Int((20 * time).rounded(.down)) % 2 == 0
             limit.next(time: time, frame: isRed ? redFrame : greyFrame, blended: false)
         }
-        XCTAssertEqual(limit.gain, VideoFlashLimit.engagedGain)
+        XCTAssertEqual(limit.gain, 0, "linear attenuation alone preserves chromaticity")
     }
 
     // MARK: Footage by itself, and footage with another picture

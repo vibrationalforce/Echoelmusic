@@ -267,6 +267,9 @@ struct VideoWindow: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
+    @AppStorage(FieldView.quietKey) private var quiet = false
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
+    private var still: Bool { quiet || dimFlashes }
     @State private var monitor = VideoMonitor()
     @AppStorage(VideoExportView.fieldBlendKey) private var fieldBlend = FieldLayer.Blend.off
     @AppStorage(VideoExportView.fieldOpacityKey) private var fieldOpacity = FieldLayer().opacityPercent
@@ -278,13 +281,20 @@ struct VideoWindow: View {
                 .frame(width: width, height: width * 9 / 16)
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(layer.isVisible ? "Video with the Field" : "Video")
+                .accessibilityLabel(still ? "Video preview off" : (layer.isVisible ? "Video with the Field" : "Video"))
             Divider().overlay(Theme.Color.border)
             HStack(spacing: 0) {
-                Image(systemName: "film")
-                    .frame(width: Theme.Size.touch, height: Theme.Size.touch)
-                    .accessibilityHidden(true)
-                FlashLimitNote(gate: monitor.frames.flashGate, cloudOverlayBlocked: cloudOverlayBlocked)
+                Button { quiet.toggle() } label: {
+                    Image(systemName: still ? "eye.slash" : "eye")
+                        .frame(width: Theme.Size.touch, height: Theme.Size.touch)
+                }
+                .buttonStyle(.plain)
+                .disabled(dimFlashes)
+                .accessibilityLabel(still ? "Resume Field and Video previews" : "Stop Field and Video previews")
+                .accessibilityHint(dimFlashes ? "Dim Flashing Lights is on." : "Also affects the external Field. Audio, stage lights and exports continue.")
+                if !still {
+                    FlashLimitNote(gate: monitor.frames.flashGate, cloudOverlayBlocked: cloudOverlayBlocked)
+                }
                 Spacer(minLength: 0)
                 Button(action: close) { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
@@ -299,18 +309,19 @@ struct VideoWindow: View {
         .frame(width: width)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).stroke(Theme.Color.border, lineWidth: 1))
-        .onAppear {
-            if phase != .background { monitor.start(store: store, engine: engine, documents: documents) }
-        }
-        .onChange(of: phase) { _, next in
-            if next == .background { monitor.stop() }
-            else if next == .active { monitor.start(store: store, engine: engine, documents: documents) }
+        .onChange(of: !still && phase == .active, initial: true) { _, playing in
+            if playing { monitor.start(store: store, engine: engine, documents: documents) }
+            else { monitor.stop() }
         }
         .onDisappear { monitor.stop() }
     }
 
     @ViewBuilder private var picture: some View {
-        if layer.isVisible {
+        if still {
+            Theme.Color.background.overlay {
+                Text("Preview off").font(Theme.Font.label).foregroundStyle(Theme.Color.text)
+            }
+        } else if layer.isVisible {
             FieldLayerPicture(monitor: monitor, layer: layer, reduceMotion: reduceMotion)
         } else {
             CheckedPlayerPicture(monitor: monitor)

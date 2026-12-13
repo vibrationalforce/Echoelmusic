@@ -4,8 +4,8 @@ import Foundation
 /// `FlashLimit` bounds what Echoel draws itself, because it knows how fast its own pictures can
 /// move. Footage is not ours: a clip can hold a strobe, lightning or a club light at 10 Hz, and no
 /// rate written in advance covers it. This type watches the frames that are actually shown and
-/// answers the gain the footage may be shown at — 1 while nothing flashes, `engagedGain` while
-/// something does. Ported from the earlier app's limiter with its arithmetic unchanged.
+/// returns an attenuation for the footage. Measured chromatic bursts suppress the footage
+/// entirely. Other triggers still apply the earlier, nonzero gain.
 ///
 /// **What it watches.** The caller hands one frame as a grid of cell means (`cellsPerSide` a
 /// side, row by row): the relative luminance, and — where it has them — the red signal and the
@@ -21,7 +21,8 @@ import Foundation
 /// - **Cells as shown** — the gain the footage has now times the cell: the viewer's own count,
 ///   which also sees what the moving gain itself does.
 /// - **Red**, on the same windows and cells: WCAG counts a second kind of flash, saturated red,
-///   that luminance cannot see. It runs on the red signal at WCAG's red step (20/320).
+///   that luminance cannot see. Keep the older 20/320 signal alongside the newer sampled
+///   CIE 1976 check. Only decoded frames supply chromaticities.
 /// - **Color**, on the same windows and cells at the red steps, and only where the caller hands
 ///   the color cells over — while another picture is drawn with the footage. Over a reddish
 ///   picture a blue or green swing moves the shown red signal while the footage's own stays 0.
@@ -31,13 +32,10 @@ import Foundation
 ///   sum of green and blue, and darker ones need little more. That is the safe side over a
 ///   picture nobody measured, and wrong for footage shown by itself.
 ///
-/// **What it guarantees.** A transition is a signal moving its step against its last extreme, so a
-/// slow fade is one transition, not many. Five inside one second drop the gain to `engagedGain`
-/// on that frame, which is so low that nothing shown through it can be a flash at all. So at most
-/// five transitions show in any second — two and a half flashes, under the three WCAG allows, the
-/// cap's own edge included. The gain climbs back only after `holdSeconds` with no channel at the
-/// count, at `releasePerSecond`, and only on a frame that advanced the clock; footage that goes on
-/// strobing never releases it.
+/// **Response.** Five counted transitions in one rolling second lower the gain on that frame.
+/// Recovery requires a quiet interval and a limited rise. The sampling grid, compositing,
+/// output transfer and actual display limit what can be inferred from these numbers.
+/// This is a risk reduction measure, not a conformance test or a device guarantee.
 ///
 /// That holds where the frame is shown at the gain this type answered for it. A caller that
 /// learns the gain after the frame is already on screen shows every transition inside that delay
@@ -67,7 +65,7 @@ public struct VideoFlashLimit: Sendable {
     public static let windowStep = FlashLimit.generalFlashThreshold * regionCoverage
     /// A cell's move that counts as a transition, on the footage and as shown: the WCAG step.
     public static let cellStep = FlashLimit.generalFlashThreshold
-    /// WCAG's red flash: a change of (R − G − B) × 320 above 20, in linear light.
+    /// Legacy red proxy: a change of (R − G − B) × 320 above 20, in linear light.
     public static let redCellStep = 20.0 / 320.0
     /// The red step over the share of a window a counted flash covers.
     public static let redWindowStep = redCellStep * regionCoverage
@@ -97,7 +95,7 @@ public struct VideoFlashLimit: Sendable {
     /// The finest grid read through the overlapping windows; a finer one is read whole-frame only.
     public static let maxCellsPerSide = 16
 
-    /// The gain to show the footage at now, `engagedGain` … 1.
+    /// The gain to show the footage at now, 0 … 1.
     public private(set) var gain: Double = 1
 
     /// One frame's cell means of linear red, green and blue, each 0 … 1, in the luminance's grid.
@@ -150,7 +148,7 @@ public struct VideoFlashLimit: Sendable {
         return Swift.min(1, redPart + greenPart + bluePart)
     }
 
-    /// WCAG's red signal of an sRGB color: linear R − G − B, never under 0.
+    /// Legacy red signal of an sRGB color: linear R − G − B, never under 0.
     public static func redSignal(red: Double, green: Double, blue: Double) -> Double {
         Swift.max(0, linear(red) - linear(green) - linear(blue))
     }
@@ -352,23 +350,59 @@ public struct VideoFlashLimit: Sendable {
         }
     }
 
+    /// Keep a saturated endpoint over intermediate hues, and the far endpoint on the
+    /// return. Comparing adjacent frames alone misses a gradual out-and-back transition.
+    private struct RedEdge: Sendable {
+        typealias Point = VideoFlashCells.Chromaticity
+        var anchor: Point
+        private static let red = Point(red: 1, green: 0, blue: 0)
+
+        mutating func registers(_ sample: Point) -> Bool {
+            let saturated = anchor.saturated || sample.saturated
+            if saturated && anchor.squaredDistance(to: sample) > 0.2 * 0.2 {
+                anchor = sample
+                return true
+            }
+            if sample.saturated != anchor.saturated {
+                if sample.saturated { anchor = sample }
+            } else {
+                let closer = sample.squaredDistance(to: Self.red) < anchor.squaredDistance(to: Self.red)
+                if closer == sample.saturated { anchor = sample }
+            }
+            return false
+        }
+    }
+
     private struct PatternPixel: Sendable {
         var luminance: PixelEdge
         var red: PixelEdge
+        var chroma: RedEdge
     }
 
     private var patternPixels: [PatternPixel] = []
     private var patternTransitions = Channel(step: 1)
+    private var chromaticTransitions = Channel(step: 1)
 
     /// Count an area-wide transition even when half the samples brighten while the other
     /// half darken. Small unrelated changes and a stationary high-contrast pattern stay quiet.
     private mutating func countPattern(_ samples: [VideoFlashCells.PatternSample], at time: Double) {
         guard samples.count == patternPixels.count else {
-            patternPixels = samples.map { PatternPixel(luminance: PixelEdge($0.luminance), red: PixelEdge($0.red)) }
+            patternPixels = samples.map {
+                PatternPixel(luminance: PixelEdge($0.luminance), red: PixelEdge($0.red), chroma: RedEdge(anchor: $0.chroma))
+            }
             return
         }
+        // Each 8×8 sample tile is tested locally. Opposing changes add even when
+        // their colours cancel in the means. This is a heuristic, not a visual angle.
         var luminanceChanges = 0, redChanges = 0
+        var tiles = SIMD16<UInt8>(repeating: 0)
+        let side = VideoFlashCells.patternSide
+        let tile = side / 4
         for index in samples.indices {
+            if patternPixels[index].chroma.registers(samples[index].chroma) {
+                let id = (index / side / tile) * 4 + (index % side) / tile
+                tiles[id] += 1
+            }
             if patternPixels[index].luminance.registers(samples[index].luminance, step: Float(Self.cellStep)) {
                 luminanceChanges += 1
             }
@@ -376,6 +410,7 @@ public struct VideoFlashLimit: Sendable {
                 redChanges += 1
             }
         }
+        if Int(tiles.max()) >= tile * tile / 4 { chromaticTransitions.mark(time) }
         if Swift.max(luminanceChanges, redChanges) >= Int(Double(samples.count) * Self.regionCoverage) {
             patternTransitions.mark(time)
         }
@@ -436,8 +471,13 @@ public struct VideoFlashLimit: Sendable {
             }
         }
 
-        if busiest >= Self.engageTransitions {
-            gain = Self.engagedGain
+        // Scaling all linear channels leaves u′v′ unchanged. Suppress the footage
+        // instead. A concurrent luminance burst must never lift that suppression.
+        if chromaticTransitions.count(after: windowStart) >= Self.engageTransitions {
+            gain = 0
+            quietSince = nil
+        } else if busiest >= Self.engageTransitions {
+            gain = Swift.min(gain, Self.engagedGain)
             quietSince = nil
         } else {
             let since = quietSince ?? clock

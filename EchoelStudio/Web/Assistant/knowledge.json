@@ -66,17 +66,49 @@
   {
     "id": "motion",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "2be4cc06cfc9f944952f2eaa488d9f43fbad21eb",
+    "revision": "9775f74271013e3741b31546b01386fc9ae5c1f4",
     "path": "EchoelStudio/Core/Sources/EchoelCore/VideoFlashLimit.swift",
-    "sha256": "00c74a153b34c964deff7a463bd2444ce103b62932da63faa19bab95a71e481e",
+    "sha256": "0a08183b0e69eef6b4fe97a0fb3797847d395cad9f5142c881f28b8ce442231f",
     "anchor": "public struct VideoFlashLimit: Sendable {",
     "title": [
-      "Accessible visuals",
-      "Barrierearme Bilder"
+      "Video flashes and flicker",
+      "Blitze und Flimmern im Video"
     ],
     "summary": [
-      "The native video path has a flash limiter. The browser sketch offers a still image with reduced motion.",
-      "Der native Videopfad hat einen Blitzbegrenzer. Bei reduzierter Bewegung zeigt die Webskizze ein Standbild."
+      "The Studio draft samples brightness and colour changes. Repeated saturated red flashes can hide the footage. The sampling grid can miss small patterns. Displays can flicker independently.",
+      "Der Studio-Entwurf prüft Stichproben auf Helligkeits- und Farbwechsel. Bei wiederholten roten Blitzen kann die Videoebene ausgeblendet werden. Kleine Muster können unentdeckt bleiben. Auch das Display selbst kann flimmern."
+    ]
+  },
+  {
+    "id": "octave-colour",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "9775f74271013e3741b31546b01386fc9ae5c1f4",
+    "path": "EchoelStudio/docs/RESONANCE.md",
+    "sha256": "ddb4b9d557cf7252c10d842580d404f95ac67fcb896e35e0497bbd3c1b6ef1b4",
+    "anchor": "## Still pictures and octave colour",
+    "title": [
+      "Echoel Resonance and octave colour",
+      "Echoel Resonance und Oktavfarbe"
+    ],
+    "summary": [
+      "In the draft, choose Still colour or Text only. A 440 Hz reference maps to about 620 nm after 40 doublings. The display mixes RGB. This artistic choice sets the colour, with no blinking required.",
+      "Wähle im Entwurf eine ruhige Farbfläche oder nur Text. Aus 440 Hz ergeben sich nach 40 Verdopplungen rechnerisch etwa 620 nm. Das Display mischt RGB. Die Oktavzuordnung bestimmt den Farbton, ohne das Licht blinken zu lassen."
+    ]
+  },
+  {
+    "id": "held-output",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "9775f74271013e3741b31546b01386fc9ae5c1f4",
+    "path": "EchoelStudio/docs/RESONANCE.md",
+    "sha256": "ddb4b9d557cf7252c10d842580d404f95ac67fcb896e35e0497bbd3c1b6ef1b4",
+    "anchor": "## Separate preview and stage controls",
+    "title": [
+      "Hold stage lights and stop previews",
+      "Bühnenlicht halten und Vorschau stoppen"
+    ],
+    "summary": [
+      "In the Studio draft, use Looks for still Field and Video previews. For lamps use Connections → Light Show → Hold lights. Blackout fades lights down. Test your fixtures separately.",
+      "Im Studio-Entwurf hält „Still Field & Video“ unter „Looks“ die Vorschau ruhig. Für Leuchten wähle Connections → Light Show → Hold lights. Blackout blendet aus. Prüfe die Leuchten separat."
     ]
   }
 ]

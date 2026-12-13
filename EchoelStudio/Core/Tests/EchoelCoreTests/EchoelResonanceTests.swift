@@ -116,6 +116,8 @@ final class EchoelResonanceTests: XCTestCase {
         func forbidden() -> FlowTempo.LivePulse? { XCTFail("Unexpected sensor read"); return nil }
         XCTAssertNil(tint.update(seconds: 0.25, options: options, access: available, reading: forbidden()))
         options.pulseColour = true
+        XCTAssertNil(tint.update(seconds: 0.25, options: options, access: available, reading: forbidden()))
+        options.picture = .wave
         var source = BodyChannel()
         _ = try source.step(.start(.ble, .granted), at: 0)
         var result: Double?

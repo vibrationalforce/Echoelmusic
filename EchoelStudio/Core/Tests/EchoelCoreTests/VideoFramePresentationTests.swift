@@ -34,7 +34,8 @@ final class VideoFramePresentationTests: XCTestCase {
                 }
                 for (first, next) in zip(baselineLuminance, frame.luminance) { XCTAssertEqual(first, next, accuracy: 1e-7) }
                 for (first, next) in zip(baselineRed, frame.red) { XCTAssertEqual(first, next, accuracy: 1e-7) }
-                let expected = tick < VideoFlashLimit.engageTransitions ? 1.0 : VideoFlashLimit.engagedGain
+                let capped = red ? 0.0 : VideoFlashLimit.engagedGain
+                let expected = tick < VideoFlashLimit.engageTransitions ? 1.0 : capped
                 XCTAssertEqual(presentation.gain, expected)
                 XCTAssertEqual(export.add(frame), expected)
             }

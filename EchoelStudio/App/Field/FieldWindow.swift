@@ -236,6 +236,18 @@ struct FieldFullscreen: View {
 /// existing precise controls. A/B restores the exact former device choice, including the meter.
 /// No new sheet, no change to the canonical song, no changes to audio transport.
 struct FieldPatternMenu: View {
+    @AppStorage(FieldView.quietKey) private var quiet = false
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
+
+    @ViewBuilder private var previewControl: some View {
+        if dimFlashes {
+            Text("Dim Flashing Lights keeps previews still.")
+        } else {
+            Toggle("Still Field & Video · incl. external Field", isOn: $quiet)
+                .accessibilityHint("Replaces the Field and Video Window with still views. Lighting and exports are separate.")
+        }
+    }
+
     @AppStorage(FieldPattern.storageKey) private var patternName = FieldPattern.rings.rawValue
     @AppStorage(FieldPattern.blendStorageKey) private var partnerName = ""
     @AppStorage(FieldPattern.blendMixStorageKey) private var mixPercent = FieldPattern.standardMixPercent
@@ -255,13 +267,17 @@ struct FieldPatternMenu: View {
 
     private var meter: FieldMeter { FieldMeter(stored: meterName) }
     private var preset: FieldLookPreset? { FieldLookPreset.matching(choice) }
-    private var title: String { meter == .off ? (preset?.title ?? "Custom Look") : meter.title }
+    private var title: String {
+        if quiet || dimFlashes { return "Still preview" }
+        return meter == .off ? (preset?.title ?? "Custom Look") : meter.title
+    }
 
     var body: some View {
         #if canImport(MetalKit) && canImport(UIKit)
         if MetalField.isAvailable {
             HStack(spacing: Theme.Space.xs) {
                 Menu {
+                    previewControl
                     Section("Quick Looks") {
                         ForEach(FieldLookPreset.allCases, id: \.self) { look in
                             Button {
@@ -332,6 +348,7 @@ struct FieldPatternMenu: View {
                     Image(systemName: "chevron.right")
                 }
                 .buttonStyle(ToolButtonStyle())
+                .disabled(quiet || dimFlashes)
                 .accessibilityLabel("Next Visual Look")
                 .accessibilityHint("Changes only the picture, not the song or audio.")
                 .accessibilityIdentifier("field.nextLook")
@@ -339,6 +356,7 @@ struct FieldPatternMenu: View {
         } else {
             // The ring fallback and the external display remain reachable without a GPU.
             Menu {
+                previewControl
                 Picker("Show", selection: $meterName) {
                     ForEach(FieldMeter.allCases, id: \.rawValue) { mode in
                         Text(mode.title).tag(mode.rawValue)

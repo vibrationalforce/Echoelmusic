@@ -18,6 +18,9 @@ struct ResonancePage: View {
     @Environment(ProjectStore.self) private var store
     @Environment(\.scenePhase) private var phase
     @Environment(\.isSceneCaptured) private var captured
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
+    private var reduced: Bool { reduceMotion || dimFlashes }
     @State private var choices = R.Options()
     @State private var target = Anchor.room
     @State private var running = false
@@ -89,6 +92,9 @@ struct ResonancePage: View {
         .navigationTitle("Echoel Resonance")
         .navigationBarTitleDisplayMode(.inline)
         .privacySensitive()
+        .onChange(of: reduced, initial: true) {
+            if reduced && !running && choices.picture == .wave { choices.picture = .still }
+        }
         .onChange(of: phase) { if phase != .active { stop(nil) } }
         .onChange(of: captured) { if captured { stop(nil) } }
         .onChange(of: access.allows(choices)) { if running && !access.allows(choices) { stop("Session interrupted.") } }
@@ -119,6 +125,7 @@ struct ResonancePage: View {
                 choice("Follow Studio or Jam", .transport)
                 NoteText(modeHelp)
             }
+            pictureChoices
             if choices.mode == .solo {
                 EchoelSection("Where to place your attention") {
                     ForEach(Anchor.allCases, id: \.self) { item in
@@ -138,10 +145,6 @@ struct ResonancePage: View {
                     if choices.sound {
                         musicChoices
                         NoteText("Check the output and start at low volume. People nearby may hear the sound.")
-                    }
-                    if choices.mode == .solo {
-                        Toggle("Colour from live pulse", isOn: $choices.pulseColour).frame(minHeight: 52)
-                        NoteText("Uses an already active strap or camera on this screen only. A missing signal gives a neutral colour. This control never starts a sensor.")
                     }
                 }
             }
@@ -164,6 +167,29 @@ struct ResonancePage: View {
             }
         }
         .echoelList()
+    }
+
+    private var pictureChoices: some View {
+        EchoelSection("Picture") {
+            pick("Still colour", selected: choices.picture == .still) { choices.picture = .still }
+            pick("Text only", selected: choices.picture == .text) { choices.picture = .text }
+            if reduced {
+                NoteText("Your display settings keep this picture still.")
+            } else {
+                pick("Slow movement", selected: choices.picture == .wave) { choices.picture = .wave }
+            }
+            if choices.picture != .text {
+                Text("Colour reference").accessibilityAddTraits(.isHeader)
+                ForEach(R.Reference.allCases, id: \.self) { tone in
+                    pick(tone.label, selected: choices.reference == tone) { choices.reference = tone }
+                }
+                NoteText("A fixed note from Stereo wave sets the colour. The wavelength is calculated. The screen mixes RGB. This choice changes only the picture.")
+            }
+            if !reduced && choices.picture == .wave && choices.mode == .solo {
+                Toggle("Colour from live pulse", isOn: $choices.pulseColour).frame(minHeight: 52)
+                NoteText("Uses an already active strap or camera on this screen only. Colour glides back to your reference when the signal drops. This control never starts a sensor.")
+            }
+        }
     }
 
     @ViewBuilder private var musicChoices: some View {

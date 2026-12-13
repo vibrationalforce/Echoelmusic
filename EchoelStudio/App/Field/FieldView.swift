@@ -9,8 +9,8 @@ import UIKit
 /// the GPU draws it (`MetalFieldView`, the earlier app's proven renderer); anywhere else the Canvas
 /// does (`FieldCanvasView`). Both draw from the ONE `FieldFrame` snapshot, built by
 /// `FieldFrame.current(store:engine:)` from where the speaker plays the song — one timebase, no
-/// second clock — and every brightness passes the `FlashLimit`, so neither flashes more than three
-/// times a second.
+/// second clock. The individual controls have limits. For a still preview bypass the
+/// generators, meters, touch effects and readout entirely.
 /// Calm by design: nothing on screen that the song or the body does not carry.
 ///
 /// The picture is the musician's choice (`FieldPattern`, kept on this device): the rings, the
@@ -18,6 +18,9 @@ import UIKit
 /// Dish, Water, Aurora, Depth — and a second look blended over it. They need the GPU; the Canvas
 /// draws the rings.
 struct FieldView: View {
+    nonisolated static let quietKey = "studio.stillFieldAndVideo"
+    @AppStorage(FieldView.quietKey) private var quiet = false
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(FieldPattern.storageKey) private var patternName = FieldPattern.rings.rawValue
     @AppStorage(FieldPattern.blendStorageKey) private var partnerName = ""
@@ -36,6 +39,16 @@ struct FieldView: View {
         let meter = FieldMeter(stored: meterName)
         if !onStage, ExternalFieldStage.shared.isShowing {
             ExternalFieldNotice()
+        } else if quiet || dimFlashes {
+            let colour = EchoelResonance.Reference.d.colour
+            ZStack {
+                Theme.Color.background
+                Circle().fill(Color(.sRGBLinear, red: colour.red, green: colour.green,
+                                    blue: colour.blue, opacity: 1))
+                    .scaleEffect(0.42)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Still Field")
         } else if meter != .off {
             FieldMeterView(meter: meter, reduceMotion: motionReduced)
         } else {

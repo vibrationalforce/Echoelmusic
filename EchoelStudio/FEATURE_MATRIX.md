@@ -621,7 +621,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-096 `PARTIAL` — entry=App/Views/StudioView.swift:1740 tests=EDLExportTests Resolve import not observed
 - ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1765, App/Views/StudioView.swift:1775 Resolve import of the exported files not observed
 - ST-114 `PINNED_CORE` — path=EngineCore clock ring tests=ClockStopOverflowTests no mioXL or other DIN/USB device observed
-- ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:385 A/V delay on the external display not measured
+- ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:403 A/V delay on the external display not measured
 - ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:105, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path from this door to store.perform and its tests not traced
 - ST-132 `PARTIAL` — entry=App/Views/CompareRow.swift:88 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests comparisons live for the session only; the buttons carry no fixed label text
 - ST-133 `NOT_FOUND` — door=App/Views/StudioView.swift:1641 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false not on sale
@@ -663,8 +663,8 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-169 `DOOR_ONLY` — door=App/Views/EffectsView.swift:138 path from this door to store.perform and its tests not traced
 - ST-170 `DOOR_ONLY` — door=App/Views/EffectsView.swift:278 path from this door to store.perform and its tests not traced
 - ST-171 `DOOR_ONLY` — door=App/Views/StudioView.swift:1736 path from this door to store.perform and its tests not traced
-- ST-172 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:306, App/Field/FieldWindow.swift:342 Meter picker found in the Metal and fallback menus. Replay and output validation remain open.
-- ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:298, App/Field/FieldWindow.swift:292 path from this door to store.perform and its tests not traced
+- ST-172 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:322, App/Field/FieldWindow.swift:360 Meter picker found in the Metal and fallback menus. Replay and output validation remain open.
+- ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:314, App/Field/FieldWindow.swift:308 path from this door to store.perform and its tests not traced
 - ST-174 `DOOR_ONLY` — door=App/Views/StudioView.swift:1775 path from this door to store.perform and its tests not traced
 - ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1794, App/Views/StudioView.swift:1798 path from this door to store.perform and its tests not traced
 - ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1556, App/Views/StudioView.swift:1564 path from this door to store.perform and its tests not traced

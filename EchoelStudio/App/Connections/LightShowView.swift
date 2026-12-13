@@ -43,17 +43,24 @@ struct LightShowView: View {
                 Spacer(minLength: Theme.Space.s)
                 LiveCueLine()
             }
+            Toggle(isOn: Binding(get: { connections.holdLights }, set: { connections.setHoldLights($0) })) {
+                Label("Hold lights", systemImage: "pause.circle")
+                    .frame(minHeight: 52)
+            }
+            .accessibilityHint("Holds the current live output. Cues keep running. Blackout takes priority.")
             Toggle(isOn: Binding(get: { connections.blackout }, set: { connections.setBlackout($0) })) {
                 Label("Blackout", systemImage: "lightbulb.slash")
                     .foregroundStyle(Theme.Color.text)
             }
-            .accessibilityHint("Every light fades to dark; moving heads keep their position.")
+            .frame(minHeight: 52)
+            .accessibilityHint("Fades live lights to dark and holds position. Release Hold lights to resume.")
         }
     }
 
     private var outputNote: String {
         var parts = ["The rig plays through the Art-Net and sACN connections on the page before; switch one on to send. Universe 1 is the universe set there, universe 2 the one after it."]
-        parts.append("Every light changes at most three times a second, whatever a cue or GO asks; a fixture's own strobe channel stays off.")
+        parts.append("Hold lights keeps live levels and position while cues advance. UV and strobe fixtures fade out. Release Hold lights to follow cues again. Export is unchanged.")
+        parts.append("The app limits channel changes. Check each fixture’s profile and actual light output for flicker.")
         if lighting.fixtures.isEmpty { parts.append("Without fixtures, the connections light the one fixture they describe.") }
         return parts.joined(separator: " ")
     }

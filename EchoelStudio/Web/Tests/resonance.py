@@ -151,6 +151,7 @@ def simulated_clock(browser, out):
             p.evaluate("([host,d])=>linkFixture(host,d)", [host,offset])
             p.select_option("#r-mode","jam")
             assert p.is_hidden("#r-target-row") and p.is_hidden("#r-sound-row")
+            p.select_option("#r-picture","wave")
             p.click("#r-start")
             assert p.is_visible("#r-stop")
             assert p.inner_text("#r-cue")=="Phrase · rising"
@@ -174,6 +175,61 @@ def simulated_clock(browser, out):
             p.close()
 
 
+def pictures(browser, path):
+    page = browser.new_page(viewport={"width":320,"height":620}, reduced_motion="no-preference")
+    page.set_default_timeout(4000)
+    page.goto(path.as_uri())
+    assert page.input_value("#r-picture") == "still"
+    assert page.is_hidden("#r-freeze")
+    def orb():
+        return page.locator("#r-orb").evaluate(
+            "e=>[getComputedStyle(e).transform,getComputedStyle(e).backgroundImage]")
+    for hz, up, nm, rgb in [(147,42,464,"84 88 219"),(220,41,620,"154 84 89"),
+                            (330,41,413,"127 84 175"),(440,40,620,"154 84 89")]:
+        page.select_option("#r-tone", str(hz))
+        label=page.inner_text("#r-spectrum")
+        assert f"+{up} " in label and f"{nm} nm" in label
+        assert page.eval_on_selector("#r-orb","e=>e.style.getPropertyValue('--tone')") == rgb
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("#r-start")
+    initial = orb()
+    page.wait_for_timeout(380)
+    assert orb()==initial and page.is_hidden("#r-freeze")
+    page.click("#r-stop")
+    assert page.input_value("#r-tone")=="147"
+    page.select_option("#r-picture", "depth")
+    page.click("#r-start")
+    assert page.is_visible("#r-display.depth") and page.is_hidden("#r-freeze")
+    assert not page.evaluate("document.getAnimations().length")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("#r-stop")
+    page.select_option("#r-picture", "none")
+    page.click("#r-start")
+    assert page.is_hidden("#r-halo") and page.is_visible("#r-stop")
+    assert page.is_visible("#r-cue") and page.is_hidden("#r-spectrum")
+    page.click("#r-stop")
+    for system in [True,False]:
+        page.select_option("#r-picture","wave")
+        page.click("#r-start")
+        first = orb()
+        page.wait_for_timeout(500)
+        assert orb()!=first
+        assert page.locator("#r-freeze").bounding_box()["height"] >= 48
+        if system:
+            page.emulate_media(reduced_motion="reduce")
+            page.wait_for_selector("#r-freeze",state="hidden")
+            page.emulate_media(reduced_motion="no-preference")
+        else:
+            page.click("#r-freeze")
+            assert page.evaluate("document.activeElement.id==='r-stop'")
+        frozen=orb()
+        page.wait_for_timeout(320)
+        assert orb()==frozen and page.is_hidden("#r-freeze")
+        page.click("#r-stop")
+        assert page.input_value("#r-picture")=="still"
+    page.close()
+
+
 def main(args):
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         settings = {"executable_path":args.chromium} if args.chromium else {}
@@ -185,6 +241,7 @@ def main(args):
             cmd=[sys.executable, root / ("private.py" if private else "standalone.py"),out]
             subprocess.run(cmd+(["--lang","de"] if private else []),check=True)
             exercise(browser,out,private,args.offline_sound)
+            pictures(browser,out)
             print(args.engine, "private" if private else "World Jam", "passed")
         simulated_clock(browser,out)
         browser.close()
