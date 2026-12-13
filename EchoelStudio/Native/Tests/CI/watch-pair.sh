@@ -112,20 +112,26 @@ ready = state["runID"] == sys.argv[2] and state["sessionActivated"] and state["i
 sys.exit(0 if ready and state[sys.argv[3]] else 1)
 PYTHON
 }
-phone_output=$(xcrun simctl launch --terminate-running-process "$phone" "$phone_bundle" \
-  -studio.watch.remote.enabled YES --watch-transport-run "$run_id")
-echo "$phone_output"
-phone_pid=${phone_output##*: }
-for ((i=0; i<150; i++)); do
-  if phone_reports isPaired; then break; fi
-  if ! kill -0 "$phone_pid" 2>/dev/null; then break; fi
-  sleep 2
-done
-if ! phone_reports isPaired; then
-  echo "::error::Studio failed to activate its paired Watch session for run $run_id."
-  exit 1
-fi
-echo "iPhone confirmed its active paired session for run $run_id."
+start_phone() {
+  local phone_output i
+  # First activation and the single recovery launch both need a fresh report.
+  rm -f "$phone_state"
+  phone_output=$(xcrun simctl launch --terminate-running-process "$phone" "$phone_bundle" \
+    -studio.watch.remote.enabled YES --watch-transport-run "$run_id")
+  echo "$phone_output"
+  phone_pid=${phone_output##*: }
+  for ((i=0; i<150; i++)); do
+    if phone_reports isPaired; then break; fi
+    if ! kill -0 "$phone_pid" 2>/dev/null; then break; fi
+    sleep 2
+  done
+  if ! phone_reports isPaired; then
+    echo "::error::Studio failed to activate its paired Watch session for run $run_id."
+    exit 1
+  fi
+  echo "iPhone confirmed its active paired session for run $run_id."
+}
+start_phone
 # Give WatchConnectivity a foreground launch to register the newly installed companion.
 # Register WCSession without queuing disposable status polls ahead of the acceptance client.
 if ! phone_reports watchAppInstalled; then
@@ -139,6 +145,17 @@ if ! phone_reports watchAppInstalled; then
     cat "$phone_state"
     xcrun simctl shutdown "$watch"
     xcrun simctl bootstatus "$watch" -b
+    # A Watch-only reboot can leave the phone with its pre-install WCSession.
+    # Register first, then activate a fresh phone session before any command.
+    xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --register-watch-transport
+    start_phone
+    for ((i=0; i<15; i++)); do
+      if phone_reports watchAppInstalled; then break; fi
+      sleep 2
+    done
+    if ! phone_reports watchAppInstalled; then
+      echo "::warning::Companion still unreported after registration. Require both transport receipts."
+    fi
   fi
 fi
 # A system-initiated launch after installation can leave an earlier test-only receipt.
@@ -159,17 +176,7 @@ for ((i=0; i<120; i++)); do
   fi
   if [[ -s "$receipt" ]]; then
     cat "$receipt"
-    python3 - "$receipt" "$run_id" <<'PYTHON'
-import json
-import sys
-import uuid
-with open(sys.argv[1]) as source:
-    result = json.load(source)
-assert uuid.UUID(result["runID"]) == uuid.UUID(sys.argv[2]), result
-assert result["stage"] == "completed" and result["passed"] is True, result
-assert result["play"]["playing"] is True and result["stop"]["playing"] is False, result
-assert uuid.UUID(result["play"]["id"]) != uuid.UUID(result["stop"]["id"]), result
-PYTHON
+    python3 EchoelStudio/Native/Tests/CI/watch_receipt.py "$receipt" "$phone_state" "$run_id"
     exit 0
   fi
   sleep 2

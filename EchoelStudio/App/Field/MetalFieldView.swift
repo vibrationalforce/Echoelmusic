@@ -232,7 +232,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     }
 
     /// The looks' numbers, read by the shader at buffer 2 — mirrored by BYTE LAYOUT in the MSL
-    /// `Look` struct (fifteen `float`): changed in both places in one commit. All zero draws the
+    /// `Look` struct (27 scalar `float` values): changed in both places in one commit. All zero draws the
     /// rings alone; the video layer binds the film's looks (`FieldExport.film`).
     private struct LookUniforms {
         var primary: Float = 0
@@ -251,6 +251,18 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
         var fold: Float = 1
         /// 1 − the fold's fade light, so all-zero uniforms still draw at full light.
         var foldDark: Float = 0
+        var cloud0: Float = 0
+        var cloud1: Float = 0
+        var cloud2: Float = 0
+        var cloud3: Float = 0
+        var cloud4: Float = 0
+        var cloud5: Float = 0
+        var cloud6: Float = 0
+        var cloud7: Float = 0
+        var cloud8: Float = 0
+        var cloud9: Float = 0
+        var cloud10: Float = 0
+        var cloud11: Float = 0
 
         init() {}
 
@@ -271,6 +283,18 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
             auroraRays = Float(shown.auroraRays)
             fold = Float(shown.fold)
             foldDark = Float(1 - shown.foldLight)
+            cloud0 = shown.clouds.weights[0]
+            cloud1 = shown.clouds.weights[1]
+            cloud2 = shown.clouds.weights[2]
+            cloud3 = shown.clouds.weights[3]
+            cloud4 = shown.clouds.weights[4]
+            cloud5 = shown.clouds.weights[5]
+            cloud6 = shown.clouds.weights[6]
+            cloud7 = shown.clouds.weights[7]
+            cloud8 = shown.clouds.weights[8]
+            cloud9 = shown.clouds.weights[9]
+            cloud10 = shown.clouds.weights[10]
+            cloud11 = shown.clouds.weights[11]
         }
     }
 
@@ -313,18 +337,21 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     /// Switches the picture and its blend; every look but the rings listens to the master while it
     /// is drawn, and only then.
     @MainActor
-    func setLooks(primary: FieldPattern, partner next: FieldPattern?, mix: Double, fold: Int = 1) {
-        foldSegments = FieldFold.segments(stored: fold)
+    func setLooks(primary: FieldPattern, partner requested: FieldPattern?, mix: Double, fold: Int = 1) {
+        let choice = FieldLookChoice(primary: primary, partner: requested, mix: mix, fold: fold)
+        let next = choice.partner
+        foldSegments = choice.fold
         if pattern != primary {
             pattern = primary
-            chladniMotion = ChladniMotion()
+            // The old primary remains visible during its fade. Keep the plate's state until
+            // the guarded look motion has switched it, rather than resetting it under a lit image.
             DiagnosticLog.app.note("field: pattern", [("look", primary.shaderIndex)])
         }
         if partner != next {
             partner = next
             DiagnosticLog.app.note("field: blend", [("look", next?.shaderIndex ?? -1)])
         }
-        mixShare = mix.isFinite ? Swift.min(Swift.max(mix, 0), 1) : 0
+        mixShare = choice.mix
         let listens = primary.listensToSound || (next?.listensToSound ?? false)
         let wanted = listens ? engine : nil
         if listeningTo !== wanted {
@@ -519,7 +546,8 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
                                     drive: heard.drive, tonicHz: frame.tonicHz, fieldPhase: shown.fieldPhase,
                                     after: seconds, still: still, patternScale: detail.patternScale,
                                     beat: frame.tuningBeat, bars: frame.bars, keyMask: frame.keyMask,
-                                    fold: foldSegments)
+                                    fold: foldSegments,
+                                    cloudInput: .init(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes, count: peaks.count))
         // What no shown look reads is set to rest, so an unshown moiré's drift does not redraw a
         // picture that has not changed.
         look = LookUniforms(looks.onScreen)

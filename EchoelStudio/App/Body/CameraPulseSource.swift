@@ -126,6 +126,7 @@ final class CameraPulseSource {
         }
         generation &+= 1
         let run = generation
+        suspended = false
         carry(arbitration.choosePulse())
         if takeHoldsCamera {
             // Production wins: the pulse is on, and waits for the camera.
@@ -233,7 +234,7 @@ final class CameraPulseSource {
             cue = .cameraDenied
             return
         }
-        let capture = self.capture ?? makeCapture()
+        let capture = makeCapture(run: run)
         self.capture = capture
         do {
             try await capture.start(epoch: run)
@@ -264,10 +265,11 @@ final class CameraPulseSource {
         log.notice("camera pulse started")
     }
 
-    private func makeCapture() -> CameraCapture {
+    private func makeCapture(run: UInt64) -> CameraCapture {
         CameraCapture { [weak self] event in
             Task { @MainActor [weak self] in
-                self?.cameraEvent(event)
+                guard let self, self.generation == run else { return }
+                self.cameraEvent(event)
             }
         }
     }
@@ -280,11 +282,10 @@ final class CameraPulseSource {
         capture?.setTorch(false)
         capture?.unlockExposure()
         capture?.stop()
+        capture = nil
         analyzer.reset()
         exposure.reset()
-        for source in Self.feeds { output?.set(source, nil) }
-        gliding = [:]
-        if !measuring.isEmpty { measuring = [] }
+        clearMeasured()
     }
 
     private func forgetTake() {
@@ -323,8 +324,10 @@ final class CameraPulseSource {
             // let the policy re-lock on the finger as it is now; the window re-acquires from clean.
             capture?.unlockExposure()
             exposure.sessionReset()
-            analyzer.rearmFrameRateAdaptation()
-            analyzer.resetForRecovery(keepEstimate: false)
+            analyzer.reset()
+            analyzer.start()
+            tick = 0
+            cue = .coverLens
             if status != .measuring { status = .measuring }
         case .failed(let reason):
             noteLifecycle(lifecycle.measures(false, at: nowMilliseconds, losing: .failed))
@@ -374,16 +377,18 @@ final class CameraPulseSource {
         guard status == .measuring else { return }
 
         let trusted = PulseTrust.isTrustworthy(confidence: analyzer.confidence, autoStrength: analyzer.autoStrength)
-        steerExposure(capture, trusted: trusted)
+        // Exposure policy ticks must not repeatedly count one frozen camera image.
+        if !drained.isEmpty { steerExposure(capture, trusted: trusted) }
         let uptime = ProcessInfo.processInfo.systemUptime
         let measuredAt = analyzer.trustedMeasurementTime(at: uptime)
-        updateCue(trusted: measuredAt != nil)
+        let enoughFrames = loopTicks < 50 || inboundRate >= Self.minMeasurableInboundHz
+        updateCue(trusted: measuredAt != nil && enoughFrames)
 
         tick += 1
         guard tick % Self.publishEveryTicks == 0 else { return }
         // A camera throttled to a trickle cannot carry the pulse band: publish nothing, and the
         // channel runs stale by itself.
-        guard loopTicks < 50 || inboundRate >= Self.minMeasurableInboundHz else { return }
+        guard enoughFrames else { return }
         guard let measuredAt else { return }
         let bpm = analyzer.estimatedBPM
         let quality = PulseTrust.quality(confidence: analyzer.confidence, autoStrength: analyzer.autoStrength)

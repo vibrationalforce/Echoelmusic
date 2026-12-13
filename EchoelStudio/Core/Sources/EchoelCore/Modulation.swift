@@ -159,3 +159,20 @@ public enum Modulation {
         Double(BarWeave.row(bar, seed: seed).nonzeroBitCount) / Double(BarWeave.width)
     }
 }
+
+extension Modulation {
+    /// Resolve against the live song at the time of the tap. Opening a menu is not an edit.
+    /// A muted route still owns its pair. Existing intentional stacks remain individually editable.
+    public enum Pair: Equatable, Sendable {
+        case existing([ModulationRoute])
+        case available
+        case full
+    }
+
+    public static func pair(_ source: ModulationSource, to target: ParameterAddress,
+                            in routes: [ModulationRoute]) -> Pair {
+        let found = routes.filter { $0.source == source && $0.target == target }
+        if !found.isEmpty { return .existing(found) }
+        return routes.count < routeLimit ? .available : .full
+    }
+}

@@ -4,6 +4,22 @@
 Sie steht bewusst VOR den Templates in dieser Pipeline, weil das Grundproblem von
 Marketing-Content nicht das Format ist, sondern die Behauptung.
 
+## Menschliche Urheberschaft · 12. Dezember 2026
+
+**Der Mensch schafft das Werk. Unsere Werkzeuge fördern seine Kreativität.
+Keine KI-generierten Demos oder Produkte.** Das gilt auch für kostenlose Hörproben,
+Videos, Bilder, Presets und Packs. Ein Prompt, eine nachträgliche Auswahl oder die
+Freigabe allein reichen nicht. Assistive Bedienung und technische Hilfen stehen
+allen offen. Maßgeblich sind die menschlichen Gestaltungsentscheidungen.
+
+Vor einer Verwendung intern festhalten, wer das Ausgangsmaterial geschaffen hat,
+welche Entscheidungen die Person getroffen hat und wofür die Nutzung freigegeben ist.
+Bei unklarer Herkunft bleibt das Material gesperrt. Messsignale, Simulationen und
+automatisch erzeugte Testdaten bleiben technische Prüfmittel. Ein Nachweis über den
+App-Build ersetzt den Herkunftsnachweis des Werks nicht und umgekehrt.
+
+Siehe [Produktgrundsatz zur Urheberschaft](../docs/dev/FOUNDER_PRODUCT_LAW.md#human-authorship-founder-decision-2026-12-12).
+
 Zwei ganze Arbeitszyklen (#158, #192) wurden damit verbracht, EINE falsche Behauptung
 wieder aus acht Dateien und ~25 Stellen der Website zu entfernen. Ein weiterer (#184)
 entfernte zwölf falsche Behauptungen aus dem App-Store-Text — dort ist eine falsche

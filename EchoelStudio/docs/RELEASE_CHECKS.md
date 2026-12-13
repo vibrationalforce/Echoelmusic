@@ -1,0 +1,40 @@
+# Release checks for Echoelmusic
+
+The release branch combines the workstation and the website. A draft can build and run checks without signing, uploading to TestFlight or opening sales. Build 10101 predates these changes.
+
+## Reproduce the checks
+
+Use a checkout with history. The device ledger checks historic release commits and the assistant verifies the exact sources behind its five public answers.
+
+```bash
+bash EchoelStudio/Support/CI/release_checks.sh
+for package in Core DSP Engine; do
+  swift test --package-path "EchoelStudio/$package" || exit 1
+done
+bash EchoelStudio/Native/Tests/WatchStatusDelivery/check.sh
+for browser in chromium firefox webkit; do
+  bash EchoelStudio/Support/CI/release_web.sh "$browser" || exit 1
+done
+```
+
+The browser tests use Python Playwright, the selected engines and ffmpeg. Each engine runs eight journeys. The headless Firefox path can report a missing audio device and must keep the recovery button usable. Check the log for playback evidence. The monitor uses intercepted providers. It cannot verify a broadcast account.
+
+| Check | What stops promotion | What still needs observation |
+|---|---|---|
+| Studio integration | A stale [feature ledger](../FEATURE_MATRIX.md), missing format assignment, changed Audio Unit identity, new static render finding, unreviewed knowledge card, mismatched web resource or invalid beta and sales evidence | Device latency and audio dropouts at the intended sample rate and buffer size |
+| Swift packages | Core, DSP or Engine failure on Linux or the macOS host | Apple GPU shader compilation and readback if skipped by the runner |
+| iOS application | Simulator build, extension inventory, launch or unsigned device build failure | Touch and VoiceOver on iPhone and iPad, including scrolling past values without editing them, EchoelAI, Loopmaker in an AU host, and Genesis preview, discard, commit and undo |
+| Mac application | Built extension inventory mismatch, wrong stereo timing, missing wet signal, incorrect bypass or corrupted prior output after failure | Audition in independent hosts, automation and reopening saved sessions |
+| Watch | Wrong pairing, mismatched run or command IDs, missing or unordered Play and Stop receipts | Real paired Watch, cold starts, app switching and reconnection |
+| Other Apple platforms | Media reference, native tvOS or visionOS role, or shared package build failure | External monitor sync and spatial placement on hardware |
+| Web | Mixer round trip, bilingual assistant, audiovisual sketch, monitor, guide, keyboard navigation or storefront journey fails | Real audio output and accessibility on supported devices |
+
+## Read the evidence
+
+The [format inventory](../PLUGIN_FORMAT_MATRIX.md) assigns 196 actions to 13 families. The four instruments include Loopmaker. Forty effects and a legacy alias bring the source inventory to 45 identities. Both Apple extension builds check every identity. Proposed modules, desktop adapters and video interfaces have separate acceptance criteria. Desktop package verification stays in its own repository.
+
+The render comparison uses the 33 static matches at main revision `8adc6e4b`. It counts matching expressions by file, function and class so removing one cannot hide a different addition. Each new match needs inspection. Existing matches include offline work. Measure live p99 and maximum callback time independently. To inspect the current list, run `python3 EchoelStudio/Support/CI/render_hazards.py`.
+
+The simulator may report an installed watch late. The harness registers the companion again after a reboot and reopens the phone once before testing. Success requires matching command results from both devices in the same run. A session activation alone cannot pass.
+
+Review each workflow for the candidate revision. A cancelled, missing or failed run leaves the affected platform open. TestFlight uses its own exact-revision Studio check. A PR merge simulation cannot replace that check. Before broad availability, confirm individual access, actual installation, song compatibility and device results. The website retains its separate beta, purchase and publication decisions.

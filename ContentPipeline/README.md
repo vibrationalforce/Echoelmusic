@@ -21,6 +21,10 @@ dieselbe Grenze, die für die `echoel-marketing`-Skill gilt.
 
 ## Ablauf
 
+Vor dem ersten Schritt gilt der [Grundsatz zur menschlichen Urheberschaft](CLAIMS.md#menschliche-urheberschaft--12-dezember-2026).
+Nur menschlich geschaffene, für den jeweiligen Einsatz freigegebene Werke kommen
+als Demo oder Produkt infrage. Ungeklärtes Material bleibt außerhalb der Pipeline.
+
 1. **`CLAIMS.md` gegen `CLAUDE.md` „CURRENT STATE" prüfen.** Das Repo verliert und
    gewinnt Fähigkeiten schnell — die Drums verschwanden an einem Tag, der AUv3-Zweig
    an einem anderen. Ein Skript aus der letzten Woche kann heute falsch sein.

@@ -31,6 +31,8 @@ public enum FieldPattern: String, CaseIterable, Sendable {
     /// (`FieldLook.film`) — thin at the top and black where it is thinnest, thick and pale below,
     /// swirled slowly, and rippled by the sounding pitch as loud as the sound is.
     case film
+    /// Separate clouds illuminated by the measured partials, on the octave colour circle.
+    case colourClouds
 
     public static let storageKey = "field.pattern"
     /// The pattern blended over the first one (`FieldLookMotion`); absent or unknown is none.
@@ -51,6 +53,7 @@ public enum FieldPattern: String, CaseIterable, Sendable {
         case .moire: "Moiré Beat"
         case .weave: "Weave"
         case .film: "Thin Film"
+        case .colourClouds: "Colour Clouds"
         }
     }
 

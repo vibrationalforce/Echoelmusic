@@ -15,6 +15,10 @@ final class AudioUnitViewController: PluginViewController {
         case OwnPlugin.synth.component, OwnPlugin.legacyBodyVibe.component:
             return try InstrumentAudioUnit(kernel: SynthKernel.self, title: OwnPlugin.synth.component.name,
                                            componentDescription: componentDescription)
+        case OwnPlugin.loopmaker.component:
+            return try InstrumentAudioUnit(kernel: LoopmakerKernel.self, title: OwnPlugin.loopmaker.component.name,
+                help: "Play your own notes or loop a MIDI clip in your host. Choose a pattern under Play to generate notes. In pattern mode, Host MIDI follows a root note or a major or minor triad. For pulse colour, enable Pulse input and route normalized heart rate to CC 74.",
+                componentDescription: componentDescription)
         case OwnPlugin.drums.component:
             return try InstrumentAudioUnit(
                 kernel: DrumKernel.self, title: OwnPlugin.drums.component.name,

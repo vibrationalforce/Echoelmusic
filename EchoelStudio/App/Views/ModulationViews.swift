@@ -55,38 +55,76 @@ struct ModulateMenu: View {
         let measuring = strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
         Menu("Modulate", systemImage: "waveform.path.ecg") {
             Text(Self.measuringLine(measuring, sourceOn: strap.isOn || camera.isOn || health.isOn || phoneMotion.isOn))
+            if camera.isOn, measuring.isEmpty {
+                Text(PulseReading.words(for: camera.status, cue: camera.cue))
+            }
+            BodySourceMenu()
+            if !routes.isEmpty {
+                Section("Your mappings") {
+                    ForEach(routes) { route in
+                        Menu(Self.title(of: route, in: project)) { RouteActions(route: route) }
+                    }
+                }
+            }
             if case .track(let id) = owner, project.track(id)?.kind != .video {
                 Button("Mapping Presets…") { showPresets = true }
             }
-            ForEach(routable, id: \.self) { target in
-                if let descriptor = project.descriptor(for: target) {
-                    Menu(descriptor.title) {
-                        ForEach(Self.sources, id: \.0) { source, title in
-                            let label = "\(title) → \(descriptor.title)\(measuring.contains(source) ? " · measuring" : "")"
-                            // A pair already routed is checked and adds nothing: a second tap used to
-                            // add a second route and quietly double the depth (audit A3 #9). Its row
-                            // in Arrange sets the depth.
-                            if project.modRoutes.contains(where: { $0.source == source && $0.target == target }) {
-                                Button { } label: { Label(label, systemImage: "checkmark") }
-                                    .accessibilityHint("Already routed; its depth is in the row under the track.")
-                            } else {
-                                Button(label) {
-                                    documents.attempt([.setModRoute(ModulationRoute(source: source, target: target, depth: 0.25))],
-                                                      title: "Modulate")
+            // Prefer a live source. Keep every manual mapping available with sensors off.
+            if !measuring.isEmpty {
+                Section("Map a live signal") {
+                    ForEach(Self.sources.filter { measuring.contains($0.0) }, id: \.0) { source, title in
+                        Menu(title) {
+                            ForEach(routable, id: \.self) { target in
+                                if let name = project.descriptor(for: target)?.title {
+                                    pair(source, target, label: name, in: project)
                                 }
                             }
                         }
                     }
                 }
             }
-            if !routes.isEmpty { Divider() }
-            ForEach(routes) { route in
-                Menu(Self.title(of: route, in: project)) { RouteActions(route: route) }
+            if project.modRoutes.count >= Modulation.routeLimit {
+                Text("All mapping slots are in use. Remove a mapping before adding another.")
+            }
+            Section("By destination") {
+                ForEach(routable, id: \.self) { target in
+                    if let descriptor = project.descriptor(for: target) {
+                        Menu(descriptor.title) {
+                            ForEach(Self.sources, id: \.0) { source, title in
+                                pair(source, target, label: title + (measuring.contains(source) ? " · live" : ""), in: project)
+                            }
+                        }
+                    }
+                }
             }
         }
         .disabled(routable.isEmpty)
         .sheet(isPresented: $showPresets) {
             if case .track(let id) = owner { MappingPresetView(track: id) }
+        }
+    }
+
+    @ViewBuilder private func pair(_ source: ModulationSource, _ target: ParameterAddress,
+                                   label: String, in project: Project) -> some View {
+        let generation = store.documentGeneration
+        switch Modulation.pair(source, to: target, in: project.modRoutes) {
+        case .existing(let matches):
+            ForEach(matches) { route in
+                Menu(Self.title(of: route, in: project)) { RouteActions(route: route) }
+            }
+        case .available:
+            Button(label + " · 25%") {
+                let current = store.project
+                guard store.documentGeneration == generation, current.descriptor(for: target) != nil,
+                      Modulation.pair(source, to: target, in: current.modRoutes) == .available else { return }
+                let route = ModulationRoute(source: source, target: target, depth: 0.25)
+                if documents.attempt([.setModRoute(route)], title: "Modulate") {
+                    Theme.Accessibility.announce(Announcement(Self.title(of: route, in: current), priority: .normal))
+                }
+            }
+            .accessibilityHint("Adds a mapping at 25 percent. Adjust it in Your mappings or undo.")
+        case .full:
+            Text(label + " · full")
         }
     }
 
@@ -125,7 +163,9 @@ private struct RouteActions: View {
     }
 
     private func change(_ edit: (inout ModulationRoute) -> Void) {
-        var changed = route
+        // An open menu may outlive undo or a route removal. Do not resurrect it.
+        guard var changed = store.project.modRoutes.first(where: { $0.id == route.id }),
+              changed.source == route.source, changed.target == route.target else { return }
         edit(&changed)
         documents.attempt([.setModRoute(changed)], title: "Modulation")
     }

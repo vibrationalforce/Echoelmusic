@@ -89,6 +89,7 @@ jobs:
           extension="$app/Contents/PlugIns/EchoelMacPlugins.appex/Contents"
           test -x "$extension/MacOS/EchoelMacPlugins"
           /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:AudioComponents:0:subtype' "$extension/Info.plist" | grep -Fx eSyn
+          python3 EchoelStudio/Support/CI/check_plugin_format_matrix.py --built-plist "$extension/Info.plist"
           python3 EchoelStudio/Native/Tests/check_mac_mix.py "$app/Contents/MacOS/Echoelmusic"
       - name: Test native document save, reload and conflict handling
         run: |

@@ -1,0 +1,203 @@
+{
+  "source": "8adc6e4b087f999e13c22c9602c03b9e589d98a2",
+  "findings": [
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/AvatarSource.swift",
+      "allocation",
+      "render",
+      "var levels: [Float] = []"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/OnsetDetector.swift",
+      "allocation",
+      "process",
+      "envelope.append(stepPeak)"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/PulseAnalyzer.swift",
+      "allocation",
+      "process",
+      "beatTimes.removeAll()"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/PulseAnalyzer.swift",
+      "allocation",
+      "process",
+      "rawIntervalsMs.removeAll()"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/PulseAnalyzer.swift",
+      "allocation",
+      "process",
+      "recentBPMs.removeAll()"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/PulseAnalyzer.swift",
+      "allocation",
+      "process",
+      "rrIntervalsMs.removeAll()"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/PulseAnalyzer.swift",
+      "allocation",
+      "process",
+      "rrSegments.removeAll()"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/PulseAnalyzer.swift",
+      "allocation",
+      "processPulseSignal",
+      "filteredRedSignal.append(filtered)"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/PulseAnalyzer.swift",
+      "allocation",
+      "processPulseSignal",
+      "rawRedSignal.append(red)"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/PulseAnalyzer.swift",
+      "allocation",
+      "processPulseSignal",
+      "signalTimestamps.append(timestamp)"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/TimeStretch.swift",
+      "allocation",
+      "render",
+      "var out = [Float](repeating: 0, count: total)"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/TimeStretch.swift",
+      "allocation",
+      "render",
+      "var result = [Float](repeating: 0, count: outputCount)"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/TimeStretch.swift",
+      "allocation",
+      "render",
+      "var weight = [Float](repeating: 0, count: total)"
+    ],
+    [
+      "EchoelStudio/DSP/Sources/EchoelDSP/TimeStretch.swift",
+      "collection_op",
+      "render",
+      "let window = (0..<n).map { (i: Int) -> Float in Float(0.5 - 0.5 * cos(2 * Double.pi * Double(i) / Double(n))) }"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/ADMExport.swift",
+      "allocation",
+      "renderPart",
+      "if bytes.count != size { bytes = [UInt8](repeating: 0, count: size) }"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/ADMExport.swift",
+      "allocation",
+      "renderPart",
+      "var bytes: [UInt8] = []"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/ADMExport.swift",
+      "file_io",
+      "renderPart",
+      "_ = FileManager.default.createFile(atPath: url.path, contents: nil)"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/ADMExport.swift",
+      "file_io",
+      "renderPart",
+      "let handle = try FileHandle(forWritingTo: url)"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/ADMExport.swift",
+      "file_io",
+      "renderPart",
+      "try handle.write(contentsOf: bytes)"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/EngineCore.swift",
+      "collection_op",
+      "renderAudio",
+      "let direct = lines.flatMap { CompensationLines.at($0.audioDirect, index) }"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/EngineCore.swift",
+      "collection_op",
+      "renderAudio",
+      "let directSwitch = lines.flatMap { CompensationLines.at($0.audioDirectSwitches, index) }"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/EngineCore.swift",
+      "collection_op",
+      "renderAudio",
+      "let pre = lines.flatMap { CompensationLines.at($0.audioPre, index) }"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/EngineCore.swift",
+      "collection_op",
+      "renderAudio",
+      "let preSwitch = lines.flatMap { CompensationLines.at($0.audioPreSwitches, index) }"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/EngineCore.swift",
+      "collection_op",
+      "renderAudio",
+      "let program = lines.flatMap { CompensationLines.at($0.audioChains, index) }"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/OfflineRender.swift",
+      "allocation",
+      "render",
+      "left.append(contentsOf: UnsafeBufferPointer(start: l, count: count))"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/OfflineRender.swift",
+      "allocation",
+      "render",
+      "right.append(contentsOf: UnsafeBufferPointer(start: r, count: count))"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/OfflineRender.swift",
+      "allocation",
+      "render",
+      "var left: [Float] = [], right: [Float] = []"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/OfflineRender.swift",
+      "collection_op",
+      "render",
+      "let frames = frameCount.map { Swift.max(0, $0) }"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/RegionBake.swift",
+      "allocation",
+      "render",
+      "frames.append(value.isFinite ? value : 0)"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/RegionBake.swift",
+      "allocation",
+      "render",
+      "frames.reserveCapacity(result.left.count - first)"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/RegionBake.swift",
+      "allocation",
+      "render",
+      "var frames: [Float] = []"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/RegionBake.swift",
+      "collection_op",
+      "render",
+      "values[first...].map { (value: Float) -> Float in"
+    ],
+    [
+      "EchoelStudio/Engine/Sources/EchoelEngine/SketchAudition.swift",
+      "allocation",
+      "render",
+      "var effects: [TrackID: [any HostedProcessor]] = [:]"
+    ]
+  ]
+}

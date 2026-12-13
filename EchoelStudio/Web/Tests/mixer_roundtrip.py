@@ -36,6 +36,19 @@ def choose(page, selector, path):
     event.value.set_files(str(path))
 
 
+def check_touch_layout(page):
+    page.set_viewport_size({"width": 320, "height": 680})
+    for scale in ("106.25%", "212.5%"):
+        page.locator("html").evaluate("(el, size) => el.style.fontSize = size", scale)
+        targets = page.locator("button:visible, input:visible:not([type=checkbox]), .track-toggles label")
+        for target in targets.all():
+            box = target.bounding_box()
+            assert box and box["width"] >= 44 and box["height"] >= 44, (scale, box)
+            assert box["x"] >= 0 and box["x"] + box["width"] <= 320.5, (scale, box)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), scale
+    # Keep the larger setting for the edit, export and reopen below.
+
+
 def test_mixer(args, folder):
     song = args.song
     files = {p.relative_to(song).as_posix(): p.read_bytes() for p in song.rglob("*") if p.is_file()} if song else sample_files()
@@ -71,6 +84,7 @@ def test_mixer(args, folder):
         solo = page.get_by_role("checkbox", name=f"Track {index + 1} solo", exact=True)
         save = page.locator("#export")
         expect(save).to_be_disabled()
+        check_touch_layout(page)
         mute.click()
         expect(save).to_be_enabled()
         page.locator("#revert").click()

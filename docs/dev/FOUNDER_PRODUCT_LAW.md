@@ -29,13 +29,26 @@ This page is published under `docs/dev/` and must be read as a roadmap, never as
 > the first screen a newcomer sees, the build order), **production wins**. Bio code stays, works
 > and keeps its safety law (§4); it is no longer the lead of any surface or of the pitch.
 
-> ⭐ **INTELLIGENCE (2026-10-16).** Generative intelligence is meant to connect the domains below:
-> understand an intention, use the right tool, produce a result, check it, and leave it editable
-> under the person's control — the work and the responsibility for it stay with the person.
-> Shipped capabilities are named by what they do and how they were accepted (`FEATURE_STATUS.md`);
-> outward copy never says "superintelligence" — the sentence guard `TheCopyMakesNoHealthClaimTests`
-> refuses it on the website, the store text and the string catalog. This is no licence for a new
-> dependency, target, cloud upload or for skipping a rule of this repo.
+### Human authorship (founder decision, 2026-12-12)
+
+**People create the work. Echoelmusic tools support their creativity. No AI-generated demos or products.**
+
+This applies to music, sound, images, video, performances, presets, packs and other creative
+material presented or distributed by Echoelmusic, whether free or paid. A prompt, a selected
+output, a credit or a final approval alone cannot make generated material eligible.
+A person may make and edit work with instruments, sequencers, assistive interfaces and
+processing tools. The person chooses the material and shapes the work. No particular
+gesture, device, sensory ability or live performance is required.
+
+For every demo or product, establish the human source, the creative decisions and the
+permission to use the material. If the origin is unknown, withhold it. Technical fixtures
+and automatic test output stay separate from the creative catalogue. Keep evidence private.
+
+AI may help with research, navigation, technical analysis, accessibility and verification.
+Creative changes stay optional, inspectable and reversible. This decision supersedes the
+2026-10-16 wording about generative production. Existing creative tools must be assessed
+against this rule before their output is used. Keep the scope of each claim tied to verified
+capabilities. No new dependency, cloud transfer, publishing authority or product claim follows.
 
 > ⭐ **2026-10-24:** the product is the merged workstation (Echoel Studio) with its own plug-ins.
 > The best of the earlier builds comes back rebuilt into today's owners, never copied (§5).
@@ -52,7 +65,7 @@ It is meant to support professional creation natively across these domains:
 | Picture | video · cinematic editing · colour / grading · visual generation · animation |
 | Space and stage | lighting · spatial audio · immersive / XR / VR · projection / mapping |
 | Distribution | collaboration · streaming · broadcast · content and media workflows |
-| Intelligence | AI-assisted and AI-generative production |
+| Intelligence | Human authorship, accessible control, technical assistance and verification |
 
 It integrates professional third-party ecosystems instead of replacing them:
 
