@@ -5,7 +5,7 @@ from playwright.sync_api import expect, sync_playwright
 from beta_visitor_journey import serve_site
 
 ORIGIN = "https://echoelmusic.test"
-MENU = {"Features":"features.html", "Artist":"artist.html", "Support":"support.html"}
+MENU = {"Features":"features.html", "Shop":"shop.html", "Artist":"artist.html", "Support":"support.html"}
 CHANNELS = {"Instagram":"https://instagram.com/echoelmusic", "TikTok":"https://tiktok.com/@echoelmusic",
             "YouTube":"https://youtube.com/@echoelmusic"}
 
@@ -14,7 +14,7 @@ def check_page(page, name):
     page.set_viewport_size({"width":320,"height":230})
     page.goto(f"{ORIGIN}/{name}")
     nav = page.get_by_role("navigation", name="Main", exact=True)
-    expect(nav.get_by_role("link")).to_have_count(3)
+    expect(nav.get_by_role("link")).to_have_count(len(MENU))
     expect(page.locator("dialog.menu-overlay, #navToggle")).to_have_count(0)
     logo = page.get_by_role("link", name="Echoelmusic home", exact=True)
     expect(logo).to_have_attribute("href", "/")
