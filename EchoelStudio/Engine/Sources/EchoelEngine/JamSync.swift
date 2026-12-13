@@ -49,8 +49,8 @@ public struct JamClockEstimate: Equatable, Sendable {
     }
 
     /// Host time minus guest time, in seconds; nil before `minimumSamples` answers came back. The
-    /// middle of the bounds all kept answers agree on (an intersection, as NTP's), which keeps two
-    /// phones' errors small enough not to add up past a few milliseconds; should the bounds not meet —
+    /// middle of the bounds all kept answers agree on (an intersection, as NTP's), under a constant-offset
+    /// model. Directional delay can leave a wide interval. Should the bounds not meet —
     /// clocks that drifted apart further than the answers are wide — the median offset of the faster
     /// half.
     public var offset: Double? {
@@ -87,11 +87,13 @@ public struct JamProbeWindow: Sendable {
         public let roundTrip: Double?
         /// Median absolute change in RTT between consecutive answered probes in send order.
         public let variation: Double?
+        public let clockWindow: JamClockWindow
     }
 
     private struct Probe: Sendable {
         let ping: JamPing
         var roundTrip: Double?
+        var exchange: JamClockWindow.Exchange?
     }
 
     public static let capacity = 32
@@ -113,6 +115,8 @@ public struct JamProbeWindow: Sendable {
         guard peer == host, let i = probes.firstIndex(where: { $0.ping.id == pong.id && $0.ping.sentAt == pong.guestSentAt }),
               probes[i].roundTrip == nil, now - pong.guestSentAt < Self.timeout,
               let sample = JamClockEstimate.sample(pong, receivedAt: now) else { return false }
+        probes[i].exchange = .init(sent: pong.guestSentAt, hostReceive: pong.hostReceivedAt,
+                                   hostSend: pong.hostSentAt, received: now)
         probes[i].roundTrip = sample.roundTrip
         return true
     }
@@ -132,7 +136,9 @@ public struct JamProbeWindow: Sendable {
             }
         }
         return Summary(answered: times.count, unanswered: unanswered,
-                       roundTrip: JamClockEstimate.median(times), variation: JamClockEstimate.median(changes))
+                       roundTrip: JamClockEstimate.median(times), variation: JamClockEstimate.median(changes),
+                       clockWindow: .assess(probes.compactMap(\.exchange), at: now,
+                                            minimumSamples: JamClockEstimate.minimumSamples))
     }
 }
 
