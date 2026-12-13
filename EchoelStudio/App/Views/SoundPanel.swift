@@ -269,7 +269,7 @@ struct SoundPanel: View {
 
     /// Numeric rows shared by the engines. Morph has its own fields beside the pad.
     private func synthFields(texture: Bool) -> [SynthParameter] {
-        var hidden: Set<ParameterKey> = [SynthParameter.morphX.key, SynthParameter.morphY.key]
+        var hidden: Set<ParameterKey> = [SynthParameter.morphX.key, SynthParameter.morphY.key, SynthParameter.acousticDetail.key]
         if !texture { hidden.formUnion(SynthParameter.textureRows.map(\.key)) }
         return SynthParameter.all.filter { $0.unit != .choice && !hidden.contains($0.key) }
     }
@@ -472,6 +472,7 @@ private extension SoundPanel {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)]) {
                 ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.morphX.key))
                 ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.morphY.key))
+                ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.acousticDetail.key))
             }
         } else {
             choicePicker(.waveform)

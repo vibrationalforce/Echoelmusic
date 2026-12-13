@@ -3,7 +3,7 @@ import Foundation
 /// A plucked string and two struck bars sharing ONE fundamental. X moves from string to bar,
 /// Y from nylon/wood to steel/metal. The modes keep vibrating across a move, even at zero mix.
 /// Their frequencies never sweep through unrelated pitches on the way to another material.
-/// All constants are design values, not measurements of a particular instrument.
+/// Optional detail uses string measurements for the initial stretch and decay of upper partials.
 struct AcousticMorphSource: Sendable {
     private let rate: Float
     private let glide: Float
@@ -29,6 +29,11 @@ struct AcousticMorphSource: Sendable {
     private var top: SVFilter
     private var back: SVFilter
     private var pending = false
+    private var pitch: UInt8 = 60
+    private var detail: Float = 0
+    private var targetDetail: Float = 0
+    private var twinPhase: Float = 0
+    private var twinLevel: Float = 0
 
     init(sampleRate: Float) {
         rate = sampleRate.isFinite && sampleRate >= 1_000 ? sampleRate : 48_000
@@ -52,13 +57,15 @@ struct AcousticMorphSource: Sendable {
         back.reset()
     }
 
-    mutating func strike(velocity: UInt8, order: UInt64) {
+    mutating func strike(velocity: UInt8, order: UInt64, pitch: UInt8) {
+        self.pitch = pitch
         self.velocity = Float(Swift.min(127, velocity)) / 127
         noise = UInt32(truncatingIfNeeded: order &* 2_654_435_761 &+ 0xD1B5_4A35) | 1
         pending = true
     }
 
-    mutating func move(x: Float?, y: Float?) {
+    mutating func move(x: Float?, y: Float?, detail: Float?) {
+        targetDetail = SynthVoice.clampedLevel(detail ?? 0)
         targetX = SynthVoice.clampedCharacter(x ?? 0.5)
         targetY = SynthVoice.clampedCharacter(y ?? 0.5)
     }
@@ -68,6 +75,9 @@ struct AcousticMorphSource: Sendable {
         pending = false
         x = targetX
         y = targetY
+        detail = targetDetail
+        twinPhase = 0
+        twinLevel = 1
         previous = last
         fade = 1
         phase = .zero
@@ -83,6 +93,9 @@ struct AcousticMorphSource: Sendable {
         amplitude[0] = 1
         loss[0] = register / rate
         brightLoss[0] = 0
+        let nylon = AcousticDetail(pitch: pitch, steel: false)
+        let steel = AcousticDetail(pitch: pitch, steel: true)
+        let b = nylon.b + y * (steel.b - nylon.b)
         for i in 1...8 {
             let n = Float(i + 1)
             ratios[i] = n * sqrtf(1 + 0.000085 * (n * n - 1))
@@ -93,6 +106,14 @@ struct AcousticMorphSource: Sendable {
             phase[i] = 0.02 * Float(i) + 0.007 * (1 + white())
             loss[i] = (2.5 + 0.42 * n * n) * register / rate
             brightLoss[i] = (1.5 + 0.13 * n * n) * register / rate
+            if detail > 0 {
+                // The inharmonicity is latched at contact. No pitch sweeps with automation.
+                let tuned = n * sqrtf((1 + b * n * n) / (1 + b))
+                ratios[i] += detail * (tuned - ratios[i])
+                let step = ratios[i] * dt
+                loss[i] += detail * (nylon.loss(partial: n, step: step, rate: rate) - loss[i])
+                brightLoss[i] += detail * (steel.loss(partial: n, step: step, rate: rate) - brightLoss[i])
+            }
         }
         let w = MalletMode.woodRatios, m = MalletMode.metalRatios
         ratios[9] = w.1; ratios[10] = w.2; ratios[11] = w.3
@@ -126,7 +147,20 @@ struct AcousticMorphSource: Sendable {
         let rootLoss = loss[0] * (stringLoss + x * (barLoss - stringLoss))
         // Constant lane indices avoid dynamic SIMD subscripts in the inner audio loop.
         // Keep the addition order the same on every architecture.
-        let root = mode(0, dt, rootLoss)
+        detail += (targetDetail - detail) * glide
+        var root = mode(0, dt, rootLoss)
+        // A quiet split mode. Wood loses its companion quickly, metal rings on.
+        // Energy decays even if the player brings the detail up halfway through a note.
+        if twinLevel > 1e-8 {
+            let step = dt * (1.0015 + 0.0012 * x)
+            if detail > 1e-6 && step < 0.5 {
+                let twin = DDSPSource.sine(twinPhase) * twinLevel * Swift.min(1, (0.5 - step) * 16)
+                root += 0.21 * detail * (twin - root)
+            }
+            twinPhase += step
+            twinPhase -= twinPhase.rounded(.down)
+            twinLevel *= 1 - rootLoss * (0.72 + x * (1 - y))
+        }
         let string = mode(1, dt) + mode(2, dt) + mode(3, dt) + mode(4, dt)
             + mode(5, dt) + mode(6, dt) + mode(7, dt) + mode(8, dt)
         let wood = mode(9, dt) + mode(10, dt) + mode(11, dt)

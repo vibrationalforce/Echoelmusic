@@ -134,8 +134,9 @@ struct ResonancePage: View {
                         pick("3 seconds in, 4 out", selected: choices.pace == .short) { choices.pace = .short }
                     }
                     pick("4 seconds in, 6 out", selected: choices.pace == .long) { choices.pace = .long }
-                    Toggle("Quiet stereo wave", isOn: $choices.sound).frame(minHeight: 52)
+                    Toggle("Quiet local sound", isOn: $choices.sound).frame(minHeight: 52)
                     if choices.sound {
+                        musicChoices
                         NoteText("Check the output and start at low volume. People nearby may hear the sound.")
                     }
                     if choices.mode == .solo {
@@ -163,6 +164,33 @@ struct ResonancePage: View {
             }
         }
         .echoelList()
+    }
+
+    @ViewBuilder private var musicChoices: some View {
+        pick("Stereo wave", selected: choices.accompaniment == nil) { choices.accompaniment = nil }
+        ForEach(AcousticArc.allCases, id: \.self) { arc in
+            pick(arc.rawValue, selected: choices.accompaniment?.arc == arc) {
+                var music = choices.accompaniment ?? R.Accompaniment(arc: arc)
+                music.arc = arc
+                choices.accompaniment = music
+            }
+        }
+        if let music = choices.accompaniment {
+            NoteText("Acoustic Morph XY follows this wave. Your pulse never drives the sound. These choices stay here.")
+            Text("Timbre movement").accessibilityAddTraits(.isHeader)
+            ForEach(AcousticArc.Depth.allCases, id: \.self) { depth in
+                pick(depth.rawValue, selected: music.depth == depth) {
+                    choices.accompaniment?.depth = depth
+                }
+            }
+            Stepper("A4 · \(music.tuning) Hz", value: Binding(
+                get: { choices.accompaniment?.tuning ?? 440 },
+                set: { choices.accompaniment?.tuning = $0 }
+            ), in: 400...480)
+            .frame(minHeight: 52)
+            Button("Restore 440 Hz") { choices.accompaniment?.tuning = 440 }
+                .frame(minHeight: 52)
+        }
     }
 
     private var reason: String? {

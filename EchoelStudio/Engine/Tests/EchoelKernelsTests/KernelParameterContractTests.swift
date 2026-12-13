@@ -48,6 +48,7 @@ final class KernelParameterContractTests: XCTestCase {
             entry("synth_onsetSoftness", "Onset Softness", .amount, 0...1, 0),
             entry("synth_morphX", "Morph X", .amount, 0...1, 0.5),
             entry("synth_morphY", "Morph Y", .amount, 0...1, 0.5),
+            entry("synth_acousticDetail", "Resonant Detail", .amount, 0...1, 0),
         ])
     }
 

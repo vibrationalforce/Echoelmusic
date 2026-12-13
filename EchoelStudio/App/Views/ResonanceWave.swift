@@ -26,6 +26,10 @@ struct ResonanceWave: View {
                 if let frame {
                     Text(instruction(frame.cue)).font(.title.bold()).multilineTextAlignment(.center)
                     if let target { Text(target) }
+                    if let music = options.accompaniment {
+                        Text("\(music.arc.rawValue) · \(music.depth.rawValue) · A4 \(music.tuning) Hz")
+                            .font(.subheadline)
+                    }
                     ZStack {
                         Circle().stroke(Theme.Color.borderStrong, lineWidth: 2)
                         Circle().fill(tint.gradient)
@@ -75,10 +79,17 @@ struct ResonanceWave: View {
         }
         var audio: AVAudioPlayer?
         if options.sound && options.valid {
-            let pace = options.pace
-            let data = await Task.detached(priority: .userInitiated) { ResonanceSound.loop(pace) }.value
+            let pace = options.pace, music = options.accompaniment
+            guard access().allows(options) else { finish("Session interrupted."); return }
+            let work = Task.detached(priority: .userInitiated) {
+                ResonanceSound.prepare(pace, music: music)
+            }
+            let data = await withTaskCancellationHandler {
+                await work.value
+            } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }
-            guard let sound = try? AVAudioPlayer(data: data), sound.prepareToPlay() else {
+            guard access().allows(options) else { finish("Session interrupted."); return }
+            guard let data, let sound = try? AVAudioPlayer(data: data), sound.prepareToPlay() else {
                 finish("Sound unavailable. Try without sound.")
                 return
             }

@@ -8,6 +8,11 @@ struct AcousticMorphPad: View {
     let generation: Int
     @Environment(ParameterWriter.self) private var writer
     @Environment(AudioEngine.self) private var engine
+    @Environment(ProjectStore.self) private var store
+    @State private var cycles = 1
+    @State private var arc = AcousticArc.harp
+    @State private var depth = AcousticArc.Depth.gentle
+    @State private var outcome: String?
     @State private var sliding = false
     @State private var gestureGeneration: Int?
     @State private var passPoint: CGPoint?
@@ -40,6 +45,7 @@ struct AcousticMorphPad: View {
             Toggle("Drag to morph", isOn: $sliding)
                 .toggleStyle(EchoelToggleStyle())
                 .accessibilityHint("When off, tap to set a position or swipe to scroll.")
+            motionPanel
             if failed {
                 Text("Could not save both axes. Check the track and automation lanes.")
                     .foregroundStyle(Theme.Color.warning).font(Theme.Font.caption)
@@ -49,6 +55,62 @@ struct AcousticMorphPad: View {
         .onChange(of: generation) { _, _ in finish(); passPoint = nil }
         .onChange(of: writing) { _, _ in finish(); passPoint = nil }
         .onDisappear { finish() }
+    }
+
+    private var motionPanel: some View {
+        DisclosureGroup("Resonance · 16 beats") {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                Text("Draw a rise and return on both XY lanes starting with the 16-beat phrase containing the playhead. Uses music time only. Existing lanes are protected.")
+                    .font(Theme.Font.caption)
+                Picker("Path", selection: $arc) {
+                    ForEach(AcousticArc.allCases, id: \.self) { item in
+                        Text(item.rawValue).tag(item)
+                    }
+                }.pickerStyle(.menu).frame(minHeight: 52)
+                Picker("Movement", selection: $depth) {
+                    Text("Gentle").tag(AcousticArc.Depth.gentle)
+                    Text("Full").tag(AcousticArc.Depth.full)
+                }.pickerStyle(.menu).frame(minHeight: 52)
+                Stepper("Phrases · \(cycles)", value: $cycles, in: 1...8)
+                    .frame(minHeight: 52)
+                let pctX = Int((arc.crest.x * 100).rounded())
+                let pctY = Int((arc.crest.y * 100).rounded())
+                Text("Full movement reaches X \(pctX)% and Y \(pctY)%. Gentle moves 40% of the way.")
+                    .font(Theme.Font.caption)
+                Button { writeArc() } label: {
+                    Text("Add Resonance to both lanes")
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .buttonStyle(.bordered)
+                .disabled(writer.isWriting || touching || engine.isPlaying)
+                if writer.isWriting || engine.isPlaying {
+                    Text("Stop playback and turn off automation write to add the phrase.")
+                }
+                if let outcome { Text(outcome).font(Theme.Font.caption) }
+            }
+        }
+        .frame(minHeight: 52)
+        .onChange(of: track.instrument.preset, initial: true) { _, preset in
+            arc = AcousticArc(rawValue: preset) ?? .harp
+            outcome = nil
+        }
+    }
+
+    private func writeArc() {
+        guard generation == store.documentGeneration, !writer.isWriting, !engine.isPlaying, !touching else { return }
+        let tick = engine.restingTick
+        guard let commands = arc.proposal(for: track.id, in: store.project, at: tick, depth: depth, cycles: cycles) else {
+            outcome = "No change. Check for existing XY or Engine automation, a matching destination or the end of the timeline."
+            return
+        }
+        writer.endGesture()
+        do {
+            try store.perform(commands, title: "Add Resonance to both lanes")
+            let start = Int(tick / AcousticArc.phrase) * 16 + 1
+            outcome = "Added beats \(start)–\(start + cycles * 16 - 1). Undo removes both lanes."
+        } catch {
+            outcome = "Could not add both lanes. The song is unchanged."
+        }
     }
 
     private func ends(_ left: String, _ right: String, at y: CGFloat) -> some View {

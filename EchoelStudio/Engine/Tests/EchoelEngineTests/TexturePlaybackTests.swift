@@ -156,3 +156,24 @@ extension TexturePlaybackTests {
         XCTAssertNotEqual(live(project, frames: 24_000, block: 256, inputs: inputs), still)
     }
 }
+
+extension TexturePlaybackTests {
+    func testResonancePhraseMatchesExportAndDoesNotNeedAPrivateRun() throws {
+        var (project, track) = try song(automated: false)
+        let arc = AcousticArc.bronze
+        try Command.loadInstrumentPreset(track, name: arc.rawValue).apply(to: &project)
+        let dry = live(project, frames: 48_000, block: 256)
+        let edits = try XCTUnwrap(arc.proposal(for: track, in: project, at: 0, depth: .full))
+        for edit in edits { try edit.apply(to: &project) }
+        let saved = try ProjectCodec.encode(project)
+        let restored = try ProjectCodec.decode(saved)
+        let out = OfflineRender.render(restored, sampleRate: rate, tailSeconds: 0.1, ringOutSeconds: 0)
+        XCTAssertNotEqual(Array(out.left.prefix(dry.count)), dry)
+        for block in [64, 4096] {
+            XCTAssertTrue(live(restored, frames: out.frameCount, block: block).elementsEqual(out.left))
+        }
+        XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("pulseColour"))
+        XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("accompaniment"))
+        XCTAssertTrue(ClickDetector().clicks(in: out.left).isEmpty)
+    }
+}

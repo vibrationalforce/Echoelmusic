@@ -216,7 +216,7 @@ struct EngineSource: Sendable {
     private var acoustic: AcousticMorphSource
 
     mutating func setAcousticPosition(_ patch: SynthPatch) {
-        acoustic.move(x: patch.morphX, y: patch.morphY)
+        acoustic.move(x: patch.morphX, y: patch.morphY, detail: patch.acousticDetail)
     }
 
     init(sampleRate: Float) {
@@ -274,7 +274,7 @@ struct EngineSource: Sendable {
         choir.strike(pitch: pitch, sampleRate: sampleRate, order: order)
         pluck.strike(order: order, dt: dt)
         texture.strike()
-        acoustic.strike(velocity: velocity, order: order)
+        acoustic.strike(velocity: velocity, order: order, pitch: pitch)
     }
 
     /// One sample. `main` is the voice's own oscillator; `dt` its increment this sample.

@@ -46,6 +46,7 @@ public struct SynthPatch: Equatable, Codable, Sendable {
     /// Acoustic Morph XY. Missing in older patches, which start at the centre.
     public var morphX: Float?
     public var morphY: Float?
+    public var acousticDetail: Float?
 
     public enum FilterModel: String, CaseIterable, Codable, Sendable {
         case stateVariable, ladder

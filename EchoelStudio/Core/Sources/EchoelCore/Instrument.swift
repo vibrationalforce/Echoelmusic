@@ -185,7 +185,7 @@ public struct SynthParameter: Sendable, Equatable {
         // Appended 2026-11-06: the DDSP engine's spectral profile.
         case ddspProfile
         case onsetSoftness
-        case morphX, morphY
+        case morphX, morphY, acousticDetail
 
         /// The row this case stands for. Builds a value: read it off the render thread.
         public var parameter: SynthParameter {
@@ -225,6 +225,7 @@ public struct SynthParameter: Sendable, Equatable {
             case .textureSeed: SynthParameter("synth.textureSeed", "Seed", .amount, 0...9_999, 0, .stepped)
             case .morphX: SynthParameter("synth.morphX", "Morph X", .amount, 0...1, 0.5, .linear)
             case .morphY: SynthParameter("synth.morphY", "Morph Y", .amount, 0...1, 0.5, .linear)
+            case .acousticDetail: SynthParameter("synth.acousticDetail", "Resonant Detail", .amount, 0...1, 0, .linear)
             case .onsetSoftness: SynthParameter("synth.onsetSoftness", "Onset Softness", .amount, 0...1, 0, .linear)
             // The DDSP engine's spectrum. Index 0 is the one it always had, set by Character; the
             // others are fixed shapes, Character still setting the tone/breath blend. Stored by
@@ -265,6 +266,7 @@ public struct SynthParameter: Sendable, Equatable {
     public static let acousticEngineIndex = 11
     public static let morphX = Name.morphX.parameter
     public static let morphY = Name.morphY.parameter
+    public static let acousticDetail = Name.acousticDetail.parameter
     public static let onsetSoftness = Name.onsetSoftness.parameter
     public static let ddspProfile = Name.ddspProfile.parameter
     /// The rows only the texture engine plays: the Sound page shows them while it is chosen.
@@ -442,12 +444,14 @@ public struct InstrumentPreset: Sendable, Equatable {
     }
 
     private static func acoustic(_ name: String, x: Double, y: Double, cutoff: Double,
-                                 character: Double, release: Double) -> InstrumentPreset {
-        InstrumentPreset(name, family: .acoustic, [
+                                 character: Double, release: Double, detail: Double = 0) -> InstrumentPreset {
+        var values: [SynthParameter: Double] = [
             .engine: Double(SynthParameter.acousticEngineIndex), .morphX: x, .morphY: y, .character: character,
             .cutoff: cutoff, .resonance: 0.08, .filterAmount: 0, .attack: 0.001, .decay: 0.5,
             .sustain: 1, .release: release, .level: 0.22
-        ])
+        ]
+        if detail > 0 { values[.acousticDetail] = detail }
+        return InstrumentPreset(name, family: .acoustic, values)
     }
 
     public static let initial = InstrumentPreset("Init")
@@ -500,6 +504,10 @@ public struct InstrumentPreset: Sendable, Equatable {
         acoustic("Steel String", x: 0, y: 1, cutoff: 14_000, character: 0.78, release: 0.52),
         acoustic("Marimba", x: 1, y: 0, cutoff: 9_600, character: 0.48, release: 0.48),
         acoustic("Glockenspiel", x: 1, y: 1, cutoff: 16_000, character: 0.62, release: 1.4),
+        acoustic("Chamber Harp", x: 0.025, y: 0.19, cutoff: 8_100, character: 0.38, release: 1.15, detail: 1),
+        acoustic("Bronze Strings", x: 0.04, y: 0.92, cutoff: 13_500, character: 0.76, release: 1.05, detail: 1),
+        acoustic("Hollow Wood", x: 0.94, y: 0.035, cutoff: 6_400, character: 0.55, release: 0.68, detail: 0.82),
+        acoustic("Glass Bells", x: 0.96, y: 0.97, cutoff: 11_800, character: 0.51, release: 1.95, detail: 1),
     ]
 
     public static func named(_ name: String) -> InstrumentPreset? {

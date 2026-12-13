@@ -94,3 +94,31 @@ final class AcousticMorphTests: XCTestCase {
         XCTAssertLessThan(magnitude(high[512...], hz: folded), magnitude(high[512...], hz: 7_040) * 0.02)
     }
 }
+
+extension AcousticMorphTests {
+    func testRegisterDependentLossAndSplitModeOptIn() {
+        let nylon = AcousticDetail(pitch: 64, steel: false)
+        let steel = AcousticDetail(pitch: 64, steel: true)
+        XCTAssertEqual(nylon.b, 0.000043, accuracy: 1e-9)
+        XCTAssertGreaterThan(nylon.loss(partial: 8, step: 0.055, rate: 48_000),
+                             steel.loss(partial: 8, step: 0.055, rate: 48_000))
+        for x: Float in [0, 1] {
+            var p = patch(x, 0.75)
+            let base = render(p)
+            p.acousticDetail = 0
+            XCTAssertEqual(base, render(p))
+            p.acousticDetail = .nan
+            XCTAssertEqual(base, render(p))
+            p.acousticDetail = 1
+            let rich = render(p, block: 47)
+            XCTAssertNotEqual(base, rich)
+            XCTAssertEqual(rich, render(p, block: 1024))
+            XCTAssertTrue(rich.allSatisfy { $0.isFinite && abs($0) < 1 })
+            XCTAssertGreaterThan(magnitude(rich[...], hz: 220), 8 * magnitude(rich[...], hz: 233.08))
+            let ramp = render(patch(x, 0.75), change: p)
+            XCTAssertEqual(ramp.prefix(2013), base.prefix(2013))
+            XCTAssertLessThan(abs(ramp[2013] - base[2013]), 0.001)
+            XCTAssertNotEqual(ramp, base)
+        }
+    }
+}

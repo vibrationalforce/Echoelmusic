@@ -155,7 +155,8 @@ struct PluginControlsView: View {
         let chosen = chosenEngine
         let shown = model.parameters.filter { parameter in
             guard let chosen else { return true }
-            if parameter.identifier == Self.xIdentifier || parameter.identifier == Self.yIdentifier {
+            if parameter.identifier == Self.xIdentifier || parameter.identifier == Self.yIdentifier ||
+                parameter.identifier == Self.detailIdentifier {
                 return chosen == SynthParameter.acousticEngineIndex
             }
             if parameter.identifier == Self.waveIdentifier && chosen == SynthParameter.acousticEngineIndex { return false }
@@ -223,6 +224,7 @@ struct PluginControlsView: View {
     private static let engineIdentifier = PluginControlsView.identifier(SynthParameter.engine)
     private static let xIdentifier = PluginControlsView.identifier(SynthParameter.morphX)
     private static let yIdentifier = PluginControlsView.identifier(SynthParameter.morphY)
+    private static let detailIdentifier = PluginControlsView.identifier(SynthParameter.acousticDetail)
     private static let waveIdentifier = PluginControlsView.identifier(SynthParameter.waveform)
     private static let profileIdentifier = PluginControlsView.identifier(SynthParameter.ddspProfile)
     private static let textureIdentifiers = Set(SynthParameter.textureRows.map { PluginControlsView.identifier($0) })

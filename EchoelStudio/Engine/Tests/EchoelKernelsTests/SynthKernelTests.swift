@@ -224,3 +224,22 @@ extension SynthKernelTests {
         XCTAssertEqual(peak(render(kernel, frames: 1_024).0), 0)
     }
 }
+
+extension SynthKernelTests {
+    func testResonantDetailHostAddressAndRamp() throws {
+        let row = try XCTUnwrap(SynthKernel.parameters.firstIndex { $0.identifier == "synth_acousticDetail" })
+        XCTAssertEqual(row, 24)
+        XCTAssertTrue(SynthKernel.canRamp(row))
+        let preset = try XCTUnwrap(SynthKernel.factoryPresets.first { $0.name == "Chamber Harp" })
+        let synth = SynthKernel(sampleRate: 48_000, maximumFrames: 128)
+        for (i, v) in preset.values.enumerated() { synth.setParameter(i, v) }
+        XCTAssertEqual(synth.parameter(row), 1)
+        synth.receive(status: 0x90, 62, 96)
+        synth.rampParameter(row, to: 0, frames: 2_048)
+        let samples = render(synth, frames: 1_024).0
+        XCTAssertGreaterThan(peak(samples), 0.001)
+        XCTAssertEqual(synth.parameter(row), 0.5, accuracy: 1e-4)
+        _ = render(synth, frames: 1_024)
+        XCTAssertEqual(synth.parameter(row), 0)
+    }
+}
