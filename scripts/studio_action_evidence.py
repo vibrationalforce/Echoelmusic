@@ -2,7 +2,8 @@
 
 Pass a folder containing Core.log, DSP.log and Engine.log from unfiltered
 `swift test --package-path EchoelStudio/<package>` runs on one source revision.
-Supply that revision explicitly. The logs do not authenticate their own provenance.
+Supply that revision explicitly. Its matrix is read from local Git history, even if the
+tool is checked out on a different branch. The logs do not authenticate their own provenance.
 Output is JSON on stdout. No upload or file changes.
 """
 import argparse
@@ -11,6 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ('Core', 'DSP', 'Engine')
@@ -19,14 +21,16 @@ PACKAGES = ('Core', 'DSP', 'Engine')
 RELATED = {
     3: 'ClipComposition:Bass IdeaEngine',
     5: 'DrumKitRideMidTom DrumKitRim DrumKitCowbellClave',
+    6: 'EffectKernel OwnPlugin:FreeEffects',
     11: 'LiveEQKernel DeepmasterLiveKernel',
     12: 'ChannelVocoder SpectralPeaks StudioVocoder',
     14: 'Arranging ArrangeContacts ClipGrid ArrangeZoom',
     15: 'Recording InputMonitor AudioInputRequests',
-    19: 'LoopPoints ArrangeContacts:Loop PerformanceControl:Loop',
+    19: 'LoopPoints AudioClipLoopPoints ArrangeContacts:Loop PerformanceControl:Loop',
     24: 'EarlierSongImport LegacySharedTake LegacySong',
     25: 'Subtitles NoteTranscriber BreakSlicing',
     27: 'PhoneMotion TiltFilterControl TiltSound',
+    30: 'HeadphoneSpatial:Axes HeadphoneSpatial:Directions ConnectionsPacket:ADMPosition',
     33: 'RRIntervalHygiene HRVNormalization',
     34: 'PulseTrust RPPGConditioning RPPGExposureLock PulsePeriodEstimator CameraBeatHistory',
     35: 'HealthPulse',
@@ -34,6 +38,7 @@ RELATED = {
     38: 'Ambisonics',
     40: 'ConnectionsPacket ConnectionsMessages ConnectionsPolicy',
     42: 'IAMFExport',
+    59: 'JamClockWindow',
     61: 'ClockDelivery MIDITimecode',
     63: 'GrooveAndCycle:Groove',
     64: 'GrooveAndCycle:LaneCycle',
@@ -52,8 +57,12 @@ RELATED = {
     88: 'SpatialObject',
     89: 'PhoneMotionRecording RecordedMotionExport PhoneMotionExport',
     90: 'ShakeTrigger',
-    114: 'ClockDelivery:Stop',
+    114: 'ClockDelivery:Stop ClockStopOverflow',
+    115: 'ConnectionsPacket:ADMPosition',
+    116: 'ConnectionsPacket:ArtNet ConnectionsPacket:DMX ConnectionsPacket:ACN',
+    117: 'FieldHaptics',
     130: 'RecordedBodySharing ConnectionsPolicy',
+    131: 'Plugin PluginStateCapture PluginReloadNotice',
     134: 'Arpeggio ArpeggioPlayback',
     135: 'WavetableSource WavetablePlayback',
     136: 'PlaySurface TouchVelocity',
@@ -83,6 +92,7 @@ RELATED = {
     161: 'ClipAlias ClipEditing:Split',
     162: 'AudioToMIDI NoteTranscriber',
     163: 'MediaBrowser SoundFingerprint',
+    164: 'SamplerFileChoice',
     165: 'VideoTakeLifecycle CameraArbitration',
     167: 'ColorGrade',
     168: 'MixAnalysis',
@@ -109,6 +119,8 @@ def parse_log(content):
     text = content.decode('utf-8')
     summaries = TOTAL.findall(text)
     cases = CASE.findall(text)
+    if re.search(r"^.*Test run with .*\bfailed\b|^(?:error:|Fatal error:|.* exited with unexpected signal)", text, re.M):
+        raise ValueError('the invocation reports a failure outside the XCTest summary')
     if (len(summaries) != 1 or text.count("Test Suite 'All tests' started") != 1
             or "Test Suite 'Selected tests'" in text or re.search(r"^Test (?:Suite|Case) .* failed ", text, re.M)):
         raise ValueError('need one complete, unfiltered, passing XCTest invocation')
@@ -159,13 +171,26 @@ def collect(matrix, folder, revision):
                 scope='Named test cases only. UI, hardware, independent validation and distribution remain separate.')
 
 
+def read_matrix(revision, root=ROOT):
+    """Bind the plan to the supplied source revision, never silently to the tool branch."""
+    if not re.fullmatch('[0-9a-f]{40}', revision):
+        raise ValueError('supply the full source commit for the test logs')
+    return subprocess.check_output(
+        ['git', 'cat-file', 'blob', revision + ':EchoelStudio/FEATURE_MATRIX.json'], cwd=root)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('logs', type=Path)
     parser.add_argument('--revision', required=True)
     args = parser.parse_args()
-    data = json.loads((ROOT / 'EchoelStudio/FEATURE_MATRIX.json').read_text())
-    print(json.dumps(collect(data, args.logs, args.revision), indent=2))
+    try:
+        matrix = read_matrix(args.revision)
+        report = collect(json.loads(matrix), args.logs, args.revision)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    report['matrix_sha256'] = hashlib.sha256(matrix).hexdigest()
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == '__main__':
