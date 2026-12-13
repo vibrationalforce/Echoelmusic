@@ -160,6 +160,17 @@
     }
   });
 
+  // Only public timing leaves the Jam owner. The guide has no channel or send callback.
+  const wave = echoelResonance(() => {
+    const s = session;
+    if (!s) return {linked: busy};
+    const best = clock(s);
+    if (busy || s.stream || s.micBusy || s.channel?.readyState !== "open" ||
+        s.pc.connectionState !== "connected" || !best || best.rtt > 500 ||
+        now() - best.at > 15000 || !Number.isFinite(s.hostAnchor)) return {linked: true};
+    return {linked: true, bpm: s.bpm, anchor: s.hostAnchor - (s.host ? 0 : best.offset)};
+  });
+
   function wireChannel(s, channel) {
     if (session !== s) { channel.close(); return; }
     if (channel.label === JamSync.label) {
@@ -272,6 +283,7 @@
   }
 
   async function pair(host) {
+    if (wave.active()) return status("Stop Resonance before connecting.");
     if (busy) return;
     busy = true;
     let owner = session;
@@ -316,6 +328,7 @@
 
   function end(message = "Connection ended. Pads are local.") {
     const s = session;
+    wave.disconnect();
     session = null;
     studio.detach();
     if (s) {
@@ -354,6 +367,7 @@
 
   ui("mic").onclick = async () => {
     const s = session;
+    if (wave.active()) return status("Stop Resonance before using a microphone.");
     if (!s?.audio || s.micBusy) return;
     s.micBusy = true;
     try {
@@ -435,5 +449,6 @@
       relay: "The TURN provider receives your IP address and relays the encrypted connection. Ask the operator for short-lived credentials."
     }[route];
   };
+  window.addEventListener("echoelShield", () => end("Sharing stopped. Your local loop is still here."));
   window.addEventListener("pagehide", () => { end(); if (context) context.close().catch(() => {}); });
 })();

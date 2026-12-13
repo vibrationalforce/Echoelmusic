@@ -68,3 +68,13 @@ For an independent source check, run the browser tests with files from the nativ
     swiftc -I "$build/Modules" EchoelStudio/Web/Tests/WriteJamRenders.swift "$build"/{EchoelCore,EchoelDSP,EchoelKernels,EchoelEngine}.build/*.swift.o -o "$tmp/write"
     "$tmp/write" "$tmp"
     python3 EchoelStudio/Web/Tests/together.py --browser chromium --native "$tmp"
+
+## Echoel Resonance
+
+Open the listening panel below the pads. The private page is built with
+`python3 EchoelStudio/Web/WorldJam/private.py listening.html --lang de` (or `--lang en`).
+It includes only local controls, timing and sound. Its content security policy blocks connections and pins the inline script by digest. No Jam, sharing code, microphone, storage or account is required. The browser and its extensions remain under the user's control.
+
+Choose **World wave** on disconnected devices to join a ten-second UTC grid. The ordinary device clocks set the accuracy. There is no roster, synchronization service or automatic link. **World Jam** is different. With a trusted peer and a measured link, each player can independently follow the same 16-beat visual phrase while playing pads. No session choice is published. The wave can only read the existing anchor and tempo. A local microphone, a pending mic request, loss of a usable clock, excessive round-trip time or an anchor shift over 250 ms prevents or ends it. Incoming audio and existing collaboration can continue while following a Jam. Stop ends the wave only. End connection leaves the Jam.
+
+Run `python3 EchoelStudio/Web/Tests/resonance.py --engine chromium` (or webkit or firefox). Use `--offline-sound` only for an environment without a working output. The simulated phase test drives the production clock reader with two offset clocks. Real direct and relay checks remain in `world_jam.py`; a run that times out during discovery cannot establish a network result.

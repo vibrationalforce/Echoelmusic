@@ -49,7 +49,9 @@ PROBE = """
   };
   const send = RTCDataChannel.prototype.send;
   window.noteDelay = 0;
+  window.packets = [];
   RTCDataChannel.prototype.send = function(data) {
+    window.packets.push(data);
     if (JSON.parse(data).type === "pad" && window.noteDelay) {
       setTimeout(() => { if (this.readyState === "open") send.call(this, data); }, window.noteDelay);
     } else send.call(this, data);
@@ -159,6 +161,31 @@ async def test(options, url, microphone):
             }""")
             if options.turn:
                 assert candidates == ["relay", "relay"], candidates
+            for page in pages:
+                await page.click("#r-start")
+                assert await page.is_hidden("#r-stop")
+                await page.select_option("#r-mode", "jam")
+                await page.evaluate("packets.length = 0")
+                await page.click("#r-start")
+                await page.wait_for_function("document.querySelector('#r-cue').textContent.includes('Phrase')")
+                await page.click("#mic")
+                assert await page.evaluate("pcs[0].getSenders().every(s => s.track === null)")
+            await host.wait_for_timeout(1700)
+            for page in pages:
+                assert await page.evaluate("""packets.length > 0 && packets.every(p => {
+                    const m = JSON.parse(p);
+                    const keys = Object.keys(m).sort().join(',');
+                    return (m.type==='ping' && keys==='id,type') ||
+                           (m.type==='pong' && keys==='anchor,id,t1,t2,type');
+                })""")
+            samples = await asyncio.gather(*(page.evaluate("""() => {
+                const v = document.querySelector('#r-orb').style.transform;
+                return +v.slice(6,-1);
+            }""") for page in pages))
+            assert abs(samples[0]-samples[1]) < 0.12, samples
+            print("Linked Resonance · wave scales", samples, "· only clock packets and no microphone")
+            for page in pages:
+                await page.click("#r-stop")
             # The sender sounds with no network wait. Added note transit delay should
             # not move a remote note that arrives inside the one-bar window.
             for sender, receiver in [(host, guest), (guest, host)]:
@@ -183,6 +210,9 @@ async def test(options, url, microphone):
             await host.click("#click")
             await host.click("#mic")
             await host.wait_for_function("document.querySelector('#mic').getAttribute('aria-pressed') === 'true'")
+            await host.select_option("#r-mode", "jam")
+            await host.click("#r-start")
+            assert await host.is_hidden("#r-stop")
             await check_microphone(guest)
             await host.evaluate("window.testMic = pcs[0].getSenders().find(s => s.track).track")
             await host.click("#mic")
