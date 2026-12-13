@@ -55,16 +55,6 @@ struct ModulateMenu: View {
         let measuring = strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
         Menu("Modulate", systemImage: "waveform.path.ecg") {
             Text(Self.measuringLine(measuring, sourceOn: strap.isOn || camera.isOn || health.isOn || phoneMotion.isOn))
-            if case .track(let id) = owner, phoneMotion.isOn, phoneMotion.status != .unavailable,
-               let track = project.track(id), track.kind != .video,
-               !project.hasModulationRoute(from: .motionTiltX, to: .pan(id)) {
-                Button("Pan with Phone Tilt") {
-                    guard generation == store.documentGeneration, phoneMotion.isOn,
-                          let route = store.project.newTiltPanRoute(on: id) else { return }
-                    documents.attempt([.setModRoute(route)], title: "Pan with Phone Tilt")
-                }
-                .accessibilityHint("Tilt left or right to move the track in stereo. A flat phone keeps its current pan.")
-            }
             ForEach(routable, id: \.self) { target in
                 if let descriptor = project.descriptor(for: target) {
                     Menu(descriptor.title) {
@@ -87,6 +77,17 @@ struct ModulateMenu: View {
                         }
                     }
                 }
+            }
+            if case .track(let id) = owner, phoneMotion.isOn, phoneMotion.measuring.contains(.motionTiltX),
+               let track = project.track(id), track.kind != .video,
+               !project.hasModulationRoute(from: .motionTiltX, to: .pan(id)) {
+                Button("Pan with Phone Tilt") {
+                    guard generation == store.documentGeneration, phoneMotion.isOn,
+                          phoneMotion.measuring.contains(.motionTiltX),
+                          let route = store.project.newTiltPanRoute(on: id) else { return }
+                    documents.attempt([.setModRoute(route)], title: "Pan with Phone Tilt")
+                }
+                .accessibilityHint("Tilt left or right to move the track in stereo. A flat phone keeps its current pan.")
             }
             if !routes.isEmpty { Divider() }
             ForEach(routes) { route in

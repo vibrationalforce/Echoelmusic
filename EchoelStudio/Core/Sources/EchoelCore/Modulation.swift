@@ -75,6 +75,7 @@ extension Project {
     public func newTiltPanRoute(on id: TrackID) -> ModulationRoute? {
         let target = ParameterAddress.pan(id)
         guard let track = track(id), track.kind != .video,
+              modRoutes.count + keptRouteCount < Modulation.routeLimit,
               !hasModulationRoute(from: .motionTiltX, to: target) else { return nil }
         return ModulationRoute(source: .motionTiltX, target: target, depth: 0.25, polarity: .bipolar)
     }
