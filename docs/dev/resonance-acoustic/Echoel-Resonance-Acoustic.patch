@@ -1,0 +1,395 @@
+diff --git a/EchoelStudio/App/Views/ResonancePage.swift b/EchoelStudio/App/Views/ResonancePage.swift
+index 90b462a..5b864ba 100644
+--- a/EchoelStudio/App/Views/ResonancePage.swift
++++ b/EchoelStudio/App/Views/ResonancePage.swift
+@@ -1,5 +1,6 @@
+ import AVFoundation
+ import EchoelCore
++import EchoelDSP
+ import EchoelEngine
+ import Foundation
+ import SwiftUI
+@@ -19,6 +20,8 @@ struct ResonancePage: View {
+     @Environment(\.scenePhase) private var phase
+     @Environment(\.isSceneCaptured) private var captured
+     @State private var choices = R.Options()
++    @State private var useBody = false
++    @State private var timbre = AcousticBody.Setting()
+     @State private var target = Anchor.room
+     @State private var running = false
+     @State private var message: String?
+@@ -69,6 +72,7 @@ struct ResonancePage: View {
+                 Text("Resonance is hidden while this window is inactive or shared.")
+             } else if running {
+                 ResonanceWave(options: choices, target: target == .none ? nil : target.rawValue,
++                              timbre: useBody && choices.mode == .solo && choices.sound ? timbre : nil,
+                               player: $player, access: { running ? access : R.Access() }, finish: stop)
+                     .safeAreaInset(edge: .bottom) {
+                         Button { stop("Stopped. Choices cleared.") } label: {
+@@ -134,9 +138,11 @@ struct ResonancePage: View {
+                         pick("3 seconds in, 4 out", selected: choices.pace == .short) { choices.pace = .short }
+                     }
+                     pick("4 seconds in, 6 out", selected: choices.pace == .long) { choices.pace = .long }
+-                    Toggle("Quiet stereo wave", isOn: $choices.sound).frame(minHeight: 52)
++                    Toggle("Quiet stereo sound", isOn: $choices.sound).frame(minHeight: 52)
++                        .onChange(of: choices.sound) { if !choices.sound { clearTimbre() } }
+                     if choices.sound {
+                         NoteText("Check the output and start at low volume. People nearby may hear the sound.")
++                        if choices.mode == .solo { acousticControls }
+                     }
+                     if choices.mode == .solo {
+                         Toggle("Colour from live pulse", isOn: $choices.pulseColour).frame(minHeight: 52)
+@@ -165,6 +171,36 @@ struct ResonancePage: View {
+         .echoelList()
+     }
+ 
++    @ViewBuilder private var acousticControls: some View {
++        Toggle("Acoustic Morph XY", isOn: $useBody)
++            .frame(minHeight: 52)
++            .onChange(of: useBody) { if !useBody { timbre = AcousticBody.Setting() } }
++        if useBody {
++            NoteText("Body names describe musical colours. No body measurement or treatment. Set colour to zero to hear the plain instrument.")
++            ForEach(AcousticBody.Voice.allCases, id: \.self) { voice in
++                pick(voice.rawValue, selected: voice == timbre.voice) { timbre.voice = voice }
++            }
++            amount("String to bar", $timbre.x)
++            amount("Warm to bright", $timbre.y)
++            amount("Colour", $timbre.mix)
++        }
++    }
++
++    private func amount(_ name: String, _ value: Binding<Double>) -> some View {
++        let percent = Int((value.wrappedValue * 100).rounded())
++        return VStack(alignment: .leading) {
++            Text("\(name) · \(percent)%")
++            Slider(value: value, in: 0...1, step: 0.01)
++                .accessibilityLabel(Text(name)).accessibilityValue(Text("\(percent)%"))
++                .frame(minHeight: 52)
++        }
++    }
++
++    private func clearTimbre() {
++        useBody = false
++        timbre = AcousticBody.Setting()
++    }
++
+     private var reason: String? {
+         let a = access
+         if a.capturing { return "Stop recording, input monitoring, screen capture and streaming first." }
+@@ -190,6 +226,7 @@ struct ResonancePage: View {
+     private func choice(_ label: String, _ mode: R.Mode) -> some View {
+         pick(label, selected: choices.mode == mode) {
+             choices.select(mode)
++            clearTimbre()
+             target = .none
+             message = nil
+         }
+@@ -216,6 +253,7 @@ struct ResonancePage: View {
+         player = nil
+         running = false
+         choices = R.Options()
++        clearTimbre()
+         target = .room
+         message = notice
+         if let notice { Theme.Accessibility.announce(Announcement(notice, priority: .normal)) }
+diff --git a/EchoelStudio/App/Views/ResonanceWave.swift b/EchoelStudio/App/Views/ResonanceWave.swift
+index c3d9958..3b54ad9 100644
+--- a/EchoelStudio/App/Views/ResonanceWave.swift
++++ b/EchoelStudio/App/Views/ResonanceWave.swift
+@@ -1,5 +1,6 @@
+ import AVFoundation
+ import EchoelCore
++import EchoelDSP
+ import EchoelEngine
+ import Foundation
+ import SwiftUI
+@@ -14,6 +15,7 @@ struct ResonanceWave: View {
+     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+     let options: EchoelResonance.Options
+     let target: String?
++    let timbre: AcousticBody.Setting?
+     @Binding var player: AVAudioPlayer?
+     let access: @MainActor () -> EchoelResonance.Access
+     let finish: @MainActor (String?) -> Void
+@@ -76,9 +78,17 @@ struct ResonanceWave: View {
+         var audio: AVAudioPlayer?
+         if options.sound && options.valid {
+             let pace = options.pace
+-            let data = await Task.detached(priority: .userInitiated) { ResonanceSound.loop(pace) }.value
++            let mode = options.mode
++            let selection = timbre
++            let preparation = Task.detached(priority: .userInitiated) { () -> Data? in
++                if let selection { return ResonanceSound.solo(pace, mode: mode, setting: selection) }
++                return ResonanceSound.loop(pace)
++            }
++            let data = await withTaskCancellationHandler {
++                await preparation.value
++            } onCancel: { preparation.cancel() }
+             guard !Task.isCancelled else { return }
+-            guard let sound = try? AVAudioPlayer(data: data), sound.prepareToPlay() else {
++            guard let data, let sound = try? AVAudioPlayer(data: data), sound.prepareToPlay() else {
+                 finish("Sound unavailable. Try without sound.")
+                 return
+             }
+diff --git a/EchoelStudio/DSP/Sources/EchoelDSP/AcousticBody.swift b/EchoelStudio/DSP/Sources/EchoelDSP/AcousticBody.swift
+new file mode 100644
+index 0000000..4a02baf
+--- /dev/null
++++ b/EchoelStudio/DSP/Sources/EchoelDSP/AcousticBody.swift
+@@ -0,0 +1,105 @@
++import Foundation
++
++/// Musical voicings, not measurements of tissue. An offline listening instrument only.
++/// No project, sensor or session input. Render a short phrase once on a worker.
++public enum AcousticBody {
++    public enum Voice: String, CaseIterable, Sendable {
++        case chamber = "Chamber · hollow organ"
++        case frame = "Frame · bone"
++        case fibre = "Fibre · tendon"
++        case cushion = "Cushion · muscle"
++        case air = "Air · lung"
++
++        // Hz, seconds to -60 dB in amplitude, relative level. All are artistic choices.
++        public var modes: [(Double, Double, Double)] {
++            switch self {
++            case .chamber: [(110, 0.88, 1), (165, 0.57, 0.70), (221, 0.46, 0.55), (330, 0.28, 0.14)]
++            case .frame: [(220, 1.15, 0.38), (659, 1.55, 1), (984, 0.83, 0.7), (1757, 0.73, 0.68)]
++            case .fibre: [(329, 1.42, 0.65), (332, 1.10, 0.36), (440, 1.35, 0.88), (880, 0.92, 0.68)]
++            case .cushion: [(136, 0.060, 1), (192, 0.048, 0.67), (261, 0.040, 0.40), (418, 0.031, 0.09)]
++            case .air: [(165, 0.25, 0.22), (295, 0.14, 0.62), (490, 0.11, 0.93), (738, 0.075, 0.81)]
++            }
++        }
++    }
++
++    public struct Setting: Sendable, Equatable {
++        public var voice: Voice = .chamber
++        public var x = 0.25
++        public var y = 0.25
++        public var mix = 0.72
++        public init() {}
++        public var valid: Bool {
++            [x, y, mix].allSatisfy { $0.isFinite && (0...1).contains($0) }
++        }
++    }
++
++    /// The public surface is deliberately bounded. Only the two listening loop lengths are valid.
++    public static func phrase(seconds: Int, x: Double, y: Double, sampleRate: Int = 24_000) -> [Float]? {
++        guard seconds == 7 || seconds == 10, (8_000...96_000).contains(sampleRate),
++              (0...1).contains(x), (0...1).contains(y) else { return nil }
++        let count = seconds * sampleRate
++        let rate = Float(sampleRate)
++        var output = [Float](repeating: 0, count: count)
++        let score: [(Double, Int, UInt8)] = [
++            (0.012, 45, 70), (0.096, 57, 78), (0.196, 64, 59), (0.328, 69, 49),
++            (0.428, 67, 55), (0.536, 62, 64), (0.675, 52, 48), (0.708, 60, 53), (0.795, 57, 46)
++        ]
++        for (index, note) in score.enumerated() {
++            if Task.isCancelled { return nil }
++            let start = Int(note.0 * Double(count))
++            let length = min(count - start, 3 * sampleRate)
++            let step = 440 * exp2f(Float(note.1 - 69) / 12) / rate
++            var source = AcousticMorphSource(sampleRate: rate)
++            source.move(x: Float(x), y: Float(y))
++            source.strike(velocity: note.2, order: UInt64(index + 1))
++            for n in 0..<length {
++                let fade = min(1, Float(length - 1 - n) / (0.30 * rate))
++                let level = Float(note.2) / 255 * fade * fade
++                output[start + n] += level * source.next(dt: step, character: 0.43)
++            }
++        }
++        return output
++    }
++
++    /// Four parallel complex poles. The drive is scaled by (1 - radius) for bounded buildup.
++    /// Input/output are fresh buffers. No state persists across calls or changes to the song.
++    public static func colour(_ input: [Float], voice: Voice, sampleRate: Int = 24_000) -> [Float]? {
++        guard (8_000...96_000).contains(sampleRate), !input.isEmpty,
++              input.count <= 10 * sampleRate, input.allSatisfy({ $0.isFinite && abs($0) <= 8 }) else { return nil }
++        var result = [Float](repeating: 0, count: input.count)
++        for (hz, t60, weight) in voice.modes {
++            if Task.isCancelled { return nil }
++            let angle = 2 * Double.pi * hz / Double(sampleRate)
++            let radius = exp(log(0.001) / (t60 * Double(sampleRate)))
++            let a = radius * cos(angle), b = radius * sin(angle)
++            let feed = (1 - radius) * weight
++            var re = 0.0, im = 0.0
++            for i in input.indices {
++                let previous = re
++                re = a * previous - b * im + feed * Double(input[i])
++                im = b * previous + a * im
++                result[i] += Float(re)
++            }
++        }
++        return result
++    }
++
++    /// Match the two paths by energy before mixing. A shared stereo ceiling follows in the player.
++    public static func render(seconds: Int, setting: Setting, sampleRate: Int = 24_000) -> [Float]? {
++        guard setting.valid, let dry = phrase(seconds: seconds, x: setting.x, y: setting.y, sampleRate: sampleRate)
++        else { return nil }
++        if setting.mix == 0 { return dry }
++        guard var wet = colour(dry, voice: setting.voice, sampleRate: sampleRate) else { return nil }
++        func energy(_ samples: [Float]) -> Double {
++            samples.reduce(0.0) { $0 + Double($1) * Double($1) }
++        }
++        let gain = Float(min(32, sqrt(energy(dry) / max(1e-12, energy(wet)))))
++        let mix = Float(setting.mix)
++        let fade = Float(sampleRate) * 0.15
++        for i in dry.indices {
++            let tail = min(1, Float(dry.count - 1 - i) / fade)
++            wet[i] = dry[i] * (1 - mix) + wet[i] * gain * mix * tail * tail
++        }
++        return wet
++    }
++}
+diff --git a/EchoelStudio/DSP/Tests/EchoelDSPTests/AcousticBodyTests.swift b/EchoelStudio/DSP/Tests/EchoelDSPTests/AcousticBodyTests.swift
+new file mode 100644
+index 0000000..dcc9de4
+--- /dev/null
++++ b/EchoelStudio/DSP/Tests/EchoelDSPTests/AcousticBodyTests.swift
+@@ -0,0 +1,41 @@
++import EchoelDSP
++import XCTest
++
++final class AcousticBodyTests: XCTestCase {
++    func testBadInputsAndBypass() throws {
++        for value in [Double.nan, .infinity, -0.01, 1.01] {
++            var s = AcousticBody.Setting()
++            s.x = value
++            XCTAssertNil(AcousticBody.render(seconds: 7, setting: s))
++            XCTAssertNil(AcousticBody.phrase(seconds: 10, x: 0, y: value))
++        }
++        XCTAssertNil(AcousticBody.colour([.nan], voice: .frame))
++        XCTAssertNil(AcousticBody.colour([0], voice: .air, sampleRate: 999))
++        XCTAssertNil(AcousticBody.phrase(seconds: Int.max, x: 0, y: 1))
++        var s = AcousticBody.Setting()
++        s.mix = 0
++        let actual = try XCTUnwrap(AcousticBody.render(seconds: 7, setting: s, sampleRate: 8000))
++        XCTAssertEqual(actual, AcousticBody.phrase(seconds: 7, x: s.x, y: s.y, sampleRate: 8000))
++    }
++
++    func testDecayAndRepeatability() throws {
++        for rate in [8000, 24000, 44100, 48000, 96000] {
++            var impulse = [Float](repeating: 0, count: 2 * rate)
++            impulse[0] = 1
++            var tails = [Double]()
++            for voice in AcousticBody.Voice.allCases {
++                let signal = try XCTUnwrap(AcousticBody.colour(impulse, voice: voice, sampleRate: rate))
++                XCTAssertEqual(signal, AcousticBody.colour(impulse, voice: voice, sampleRate: rate))
++                XCTAssertTrue(signal.allSatisfy { $0.isFinite && abs($0) < 1 })
++                let total = signal.reduce(0.0) { $0 + Double($1 * $1) }
++                let tail = signal.dropFirst(rate / 10).reduce(0.0) { $0 + Double($1 * $1) }
++                XCTAssertGreaterThan(total, 0)
++                XCTAssertLessThan(signal.suffix(rate / 8).reduce(0.0) { $0 + Double($1 * $1) }, total * 0.000001)
++                tails.append(tail / total)
++            }
++            XCTAssertEqual(Set(tails).count, 5)
++            XCTAssertGreaterThan(tails[1], 0.1)
++            XCTAssertLessThan(tails[3], 0.001)
++        }
++    }
++}
+diff --git a/EchoelStudio/Engine/Sources/EchoelEngine/ResonanceSound.swift b/EchoelStudio/Engine/Sources/EchoelEngine/ResonanceSound.swift
+index a034661..024d14d 100644
+--- a/EchoelStudio/Engine/Sources/EchoelEngine/ResonanceSound.swift
++++ b/EchoelStudio/Engine/Sources/EchoelEngine/ResonanceSound.swift
+@@ -1,9 +1,35 @@
+ import EchoelCore
++import EchoelDSP
+ import Foundation
+ 
+ /// One bounded stereo loop for local playback outside the project graph. Run on a worker.
+-/// The only input is a timing choice. Neither the attention target nor a sensor reaches the audio.
++/// Inputs are timing and an optional solo timbre. No attention target or sensor enters the audio.
+ public enum ResonanceSound {
++    /// Only private solo can request a timbre. Reject any invalid or stale request silently.
++    public static func solo(_ pace: EchoelResonance.Pace, mode: EchoelResonance.Mode,
++                            setting: AcousticBody.Setting) -> Data? {
++        guard mode == .solo, !Task.isCancelled,
++              var left = AcousticBody.render(seconds: Int(pace.period), setting: setting, sampleRate: rate)
++        else { return nil }
++        var right = left
++        var peak: Float = 0
++        var power = 0.0
++        for i in left.indices {
++            let t = Double(i) / Double(rate)
++            let pan = Float(0.13 * sin(2 * Double.pi * t / pace.period))
++            let envelope = pace == .free ? 1 : Float(0.42 + 0.58 * pace.amplitude(at: t))
++            left[i] *= envelope * (1 - pan)
++            right[i] *= envelope * (1 + pan)
++            peak = max(peak, abs(left[i]), abs(right[i]))
++            power += Double(left[i] * left[i] + right[i] * right[i])
++        }
++        guard power.isFinite, power > 0, peak > 0, !Task.isCancelled else { return nil }
++        let rms = sqrt(power / (2 * Double(left.count)))
++        let gain = min(0.078 / peak, Float(0.014 / rms))
++        for i in left.indices { left[i] *= gain; right[i] *= gain }
++        return WAVFile.data(left: left, right: right, sampleRate: Double(rate), bitDepth: .sixteen)
++    }
++
+     public static let rate = 24_000
+     public static func loop(_ pace: EchoelResonance.Pace) -> Data {
+         let frames = Int(pace.period) * rate
+diff --git a/EchoelStudio/Engine/Tests/EchoelEngineTests/AcousticSoloTests.swift b/EchoelStudio/Engine/Tests/EchoelEngineTests/AcousticSoloTests.swift
+new file mode 100644
+index 0000000..9e40a0d
+--- /dev/null
++++ b/EchoelStudio/Engine/Tests/EchoelEngineTests/AcousticSoloTests.swift
+@@ -0,0 +1,34 @@
++import EchoelCore
++import EchoelDSP
++import EchoelEngine
++import XCTest
++
++final class AcousticSoloTests: XCTestCase {
++    func testSoloBoundary() {
++        var s = AcousticBody.Setting()
++        XCTAssertNil(ResonanceSound.solo(.free, mode: .world, setting: s))
++        XCTAssertNil(ResonanceSound.solo(.long, mode: .transport, setting: s))
++        s.mix = .infinity
++        XCTAssertNil(ResonanceSound.solo(.free, mode: .solo, setting: s))
++    }
++
++    func testPCMForEveryPaceAndVoice() throws {
++        for pace in EchoelResonance.Pace.allCases {
++            for voice in AcousticBody.Voice.allCases {
++                var s = AcousticBody.Setting()
++                s.voice = voice
++                let wav = try XCTUnwrap(ResonanceSound.solo(pace, mode: .solo, setting: s))
++                XCTAssertEqual(wav.count, 44 + 4 * Int(pace.period) * ResonanceSound.rate)
++                let bytes = [UInt8](wav)
++                var peak = 0
++                for i in stride(from: 44, to: bytes.count, by: 2) {
++                    let sample = Int(Int16(bitPattern: UInt16(bytes[i]) | UInt16(bytes[i+1]) << 8))
++                    peak = max(peak, abs(sample))
++                    if i < 48 || i >= bytes.count - 4 { XCTAssertLessThanOrEqual(abs(sample), 2) }
++                }
++                XCTAssertGreaterThan(peak, 200)
++                XCTAssertLessThanOrEqual(peak, 2560)
++            }
++        }
++    }
++}
+diff --git a/EchoelStudio/docs/RESONANCE.md b/EchoelStudio/docs/RESONANCE.md
+index 1a7b1a6..9b151c1 100644
+--- a/EchoelStudio/docs/RESONANCE.md
++++ b/EchoelStudio/docs/RESONANCE.md
+@@ -24,7 +24,17 @@ The world option aligns phase only, with no cross-device accuracy guarantee. Wal
+ 
+ ## Data boundary and verification
+ 
+-The earlier instrument's BreathPattern contributed the cosine shape. MeditationView's recorder, stored summaries, hold patterns and ranking are excluded. The current FlowTempo trust filter provides an optional coarse colour. The waveform generator takes only a pace. It produces a short memory buffer outside the song, render callback and master stream. No new permission, sensor owner, model input, diagnostic event, persistent setting, project field or network endpoint.
++The earlier instrument's BreathPattern contributed the cosine shape. MeditationView's recorder, stored summaries, hold patterns and ranking are excluded. The current FlowTempo trust filter provides an optional coarse colour. The default sound generator takes only a pace. Private solo can additionally accept manual timbre controls. Both produce a short memory buffer outside the song, render callback and master stream. No new permission, sensor owner, model input, diagnostic event, persistent setting, project field or network endpoint.
++
++### Acoustic Morph XY in private solo
++
++Enable Quiet stereo sound and then Acoustic Morph XY. Pick a timbre and move the two instrument sliders. Set Colour to zero for the plain reference. For the listening study choose free timing, 50% on both axes and 80% Colour. Solo choices reset on exit and mode changes. The renderer rejects World and transport requests. The existing network and clock paths remain unchanged.
++
++AcousticBody excites four parallel damped modes with the same nine-note AcousticMorphSource phrase. A mode with decay time T and sample rate R uses radius exp(log(0.001) / (T × R)). The pole angle sets pitch. The wet signal is energy matched with a gain cap before mixing and a short tail fade. ResonanceSound applies a common stereo gain with a 0.078 sample peak ceiling and 0.014 RMS ceiling. Neither describes exposure at the ear.
++
++The five names are artistic analogies. Shape, loading and direction can change mechanical measurements, as shown for [bone](https://pubmed.ncbi.nlm.nih.gov/29945761/), [tendon](https://pubmed.ncbi.nlm.nih.gov/24434420/) and [muscle](https://pubmed.ncbi.nlm.nih.gov/36371993/). [Lung sound transmission](https://pubmed.ncbi.nlm.nih.gov/11236884/) depends on volume and frequency. [Bladder ultrasound](https://pubmed.ncbi.nlm.nih.gov/35400575/) is a separate measurement technique. No tissue parameters, diagnostic estimates or treatment recommendations enter the instrument.
++
++Run `swift test --package-path EchoelStudio/DSP --filter AcousticBodyTests` and `swift test --package-path EchoelStudio/Engine --filter AcousticSoloTests` for impulse responses, bypass, bounds, mode rejection and the 15 combinations of sound and timing. On device, also check cancellation while preparing audio, changing mode, turning sound off, and leaving during playback.
+ 
+ Fail closed on active input, recording, broadcast, stage monitor, body sharing, outgoing connections and detected screen capture. Require one foreground window. Solo and World also gate on Jam, Flow, network MIDI, MIDI clock output and configured MPE destinations. A user-initiated Stop, dismissal, scene interruption or timing fault discards choices. The controls do not revoke permissions or shut down separately enabled systems. Screenshots, onlookers, external recording and system services are outside the feature boundary.
+ 
