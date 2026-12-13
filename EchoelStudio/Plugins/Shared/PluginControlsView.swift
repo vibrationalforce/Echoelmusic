@@ -144,13 +144,22 @@ struct PluginControlsView: View {
     /// A row only one engine plays (the texture's rule, density, rate and seed, the DDSP profile)
     /// shows while that engine is chosen, as on the Studio's Sound page; a host still reaches it
     /// by its address.
-    private var rows: [AUParameter] {
+    private var chosenEngine: Int? {
         let engine = model.parameters.first { $0.identifier == Self.engineIdentifier }
-        let chosen = engine.map { found in
+        return engine.map { found in
             Self.index(of: model.values[found.address] ?? found.value, count: Self.choiceNames(of: found)?.count ?? 0)
         }
+    }
+
+    private var rows: [AUParameter] {
+        let chosen = chosenEngine
         let shown = model.parameters.filter { parameter in
             guard let chosen else { return true }
+            if parameter.identifier == Self.xIdentifier || parameter.identifier == Self.yIdentifier ||
+                parameter.identifier == Self.detailIdentifier {
+                return chosen == SynthParameter.acousticEngineIndex
+            }
+            if parameter.identifier == Self.waveIdentifier && chosen == SynthParameter.acousticEngineIndex { return false }
             if Self.textureIdentifiers.contains(parameter.identifier) { return chosen == SynthParameter.textureEngineIndex }
             if parameter.identifier == Self.profileIdentifier { return chosen == SynthParameter.ddspEngineIndex }
             return true
@@ -213,6 +222,10 @@ struct PluginControlsView: View {
     /// The sampler's root key, and the synth's rows that decide what shows (`rows`).
     private static let rootKeyIdentifier = PluginControlsView.identifier(SynthParameter.samplerRoot)
     private static let engineIdentifier = PluginControlsView.identifier(SynthParameter.engine)
+    private static let xIdentifier = PluginControlsView.identifier(SynthParameter.morphX)
+    private static let yIdentifier = PluginControlsView.identifier(SynthParameter.morphY)
+    private static let detailIdentifier = PluginControlsView.identifier(SynthParameter.acousticDetail)
+    private static let waveIdentifier = PluginControlsView.identifier(SynthParameter.waveform)
     private static let profileIdentifier = PluginControlsView.identifier(SynthParameter.ddspProfile)
     private static let textureIdentifiers = Set(SynthParameter.textureRows.map { PluginControlsView.identifier($0) })
 
@@ -234,6 +247,11 @@ struct PluginControlsView: View {
                     if let x = model.parameters.first(where: { $0.identifier == "loop_x" }),
                        let y = model.parameters.first(where: { $0.identifier == "loop_y" }) {
                         LoopmakerWorldPad(model: model, x: x, y: y)
+                    }
+                    if chosenEngine == SynthParameter.acousticEngineIndex,
+                       let x = model.parameters.first(where: { $0.identifier == Self.xIdentifier }),
+                       let y = model.parameters.first(where: { $0.identifier == Self.yIdentifier }) {
+                        LoopmakerWorldPad(model: model, x: x, y: y, acoustic: true)
                     }
                     if model.acceptsSamples { sampleRow }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: EchoelBrand.Space.s)],

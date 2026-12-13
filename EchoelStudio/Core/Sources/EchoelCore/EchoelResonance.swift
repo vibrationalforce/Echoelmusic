@@ -24,11 +24,27 @@ public enum EchoelResonance {
         case two = 2, five = 5, ten = 10
     }
 
+    /// Local music settings only. No user text, history or sensor input.
+    public struct Accompaniment: Equatable, Sendable {
+        public var arc: AcousticArc
+        public var depth: AcousticArc.Depth
+        public var tuning: Int
+        public init(arc: AcousticArc, depth: AcousticArc.Depth = .gentle, tuning: Int = 440) {
+            self.arc = arc
+            self.depth = depth
+            self.tuning = tuning
+        }
+        public var valid: Bool { (400...480).contains(tuning) }
+    }
+
     public struct Options: Sendable, Equatable {
         public var mode: Mode = .solo
         public var pace: Pace = .free
         public var length: Length = .two
-        public var sound = false
+        public var sound = false {
+            didSet { if !sound { accompaniment = nil } }
+        }
+        public var accompaniment: Accompaniment?
         public var pulseColour = false
         public init() {}
 
@@ -38,7 +54,8 @@ public enum EchoelResonance {
             mode = next
         }
         public var valid: Bool {
-            switch mode {
+            if let accompaniment, !sound || mode == .transport || !accompaniment.valid { return false }
+            return switch mode {
             case .solo: true
             case .world: !pulseColour && pace != .short
             case .transport: !pulseColour && !sound && pace == .free
@@ -125,10 +142,10 @@ public enum EchoelResonance {
                     return .interrupted
                 }
                 // A musical phrase, never an instruction to breathe at a song or a peer's tempo.
-                let phrase = 16 * Double(MusicalTime.ticksPerQuarter)
+                let phrase = Double(AcousticArc.phrase)
                 let phase = heardTick.truncatingRemainder(dividingBy: phrase) / phrase
                 return .show(Frame(cue: phase < 0.5 ? .firstHalf : .secondHalf,
-                                   amplitude: 0.5 - 0.5 * cos(2 * Double.pi * phase), secondsLeft: left))
+                                   amplitude: AcousticArc.amplitude(atTick: heardTick), secondsLeft: left))
             }
             let pace = options.pace
             let rising = elapsed.truncatingRemainder(dividingBy: pace.period) < pace.rise

@@ -189,6 +189,20 @@ final class ProjectLibraryTests: XCTestCase {
         }
     }
 
+    func testAcousticMorphWithBothAxesReopensAsTheCurrentSong() throws {
+        let url = library.newURL(for: "Acoustic")
+        var project = try song("Acoustic")
+        try library.write(project, to: url)
+        var instrument = Track(name: "Morph", kind: .instrument)
+        instrument.instrument = InstrumentSettings(preset: "Marimba", values: [
+            "synth.engine": 11, "synth.morphX": 0.125, "synth.morphY": 0.875
+        ])
+        project.tracks.append(instrument)
+        try library.write(project, to: url)
+        XCTAssertEqual(try library.read(url), project)
+        XCTAssertEqual(try library.readRecovering(url).project, project)
+    }
+
     func testNewerInstrumentCannotFallBackToASpareOrBeOverwrittenByAnOpenEditor() throws {
         let url = library.newURL(for: "Future")
         let editor = try song("Future")
@@ -199,11 +213,12 @@ final class ProjectLibraryTests: XCTestCase {
         try spare.write(to: previous)
         var future = editor
         var synth = Track(name: "New instrument", kind: .instrument)
-        synth.instrument.values["synth.engine"] = 11
+        let unknownEngine = SynthParameter.engine.choices.count
+        synth.instrument.values["synth.engine"] = Double(unknownEngine)
         future.tracks.append(synth)
         let bytes = try ProjectCodec.encode(future)
         try bytes.write(to: document, options: .atomic)
-        let expected = ProjectCodec.DecodeError.needsNewerBuild(field: "synth.engine", name: "11")
+        let expected = ProjectCodec.DecodeError.needsNewerBuild(field: "synth.engine", name: String(unknownEngine))
         XCTAssertThrowsError(try library.read(url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
         XCTAssertThrowsError(try library.readRecovering(url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
         XCTAssertThrowsError(try library.write(editor, to: url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }

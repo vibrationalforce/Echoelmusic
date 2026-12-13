@@ -60,9 +60,13 @@ extension SynthParameter.Name {
             case 8: patch.engine = .pluck
             case 9: patch.engine = .wavetable
             case 10: patch.engine = .texture
+            case 11: patch.engine = .acousticMorph
             default: patch.engine = .classic
             }
         case .character: patch.character = v
+        case .morphX: patch.morphX = v.isFinite ? Swift.min(1, Swift.max(0, v)) : nil
+        case .morphY: patch.morphY = v.isFinite ? Swift.min(1, Swift.max(0, v)) : nil
+        case .acousticDetail: patch.acousticDetail = v.isFinite && v > 0 ? Swift.min(1, v) : nil
         case .filter: patch.filterModel = Int(value.rounded()) == 1 ? .ladder : .stateVariable
         case .vibrato: patch.vibrato = v
         case .slide: patch.slide = v

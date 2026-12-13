@@ -138,3 +138,100 @@ final class EchoelResonanceTests: XCTestCase {
         XCTAssertNil(tint.update(seconds: 0.25, options: options, access: available, reading: forbidden()))
     }
 }
+
+extension EchoelResonanceTests {
+    func testAccompanimentIsPrivateOptInAndResetWhenLeaving() throws {
+        var o = R.Options()
+        XCTAssertNil(o.accompaniment)
+        o.accompaniment = .init(arc: .harp)
+        XCTAssertFalse(o.valid)
+        o.sound = true
+        XCTAssertTrue(o.valid)
+        o.accompaniment?.tuning = 399
+        XCTAssertNil(R.Run(o, access: available, now: 0, utc: 5))
+        o.accompaniment?.tuning = 432
+        o.sound = false
+        XCTAssertNil(o.accompaniment)
+        o.select(.world)
+        o.sound = true
+        o.accompaniment = .init(arc: .wood, depth: .full, tuning: 442)
+        var a = try XCTUnwrap(R.Run(o, access: available, now: 0, utc: 19))
+        o.accompaniment = nil
+        var b = try XCTUnwrap(R.Run(o, access: available, now: 0, utc: 19))
+        XCTAssertEqual(a.delay, b.delay)
+        for i in 0...12 {
+            XCTAssertEqual(a.advance(access: available, now: Double(i), utc: Double(19 + i)),
+                           b.advance(access: available, now: Double(i), utc: Double(19 + i)))
+        }
+        o.accompaniment = .init(arc: .bells)
+        o.select(.transport)
+        XCTAssertNil(o.accompaniment)
+        o.accompaniment = .init(arc: .harp)
+        XCTAssertFalse(o.valid)
+        o.sound = true
+        XCTAssertFalse(o.valid)
+        o.select(.solo)
+        XCTAssertEqual(o, R.Options())
+    }
+
+    func testArcUsesTransportShapeReturnsAndProtectsBothLanes() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(), track = TrackID()
+            let length = AcousticArc.phrase
+            let x = ParameterAddress(.track(track), SynthParameter.morphX.key)
+            let y = ParameterAddress(.track(track), SynthParameter.morphY.key)
+            try store.perform(.addTrack(id: track, name: "Arcs", kind: .instrument, index: nil))
+            XCTAssertNil(AcousticArc.harp.proposal(for: track, in: store.project, at: 0, depth: .full))
+            for arc in AcousticArc.allCases {
+                try store.perform(.loadInstrumentPreset(track, name: arc.rawValue))
+                let before = store.project
+                let patch = try XCTUnwrap(arc.settings)
+                XCTAssertGreaterThan(patch.value(.acousticDetail), 0)
+                XCTAssertTrue(GenesisLandscape.sounds.contains { $0.title == arc.rawValue })
+                for tick in [Tick(-1), MusicalTime.maximumTick - 1, Tick.max] {
+                    XCTAssertNil(arc.proposal(for: track, in: before, at: tick, depth: .full))
+                }
+                XCTAssertNil(arc.proposal(for: track, in: before, at: 0, depth: .still))
+                let pair = try XCTUnwrap(arc.proposal(for: track, in: before, at: length + 40, depth: .full))
+                XCTAssertEqual(pair.count, 2)
+                for n in [0, 9, Int.max] {
+                    XCTAssertNil(arc.proposal(for: track, in: before, at: 0, depth: .full, cycles: n))
+                }
+                var repeated = before
+                let cycle = try XCTUnwrap(arc.proposal(for: track, in: before, at: 0, depth: .full, cycles: 8))
+                for command in cycle { try command.apply(to: &repeated) }
+                let line = try XCTUnwrap(repeated.automation(for: x))
+                XCTAssertEqual(line.points.count, 513)
+                for index in 0...8 {
+                    XCTAssertEqual(line.value(at: Tick(index) * length), patch.value(.morphX))
+                }
+                try store.perform(pair, title: "One gesture")
+                let opened = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+                XCTAssertEqual(opened, store.project)
+                let horizontal = try XCTUnwrap(opened.automation(for: x))
+                let vertical = try XCTUnwrap(opened.automation(for: y))
+                XCTAssertEqual(horizontal.points.count, 65)
+                XCTAssertEqual(horizontal.points.map(\.tick), vertical.points.map(\.tick))
+                XCTAssertEqual(horizontal.value(at: 0), patch.value(.morphX))
+                XCTAssertEqual(vertical.value(at: length * 3), patch.value(.morphY))
+                XCTAssertEqual(try XCTUnwrap(horizontal.value(at: length + length/2)), arc.crest.x, accuracy: 1e-10)
+                XCTAssertEqual(try XCTUnwrap(vertical.value(at: length + length/2)), arc.crest.y, accuracy: 1e-10)
+                for t in stride(from: length, to: length * 2, by: 37) {
+                    let p = AcousticArc.Position(patch.value(.morphX), patch.value(.morphY))
+                    let wave = AcousticArc.amplitude(atTick: Double(t))
+                    let exact = arc.position(from: p, wave: wave, depth: .full)
+                    XCTAssertEqual(try XCTUnwrap(horizontal.value(at: t)), exact.x, accuracy: 0.00061)
+                    XCTAssertEqual(try XCTUnwrap(vertical.value(at: t)), exact.y, accuracy: 0.00061)
+                }
+                XCTAssertNil(arc.proposal(for: track, in: opened, at: 0, depth: .full))
+                store.undo()
+                XCTAssertEqual(store.project, before)
+                for command in pair {
+                    var partial = before
+                    try command.apply(to: &partial)
+                    XCTAssertNil(arc.proposal(for: track, in: partial, at: 0, depth: .full))
+                }
+            }
+        }
+    }
+}

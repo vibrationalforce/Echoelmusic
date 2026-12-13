@@ -25,6 +25,8 @@ public enum SynthEngine: String, CaseIterable, Codable, Sendable {
     /// their tilt from dark to bright, the patch's rule, density, rate and seed the rest
     /// (`TextureSource`).
     case texture
+    /// A shared fundamental with damped string and bar modes. Character shapes the contact.
+    case acousticMorph
 
     /// A gain inside the voice, so the same patch sounds about as loud on every engine. Without it
     /// a preset jumped by up to 16 LU when only its engine changed ("Sub Bass": FM −26.4, Sub
@@ -58,6 +60,8 @@ public enum SynthEngine: String, CaseIterable, Codable, Sendable {
         // Measured like the held engines, with the patch's texture defaults (−20.1 LUFS before,
         // 2026-11-04): a row is rarely all alive, so it sits below a full sine.
         case .texture: 1.429   // +3.1 dB
+        // Matched by the peak of the strike like Pluck and Mallet.
+        case .acousticMorph: 0.62
         }
     }
 }
@@ -209,8 +213,14 @@ struct EngineSource: Sendable {
     private var tablePhase: Float = 0
     /// The texture's automaton and its sixteen partials; their lanes are allocated here, once.
     private var texture = TextureSource()
+    private var acoustic: AcousticMorphSource
+
+    mutating func setAcousticPosition(_ patch: SynthPatch) {
+        acoustic.move(x: patch.morphX, y: patch.morphY, detail: patch.acousticDetail)
+    }
 
     init(sampleRate: Float) {
+        acoustic = AcousticMorphSource(sampleRate: sampleRate)
         pluck = PluckSource(sampleRate: sampleRate)
     }
 
@@ -228,6 +238,7 @@ struct EngineSource: Sendable {
         pluck.reset()
         tablePhase = 0
         texture.reset()
+        acoustic.reset()
     }
 
     /// How long the plucked string rings, from the patch's Decay and Sustain. Before each render.
@@ -249,8 +260,8 @@ struct EngineSource: Sendable {
 
     /// A key struck this voice: the mallet's modes sound again, the DDSP's noise starts a
     /// sequence of its own for this note (`order` is the synth's note counter), and the choir takes
-    /// the note's register and the rate it sings at. The other engines have nothing to strike.
-    mutating func strike(character: Float, order: UInt64, pitch: UInt8, sampleRate: Float, dt: Float) {
+    /// the note's register and the rate it sings at. Acoustic Morph also uses the strike velocity.
+    mutating func strike(character: Float, order: UInt64, pitch: UInt8, sampleRate: Float, dt: Float, velocity: UInt8 = 100) {
         let c = character.isFinite ? Swift.min(Swift.max(character, 0), 1) : 0.5
         let w = MalletMode.woodRatios, m = MalletMode.metalRatios
         k0.strike(index: 0, wood: w.0, metal: m.0, material: c)
@@ -263,6 +274,7 @@ struct EngineSource: Sendable {
         choir.strike(pitch: pitch, sampleRate: sampleRate, order: order)
         pluck.strike(order: order, dt: dt)
         texture.strike()
+        acoustic.strike(velocity: velocity, order: order, pitch: pitch)
     }
 
     /// One sample. `main` is the voice's own oscillator; `dt` its increment this sample.
@@ -327,6 +339,8 @@ struct EngineSource: Sendable {
             tablePhase += dt
             if tablePhase >= 1 { tablePhase -= 1 }
             return out
+        case .acousticMorph:
+            return acoustic.next(dt: dt, character: c)
         case .texture:
             return texture.next(character: c, dt: dt)
         }

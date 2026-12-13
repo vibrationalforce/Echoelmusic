@@ -119,3 +119,61 @@ final class TexturePlaybackTests: XCTestCase {
         XCTAssertTrue(export.left.allSatisfy { $0 == 0 })
     }
 }
+
+extension TexturePlaybackTests {
+    /// Exercise the same song, live snapshot and export harness with the acoustic voice.
+    func testAcousticMorphReachesLiveAndExportWithBothLanes() throws {
+        var (project, track) = try song(automated: false)
+        try Command.loadInstrumentPreset(track, name: "Nylon String").apply(to: &project)
+        let x = ParameterAddress(.track(track), SynthParameter.morphX.key)
+        let y = ParameterAddress(.track(track), SynthParameter.morphY.key)
+        let dry = live(project, frames: 48_000, block: 256)
+        try Command.setAutomation(x, points: [.init(tick: 0, value: 0), .init(tick: quarter, value: 1)]).apply(to: &project)
+        let horizontal = live(project, frames: 48_000, block: 256)
+        XCTAssertNotEqual(dry, horizontal)
+        try Command.setAutomation(y, points: [.init(tick: 0, value: 1), .init(tick: quarter, value: 0)]).apply(to: &project)
+        let opened = try ProjectCodec.decode(ProjectCodec.encode(project))
+        let export = OfflineRender.render(opened, sampleRate: rate, tailSeconds: 0.5, ringOutSeconds: 0)
+        XCTAssertGreaterThan(export.frameCount, 96_000)
+        XCTAssertTrue(export.left.allSatisfy(\.isFinite))
+        XCTAssertNotEqual(horizontal, Array(export.left.prefix(horizontal.count)))
+        for block in [64, 256, 4_096] {
+            let played = live(opened, frames: export.frameCount, block: block)
+            XCTAssertTrue(played.elementsEqual(export.left), "Acoustic export differs with a block of \(block)")
+        }
+        XCTAssertTrue(ClickDetector().clicks(in: export.left).isEmpty)
+    }
+
+    func testAcousticBodyRouteIsOptional() throws {
+        var (project, track) = try song(automated: false)
+        try Command.loadInstrumentPreset(track, name: "Marimba").apply(to: &project)
+        let y = ParameterAddress(.track(track), SynthParameter.morphY.key)
+        try Command.setModRoute(ModulationRoute(source: .coherence, target: y, depth: 1)).apply(to: &project)
+        let inputs = ModulationInputs()
+        let still = live(project, frames: 24_000, block: 256, inputs: inputs)
+        XCTAssertEqual(still, live(project, frames: 24_000, block: 256))
+        inputs.set(.coherence, 1)
+        XCTAssertNotEqual(live(project, frames: 24_000, block: 256, inputs: inputs), still)
+    }
+}
+
+extension TexturePlaybackTests {
+    func testResonancePhraseMatchesExportAndDoesNotNeedAPrivateRun() throws {
+        var (project, track) = try song(automated: false)
+        let arc = AcousticArc.bronze
+        try Command.loadInstrumentPreset(track, name: arc.rawValue).apply(to: &project)
+        let dry = live(project, frames: 48_000, block: 256)
+        let edits = try XCTUnwrap(arc.proposal(for: track, in: project, at: 0, depth: .full))
+        for edit in edits { try edit.apply(to: &project) }
+        let saved = try ProjectCodec.encode(project)
+        let restored = try ProjectCodec.decode(saved)
+        let out = OfflineRender.render(restored, sampleRate: rate, tailSeconds: 0.1, ringOutSeconds: 0)
+        XCTAssertNotEqual(Array(out.left.prefix(dry.count)), dry)
+        for block in [64, 4096] {
+            XCTAssertTrue(live(restored, frames: out.frameCount, block: block).elementsEqual(out.left))
+        }
+        XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("pulseColour"))
+        XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("accompaniment"))
+        XCTAssertTrue(ClickDetector().clicks(in: out.left).isEmpty)
+    }
+}

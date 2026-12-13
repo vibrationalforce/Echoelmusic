@@ -249,6 +249,10 @@ struct InstrumentSurface: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if track.instrument.device == .synth {
                     soundMenu(track)
+                    if track.instrument.value(.engine) == Double(SynthParameter.acousticEngineIndex) {
+                        AcousticMorphPad(track: track, generation: store.documentGeneration)
+                            .id(track.id).id(store.documentGeneration)
+                    }
                     moodMenu(track)
                     NoteText("Sound and Mood change \(track.name), the track the keys play.")
                 } else {

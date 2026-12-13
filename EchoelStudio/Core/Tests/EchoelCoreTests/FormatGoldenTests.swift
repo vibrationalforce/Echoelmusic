@@ -1448,7 +1448,7 @@ final class FormatGoldenTests: XCTestCase {
         XCTAssertEqual(lead.value(.textureSeed), 0)
         // A rule, an engine or a seed past its range refuses the song.
         for (from, to) in [("\"synth.textureRule\": 2", "\"synth.textureRule\": 8"),
-                           ("\"synth.engine\": 10", "\"synth.engine\": 11"),
+                           ("\"synth.engine\": 10", "\"synth.engine\": \(SynthParameter.engine.choices.count)"),
                            ("\"synth.textureSeed\": 4711", "\"synth.textureSeed\": 10000"),
                            ("\"synth.textureRate\": 12", "\"synth.textureRate\": 41")] {
             let broken = String(decoding: formatFourTexture, as: UTF8.self).replacingOccurrences(of: from, with: to)
