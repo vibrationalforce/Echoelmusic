@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="jam.css">
 </head>
 <body><main>
-<header><span>Echoelmusic</span><h1>World Jam</h1>
+<header><span>Echoelmusic</span><a class="skip" href="#together">Edit a loop ↓</a><h1>World Jam</h1>
 <p>Play your pads locally. Choose when your partner hears them. For live instruments, you can share microphone audio at the link’s natural delay.</p></header>
 <section aria-labelledby="pair-title"><h2 id="pair-title">Connect two players</h2>
 <p>Both players open World Jam. Exchange the invitation and reply privately. These codes include connection details and may reveal your network address to your partner.</p>
@@ -35,5 +35,47 @@
 </div><div class="actions"><button id="click" aria-pressed="false" disabled>Metronome</button><button id="mic" aria-pressed="false" disabled>Share microphone</button></div>
 <audio id="partner-audio" autoplay playsinline></audio><button id="listen" hidden>Hear partner’s microphone</button>
 <p id="timing">Link timing appears after connection. Headphones are recommended for live audio.</p>
-</section></main>
+</section><section id="together" aria-labelledby="score-title">
+  <header><span>4 bars · 2 tracks</span><h2 id="score-title">Studio Together</h2></header>
+  <p>Pick a pitch and tap a step. Tap the same note again to clear it. Play works offline. When linked, each listener starts on the shared four-bar grid.</p>
+  <div class="actions">
+    <button id="run-score" aria-pressed="false">Play loop</button>
+    <button id="undo-score" disabled>Undo my edit</button>
+    <button id="share-score" disabled>Merge &amp; share notes</button>
+  </div>
+  <p id="sync-mode">Private · connect above to share</p>
+  <p id="score-note" role="status">Both players must agree to merge both tracks. Audio needs separate approval.</p>
+  <div class="selectors">
+    <label>Track<select id="lane"><option value="0">Lead</option><option value="1">Bass</option></select></label>
+    <label>Bar<select id="bar"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+    <label>Pitch<select id="pitch"></select></label>
+  </div>
+  <div id="steps" role="group" aria-label="Sixteenth notes"></div>
+  <p id="review-count"></p>
+  <div id="conflict" hidden>
+    <h3 id="review-title">Review edits</h3>
+    <div id="versions"></div>
+  </div>
+  <div class="studio-panel">
+    <h3>Rendered sound</h3>
+    <p>Missing a plug-in? Load its WAV from bar 1 on the selected track. It replaces that track’s synth until the notes or tempo change. Short files leave silence. Use up to four bars of 16-bit or 24-bit PCM or 32-bit float.</p>
+    <label for="wav">Local WAV for this track</label><input id="wav" type="file" accept=".wav,audio/wav">
+    <p id="sound-note">Playing the local synth.</p>
+    <div class="actions"><button id="send-wav" disabled>Offer this WAV</button><button id="clear-wav" disabled>Use synth</button></div>
+    <div id="offer-panel" hidden>
+      <p id="offer-text" role="status"></p>
+      <div class="actions"><button id="accept-wav">Accept &amp; load</button><button id="decline-wav">Decline</button></div>
+    </div>
+  </div>
+  <h3>Keep a copy</h3>
+  <p>Save before closing. A revision keeps notes, conflicts and tempo. An Echoelmusic song includes the active renders and their editable notes. The WAV contains the four-bar mix, without live microphones or pads.</p>
+  <div class="actions"><button id="save-score">Save revision</button><button id="export-score">Export .echoel ZIP</button><button id="bounce">Render stereo WAV</button></div>
+  <label for="load-score">Merge a saved revision offline</label>
+  <input id="load-score" type="file" accept=".json,application/json">
+</section>
+</main>
+<script src="score.js"></script>
+<script src="package.js"></script>
+<script src="sync.js"></script>
+<script src="together.js"></script>
 <script src="jam.js"></script></body></html>

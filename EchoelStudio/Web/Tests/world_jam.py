@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from playwright.async_api import TimeoutError as PlaywrightTimeout, async_playwright
+from together import paired
 
 # Tap the actual Web Audio output and timestamp non-silent samples against the
 # host's wall clock. The pass-through preserves the application's normal graph.
@@ -211,6 +212,7 @@ async def test(options, url, microphone):
             live_delay = await guest.evaluate("sounding[0]") - await host.evaluate("struck")
             assert 180 < live_delay < 550, live_delay
             print(f"Live pad with 220 ms injected delay: {live_delay:.1f} ms")
+            await paired(host, guest, microphone.parent)
             await host.click("#leave")
             assert not errors, errors
             print("ICE path:", json.dumps(candidates), "· bidirectional pads, late drop, live microphone and teardown passed")
