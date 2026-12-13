@@ -39,6 +39,27 @@ final class ExportCompTests: XCTestCase {
         XCTAssertFalse(xml.contains("Take_1"))
     }
 
+    func testTrimmingAwayAChoiceRemovesItsMediaUntilTheTakeIsExtendedAgain() throws {
+        for delta: Tick in [1_920, 1_925, 1_930] {
+            var p = try song(split: true)
+            let track = try XCTUnwrap(p.tracks.first)
+            let a = try XCTUnwrap(track.regions.first { $0.media == first.id })
+            let trim = try XCTUnwrap(Arranging.trimmed(a, edge: .start, byTicks: delta, in: track, project: p, snap: .off))
+            for edit in trim { try edit.apply(to: &p) }
+            p = try ProjectCodec.decode(ProjectCodec.encode(p))
+            let clipped = try XCTUnwrap(p.track(track.id))
+            XCTAssertEqual(clipped.takeGroups, track.takeGroups)
+            XCTAssertEqual(ExportMedia.arrangementMedia(of: p), [second.id])
+            XCTAssertEqual(OTIOExport.lanes(for: p, rate: .fps60).flatMap { $0.cuts.map(\.name) }, ["Take 2"])
+            XCTAssertEqual(clipped.playedRegions(in: p).map(\.start), [1_920], "fade from silence inside take 2")
+            let remaining = try XCTUnwrap(clipped.regions.first { $0.id == a.id })
+            let extend = try XCTUnwrap(Arranging.trimmed(remaining, edge: .start, byTicks: -delta,
+                                                        in: clipped, project: p, snap: .off))
+            for edit in extend { try edit.apply(to: &p) }
+            XCTAssertEqual(p.track(track.id)?.playedRegions(in: p), track.playedRegions(in: p))
+        }
+    }
+
     func testASplitCompExportsItsPiecesWithTheCrossfade() throws {
         let p = try song(split: true)
         XCTAssertEqual(ExportMedia.arrangementMedia(of: p), [first.id, second.id])
