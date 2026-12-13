@@ -69,7 +69,62 @@ def inspect(path):
         return data
 
 
-async def paired(host, guest, directory, simulated=False):
+def native_fixture(bits, folder):
+    if folder:
+        raw = (folder/f'native-{bits}.wav').read_bytes()
+    else:
+        fmt = 3 if bits==32 else 1
+        alignment = bits//4
+        header = struct.pack('<HHIIHH',fmt,2,48000,48000*alignment,alignment,bits)
+        if fmt==3:
+            frame = struct.pack('<ff',0.5,-0.25)
+            pcm = struct.pack('<ff',1.25,-0.25)+frame*23999
+        else:
+            width = bits//8
+            pcm = ((1<<(bits-2)).to_bytes(width,'little')+
+                   (-(1<<(bits-3))).to_bytes(width,'little',signed=True))*24000
+        content = b'WAVEfmt '+struct.pack('<I',len(header))+header+b'data'+struct.pack('<I',len(pcm))+pcm
+        content += b'JUNK'+struct.pack('<I',8)+b'PRIVATE!'
+        raw = b'RIFF'+struct.pack('<I',len(content))+content
+    assert b'PRIVATE' in raw
+    position = raw.index(b'data')+8
+    length = struct.unpack_from('<I',raw,position-4)[0]
+    return raw,raw[position:position+length]
+
+
+async def high_resolution(host, guest, directory, folder):
+    for bits in (16,24,32):
+        raw,pcm = native_fixture(bits,folder)
+        await host.set_input_files('#wav',dict(name='test.wav',mimeType='audio/wav',buffer=raw))
+        await wait(host,'#sound-note',f'{bits} bit')
+        await host.click('#send-wav')
+        await guest.click('#accept-wav')
+        await wait(guest,'#sound-note',f'{bits} bit')
+        await wait(host,'#score-note','verified')
+        await save(guest,'#export-score',directory/'exact.zip')
+        with zipfile.ZipFile(directory/'exact.zip') as archive:
+            audio = archive.read('Together.echoel/Media/Lead.wav')
+            assert b'PRIVATE' not in audio
+            assert struct.unpack_from('<H',audio,34)[0]==bits
+            assert audio[audio.index(b'data')+8:]==pcm
+        await save(guest,'#bounce',directory/'check.wav')
+        with wave.open(str(directory/'check.wav')) as audio:
+            audio.setpos(800)
+            stereo = list(struct.iter_unpack('<hh',audio.readframes(400)))
+            expected = 0.38*32768/(1.25 if bits==32 else 1)
+            assert abs(max(left for left,right in stereo)-0.50*expected)<3
+            assert abs(min(right for left,right in stereo)+0.25*expected)<3
+        if bits==32:
+            damaged = bytearray(raw)
+            struct.pack_into('<f',damaged,raw.index(b'data')+8,float('nan'))
+            await host.set_input_files('#wav',dict(name='bad.wav',mimeType='audio/wav',buffer=bytes(damaged)))
+            await wait(host,'#score-note','PCM16')
+            await wait(host,'#sound-note','32 bit')
+    print("PCM16, PCM24, float32 · exact audio, no markers, preview levels and NaN refusal passed",
+          "with native files" if folder else "with independent fixtures",flush=True)
+
+
+async def paired(host, guest, directory, simulated=False, native=None):
     for page in [host,guest]:
         await wait(page,'#sync-mode','notes private')
     await select(host,1)
@@ -116,6 +171,9 @@ async def paired(host, guest, directory, simulated=False):
         assert max(abs(right) for left,right in samples[302400:])>1500
         print("Stereo output verified: 307200 frames, separate render and step 64, silence between")
 
+    if simulated:
+        assert await host.evaluate("sent.map(m=>JSON.parse(m).type).filter(x=>x==='pcm').length===12")
+    await high_resolution(host,guest,directory,native)
     await select(guest,3)
     for page in [host,guest]:
         await wait(page,'#sound-note','Local synth')
@@ -124,7 +182,6 @@ async def paired(host, guest, directory, simulated=False):
     await select(guest,4)
     if simulated:
         assert await host.evaluate("sent.every(m=>m.length<=15500&&!m.includes('PRIVATE'))")
-        assert await host.evaluate("sent.map(m=>JSON.parse(m).type).filter(x=>x==='pcm').length===12")
         assert await host.evaluate("JSON.parse(sent[0]).type==='ready'")
     assert await host.locator('#steps button').nth(3).get_attribute('aria-pressed')=='false'
     print("Paired notes, both consents, chord resolution, PCM byte match, render expiry, stop passed",
@@ -215,7 +272,7 @@ async def test(args, folder):
                 await local.evaluate(BUS)
                 tasks.append(asyncio.create_task(forward(q,other)))
             try:
-                await paired(host,guest,folder,True)
+                await paired(host,guest,folder,True,args.native)
             finally:
                 for t in tasks:
                     if t.done(): t.result()
@@ -232,6 +289,7 @@ if __name__=='__main__':
     parser.add_argument('--browser',choices=['chromium','firefox','webkit'],default='chromium')
     parser.add_argument('--chromium')
     parser.add_argument('--offline-render-only',action='store_true',help='For headless systems without an audio device')
+    parser.add_argument('--native',type=Path,help='Directory produced by WriteJamRenders.swift')
     parser.add_argument('--output',type=Path)
     opts=parser.parse_args()
     with tempfile.TemporaryDirectory() as work:

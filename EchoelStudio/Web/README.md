@@ -38,7 +38,7 @@ Tap **Edit a loop**. Pick a track, bar and pitch, then tap a sixteenth to set it
 
 1. To work together, exchange the usual World Jam codes and both choose **Merge & share notes**. Each player shares their current two tracks, random revision IDs and subsequent edits. Only collaborate with a trusted partner. There is no account, identity verification, cloud history or automatic disk save.
 2. Save **both revisions** before leaving. After a disconnect, edit locally and merge again with a fresh pairing or exchange the JSON files offline. This is a union of the sketches you select, not an automatic project lookup. At a conflict, listen to each version and keep a value or a chord of up to four notes. An unresolved step is silent and blocks song and WAV export. Undo will not overwrite a newer remote choice.
-3. For an unavailable sound, bounce a mono/stereo 16-bit PCM WAV at 22.05–48 kHz starting on bar 1, up to four bars. Load it on the corresponding lane, then choose **Offer this WAV**. The other player must accept. Both hear the render instead of the synth. Changing notes on that track or changing tempo removes the stale render. There is no installed plug-in detection or distribution of plug-ins. A short render leaves silence. Only share audio you have permission to share.
+3. For an unavailable sound, bounce a mono/stereo WAV (16-bit PCM, 24-bit PCM or 32-bit float) at 22.05–48 kHz starting on bar 1, up to four bars. Load it on the corresponding lane, then choose **Offer this WAV**. The other player must accept. Both hear the render instead of the synth. Changing notes on that track or changing tempo removes the stale render. There is no installed plug-in detection or distribution of plug-ins. A short render leaves silence. Float peaks above full scale are attenuated equally on both channels for preview and the stereo mix. The source samples in the package are unchanged. Only share audio you have permission to share.
 4. Save the JSON for later merging (no audio). **Export .echoel ZIP** writes a new format-5 song with the original MIDI tracks and any active WAVs, muting the MIDI underneath each render. Unzip and open the .echoel folder in Echoelmusic. **Render stereo WAV** produces the four-bar mix at 48 kHz. Neither export includes live pads, microphones, bio signals or connection credentials. Use the portable browser file if your embedded browser cannot save downloads.
 
 Each score travels on a second ordered, reliable WebRTC data channel. State is bounded to 128 multi-value registers, 64 authors, 8 simultaneous versions per step and 14,800 ASCII characters. Each write replaces only observed dots, including an explicit rest. An incompatible join is refused without replacing the local copy. Save revisions to recover. The editor uses complete bounded snapshots and coalesces changes while the channel is busy. Audio packets carry at most 8 KiB of samples plus base64/JSON framing. Verification uses SHA-256, full lane comparison and strict WAV parsing. Hashes check content, not identity. Stopping score sharing closes that channel until the next connection. The mic remains a separate control.
@@ -59,3 +59,12 @@ The first browser harness uses a controlled message bus between pages. It measur
     build=$(swift build --package-path EchoelStudio/Core --show-bin-path)
     swiftc -I "$build/Modules" EchoelStudio/Web/Tests/ReadTogether.swift "$build"/EchoelCore.build/*.swift.o -o "$tmp/read"
     "$tmp/read" "$tmp/Together.echoel"
+
+For an independent source check, run the browser tests with files from the native writer, including 24-bit stems, a float render peaking above full scale and a private marker. The receiver must preserve every sample and drop the marker. From the repository root on Linux, run
+
+    tmp=$(mktemp -d)
+    swift build --package-path EchoelStudio/Engine
+    build=$(swift build --package-path EchoelStudio/Engine --show-bin-path)
+    swiftc -I "$build/Modules" EchoelStudio/Web/Tests/WriteJamRenders.swift "$build"/{EchoelCore,EchoelDSP,EchoelKernels,EchoelEngine}.build/*.swift.o -o "$tmp/write"
+    "$tmp/write" "$tmp"
+    python3 EchoelStudio/Web/Tests/together.py --browser chromium --native "$tmp"

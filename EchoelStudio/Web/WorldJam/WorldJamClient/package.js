@@ -2,50 +2,69 @@
 
 // Read only PCM samples. Never transfer WAV tags, file paths or plug-in data.
 const JamMedia = (() => {
-  const limit = 4608000; // 4 bars, 40 BPM, 48 kHz, stereo, 16 bit
-  const assert = ok => { if (!ok) throw Error("Use a PCM16 mono or stereo WAV, 22.05–48 kHz, up to four bars."); };
+  const limit = 9216000; // 4 bars, 40 BPM, 48 kHz, stereo, float32
+  const assert = ok => { if (!ok) throw Error("Use a mono or stereo PCM16, PCM24 or float32 WAV, 22.05–48 kHz, up to four bars."); };
   function parse(bytes,bpm) {
     const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     const u32 = i => view.getUint32(i,true), u16 = i => view.getUint16(i,true);
     const tag = i => String.fromCharCode(...bytes.subarray(i,i+4));
     assert(bytes.length >= 44 && bytes.length <= limit+65536 && tag(0)==="RIFF" &&
            u32(4)===bytes.length-8 && tag(8)==="WAVE");
-    let channels, rate, pcm;
+    let channels, rate, pcm, bits, alignment;
     for (let i=12; i+8<=bytes.length;) {
       const type = tag(i), len = u32(i+4), p = i+8;
       assert(p+len <= bytes.length);
       if (type==="fmt ") {
-        assert(!channels && len>=16 && u16(p)===1 && u16(p+14)===16);
+        assert(!channels && len>=16);
+        bits = u16(p+14);
+        assert((u16(p)===1 && [16,24].includes(bits)) || (u16(p)===3 && bits===32));
         channels = u16(p+2);
         rate = u32(p+4);
+        alignment = channels*bits/8;
         assert([1,2].includes(channels) && rate>=22050 && rate<=48000 &&
-               u16(p+12)===channels*2 && u32(p+8)===rate*channels*2);
+               u16(p+12)===alignment && u32(p+8)===rate*alignment);
       } else if (type==="data") {
         assert(!pcm && len>0 && len<=limit);
         pcm = bytes.slice(p,p+len);
       }
       i = p + len + (len%2);
     }
-    assert(channels && pcm && !(pcm.length%(2*channels)));
-    const frames = pcm.length/(2*channels);
+    assert(channels && pcm && !(pcm.length%alignment));
+    const frames = pcm.length/alignment;
     assert(frames <= Math.ceil(960*rate/bpm));
-    return {channels,rate,frames,pcm};
+    // Preserve overs in the project. Attenuate only the browser audition and
+    // stereo bounce, using one factor for both channels. Reject non-finite data.
+    let peak = 1;
+    if (bits===32) {
+      const samples = new DataView(pcm.buffer);
+      for (let i=0;i<pcm.length;i+=4) peak = Math.max(peak,Math.abs(samples.getFloat32(i,true)));
+      assert(Number.isFinite(peak));
+    }
+    return {channels,rate,frames,bits,pcm,peak};
   }
-  function wav({channels,rate,pcm}) {
-    const out = new Uint8Array(44+pcm.length), v = new DataView(out.buffer);
+  function wav({channels,rate,pcm,bits=16}) {
+    const float = bits===32, offset = float ? 58 : 44, align = channels*bits/8;
+    const out = new Uint8Array(offset+pcm.length+(pcm.length%2)), v = new DataView(out.buffer);
     const tag = (i,s) => out.set(new TextEncoder().encode(s),i);
     const u32 = (i,x) => v.setUint32(i,x,true), u16 = (i,x) => v.setUint16(i,x,true);
-    tag(0,"RIFF"); u32(4,out.length-8); tag(8,"WAVEfmt "); u32(16,16);
-    u16(20,1); u16(22,channels); u32(24,rate); u32(28,rate*channels*2);
-    u16(32,channels*2); u16(34,16); tag(36,"data"); u32(40,pcm.length); out.set(pcm,44);
+    tag(0,"RIFF"); u32(4,out.length-8); tag(8,"WAVEfmt "); u32(16,float ? 18 : 16);
+    u16(20,float ? 3 : 1); u16(22,channels); u32(24,rate); u32(28,rate*align);
+    u16(32,align); u16(34,bits);
+    if (float) { tag(38,"fact"); u32(42,4); u32(46,pcm.length/align); }
+    tag(offset-8,"data"); u32(offset-4,pcm.length); out.set(pcm,offset);
     return out;
   }
   function buffer(ctx,media) {
-    const {channels,frames,rate,pcm} = media, out = ctx.createBuffer(channels,frames,rate);
+    const {channels,frames,rate,pcm,bits,peak} = media, out = ctx.createBuffer(channels,frames,rate);
     const view = new DataView(pcm.buffer,pcm.byteOffset,pcm.byteLength);
     for (let c=0;c<channels;c++) {
       const samples = out.getChannelData(c);
-      for (let i=0;i<frames;i++) samples[i] = view.getInt16((i*channels+c)*2,true)/32768;
+      for (let i=0;i<frames;i++) {
+        const j = (i*channels+c)*bits/8;
+        if (bits===16) samples[i] = view.getInt16(j,true)/32768;
+        else if (bits===24) samples[i] = (view.getInt8(j+2)*65536+view.getUint16(j,true))/8388608;
+        else samples[i] = view.getFloat32(j,true)/peak;
+      }
     }
     return out;
   }

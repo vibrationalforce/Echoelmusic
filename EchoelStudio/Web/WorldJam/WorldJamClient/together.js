@@ -209,7 +209,7 @@ function studioTogether({ui,audio,enableAudio,link}) {
     ui("send-wav").disabled = !media || mode!=="sharing";
     ui("clear-wav").disabled = !media;
     ui("sound-note").textContent = names[track()] + (media ?
-      " · Render · "+(media.frames/media.rate).toFixed(2)+" s · "+media.rate+" Hz" : " · Local synth");
+      " · Render · "+(media.frames/media.rate).toFixed(2)+" s · "+media.rate+" Hz · "+media.bits+" bit"+(media.peak>1 ? " · Preview level reduced" : "") : " · Local synth");
   }
   for (let j=0;j<16;j++) {
     const b = button("",() => {

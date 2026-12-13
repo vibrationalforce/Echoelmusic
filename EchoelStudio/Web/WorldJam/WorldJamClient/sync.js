@@ -107,7 +107,8 @@ const JamSync = (() => {
         if (!shared() || receiving !== job) return;
         if (id !== job.id) fail();
         const media = JamMedia.parse(job.bytes,app.tempo());
-        if (media.pcm.length+44 !== job.bytes.length) fail();
+        const canonical = JamMedia.wav(media);
+        if (canonical.length!==job.bytes.length || !canonical.every((b,i)=>b===job.bytes[i])) fail();
         if (app.signature(job.t) !== job.lane || app.sound(job.t) !== job.previous) {
           send({type:"decline",id});
           say("The track changed during transfer. Request a fresh render.");
@@ -137,7 +138,7 @@ const JamSync = (() => {
       } else if (p.type==="offer") {
         if (pending || receiving || ![0,1].includes(p.t) || typeof p.id!=="string" ||
             !/^[a-f0-9]{64}$/.test(p.id) || !Number.isInteger(p.size) || p.size<46 ||
-            p.size>JamMedia.limit+44 || typeof p.lane!=="string") fail();
+            p.size>JamMedia.limit+58 || typeof p.lane!=="string") fail();
         if (app.signature(p.t)!==p.lane || !crypto.subtle) {
           send({type:"decline",id:p.id});
           return say("No matching track or secure audio support. No WAV received.");
