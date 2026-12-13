@@ -54,6 +54,10 @@ final class CameraPulseSource {
     @ObservationIgnored private(set) var pulse = BodyChannel(maximumAgeMilliseconds: CameraPulseSource.freshMilliseconds,
                                                            minimumQuality: PulseTrust.displayThreshold)
 
+    var flowPulse: FlowTempo.LivePulse? {
+        isOn ? FlowTempo.LivePulse(from: pulse, at: nowMilliseconds) : nil
+    }
+
     /// The modulation channel and the analyzer use the same capture deadline.
     nonisolated static let freshMilliseconds = Int64(PulseAnalyzer.maximumCaptureGapSeconds * 1_000)
     /// The loop's period: drains the frames, steps the exposure policy, refreshes the cue.
