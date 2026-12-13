@@ -35,6 +35,7 @@ struct MediaBrowserView: View {
     @AppStorage("browser.listensOnCue") private var listensOnCue = false
     /// The video whose picture shows at the top of the list, until Stop or another one.
     @State private var watching: MediaBrowser.Item?
+    private var display = DisplayFlickerPreference()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var autoplay = UIAccessibility.isVideoAutoplayEnabled
     @State private var replay = 0
@@ -211,7 +212,7 @@ struct MediaBrowserView: View {
         let repeats = MediaBrowser.repeatsPreview(reduceMotion: reduceMotion, autoplay: autoplay)
         let footer = repeats ? "The muted preview repeats until Stop." : "The muted preview plays once."
         return EchoelSection("Watching", footer: footer) {
-            VideoPeek(url: file, repeats: repeats)
+            VideoPeek(url: file, repeats: repeats, lowFlicker: display.lowFlicker)
                 .id(replay)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(maxWidth: .infinity)

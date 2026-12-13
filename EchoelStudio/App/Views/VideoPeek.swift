@@ -6,6 +6,7 @@ import UIKit
 struct VideoPeek: UIViewRepresentable {
     let url: URL
     let repeats: Bool
+    let lowFlicker: Bool
 
     @MainActor
     final class Coordinator {
@@ -57,7 +58,9 @@ struct VideoPeek: UIViewRepresentable {
     func updateUIView(_ view: CheckedVideoView, context: Context) {
         let coordinator = context.coordinator
         coordinator.open(url, repeats: repeats)
-        view.follow(coordinator.player, frames: coordinator.frames) { coordinator.orientation }
+        view.follow(coordinator.player, frames: coordinator.frames, lowFlicker: lowFlicker) {
+            coordinator.orientation
+        }
     }
 
     static func dismantleUIView(_ view: CheckedVideoView, coordinator: Coordinator) {
