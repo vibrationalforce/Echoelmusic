@@ -246,6 +246,49 @@ final class ExportTests: XCTestCase {
         XCTAssertEqual(blocks, 3)
     }
 
+    func testFailedFileReplacementNeverOverwritesAnExistingExportInPlace() throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            try? files.removeItem(at: folder)
+        }
+        let output = folder.appendingPathComponent("export.wav")
+        let probe = folder.appendingPathComponent("probe.wav")
+        let original = Data(repeating: 0x5A, count: 2_048)
+        try original.write(to: output)
+        try original.write(to: probe)
+        // The file itself remains writable. Its parent does not allow replacement.
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        guard !files.createFile(atPath: probe.path, contents: nil),
+              files.isWritableFile(atPath: output.path) else {
+            throw XCTSkip("This filesystem cannot reproduce a refused replacement of a writable file.")
+        }
+        XCTAssertThrowsError(try WAVWriter(url: output, sampleRate: 48_000))
+        XCTAssertEqual(try Data(contentsOf: output), original)
+        XCTAssertThrowsError(try BW64Writer(url: output, sampleRate: 48_000, channels: 2,
+                                            chna: Data(), axml: Data()))
+        XCTAssertEqual(try Data(contentsOf: output), original)
+    }
+
+    func testExcessFrameCountAfterFirstWriteFailsBeforeAddingOrReading() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try WAVWriter(url: url, sampleRate: 48_000)
+        let samples: [Float] = [0.25]
+        try samples.withUnsafeBufferPointer { buffer in
+            let sample = try XCTUnwrap(buffer.baseAddress)
+            try writer.append(left: sample, right: sample, count: 1)
+            XCTAssertThrowsError(try writer.append(left: sample, right: sample, count: Int.max)) {
+                XCTAssertEqual($0 as? WAVWriter.WriteError, .tooLong)
+            }
+        }
+        try writer.finish()
+        XCTAssertEqual(writer.frameCount, 1)
+        XCTAssertEqual(try Data(contentsOf: url), WAVFile.data(left: samples, right: samples, sampleRate: 48_000))
+    }
+
     func testTheWriterWritesWhatDataEncodes() throws {
         let left: [Float] = [0, 0.5, -1, 0.25, 2]
         let right: [Float] = [1, 0, 0, -0.25, .nan]

@@ -278,6 +278,14 @@ public struct WAVCue: Equatable, Sendable {
 /// full scale are clipped, never wrapped. 32-bit float keeps them: Bake Effects writes it, so an
 /// effect that peaks above 0 dBFS opens again with the same peaks (W17b).
 public enum WAVFile {
+    /// An existing file may be writable even when its directory refuses replacement.
+    /// Opening it anyway would overwrite the header and leave bytes from a previous take.
+    static func prepareOutput(at url: URL) throws {
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
     public enum BitDepth: Int, Sendable { case sixteen = 16, twentyFour = 24, float32 = 32 }
 
     public static func data(left: [Float], right: [Float], sampleRate: Double, bitDepth: BitDepth = .twentyFour,
@@ -451,7 +459,7 @@ public final class WAVWriter {
 
     /// Creates `url`, replacing a file that is there, for frames of `channels` (1, or 2 for anything else).
     public init(url: URL, sampleRate: Double, bitDepth: WAVFile.BitDepth = .twentyFour, channels: Int = 2) throws {
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        try WAVFile.prepareOutput(at: url)
         handle = try FileHandle(forWritingTo: url)
         self.bitDepth = bitDepth
         self.sampleRate = sampleRate
@@ -464,7 +472,7 @@ public final class WAVWriter {
     /// two averaged.
     public func append(left: UnsafePointer<Float>, right: UnsafePointer<Float>, count: Int) throws {
         guard count > 0 else { return }
-        guard frameCount + count <= WAVFile.maximumFrames(bitDepth, channels: channels) else { throw WriteError.tooLong }
+        guard count <= WAVFile.maximumFrames(bitDepth, channels: channels) - frameCount else { throw WriteError.tooLong }
         let bytesPerSample = bitDepth.rawValue / 8
         let size = count * channels * bytesPerSample
         if bytes.count != size { bytes = [UInt8](repeating: 0, count: size) }
