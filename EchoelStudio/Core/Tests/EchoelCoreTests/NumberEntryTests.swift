@@ -127,6 +127,15 @@ final class NumberEntryTests: XCTestCase {
         XCTAssertEqual(middle, (DragPrecision.fineScale + 1) / 2, accuracy: 1e-12)
     }
 
+    func testScrollableFieldsRequireAClearHorizontalStart() {
+        for (x, y) in [(0.0, 40.0), (1, -70), (13, 30), (-13, -30),
+                       (12, 12), (-12, 8), (7.9, 0), (.infinity, 0), (15, .nan)] {
+            XCTAssertFalse(DragPrecision.startsHorizontalEdit(x: x, y: y))
+        }
+        XCTAssertTrue(DragPrecision.startsHorizontalEdit(x: 8, y: 0))
+        XCTAssertTrue(DragPrecision.startsHorizontalEdit(x: -16, y: 8))
+    }
+
     func testADragTicksAtTheEndsAndAtTheDefaultButNotWhenLeavingIt() {
         let range = -24.0...24.0
         XCTAssertTrue(DragPrecision.reachesDetent(from: 23, to: 24, standard: 0, range: range))

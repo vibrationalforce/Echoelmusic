@@ -47,6 +47,11 @@ jobs:
           sys.path.insert(0, "EchoelStudio/Support/CI")
           import swift_imports as swift
           allowed = {
+              # These WebKit views load bundled files into a nonpersistent store.
+              # The assistant opens HTTPS links on a tap. The stream monitor also loads
+              # the chosen provider's player when the musician activates its preview.
+              "EchoelStudio/App/Agent/AssistantHome.swift",
+              "EchoelStudio/App/Agent/CreatorRehearsalView.swift",
               "EchoelStudio/App/Store/StoreController.swift",
               "EchoelStudio/App/Store/StoreView.swift",
               "EchoelStudio/Plugins/Shared/PluginLicense.swift",

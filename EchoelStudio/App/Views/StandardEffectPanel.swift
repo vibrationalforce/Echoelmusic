@@ -529,8 +529,8 @@ private struct EffectChoiceLabel: View {
     }
 }
 
-/// One effect parameter, as the value field (`ParameterField`): label, value, a bar; drag up or
-/// down — slowly for fine steps — double-tap for the default, tap to type it on the number pad,
+/// One effect parameter, as the value field (`ParameterField`): label, value, a bar. Drag sideways
+/// for fine steps, double-tap for the default, tap to type on the number pad,
 /// tap a switch to flip it. Frequencies move on a logarithmic scale, as an ear hears them; the
 /// song still stores the position along the parameter's own travel.
 private struct EffectParameterField: View {
@@ -624,22 +624,17 @@ private struct EffectParameterField: View {
             .strokeBorder(engaged ? Theme.Color.accent : Theme.Color.borderStrong, lineWidth: 1))
         .animation(Theme.Motion.quick, value: engaged)
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 2)
-                .onChanged { gesture in
-                    guard parameter.unit != .boolean else { return }
-                    let reached = drag ?? (place: place, translation: 0)
-                    let moved = gesture.translation.height - reached.translation
-                    let scale = DragPrecision.scale(speed: Double(gesture.velocity.height))
-                    let next = Swift.min(Swift.max(reached.place - Double(moved / Self.travel) * scale, 0), 1)
-                    drag = (place: next, translation: gesture.translation.height)
-                    writer.set(address, normalized: self.position(of: self.snapped(self.value(atCurve: next))), gesture: true)
-                }
-                .onEnded { _ in
-                    drag = nil
-                    writer.endGesture()
-                }
-        )
+        .parameterScrub(enabled: parameter.unit != .boolean, changed: { translation, speed in
+            let reached = drag ?? (place: place, translation: 0)
+            let moved = translation - reached.translation
+            let scale = DragPrecision.scale(speed: Double(speed))
+            let next = Swift.min(Swift.max(reached.place + Double(moved / Self.travel) * scale, 0), 1)
+            drag = (place: next, translation: translation)
+            writer.set(address, normalized: self.position(of: self.snapped(self.value(atCurve: next))), gesture: true)
+        }, ended: { _ in
+            drag = nil
+            writer.endGesture()
+        })
         .onTapGesture(count: 2) { reset() }
         .onTapGesture { tapped(shown) }
         .sensoryFeedback(.selection, trigger: shown) { old, new in

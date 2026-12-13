@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="color-scheme" content="dark"><title>EchoelAI · Live rehearsal</title>
+<style>*{box-sizing:border-box}body{max-width:38rem;margin:auto;padding:1.2rem;background:#111214;color:#f5f4ed;font:1rem/1.5 system-ui,sans-serif}
+label{display:block;font-weight:650;margin-top:.7rem}button,select,input{font:inherit;color:inherit;background:#26272b;border:1px solid #919294;border-radius:.5rem;min-height:48px;padding:.5rem .85rem}
+input,select{width:100%}button{margin:.5rem .3rem .5rem 0}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8ce2a8}form{background:#1b1d20;border-radius:.8rem;padding:1rem}output{display:block;font-weight:650;color:#9ce7b3}h1{line-height:1.1}p{color:#d7d9d4}</style></head>
+<body><main><h1>Live rehearsal</h1><p>Practice setting up a channel and a show. Everything here runs in this browser with a fictional account.</p>
+<form id="settings"><label for="platform">Destination</label><select id="platform"></select>
+<label for="account">Rehearsal account</label><select id="account"><option value="existing">Existing fictional channel</option><option value="new">Create a fictional channel</option><option value="denied">Channel without live access</option></select>
+<label for="show">Show title</label><input id="show" required maxlength="80" value="Studio rehearsal" autocomplete="off">
+<button id="prepare">Prepare with EchoelAI</button></form>
+<section id="preview" hidden><h2>Show preview</h2><p id="draft"></p><button id="start" type="button">Start rehearsal</button></section>
+<button id="end" type="button" hidden>Stop rehearsal</button><button type="button" id="reset" hidden>Reset</button>
+<output id="message" aria-live="polite">Ready to prepare.</output></main>
+<script>
+(() => {
+    const get = id=>document.getElementById(id);
+    const platforms=['YouTube','YouTube Shorts','Twitch','Facebook','Instagram','TikTok','Kick','X','LinkedIn','Vimeo','Restream','Owncast','PeerTube','Custom RTMP','Mixcloud'];
+    platforms.forEach(name=>get('platform').add(new Option(name,name)));
+    function reset(){
+        for(const id of ['platform','account','show','prepare'])get(id).disabled=false;
+        for(const id of ['preview','end','reset'])get(id).hidden=true;
+        get('start').hidden=false;get('draft').textContent='';get('message').textContent='Ready to prepare.';
+    }
+    get('settings').onsubmit = event=>{
+        event.preventDefault();
+        if(get('prepare').disabled)return;
+        const show=get('show').value.trim();if(!show){get('message').textContent='Enter a show title.';get('show').focus();return;}
+        if(get('account').value==='denied'){get('message').textContent='Simulated platform refused live access. Select another rehearsal account.';return;}
+        const channel=get('account').value==='new'?'New fictional channel':'Existing fictional channel';
+        get('draft').textContent=channel+' · '+get('platform').value+' · '+show;
+        get('preview').hidden=false;get('reset').hidden=false;
+        for(const id of ['platform','account','show','prepare'])get(id).disabled=true;
+        get('message').textContent='Draft prepared locally. Review it before starting.';get('start').focus();
+    };
+    get('start').onclick=()=>{get('start').hidden=true;get('end').hidden=false;get('message').textContent='Rehearsing locally. No signal is being sent.';get('end').focus();};
+    get('end').onclick=()=>{get('end').hidden=true;get('message').textContent='Rehearsal ended.';get('reset').focus();};
+    get('reset').onclick=()=>{reset();get('platform').focus();};
+})();
+</script></body></html>

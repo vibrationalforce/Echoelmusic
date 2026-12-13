@@ -10,12 +10,19 @@ struct StreamingView: View {
     @Environment(AudioEngine.self) private var engine
     @Environment(\.dismiss) private var dismiss
     @State private var editing: StreamTarget?
+    @State private var choosingDestination = false
+    @State private var selection: StreamPlatform?
 
     var body: some View {
         NavigationStack {
             List {
                 liveSection
                 destinationsSection
+                if streaming.plan.targets.isEmpty {
+                    Text("Add a destination, enter its stream key and turn it on to enable Go Live.")
+                        .font(.subheadline)
+                }
+                EchoelSection("Browser monitor") { StreamMonitorShare() }
                 uploadSection
                 aboutSection
             }
@@ -27,7 +34,21 @@ struct StreamingView: View {
                 StreamTargetEditor(target: target)
             }
         }
+        .sheet(isPresented: $choosingDestination, onDismiss: addSelectedDestination) {
+            NavigationStack {
+                StreamDestinationPicker { platform in
+                    selection = platform
+                    choosingDestination = false
+                }
+            }
+        }
         .preferredColorScheme(.dark)
+    }
+
+    private func addSelectedDestination() {
+        defer { selection = nil }
+        guard let selection, !streaming.isOn else { return }
+        editing = streaming.add(selection)
     }
 
     // MARK: - Regions
@@ -53,6 +74,9 @@ struct StreamingView: View {
                 .buttonStyle(EchoelRowButtonStyle())
                 .disabled(streaming.plan.refusal != nil)
             }
+            if !streaming.plan.targets.isEmpty && streaming.plan.refusal == .noTarget {
+                NoteText("Turn on a destination below to enable Go Live.")
+            }
             if let notice = streaming.notice {
                 NoteText(notice, tone: .problem)
             }
@@ -71,11 +95,7 @@ struct StreamingView: View {
                     streaming.remove(targets[index].id)
                 }
             }
-            Menu {
-                ForEach(StreamPlatform.offered, id: \.self) { platform in
-                    Button(platform.title) { editing = streaming.add(platform) }
-                }
-            } label: {
+            Button { choosingDestination = true } label: {
                 Label("Add Destination", systemImage: "plus")
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.Color.text)
