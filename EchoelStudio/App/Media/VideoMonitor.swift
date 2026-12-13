@@ -229,6 +229,7 @@ final class VideoMonitor {
 /// Says in the window's bar why the picture is dark while the limit holds it back.
 private struct FlashLimitNote: View {
     let gate: VideoFlashGate
+    let lowFlicker: Bool
     var cloudOverlayBlocked = false
 
     var body: some View {
@@ -248,6 +249,13 @@ private struct FlashLimitNote: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityLabel("Colour Clouds is standalone; the video layer is off.")
+        } else if lowFlicker {
+            Text("Low Flicker")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityLabel("Low Flicker dims this preview. Export stays unchanged.")
         }
     }
 }
@@ -257,6 +265,7 @@ private struct FlashLimitNote: View {
 /// With the export's Field Layer on (W15), the window draws the Field over the picture the way the
 /// export will (`FieldLayerPicture`); the setting is read cold, the moving parts in the draw loop.
 struct VideoWindow: View {
+    private var display = DisplayFlickerPreference()
     /// Whether the window shows; kept on this device, never in the song.
     nonisolated static let shownKey = "video.window.shown"
 
@@ -284,7 +293,8 @@ struct VideoWindow: View {
                 Image(systemName: "film")
                     .frame(width: Theme.Size.touch, height: Theme.Size.touch)
                     .accessibilityHidden(true)
-                FlashLimitNote(gate: monitor.frames.flashGate, cloudOverlayBlocked: cloudOverlayBlocked)
+                FlashLimitNote(gate: monitor.frames.flashGate, lowFlicker: display.lowFlicker,
+                               cloudOverlayBlocked: cloudOverlayBlocked)
                 Spacer(minLength: 0)
                 Button(action: close) { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
@@ -311,9 +321,10 @@ struct VideoWindow: View {
 
     @ViewBuilder private var picture: some View {
         if layer.isVisible {
-            FieldLayerPicture(monitor: monitor, layer: layer, reduceMotion: reduceMotion)
+            FieldLayerPicture(monitor: monitor, layer: layer, reduceMotion: reduceMotion,
+                              lowFlicker: display.lowFlicker)
         } else {
-            CheckedPlayerPicture(monitor: monitor)
+            CheckedPlayerPicture(monitor: monitor, lowFlicker: display.lowFlicker)
         }
     }
 
