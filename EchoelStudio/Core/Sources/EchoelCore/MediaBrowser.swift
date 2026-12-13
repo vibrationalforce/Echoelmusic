@@ -412,3 +412,25 @@ public enum MediaBrowser {
         }
     }
 }
+
+extension MediaBrowser {
+    /// The destination when a sampler file picker opened. Recheck after returning from Files
+    /// and after decoding. A reopened document can contain the very same track identifiers.
+    public struct SampleTarget: Equatable, Sendable {
+        public let track: TrackID
+        private let generation: Int
+        private let sample: MediaID?
+
+        public init?(track: Track, generation: Int) {
+            guard track.kind == .instrument, track.instrument.device == .sampler else { return nil }
+            self.track = track.id
+            self.generation = generation
+            sample = track.instrument.sample
+        }
+
+        public func matches(_ project: Project, generation: Int) -> Bool {
+            guard let current = project.track(track) else { return false }
+            return Self(track: current, generation: generation) == self
+        }
+    }
+}

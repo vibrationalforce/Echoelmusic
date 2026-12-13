@@ -2271,9 +2271,19 @@ final class DocumentController {
     /// Copies an audio file into the song and makes it `track`'s sample, switching the track
     /// to the sampler — one undo step. `rootKey`, when given (the media browser's measured note,
     /// chosen by the musician), becomes the sampler's root in the same step.
-    func importAudio(_ source: URL, onto track: TrackID, rootKey: Int? = nil) async {
+    func importAudio(_ source: URL, onto track: TrackID, rootKey: Int? = nil,
+                     expecting target: MediaBrowser.SampleTarget? = nil) async {
+        func stillSelected() -> Bool {
+            guard let target else { return true }
+            return target.track == track && target.matches(store.project, generation: store.documentGeneration)
+        }
+        guard stillSelected() else {
+            lastError = "The sampler changed. Choose the file again."
+            return
+        }
         guard let imported = await importMedia(source, placing: { file, _ in
-            [.addMedia(file), .setInstrumentDevice(track, .sampler), .setInstrumentSample(track, file.id)]
+            guard stillSelected() else { return nil }
+            return [.addMedia(file), .setInstrumentDevice(track, .sampler), .setInstrumentSample(track, file.id)]
                 + MediaBrowser.rootCommands(rootKey, on: track)
         }) else { return }
         perform(imported.commands, title: "Import \(imported.file.name)")

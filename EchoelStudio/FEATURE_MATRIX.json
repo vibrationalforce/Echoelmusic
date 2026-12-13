@@ -6467,7 +6467,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:103, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
+        "found": "door=App/Views/SoundPanel.swift:105, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-131",
@@ -6682,7 +6682,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:289, App/Views/SoundPanel.swift:298",
+        "found": "door=App/Views/SoundPanel.swift:302, App/Views/SoundPanel.swift:311",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-135",
@@ -8121,7 +8121,7 @@
       "baseline_evidence": "S",
       "independent_acceptance": "replay the musician action on a device and observe the result; no independent reader yet",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "The two FAIL results (10073, 10084) concern the sampler's file picker (SoundPanel .fileImporter), which still has no preview; the browser's Listen door is untested on a device",
+      "open_gap": "Earlier failures on 10073 and 10084 concerned the sampler picker. The 2026-12-13 source now offers a listening step. Test sound, cancel, import, Undo and a changed destination on an iPhone. The media browser alone cannot establish this result.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "Door inventory of the #601 candidate 28295d265 (2026-12-09); added to the ledger, not a release claim",
       "ownership_check": "PR601_TREE",
@@ -8129,8 +8129,8 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:504",
-        "remaining": "path from this door to store.perform and its tests not traced"
+        "found": "door=App/Views/MediaBrowserView.swift:504, App/Views/SoundPanel.swift:169, App/Views/SoundPanel.swift:446",
+        "remaining": "SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone."
       },
       "id": "ST-164",
       "dimensions": {
