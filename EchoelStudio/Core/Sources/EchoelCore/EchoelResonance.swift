@@ -45,6 +45,10 @@ public enum EchoelResonance {
             didSet { if !sound { accompaniment = nil } }
         }
         public var accompaniment: Accompaniment?
+        public var picture: Picture = .still {
+            didSet { if picture != .wave { pulseColour = false } }
+        }
+        public var reference: Reference = .d
         public var pulseColour = false
         public init() {}
 
@@ -54,6 +58,7 @@ public enum EchoelResonance {
             mode = next
         }
         public var valid: Bool {
+            if pulseColour && picture != .wave { return false }
             if let accompaniment, !sound || mode == .transport || !accompaniment.valid { return false }
             return switch mode {
             case .solo: true

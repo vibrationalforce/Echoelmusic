@@ -130,7 +130,7 @@ final class ConnectionsController {
     @ObservationIgnored private var lastObjectsSent: ContinuousClock.Instant?
     /// Each light output has its own flash guard and its own memory of what it last said, so
     /// switching one on, off or to a new receiver fades that one alone, from dark.
-    @ObservationIgnored private var slews: [Kind: LightSlew] = [:]
+    @ObservationIgnored private var lightGuards: [Kind: LiveLightGuard] = [:]
     @ObservationIgnored private var lastChannels: [Kind: [UInt8]] = [:]
     @ObservationIgnored private var lastLightSent: [Kind: ContinuousClock.Instant] = [:]
     // The song's light show (CUES), played instead of the one-fixture light while the song has a rig.
@@ -138,7 +138,7 @@ final class ConnectionsController {
     private(set) var liveCue: CueID?
     /// Blackout: every light fades to 0 at the flash limit's rate, position holds. Not stored.
     private(set) var blackout = false
-    @ObservationIgnored private var showGuards: [Kind: RigFlashGuard] = [:]
+    private(set) var holdLights = false
     /// What the show asked for last, before the blackout: a GO fades from here.
     @ObservationIgnored private var showTarget: RigState?
     /// A cue started by GO, with what it fades from and when; the timeline takes over again when
@@ -310,7 +310,10 @@ final class ConnectionsController {
     }
 
     func setResolution(_ resolution: LightFixture.Resolution) {
+        guard self.resolution != resolution else { return }
         self.resolution = resolution
+        resetLightGuards(.artNet)
+        resetLightGuards(.sacn)
         UserDefaults.standard.set(resolution.rawValue, forKey: Self.resolutionKey)
         startChannel = Self.clamp(startChannel, to: startChannelRange)
     }
@@ -321,12 +324,21 @@ final class ConnectionsController {
     }
 
     func setStartChannel(_ channel: Int) {
-        startChannel = Self.clamp(channel, to: startChannelRange)
+        let next = Self.clamp(channel, to: startChannelRange)
+        guard startChannel != next else { return }
+        startChannel = next
+        resetLightGuards(.artNet)
+        resetLightGuards(.sacn)
         UserDefaults.standard.set(startChannel, forKey: Self.startChannelKey)
     }
 
     /// Body sharing: the one switch that lets a measured body reach any connection. Not stored.
     func setSharesBody(_ on: Bool) {
+        if !on && consent.sharesBody && holdLights {
+            // A held level could include the last coherence value. Discard it on revocation.
+            resetLightGuards(.artNet)
+            resetLightGuards(.sacn)
+        }
         consent.sharesBody = on
         // MPE Out's pressure and slide and the live stream's picture are wires off the device too:
         // the same switch governs them.
@@ -566,12 +578,12 @@ final class ConnectionsController {
 
     private func sendLight(frame: FieldFrame, elapsed: Double, now: ContinuousClock.Instant) {
         // Blackout darkens the one fixture too, at the flash limit's rate, as it does a rig.
-        let wanted = blackout ? LightFixture.Look.dark : LightFixture.look(for: frame, sharesBody: consent.sharesBody)
         for kind in [Kind.artNet, .sacn] {
             guard enabled.contains(kind), let sender = senders[kind] else { continue }
-            var slew = slews[kind] ?? LightSlew()
-            let look = slew.next(towards: wanted, after: elapsed)
-            slews[kind] = slew
+            let shares = consent.sharesBody
+            let look = lightGuards[kind, default: LiveLightGuard()].fixture(
+                LightFixture.look(for: frame, sharesBody: shares), after: elapsed, hold: holdLights, blackout: blackout)
+            lastUniverses[kind] = nil
             let channels = LightFixture.channels(look, resolution: resolution, startChannel: startChannel)
             let wire = singleWire(kind)
             darkenDropped(kind, keeping: [wire])
@@ -650,8 +662,7 @@ final class ConnectionsController {
 
     /// The output's guards start from dark and its next frame states everything.
     private func resetLightGuards(_ kind: Kind) {
-        slews[kind] = nil
-        showGuards[kind] = nil
+        lightGuards[kind] = nil
         lastChannels[kind] = nil
         lastUniverses[kind] = nil
         lastLightSent[kind] = nil
@@ -669,7 +680,7 @@ final class ConnectionsController {
         if lighting.fixtures.isEmpty {
             frames[singleWire(kind)] = LightFixture.channels(.dark, resolution: resolution, startChannel: startChannel)
         } else {
-            for (universe, channels) in lighting.leavingUniverses(from: showTarget) {
+            for (universe, channels) in lighting.leavingUniverses(from: lightGuards[kind]?.positionForExit) {
                 frames[showWire(kind, universe)] = channels
             }
         }
@@ -828,6 +839,10 @@ final class ConnectionsController {
         log.info("connections: light GO")
     }
 
+    func setHoldLights(_ on: Bool) {
+        holdLights = on
+    }
+
     func setBlackout(_ on: Bool) {
         blackout = on
         log.info("connections: blackout \(on ? "on" : "off", privacy: .public)")
@@ -868,12 +883,12 @@ final class ConnectionsController {
         target = target.filter { lighting.fixture($0.key) != nil }
         for (id, values) in lighting.restState where target[id] == nil { target[id] = values }
         showTarget = target
-        let goal = blackout ? RigFlashGuard.dark(target) : target
         for kind in [Kind.artNet, .sacn] {
             guard enabled.contains(kind), let sender = senders[kind] else { continue }
-            var guardRail = showGuards[kind] ?? RigFlashGuard()
-            let universes = lighting.universes(guardRail.next(towards: goal, after: elapsed))
-            showGuards[kind] = guardRail
+            let output = lightGuards[kind, default: LiveLightGuard()].show(
+                target, lighting: lighting, after: elapsed, hold: holdLights, blackout: blackout)
+            let universes = lighting.universes(output)
+            lastChannels[kind] = nil
             darkenDropped(kind, keeping: Set(universes.keys.map { showWire(kind, $0) }))
             sayDarkening(kind, through: sender)
             guard universes != lastUniverses[kind] || isDue(lastLightSent[kind], now: now, after: Self.lightRestateSeconds)

@@ -553,9 +553,8 @@ extension Lighting {
     }
 }
 
-/// The flash limit on every light-making channel of the rig: each follows its target no faster
-/// than `FlashLimit` allows — whatever a cue, a GO pressed ten times a second or a blackout asks
-/// for, no channel flashes more than three times a second. Position passes untouched.
+/// Limit the rate of brightness commands. Physical modulation also depends on the fixture,
+/// its channel mapping, drive electronics and surroundings. Position passes untouched.
 public struct RigFlashGuard: Equatable, Sendable {
     private struct Channel: Hashable, Sendable {
         var fixture: FixtureID
@@ -565,6 +564,11 @@ public struct RigFlashGuard: Equatable, Sendable {
     private var limits: [Channel: FlashLimit] = [:]
 
     public init() {}
+
+    /// A reassigned channel starts at zero. Other fixtures keep their levels.
+    mutating func retain(_ ids: Set<FixtureID>) {
+        limits = limits.filter { ids.contains($0.key.fixture) }
+    }
 
     /// The state to send after `seconds`, on the way to `target`.
     public mutating func next(towards target: RigState, after seconds: Double) -> RigState {

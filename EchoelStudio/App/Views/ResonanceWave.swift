@@ -12,13 +12,17 @@ struct ResonanceWave: View {
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDimFlashingLights) private var dimFlashes
+    private var reduced: Bool { reduceMotion || dimFlashes }
     let options: EchoelResonance.Options
     let target: String?
     @Binding var player: AVAudioPlayer?
     let access: @MainActor () -> EchoelResonance.Access
     let finish: @MainActor (String?) -> Void
     @State private var frame: R.Frame?
-    @State private var colour: Double?
+    @State private var picture: R.PictureState?
+    @State private var liveColour = false
+    @State private var held = false
 
     var body: some View {
         ScrollView {
@@ -30,15 +34,28 @@ struct ResonanceWave: View {
                         Text("\(music.arc.rawValue) · \(music.depth.rawValue) · A4 \(music.tuning) Hz")
                             .font(.subheadline)
                     }
-                    ZStack {
-                        Circle().stroke(Theme.Color.borderStrong, lineWidth: 2)
-                        Circle().fill(tint.gradient)
-                            .scaleEffect(reduceMotion ? 0.72 : CGFloat(0.35 + 0.62 * frame.amplitude))
-                    }
-                    .frame(width: 188, height: 188)
-                    .accessibilityHidden(true)
-                    if options.pulseColour {
-                        Text(colour == nil ? "Neutral colour · waiting for a steady signal" : "Live pulse colour")
+                    if options.picture != .text, let picture {
+                        ZStack {
+                            Circle().stroke(Theme.Color.borderStrong, lineWidth: 2)
+                            Circle().fill(Color(.sRGBLinear, red: picture.colour.red, green: picture.colour.green,
+                                                blue: picture.colour.blue, opacity: 1))
+                                .scaleEffect(CGFloat(picture.scale))
+                        }
+                        .frame(width: 188, height: 188)
+                        .accessibilityHidden(true)
+                        if picture.acceptsPulse {
+                            Text(liveColour ? "Live pulse colour" : "Returning to the reference colour")
+                        } else if held && options.pulseColour {
+                            Text("Colour held")
+                        } else {
+                            Text(options.reference.label).font(.subheadline)
+                        }
+                        if picture.moving && !reduced {
+                            Button("Hold picture") { holdPicture() }
+                                .buttonStyle(.bordered)
+                                .frame(minHeight: 52)
+                                .accessibilityHint("Stops picture movement and colour changes until the session ends.")
+                        }
                     }
                     Text(frame.cue == .waiting ? "Starts in \(frame.secondsLeft) seconds" :
                             "\(frame.secondsLeft) seconds left")
@@ -51,12 +68,14 @@ struct ResonanceWave: View {
             .padding()
             .frame(maxWidth: .infinity)
         }
+        .onChange(of: reduced, initial: true) { if reduced { holdPicture() } }
         .task { await follow() }
     }
 
-    private var tint: Color {
-        guard let colour else { return Theme.Color.accent }
-        return Color(hue: 0.47 + colour * 0.14, saturation: 0.46, brightness: 0.93)
+    private func holdPicture() {
+        held = true
+        picture?.hold()
+        liveColour = false
     }
 
     private func instruction(_ cue: R.Cue) -> String {
@@ -112,7 +131,11 @@ struct ResonanceWave: View {
             player = audio
         }
         defer { audio?.stop() }
+        picture = R.PictureState(options, reduced: reduced || held)
         var sensor = R.Tint()
+        var signal: Double?
+        var lastPicture = start
+        var lastCue = -Double.infinity
         var lastCheck = start
         while !Task.isCancelled {
             let t = now()
@@ -130,19 +153,32 @@ struct ResonanceWave: View {
                     finish("Sound interrupted.")
                     return
                 }
-                if next.cue != frame?.cue {
-                    Theme.Accessibility.announce(Announcement(instruction(next.cue), priority: .normal))
+                let cueChanged = next.cue != frame?.cue
+                // Repeated seeks across a phrase boundary must not chatter on VoiceOver.
+                if !cueChanged || options.mode != .transport || t - lastCue >= 0.5 {
+                    if cueChanged {
+                        Theme.Accessibility.announce(Announcement(instruction(next.cue), priority: .normal))
+                        lastCue = t
+                    }
+                    if cueChanged || next.secondsLeft != frame?.secondsLeft { frame = next }
                 }
-                if t - lastCheck >= 0.25 && options.pulseColour {
-                    colour = sensor.update(seconds: t - lastCheck, options: options, access: gate,
-                                           reading: strap.flowPulse ?? camera.flowPulse)
-                    lastCheck = t
+                if picture?.acceptsPulse == true && !held {
+                    if t - lastCheck >= 0.25 {
+                        signal = sensor.update(seconds: t - lastCheck, options: options, access: gate,
+                                               reading: strap.flowPulse ?? camera.flowPulse)
+                        liveColour = signal != nil
+                        lastCheck = t
+                    }
+                } else if held && signal != nil {
+                    signal = nil
+                    sensor = R.Tint()
                 }
-                if !reduceMotion || frame?.cue != next.cue || frame?.secondsLeft != next.secondsLeft {
-                    frame = next
+                if picture?.moving == true {
+                    picture?.advance(amplitude: next.amplitude, pulse: signal, seconds: t - lastPicture)
                 }
+                lastPicture = t
             }
-            do { try await Task.sleep(for: .milliseconds(reduceMotion ? 100 : 50)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(picture?.moving == true ? 50 : 100)) } catch { return }
         }
     }
 }

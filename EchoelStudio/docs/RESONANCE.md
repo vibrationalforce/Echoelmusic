@@ -8,7 +8,7 @@ Start with the unpaced, silent two-minute option. Choose a neutral attention pro
 
 | Mode | Clock and effect | What can leave |
 | --- | --- | --- |
-| Private solo | Continuous elapsed time, optional 3 + 4 or 4 + 6 second cues. Optional screen colour uses the existing camera or strap freshness and five-second trust gate. Loss returns to neutral. | No Resonance data. The user starts and stops sensors separately. |
+| Private solo | Continuous elapsed time, optional 3 + 4 or 4 + 6 second cues. Optional screen colour uses the existing camera or strap freshness and five-second trust gate. Loss returns to the chosen reference. | No Resonance data. The user starts and stops sensors separately. |
 | World wave | Each person independently chooses a similar time. Join the next ten-second Unix boundary with at least 250 ms lead. Optional 4 + 6 cues follow the same wave. | No sign-in, roster, invitation, geolocation, network time request or join signal. |
 | Studio or nearby Jam | Follow the engine's latency-adjusted playhead in 16 quarter notes. The graphic follows seeks and loop wraps. A guest needs the following state. No sound, pulse input, attention selection or paced instructions. | Existing Jam/MIDI traffic continues. No Resonance fields. Leaving the view does not disconnect the Jam. |
 
@@ -24,7 +24,7 @@ The world option aligns phase only, with no cross-device accuracy guarantee. Wal
 
 ## Data boundary and verification
 
-The earlier instrument's BreathPattern contributed the cosine shape. MeditationView's recorder, stored summaries, hold patterns and ranking are excluded. The current FlowTempo trust filter provides an optional coarse colour. The original waveform generator takes only a pace. The optional acoustic generator also accepts a public preset path, depth and concert pitch. It produces a short memory buffer outside the song, render callback and master stream. No new permission, sensor owner, model input, diagnostic event, persistent setting, project field or network endpoint.
+The earlier instrument's BreathPattern contributed the cosine shape. MeditationView's recorder, stored summaries, hold patterns and ranking are excluded. The current FlowTempo trust filter provides an optional coarse colour. The original waveform generator takes only a pace. The optional acoustic generator also accepts a public preset path, depth and concert pitch. It produces a short memory buffer outside the song, render callback and master stream. No new permission, sensor owner, model input, diagnostic event, persistent Resonance setting, project field or network endpoint.
 
 Fail closed on active input, recording, broadcast, stage monitor, body sharing, outgoing connections and detected screen capture. Require one foreground window. Solo and World also gate on Jam, Flow, network MIDI, MIDI clock output and configured MPE destinations. A user-initiated Stop, dismissal, scene interruption or timing fault discards choices. The controls do not revoke permissions or shut down separately enabled systems. Screenshots, onlookers, external recording and system services are outside the feature boundary.
 
@@ -42,3 +42,39 @@ The local worker synthesises one seven- or ten-second stereo loop at 24 kHz. A s
 Only the chosen time curve and musical settings enter the generator. Turning sound off clears the acoustic settings. Changing modes and stopping reset all private choices. The render is cancellable and the app checks access both before and after preparation. Studio or Jam still follows transport visually only. The song editor can independently create a musical 16-beat trajectory from the same public path. No control imports private choices or sensor data.
 
 Test the original wave, all four acoustic settings, retuning, deterministic playback, mono sum, stereo difference, PCM envelope, first and last samples and the refusal of stale permissions. A separate song test checks both lanes, project save and reopen, live versus export and a single Undo. These are software checks. Check on a device with screen recording, headphone removal, interruption and foreground changes during preparation and playback before release.
+
+## Still pictures and octave colour
+
+Choose **Still colour** (default), **Text only** or **Slow movement** before starting. The web page also offers a static illustration with simulated depth. Movement is opt-in. **Hold picture** freezes the current geometry and colour until Stop. An OS request for reduced motion also holds the picture. The iOS view additionally reads [Dim Flashing Lights](https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilitydimflashinglights). In solo mode, only an explicitly moving picture may take colour from an already active pulse source. The raw input stops contributing on loss. The visible colour glides back to its reference. VoiceOver still has text cues. Sound and picture choices are independent.
+
+Pick a reference from the four oscillators of the stereo loop. These exact frequencies are available with any sound or with none. They do not track the optional acoustic tuning or claim to identify the current note. The reference does not change the audio.
+
+| Reference | Octaves added | Calculated wavelength | Base sRGB bytes |
+| --- | ---: | ---: | --- |
+| 147 Hz | 42 | 464 nm | 84, 88, 219 |
+| 220 Hz | 41 | 620 nm | 154, 84, 89 |
+| 330 Hz | 41 | 413 nm | 127, 84, 175 |
+| 440 Hz | 40 | 620 nm | 154, 84, 89 |
+
+For sound frequency f in hertz, choose the smallest integer n for which f × 2ⁿ reaches c / (780 nm). The calculated vacuum wavelength is c / (f × 2ⁿ), using the [exact value of c](https://physics.nist.gov/cuu/Constants/Value/c.html). EchoelCore's ToneLight handles the purple seam, including 413 nm. Resonance uses a muted shade at a nominal relative luminance of 0.14. Shadows and highlights in the browser modify the final pixels. A wavelength in this table is neither a measured spectrum nor a modulation frequency. No flicker oscillator is involved. No clinical use is inferred.
+
+## Separate preview and stage controls
+
+- **Field → Looks → Still Field & Video** bypasses the Field renderer and meters, including the external Field, and hides the Video Window picture. The eye button in the Video Window toggles the same device preference. The song, playable controls, audio, haptics, exported files and physical lamps retain their own controls. This preference does not cover every surface, including unrelated plug-in views, streams or a separate stage movie.
+- **Connections → Light Show → Hold lights** holds the last limited values on each active Art-Net or sACN output. Moving heads keep that position. The generic strobe intensity and UV channel fade down. A new receiver or changed patch cannot inherit the original held light. Unchanged fixtures retain their values. Blackout fades towards dark, with priority over Hold. Release both to follow cues again. The cue timeline continues. This setting is local to the live controller. It never opens a connection. Resonance still refuses a session with active outgoing connections.
+- **Footage** in the Video Window and export prepass now gets a sampled saturated-red check in addition to the earlier luminance, red proxy and channel sums. The [WCAG 2.2 working definition](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html) uses a red share of at least 0.8 and a CIE 1976 u′v′ distance greater than 0.2. The implementation uses linear sRGB and D65. Black receives a neutral fallback. It counts large excursions at 32 × 32 sample points. At least 16 changes in any one 8 × 8 tile mark a transition. Five marked transitions inside one rolling second drop the footage gain to zero on that frame. Uniform nonzero attenuation can preserve chromaticity. Recovery uses the existing hold and slow release.
+
+These are product heuristics. The sample grid can miss small, thin, resampled or split patterns. Compression noise in dark colours can trigger extra suppression. A tile does not represent a calibrated visual angle. The Field under a composite can remain visible. Inspect final decoded frames and the actual display separately. No global flash limit, hardware flicker guarantee or WCAG certification follows.
+
+## Checks for this change
+
+Run from the repository root with Swift 6 and Playwright installed.
+
+```sh
+swift test --package-path EchoelStudio/Core --filter 'RedExcursion|VideoFlash|VideoFramePresentation|ExportFlash|Resonance|ToneLight|LightShow|LiveLightGuard|FieldHaptic'
+python3 EchoelStudio/Web/Tests/resonance.py --engine webkit --offline-sound
+python3 EchoelStudio/Web/Tests/resonance.py --engine firefox --offline-sound
+python3 EchoelStudio/Web/Tests/resonance.py --engine chromium --offline-sound
+```
+
+Use byte arrays for the adversarial stimuli, never a participant or an audience. Check the actual iPhone, external screen, projector and fixture separately at each operating level and dimmer mode. Record the emitted time waveform, modulation and spectrum with calibrated equipment. Follow [CIE TN 012:2021](https://www.cie.co.at/publications/guidance-measurement-temporal-light-modulation-light-sources-and-lighting-systems) where applicable. Check panel or driver PWM, channel assignments, response to signal loss, and the final composited output including cuts, seeking and recovery. Confirm VoiceOver, Switch Control and physical haptic stop. Assess listening level at the ear independently. No human exposure study or clinical performance claim is part of these tests.

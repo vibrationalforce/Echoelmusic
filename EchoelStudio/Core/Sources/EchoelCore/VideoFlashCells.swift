@@ -1,7 +1,7 @@
 import Foundation
 
 /// One shown frame of footage, measured for `VideoFlashLimit`: the means of a grid of cells
-/// (`VideoFlashLimit.cellsPerSide` a side, row by row) — the relative luminance, WCAG's red signal,
+/// (`VideoFlashLimit.cellsPerSide` a side, row by row) — the relative luminance, the legacy red signal,
 /// and linear red, green and blue. It reads the picture as plain bytes, four to a pixel in the
 /// order blue, green, red, alpha, which is how a video output hands a frame over; it knows no
 /// video framework, so the same arithmetic runs in a test on a picture made by hand.
@@ -23,6 +23,33 @@ public struct VideoFlashCells: Sendable {
     struct PatternSample: Sendable {
         var luminance: Float = 0
         var red: Float = 0
+        var chroma = Chromaticity()
+    }
+
+    /// WCAG 2.2, Understanding 2.3.1, note 3. Linear sRGB → XYZ D65 → CIE 1976 u′v′.
+    /// Black has no chromaticity. Treat it as neutral D65 so cuts to black count too.
+    struct Chromaticity: Sendable {
+        var u = 0.19783
+        var v = 0.46832
+        var saturated = false
+
+        init() {}
+
+        init(red r: Double, green g: Double, blue b: Double) {
+            guard r + g + b > 0 else { return }
+            saturated = r >= 4 * (g + b)
+            let x = 0.4123908 * r + 0.3575843 * g + 0.1804808 * b
+            let y = 0.2126390 * r + 0.7151687 * g + 0.0721923 * b
+            let z = 0.0193308 * r + 0.1191948 * g + 0.9505322 * b
+            let divisor = x + 15 * y + 3 * z
+            u = 4 * x / divisor
+            v = 9 * y / divisor
+        }
+
+        func squaredDistance(to other: Self) -> Double {
+            let du = u - other.u, dv = v - other.v
+            return du * du + dv * dv
+        }
     }
     private(set) var pattern = Array(repeating: PatternSample(), count: patternSide * patternSide)
 
@@ -107,7 +134,8 @@ public struct VideoFlashCells: Sendable {
                 let red = levels[Int(bytes[pixel + 2])]
                 pattern[row * patternSide + column] = PatternSample(
                     luminance: Float(0.2126 * red + 0.7152 * green + 0.0722 * blue),
-                    red: Float(Swift.max(0, red - green - blue)))
+                    red: Float(Swift.max(0, red - green - blue)),
+                    chroma: Chromaticity(red: red, green: green, blue: blue))
             }
         }
         return true
@@ -119,7 +147,7 @@ extension VideoFlashLimit {
     /// with the footage — the Field layer over it. Only then can a swing of the footage's green or
     /// blue move a red signal that is not its own, and only then do the seven color sums count
     /// (`colorCombinations`). Footage shown by itself, on black, is counted by its luminance and its
-    /// own red, WCAG's two measures. The sums run at the red steps on every color, grey too: handed
+    /// own red, including sampled chromatic excursions. The sums run at the red steps on every color, grey too: handed
     /// over always, they took a bright picture flickering by one stored level (231 and up) for a
     /// flash, and ordinary footage went dark.
     @discardableResult
