@@ -1,4 +1,5 @@
 import EchoelCore
+import EchoelEngine
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -18,9 +19,9 @@ struct SoundPanel: View {
     let track: Track
 
     @State private var isPickingFile = false
-    /// What the one file picker fills: the sampler's sample, or the synth's wavetable. Both go
-    /// through the same presentation, the sheet's only one of its own.
     @State private var pickingWavetable = false
+    @State private var sampleTarget: MediaBrowser.SampleTarget?
+    @State private var pendingSample: URL?
 
     @ScaledMetric(relativeTo: .body) private var columnWidth: CGFloat = 150
 
@@ -75,13 +76,14 @@ struct SoundPanel: View {
         .onChange(of: writer.isWriting && engine.isPlaying) { _, on in if !on { passPick = nil } }
         .onChange(of: track.id) { passPick = nil }
         .onChange(of: track.instrument.device) { passPick = nil }
+        .onChange(of: currentSampleTarget) { sampleTarget = nil; pendingSample = nil }
         .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.audio]) { result in
             guard case .success(let url) = result else { return }
-            let target = track.id
             if pickingWavetable {
+                let target = track.id
                 Task { await documents.importWavetable(url, onto: target) }
-            } else {
-                Task { await documents.importAudio(url, onto: target) }
+            } else if let sampleTarget, sampleTarget == currentSampleTarget {
+                pendingSample = url
             }
         }
     }
@@ -138,6 +140,10 @@ struct SoundPanel: View {
         .foregroundStyle(Theme.Color.textSecondary)
     }
 
+    private var currentSampleTarget: MediaBrowser.SampleTarget? {
+        MediaBrowser.SampleTarget(track: track, generation: store.documentGeneration)
+    }
+
     @ViewBuilder private var samplerControls: some View {
         let loaded = track.instrument.sample.flatMap { store.project.mediaFile($0) }
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
@@ -153,16 +159,19 @@ struct SoundPanel: View {
         }
         .accessibilityElement(children: .combine)
 
-        HStack(spacing: Theme.Space.s) {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
             Button {
+                pendingSample = nil
+                sampleTarget = currentSampleTarget
                 pickingWavetable = false
                 isPickingFile = true
             } label: {
-                Label(documents.isImporting ? "Importing…" : "Import Audio File…", systemImage: "square.and.arrow.down")
+                Label(documents.isImporting ? "Importing…" : "Import Audio File…", systemImage: "folder")
                     .font(Theme.Font.label)
                     .frame(minHeight: Theme.Size.touch)
             }
             .disabled(documents.isImporting)
+            .accessibilityHint("Choose a file to hear before you add it to the song.")
 
             if !store.project.media.isEmpty {
                 Menu {
@@ -185,6 +194,10 @@ struct SoundPanel: View {
             }
         }
 
+        if let url = pendingSample, let sampleTarget, sampleTarget == currentSampleTarget {
+            SamplerFileChoice(url: url, target: sampleTarget) { pendingSample = nil }
+                .id(url)
+        }
         choicePicker(.samplerMode)
         deviceFields(.sampler)
 
@@ -385,5 +398,68 @@ struct SynthPresetSections: View {
                 }
             }
         }
+    }
+}
+
+/// The file stays outside the song until Use Sample. No automatic playback or second sheet.
+private struct SamplerFileChoice: View {
+    let url: URL
+    let target: MediaBrowser.SampleTarget
+    let close: () -> Void
+    @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
+    @Environment(DocumentController.self) private var documents
+    @Environment(StreamingController.self) private var streaming
+    @Environment(\.scenePhase) private var phase
+    @State private var model = MediaBrowserModel()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Text(verbatim: url.lastPathComponent).font(Theme.Font.body)
+            HStack(spacing: Theme.Space.s) {
+                ListenButton(name: url.lastPathComponent, take: model.listening?.take, player: engine.preview,
+                             enabled: !streaming.isOn && phase == .active) {
+                    if let take = model.listening?.take, engine.preview.isPlaying(take) {
+                        stop()
+                        return
+                    }
+                    guard phase == .active, !streaming.isOn,
+                          target.matches(store.project, generation: store.documentGeneration) else { return }
+                    guard engine.isUp || engine.canPlay() else {
+                        model.message = "Audio output is unavailable."
+                        return
+                    }
+                    let item = MediaBrowser.Item(id: "pending", name: url.lastPathComponent,
+                                                 kind: .audio, origin: .imported, location: url)
+                    model.message = "Preparing preview…"
+                    model.listen(item, url: url, loaded: nil, player: engine.preview)
+                }
+                Text(streaming.isOn ? "Preview is off while streaming." : "Listen before importing")
+                    .font(Theme.Font.caption)
+            }
+            if let message = model.message { Text(message).font(Theme.Font.caption) }
+            Button {
+                stop()
+                close()
+                Task { await documents.importAudio(url, onto: target.track, expecting: target) }
+            } label: {
+                Label("Use Sample", systemImage: "checkmark").frame(minHeight: Theme.Size.touch)
+            }
+            .disabled(documents.isImporting)
+            Button {
+                stop()
+                close()
+            } label: {
+                Text("Cancel").frame(minHeight: Theme.Size.touch)
+            }
+        }
+        .onChange(of: streaming.isOn) { _, on in if on { stop() } }
+        .onChange(of: phase) { _, next in if next != .active { stop() } }
+        .onDisappear { stop() }
+    }
+
+    private func stop() {
+        model.stopListening(engine.preview)
+        model.message = nil
     }
 }

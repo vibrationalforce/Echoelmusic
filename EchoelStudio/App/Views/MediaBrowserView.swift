@@ -477,7 +477,7 @@ private struct MediaBrowserRow<Listen: View, Place: View>: View {
 
 /// Listen and Stop for one file. Whether the take still sounds is asked of the player here, in this
 /// leaf, a few times a second while it plays — never in the browser's body (Law 6).
-private struct ListenButton: View {
+struct ListenButton: View {
     let name: String
     let take: UInt64?
     let player: PreviewPlayer

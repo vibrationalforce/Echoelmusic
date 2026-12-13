@@ -28,7 +28,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     case addScene, stopAll, backToArrangement, launchQuantization
     // The Sound page.
     case synth, sampler, engine, wavetable, texture, wavetableFromFile, builtInShapes, songFiles
-    case character, rule, density, evolveRate, seed, audioUnitInstrument, importAudioFile
+    case character, rule, density, evolveRate, seed, audioUnitInstrument, importAudioFile, useSample, cancel
     case sliceToPads, writeThePatternAsAClip, removeSlices, reverse
     // The step grid.
     case euclideanRhythm, rotateLater, rotateEarlier, accent
@@ -136,6 +136,8 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .seed: "Seed"
         case .audioUnitInstrument: "Audio Unit Instrument"
         case .importAudioFile: "Import Audio File…"
+        case .useSample: "Use Sample"
+        case .cancel: "Cancel"
         case .sliceToPads: "Slice to Pads"
         case .writeThePatternAsAClip: "Write the pattern as a clip"
         case .removeSlices: "Remove Slices"
@@ -352,7 +354,7 @@ public enum LearnGuide {
                 "Tap an instrument track, then “Sound” at the top of the editor. “Instrument” chooses “Synth”, “Drums” or “Sampler”; “Audio Unit Instrument” plays an installed instrument from another maker.",
                 "On the synth, “Engine” picks how the voice is made. “Wavetable” plays a table of single cycles: “Built-in Shapes”, or “Wavetable from File…” cuts the cycles from an audio file of your own, and “Song Files” reuses one the song already holds. “Character” moves through the table.",
                 "“Texture” builds a tone from a row of cells that changes as it plays: “Rule” sets how the row evolves, “Density” how many partials sound, “Evolve Rate” how fast it changes and “Seed” the row each note starts from.",
-                "The sampler plays one imported file across the keyboard: “Import Audio File…” brings it in.",
+                "In Sampler, choose “Import Audio File…” and pick a sound. Tap Play to listen, “Use Sample” to play it across the keyboard, or “Cancel” to keep your current sound.",
             ],
             paths: [[.tracks, .sound, .engine], [.tracks, .sound, .wavetableFromFile]],
             keywords: ["synth", "preset", "patch", "wavetable", "texture", "oscillator", "plugin"]),

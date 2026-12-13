@@ -310,3 +310,27 @@ final class MediaBrowserTests: XCTestCase {
         XCTAssertEqual(MediaBrowser.pitchText(note: 60, cents: .nan), "C4")
     }
 }
+
+final class SamplerFileChoiceTests: XCTestCase {
+    func testReopeningTheSameSongChangingTheSampleOrChangingTheDeviceRejectsALatePick() throws {
+        var song = Project()
+        let id = TrackID()
+        try Command.addTrack(id: id, name: "Kit", kind: .instrument, index: nil).apply(to: &song)
+        try Command.setInstrumentDevice(id, .sampler).apply(to: &song)
+        let track = try XCTUnwrap(song.track(id))
+        let target = try XCTUnwrap(MediaBrowser.SampleTarget(track: track, generation: 1))
+        XCTAssertTrue(target.matches(song, generation: 1))
+        XCTAssertFalse(target.matches(song, generation: 2), "reopened, even with identical IDs")
+        XCTAssertFalse(target.matches(Project(), generation: 1))
+        let file = MediaFile(name: "New", path: "Media/new.wav", frameCount: 48_000, sampleRate: 48_000)
+        try Command.addMedia(file).apply(to: &song)
+        XCTAssertTrue(target.matches(song, generation: 1), "unrelated media does not invalidate the pick")
+        try Command.setInstrumentSample(id, file.id).apply(to: &song)
+        XCTAssertFalse(target.matches(song, generation: 1))
+        let newTarget = try XCTUnwrap(MediaBrowser.SampleTarget(track: try XCTUnwrap(song.track(id)), generation: 1))
+        XCTAssertTrue(newTarget.matches(song, generation: 1))
+        try Command.setInstrumentDevice(id, .synth).apply(to: &song)
+        XCTAssertFalse(newTarget.matches(song, generation: 1))
+        XCTAssertNil(MediaBrowser.SampleTarget(track: try XCTUnwrap(song.track(id)), generation: 1))
+    }
+}
