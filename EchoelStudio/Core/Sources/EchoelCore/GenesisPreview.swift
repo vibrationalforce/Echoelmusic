@@ -4,6 +4,10 @@ import Foundation
 /// ordinary editable synth tracks, not a second render engine or a hidden instrument graph.
 extension Genesis {
     public enum Failure: String, Error, LocalizedError, Sendable {
+        case silentSlices = "This stereo loop cancels in the mono sampler. Choose MIDI drums instead."
+        case changedAudio = "This audio has changed. Choose it again."
+        case lockedSound = "Unlock this part’s first sound layer or keep the current sound."
+        case noHits = "No usable hits here. Choose another rhythm or try slices."
         case invalid = "Genesis needs a valid musical context and 1 to 16 bars."
         case noParts = "Choose at least one part."
         case capacity = "Genesis needs enough free instrument tracks for the chosen layers."
@@ -129,12 +133,14 @@ extension Genesis {
     @MainActor public static func preview(in store: ProjectStore, dna: GenesisDNA, parts chosen: Set<Part>,
                                           fallback: CreativeSketch.KeyChoice = .major,
                                           sound: GenesisSoundDNA? = nil, mapping: MappingPreset? = nil,
-                                          generation: Generation? = nil) throws -> Proposal {
+                                          generation: Generation? = nil,
+                                          landscape: GenesisLandscape.Scene? = nil) throws -> Proposal {
         let project = store.project
         let parts = Part.allCases.filter(chosen.contains)
         guard !parts.isEmpty else { throw Failure.noParts }
         guard (1...maximumBars).contains(dna.bars), project.context.isValid else { throw Failure.invalid }
-        let count = parts.reduce(0) { $0 + (sound == nil ? 1 : GenesisSoundDNA.layerCount(for: $1)) }
+        try landscape?.validate(in: project, parts: parts, sound: sound)
+        let count = parts.reduce(landscape?.rhythm == nil ? 0 : 1) { $0 + (sound == nil ? 1 : GenesisSoundDNA.layerCount(for: $1)) }
         guard project.tracks.filter({ $0.kind == .instrument }).count <= Track.limit(for: .instrument) - count else {
             throw Failure.capacity
         }
@@ -170,16 +176,18 @@ extension Genesis {
                        score.chords.map(\.name).joined(separator: " · ")]
         if project.context.scale == .chromatic { details.append("This result uses the displayed key; the song's key stays unchanged.") }
         for part in parts {
-            for (index, layer) in try layers(for: part, sound: sound).enumerated() {
+            for (index, base) in try layers(for: part, sound: sound).enumerated() {
+                let focus = index == 0 && landscape?.part == part ? landscape : nil
+                let layer = focus?.layer(from: base) ?? base
                 let notes = score.events(part).map { Note(pitch: $0.pitch, velocity: $0.velocity, start: $0.start, length: $0.length) }
                 let track = TrackID(), clip = ClipID(), placement = PlacementID()
                 let name = Names.unique("Genesis \(part.title)" + (index == 0 ? "" : " Layer \(index + 1)"), taken: taken)
                 taken.append(name)
                 if index == 0 { primary.append(track) }
-                let chooseSound: Command = sound == nil
+                let chooseSound: Command = sound == nil && focus?.preset == nil
                     ? .loadInstrumentPreset(track, name: layer.preset)
                     : .setInstrumentSound(track, preset: layer.preset, values: layer.values)
-                let common: [Command] = [
+                var common: [Command] = [
                     .addTrack(id: track, name: name, kind: .instrument, index: nil),
                     chooseSound,
                     .setVolume(.track(track), db: layer.level),
@@ -187,12 +195,34 @@ extension Genesis {
                     .createClip(track: track, id: clip, name: "Genesis", length: length),
                     .addNotes(clip, notes),
                 ]
+                if let focus { common += focus.rack(on: track) }
                 commands += common + [.placeClip(track: track, id: placement, clip: clip, start: start)]
                 for command in common + [.placeClip(track: track, id: placement, clip: clip, start: 0)] {
                     try command.apply(to: &isolated)
                 }
                 details.append("\(name): \(notes.count) MIDI notes, \(layer.preset)")
             }
+        }
+        if let bed = try landscape?.bed(length: length, meter: signature) {
+            let track = TrackID(), clip = ClipID(), placement = PlacementID()
+            let name = Names.unique("Genesis Rhythm", taken: taken)
+            var common: [Command] = [
+                .addTrack(id: track, name: name, kind: .instrument, index: nil),
+                .setInstrumentDevice(track, bed.file == nil ? .drums : .sampler),
+                .setVolume(.track(track), db: -16)
+            ]
+            if let file = bed.file {
+                // Already part of the song. Only the transient project needs a media declaration.
+                try Command.addMedia(file).apply(to: &isolated)
+                common += [.setInstrumentSample(track, file.id), .setSamplerSlices(track, bed.slices)]
+            }
+            common += [.createClip(track: track, id: clip, name: "Genesis Rhythm", length: length),
+                       .addNotes(clip, bed.notes)]
+            commands += common + [.placeClip(track: track, id: placement, clip: clip, start: start)]
+            for command in common + [.placeClip(track: track, id: placement, clip: clip, start: 0)] {
+                try command.apply(to: &isolated)
+            }
+            details.append("\(name): \(bed.notes.count) MIDI notes, \(bed.name)")
         }
         if let mapping {
             var candidate = project

@@ -83,6 +83,21 @@ struct GenesisPage: View {
                     NoteText("The song has no key yet, so Genesis uses its root with this scale. The song's key stays as it is.")
                 }
             }
+            EchoelSection("Explore", footer: "Find sounds, rhythms and slices by feel. Try them with the current parts and add the result in one edit.") {
+                if let ready, !ready.score.isEmpty, !chosen.isEmpty {
+                    NavigationLink {
+                        GenesisLandscapePage(generation: ready, chosen: chosen, fallback: fallback,
+                                             sound: layeredSound ? soundDNA : nil, mapping: mapping)
+                    } label: {
+                        Label("Sound Landscape", systemImage: "point.3.filled.connected.trianglepath.dotted")
+                            .frame(minHeight: Theme.Size.touch)
+                    }
+                    .accessibilityHint("Browse by touch, a list, body signals or a MIDI controller.")
+                    .accessibilityIdentifier("studio.genesis.landscape")
+                } else {
+                    NoteText("Prepare a result and select at least one part to explore sounds.")
+                }
+            }
             EchoelSection("Parts", footer: "A locked part keeps its notes through Randomize, Evolve, variations and Morph. Only the ticked parts are added.") {
                 ForEach(Genesis.Part.allCases, id: \.self) { part in partRow(part, score: score) }
             }
