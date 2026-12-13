@@ -366,17 +366,26 @@ extension Track {
         let grouped = Set(groups.flatMap(\.takes))
         var result = regions.filter { !grouped.contains($0.id.rawValue) }
         for group in groups {
-            for (i, segment) in group.comp.enumerated() {
-                guard let region = regions.first(where: { $0.id.rawValue == segment.take }) else { continue }
+            // Trim only the playback copy, before deciding which cuts can crossfade. A stored
+            // choice outside its take stays available for extension but must sound like a gap.
+            let active = group.comp.compactMap { choice -> (region: AudioRegion, segment: CompSegment, stop: Tick)? in
+                guard let region = regions.first(where: { $0.id.rawValue == choice.take }),
+                      let stop = Arranging.end(of: region, in: project) else { return nil }
+                var segment = choice
+                segment.start = Swift.max(segment.start, region.start)
+                segment.end = Swift.min(segment.end, stop)
+                guard segment.start < segment.end else { return nil }
+                return (region, segment, stop)
+            }
+            for (i, part) in active.enumerated() {
+                let (region, segment, stop) = part
                 // A cut between two parts of one recording that a split left side by side is no cut:
                 // the file runs on, so nothing fades there.
-                let before = i > 0 && group.comp[i - 1].end == segment.start
-                    ? regions.first { $0.id.rawValue == group.comp[i - 1].take } : nil
-                let after = i + 1 < group.comp.count && group.comp[i + 1].start == segment.end
-                    ? regions.first { $0.id.rawValue == group.comp[i + 1].take } : nil
+                let before = i > 0 && active[i - 1].segment.end == segment.start ? active[i - 1].region : nil
+                let after = i + 1 < active.count && active[i + 1].segment.start == segment.end ? active[i + 1].region : nil
                 let crossIn = before.map { !Self.continues($0, into: region, at: segment.start, in: project) } ?? false
                 let crossOut = after.map { !Self.continues(region, into: $0, at: segment.end, in: project) } ?? false
-                if let piece = Self.piece(of: region, segment, crossIn: crossIn, crossOut: crossOut, in: project) {
+                if let piece = Self.piece(of: region, segment, stop: stop, crossIn: crossIn, crossOut: crossOut, in: project) {
                     result.append(piece)
                 }
             }
@@ -404,9 +413,8 @@ extension Track {
     }
 
     /// The part of `region` that `segment` chooses, as a region of its own.
-    static func piece(of region: AudioRegion, _ segment: CompSegment, crossIn: Bool, crossOut: Bool,
-                      in project: Project) -> AudioRegion? {
-        guard let stop = Arranging.end(of: region, in: project) else { return nil }
+    private static func piece(of region: AudioRegion, _ segment: CompSegment, stop: Tick,
+                              crossIn: Bool, crossOut: Bool, in project: Project) -> AudioRegion? {
         let half = { (tick: Tick) -> Tick in halfCrossfadeTicks(at: tick, in: project) }
         let from = Swift.max(region.start, crossIn ? segment.start - half(segment.start) : segment.start)
         let to = Swift.min(stop, crossOut ? segment.end + half(segment.end) : segment.end)

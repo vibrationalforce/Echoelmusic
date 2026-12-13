@@ -87,6 +87,29 @@ final class TakeCompPlaybackTests: XCTestCase {
         XCTAssertLessThan(out[48_000 - 100], 0.5 * Float(0.5).squareRoot() - 0.001, "already moving before the cut")
     }
 
+    func testCrossfadeCannotReviveATrimmedChoiceOrExtendItsNeighbourIntoSilence() throws {
+        for trimFirst in [true, false] {
+            var s = try song(try constant(0.5), try constant(-0.25))
+            try Command.compTake(track: s.track, group: s.group, take: s.a.rawValue, start: 0, end: 1_920)
+                .apply(to: &s.project)
+            let track = try XCTUnwrap(s.project.track(s.track))
+            let region = try XCTUnwrap(track.regions.first { $0.id == (trimFirst ? s.a : s.b) })
+            let edits = try XCTUnwrap(Arranging.trimmed(region, edge: trimFirst ? .start : .end,
+                                                       byTicks: trimFirst ? 1_920 : -1_920, in: track, project: s.project))
+            for edit in edits { try edit.apply(to: &s.project) }
+            let export = OfflineRender.render(s.project, sampleRate: rate, tailSeconds: 0, ringOutSeconds: 0,
+                                              samples: s.samples, frameCount: 96_000)
+            let silent = trimFirst ? 0..<48_000 : 48_000..<96_000
+            let active = trimFirst ? 48_000..<96_000 : 0..<48_000
+            XCTAssertEqual(export.left[silent].map(abs).max(), 0, "the remaining take fades inside its selection")
+            XCTAssertTrue(export.left[active].allSatisfy { trimFirst ? $0 <= 0 : $0 >= 0 }, "no trimmed take leaks back")
+            XCTAssertGreaterThan(export.left[active].map(abs).max() ?? 0, 0.1)
+            for block in [64, 256, 4_096] {
+                XCTAssertEqual(live(s, frames: 96_000, block: block), export.left, "block \(block)")
+            }
+        }
+    }
+
     func testLiveAndExportAreBitIdenticalAtEveryBlockSize() throws {
         var s = try song(try sine(220), try sine(330))
         try Command.compTake(track: s.track, group: s.group, take: s.a.rawValue, start: 960, end: 1_500).apply(to: &s.project)
