@@ -91,9 +91,45 @@ final class LiveRouter: Sendable {
         let frames: Int64
     }
 
+    /// Optional lower-zone gesture for the open Sound Landscape. Read only on the control
+    /// path. It never consumes a message, opens a port or touches the audio callback.
+    private struct LandscapeInput: Sendable {
+        let session: UUID
+        var expression = GenesisLandscape.Expression()
+    }
+    private let landscape = Mutex<LandscapeInput?>(nil)
+    private let readsLandscape = Atomic<Bool>(false)
+    private var landscapeSeconds: Double { Double(DispatchTime.now().uptimeNanoseconds) * 1e-9 }
+
+    @MainActor func followLandscape(_ session: UUID) {
+        landscape.withLock { $0 = LandscapeInput(session: session) }
+        readsLandscape.store(true, ordering: .releasing)
+    }
+
+    @MainActor func leaveLandscape(_ session: UUID) {
+        landscape.withLock { input in
+            if input?.session == session {
+                readsLandscape.store(false, ordering: .releasing)
+                input = nil
+            }
+        }
+    }
+
+    @MainActor func landscapePosition(_ session: UUID, manual: GenesisLandscape.Focus) -> GenesisLandscape.Focus? {
+        landscape.withLock { input in
+            guard input?.session == session else { return nil }
+            return input?.expression.focus(at: landscapeSeconds, manual: manual)
+        }
+    }
+
     /// The original keeps the wire channels, even when learn consumes a gesture or two
     /// physical devices share one of LiveKeys' seven inexpensive monitor slots.
     func recordOriginal(source: UInt64, time: UInt64, group: UInt8, status: UInt8, _ first: UInt8, _ second: UInt8) {
+        if group == 0, readsLandscape.load(ordering: .acquiring) {
+            landscape.withLock {
+                $0?.expression.receive(source: source, status: status, first, second, at: landscapeSeconds)
+            }
+        }
         if group == 0 { originalThru.receive(source: source, status: status, first, second) }
         performance.withLock { take in
             guard let frame = take?.frame(at: time == 0 ? mach_absolute_time() : time) else { return }
@@ -103,6 +139,7 @@ final class LiveRouter: Sendable {
     }
 
     func endOriginalSource(_ source: UInt64) {
+        landscape.withLock { $0?.expression.disconnect(source) }
         releaseKeys { $0.releaseNext(nativeSource: source) }
         performance.withLock { take in
             guard let frame = take?.frame(at: mach_absolute_time()) else { return }
