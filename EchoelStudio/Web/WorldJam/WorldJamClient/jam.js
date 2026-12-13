@@ -16,7 +16,14 @@
       if (!Context) throw new Error("This browser cannot play Web Audio.");
       context = new Context({latencyHint: "interactive"});
     }
-    await context.resume();
+    if (context.state !== "running") {
+      let timer;
+      try {
+        await Promise.race([context.resume(), new Promise((_,reject) => {
+          timer = setTimeout(() => reject(Error("Audio could not start. Check the output or render a WAV offline.")),3500);
+        })]);
+      } finally { clearTimeout(timer); }
+    }
     if (context.state !== "running") throw new Error("Enable audio in this browser and try again.");
   }
 
@@ -144,7 +151,24 @@
     }
   }
 
+  const studio = studioTogether({
+    ui, enableAudio, audio: () => context,
+    link() {
+      const s = session, best = s && clock(s);
+      return {connected: !!s, anchor: best && s.hostAnchor !== null ?
+        s.hostAnchor - (s.host ? 0 : best.offset) : null};
+    }
+  });
+
   function wireChannel(s, channel) {
+    if (session !== s) { channel.close(); return; }
+    if (channel.label === JamSync.label) {
+      if (s.score || !channel.ordered || channel.maxRetransmits !== null ||
+          channel.maxPacketLifeTime !== null) { channel.close(); return; }
+      s.score = channel;
+      studio.attach(channel);
+      return;
+    }
     if (s.channel || channel.label !== "echoel-jam-v1") { channel.close(); return; }
     s.channel = channel;
     channel.onmessage = event => receive(s, event.data);
@@ -185,6 +209,7 @@
     const pc = new RTCPeerConnection(iceConfig());
     const s = {pc, host, bpm, mode, seenPads: new Set(), probes: [], pending: new Map(), serial: 0, lastProbe: 0, nextPad: 0,
                lastPad: 0, lastClick: -1, hostAnchor: null, late: 0, windowStart: now(), messages: 0};
+    studio.tempoChanged();
     session = s;
     ui("setup").disabled = true;
     ui("host").disabled = true;
@@ -265,6 +290,7 @@
         if (host) {
           owner.audio = owner.pc.addTransceiver("audio", {direction: "sendrecv"});
           wireChannel(owner, owner.pc.createDataChannel("echoel-jam-v1", {ordered: false, maxRetransmits: 0}));
+          wireChannel(owner, owner.pc.createDataChannel(JamSync.label, {ordered:true}));
           await localCode(owner, await owner.pc.createOffer());
         } else {
           await owner.pc.setRemoteDescription({type: code.type, sdp: code.sdp});
@@ -272,6 +298,7 @@
           if (!owner.audio) throw new Error("The invitation has no audio connection.");
           owner.audio.direction = "sendrecv";
           ui("tempo").value = bpm;
+          studio.tempoChanged();
           ui("mode").value = mode;
           await localCode(owner, await owner.pc.createAnswer());
         }
@@ -290,6 +317,7 @@
   function end(message = "Connection ended. Pads are local.") {
     const s = session;
     session = null;
+    studio.detach();
     if (s) {
       clearInterval(s.timer);
       s.cancelGather?.();

@@ -31,3 +31,31 @@ The host selects the tempo and creates an invitation. The guest pastes it, choos
 Both players hear local pads immediately through their own audio hardware. In **One bar later**, remote pad events preserve the strike’s beat position one 4/4 bar later. **Live** plays them as soon as the peer receives them. The host owns the fixed tempo. The optional metronome shares its phase. Clock offset uses the midpoint of the freshest low-RTT probes, so directional network asymmetry can shift playback. The display reports the sample’s RTT and offset uncertainty. Events missing their scheduling deadline are skipped. **Share microphone** adds live WebRTC audio with the delay of that device and network. Headphones prevent the partner’s audio feeding back. End the connection on either device to stop sharing.
 
 Run the two-browser check with `python3 EchoelStudio/Web/Tests/world_jam.py --chromium /path/to/chromium`. It uses local connections and a synthetic microphone. A two-country headphone/loopback recording remains a separate acceptance test.
+
+### Studio Together in World Jam
+
+Tap **Edit a loop**. Pick a track, bar and pitch, then tap a sixteenth to set it or tap the same pitch again to clear it. **Play loop** is local. Connected players hear the same four-bar phase when their clocks agree. Edits affect upcoming steps after the scheduling window. They are not sample-locked across devices. A rendered track waits for the next bar 1. The host sets tempo. Connecting never sends the sketch by itself.
+
+1. To work together, exchange the usual World Jam codes and both choose **Merge & share notes**. Each player shares their current two tracks, random revision IDs and subsequent edits. Only collaborate with a trusted partner. There is no account, identity verification, cloud history or automatic disk save.
+2. Save **both revisions** before leaving. After a disconnect, edit locally and merge again with a fresh pairing or exchange the JSON files offline. This is a union of the sketches you select, not an automatic project lookup. At a conflict, listen to each version and keep a value or a chord of up to four notes. An unresolved step is silent and blocks song and WAV export. Undo will not overwrite a newer remote choice.
+3. For an unavailable sound, bounce a mono/stereo 16-bit PCM WAV at 22.05–48 kHz starting on bar 1, up to four bars. Load it on the corresponding lane, then choose **Offer this WAV**. The other player must accept. Both hear the render instead of the synth. Changing notes on that track or changing tempo removes the stale render. There is no installed plug-in detection or distribution of plug-ins. A short render leaves silence. Only share audio you have permission to share.
+4. Save the JSON for later merging (no audio). **Export .echoel ZIP** writes a new format-5 song with the original MIDI tracks and any active WAVs, muting the MIDI underneath each render. Unzip and open the .echoel folder in Echoelmusic. **Render stereo WAV** produces the four-bar mix at 48 kHz. Neither export includes live pads, microphones, bio signals or connection credentials. Use the portable browser file if your embedded browser cannot save downloads.
+
+Each score travels on a second ordered, reliable WebRTC data channel. State is bounded to 128 multi-value registers, 64 authors, 8 simultaneous versions per step and 14,800 ASCII characters. Each write replaces only observed dots, including an explicit rest. An incompatible join is refused without replacing the local copy. Save revisions to recover. The editor uses complete bounded snapshots and coalesces changes while the channel is busy. Audio packets carry at most 8 KiB of samples plus base64/JSON framing. Verification uses SHA-256, full lane comparison and strict WAV parsing. Hashes check content, not identity. Stopping score sharing closes that channel until the next connection. The mic remains a separate control.
+
+Run from the repository root with Node and Playwright installed.
+
+    node EchoelStudio/Web/Tests/score_test.cjs
+    python3 EchoelStudio/Web/Tests/together.py --browser chromium --output /tmp/together.zip
+    python3 EchoelStudio/Web/Tests/together.py --browser firefox --offline-render-only
+    python3 EchoelStudio/Web/Tests/together.py --browser webkit
+    python3 EchoelStudio/Web/Tests/world_jam.py
+
+The first browser harness uses a controlled message bus between pages. It measures the exported PCM with an independent reader. The second uses real WebRTC, including the optional TURN route. On Linux, check the exported document with the production codec using a fresh temporary directory.
+
+    tmp=$(mktemp -d)
+    unzip -q /tmp/together.zip -d "$tmp"
+    swift build --package-path EchoelStudio/Core
+    build=$(swift build --package-path EchoelStudio/Core --show-bin-path)
+    swiftc -I "$build/Modules" EchoelStudio/Web/Tests/ReadTogether.swift "$build"/EchoelCore.build/*.swift.o -o "$tmp/read"
+    "$tmp/read" "$tmp/Together.echoel"

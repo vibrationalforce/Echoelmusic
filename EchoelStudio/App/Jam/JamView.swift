@@ -76,7 +76,7 @@ struct JamView: View {
         }
         EchoelSection("Over the internet") {
             NavigationLink("World Jam") { WorldJamView() }
-                .accessibilityHint("Opens two-player pads and optional live microphone audio.")
+                .accessibilityHint("Opens pads, a shared four-bar editor and optional live microphone audio.")
         }
         problemSection
     }
