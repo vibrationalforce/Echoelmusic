@@ -42,6 +42,11 @@ def main():
         page.on("request",lambda req: requests.append(req.url) if req.url.startswith(("http:","https:")) else None)
         page.goto(file.as_uri())
         expect(page.get_by_text("Friedlich gestalten",exact=False)).to_be_visible()
+        for query, answer in [("Flimmern","Blitze und Flimmern im Video"),("Oktavfarbe","Echoel Resonance und Oktavfarbe"),
+                              ("Bühnenlicht","Bühnenlicht halten und Vorschau stoppen")]:
+            page.get_by_role("searchbox").fill(query)
+            expect(page.locator("#knowledge-hits summary").first).to_have_text(answer)
+            assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
         page.get_by_role("searchbox").fill("Genesis")
         expect(page.locator("#knowledge-hits summary").first).to_have_text("Komposition")
         page.locator("#knowledge-hits summary").first.click()
@@ -115,7 +120,7 @@ def main():
         page.get_by_role("searchbox").fill("Downloads");page.locator('[data-task="shop"]').click()
         assert page.get_by_role("link",name="Digitalen Shop öffnen").get_attribute("href") == "https://echoelmusic.com/shop.html"
         assert not requests,requests
-        print(args.browser,"verified five sources and invalid candidates, 8 s × 2 channels, reversed stereo samples, reduced motion, digital shop, zero outgoing HTTP")
+        print(args.browser,f"verified {len(cards)} sources and invalid candidates, 8 s × 2 channels, reversed stereo samples, reduced motion, digital shop, zero outgoing HTTP")
         browser.close()
 
 
