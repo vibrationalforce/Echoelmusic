@@ -131,7 +131,9 @@ final class PluginHost {
         var observer: AUParameterObserverToken?
         /// Tells the host when the unit replaced its tree (`treeChanged`), and the tree it had.
         var watch: ParameterTreeWatch?
-        var tree: ObjectIdentifier?
+        var tree: AUParameterTree?
+        /// Each observer has its own identity, even after a range change on the same unit.
+        var observation: UUID
         /// The request that loaded it: unique, so a unit loaded again in the same slot (a new
         /// rate, settings an undo took back) is told apart from the one before.
         let number: Int
@@ -219,7 +221,7 @@ final class PluginHost {
         guard !gone.isEmpty else { return }
         for (slot, entry) in gone {
             log.error("plugin: \(entry.component.name, privacy: .public) stopped, reloading")
-            if let observer = entry.observer { entry.unit.parameterTree?.removeParameterObserver(observer) }
+            if let observer = entry.observer { entry.tree?.removeParameterObserver(observer) }
             loaded[slot] = nil
             syncedState[slot] = nil
             // A media reset is the system's doing; only a unit that stops by itself counts.
@@ -351,7 +353,7 @@ final class PluginHost {
         }
         for (slot, entry) in loaded where wanted[slot]?.component != entry.component || entry.sampleRate != sampleRate
             || settingsChanged(slot) {
-            if let observer = entry.observer { entry.unit.parameterTree?.removeParameterObserver(observer) }
+            if let observer = entry.observer { entry.tree?.removeParameterObserver(observer) }
             // Loaded again at a new rate: said only if it then cannot play there.
             if wanted[slot]?.component == entry.component, entry.sampleRate != sampleRate {
                 reloads.stopped(slot, name: entry.component.name, component: entry.component, cause: .rate)
@@ -469,11 +471,14 @@ final class PluginHost {
             return
         }
         let rate = request.sampleRate
+        let tree = unit.parameterTree
+        let observation = UUID()
         loaded[slot] = Loaded(component: request.component, sampleRate: rate, unit: unit,
                               instrument: isEffect ? nil : Self.instrument(unit, sampleRate: rate, clock: clock),
                               effect: slot.insertID.map { Self.effect(unit, insert: $0, sampleRate: rate, clock: clock) },
-                              observer: observe(unit, slot: slot), watch: watch(unit, slot: slot, number: number),
-                              tree: unit.parameterTree.map(ObjectIdentifier.init), number: number)
+                              observer: observe(tree, slot: slot, observation: observation),
+                              watch: watch(unit, slot: slot, number: number),
+                              tree: tree, observation: observation, number: number)
         syncedState[slot] = state
         problems[slot] = nil
         if reloads.isPending(slot) {
@@ -505,7 +510,7 @@ final class PluginHost {
         guard !holdsPlugins, requests[slot] == nil else { return }
         if let entry = loaded[slot] {
             log.info("plugin: reload \(entry.component.name, privacy: .public) on request")
-            if let observer = entry.observer { entry.unit.parameterTree?.removeParameterObserver(observer) }
+            if let observer = entry.observer { entry.tree?.removeParameterObserver(observer) }
             loaded[slot] = nil
             syncedState[slot] = nil
         }
@@ -569,12 +574,13 @@ final class PluginHost {
         // Many units say "all values changed" for every preset; with the same ranges nothing that
         // automation or the page reads has moved, and the song is not compiled again for it.
         let before = entry.instrument?.parameterRanges ?? entry.effect?.parameterRanges ?? [:]
-        let tree = entry.unit.parameterTree.map(ObjectIdentifier.init)
-        guard ranges != before || tree != entry.tree else { return }
-        entry.tree = tree
+        let tree = entry.unit.parameterTree
+        guard ranges != before || tree !== entry.tree else { return }
         log.info("plugin: \(entry.component.name, privacy: .public) changed its parameters")
-        if let observer = entry.observer { entry.unit.parameterTree?.removeParameterObserver(observer) }
-        entry.observer = observe(entry.unit, slot: slot)
+        if let observer = entry.observer { entry.tree?.removeParameterObserver(observer) }
+        entry.tree = tree
+        entry.observation = UUID()
+        entry.observer = observe(tree, slot: slot, observation: entry.observation)
         entry.instrument?.updateParameterRanges(ranges)
         entry.effect?.updateParameterRanges(ranges)
         loaded[slot] = entry
@@ -582,8 +588,8 @@ final class PluginHost {
         onUnitsChanged?()
     }
 
-    private func observe(_ unit: AUAudioUnit, slot: Slot) -> AUParameterObserverToken? {
-        unit.parameterTree?.token(byAddingParameterAutomationObserver: { @Sendable [weak self] count, events in
+    private func observe(_ tree: AUParameterTree?, slot: Slot, observation: UUID) -> AUParameterObserverToken? {
+        tree?.token(byAddingParameterAutomationObserver: { @Sendable [weak self] count, events in
             var moves: [(address: UInt64, value: Float, phase: ParameterPhase)] = []
             for index in 0..<count {
                 let event = events[index]
@@ -592,13 +598,18 @@ final class PluginHost {
                 moves.append((event.address, event.value, phase))
             }
             let batch = moves
-            Task { @MainActor in self?.moved(batch, in: slot) }
+            Task { @MainActor in self?.moved(batch, in: slot, observation: observation) }
         })
     }
 
-    private func moved(_ moves: [(address: UInt64, value: Float, phase: ParameterPhase)], in slot: Slot) {
-        guard let onParameterMoved, let tree = loaded[slot]?.unit.parameterTree, let owner = owner(of: slot) else { return }
+    private func moved(_ moves: [(address: UInt64, value: Float, phase: ParameterPhase)], in slot: Slot,
+                       observation: UUID) {
+        // Removing the observer cannot cancel a batch already queued on MainActor.
+        // Recheck each event: a callback can itself reload the slot or replace its tree.
         for move in moves {
+            guard let entry = loaded[slot], entry.observation == observation,
+                  let tree = entry.tree, tree === entry.unit.parameterTree,
+                  let onParameterMoved, let owner = owner(of: slot) else { return }
             guard let parameter = tree.parameter(withAddress: move.address),
                   parameter.maxValue > parameter.minValue, move.value.isFinite else { continue }
             let position = Double(Swift.min(Swift.max((move.value - parameter.minValue) / (parameter.maxValue - parameter.minValue), 0), 1))
@@ -813,7 +824,7 @@ final class PluginHost {
         }
         guard !others.isEmpty else { return }
         for (slot, entry) in others {
-            if let observer = entry.observer { entry.unit.parameterTree?.removeParameterObserver(observer) }
+            if let observer = entry.observer { entry.tree?.removeParameterObserver(observer) }
             // Said only if it then cannot play at the live rate, as for a change of the device's rate.
             reloads.stopped(slot, name: entry.component.name, component: entry.component, cause: .rate)
             loaded[slot] = nil

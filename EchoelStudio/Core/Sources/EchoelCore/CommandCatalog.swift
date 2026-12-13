@@ -49,8 +49,8 @@ extension Command {
         case setModRoute, removeModRoute
         case createClip, createAudioClip, deleteClip, renameClip, setClipLength, setClipAudio
         case addNotes, updateNotes, removeNotes, setControls
-        case placeClip, movePlacement, removePlacement
-        case placeAudio, moveRegion, trimRegion, removeRegion
+        case placeClip, movePlacement, trimPlacementStart, removePlacement
+        case placeAudio, moveRegion, trimRegionStart, trimRegion, removeRegion
         case placeVideo, splitRegion
         case splitPlacement, consolidatePlacements, consolidateRegions
         case setRegionFades, setRegionGain, setRegionWarp
@@ -141,11 +141,13 @@ extension Command {
         case .setControls: .setControls
         case .placeClip: .placeClip
         case .movePlacement: .movePlacement
+        case .trimPlacementStart: .trimPlacementStart
         case .removePlacement: .removePlacement
         case .placeAudio: .placeAudio
         case .placeVideo: .placeVideo
         case .splitRegion: .splitRegion
         case .moveRegion: .moveRegion
+        case .trimRegionStart: .trimRegionStart
         case .trimRegion: .trimRegion
         case .removeRegion: .removeRegion
         case .splitPlacement: .splitPlacement
@@ -535,6 +537,11 @@ public enum CommandCatalog {
                                             P("id", .placementID, "Identifier for the placement."),
                                             P("clip", .clipID, "The clip."),
                                             P("start", .ticks, "Position on the timeline in ticks.")])
+        case .trimPlacementStart:
+            return CommandSpec(name: "arrangement.trimStart", title: "Trim Clip Start",
+                               summary: "Positions the left edge after trimming the clip, keeping take choices in song time.",
+                               parameters: [P("track", .trackID, "The track."), P("placement", .placementID, "The placement."),
+                                            P("start", .ticks, "New left edge in ticks.")])
         case .movePlacement:
             return CommandSpec(name: "arrangement.move", title: "Move Clip",
                                summary: "Moves a placed clip to a new position on the timeline.",
@@ -564,6 +571,11 @@ public enum CommandCatalog {
                                parameters: [P("track", .trackID, "The audio or video track."), P("region", .regionID, "The region."),
                                             P("at", .ticks, "Where the cut falls, inside the region, in ticks."),
                                             P("newID", .regionID, "Identifier for the second part.")])
+        case .trimRegionStart:
+            return CommandSpec(name: "audio.trimStart", title: "Trim Region Start",
+                               summary: "Positions the left edge after trimming the region, keeping take choices in song time.",
+                               parameters: [P("track", .trackID, "The track."), P("region", .regionID, "The region."),
+                                            P("start", .ticks, "New left edge in ticks.")])
         case .moveRegion:
             return CommandSpec(name: "audio.move", title: "Move Region",
                                summary: "Moves an audio or video region to a new position on the timeline.",

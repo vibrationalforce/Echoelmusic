@@ -72,4 +72,18 @@ final class ZipArchiveTests: XCTestCase {
             XCTAssertEqual($0 as? ZipArchive.Failure, .tooLarge, "the archive as a whole")
         }
     }
+
+    func testDirectoryTrailerCountsAgainstClassicZipLimit() throws {
+        // One ASCII byte in the filename, 31 local, 47 central and 22 end bytes.
+        for excess in [0, 1, 21, 22, 23] {
+            var writer = ZipArchive.Writer()
+            _ = try writer.header(for: "x", size: Int(UInt32.max) - 100 + excess, crc: 0)
+            if excess == 0 {
+                _ = try writer.finish()
+                XCTAssertEqual(writer.offset, UInt64(UInt32.max))
+            } else {
+                XCTAssertThrowsError(try writer.finish()) { XCTAssertEqual($0 as? ZipArchive.Failure, .tooLarge) }
+            }
+        }
+    }
 }
