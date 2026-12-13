@@ -9,6 +9,7 @@
 <body><main>
 <header><span>Echoelmusic</span><a class="skip" href="#together">Edit a loop ↓</a><h1>World Jam</h1>
 <p>Play your pads locally. Choose when your partner hears them. For live instruments, you can share microphone audio at the link’s natural delay.</p></header>
+<a class="skip" href="#resonance">Echoel Resonance ↓</a>
 <section aria-labelledby="pair-title"><h2 id="pair-title">Connect two players</h2>
 <p>Both players open World Jam. Exchange the invitation and reply privately. These codes include connection details and may reveal your network address to your partner.</p>
 <fieldset id="setup"><label for="tempo">Host tempo (BPM, 4/4)</label><input id="tempo" type="number" min="40" max="240" value="150" step="1">
@@ -35,7 +36,9 @@
 </div><div class="actions"><button id="click" aria-pressed="false" disabled>Metronome</button><button id="mic" aria-pressed="false" disabled>Share microphone</button></div>
 <audio id="partner-audio" autoplay playsinline></audio><button id="listen" hidden>Hear partner’s microphone</button>
 <p id="timing">Link timing appears after connection. Headphones are recommended for live audio.</p>
-</section><section id="together" aria-labelledby="score-title">
+</section>
+<section id="resonance" aria-labelledby="r-title"></section>
+<section id="together" aria-labelledby="score-title">
   <header><span>4 bars · 2 tracks</span><h2 id="score-title">Studio Together</h2></header>
   <p>Pick a pitch and tap a step. Tap the same note again to clear it. Play works offline. When linked, each listener starts on the shared four-bar grid.</p>
   <div class="actions">
@@ -78,4 +81,5 @@
 <script src="package.js"></script>
 <script src="sync.js"></script>
 <script src="together.js"></script>
+<script src="resonance.js"></script>
 <script src="jam.js"></script></body></html>
