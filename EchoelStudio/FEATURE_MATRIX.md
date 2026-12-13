@@ -654,8 +654,8 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:268 path from this door to store.perform and its tests not traced
 - ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1379, App/Views/ArrangeView.swift:1383 path from this door to store.perform and its tests not traced
 - ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1766 path from this door to store.perform and its tests not traced
-- ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:258, App/Views/MediaBrowserView.swift:88 path from this door to store.perform and its tests not traced
-- ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:504, App/Views/SoundPanel.swift:169, App/Views/SoundPanel.swift:446 SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone.
+- ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:259, App/Views/MediaBrowserView.swift:89 path from this door to store.perform and its tests not traced
+- ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:505, App/Views/SoundPanel.swift:169, App/Views/SoundPanel.swift:446 SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone.
 - ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116 path from this door to store.perform and its tests not traced
 - ST-166 `DOOR_ONLY` — door=App/Views/TrackListView.swift:358, App/Views/TrackListView.swift:359 path from this door to store.perform and its tests not traced
 - ST-167 `DOOR_ONLY` — door=App/Views/RegionColorView.swift:101, App/Views/RegionColorView.swift:108 path from this door to store.perform and its tests not traced

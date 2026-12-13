@@ -308,7 +308,7 @@ struct FieldPatternMenu: View {
                             Text(mode.title).tag(mode.rawValue)
                         }
                     }
-                    externalDisplay
+                    displayOptions
                 } label: {
                     VStack(spacing: 2) {
                         Text("Looks")
@@ -324,7 +324,7 @@ struct FieldPatternMenu: View {
                 .buttonStyle(ToolButtonStyle())
                 .accessibilityLabel("Visual Looks")
                 .accessibilityValue(title)
-                .accessibilityHint("Choose a quick look, compare, fine tune, show a meter, or set up an external display.")
+                .accessibilityHint("Choose a quick look, compare, fine tune, reduce flicker, show a meter, or set up an external display.")
                 .accessibilityIdentifier("field.lookDeck")
                 Button {
                     select(FieldLookPreset.adjacent(to: choice))
@@ -345,7 +345,7 @@ struct FieldPatternMenu: View {
                     }
                 }
                 Text("Advanced looks need Metal graphics.")
-                externalDisplay
+                displayOptions
             } label: {
                 Label("Looks", systemImage: "paintpalette")
             }
@@ -378,7 +378,7 @@ struct FieldPatternMenu: View {
 
     /// The Field on a projector or second screen (REC-1): on while one is connected unless
     /// switched off here; the corner pin is set on the phone while the picture is out there.
-    @ViewBuilder private var externalDisplay: some View {
+    @ViewBuilder private var displayOptions: some View {
         let stage = ExternalFieldStage.shared
         Section("External Display") {
             Toggle(isOn: Binding(get: { stage.isEnabled }, set: { stage.isEnabled = $0 })) {
@@ -387,6 +387,24 @@ struct FieldPatternMenu: View {
             Text(stage.isConnected ? "A display is connected." : "No external display connected.")
             if !stage.cornerPin.isIdentity {
                 Button("Reset Corner Pin", systemImage: "arrow.counterclockwise") { stage.cornerPin = .none }
+            }
+        }
+        FieldFlickerControl()
+    }
+}
+
+private struct FieldFlickerControl: View {
+    private var display = DisplayFlickerPreference()
+
+    var body: some View {
+        Section(display.lowFlicker ? "Display" : "Display · Adaptive") {
+            if display.system {
+                Label("Low Flicker · System", systemImage: "checkmark")
+                    .accessibilityLabel("Low Flicker is on because Dim Flashing Lights is enabled in Settings.")
+            } else {
+                Toggle("Low Flicker", isOn: display.$requested)
+                    .accessibilityHint("Reduces motion and dims highlights in the Field and video preview. Off keeps automatic smoothing.")
+                    .accessibilityIdentifier("field.lowFlicker")
             }
         }
     }
