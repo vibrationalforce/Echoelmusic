@@ -124,7 +124,13 @@ struct BodyMappingMenu: View {
     }
 
     private func signal(_ source: ModulationSource) -> String {
-        if measuring.contains(source) { return "Live" }
+        if measuring.contains(source) {
+            return health.measuring.contains(source) ? "Recent Health reading" : "Live"
+        }
+        if health.isOn && !camera.isOn && !strap.isOn && source != .heartRate {
+            return "Needs camera or strap"
+        }
+        if measuring.contains(.heartRate), source != .heartRate { return "Waiting for clean beats" }
         return strap.isOn || camera.isOn || health.isOn ? "No signal" : "Source off"
     }
 
@@ -141,6 +147,11 @@ struct BodyMappingMenu: View {
                 Text(PulseReading.words(for: camera.status, cue: camera.cue))
             } else if strap.isOn && !measuring.contains(.heartRate) {
                 Text(PulseReading.words(for: strap.status))
+            } else if health.isOn && !measuring.contains(.heartRate) {
+                Text(PulseReading.words(for: health.status))
+            }
+            if routes.isEmpty {
+                Text("Choose a signal to add 25% depth. Reopen to edit. Undo removes it.")
             }
             Section(project.descriptor(for: target)?.title ?? prompt) {
                 ForEach(ModulateMenu.pulseSources, id: \.0) { source, title in
@@ -166,10 +177,12 @@ struct BodyMappingMenu: View {
         guard let first = routes.first else { return nil }
         if routes.count == 1 {
             let name = ModulateMenu.pulseSources.first { $0.0 == first.source }?.1 ?? first.source.rawValue
-            return name + " · " + (first.enabled ? signal(first.source) : "Mapping off")
+            let amount = NumberText.percent(first.depth * 100, decimals: 1, signed: true)
+            let state = first.enabled ? signal(first.source) : "Mapping off"
+            return name + " " + amount + " · " + state
         }
-        let active = routes.filter { $0.enabled && measuring.contains($0.source) }
-        return "\(routes.count) mapped · \(active.count) live"
+        let active = routes.filter { $0.enabled && $0.depth != 0 && measuring.contains($0.source) }
+        return "\(routes.count) mapped · \(active.count) receiving"
     }
 }
 

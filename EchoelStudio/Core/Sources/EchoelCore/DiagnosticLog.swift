@@ -99,6 +99,20 @@ public final class DiagnosticLog: @unchecked Sendable {
         return line
     }
 
+    /// The range accepted from Arrange. A timestamped choice is separate from evidence of playback.
+    public func noteArrangementLoop(_ region: Range<Tick>?, meter: MeterMap, source: StaticString) {
+        guard let region else {
+            note(DiagnosticReport.Event.loopSelected, because: source, [("whole", 1)])
+            return
+        }
+        guard !region.isEmpty, region.lowerBound >= 0, region.upperBound <= MusicalTime.maximumTick else { return }
+        note(DiagnosticReport.Event.loopSelected, because: source, [
+            ("firstBar", Double(meter.bar(at: region.lowerBound) + 1)),
+            ("lastBar", Double(meter.bar(at: region.upperBound - 1) + 1)),
+            ("startTick", Double(region.lowerBound)), ("endTickExclusive", Double(region.upperBound))
+        ])
+    }
+
     /// Writes `event` with `s=`, the seconds since this run began, the first time the run reaches
     /// it and never again until the next `begin`: for a moment a run has once, as its first sound,
     /// however often the app comes past it. Returns those seconds, as `note` returns its line even

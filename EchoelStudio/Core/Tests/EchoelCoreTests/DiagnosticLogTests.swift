@@ -96,6 +96,29 @@ final class DiagnosticLogTests: XCTestCase {
         XCTAssertEqual(text.components(separatedBy: DiagnosticLog.latestRunHeader).count, 2, "one header for the latest run")
     }
 
+    func testReportShowsAcceptedLoopBarsAndKeepsTheExactTicksInTheLog() throws {
+        let url = try folder().appendingPathComponent("loop.log")
+        let diagnostics = log(at: url)
+        diagnostics.begin(version: "1.0", build: "1")
+        XCTAssertFalse(DiagnosticReport(log: diagnostics.text()).markdown.contains("Last loop range selected"))
+        // Five 4/4 bars then three 7/8 bars, at 960 ticks per quarter.
+        let meter = MeterMap(signature: .common, changes: [.init(tick: 19_200, signature: TimeSignature(7, 8))])
+        diagnostics.noteArrangementLoop(15_360..<29_280, meter: meter, source: "editor")
+        let first = DiagnosticReport(log: diagnostics.text())
+        XCTAssertEqual(first.latest.lastLoopSelection, "Bars 5–8")
+        XCTAssertEqual(first.lines.last?.reason, "editor")
+        XCTAssertEqual(first.lines.last?.fields, ["firstBar": "5", "lastBar": "8",
+                                                  "startTick": "15360", "endTickExclusive": "29280"])
+        diagnostics.begin(version: "1.0", build: "2")
+        diagnostics.noteArrangementLoop(19_200..<22_560, meter: meter, source: "strip")
+        XCTAssertEqual(DiagnosticReport(log: diagnostics.text()).latest.lastLoopSelection, "Bar 6")
+        diagnostics.noteArrangementLoop(nil, meter: meter, source: "strip")
+        let second = DiagnosticReport(log: diagnostics.text())
+        XCTAssertEqual(second.lines.last?.fields, ["whole": "1"])
+        XCTAssertEqual(second.lines.last?.reason, "strip")
+        XCTAssertTrue(second.markdown.contains("| Last loop range selected | Whole song | Bars 5–8 |"))
+    }
+
     func testARunStopsAtItsCapacityWithOneLastLine() throws {
         let url = try folder().appendingPathComponent("a.log")
         let capacity = 1024

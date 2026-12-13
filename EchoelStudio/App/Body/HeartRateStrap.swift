@@ -169,16 +169,20 @@ final class HeartRateStrap: NSObject {
         return elapsed.components.seconds * 1_000 + elapsed.components.attoseconds / 1_000_000_000_000_000
     }
 
-    private func apply(_ event: BodyChannel.Event) {
+    @discardableResult
+    private func apply(_ event: BodyChannel.Event) -> Bool {
+        let step: BodyChannel.Step
         do {
-            _ = try pulse.step(event, at: nowMilliseconds)
+            step = try pulse.step(event, at: nowMilliseconds)
         } catch {
             log.error("body clock went back — \(String(describing: error), privacy: .public)")
+            return false
         }
-        if pulse.value == nil {
+        if step.value == nil {
             if beatsPerMinute != nil { beatHistory.reset() }
             beatsPerMinute = nil
         }
+        return step.acceptedSample
     }
 
     /// Writes a line of the strap's life to the diagnostics log; nil writes nothing.
@@ -279,9 +283,9 @@ final class HeartRateStrap: NSObject {
         // Contact reported is full quality; a strap that cannot report contact is trusted less,
         // still above the channel's floor. Off the skin there is no packet, so no value.
         let quality: Double? = packet.map { $0.contact == .detected ? 1 : 0.8 }
-        apply(.sample(.init(source: .ble, epoch: pulse.epoch, sequence: sequence, capturedMilliseconds: now,
+        let accepted = apply(.sample(.init(source: .ble, epoch: pulse.epoch, sequence: sequence, capturedMilliseconds: now,
                             value: normalized, quality: quality)))
-        if pulse.value != nil, let packet {
+        if accepted, let packet {
             beatsPerMinute = packet.beatsPerMinute
             beatHistory.receive(packet, at: Double(now) / 1_000)
         }

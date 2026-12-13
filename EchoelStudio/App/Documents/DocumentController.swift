@@ -3066,9 +3066,8 @@ final class DocumentController {
 
     /// Only a replacement destination adds a track in this transaction.
     private static func recoveredRecordingNotices(_ commands: [Command]) -> [String] {
-        commands.compactMap { command in
-            guard case let .addTrack(_, name, _, _) = command else { return nil }
-            return "The original recording track is gone. Find the take on \(name)."
+        TakeRecovery.replacementTrackNames(in: commands).map { name in
+            "The original recording track is gone. Find the take on \(name)."
         }
     }
 

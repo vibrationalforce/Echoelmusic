@@ -73,6 +73,9 @@ public struct BodyChannel: Equatable, Sendable {
         public let epoch: UInt64
         public let value: Double?
         public let outcome: Outcome
+        /// An ignored callback can leave the preceding reading valid. Only an accepted
+        /// sample may update the displayed BPM or append its own beat intervals.
+        public let acceptedSample: Bool
     }
 
     /// The host clock went backwards: a fault in the caller, never a negative age.
@@ -112,6 +115,7 @@ public struct BodyChannel: Equatable, Sendable {
         guard nowMilliseconds >= now, nowMilliseconds >= 0 else { throw ClockWentBack() }
         now = nowMilliseconds
         var outcome = Outcome.accepted
+        var acceptedSample = false
         switch event {
         case let .start(newSource, newPermission):
             newRun()
@@ -138,13 +142,14 @@ public struct BodyChannel: Equatable, Sendable {
             state = availability
         case let .sample(sample):
             outcome = take(sample)
+            acceptedSample = outcome == .accepted
         case .tick:
             break
         }
         if state == .valid, freshValue(at: now) == nil {
             clear(as: .stale)
         }
-        return Step(state: state, epoch: epoch, value: value, outcome: outcome)
+        return Step(state: state, epoch: epoch, value: value, outcome: outcome, acceptedSample: acceptedSample)
     }
 
     private var availability: State {

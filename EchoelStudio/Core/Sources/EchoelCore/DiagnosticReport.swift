@@ -105,6 +105,8 @@ public struct DiagnosticReport: Equatable, Sendable {
         /// switched — and how often it changed; nil when Arrange never showed.
         public var followsPlayhead: Bool?
         public var followSwitches = 0
+        /// The last explicit choice in this run, even if looping was later switched off.
+        public fileprivate(set) var lastLoopSelection: String?
 
         private var elapsedSeconds: Double? {
             guard let firstTime, let lastTime,
@@ -287,6 +289,14 @@ public struct DiagnosticReport: Equatable, Sendable {
                 summary.songBars = line.number("bars").map { Swift.max(0, whole($0)) }
             case Event.editRefused.description:
                 summary.refusedEdits += 1
+            case Event.loopSelected.description:
+                if line.fields["whole"] == "1" {
+                    summary.lastLoopSelection = "Whole song"
+                } else if let first = line.fields["firstBar"].flatMap(Int64.init),
+                          let last = line.fields["lastBar"].flatMap(Int64.init),
+                          first >= 1, last >= first {
+                    summary.lastLoopSelection = first == last ? "Bar \(first)" : "Bars \(first)–\(last)"
+                }
             case Event.firstSound.description where summary.firstSound == nil:
                 summary.firstSound = waited(line)
             case Event.firstNote.description where summary.firstNote == nil:
@@ -846,6 +856,9 @@ public struct DiagnosticReport: Equatable, Sendable {
         row("Edits refused") { $0.countsRefusals ? "\($0.refusedEdits)" : "–" }
         row("Views shown") { Self.viewsPhrase($0.views) }
         row("Follow Playhead in Arrange") { Self.followPhrase($0) }
+        if latest.lastLoopSelection != nil || other.lastLoopSelection != nil {
+            row("Last loop range selected") { $0.lastLoopSelection ?? "–" }
+        }
         text += "\n## The log\n\n```\n" + log + (log.hasSuffix("\n") || log.isEmpty ? "" : "\n") + "```\n"
         return text
     }
@@ -927,6 +940,7 @@ extension DiagnosticReport {
         public static let firstNote: StaticString = "launch: first note"
         /// Follow Playhead in Arrange, `on` 1 or 0: when Arrange shows, and when it is switched.
         public static let followPlayhead: StaticString = "arrange: follow playhead"
+        public static let loopSelected: StaticString = "arrange: loop selected"
     }
 }
 
