@@ -69,6 +69,7 @@ enum StudioSheet: Identifiable, Hashable {
     case lightShow
     /// Phones in one room play to one bar: host a jam or join one nearby (W16).
     case jam
+    case resonance
     /// One audio region's fades and gain (AUD-2).
     case regionEdit(TrackID, RegionID)
     /// One video part's colour correction (COLOR).

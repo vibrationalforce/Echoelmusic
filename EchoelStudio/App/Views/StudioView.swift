@@ -294,6 +294,15 @@ struct StudioView: View {
         case .connections: ConnectionsView()
         case .lightShow: LightShowSheet()
         case .jam: JamView()
+        case .resonance:
+            NavigationStack {
+                ResonancePage()
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { router.sheet = nil }
+                        }
+                    }
+            }
         case let .regionEdit(track, region): RegionEditView(trackID: track, regionID: region)
         case let .regionColor(track, region): RegionColorView(trackID: track, regionID: region)
         case let .convertToMIDI(track, region): ConvertToMIDIView(trackID: track, regionID: region)
@@ -1576,6 +1585,7 @@ struct SongMenu: View {
             }
             Section(StudioPlace.connectSection.title) {
                 Button(StudioPlace.jam.title, systemImage: "person.2.wave.2") { router.sheet = .jam }
+                Button("Echoel Resonance", systemImage: "waveform.circle") { router.sheet = .resonance }
                 BodySourceMenu()
                 Button(StudioPlace.lightShowMenu.title, systemImage: "light.max") { router.sheet = .lightShow }
                 Button(StudioPlace.connections.title, systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }

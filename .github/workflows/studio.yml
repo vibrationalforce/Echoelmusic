@@ -76,6 +76,9 @@ jobs:
               "EchoelStudio/App/Connections/WatchTransportController.swift",
               "EchoelStudio/Native/Watch/WatchTransportRemote.swift",
               "EchoelStudio/App/Jam/JamLink.swift",
+              # Local WebKit page. Discovery starts only when exchanging a World Jam code;
+              # clock and pad messages travel to the chosen peer, microphone on a separate opt-in.
+              "EchoelStudio/App/Jam/WorldJamView.swift",
           }
           found = sorted(name for name in swift.files("EchoelStudio/*.swift", ":!EchoelStudio/**/Tests/**")
                          if swift.names_network(swift.read(name)))
@@ -328,6 +331,9 @@ jobs:
           set -euo pipefail
           BUILT=$(find build/sim/Build/Products/Debug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
           test -n "$BUILT" || { echo "::error::no .app in the simulator build"; exit 1; }
+          for asset in index.html jam.css score.js package.js sync.js together.js resonance.js jam.js; do
+            test -s "$BUILT/WorldJamClient/$asset" || { echo "::error::missing bundled World Jam asset $asset"; exit 1; }
+          done
           mkdir -p build/smoke
           APP="build/smoke/$(basename "$BUILT")"
           rm -rf "$APP"

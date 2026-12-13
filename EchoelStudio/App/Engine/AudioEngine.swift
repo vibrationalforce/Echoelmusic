@@ -207,6 +207,8 @@ final class AudioEngine {
 
     /// The live stream's ear on the master (W14), while a stream runs; nil otherwise. Installed on
     /// the source node — the whole mix, before the interface — and again after every rebuild.
+    /// Includes a stream started by a different Studio window.
+    var hasStreamOutput: Bool { streamTap != nil }
     @ObservationIgnored private var streamTap: MasterAudioTap?
     @ObservationIgnored private var tappedNode: AVAudioNode?
     /// The Field's ear on the master for the Chladni plate, while a plate is drawn. It shares the
