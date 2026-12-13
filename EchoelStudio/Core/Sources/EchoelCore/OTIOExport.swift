@@ -47,6 +47,7 @@ public enum OTIOExport {
         public var dissolveIn = 0
         public var dissolveOut = 0
         fileprivate var retime: FilmTempoRetime?
+        fileprivate var compGroup: TakeGroupID?
     }
 
     /// One OTIO track: an Echoel track, or one of the extra lanes its overlapping regions need.
@@ -69,6 +70,10 @@ public enum OTIOExport {
         var video: [Lane] = [], audio: [Lane] = []
         for track in project.tracks where track.kind == .video || track.kind == .audio {
             var cuts: [Cut] = []
+            var folder: [UUID: TakeGroupID] = [:]
+            for group in track.playingTakeGroups where track.kind == .audio {
+                for take in group.takes { folder[take] = group.id }
+            }
             for region in track.playedRegions(in: project) {
                 guard let file = project.mediaFile(region.media), file.sampleRate > 0, file.sampleRate.isFinite,
                       let stop = Arranging.end(of: region, in: project),
@@ -88,7 +93,8 @@ public enum OTIOExport {
                 }
                 cuts.append(Cut(media: file.id, name: file.name, recordIn: recordIn, recordOut: recordOut,
                                 sourcePosition: Double(sourceIn), available: frames(file.duration) ?? 0,
-                                speed: speed, followsTempo: region.warpBPM != nil, retime: retime))
+                                speed: speed, followsTempo: region.warpBPM != nil, retime: retime,
+                                compGroup: folder[region.id.rawValue]))
             }
             // Stable by start: at one start, the order the track holds them in.
             let ordered = cuts.enumerated().sorted { a, b in
@@ -100,20 +106,24 @@ public enum OTIOExport {
             let crossfade = frames(2 * TakeComp.halfCrossfadeSeconds).map { $0 + 1 } ?? 1
             var packed: [[Cut]] = []
             for cut in ordered {
-                if let first = packed.first, let last = first.last, last.recordOut > cut.recordIn,
-                   last.recordOut - cut.recordIn <= crossfade, cut.recordOut > last.recordOut,
-                   cut.recordIn > last.recordIn {
+                // Only slices of the same playing take folder can share a comp dissolve.
+                // A short overlap of independent audio or video cuts still needs two lanes.
+                if let group = cut.compGroup, let lane = packed.firstIndex(where: { lane in
+                    guard let last = lane.last, last.compGroup == group else { return false }
+                    return last.recordOut > cut.recordIn && last.recordOut - cut.recordIn <= crossfade
+                        && cut.recordOut > last.recordOut && cut.recordIn > last.recordIn
+                }), let last = packed[lane].last {
                     let middle = (cut.recordIn + last.recordOut) / 2
                     let outgoing = Cut(media: last.media, name: last.name, recordIn: last.recordIn, recordOut: middle,
                                    sourcePosition: last.sourcePosition, available: last.available, speed: last.speed,
                                    followsTempo: last.followsTempo, dissolveIn: last.dissolveIn,
-                                   dissolveOut: last.dissolveOut, retime: last.retime)
+                                   dissolveOut: last.dissolveOut, retime: last.retime, compGroup: group)
                     let incoming = Cut(media: cut.media, name: cut.name, recordIn: middle, recordOut: cut.recordOut,
                                    sourcePosition: cut.sourcePosition + Double(middle - cut.recordIn) * cut.speed, available: cut.available,
                                    speed: cut.speed, followsTempo: cut.followsTempo,
-                                   dissolveIn: middle - cut.recordIn, dissolveOut: last.recordOut - middle, retime: cut.retime)
-                    packed[0][packed[0].count - 1] = outgoing
-                    packed[0].append(incoming)
+                                   dissolveIn: middle - cut.recordIn, dissolveOut: last.recordOut - middle, retime: cut.retime, compGroup: group)
+                    packed[lane][packed[lane].count - 1] = outgoing
+                    packed[lane].append(incoming)
                     continue
                 }
                 if let free = packed.firstIndex(where: { ($0.last?.recordOut ?? 0) <= cut.recordIn }) {

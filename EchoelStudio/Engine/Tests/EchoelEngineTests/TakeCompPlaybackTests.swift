@@ -100,6 +100,24 @@ final class TakeCompPlaybackTests: XCTestCase {
         }
     }
 
+    func testMovedCompAfterLeftTrimAndReopenMatchesExportThroughTheLastBeat() throws {
+        var s = try song(try constant(0.5), try constant(-0.25))
+        try Command.moveRegion(track: s.track, s.b, start: 3840).apply(to: &s.project)
+        let track = try XCTUnwrap(s.project.track(s.track))
+        let region = try XCTUnwrap(track.regions.first { $0.id == s.b })
+        let trim = try XCTUnwrap(Arranging.trimmed(region, edge: .start, byTicks: 960, in: track, project: s.project))
+        for edit in trim { try edit.apply(to: &s.project) }
+        s.project = try ProjectCodec.decode(ProjectCodec.encode(s.project))
+        let export = OfflineRender.render(s.project, sampleRate: rate, tailSeconds: 0, ringOutSeconds: 0,
+                                          samples: s.samples, frameCount: 192_000)
+        let played = live(s, frames: 192_000, block: 256)
+        XCTAssertTrue(played.prefix(120_000).allSatisfy { $0 == 0 }, "Nothing leaks from the old or trimmed interval")
+        for frame in [121_000, 170_000, 191_000] {
+            XCTAssertEqual(played[frame], -0.25 * Float(0.5).squareRoot(), accuracy: 1e-5)
+        }
+        XCTAssertTrue(played.elementsEqual(export.left), "Live playback and offline export differ")
+    }
+
     func testAPlainSongPlaysAsBefore() throws {
         var s = try song(try sine(220), try sine(330))
         let before = live(s, frames: 96_000, block: 256)

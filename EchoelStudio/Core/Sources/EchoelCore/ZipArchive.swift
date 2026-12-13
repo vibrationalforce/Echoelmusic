@@ -137,7 +137,8 @@ public enum ZipArchive {
                 directory.appendLE(entry.offset)
                 directory.append(contentsOf: entry.name)
             }
-            guard offset + UInt64(directory.count) <= ZipArchive.maximumSize else { throw Failure.tooLarge }
+            // Include the 22-byte end-of-central-directory record in the archive limit.
+            guard offset + UInt64(directory.count) + 22 <= ZipArchive.maximumSize else { throw Failure.tooLarge }
             var end = directory
             end.appendLE(UInt32(0x0605_4B50))
             end.appendLE(UInt16(0))

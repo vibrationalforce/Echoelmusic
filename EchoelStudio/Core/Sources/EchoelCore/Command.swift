@@ -144,6 +144,8 @@ public enum Command: Codable, Equatable, Sendable {
     // Arrangement
     case placeClip(track: TrackID, id: PlacementID, clip: ClipID, start: Tick)
     case movePlacement(track: TrackID, PlacementID, start: Tick)
+    /// A left trim keeps comp boundaries in song time after the content edit.
+    case trimPlacementStart(track: TrackID, PlacementID, start: Tick)
     case removePlacement(track: TrackID, PlacementID)
     /// Cuts a placed clip in two at `at` (song ticks, strictly inside it). The placement plays a
     /// new clip `head` up to the cut; a new placement `placement` plays a new clip `tail` from it.
@@ -167,6 +169,8 @@ public enum Command: Codable, Equatable, Sendable {
     /// Cuts a region (audio or video) in two where `at` sounds; the second part is `newID`.
     case splitRegion(track: TrackID, RegionID, at: Tick, newID: RegionID)
     case moveRegion(track: TrackID, RegionID, start: Tick)
+    /// A left trim keeps comp boundaries in song time after the content edit.
+    case trimRegionStart(track: TrackID, RegionID, start: Tick)
     case trimRegion(track: TrackID, RegionID, offset: Int, length: Int)
     case removeRegion(track: TrackID, RegionID)
     /// Joins two or more audio regions of one track into the earliest of them — only where no
@@ -1228,10 +1232,14 @@ extension Command {
             project.tracks[t].placements.append(Placement(id: id, clip: clipID, start: start))
             project.tracks[t].placements.sort { $0.start < $1.start }
 
-        case let .movePlacement(trackID, id, start):
+        case let .movePlacement(trackID, id, start), let .trimPlacementStart(trackID, id, start):
             let t = try project.requireTrack(trackID)
             guard let p = project.tracks[t].placementIndex(id) else { throw CommandError.unknownPlacement(id) }
             try Self.validateStart(start)
+            if case .movePlacement = self {
+                let delta = start - project.tracks[t].placements[p].start
+                try project.tracks[t].moveCompWindows(of: id.rawValue, by: delta)
+            }
             project.tracks[t].placements[p].start = start
             project.tracks[t].placements.sort { $0.start < $1.start }
 
@@ -1368,10 +1376,14 @@ extension Command {
             project.tracks[t].regions.sort { $0.start < $1.start }
             project.tracks[t].splitTake(id.rawValue, at: tick, into: newID.rawValue)
 
-        case let .moveRegion(trackID, id, start):
+        case let .moveRegion(trackID, id, start), let .trimRegionStart(trackID, id, start):
             let t = try project.requireTrack(trackID)
             guard let r = project.tracks[t].regionIndex(id) else { throw CommandError.unknownRegion(id) }
             try Self.validateStart(start)
+            if case .moveRegion = self {
+                let delta = start - project.tracks[t].regions[r].start
+                try project.tracks[t].moveCompWindows(of: id.rawValue, by: delta)
+            }
             project.tracks[t].regions[r].start = start
             project.tracks[t].regions.sort { $0.start < $1.start }
 

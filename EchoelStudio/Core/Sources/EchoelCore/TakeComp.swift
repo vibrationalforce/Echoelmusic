@@ -137,6 +137,26 @@ extension Track {
         takeGroups.firstIndex { $0.id == id }
     }
 
+    /// Move the take's selected windows with it, including choices hidden by a trim.
+    /// The other lanes stay in song time. Validate before mutating either the folder or the take.
+    mutating func moveCompWindows(of take: UUID, by delta: Tick) throws {
+        guard delta != 0, let index = takeGroups.firstIndex(where: { $0.takes.contains(take) }) else { return }
+        var comp = takeGroups[index].comp
+        guard comp.contains(where: { $0.take == take }) else { return }
+        for i in comp.indices where comp[i].take == take {
+            guard comp[i].start >= -delta, comp[i].end <= MusicalTime.maximumTick - delta else {
+                throw Project.invalid("start", "moving this take would put a selected part outside the song")
+            }
+            comp[i].start += delta
+            comp[i].end += delta
+        }
+        comp.sort { $0.start < $1.start }
+        for (left, right) in zip(comp, comp.dropFirst()) where left.end > right.start {
+            throw Project.invalid("start", "another take is selected there. Choose a free stretch or unfold the takes first.")
+        }
+        takeGroups[index].comp = TakeComp.merged(comp)
+    }
+
     /// The folder `take` is in, if any.
     public func takeGroup(holding take: UUID) -> TakeGroup? {
         takeGroups.first { $0.takes.contains(take) }
@@ -321,6 +341,9 @@ extension Project {
         guard track.takeGroups[g].takes.contains(take) else { throw Self.invalid("take", "is not a take of the folder") }
         guard start >= 0, start < end, end <= MusicalTime.maximumTick else {
             throw Self.invalid("end", "the stretch runs from 0 or later to after its start, inside the song")
+        }
+        guard let span = takeSpan(take, on: track), start >= span.lowerBound, end <= span.upperBound else {
+            throw Self.invalid("take", "the selection must stay within the take")
         }
         track.takeGroups[g].comp = TakeComp.painting(track.takeGroups[g].comp, take: take, from: start, to: end)
         try Self.validateTakeGroups(of: track)

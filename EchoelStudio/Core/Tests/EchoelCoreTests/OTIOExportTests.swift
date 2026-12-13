@@ -524,4 +524,26 @@ extension OTIOExportTests {
     }
 
     """
+
+    func testOneFrameOverlapOfIndependentRegionsIsNotADissolve() throws {
+        for video in [true, false] {
+            var p = Project(tempo: 120)
+            let track = TrackID(), file = video ? take : loop
+            try Command.addTrack(id: track, name: "Cut", kind: video ? .video : .audio, index: nil).apply(to: &p)
+            try Command.addMedia(file).apply(to: &p)
+            for start: Tick in [0, 3763] {
+                let id = RegionID()
+                let place = video ? Command.placeVideo(track: track, id: id, media: file.id, start: start)
+                                  : Command.placeAudio(track: track, id: id, media: file.id, start: start)
+                try place.apply(to: &p)
+                try Command.trimRegion(track: track, id, offset: 0, length: 96000).apply(to: &p)
+            }
+            let lanes = OTIOExport.lanes(for: p, rate: .fps25)
+            XCTAssertEqual(lanes.count, 2)
+            let cuts = lanes.flatMap(\.cuts)
+            XCTAssertEqual(cuts.map(\.recordIn), [0, 49])
+            XCTAssertEqual(cuts.map(\.recordOut), [50, 99])
+            XCTAssertTrue(cuts.allSatisfy { $0.dissolveIn == 0 && $0.dissolveOut == 0 })
+        }
+    }
 }

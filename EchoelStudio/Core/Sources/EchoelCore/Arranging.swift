@@ -273,7 +273,11 @@ public enum Arranging {
             // earlier first, then the clip ends where they still fit.
             let resize = Command.setClipLength(target, length: length)
             let body = shift < 0 ? [resize] + edits : edits + [resize]
-            return commands + body + [.movePlacement(track: track.id, placement.id, start: begin)]
+            // Preserve the established command sequence outside take folders.
+            let position: Command = track.takeGroup(holding: placement.id.rawValue) == nil
+                ? .movePlacement(track: track.id, placement.id, start: begin)
+                : .trimPlacementStart(track: track.id, placement.id, start: begin)
+            return commands + body + [position]
         }
     }
 
@@ -323,8 +327,11 @@ public enum Arranging {
             }
             let endFrame = region.offset + region.length
             guard target != region.start, offset < endFrame else { return nil }
-            return [.trimRegion(track: track.id, region.id, offset: offset, length: endFrame - offset),
-                    .moveRegion(track: track.id, region.id, start: Swift.max(0, target))]
+            let begin = Swift.max(0, target)
+            let position: Command = track.takeGroup(holding: region.id.rawValue) == nil
+                ? .moveRegion(track: track.id, region.id, start: begin)
+                : .trimRegionStart(track: track.id, region.id, start: begin)
+            return [.trimRegion(track: track.id, region.id, offset: offset, length: endFrame - offset), position]
         }
     }
 

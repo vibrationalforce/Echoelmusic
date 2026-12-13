@@ -108,7 +108,8 @@ struct WatchTransportGate {
     mutating func invalidate() {
         // A Stop can still be finishing a take on the main actor. Only finish may release
         // its lockout. Rotate the lease now so that completion cannot confirm the old tap.
-        client = nil
+        // Keep the last client until a replacement can retire it. The fresh lease
+        // already invalidates every old transport command.
         lease = UUID()
         sequence = 0
         lastReceipt = nil

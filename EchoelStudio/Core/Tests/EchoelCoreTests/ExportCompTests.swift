@@ -88,13 +88,25 @@ final class ExportCompTests: XCTestCase {
         try Command.placeAudio(track: track, id: a, media: first.id, start: 0).apply(to: &p)
         // One second and 40 ms (a frame at 25 fps) of take 1; take 2 from one second.
         try Command.trimRegion(track: track, a, offset: 0, length: 49_920).apply(to: &p)
-        try Command.placeAudio(track: track, id: RegionID(), media: second.id, start: 1_920).apply(to: &p)
+        let b = RegionID(), group = TakeGroupID()
+        try Command.placeAudio(track: track, id: b, media: second.id, start: 1_920).apply(to: &p)
+        // These are still independent regions. Preserve the full overlap before folding.
+        let independent = OTIOExport.lanes(for: p, rate: .fps25)
+        XCTAssertEqual(independent.count, 2)
+        XCTAssertEqual(independent.flatMap(\.cuts).map(\.recordOut), [26, 75])
+        XCTAssertFalse(OTIOExport.json(for: p, title: "Independent", rate: .fps25).contains("\"Transition.1\""))
+
+        // Make an actual comp edit around frame 25.5. Its 10 ms crossfade rounds
+        // to an overlap of one frame, from frame 25 to frame 26.
+        try Command.foldTake(track: track, take: b.rawValue, group: group).apply(to: &p)
+        try Command.compTake(track: track, group: group, take: a.rawValue, start: 1_920, end: 1_958).apply(to: &p)
         let lanes = OTIOExport.lanes(for: p, rate: .fps25)
         XCTAssertEqual(lanes.map(\.name), ["Vocal"])
         let cuts = try XCTUnwrap(lanes.first?.cuts)
         XCTAssertEqual(cuts.map(\.recordIn), [0, 25])
         XCTAssertEqual(cuts.map(\.recordOut), [25, 75])
-        XCTAssertEqual([cuts[1].dissolveIn, cuts[1].dissolveOut], [0, 1])
+        let secondCut = try XCTUnwrap(cuts.dropFirst().first)
+        XCTAssertEqual([secondCut.dissolveIn, secondCut.dissolveOut], [0, 1])
         let json = OTIOExport.json(for: p, title: "Cut", rate: .fps25)
         XCTAssertTrue(json.contains("\"Transition.1\""))
     }

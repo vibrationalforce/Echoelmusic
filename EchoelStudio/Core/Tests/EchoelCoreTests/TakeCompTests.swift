@@ -259,4 +259,81 @@ final class TakeCompTests: XCTestCase {
         stranger.tracks[0].takeGroups[0].takes[0] = UUID()
         XCTAssertThrowsError(try ProjectCodec.decode(ProjectCodec.encode(stranger)), "a take that names nothing")
     }
+
+    func testOutOfSpanSelectionDoesNotEraseAnotherChoice() throws {
+        let group = TakeGroupID()
+        var s = try song(foldAs: group)
+        try Command.trimRegion(track: s.track, s.a, offset: 0, length: 48_000).apply(to: &s.project)
+        try Command.moveRegion(track: s.track, s.a, start: 960).apply(to: &s.project)
+        let before = s.project
+        for span in [0..<1920, 1920..<3840, 0..<3840] {
+            var copy = before
+            XCTAssertThrowsError(try Command.compTake(track: s.track, group: group, take: s.a.rawValue,
+                                                        start: Tick(span.lowerBound), end: Tick(span.upperBound)).apply(to: &copy))
+            XCTAssertEqual(copy.track(s.track)?.takeGroups, before.track(s.track)?.takeGroups)
+        }
+        try Command.compTake(track: s.track, group: group, take: s.a.rawValue, start: 960, end: 2880).apply(to: &s.project)
+        XCTAssertEqual(s.project.track(s.track)?.takeGroups.first?.comp.count, 3)
+    }
+
+    func testMovingAnAudioTakeCarriesItsChoiceButTrimmingLeavesTheCutInSongTime() throws {
+        var s = try song()
+        try Command.moveRegion(track: s.track, s.b, start: 3840).apply(to: &s.project)
+        let track = try XCTUnwrap(s.project.track(s.track))
+        XCTAssertEqual(track.takeGroups.first?.comp, [CompSegment(start: 3840, end: 7680, take: s.b.rawValue)])
+        XCTAssertEqual(track.playedRegions(in: s.project).map(\.start), [3840])
+        let region = try XCTUnwrap(track.regions.first { $0.id == s.b })
+        let trim = try XCTUnwrap(Arranging.trimmed(region, edge: .start, byTicks: 960, in: track, project: s.project))
+        for edit in trim { try edit.apply(to: &s.project) }
+        let after = try XCTUnwrap(s.project.track(s.track))
+        XCTAssertEqual(after.takeGroups, track.takeGroups)
+        XCTAssertEqual(after.playedRegions(in: s.project).map(\.start), [4800])
+        XCTAssertEqual(after.playedRegions(in: s.project).map(\.offset), [24000])
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(s.project)), s.project)
+    }
+
+    func testMoveCannotOverwriteAnotherTakeOrLeaveTheSong() throws {
+        let group = TakeGroupID()
+        var s = try song(foldAs: group)
+        try Command.compTake(track: s.track, group: group, take: s.a.rawValue, start: 960, end: 1920).apply(to: &s.project)
+        let before = s.project
+        for start: Tick in [960, MusicalTime.maximumTick - 1] {
+            var copy = before
+            XCTAssertThrowsError(try Command.moveRegion(track: s.track, s.a, start: start).apply(to: &copy))
+            XCTAssertEqual(copy.track(s.track)?.takeGroups, before.track(s.track)?.takeGroups)
+            XCTAssertEqual(copy.track(s.track)?.regions, before.track(s.track)?.regions)
+        }
+    }
+
+    func testMidiTakeMoveTrimAndUndoKeepThePlayedNoteAndBend() async throws {
+        try await MainActor.run {
+            var p = Project(tempo: 120)
+            let track = TrackID(), a = PlacementID(), b = PlacementID()
+            try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &p)
+            for (placement, pitch) in [(a, 60), (b, 72)] {
+                let clip = ClipID()
+                try Command.createClip(track: track, id: clip, name: "Take", length: 3840).apply(to: &p)
+                let note = Note(pitch: pitch, start: 1920, length: 900, pitchBends: [.init(offset: 120, value: 123)])
+                try Command.addNotes(clip, [note]).apply(to: &p)
+                try Command.placeClip(track: track, id: placement, clip: clip, start: 0).apply(to: &p)
+            }
+            try Command.foldTake(track: track, take: b.rawValue, group: TakeGroupID()).apply(to: &p)
+            let store = ProjectStore(project: p)
+            try store.perform(.movePlacement(track: track, b, start: 3840))
+            let moved = store.project
+            let lane = try XCTUnwrap(moved.track(track))
+            let placement = try XCTUnwrap(lane.placements.first { $0.id == b })
+            var trimmed = moved
+            let trim = try XCTUnwrap(Arranging.trimmed(placement, edge: .start, byTicks: 960, in: lane, project: moved, snap: .beat))
+            for edit in trim { try edit.apply(to: &trimmed) }
+            XCTAssertEqual(trimmed.track(track)?.takeGroups, lane.takeGroups)
+            for version in [moved, trimmed, try ProjectCodec.decode(ProjectCodec.encode(trimmed))] {
+                let events = PlaybackPlan(compiling: version).tracks[0].events
+                XCTAssertEqual(events.filter { if case .noteOn = $0.kind { true } else { false } }.map(\.tick), [5760])
+                XCTAssertEqual(events.filter { if case .notePitchBend = $0.kind { true } else { false } }.map(\.tick), [5880])
+            }
+            store.undo()
+            XCTAssertEqual(store.project, p)
+        }
+    }
 }

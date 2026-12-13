@@ -68,6 +68,7 @@ enum WatchTransportAcceptance {
         for offset: TimeInterval in [-30, -6.007, -6, 6, 6.007, 30] { try checkClockOffset(offset) }
         try checkCommandReceipts()
         checkOutOfOrderDelivery()
+        checkRetiredClientAfterInvalidation()
         let receipt = "Watch transport acceptance passed (pairing, opt-in, acknowledgement, duplicate, order, age, failure, reconnect, document/peer lease, exact command receipt, bounded JSON).\n"
         FileHandle.standardOutput.write(Data(receipt.utf8))
     }
@@ -140,6 +141,30 @@ enum WatchTransportAcceptance {
         gate.invalidate()
         let reconnect = status(poll, playing: false)
         precondition(reconnect.lease != lease && reconnect.commandReceipt == nil)
+    }
+
+    private static func checkRetiredClientAfterInvalidation() {
+        let old = UUID(), live = UUID(), now: TimeInterval = 100
+        var gate = WatchTransportGate()
+        func status(_ client: UUID) -> WatchTransportReply {
+            let poll = WatchTransportRequest(.status, client: client, sequence: 1, lease: nil, now: now)
+            guard case .reply(let reply) = gate.begin(poll, enabled: true, available: true, playing: false, now: now) else {
+                preconditionFailure("Status changed playback")
+            }
+            return reply
+        }
+        let initial = status(old)
+        gate.invalidate()
+        gate.invalidate()
+        let current = status(live)
+        precondition(current.result == .ready && current.lease != nil && current.lease != initial.lease)
+        precondition(status(old).result == .refresh, "An invalidated client displaced its replacement")
+        precondition(status(live).lease == current.lease)
+        let play = WatchTransportRequest(.play, client: live, sequence: 2, lease: current.lease, now: now)
+        guard case .apply(true) = gate.begin(play, enabled: true, available: true, playing: false, now: now) else {
+            preconditionFailure("Delayed poll invalidated the live Play")
+        }
+        precondition(gate.finish(play, playing: true).result == .ready)
     }
 
     private static func checkOutOfOrderDelivery() {
