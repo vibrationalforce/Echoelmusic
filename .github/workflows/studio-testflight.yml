@@ -189,6 +189,16 @@ jobs:
       - name: "Generate project"
         run: |
           BUILD=$(( ${{ env.BUILD_NUMBER_OFFSET }} + ${{ github.run_number }} ))
+          # Only the dedicated internal branch and an explicit RELEASE header together
+          # select this number. Never fall back to a different build for that request.
+          HEADER=$(head -n 1 EchoelStudio/RELEASE)
+          if [[ "$GITHUB_REF" == refs/heads/codex/studio-internal-10102 || "$HEADER" == "1.0 (10102)"* ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/codex/studio-internal-10102 || "$HEADER" != "1.0 (10102) — "* ]]; then
+              echo "::error::Internal 10102 branch and release header must match"
+              exit 1
+            fi
+            BUILD=10102
+          fi
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
           sed -i '' "s/\${BUILD_NUMBER:=1}/$BUILD/" EchoelStudio/project.yml
           grep -n "CURRENT_PROJECT_VERSION\|MARKETING_VERSION" EchoelStudio/project.yml
@@ -222,7 +232,11 @@ jobs:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-        run: ruby scripts/asc-build-state.rb auth
+        run: |
+          ruby scripts/asc-build-state.rb auth
+          if [ "$BUILD" = 10102 ]; then
+            ruby scripts/asc-build-state.rb preflight-10102
+          fi
 
       - name: "Setup signing certificates"
         env:
@@ -283,6 +297,10 @@ jobs:
             exit 1
           fi
           for plist in "$APP/Info.plist" "$APPEX/Info.plist"; do
+            if [ "$BUILD" = 10102 ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" != 1.0 ]; then
+              echo "::error::Expected 1.0 in both app and AUv3"
+              exit 1
+            fi
             echo "$plist: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist") $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist") ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist"))"
           done
           APP_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
@@ -302,6 +320,14 @@ jobs:
             echo "$(basename "$bundle"): application-groups ${groups:-none}"
             echo "- \`$(basename "$bundle")\` application-groups: \`${groups:-none}\`" >> "$GITHUB_STEP_SUMMARY"
           done
+
+      - name: "Recheck the internal number immediately before upload"
+        if: env.BUILD == '10102'
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: ruby scripts/asc-build-state.rb preflight-10102
 
       - name: "Export & upload to TestFlight"
         env:
@@ -327,6 +353,10 @@ jobs:
           </dict>
           </plist>
           PLIST
+          if [ "$BUILD" = 10102 ]; then
+            /usr/libexec/PlistBuddy -c 'Add :manageAppVersionAndBuildNumber bool false' /tmp/ExportOptions.plist
+            /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' /tmp/ExportOptions.plist
+          fi
           # App Store Connect fails transiently (profile minting, 503, auth hiccups); retry only those.
           TRANSIENT='No profiles for|couldn.t be read because it isn.t in the correct format|Service Temporarily Unavailable|503|No Accounts with App Store Connect Access|Unable to authenticate with App Store Connect|returned unexpected content|timed out|connection was lost|Could not connect to the server'
           RESULT=1
@@ -345,6 +375,8 @@ jobs:
             RESULT=${PIPESTATUS[0]}
             set -eo pipefail
             [ $RESULT -eq 0 ] && break
+            # A timeout may mean Apple already received the upload. Check manually before retrying.
+            if [ "$BUILD" = 10102 ]; then break; fi
             if grep -qE "$TRANSIENT" /tmp/export.log; then
               echo "::warning title=Transient export retry::attempt $attempt — retrying in 30 s"
               sleep 30
