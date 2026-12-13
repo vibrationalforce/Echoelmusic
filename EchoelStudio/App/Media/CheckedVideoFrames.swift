@@ -103,6 +103,8 @@ final class CheckedVideoView: UIView {
     private weak var player: AVPlayer?
     private weak var frames: CheckedVideoFrames?
     private var orientation: (() -> CGAffineTransform)?
+    private var display = DisplayFlickerCompensation()
+    private var lowFlicker = false
     private var lastPicture: CVPixelBuffer?
     private var lastOrientation: CGAffineTransform = .identity
 
@@ -116,9 +118,11 @@ final class CheckedVideoView: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    func follow(_ player: AVPlayer, frames: CheckedVideoFrames, orientation: @escaping () -> CGAffineTransform) {
+    func follow(_ player: AVPlayer, frames: CheckedVideoFrames, lowFlicker: Bool,
+                orientation: @escaping () -> CGAffineTransform) {
         self.player = player
         self.frames = frames
+        self.lowFlicker = lowFlicker
         self.orientation = orientation
     }
 
@@ -143,10 +147,13 @@ final class CheckedVideoView: UIView {
 
     @objc private func drawPicture() {
         guard let frames else { return }
-        let frame = frames.frame(from: player?.currentItem, at: CACurrentMediaTime(), blended: false)
+        let now = CACurrentMediaTime()
+        let frame = frames.frame(from: player?.currentItem, at: now, blended: false)
+        let timing = display.advance(at: now, lowFlicker: lowFlicker)
+        let opacity = Float(timing.opacity(approvedGain: frame.gain))
         let transform = orientation?() ?? .identity
         let changed = frame.picture !== lastPicture || transform != lastOrientation
-        guard changed || Float(frame.gain) != still.opacity else { return }
+        guard changed || opacity != still.opacity else { return }
         var image: CGImage?
         if changed, let picture = frame.picture {
             // AVFoundation's track transform counts from the top left. Core Image counts from
@@ -165,7 +172,7 @@ final class CheckedVideoView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if changed { still.contents = image }
-        still.opacity = Float(frame.gain)
+        still.opacity = opacity
         CATransaction.commit()
         lastPicture = frame.picture
         lastOrientation = transform
@@ -174,8 +181,9 @@ final class CheckedVideoView: UIView {
 
 struct CheckedPlayerPicture: UIViewRepresentable {
     let monitor: VideoMonitor
+    let lowFlicker: Bool
     func makeUIView(context: Context) -> CheckedVideoView { CheckedVideoView(frame: .zero) }
     func updateUIView(_ view: CheckedVideoView, context: Context) {
-        view.follow(monitor.player, frames: monitor.frames) { monitor.orientation }
+        view.follow(monitor.player, frames: monitor.frames, lowFlicker: lowFlicker) { monitor.orientation }
     }
 }

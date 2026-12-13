@@ -255,7 +255,7 @@ struct FieldPatternMenu: View {
 
     private var meter: FieldMeter { FieldMeter(stored: meterName) }
     private var preset: FieldLookPreset? { FieldLookPreset.matching(choice) }
-    private var title: String { meter == .off ? (preset?.title ?? "Custom Look") : meter.title }
+    private var display = DisplayFlickerPreference()
 
     var body: some View {
         #if canImport(MetalKit) && canImport(UIKit)
@@ -308,7 +308,7 @@ struct FieldPatternMenu: View {
                             Text(mode.title).tag(mode.rawValue)
                         }
                     }
-                    externalDisplay
+                    displayOptions
                 } label: {
                     VStack(spacing: 2) {
                         Text("Looks")
@@ -324,7 +324,7 @@ struct FieldPatternMenu: View {
                 .buttonStyle(ToolButtonStyle())
                 .accessibilityLabel("Visual Looks")
                 .accessibilityValue(title)
-                .accessibilityHint("Choose a quick look, compare, fine tune, show a meter, or set up an external display.")
+                .accessibilityHint("Choose a quick look, compare, fine tune, reduce flicker, show a meter, or set up an external display.")
                 .accessibilityIdentifier("field.lookDeck")
                 Button {
                     select(FieldLookPreset.adjacent(to: choice))
@@ -333,7 +333,7 @@ struct FieldPatternMenu: View {
                 }
                 .buttonStyle(ToolButtonStyle())
                 .accessibilityLabel("Next Visual Look")
-                .accessibilityHint("Changes only the picture, not the song or audio.")
+                .disabled(display.holdsPicture())
                 .accessibilityIdentifier("field.nextLook")
             }
         } else {
@@ -345,14 +345,14 @@ struct FieldPatternMenu: View {
                     }
                 }
                 Text("Advanced looks need Metal graphics.")
-                externalDisplay
+                displayOptions
             } label: {
                 Label("Looks", systemImage: "paintpalette")
             }
             .menuStyle(.button)
             .buttonStyle(ToolButtonStyle())
             .accessibilityLabel("Visual Looks")
-            .accessibilityValue(meter == .off ? "Rings fallback" : meter.title)
+            .accessibilityValue(display.holdsPicture() ? "Previews off" : (meter == .off ? "Rings fallback" : meter.title))
         }
         #endif
     }
@@ -378,7 +378,7 @@ struct FieldPatternMenu: View {
 
     /// The Field on a projector or second screen (REC-1): on while one is connected unless
     /// switched off here; the corner pin is set on the phone while the picture is out there.
-    @ViewBuilder private var externalDisplay: some View {
+    @ViewBuilder private var displayOptions: some View {
         let stage = ExternalFieldStage.shared
         Section("External Display") {
             Toggle(isOn: Binding(get: { stage.isEnabled }, set: { stage.isEnabled = $0 })) {
@@ -387,6 +387,33 @@ struct FieldPatternMenu: View {
             Text(stage.isConnected ? "A display is connected." : "No external display connected.")
             if !stage.cornerPin.isIdentity {
                 Button("Reset Corner Pin", systemImage: "arrow.counterclockwise") { stage.cornerPin = .none }
+            }
+        }
+        StudioDisplayMenu()
+    }
+
+    private var title: String {
+        if display.holdsPicture() { return "Previews off" }
+        return meter == .off ? (preset?.title ?? "Custom Look") : meter.title
+    }
+}
+
+struct FieldFlickerControl: View {
+    private var display = DisplayFlickerPreference()
+
+    var body: some View {
+        Section("Field and video previews") {
+            if display.system {
+                Label("Previews off · System", systemImage: "checkmark")
+                    .accessibilityLabel("Dim Flashing Lights keeps previews off, including the external Field.")
+            } else {
+                Toggle("Previews Off", isOn: display.$still)
+                    .accessibilityHint("Stops local video and Field pictures, including the external Field. Audio, lamps and exports continue.")
+                    .accessibilityIdentifier("field.still")
+                Toggle("Low Flicker", isOn: display.$requested)
+                    .disabled(display.still)
+                    .accessibilityHint("Reduces motion and dims highlights in the Field and video preview. Off keeps automatic smoothing.")
+                    .accessibilityIdentifier("field.lowFlicker")
             }
         }
     }
