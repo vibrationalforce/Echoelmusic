@@ -191,14 +191,20 @@ jobs:
           BUILD=$(( ${{ env.BUILD_NUMBER_OFFSET }} + ${{ github.run_number }} ))
           # Only the dedicated internal branch and an explicit RELEASE header together
           # select this number. Never fall back to a different build for that request.
+          INTERNAL_10102=false
           HEADER=$(head -n 1 EchoelStudio/RELEASE)
           if [[ "$GITHUB_REF" == refs/heads/codex/studio-internal-10102 || "$HEADER" == "1.0 (10102)"* ]]; then
             if [[ "$GITHUB_REF" != refs/heads/codex/studio-internal-10102 || "$HEADER" != "1.0 (10102) — "* ]]; then
               echo "::error::Internal 10102 branch and release header must match"
               exit 1
             fi
+            INTERNAL_10102=true
             BUILD=10102
+          elif [ "$BUILD" = 10102 ]; then
+            echo "::error::Automatic numbering reached the reserved build without an internal request"
+            exit 1
           fi
+          echo "INTERNAL_10102=$INTERNAL_10102" >> "$GITHUB_ENV"
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
           sed -i '' "s/\${BUILD_NUMBER:=1}/$BUILD/" EchoelStudio/project.yml
           grep -n "CURRENT_PROJECT_VERSION\|MARKETING_VERSION" EchoelStudio/project.yml
@@ -234,7 +240,7 @@ jobs:
           ASC_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: |
           ruby scripts/asc-build-state.rb auth
-          if [ "$BUILD" = 10102 ]; then
+          if [ "$INTERNAL_10102" = true ]; then
             ruby scripts/asc-build-state.rb preflight-10102
           fi
 
@@ -297,7 +303,7 @@ jobs:
             exit 1
           fi
           for plist in "$APP/Info.plist" "$APPEX/Info.plist"; do
-            if [ "$BUILD" = 10102 ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" != 1.0 ]; then
+            if [ "$INTERNAL_10102" = true ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" != 1.0 ]; then
               echo "::error::Expected 1.0 in both app and AUv3"
               exit 1
             fi
@@ -322,7 +328,7 @@ jobs:
           done
 
       - name: "Recheck the internal number immediately before upload"
-        if: env.BUILD == '10102'
+        if: env.INTERNAL_10102 == 'true'
         env:
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -353,7 +359,7 @@ jobs:
           </dict>
           </plist>
           PLIST
-          if [ "$BUILD" = 10102 ]; then
+          if [ "$INTERNAL_10102" = true ]; then
             /usr/libexec/PlistBuddy -c 'Add :manageAppVersionAndBuildNumber bool false' /tmp/ExportOptions.plist
             /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' /tmp/ExportOptions.plist
           fi
@@ -376,7 +382,7 @@ jobs:
             set -eo pipefail
             [ $RESULT -eq 0 ] && break
             # A timeout may mean Apple already received the upload. Check manually before retrying.
-            if [ "$BUILD" = 10102 ]; then break; fi
+            if [ "$INTERNAL_10102" = true ]; then break; fi
             if grep -qE "$TRANSIENT" /tmp/export.log; then
               echo "::warning title=Transient export retry::attempt $attempt — retrying in 30 s"
               sleep 30
