@@ -185,6 +185,7 @@ public struct SynthParameter: Sendable, Equatable {
         // Appended 2026-11-06: the DDSP engine's spectral profile.
         case ddspProfile
         case onsetSoftness
+        case morphX, morphY
 
         /// The row this case stands for. Builds a value: read it off the render thread.
         public var parameter: SynthParameter {
@@ -201,9 +202,9 @@ public struct SynthParameter: Sendable, Equatable {
             case .release: SynthParameter("synth.release", "Release", .seconds, 0.001...10, 0.25, .exponential)
             case .level: SynthParameter("synth.level", "Level", .amount, 0...1, 0.25, .linear)
             // The engine stores the index of its choice: a new engine goes at the end.
-            case .engine: SynthParameter("synth.engine", "Engine", .choice, 0...10, 0, .stepped,
+            case .engine: SynthParameter("synth.engine", "Engine", .choice, 0...11, 0, .stepped,
                                          choices: ["Classic", "Supersaw", "FM", "Sub", "Morph", "Mallet", "DDSP", "Choir",
-                                                   "Pluck", "Wavetable", "Texture"])
+                                                   "Pluck", "Wavetable", "Texture", "Acoustic Morph XY"])
             case .character: SynthParameter("synth.character", "Character", .amount, 0...1, 0.5, .linear)
             case .filter: SynthParameter("synth.filter", "Filter", .choice, 0...1, 0, .stepped, choices: ["Clean", "Ladder"])
             // The vibrato with the modulation wheel at rest (W12): what a route moves with the pulse.
@@ -222,10 +223,12 @@ public struct SynthParameter: Sendable, Equatable {
             case .textureRate: SynthParameter("synth.textureRate", "Evolve Rate", .hertz, 0...40, 8, .linear)
             // The row each note starts from: 0 a single middle cell, any other a row drawn from it.
             case .textureSeed: SynthParameter("synth.textureSeed", "Seed", .amount, 0...9_999, 0, .stepped)
+            case .morphX: SynthParameter("synth.morphX", "Morph X", .amount, 0...1, 0.5, .linear)
+            case .morphY: SynthParameter("synth.morphY", "Morph Y", .amount, 0...1, 0.5, .linear)
+            case .onsetSoftness: SynthParameter("synth.onsetSoftness", "Onset Softness", .amount, 0...1, 0, .linear)
             // The DDSP engine's spectrum. Index 0 is the one it always had, set by Character; the
             // others are fixed shapes, Character still setting the tone/breath blend. Stored by
             // index: a new profile goes at the end (the names are the display's, not the file's).
-            case .onsetSoftness: SynthParameter("synth.onsetSoftness", "Onset Softness", .amount, 0...1, 0, .linear)
             case .ddspProfile: SynthParameter("synth.ddspProfile", "Profile", .choice, 0...9, 0, .stepped,
                                               choices: ["Character", "Metallic", "Hollow", "Bell", "Flat",
                                                         "Bowed", "Brass", "Low Bowed", "Reed", "Double Reed"])
@@ -259,6 +262,9 @@ public struct SynthParameter: Sendable, Equatable {
     public static let textureDensity = Name.textureDensity.parameter
     public static let textureRate = Name.textureRate.parameter
     public static let textureSeed = Name.textureSeed.parameter
+    public static let acousticEngineIndex = 11
+    public static let morphX = Name.morphX.parameter
+    public static let morphY = Name.morphY.parameter
     public static let onsetSoftness = Name.onsetSoftness.parameter
     public static let ddspProfile = Name.ddspProfile.parameter
     /// The rows only the texture engine plays: the Sound page shows them while it is chosen.
@@ -423,6 +429,7 @@ public struct InstrumentPreset: Sendable, Equatable {
         case keys = "Keys & Leads"
         case pads = "Pads & Textures"
         case voice = "Voices"
+        case acoustic = "Acoustic Morph XY"
     }
 
     /// Presentation only. Songs store the sound's name and hosts store its index in the flat list.
@@ -432,6 +439,15 @@ public struct InstrumentPreset: Sendable, Equatable {
         self.family = family
         self.name = name
         self.values = Dictionary(uniqueKeysWithValues: values.map { ($0.key.key.rawValue, $0.value) })
+    }
+
+    private static func acoustic(_ name: String, x: Double, y: Double, cutoff: Double,
+                                 character: Double, release: Double) -> InstrumentPreset {
+        InstrumentPreset(name, family: .acoustic, [
+            .engine: Double(SynthParameter.acousticEngineIndex), .morphX: x, .morphY: y, .character: character,
+            .cutoff: cutoff, .resonance: 0.08, .filterAmount: 0, .attack: 0.001, .decay: 0.5,
+            .sustain: 1, .release: release, .level: 0.22
+        ])
     }
 
     public static let initial = InstrumentPreset("Init")
@@ -480,6 +496,10 @@ public struct InstrumentPreset: Sendable, Equatable {
                                           .filterAmount: 3.2, .filterDecay: 0.045, .attack: 0.001, .decay: 0.075,
                                           .sustain: 0.08, .release: 0.018, .level: 0.34, .accent: 0.3,
                                           .onsetSoftness: 0.7]),
+        acoustic("Nylon String", x: 0, y: 0, cutoff: 7_200, character: 0.42, release: 0.32),
+        acoustic("Steel String", x: 0, y: 1, cutoff: 14_000, character: 0.78, release: 0.52),
+        acoustic("Marimba", x: 1, y: 0, cutoff: 9_600, character: 0.48, release: 0.48),
+        acoustic("Glockenspiel", x: 1, y: 1, cutoff: 16_000, character: 0.62, release: 1.4),
     ]
 
     public static func named(_ name: String) -> InstrumentPreset? {

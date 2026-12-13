@@ -41,13 +41,13 @@ final class EngineLoudnessTests: XCTestCase {
     /// The reference patch: Init with the filter open, at Character 0, 0.5 and 1. A held engine
     /// is measured by its loudness, the mallet — which rings down — by its strike's peak.
     ///
-    /// The two that ring are not metered, as their loudness is not read. The renders run one after
+    /// The engines that ring are not metered, as their loudness is not read. The renders run one after
     /// another: side by side, the meters slowed each other down (measured 2026-12-04 on Linux with
     /// four cores, `swift test --filter EngineLoudness`: 9.8 s one after another, 11.9 s side by
     /// side; the macOS runner was not measured).
     func testTheReferencePatchSoundsAboutAsLoudOnEveryEngine() {
-        // The mallet and the plucked string ring down instead of holding: measured by their peak.
-        let ringing: Set<SynthEngine> = [.mallet, .pluck]
+        // The mallet, plucked string and acoustic morph ring down instead of holding: measured by their peak.
+        let ringing: Set<SynthEngine> = [.mallet, .pluck, .acousticMorph]
         var loudness: [SynthEngine: Double] = [:]
         var peaks: [SynthEngine: Double] = [:]
         for (index, engine) in SynthEngine.allCases.enumerated() {

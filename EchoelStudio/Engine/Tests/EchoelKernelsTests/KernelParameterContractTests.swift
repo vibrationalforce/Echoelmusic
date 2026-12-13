@@ -28,8 +28,8 @@ final class KernelParameterContractTests: XCTestCase {
             // Appended 2026-10-28: new values join at the end, so every earlier address holds.
             // Choir appended 2026-11-01 (VOX): a wider range keeps every stored index.
             // Pluck (A6), Wavetable and Texture (A10) appended 2026-11-04.
-            entry("synth_engine", "Engine", .choice, 0...10, 0,
-                  ["Classic", "Supersaw", "FM", "Sub", "Morph", "Mallet", "DDSP", "Choir", "Pluck", "Wavetable", "Texture"]),
+            entry("synth_engine", "Engine", .choice, 0...11, 0,
+                  ["Classic", "Supersaw", "FM", "Sub", "Morph", "Mallet", "DDSP", "Choir", "Pluck", "Wavetable", "Texture", "Acoustic Morph XY"]),
             entry("synth_character", "Character", .amount, 0...1, 0.5),
             entry("synth_filter", "Filter", .choice, 0...1, 0, ["Clean", "Ladder"]),
             // Appended 2026-11-01 (W12): the vibrato a route moves with the pulse.
@@ -46,6 +46,8 @@ final class KernelParameterContractTests: XCTestCase {
             entry("synth_ddspProfile", "Profile", .choice, 0...9, 0,
                   ["Character", "Metallic", "Hollow", "Bell", "Flat", "Bowed", "Brass", "Low Bowed", "Reed", "Double Reed"]),
             entry("synth_onsetSoftness", "Onset Softness", .amount, 0...1, 0),
+            entry("synth_morphX", "Morph X", .amount, 0...1, 0.5),
+            entry("synth_morphY", "Morph Y", .amount, 0...1, 0.5),
         ])
     }
 

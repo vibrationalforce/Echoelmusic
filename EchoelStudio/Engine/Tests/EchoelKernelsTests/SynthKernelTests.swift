@@ -182,3 +182,45 @@ final class SynthKernelTests: XCTestCase {
                        SynthParameter.all.first?.key.rawValue.replacingOccurrences(of: ".", with: "_"))
     }
 }
+
+extension SynthKernelTests {
+    func testAcousticHostRampsReachTheTunedVoiceAndPanicSilencesIt() throws {
+        let factory = try XCTUnwrap(SynthKernel.factoryPresets.first { $0.name == "Nylon String" })
+        let x = try XCTUnwrap(SynthKernel.parameters.firstIndex { $0.identifier == "synth_morphX" })
+        let y = try XCTUnwrap(SynthKernel.parameters.firstIndex { $0.identifier == "synth_morphY" })
+        XCTAssertTrue(SynthKernel.canRamp(x) && SynthKernel.canRamp(y))
+        let kernel = SynthKernel(sampleRate: 48_000, maximumFrames: 128)
+        for (index, value) in factory.values.enumerated() { kernel.setParameter(index, value) }
+        let cents = 1_200 * log2f(432.0 / 440)
+        kernel.retune(Temperament(cents: SIMD16(repeating: cents)))
+        kernel.receive(status: 0x90, 69, 108)
+        _ = render(kernel, frames: 1_200)
+        kernel.rampParameter(x, to: 1, frames: 4_096)
+        kernel.rampParameter(y, to: 1, frames: 8_192)
+        _ = render(kernel, frames: 4_096)
+        XCTAssertEqual(kernel.parameter(x), 1)
+        XCTAssertEqual(kernel.parameter(y), 0.5, accuracy: 1e-4)
+        _ = render(kernel, frames: 4_096)
+        XCTAssertEqual(kernel.parameter(y), 1)
+        let (left, right) = render(kernel, frames: 24_000)
+        XCTAssertEqual(left, right)
+        XCTAssertGreaterThan(peak(left), 0.01)
+        // A bar's inharmonic modes move zero crossings. Locate the fundamental in the
+        // spectrum on a 0.25 Hz grid, including the default 440 and its neighbourhood.
+        func power(_ hz: Double) -> Double {
+            var re = 0.0, im = 0.0
+            let step = 2 * Double.pi * hz / 48_000
+            for (i, sample) in left.enumerated() {
+                re += Double(sample) * cos(Double(i) * step)
+                im += Double(sample) * sin(Double(i) * step)
+            }
+            return re * re + im * im
+        }
+        let bins = (1_680...1_800).map { Double($0) / 4 }
+        let powers = bins.map(power)
+        let strongest = try XCTUnwrap(powers.indices.max { powers[$0] < powers[$1] })
+        XCTAssertEqual(bins[strongest], 432, accuracy: 0.25)
+        kernel.receive(status: 0xB0, 120, 0)
+        XCTAssertEqual(peak(render(kernel, frames: 1_024).0), 0)
+    }
+}

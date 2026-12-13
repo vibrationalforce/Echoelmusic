@@ -183,3 +183,38 @@ final class InstrumentTests: XCTestCase {
         XCTAssertNil(project.track(keys)?.instrument.unrecognizedDevice, "choosing an instrument replaces the unknown one")
     }
 }
+
+extension InstrumentTests {
+    func testAcousticPadRoundTripAndOneUndoForBothAxes() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let track = TrackID()
+            try store.perform(.addTrack(id: track, name: "Duo", kind: .instrument, index: nil))
+            for (name, x, y) in [("Nylon String", 0.0, 0.0), ("Steel String", 0, 1),
+                                 ("Marimba", 1, 0), ("Glockenspiel", 1, 1)] {
+                try store.perform(.loadInstrumentPreset(track, name: name))
+                let instrument = try XCTUnwrap(store.project.track(track)?.instrument)
+                XCTAssertEqual(instrument.value(.engine), Double(SynthParameter.acousticEngineIndex))
+                XCTAssertEqual(instrument.value(.morphX), x)
+                XCTAssertEqual(instrument.value(.morphY), y)
+                XCTAssertTrue(GenesisLandscape.sounds.contains { $0.title == name })
+            }
+            let before = store.project
+            let x = ParameterAddress(.track(track), SynthParameter.morphX.key)
+            let y = ParameterAddress(.track(track), SynthParameter.morphY.key)
+            for value in [0.1, 0.25, 0.75] {
+                try store.perform([try XCTUnwrap(Command.setParameter(x, to: value)),
+                                   try XCTUnwrap(Command.setParameter(y, to: 1 - value))],
+                                  title: "Acoustic Morph XY", coalescingKey: "pad")
+            }
+            store.endGesture()
+            let opened = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+            XCTAssertEqual(opened.value(of: x), 0.75)
+            XCTAssertEqual(opened.value(of: y), 0.25)
+            store.undo()
+            XCTAssertEqual(store.project, before)
+            store.redo()
+            XCTAssertEqual(store.project, opened)
+        }
+    }
+}

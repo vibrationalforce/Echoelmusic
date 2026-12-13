@@ -256,7 +256,16 @@ struct SoundPanel: View {
         if engineIndex == SynthParameter.ddspEngineIndex {
             choicePicker(.ddspProfile, style: .menu)
         }
-        choicePicker(.waveform)
+        if engineIndex == SynthParameter.acousticEngineIndex {
+            AcousticMorphPad(track: track, generation: store.documentGeneration)
+                .id(track.id).id(store.documentGeneration)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)]) {
+                ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.morphX.key))
+                ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.morphY.key))
+            }
+        } else {
+            choicePicker(.waveform)
+        }
         choicePicker(.filter)
 
         LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
@@ -271,7 +280,10 @@ struct SoundPanel: View {
     /// texture engine plays, since no other engine hears them.
     private func synthFields(texture: Bool) -> [SynthParameter] {
         let textureKeys = Set(SynthParameter.textureRows.map(\.key))
-        return SynthParameter.all.filter { $0.unit != .choice && (texture || !textureKeys.contains($0.key)) }
+        return SynthParameter.all.filter {
+            $0.unit != .choice && (texture || !textureKeys.contains($0.key))
+                && $0.key != SynthParameter.morphX.key && $0.key != SynthParameter.morphY.key
+        }
     }
 
     /// The file the Wavetable engine is cut from: its name, a new file, one of the song's, or the

@@ -97,26 +97,63 @@ final class ParameterWriter {
     /// before it changes.
     private func write(_ address: ParameterAddress, _ value: Double, group: String? = nil) -> Double? {
         let project = store.project
+        let now = engine.playheadTick(in: project)
+        guard let move = automationMove(address, value, in: project, at: now) else { return nil }
+        do {
+            try store.perform(move.command, coalescingKey: group ?? "automation.\(address)")
+            written[address] = now
+            return move.value
+        } catch {
+            return nil
+        }
+    }
+
+    /// Build the edit without changing either the project or the gesture cursor.
+    /// Two events on the same tick replace that tick, even after a transport wrap.
+    private func automationMove(_ address: ParameterAddress, _ value: Double, in project: Project,
+                                at now: Tick) -> (command: Command, value: Double)? {
         guard let descriptor = project.descriptor(for: address),
               let current = project.value(of: address) ?? engine.plugins.position(of: address) else { return nil }
-        let now = engine.playheadTick(in: project)
         let clamped = Swift.min(Swift.max(value, descriptor.range.lowerBound), descriptor.range.upperBound)
         var points = project.automation(for: address)?.points ?? []
         if points.isEmpty {
             points.append(AutomationPoint(tick: 0, value: current))
             if now > 1 { points.append(AutomationPoint(tick: now - 1, value: current)) }
         }
-        let last = written[address] ?? now - 1
+        let last = Swift.min(written[address] ?? now - 1, now - 1)
         // Overwrite what the lane held between the previous point of this pass and now.
         points.removeAll { $0.tick > last && $0.tick <= now }
         let index = points.firstIndex { $0.tick > now } ?? points.count
         points.insert(AutomationPoint(tick: now, value: clamped), at: index)
-        written[address] = now
+        return (.setAutomation(address, points: points), clamped)
+    }
+
+    /// A pad sample has one clock reading and one atomic undo step. If either lane is
+    /// full, write neither. Never fall back to changing the preset during a pass.
+    func setAcousticMorph(_ track: TrackID, generation: Int, x: Double, y: Double) -> Bool {
+        let project = store.project
+        guard generation == store.documentGeneration, let instrument = project.track(track)?.instrument,
+              instrument.device == .synth, instrument.value(.engine) == Double(SynthParameter.acousticEngineIndex),
+              (0...1).contains(x), (0...1).contains(y) else { return false }
+        let a = ParameterAddress(.track(track), SynthParameter.morphX.key)
+        let b = ParameterAddress(.track(track), SynthParameter.morphY.key)
+        let key = "acoustic.\(track)"
         do {
-            try store.perform(.setAutomation(address, points: points), coalescingKey: group ?? "automation.\(address)")
-            return clamped
+            if isWriting && engine.isPlaying {
+                let now = engine.playheadTick(in: project)
+                guard let first = automationMove(a, x, in: project, at: now),
+                      let second = automationMove(b, y, in: project, at: now) else { return false }
+                try store.perform([first.command, second.command], title: "Record Acoustic Morph", coalescingKey: key)
+                written[a] = now
+                written[b] = now
+            } else {
+                guard let first = Command.setParameter(a, to: x),
+                      let second = Command.setParameter(b, to: y) else { return false }
+                try store.perform([first, second], title: "Acoustic Morph XY", coalescingKey: key)
+            }
+            return true
         } catch {
-            return nil
+            return false
         }
     }
 }

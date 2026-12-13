@@ -43,6 +43,9 @@ public struct SynthPatch: Equatable, Codable, Sendable {
     public var ddspProfile: Int = 0
     /// At note-on, reduce the high-frequency attack for 12 ms. Older patches omit it (dry).
     public var onsetSoftness: Float?
+    /// Acoustic Morph XY. Missing in older patches, which start at the centre.
+    public var morphX: Float?
+    public var morphY: Float?
 
     public enum FilterModel: String, CaseIterable, Codable, Sendable {
         case stateVariable, ladder
@@ -218,7 +221,7 @@ public struct SynthVoice: Sendable {
         if patch.engine == .ddsp { source.setDDSPProfile(patch.ddspProfile) }
         // Every key strikes, a repeated one too: a mallet rings again on top of its tail, and the
         // DDSP's noise takes a sequence of its own from the note counter.
-        source.strike(character: patch.character, order: order, pitch: pitch, sampleRate: sampleRate, dt: increment)
+        source.strike(character: patch.character, order: order, pitch: pitch, sampleRate: sampleRate, dt: increment, velocity: velocity)
         controlCountdown = 0
         ampEnvelope.gateOn()
         filterEnvelope.gateOn()
@@ -311,6 +314,7 @@ public struct SynthVoice: Sendable {
                                                              sampleRate: sampleRate) }
         if patch.engine == .texture { source.setTexture(patch, sampleRate: sampleRate) }
         if patch.engine == .ddsp { source.setDDSPProfile(patch.ddspProfile) }
+        if patch.engine == .acousticMorph { source.setAcousticPosition(patch) }
         for i in buffer.indices {
             cutoffOctaves = targetOctaves + (cutoffOctaves - targetOctaves) * cutoffPole
             resonance = targetResonance + (resonance - targetResonance) * resonancePole
