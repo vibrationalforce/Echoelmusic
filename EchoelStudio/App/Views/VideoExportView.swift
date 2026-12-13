@@ -1,4 +1,5 @@
 import EchoelCore
+import Foundation
 import SwiftUI
 
 /// The video export's choices (wave W7, C6), in the one sheet slot: the frame (9:16, 16:9, 1:1,
@@ -27,6 +28,7 @@ struct VideoExportView: View {
     @AppStorage(VideoExportView.fieldBlendKey) private var fieldBlend = FieldLayer.Blend.off
     /// Percent, 0 … 100.
     @AppStorage(VideoExportView.fieldOpacityKey) private var fieldOpacity = FieldLayer().opacityPercent
+    @AppStorage(SongMenu.zipExportsKey) private var zipExports = false
 
     var body: some View {
         NavigationStack {
@@ -56,6 +58,11 @@ struct VideoExportView: View {
                         let seconds = VideoExportPlan.seconds(of: range, in: store.project)
                         NoteText(rangeText(range, seconds: seconds.to - seconds.from))
                     }
+                }
+                EchoelSection("Motion Graphics") {
+                    Button("Share Motion Plan (JSON)") { exportMotionPlan() }
+                        .disabled(documents.isExporting)
+                    NoteText("Share cut timing, media IDs and captions with a desktop editor. Video files and sensor readings stay out of the plan.")
                 }
                 EchoelSection("Encoding") {
                     EchoelSegments("Codec", selection: $options.codec, options: [
@@ -145,6 +152,24 @@ struct VideoExportView: View {
         return "Bars \(startBar) to \(startBar + Int(bars) - 1), \(NumberText.string(seconds, decimals: 1, unit: "s"))."
     }
 
+    /// Read-only, opt-in JSON share. The song is unchanged and no external process executes.
+    private func exportMotionPlan() {
+        failure = nil
+        do {
+            let manifest = try MotionExportPlan.make(in: store.project, shape: options.shape, range: shortRange)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("echoelmusic-motion-\(UUID().uuidString)")
+                .appendingPathExtension("json")
+            try encoder.encode(manifest).write(to: destination, options: .atomic)
+            router.share(destination)
+            dismiss()
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
     private func export() {
         var chosen = options
         chosen.range = shortRange
@@ -152,8 +177,12 @@ struct VideoExportView: View {
         failure = nil
         Task {
             if let url = await documents.exportVideo(plugins: engine.plugins, options: chosen) {
-                router.share(url)
-                dismiss()
+                if let shareURL = await documents.shareExport(url, asZIP: zipExports) {
+                    router.share(shareURL)
+                    dismiss()
+                } else {
+                    failure = documents.lastError
+                }
             } else {
                 // What this export left on its way out: a failure writes its message there.
                 failure = documents.lastError
