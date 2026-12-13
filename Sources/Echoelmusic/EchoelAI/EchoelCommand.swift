@@ -12,13 +12,10 @@
 // photo and video cards' own owner `MediaLookUndo`) — no second engine, no second timeline, no
 // simulated taps.
 //
-// ⭐ WHAT IS NOT HERE, SAID PLAINLY. No language model proposes these actions yet. The existing
-// `EchoelLanguageModel` / `EchoelAIRouter` answer text; `FoundationModelsBrain` has ONE caller,
-// the READ-ONLY "Describe this piece" (`AgentReportBanner.describePiece`), and has never run on a
-// device. Step 1 delivered the tested action interface. The language binding exists since
-// GSIDMMW C1 as `EchoelModelPlanner` (three allowed commands, the selection only) and has NO door
-// yet — no production code constructs it, so no model proposes an action in the app today.
-//
+// AgentReportBanner supplies FoundationModelsBrain for both description and planning.
+// EchoelAgentDesk passes planning requests to EchoelModelPlanner. The separate
+// EchoelAIRouter provides grounded text and a deterministic fallback.
+
 // ⚠️ PERMISSIONS COME FROM THE PERSON, NEVER FROM THE PROPOSAL. A proposal's arguments are data:
 // an imported file, its metadata or a transcript can end up inside them, and nothing in them can
 // grant a consent. `EchoelActionPlan.consents` is filled by the surface, from a tap.

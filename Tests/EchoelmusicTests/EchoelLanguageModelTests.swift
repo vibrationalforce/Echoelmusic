@@ -75,6 +75,22 @@ final class EchoelLanguageModelTests: XCTestCase {
         XCTAssertEqual(out, "G", "unavailable model → deterministic fallback (grounding wins)")
     }
 
+    func testFailedLocalInferenceUsesGroundingEvenWithAnAvailableCloudProvider() async {
+        struct FailingLocal: EchoelLanguageModel {
+            var isAvailable: Bool { true }
+            func respond(to prompt: String, grounding: String?) async throws -> String {
+                throw EchoelAIError.unavailable
+            }
+        }
+        let router = EchoelAIRouter(
+            mode: .onDevice,
+            onDevice: FailingLocal(),
+            cloud: MockModel(available: true, tag: "CLOUD")
+        )
+        let response = await router.respond(to: "describe", grounding: "One selected track")
+        XCTAssertEqual(response, "One selected track")
+    }
+
     func testRouter_cloudOptIn_usesCloudWhenAvailable() async {
         let r = EchoelAIRouter(mode: .cloudOptIn,
                                cloud: MockModel(available: true, tag: "CLOUD"))
