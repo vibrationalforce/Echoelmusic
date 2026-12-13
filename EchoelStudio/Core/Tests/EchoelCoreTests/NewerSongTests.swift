@@ -92,11 +92,12 @@ final class NewerSongTests: XCTestCase {
         var project = Project(name: "Engines")
         project.media = [MediaFile(id: MediaID(), name: "Still", path: "Media/still.png", frameCount: 48_000, sampleRate: 48_000)]
         var track = Track(name: "Synth", kind: .instrument)
-        track.instrument.values["synth.engine"] = 11
+        let unknownEngine = SynthParameter.engine.choices.count
+        track.instrument.values["synth.engine"] = Double(unknownEngine)
         project.tracks = [track]
         let text = try XCTUnwrap(String(data: ProjectCodec.encode(project), encoding: .utf8))
         XCTAssertThrowsError(try ProjectCodec.decode(Data(text.utf8))) { error in
-            XCTAssertEqual(error as? ProjectCodec.DecodeError, .needsNewerBuild(field: "synth.engine", name: "11"))
+            XCTAssertEqual(error as? ProjectCodec.DecodeError, .needsNewerBuild(field: "synth.engine", name: String(unknownEngine)))
         }
         let picture = text.replacingOccurrences(of: "\"name\" : \"Still\"", with: "\"kind\" : \"image\", \"name\" : \"Still\"")
             .replacingOccurrences(of: "\"name\": \"Still\"", with: "\"kind\": \"image\", \"name\": \"Still\"")

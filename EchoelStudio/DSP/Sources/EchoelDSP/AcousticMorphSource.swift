@@ -124,25 +124,13 @@ struct AcousticMorphSource: Sendable {
         let stringLoss = 2.2 - 0.95 * y
         let barLoss = 4.8 - 3.92 * y
         let rootLoss = loss[0] * (stringLoss + x * (barLoss - stringLoss))
-        var root: Float = 0, string: Float = 0, wood: Float = 0, metal: Float = 0
-        for i in 0..<16 {
-            let a = amplitude[i]
-            if Swift.abs(a) < 1e-8 { continue }
-            let step = ratios[i] * dt
-            let p = phase[i]
-            let advanced = p + step
-            phase[i] = advanced - advanced.rounded(.down)
-            let damping = i == 0 ? rootLoss : loss[i] + y * (brightLoss[i] - loss[i])
-            amplitude[i] = a * (1 - damping)
-            // Fade each partial before Nyquist, including on slides and pitch bends.
-            if step >= 0.5 { continue }
-            let taper = Swift.min(1, (0.5 - step) * 16)
-            let value = DDSPSource.sine(p) * a * taper
-            if i == 0 { root = value }
-            else if i < 9 { string += value }
-            else if i < 12 { wood += value }
-            else { metal += value }
-        }
+        // Constant lane indices avoid dynamic SIMD subscripts in the inner audio loop.
+        // Keep the addition order the same on every architecture.
+        let root = mode(0, dt, rootLoss)
+        let string = mode(1, dt) + mode(2, dt) + mode(3, dt) + mode(4, dt)
+            + mode(5, dt) + mode(6, dt) + mode(7, dt) + mode(8, dt)
+        let wood = mode(9, dt) + mode(10, dt) + mode(11, dt)
+        let metal = mode(12, dt) + mode(13, dt) + mode(14, dt) + mode(15, dt)
         var attack: Float = 0
         if contact > 1e-6 {
             let noiseSample = white()
@@ -160,5 +148,21 @@ struct AcousticMorphSource: Sendable {
         last = out + (previous - out) * fade
         fade = Swift.max(0, fade - fadeStep)
         return last
+    }
+
+    @inline(__always)
+    private mutating func mode(_ i: Int, _ dt: Float, _ fundamentalLoss: Float = 0) -> Float {
+        let a = amplitude[i]
+        if Swift.abs(a) < 1e-8 { return 0 }
+        let step = ratios[i] * dt
+        let p = phase[i]
+        let advanced = p + step
+        phase[i] = advanced - advanced.rounded(.down)
+        let damping = i == 0 ? fundamentalLoss : loss[i] + y * (brightLoss[i] - loss[i])
+        amplitude[i] = a * (1 - damping)
+        // Fade partials before Nyquist, including on slides and pitch bends.
+        if step >= 0.5 { return 0 }
+        let taper = Swift.min(1, (0.5 - step) * 16)
+        return DDSPSource.sine(p) * a * taper
     }
 }
