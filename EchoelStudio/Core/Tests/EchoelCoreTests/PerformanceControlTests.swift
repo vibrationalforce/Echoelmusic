@@ -123,6 +123,33 @@ final class PerformanceControlTests: XCTestCase {
         XCTAssertEqual(cadence.rate, 14, accuracy: 1e-8)
     }
 
+    func testOnlyNewSamplesUpdateTheDisplayedRateAndBeatHistory() throws {
+        for source in [BodyChannel.Source.ble, .camera, .health] {
+            var channel = BodyChannel(maximumAgeMilliseconds: 10)
+            let start = try channel.step(.start(source, .granted), at: 0)
+            XCTAssertFalse(start.acceptedSample)
+            var sample = BodyChannel.Sample(source: source, epoch: start.epoch, sequence: 1,
+                                             capturedMilliseconds: 2, value: 0.25, quality: 1)
+            XCTAssertTrue(try channel.step(.sample(sample), at: 2).acceptedSample)
+            sample.sequence = 2
+            sample.value = 0.99
+            let duplicate = try channel.step(.sample(sample), at: 3)
+            XCTAssertEqual(duplicate.outcome, .ignoredOrder)
+            XCTAssertEqual(duplicate.value, 0.25)
+            XCTAssertFalse(duplicate.acceptedSample)
+            XCTAssertFalse(try channel.step(.tick, at: 4).acceptedSample)
+            sample.capturedMilliseconds = 1
+            XCTAssertFalse(try channel.step(.sample(sample), at: 5).acceptedSample)
+            XCTAssertNil(try channel.step(.tick, at: 13).value)
+            sample.capturedMilliseconds = 14
+            XCTAssertTrue(try channel.step(.sample(sample), at: 14).acceptedSample)
+            _ = try channel.step(.stop, at: 15)
+            _ = try channel.step(.start(source, .granted), at: 16)
+            XCTAssertFalse(try channel.step(.sample(sample), at: 17).acceptedSample)
+            XCTAssertNil(channel.value)
+        }
+    }
+
     func testGlideDeadlineForEachSignalBetweenProducerTicks() throws {
         for source in [BodyChannel.Source.ble, .camera, .health] {
             let age: Int64 = source == .health ? HealthPulse.freshMilliseconds : 3_000
@@ -134,6 +161,48 @@ final class PerformanceControlTests: XCTestCase {
             XCTAssertNil(channel.freshValue(at: 11 + age))
             XCTAssertEqual(channel.state, .valid)
         }
+    }
+
+    func testLoopStripReadsDrawnBarLinesAtEveryZoomAndStopsAtTheLastVisibleBar() throws {
+        let meter = MeterMap(signature: .common, changes: [.init(tick: 5 * bar, signature: TimeSignature(7, 8))])
+        // Independent expected positions. Avoid a chain of overloaded generic operations.
+        var edges: [Tick] = [0]
+        var end: Tick = 0
+        for index in 0..<32 {
+            let duration: Tick = index < 5 ? bar : 3_360
+            end += duration
+            edges.append(end)
+        }
+        for zoom in [0.25, 0.3, 0.7, 1, 1.1, 1.7, 2.1, 7.99, 8] {
+            let scale = ArrangeZoom.ticksPerPoint(zoom, meter: meter)
+            func tick(_ x: Double) throws -> Tick {
+                try XCTUnwrap(ArrangementLoopBars.stripTick(at: x, ticksPerPoint: scale, endTick: end))
+            }
+            for edge in edges.dropLast() {
+                let x = TimelineGeometry.x(ofTick: edge, ticksPerPoint: scale)
+                XCTAssertEqual(try tick(x), edge)
+                if edge > 0 {
+                    XCTAssertEqual(try tick(x.nextDown), edge - 1)
+                    XCTAssertEqual(try tick(x - 0.25 / scale), edge - 1)
+                    XCTAssertEqual(try tick(x.nextUp), edge)
+                    XCTAssertEqual(Arranging.loopRegion(from: 0, to: try tick(x), meter: meter), 0..<edge)
+                }
+            }
+            let right = TimelineGeometry.x(ofTick: end, ticksPerPoint: scale)
+            for x in [right, right + 100] {
+                let last = try tick(x)
+                XCTAssertEqual(ArrangementLoopBars.tap(at: last, region: nil, meter: meter), .select(edges[31]..<end))
+                let first = try tick(-100)
+                XCTAssertEqual(Arranging.loopRegion(from: first, to: last, meter: meter), 0..<end)
+                XCTAssertEqual(Arranging.loopRegion(from: last, to: first, meter: meter), 0..<end)
+            }
+        }
+        XCTAssertNil(ArrangementLoopBars.stripTick(at: .infinity, ticksPerPoint: 1, endTick: end))
+        XCTAssertNil(ArrangementLoopBars.stripTick(at: 0, ticksPerPoint: .infinity, endTick: end))
+        XCTAssertEqual(ArrangementLoopBars.stripTick(at: .greatestFiniteMagnitude, ticksPerPoint: 2, endTick: end), end - 1)
+        XCTAssertNil(ArrangementLoopBars.stripTick(at: .nan, ticksPerPoint: 1, endTick: end))
+        XCTAssertNil(ArrangementLoopBars.stripTick(at: 10, ticksPerPoint: 0, endTick: end))
+        XCTAssertNil(ArrangementLoopBars.stripTick(at: 10, ticksPerPoint: 1, endTick: 0))
     }
 
     func testNoFrameCannotResetRestartBudgetAndFailureOccursOnce() {

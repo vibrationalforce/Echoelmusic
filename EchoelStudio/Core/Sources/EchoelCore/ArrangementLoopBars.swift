@@ -53,6 +53,23 @@ public struct ArrangementLoopBars: Equatable, Sendable {
         case toggle, select(Range<Tick>), ignore
     }
 
+    /// A touch may finish beyond the strip. Its right edge belongs to the last displayed bar.
+    public static func stripTick(at x: Double, ticksPerPoint: Double, endTick: Tick) -> Tick? {
+        guard x.isFinite, ticksPerPoint.isFinite, ticksPerPoint > 0, endTick > 0 else { return nil }
+        let last = min(endTick, MusicalTime.maximumTick) - 1
+        guard x > 0 else { return 0 }
+        let estimate = Tick(min(x * ticksPerPoint, Double(last)))
+        // Multiplication can round across a line in either direction. Compare in the
+        // coordinates used to draw it, so even the point immediately before it stays left.
+        if estimate > 0, x < TimelineGeometry.x(ofTick: estimate, ticksPerPoint: ticksPerPoint) {
+            return estimate - 1
+        }
+        if estimate < last, x >= TimelineGeometry.x(ofTick: estimate + 1, ticksPerPoint: ticksPerPoint) {
+            return estimate + 1
+        }
+        return estimate
+    }
+
     public static func tap(at tick: Tick, region: Range<Tick>?, meter: MeterMap) -> Tap {
         guard tick >= 0, tick < MusicalTime.maximumTick else { return .ignore }
         if region?.contains(tick) == true { return .toggle }

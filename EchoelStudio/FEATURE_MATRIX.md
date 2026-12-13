@@ -582,7 +582,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-021 `PARTIAL` — entry=StudioView.swift:1608 Export WAV, :1625 Export Stems, :1629 Export MIDI tests=ExportTests loudness and true peak not decoded by an independent tool
 - ST-022 `PARTIAL` — entry=StudioView.swift:1608 Export WAV, :1625 Export Stems, ArrangeView Bake path=DocumentController.exportWAV, bakeEffects :2678 -> RegionBake.render tests=ExportTests, RegionBakeTests, RegionBakingTests no reopen-baked sample equality; no freeze action
 - ST-023 `PINNED_CORE` — entry=StudioView.swift:582/588 undo/redo, :1512 open path=ProjectStore.undo/redo, DocumentController.open, saveNow tests=ProjectStoreTests, ProjectLibraryTests, ProjectCodecTests DocumentController only via harness
-- ST-026 `DOOR_ONLY` — door=App/Views/ModulationViews.swift:152, App/Views/MixerView.swift:135, App/Views/MixerView.swift:141 → Modulation.newRoute → setModRoute → EngineSnapshot Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback.
+- ST-026 `DOOR_ONLY` — door=App/Views/ModulationViews.swift:163, App/Views/MixerView.swift:135, App/Views/MixerView.swift:141 → Modulation.newRoute → setModRoute → EngineSnapshot Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback.
 - ST-028 `PINNED` — entry=App/Views/MappingPresetView.swift:79/87/101/105 path=MappingPreset.preview -> Preview.apply -> store.perform tests=MappingPresetTests (5, 12 presets)
 - ST-031 `PARTIAL` — entry=BodySourceMenu.swift:87 Shake to Play Kick path=PhoneMotionSource.selectShakeTrack :93, ShakeTrigger.take tests=ShakeTriggerTests (3, detector only); no freeze option
 - ST-032 `PARTIAL` — entry=MappingPresetView.swift:46/55, SpatialObjectView.swift:35 tests=PointingCalibrationTests, BodyChannelTests S03; multi-source fusion NOT_FOUND (sources exclusive)
@@ -649,11 +649,11 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:107, App/Views/TakeLanesView.swift:106 path from this door to store.perform and its tests not traced
 - ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:672 Loop toggle plus Record; path to store.perform and its tests not traced
 - ST-157 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163 path from this door to store.perform and its tests not traced
-- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:330 path from this door to store.perform and its tests not traced
-- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:804, App/Views/ArrangeView.swift:877 path from this door to store.perform and its tests not traced
-- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:267 path from this door to store.perform and its tests not traced
-- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1374, App/Views/ArrangeView.swift:1378 path from this door to store.perform and its tests not traced
-- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1761 path from this door to store.perform and its tests not traced
+- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:331 path from this door to store.perform and its tests not traced
+- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:809, App/Views/ArrangeView.swift:882 path from this door to store.perform and its tests not traced
+- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:268 path from this door to store.perform and its tests not traced
+- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1379, App/Views/ArrangeView.swift:1383 path from this door to store.perform and its tests not traced
+- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1766 path from this door to store.perform and its tests not traced
 - ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:258, App/Views/MediaBrowserView.swift:88 path from this door to store.perform and its tests not traced
 - ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:504 path from this door to store.perform and its tests not traced
 - ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116 path from this door to store.perform and its tests not traced

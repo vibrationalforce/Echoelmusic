@@ -150,16 +150,20 @@ final class HealthHeartRate {
             + elapsed.components.attoseconds / 1_000_000_000_000_000
     }
 
-    private func apply(_ event: BodyChannel.Event) {
+    @discardableResult
+    private func apply(_ event: BodyChannel.Event) -> Bool {
+        let step: BodyChannel.Step
         do {
-            _ = try pulse.step(event, at: nowMilliseconds)
+            step = try pulse.step(event, at: nowMilliseconds)
         } catch {
             log.error("body clock went back — \(String(describing: error), privacy: .public)")
+            return false
         }
-        if pulse.value == nil {
+        if step.value == nil {
             beatsPerMinute = nil
             if status == .measuring { status = .waiting }
         }
+        return step.acceptedSample
     }
 
     /// Writes a line of the Apple Health pulse's life to the diagnostics log; nil writes nothing.
@@ -194,8 +198,8 @@ final class HealthHeartRate {
         sequence += 1
         let sample = HealthPulse.sample(beatsPerMinute: bpm, measuredSecondsAgo: Date().timeIntervalSince(end),
                                         nowMilliseconds: nowMilliseconds, epoch: pulse.epoch, sequence: sequence)
-        apply(.sample(sample))
-        if pulse.value != nil {
+        let accepted = apply(.sample(sample))
+        if accepted {
             beatsPerMinute = Int(bpm.rounded())
             status = .measuring
         }

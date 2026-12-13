@@ -7,6 +7,15 @@ import Foundation
 /// one go (an Undo of "Record Take") comes after the take's file. Older files the song does not
 /// name were let go on purpose and stay where they are; files of any other shape are not takes.
 public enum TakeRecovery {
+    /// Recording only adds a track when its original destination disappeared.
+    /// Keep the command pattern in the tested core, in recording order.
+    public static func replacementTrackNames(in commands: [Command]) -> [String] {
+        commands.compactMap { command -> String? in
+            guard case let .addTrack(_, name, _, _, _) = command else { return nil }
+            return name
+        }
+    }
+
     /// A file in the song's media folder: its name and when it was last written.
     public struct FolderFile: Equatable, Sendable {
         public let name: String

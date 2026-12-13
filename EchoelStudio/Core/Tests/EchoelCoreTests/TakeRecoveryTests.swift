@@ -2,6 +2,14 @@ import XCTest
 @testable import EchoelCore
 
 final class TakeRecoveryTests: XCTestCase {
+    func testNoticesKeepBothReplacementDestinationsAndIgnoreOtherCommands() {
+        let first = Command.addTrack(id: TrackID(), name: "Take L", kind: .audio, index: nil)
+        let second = Command.addTrack(id: TrackID(), name: "Take R", kind: .audio, index: 1, midiFileChannel: nil)
+        let other = Command.renameProject(name: "New")
+        XCTAssertEqual(TakeRecovery.replacementTrackNames(in: [first, other, second]), ["Take L", "Take R"])
+        XCTAssertTrue(TakeRecovery.replacementTrackNames(in: [other]).isEmpty)
+    }
+
     private let saved = Date(timeIntervalSince1970: 1_000_000)
 
     private func later(_ seconds: Double) -> Date { saved.addingTimeInterval(seconds) }

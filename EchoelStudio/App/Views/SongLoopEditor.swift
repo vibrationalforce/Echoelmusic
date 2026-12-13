@@ -52,16 +52,24 @@ struct SongLoopEditor: View {
                 }
                 .disabled(!editable)
                 Section {
-                    Button("Loop Selected Bars") {
+                    Button(selection.length == 1 ? "Loop Bar \(selection.start)" : "Loop Bars \(selection.start) to \(selection.end)") {
                         guard editable, let range = selection.ticks(in: edit.meter) else { return }
-                        engine.setLoopRegion(range)
+                        engine.selectArrangementLoop(range, meter: edit.meter, source: "editor")
                         dismiss()
                     }
                     .frame(minHeight: 48)
+                    if engine.loopsSong {
+                        Button("Turn Loop Off") {
+                            guard editable else { return }
+                            engine.setLoopsSong(false)
+                            dismiss()
+                        }
+                        .frame(minHeight: 48)
+                        .accessibilityHint("Keep the previous selection and stop repeating.")
+                    }
                     Button("Loop Whole Song") {
                         guard editable else { return }
-                        engine.setLoopRegion(nil)
-                        if !engine.loopsSong { engine.setLoopsSong(true) }
+                        engine.selectArrangementLoop(nil, meter: edit.meter, source: "editor")
                         dismiss()
                     }
                     .frame(minHeight: 48)

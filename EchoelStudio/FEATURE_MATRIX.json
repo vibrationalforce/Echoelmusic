@@ -1624,7 +1624,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "directBodyMapping",
-        "found": "door=App/Views/ModulationViews.swift:152, App/Views/MixerView.swift:135, App/Views/MixerView.swift:141 → Modulation.newRoute → setModRoute → EngineSnapshot",
+        "found": "door=App/Views/ModulationViews.swift:163, App/Views/MixerView.swift:135, App/Views/MixerView.swift:141 → Modulation.newRoute → setModRoute → EngineSnapshot",
         "remaining": "Check direct access and status with VoiceOver and large text on iPhone. Verify real sensor loss and recovery during playback."
       }
     },
@@ -7835,7 +7835,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:330",
+        "found": "door=App/Views/ArrangeView.swift:331",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-158",
@@ -7884,7 +7884,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:804, App/Views/ArrangeView.swift:877",
+        "found": "door=App/Views/ArrangeView.swift:809, App/Views/ArrangeView.swift:882",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-159",
@@ -7933,7 +7933,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:267",
+        "found": "door=App/Views/ArrangeView.swift:268",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-160",
@@ -7982,7 +7982,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1374, App/Views/ArrangeView.swift:1378",
+        "found": "door=App/Views/ArrangeView.swift:1379, App/Views/ArrangeView.swift:1383",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-161",
@@ -8031,7 +8031,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1761",
+        "found": "door=App/Views/ArrangeView.swift:1766",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-162",

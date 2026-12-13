@@ -395,9 +395,9 @@ final class CameraPulseSource {
         // first (BR-12): on the scale Apple Health shares (`PulseScale`), outside 40 … 200 bpm no
         // pulse. Only the number shown is whole beats.
         let normalized = PulseScale.normalized(beatsPerMinute: bpm)
-        apply(.sample(.init(source: .camera, epoch: pulse.epoch, sequence: sequence,
+        let accepted = apply(.sample(.init(source: .camera, epoch: pulse.epoch, sequence: sequence,
                             capturedMilliseconds: Int64(measuredAt * 1_000), value: normalized, quality: quality)))
-        if pulse.value != nil {
+        if accepted {
             let shown = Int(bpm.rounded())
             if beatsPerMinute != shown { beatsPerMinute = shown }
             let captureRate = analyzer.actualRate > 0 ? analyzer.actualRate : PulseAnalyzer.nominalSampleRate
@@ -522,13 +522,17 @@ final class CameraPulseSource {
         Int64(ProcessInfo.processInfo.systemUptime * 1_000)
     }
 
-    private func apply(_ event: BodyChannel.Event) {
+    @discardableResult
+    private func apply(_ event: BodyChannel.Event) -> Bool {
+        let step: BodyChannel.Step
         do {
-            _ = try pulse.step(event, at: nowMilliseconds)
+            step = try pulse.step(event, at: nowMilliseconds)
         } catch {
             log.error("body clock went back — \(String(describing: error), privacy: .public)")
+            return false
         }
-        if pulse.value == nil, beatsPerMinute != nil { beatsPerMinute = nil }
+        if step.value == nil, beatsPerMinute != nil { beatsPerMinute = nil }
+        return step.acceptedSample
     }
 
     /// Writes a line of the camera pulse's life to the diagnostics log; nil writes nothing.
