@@ -317,7 +317,8 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
         foldSegments = FieldFold.segments(stored: fold)
         if pattern != primary {
             pattern = primary
-            chladniMotion = ChladniMotion()
+            // The old primary remains visible during its fade. Keep the plate's state until
+            // the guarded look motion has switched it, rather than resetting it under a lit image.
             DiagnosticLog.app.note("field: pattern", [("look", primary.shaderIndex)])
         }
         if partner != next {
