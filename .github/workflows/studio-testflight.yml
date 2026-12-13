@@ -6,7 +6,8 @@
 # TestFlight. Same signing route as the legacy testflight.yml (automatic signing,
 # -allowProvisioningUpdates, fresh keychain), pointed at the Studio spec.
 #
-# Deploy: bump EchoelStudio/RELEASE and push, or run it by hand. Ordinary pushes never deploy.
+# Deploy: bump EchoelStudio/RELEASE on a non-main development branch, or run it by hand.
+# Dependency updates are never deployment requests, even if a branch refresh matches RELEASE.
 # ⚠️ ANY change to EchoelStudio/RELEASE uploads — not only a bump (the legacy lesson #1151 in
 # .deploy/release). Editing the test list IS a deploy.
 # A push to main never uploads (ultra-audit 2026-10-20, TF-6): a merge made by a person carries
@@ -22,6 +23,7 @@ on:
   push:
     branches-ignore:
       - 'main'
+      - 'dependabot/**'
     paths:
       - 'EchoelStudio/RELEASE'
 
@@ -69,6 +71,13 @@ jobs:
   # run_started_at). The former 45-minute deadline would have refused those six green runs.
   gate:
     name: "Echoel Studio green on this commit"
+    # A branch filter alone does not cover dispatch or a bot push under another branch name.
+    # Archive + Upload depends on this job and must stay skipped if the gate is skipped.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      !startsWith(github.ref, 'refs/heads/dependabot/') &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref != 'refs/heads/main' && !github.event.deleted))
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
