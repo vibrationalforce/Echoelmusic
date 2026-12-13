@@ -8080,7 +8080,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:258, App/Views/MediaBrowserView.swift:88",
+        "found": "door=App/Views/MediaBrowserView.swift:265, App/Views/MediaBrowserView.swift:93",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-163",
@@ -8129,7 +8129,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:504, App/Views/SoundPanel.swift:169, App/Views/SoundPanel.swift:446",
+        "found": "door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:169, App/Views/SoundPanel.swift:446",
         "remaining": "SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone."
       },
       "id": "ST-164",

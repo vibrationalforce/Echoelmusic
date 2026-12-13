@@ -115,7 +115,7 @@ struct EchoelStudioApp: App {
 
     var body: some SwiftUI.Scene {
         WindowGroup {
-            StudioView()
+            StudioScreen()
                 .environment(store)
                 .environment(engine)
                 .environment(documents)

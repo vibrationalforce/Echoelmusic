@@ -3,6 +3,7 @@ import EchoelCore
 import EchoelDSP
 import Foundation
 import MetalKit
+import QuartzCore
 import SwiftUI
 import UIKit
 
@@ -29,6 +30,7 @@ struct MetalFieldView: UIViewRepresentable {
     @Environment(AudioEngine.self) private var engine
     /// The system's Reduce Motion, read by the SwiftUI parent and handed down cold.
     let reduceMotion: Bool
+    let lowFlicker: Bool
     /// The picture the musician chose, handed down cold like Reduce Motion.
     var pattern: FieldPattern = .rings
     /// The look blended over it (nil: none) and its share, 0 … 1 — cold too.
@@ -76,6 +78,7 @@ struct MetalFieldView: UIViewRepresentable {
         renderer.store = store
         renderer.engine = engine
         renderer.reduceMotion = reduceMotion
+        renderer.lowFlicker = lowFlicker
         renderer.setLooks(primary: pattern, partner: partner, mix: mix, fold: fold)
     }
 
@@ -133,7 +136,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
 
     /// The numbers the shader reads. Mirrored by BYTE LAYOUT, not by name, in the MSL `Uniforms`
     /// struct of `FieldShader.field` (EchoelCore) — no compiler checks the two agree, so a field is only ever
-    /// appended at the end, in both places, in one commit. Fifteen floats, a spare, then the touch
+    /// appended at the end, in both places, in one commit. Sixteen floats, then the touch
     /// light's 22 `float4`: 416 bytes, as the MSL struct is.
     private struct Uniforms {
         /// The touch light's words as the shader's `float4 touch[22]` holds them
@@ -159,9 +162,8 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
         var hasCoherence: Float = 0
         var ringsK: Float = Float(FieldMotion.ringsK(density: FieldMotion.ringDensity, toneHz: FieldFrame.middleC))
         var ringsCoherence: Float = 0.5
-        /// Written out, so the touch light starts on the 16-byte boundary a `float4` keeps in MSL
-        /// without padding the comparison of two frames would read (`bytesEqual`).
-        var spare: Float = 0
+        /// Reuses the alignment word before touch. Zero on every stream and export.
+        var compensation: Float = 0
         /// The touch light (G3); all zero is none, which is what the video export binds.
         var touch: TouchWords = (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero,
                                  .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
@@ -306,6 +308,8 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     weak var store: ProjectStore?
     weak var engine: AudioEngine?
     var reduceMotion = false
+    var lowFlicker = false
+    private var display = DisplayFlickerCompensation()
     private(set) var pattern: FieldPattern = .rings
     private var partner: FieldPattern?
     private var mixShare = 0.0
@@ -372,7 +376,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     private var lastEncoded = Uniforms()
     private var hasEncodedOnce = false
     private var frame = FieldFrame()
-    private var lastFrameTime = CFAbsoluteTimeGetCurrent()
+    private var lastStreamTime = CFAbsoluteTimeGetCurrent()
 
     /// The clocks, the flash guards and the glides (EchoelCore `FieldMotion`: pure, tested) — the
     /// same motion the video export steps through, frame by frame.
@@ -471,9 +475,9 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         let now = CFAbsoluteTimeGetCurrent()
-        // Real elapsed time, clamped after a stall, so every easing is frame-rate independent.
-        let seconds = Swift.min(Swift.max(now - lastFrameTime, 0), 0.1)
-        lastFrameTime = now
+        var proposed = display
+        let timing = proposed.advance(at: CACurrentMediaTime(), lowFlicker: lowFlicker)
+        guard !hasEncodedOnce || timing.motionSeconds > 0 else { return }
 
         // The display link calls this on the main thread: the snapshot, the device readings and
         // the drawable's size are read there, off the SwiftUI graph.
@@ -487,25 +491,38 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
             readTouch(at: now)
         }
 
-        step(seconds: seconds)
+        // A missing drawable or refused pass must not bank up a hidden change.
+        let priorMotion = motion
+        let priorLook = lookMotion
+        let priorPlate = chladniMotion
+        var accepted = false
+        defer {
+            if accepted {
+                display = proposed
+            } else {
+                motion = priorMotion
+                lookMotion = priorLook
+                chladniMotion = priorPlate
+            }
+        }
+        step(seconds: timing.motionSeconds)
+        uniforms.compensation = Float(timing.strength)
 
         // The picture cannot have changed: skip the pass and leave the last frame on the layer.
         // Not a pause — the display link keeps its cadence, and the next change encodes at once.
         if hasEncodedOnce, Self.bytesEqual(uniforms, lastEncoded), Self.bytesEqual(chladni, lastEncodedChladni),
-           Self.bytesEqual(look, lastEncodedLook), weave == lastEncodedWeave { return }
+           Self.bytesEqual(look, lastEncodedLook), weave == lastEncodedWeave {
+            accepted = true
+            return
+        }
 
         guard let drawable = view.currentDrawable,
               let pass = view.currentRenderPassDescriptor,
               let queue = commandQueue,
               let buffer = queue.makeCommandBuffer() else { return }
-        // Recorded after the guard: a frame without a drawable was not shown.
-        lastEncoded = uniforms
-        lastEncodedChladni = chladni
-        lastEncodedLook = look
-        lastEncodedWeave = weave
-        hasEncodedOnce = true
 
-        if let pipeline, let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) {
+        if let pipeline {
+            guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
             encoder.setRenderPipelineState(pipeline)
             var sent = uniforms
             var plate = chladni
@@ -521,9 +538,16 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
             // No shader: a calm, guarded grey from the centre light, never a crash.
             let glow = 0.01 + 0.05 * Double(uniforms.centreLight)
             pass.colorAttachments[0].clearColor = MTLClearColor(red: glow, green: glow, blue: glow, alpha: 1)
-            buffer.makeRenderCommandEncoder(descriptor: pass)?.endEncoding()
+            guard let clear = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+            clear.endEncoding()
         }
 
+        accepted = true
+        lastEncoded = uniforms
+        lastEncodedChladni = chladni
+        lastEncodedLook = look
+        lastEncodedWeave = weave
+        hasEncodedOnce = true
         // Synchronous present in the current transaction (`presentsWithTransaction`): commit, wait
         // until scheduled, present the drawable itself — never `buffer.present(drawable)`.
         buffer.commit()
@@ -573,8 +597,8 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     @MainActor
     func render(into texture: MTLTexture, completed: @escaping @Sendable () -> Void) -> Bool {
         let now = CFAbsoluteTimeGetCurrent()
-        let seconds = Swift.min(Swift.max(now - lastFrameTime, 0), 0.1)
-        lastFrameTime = now
+        let seconds = Swift.min(Swift.max(now - lastStreamTime, 0), 0.1)
+        lastStreamTime = now
         if let store, let engine {
             frame = FieldFrame.streamed(store: store, engine: engine)
         }
