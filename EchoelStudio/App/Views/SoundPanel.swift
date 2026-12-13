@@ -256,16 +256,7 @@ struct SoundPanel: View {
         if engineIndex == SynthParameter.ddspEngineIndex {
             choicePicker(.ddspProfile, style: .menu)
         }
-        if engineIndex == SynthParameter.acousticEngineIndex {
-            AcousticMorphPad(track: track, generation: store.documentGeneration)
-                .id(track.id).id(store.documentGeneration)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)]) {
-                ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.morphX.key))
-                ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.morphY.key))
-            }
-        } else {
-            choicePicker(.waveform)
-        }
+        waveformOrMorph(engineIndex)
         choicePicker(.filter)
 
         LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
@@ -276,14 +267,11 @@ struct SoundPanel: View {
         }
     }
 
-    /// The synth's numbers, one field each; the texture's own (density, rate, seed) only while the
-    /// texture engine plays, since no other engine hears them.
+    /// Numeric rows shared by the engines. Morph has its own fields beside the pad.
     private func synthFields(texture: Bool) -> [SynthParameter] {
-        let textureKeys = Set(SynthParameter.textureRows.map(\.key))
-        return SynthParameter.all.filter {
-            $0.unit != .choice && (texture || !textureKeys.contains($0.key))
-                && $0.key != SynthParameter.morphX.key && $0.key != SynthParameter.morphY.key
-        }
+        var hidden: Set<ParameterKey> = [SynthParameter.morphX.key, SynthParameter.morphY.key]
+        if !texture { hidden.formUnion(SynthParameter.textureRows.map(\.key)) }
+        return SynthParameter.all.filter { $0.unit != .choice && !hidden.contains($0.key) }
     }
 
     /// The file the Wavetable engine is cut from: its name, a new file, one of the song's, or the
@@ -473,5 +461,20 @@ private struct SamplerFileChoice: View {
     private func stop() {
         model.stopListening(engine.preview)
         model.message = nil
+    }
+}
+
+private extension SoundPanel {
+    @ViewBuilder func waveformOrMorph(_ engineIndex: Int) -> some View {
+        if engineIndex == SynthParameter.acousticEngineIndex {
+            AcousticMorphPad(track: track, generation: store.documentGeneration)
+                .id(track.id).id(store.documentGeneration)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)]) {
+                ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.morphX.key))
+                ParameterField(address: ParameterAddress(.track(track.id), SynthParameter.morphY.key))
+            }
+        } else {
+            choicePicker(.waveform)
+        }
     }
 }
