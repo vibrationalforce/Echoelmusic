@@ -102,6 +102,13 @@ struct AgentView: View {
                 NavigationLink("Composition Plan") { CompositionPlanView(project: store.project) }
                 NavigationLink("Genesis") { GenesisPage().navigationTitle("Genesis") }
                 NavigationLink("Song Tools") { SongToolsView() }
+                NavigationLink {
+                    ResonancePage()
+                } label: {
+                    Label("Echoel Resonance", systemImage: "waveform.circle").frame(minHeight: 52)
+                }
+                .accessibilityHint("Open local listening controls. No data is sent.")
+                .accessibilityIdentifier("studio.resonance")
             }
         }
     }

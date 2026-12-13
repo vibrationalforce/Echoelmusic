@@ -13,6 +13,13 @@ struct JamView: View {
         NavigationStack {
             List {
                 content
+                NavigationLink {
+                    ResonancePage()
+                } label: {
+                    Label("Echoel Resonance", systemImage: "waveform.circle").frame(minHeight: 52)
+                }
+                .accessibilityHint("Open local listening controls. No data is sent.")
+                .accessibilityIdentifier("studio.resonance")
                 if jam.canShareCue {
                     EchoelSection("Musical direction") { JamCueControls() }
                 }
@@ -73,6 +80,10 @@ struct JamView: View {
             Button("Join a Jam") { jam.look() }
                 .buttonStyle(EchoelRowButtonStyle())
                 .accessibilityHint("Looks for a jam hosted nearby.")
+        }
+        EchoelSection("Over the internet") {
+            NavigationLink("World Jam") { WorldJamView() }
+                .accessibilityHint("Opens pads, a shared four-bar editor and optional live microphone audio.")
         }
         problemSection
     }
