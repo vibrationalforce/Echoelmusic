@@ -75,7 +75,7 @@ final class GenesisSoundDNATests: XCTestCase {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         json["version"] = 999
         XCTAssertThrowsError(try GenesisRecipe.read(JSONSerialization.data(withJSONObject: json)))
-        json["version"] = GenesisRecipe.currentVersion
+        json["version"] = recipe.version
         json["mappingName"] = "Unknown"
         XCTAssertThrowsError(try GenesisRecipe.read(JSONSerialization.data(withJSONObject: json)))
     }

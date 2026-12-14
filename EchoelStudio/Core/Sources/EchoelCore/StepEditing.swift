@@ -12,16 +12,20 @@ public struct DrumLane: Equatable, Sendable, Identifiable {
         self.name = name
     }
 
+    static let kick = DrumLane(pitch: 36, name: "Kick")
+    static let snare = DrumLane(pitch: 38, name: "Snare")
+    static let closedHat = DrumLane(pitch: 42, name: "Closed Hat")
+
     /// Top to bottom as a step sequencer shows them: the kick at the bottom.
     public static let standardKit: [DrumLane] = [
         DrumLane(pitch: 49, name: "Crash"),
         DrumLane(pitch: 46, name: "Open Hat"),
-        DrumLane(pitch: 42, name: "Closed Hat"),
+        .closedHat,
         DrumLane(pitch: 50, name: "High Tom"),
         DrumLane(pitch: 45, name: "Low Tom"),
         DrumLane(pitch: 39, name: "Clap"),
-        DrumLane(pitch: 38, name: "Snare"),
-        DrumLane(pitch: 36, name: "Kick"),
+        .snare,
+        .kick,
     ]
 }
 

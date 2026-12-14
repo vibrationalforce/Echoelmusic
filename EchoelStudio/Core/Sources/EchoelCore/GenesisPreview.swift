@@ -10,6 +10,7 @@ extension Genesis {
         case meter = "Choose fewer bars: the result would cross a meter change or the song limit."
         case harmony = "This scale cannot produce the requested chords."
         case recipe = "The Genesis recipe is invalid or requires another musical context."
+        case phraseTone = "Turn on Layered Sound to use Lift."
         public var errorDescription: String? { rawValue }
     }
 
@@ -129,7 +130,8 @@ extension Genesis {
     @MainActor public static func preview(in store: ProjectStore, dna: GenesisDNA, parts chosen: Set<Part>,
                                           fallback: CreativeSketch.KeyChoice = .major,
                                           sound: GenesisSoundDNA? = nil, mapping: MappingPreset? = nil,
-                                          generation: Generation? = nil) throws -> Proposal {
+                                          generation: Generation? = nil, phraseTone: PhraseTone = .pure) throws -> Proposal {
+        guard phraseTone == .pure || sound != nil else { throw Failure.phraseTone }
         let project = store.project
         let parts = Part.allCases.filter(chosen.contains)
         guard !parts.isEmpty else { throw Failure.noParts }
@@ -178,7 +180,8 @@ extension Genesis {
                 if index == 0 { primary.append(track) }
                 let chooseSound: Command = sound == nil
                     ? .loadInstrumentPreset(track, name: layer.preset)
-                    : .setInstrumentSound(track, preset: layer.preset, values: layer.values)
+                    : .setInstrumentSound(track, preset: layer.preset, values: phraseTone.parameters(
+                        layer.values, part: part, layer: index, composition: dna, sound: sound))
                 let common: [Command] = [
                     .addTrack(id: track, name: name, kind: .instrument, index: nil),
                     chooseSound,
