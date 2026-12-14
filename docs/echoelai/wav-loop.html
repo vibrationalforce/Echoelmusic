@@ -30,7 +30,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
 <p>Changing the range stops playback and resets the slice boundaries. Time is rounded to the closest original audio frame.</p>
 <button type="button" id="play">Play loop</button><button type="button" id="stop" disabled>Stop</button>
 <details><summary>Audition eight slices</summary>
-<p>Play the slices as one-shots. Adjust a boundary to change where adjacent pads meet. The loop and exported WAV do not change.</p>
+<p>Play individual slices, once or repeated. Adjust a boundary to change where adjacent pads meet. The loop and exported WAV do not change.</p>
 <div id="pads" aria-label="Eight slice pads"></div>
 <label for="slice-settings-pad">Slice to edit</label>
 <select id="slice-settings-pad" aria-describedby="reverse-help"></select>
@@ -43,6 +43,11 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
 <option value="12">+12 semitones</option>
 </select>
 <p id="pitch-help">Pitch and speed change together, from the next pad press. A new range or file resets all pitches. The source, loop and WAV export keep their original pitch.</p>
+<label for="slice-repeat">Slice repeats</label>
+<select id="slice-repeat" aria-describedby="repeat-help">
+<option value="1" selected>Once</option><option value="2">Twice</option><option value="4">Four times</option>
+</select>
+<p id="repeat-help">This many plays per press, with no gaps or tempo snapping. A new range or file resets repeats. The loop and exported WAV do not change.</p>
 <label for="boundary">Boundary after slice</label>
 <select id="boundary" aria-describedby="boundary-help"></select>
 <label for="boundary-time">Boundary time (seconds)</label>
@@ -62,7 +67,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   const by = id => document.getElementById(id);
   const controls = by('region'), status = by('status'), save = by('download');
   let cuts = null;
-  const reversed = Array(8).fill(false), pitches = Array(8).fill(0);
+  const reversed = Array(8).fill(false), pitches = Array(8).fill(0), repeats = Array(8).fill(1);
   let file = null, audio = null, active = null, revision = 0, pending = false, downloadURL = null;
   const message = (line, error = false) => {
     status.textContent = line;
@@ -124,16 +129,18 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   const signedPitch = x => (x > 0 ? '+' : '') + x;
   function syncPadSettings() {
     const enabled = cuts !== null;
-    const selector = by('slice-settings-pad'), toggle = by('reverse-toggle'), pitch = by('slice-pitch');
-    selector.disabled = toggle.disabled = pitch.disabled = !enabled;
+    const selector = by('slice-settings-pad'), toggle = by('reverse-toggle'), pitch = by('slice-pitch'), repeat = by('slice-repeat');
+    selector.disabled = toggle.disabled = pitch.disabled = repeat.disabled = !enabled;
     const chosen = Number(selector.value);
     toggle.textContent = 'Reverse slice ' + (chosen + 1);
     pitch.value = String(pitches[chosen] ?? 0);
+    repeat.value = String(repeats[chosen] ?? 1);
     toggle.setAttribute('aria-pressed', String(reversed[chosen] === true));
     [...by('pads').children].forEach((pad, i) => {
-      pad.textContent = (i + 1) + (reversed[i] ? ' ↶' : '') + (pitches[i] ? ' ♪' : '');
+      pad.textContent = (i + 1) + (reversed[i] ? ' ↶' : '') + (pitches[i] ? ' ♪' : '') + (repeats[i] > 1 ? ' ×' + repeats[i] : '');
       pad.setAttribute('aria-label', 'Play slice ' + (i + 1) + ' of 8' + (reversed[i] ? ', reversed' : '')
-        + (pitches[i] ? ', pitch ' + signedPitch(pitches[i]) + ' semitones' : ''));
+        + (pitches[i] ? ', pitch ' + signedPitch(pitches[i]) + ' semitones' : '')
+        + (repeats[i] > 1 ? ', ' + repeats[i] + ' times' : ''));
     });
   }
   by('slice-settings-pad').addEventListener('change', syncPadSettings);
@@ -144,6 +151,14 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     pitches[chosen] = semitones;
     syncPadSettings();
     message('Slice ' + (chosen + 1) + ': ' + (semitones ? signedPitch(semitones) + ' semitones.' : 'original pitch.'));
+  });
+  by('slice-repeat').addEventListener('change', () => {
+    const chosen = Number(by('slice-settings-pad').value), count = Number(by('slice-repeat').value);
+    if (!cuts || !Number.isInteger(chosen) || chosen < 0 || chosen >= repeats.length
+        || ![1, 2, 4].includes(count)) return;
+    repeats[chosen] = count;
+    syncPadSettings();
+    message('Slice ' + (chosen + 1) + ': ' + (count === 1 ? 'once.' : count + ' times.'));
   });
   by('reverse-toggle').addEventListener('click', () => {
     const chosen = Number(by('slice-settings-pad').value);
@@ -170,7 +185,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     by('boundary-help').textContent = 'Position in the original WAV. Each slice must retain at least one audio frame.';
   }
   function resetCuts(resetPadSettings = false) {
-    if (resetPadSettings) { reversed.fill(false); pitches.fill(0); }
+    if (resetPadSettings) { reversed.fill(false); pitches.fill(0); repeats.fill(1); }
     cuts = null;
     try {
       const {start, end} = selection();
@@ -247,6 +262,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       // Capture pad settings with the range, before a browser may suspend at resume().
       const reverse = slice !== null && reversed[slice];
       const semitones = slice === null ? 0 : pitches[slice];
+      const count = slice === null ? 1 : repeats[slice];
       const source = file;
       const Type = window.AudioContext || window.webkitAudioContext;
       if (!Type) throw Error('This browser does not support audio playback.');
@@ -264,7 +280,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
         }
       }
       const node = audio.createBufferSource();
-      node.buffer = buffer; node.loop = slice === null;
+      node.buffer = buffer; node.loop = slice === null || count > 1;
       node.playbackRate.value = 2 ** (semitones / 12);
       if (node.loop) node.loopEnd = buffer.duration;
       node.onended = () => {
@@ -273,9 +289,13 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
         message('Slice ' + (slice + 1) + ' finished.');
       };
       node.connect(audio.destination);
-      try { node.start(); } catch (e) { node.disconnect(); throw e; }
+      try {
+        const when = audio.currentTime;
+        node.start(when);
+        if (count > 1) node.stop(when + buffer.duration * count / node.playbackRate.value);
+      } catch (e) { node.disconnect(); throw e; }
       active = node; pending = false; syncTransport();
-      message(slice === null ? 'Playing loop.' : 'Playing slice ' + (slice + 1) + (reverse ? ' in reverse.' : '.'));
+      message(slice === null ? 'Playing loop.' : 'Playing slice ' + (slice + 1) + (reverse ? ' in reverse' : '') + (count > 1 ? ', ' + count + ' times' : '') + '.');
     } catch (error) {
       if (ticket === revision) { pending = false; syncTransport(); message(error.message, true); }
     }
