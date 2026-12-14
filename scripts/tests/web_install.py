@@ -84,6 +84,10 @@ def exercise_wav_loop(page, host, temp):
             window.observedLoop = [this.loop, this.loopEnd, this.buffer.length,
                 this.buffer.sampleRate, this.buffer.numberOfChannels,
                 this.buffer.getChannelData(1).some(sample => sample !== 0)];
+            // Int16 values scale exactly in Float32, so both full channels can
+            // be compared without tolerances or analyser timing.
+            window.observedPCM = Array.from({length: this.buffer.numberOfChannels}, (_, c) =>
+                Array.from(this.buffer.getChannelData(c), sample => sample * 32768));
         };
     }""")
     page.get_by_role('button', name='Play loop').click()
@@ -100,6 +104,29 @@ def exercise_wav_loop(page, host, temp):
     assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
     expect(page.locator('#start')).to_have_value('0.25')
     expect(page.locator('#end')).to_have_value('0.8')
+    def expect_pad_pcm(start, end):
+        stereo = list(struct.iter_unpack("<hh", frames[start * 4:end * 4]))
+        expected = [list(samples) for samples in zip(*stereo)]
+        actual = page.evaluate('window.observedPCM')
+        for channel in range(2):
+            assert actual[channel] == expected[channel], (
+                f"slice [{start}, {end}) channel {channel}: incorrect PCM")
+
+    expect_pad_pcm(11700, 12800)
+
+    def save_prepared_wav(filename):
+        with page.expect_download() as save:
+            page.get_by_role('link', name='Save WAV').click()
+        path = temp / filename
+        save.value.save_as(path)
+        return path
+
+    page.get_by_role('button', name='Prepare WAV').click()
+    before = save_prepared_wav('before-cut.wav')
+    with wave.open(str(before), "rb") as file:
+        assert (file.getnchannels(), file.getsampwidth(), file.getframerate(), file.getnframes()) == (2, 2, rate, 8800)
+        assert file.readframes(8800) == frames[4000 * 4:12800 * 4]
+
     page.get_by_label('Boundary after slice').select_option('7')
     boundary_time = page.get_by_label('Boundary time (seconds)')
     boundary_time.fill('0.81')
@@ -111,10 +138,18 @@ def exercise_wav_loop(page, host, temp):
     pad.press('Enter')
     expect(page.locator('#status')).to_have_text('Slice 8 finished.')
     assert page.evaluate('window.observedLoop') == [False, 0, 1600, rate, 2, True]
+    expect_pad_pcm(11200, 12800)
+    page.get_by_role('button', name='Play slice 7 of 8').press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 7 finished.')
+    expect_pad_pcm(10600, 11200)
+    expect(page.locator('#start')).to_have_value('0.25')
+    expect(page.locator('#end')).to_have_value('0.8')
+    assert save_prepared_wav('after-cut.wav').read_bytes() == before.read_bytes()
     page.get_by_role('button', name='Reset to equal slices').click()
     pad.press('Enter')
     expect(page.locator('#status')).to_have_text('Slice 8 finished.')
     assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
+    expect_pad_pcm(11700, 12800)
     page.locator('#end').fill('0.1')
     page.get_by_role('button', name='Prepare WAV').click()
     expect(page.locator('#status')).to_contain_text('end after start')
