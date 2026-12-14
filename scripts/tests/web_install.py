@@ -104,8 +104,10 @@ def exercise_wav_loop(page, host, temp):
     assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
     expect(page.locator('#start')).to_have_value('0.25')
     expect(page.locator('#end')).to_have_value('0.8')
-    def expect_pad_pcm(start, end):
+    def expect_pad_pcm(start, end, reverse=False):
         stereo = list(struct.iter_unpack("<hh", frames[start * 4:end * 4]))
+        if reverse:
+            stereo.reverse()
         expected = [list(samples) for samples in zip(*stereo)]
         actual = page.evaluate('window.observedPCM')
         for channel in range(2):
@@ -150,11 +152,36 @@ def exercise_wav_loop(page, host, temp):
     expect(page.locator('#status')).to_have_text('Slice 8 finished.')
     assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
     expect_pad_pcm(11700, 12800)
+
+    direction = page.get_by_label('Slice to reverse')
+    direction.select_option('8')
+    toggle = page.get_by_role('button', name='Reverse slice 8')
+    assert min(toggle.bounding_box()['width'], toggle.bounding_box()['height']) >= 44
+    toggle.press('Space')
+    expect(toggle).to_have_attribute('aria-pressed', 'true')
+    page.get_by_role('button', name='Play slice 8 of 8, reversed').press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    expect_pad_pcm(11700, 12800, reverse=True)
+    page.get_by_role('button', name='Play slice 7 of 8').press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 7 finished.')
+    expect_pad_pcm(10600, 11700)
+    assert save_prepared_wav('after-reverse.wav').read_bytes() == before.read_bytes()
+    page.get_by_role('button', name='Play loop').press('Enter')
+    expect(page.locator('#status')).to_have_text('Playing loop.')
+    expect_pad_pcm(4000, 12800)
+    page.get_by_role('button', name='Stop', exact=True).press('Enter')
+    toggle.press('Space')
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
+    pad.press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    expect_pad_pcm(11700, 12800)
+    toggle.press('Space')
     page.locator('#end').fill('0.1')
     page.get_by_role('button', name='Prepare WAV').click()
     expect(page.locator('#status')).to_contain_text('end after start')
     expect(page.locator('#download')).to_be_hidden()
     page.locator('#end').fill('0.75')
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
     page.get_by_role('button', name='Prepare WAV').click()
     with page.expect_download() as save:
         page.get_by_role('link', name='Save WAV').click()
