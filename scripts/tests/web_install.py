@@ -16,6 +16,21 @@ class LocalSite(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+def brand_font_faces(page):
+    return page.evaluate("""async () => {
+        const font = 'Atkinson Hyperlegible';
+        return Promise.all(['400', '700'].map(async weight => {
+            try {
+                const faces = await document.fonts.load(weight + ' 16px "' + font + '"');
+                return faces.some(face => face.family.replace(/["']/g, '') === font
+                    && face.weight === weight && face.status === 'loaded');
+            } catch {
+                return false;
+            }
+        }));
+    }""")
+
+
 def expect_echoel_brand(page, control):
     actual = page.evaluate("""async (selector) => {
         await document.fonts.ready;
@@ -26,7 +41,6 @@ def expect_echoel_brand(page, control):
             background: body.backgroundColor,
             foreground: body.color,
             font: body.fontFamily,
-            fontLoaded: document.fonts.check('16px ' + body.fontFamily.split(',')[0].trim()),
             width: control.getBoundingClientRect().width,
             height: control.getBoundingClientRect().height,
             overflow: document.documentElement.scrollWidth > innerWidth
@@ -35,7 +49,8 @@ def expect_echoel_brand(page, control):
     assert actual['style'] and not actual['overflow'], actual
     assert actual['background'] == 'rgb(0, 0, 0)', actual
     assert actual['foreground'] == 'rgb(224, 224, 224)', actual
-    assert ('Atkinson' in actual['font'] and actual['fontLoaded']), actual
+    assert 'Atkinson Hyperlegible' in actual['font'], actual
+    assert brand_font_faces(page) == [True, True]
     assert min(actual['width'], actual['height']) >= 44, actual
 
 
@@ -106,6 +121,14 @@ def main():
         expect(page.locator('#reset')).to_be_focused()
         page.keyboard.press('Enter')
         expect(page.locator('#platform')).to_be_focused()
+        # A readable system fallback must not be reported as a loaded brand face.
+        missing = browser.new_context(ignore_https_errors=use_tls, service_workers='block')
+        missing.route('**/fonts/atkinson-*.woff2', lambda route: route.abort())
+        no_fonts = missing.new_page()
+        no_fonts.goto(host + '/echoelai/studio.html')
+        expect(no_fonts.get_by_role('heading', level=1)).to_be_visible()
+        assert brand_font_faces(no_fonts) == [False, False]
+        missing.close()
         # The server is stopped. Neither intercepted routes nor an HTTP cache may fake this path.
         site.shutdown()
         site.server_close()
