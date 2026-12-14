@@ -294,8 +294,90 @@ def exercise_wav_loop(page, host, temp):
     expect(page.locator('#status')).to_have_text('Playing loop.')
     page.get_by_role('button', name='Stop', exact=True).click()
     expect(page.locator('#status')).to_have_text('Playback stopped.')
+    exercise_capture_isolation(page, source, rate)
     exercise_file_read_order(page, temp, source, rate)
     exercise_delayed_transport_stop(page, exported)
+
+
+def exercise_capture_isolation(page, source, rate):
+    page.locator('#audio').set_input_files(source)
+    expect(page.locator('#file-info')).to_contain_text('1.000 s')
+    page.get_by_text('Audition eight slices', exact=True).click()
+    page.get_by_text('Capture a pad take', exact=True).click()
+    arm = page.get_by_role('button', name='Arm take')
+    finish = page.get_by_role('button', name='Finish take')
+    record = page.get_by_role('button', name='Record slice 8 of 8')
+    ordinary = page.get_by_role('button', name='Play slice 7 of 8')
+    hits = page.get_by_role('list', name='Captured pad hits').get_by_role('listitem')
+    expect(record).to_be_disabled()
+    arm.press('Enter')
+    expect(page.get_by_role('button', name='Record slice 1 of 8')).to_be_focused()
+    assert min(record.bounding_box()['width'], record.bounding_box()['height']) >= 44
+    page.get_by_role('button', name='Play loop').press('Enter')
+    expect(page.locator('#status')).to_have_text('Playing loop.')
+    page.get_by_role('button', name='Stop', exact=True).press('Enter')
+    ordinary.press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 7 finished.')
+    expect(hits).to_have_count(0)
+    page.evaluate("""() => {
+        const original = AudioBufferSourceNode.prototype.start;
+        window.captureStarts = [];
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            original.apply(this, args);
+            window.captureStarts.push(args[0]);
+        };
+    }""")
+    record.press('Enter')
+    expect(hits).to_have_count(1)
+    expect(hits.nth(0)).to_have_text('Slice 8 at frame 0 · source frames [14000, 16000) · forward · 0 semitones · 1 play')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    page.get_by_label('Slice to edit').select_option('8')
+    page.get_by_role('button', name='Reverse slice 8').press('Space')
+    page.get_by_label('Slice pitch (tape speed)').select_option('12')
+    page.get_by_label('Slice repeats').select_option('2')
+    record.press('Enter')
+    expect(hits).to_have_count(2)
+    times = page.evaluate('window.captureStarts')
+    assert len(times) == 2 and times[1] > times[0]
+    offset = math.floor((times[1] - times[0]) * rate + 0.5)
+    expect(hits.nth(1)).to_have_text(f'Slice 8 at frame {offset} · source frames [14000, 16000) · reverse · +12 semitones · 2 plays')
+    finish.press('Enter')
+    expect(record).to_be_disabled()
+    expect(page.locator('#take-status')).to_have_text('Take ready. 2 hits.')
+    page.get_by_role('button', name='Remove last hit').press('Enter')
+    expect(hits).to_have_count(1)
+    expect(hits.nth(0)).to_contain_text('forward · 0 semitones · 1 play')
+    page.locator('#end').fill('0.9')
+    expect(hits).to_have_count(1)
+    expect(hits.nth(0)).to_contain_text('[14000, 16000)')
+    page.locator('#audio').set_input_files(source)
+    expect(page.locator('#take-status')).to_have_text('No take. 0 hits.')
+    expect(hits).to_have_count(0)
+    expect(arm).to_be_enabled()
+    arm.press('Enter')
+    page.evaluate("""() => {
+        const prototype = (window.AudioContext || window.webkitAudioContext).prototype;
+        const resume = prototype.resume;
+        prototype.resume = function (...args) {
+            const resumed = resume.apply(this, args);
+            prototype.resume = resume;
+            return new Promise((resolve, reject) => {
+                window.releaseCaptureResume = async () => {
+                    try { resolve(await resumed); } catch (error) { reject(error); }
+                    await new Promise(done => setTimeout(done, 0));
+                };
+            });
+        };
+    }""")
+    record.press('Enter')
+    page.wait_for_function("() => typeof window.releaseCaptureResume === 'function'")
+    finish.press('Enter')
+    # Re-arming before the old resume resolves must not capture the old trigger.
+    arm.press('Enter')
+    page.evaluate('() => window.releaseCaptureResume()')
+    assert page.evaluate('window.captureStarts.length') == 2, 'Cancelled Record pad started audio'
+    expect(hits).to_have_count(0)
+    finish.press('Enter')
 
 
 def exercise_delayed_transport_stop(page, source):
