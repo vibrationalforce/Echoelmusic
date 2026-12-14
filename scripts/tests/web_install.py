@@ -100,6 +100,21 @@ def exercise_wav_loop(page, host, temp):
     assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
     expect(page.locator('#start')).to_have_value('0.25')
     expect(page.locator('#end')).to_have_value('0.8')
+    page.get_by_label('Boundary after slice').select_option('7')
+    boundary_time = page.get_by_label('Boundary time (seconds)')
+    boundary_time.fill('0.81')
+    page.get_by_role('button', name='Apply boundary').click()
+    expect(page.locator('#status')).to_contain_text('strictly between')
+    boundary_time.fill('0.7')
+    page.get_by_role('button', name='Apply boundary').click()
+    expect(page.locator('#status')).to_have_text('Boundary after slice 7 moved.')
+    pad.press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    assert page.evaluate('window.observedLoop') == [False, 0, 1600, rate, 2, True]
+    page.get_by_role('button', name='Reset to equal slices').click()
+    pad.press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
     page.locator('#end').fill('0.1')
     page.get_by_role('button', name='Prepare WAV').click()
     expect(page.locator('#status')).to_contain_text('end after start')

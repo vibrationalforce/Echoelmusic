@@ -9,11 +9,11 @@ p{margin:.65rem 0;color:var(--dim);overflow-wrap:anywhere}
 fieldset{min-width:0;padding:1rem;margin:1rem 0;border:1px solid var(--border-strong);border-radius:var(--radius-m);background:var(--surface)}
 legend,label{font-weight:700}
 label{display:block;margin:.5rem 0}
-input,button,#download{font:inherit;color:var(--text);background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:var(--radius-m);padding:.55rem .75rem;min-height:44px}
-input{width:100%;margin-bottom:.55rem}button,#download{margin:.4rem .3rem .4rem 0;min-width:44px}
+input,select,button,#download{font:inherit;color:var(--text);background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:var(--radius-m);padding:.55rem .75rem;min-height:44px}
+input,select{width:100%;margin-bottom:.55rem}button,#download{margin:.4rem .3rem .4rem 0;min-width:44px}
 #download:not([hidden]){display:inline-flex;align-items:center;text-decoration:underline}
 button:disabled,fieldset:disabled{opacity:.55}
-input:focus-visible,button:focus-visible,#download:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+input:focus-visible,select:focus-visible,button:focus-visible,#download:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 #pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}#pads button{margin:0;min-width:0}
 #status{min-height:3em}#status[data-error]{color:var(--record)}
 main>a{text-decoration:underline;display:inline-flex;align-items:center;min-height:44px}
@@ -27,11 +27,19 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
 <fieldset id="region" disabled><legend>Loop range</legend>
 <label for="start">Start (seconds)</label><input id="start" type="number" step="any" min="0" value="0">
 <label for="end">End (seconds)</label><input id="end" type="number" step="any" min="0">
-<p>Changing the range stops playback. Time is rounded to the closest original audio frame.</p>
+<p>Changing the range stops playback and resets the slice boundaries. Time is rounded to the closest original audio frame.</p>
 <button type="button" id="play">Play loop</button><button type="button" id="stop" disabled>Stop</button>
 <details><summary>Audition eight slices</summary>
-<p>Play equal slices as one-shots. The loop range and exported audio do not change.</p>
-<div id="pads" aria-label="Eight slice pads"></div></details>
+<p>Play the slices as one-shots. Adjust a boundary to change where adjacent pads meet. The loop and exported WAV do not change.</p>
+<div id="pads" aria-label="Eight slice pads"></div>
+<label for="boundary">Boundary after slice</label>
+<select id="boundary" aria-describedby="boundary-help"></select>
+<label for="boundary-time">Boundary time (seconds)</label>
+<input id="boundary-time" type="number" step="any" min="0" aria-describedby="boundary-help">
+<p id="boundary-help">Choose at least eight audio frames for the slice pads.</p>
+<button type="button" id="move-boundary">Apply boundary</button>
+<button type="button" id="reset-boundaries">Reset to equal slices</button>
+</details>
 <button type="button" id="prepare">Prepare WAV</button><a id="download" hidden download="echoel-loop.wav">Save WAV</a>
 </fieldset>
 <p id="status" role="status" aria-live="polite">Choose a WAV to begin.</p>
@@ -42,6 +50,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   const limit = 24 * 1024 * 1024;
   const by = id => document.getElementById(id);
   const controls = by('region'), status = by('status'), save = by('download');
+  let cuts = null;
   let file = null, audio = null, active = null, revision = 0, pending = false, downloadURL = null;
   const message = (line, error = false) => {
     status.textContent = line;
@@ -100,6 +109,47 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end > file.frames || end <= start) throw Error('Enter a start and end inside the file, with end after start.');
     return {start, end};
   }
+  function syncCuts() {
+    const enabled = cuts !== null;
+    for (const id of ['boundary', 'boundary-time', 'move-boundary', 'reset-boundaries']) by(id).disabled = !enabled;
+    for (const pad of by('pads').children) pad.disabled = !enabled;
+    const input = by('boundary-time');
+    if (!enabled) {
+      input.value = '';
+      by('boundary-help').textContent = 'Choose a valid range of at least eight audio frames.';
+      return;
+    }
+    const i = Number(by('boundary').value);
+    input.value = String(cuts[i] / file.rate);
+    input.min = String((cuts[i - 1] + 1) / file.rate);
+    input.max = String((cuts[i + 1] - 1) / file.rate);
+    by('boundary-help').textContent = 'Position in the original WAV. Each slice must retain at least one audio frame.';
+  }
+  function resetCuts() {
+    cuts = null;
+    try {
+      const {start, end} = selection();
+      if (end - start >= 8) cuts = Array.from({length: 9}, (_, i) => start + Math.floor(i * (end - start) / 8));
+    } catch { /* Invalid loop input disables slice editing, not the range fields. */ }
+    syncCuts();
+  }
+  by('boundary').addEventListener('change', syncCuts);
+  by('move-boundary').addEventListener('click', () => {
+    if (!cuts) return;
+    const i = Number(by('boundary').value);
+    const position = Math.round(by('boundary-time').valueAsNumber * file.rate);
+    if (!Number.isSafeInteger(position) || position <= cuts[i - 1] || position >= cuts[i + 1]) {
+      message('Place this boundary strictly between its neighbours.', true);
+      return;
+    }
+    interrupt();
+    cuts[i] = position;
+    syncCuts();
+    message('Boundary after slice ' + i + ' moved.');
+  });
+  by('reset-boundaries').addEventListener('click', () => {
+    interrupt(); resetCuts(); message('Equal slices restored.');
+  });
   function buildWav(source, start, end) {
     const size = (end - start) * source.align;
     const bytes = new ArrayBuffer(44 + size);
@@ -115,7 +165,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   }
   by('audio').addEventListener('change', async e => {
     if (!e.target.files?.length) return;
-    interrupt(); discardExport(); file = null; controls.disabled = true;
+    interrupt(); discardExport(); file = null; controls.disabled = true; resetCuts();
     by('file-info').textContent = '';
     const candidate = e.target.files[0], ticket = revision;
     e.target.value = '';
@@ -127,13 +177,14 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       by('start').value = '0'; by('end').value = String(file.frames / file.rate);
       by('file-info').textContent = file.rate + ' Hz · ' + (file.channels === 1 ? 'mono' : 'stereo') + ' · ' + (file.frames / file.rate).toFixed(3) + ' s';
       controls.disabled = false;
+      resetCuts();
       syncTransport();
       message('WAV ready. Adjust the loop range or press Play loop.');
     } catch (error) { if (ticket === revision) message(error.message, true); }
   });
   for (const id of ['start', 'end']) by(id).addEventListener('input', () => {
     const playing = !!active || pending;
-    interrupt(); discardExport();
+    interrupt(); discardExport(); resetCuts();
     if (playing) message('Stopped because the loop range changed.');
     else message('Loop range changed.');
   });
@@ -144,10 +195,9 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     try {
       let {start, end} = selection();
       if (slice !== null) {
-        const first = start, length = end - start;
-        if (length < 8) throw Error('Choose at least eight audio frames for the slice pads.');
-        start = first + Math.floor(slice * length / 8);
-        end = first + Math.floor((slice + 1) * length / 8);
+        if (!cuts) throw Error('Choose at least eight audio frames for the slice pads.');
+        start = cuts[slice];
+        end = cuts[slice + 1];
       }
       const source = file;
       const Type = window.AudioContext || window.webkitAudioContext;
@@ -188,6 +238,8 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     button.addEventListener('click', () => playRange(i));
     by('pads').appendChild(button);
   }
+  for (let i = 1; i < 8; i++) by('boundary').add(new Option(String(i), String(i)));
+  resetCuts();
   by('stop').addEventListener('click', () => { interrupt(); message('Playback stopped.'); });
   by('prepare').addEventListener('click', () => {
     discardExport();
