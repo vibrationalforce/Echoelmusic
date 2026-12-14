@@ -79,6 +79,11 @@ def exercise_wav_loop(page, host, temp):
     page.locator('#end').fill('0.75')
     page.evaluate("""() => {
         const original = AudioBufferSourceNode.prototype.start;
+        const stop = AudioBufferSourceNode.prototype.stop;
+        AudioBufferSourceNode.prototype.stop = function (...args) {
+            stop.apply(this, args);
+            if (this === window.observedNode) window.observedStopAt = args[0] ?? null;
+        };
         AudioBufferSourceNode.prototype.start = function (...args) {
             original.apply(this, args);
             window.observedLoop = [this.loop, this.loopEnd, this.buffer.length,
@@ -86,6 +91,9 @@ def exercise_wav_loop(page, host, temp):
                 this.buffer.getChannelData(1).some(sample => sample !== 0)];
             // Int16 values scale exactly in Float32, so both full channels can
             // be compared without tolerances or analyser timing.
+            window.observedNode = this;
+            window.observedStartAt = args[0];
+            window.observedStopAt = null;
             window.observedRate = this.playbackRate.value;
             window.observedSourceBuffer = this.buffer;
             window.observedPCM = Array.from({length: this.buffer.numberOfChannels}, (_, c) =>
@@ -200,8 +208,41 @@ def exercise_wav_loop(page, host, temp):
     }""")
     for result, hz in zip(heard, [440, 660]):
         assert result['audible'] and abs(result['hz'] - hz) < 3 and result['tail'] < 1e-6, result
+    repeat = page.get_by_label('Slice repeats')
+    assert min(repeat.bounding_box()['width'], repeat.bounding_box()['height']) >= 44
+    repeat.select_option('4')
+    page.get_by_role('button', name='Play slice 8 of 8, reversed, pitch +12 semitones, 4 times').press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    expect_pad_pcm(11700, 12800, reverse=True)
+    assert page.evaluate('window.observedLoop')[0]
+    assert math.isclose(page.evaluate('window.observedStopAt - window.observedStartAt'), 0.1375, abs_tol=1e-8)
+    heard_repeat = page.evaluate("""async () => {
+        const input = window.observedSourceBuffer;
+        const repeatDuration = window.observedStopAt - window.observedStartAt;
+        const out = new OfflineAudioContext(2, 2400, input.sampleRate);
+        const pad = out.createBufferSource();
+        pad.buffer = input;
+        pad.playbackRate.value = window.observedRate;
+        pad.loop = window.observedLoop[0];
+        pad.loopEnd = window.observedLoop[1];
+        pad.connect(out.destination);
+        pad.start(0);
+        pad.stop(repeatDuration);
+        const result = await out.startRendering();
+        return [0, 1].map(c => {
+            const pcm = result.getChannelData(c);
+            const first = pcm.slice(12, 538);
+            const errors = [1, 2, 3].map(n =>
+                Math.max(...first.map((x, i) => Math.abs(x - pcm[550 * n + 12 + i]))));
+            return [Math.max(...first.map(Math.abs)), ...errors, Math.max(...pcm.slice(2215).map(Math.abs))];
+        });
+    }""")
+    for result in heard_repeat:
+        assert result[0] > 0.25 and max(result[1:]) < 0.00005, result
+    assert save_prepared_wav('after-repeat.wav').read_bytes() == before.read_bytes()
     direction.select_option('7')
     expect(pitch).to_have_value('0')
+    expect(repeat).to_have_value('1')
     page.get_by_role('button', name='Play slice 7 of 8').press('Enter')
     expect(page.locator('#status')).to_have_text('Slice 7 finished.')
     assert page.evaluate('window.observedRate') == 1
@@ -209,6 +250,8 @@ def exercise_wav_loop(page, host, temp):
     assert save_prepared_wav('after-pitch.wav').read_bytes() == before.read_bytes()
     direction.select_option('8')
     expect(pitch).to_have_value('12')
+    expect(repeat).to_have_value('4')
+    repeat.select_option('1')
     page.get_by_role('button', name='Play loop').press('Enter')
     expect(page.locator('#status')).to_have_text('Playing loop.')
     expect_pad_pcm(4000, 12800)
@@ -225,6 +268,7 @@ def exercise_wav_loop(page, host, temp):
     expect(page.locator('#status')).to_have_text('Slice 8 finished.')
     assert page.evaluate('window.observedRate') == 0.5
     toggle.press('Space')
+    repeat.select_option('2')
     page.locator('#end').fill('0.1')
     page.get_by_role('button', name='Prepare WAV').click()
     expect(page.locator('#status')).to_contain_text('end after start')
@@ -232,6 +276,7 @@ def exercise_wav_loop(page, host, temp):
     page.locator('#end').fill('0.75')
     expect(toggle).to_have_attribute('aria-pressed', 'false')
     expect(pitch).to_have_value('0')
+    expect(repeat).to_have_value('1')
     page.get_by_role('button', name='Prepare WAV').click()
     with page.expect_download() as save:
         page.get_by_role('link', name='Save WAV').click()
