@@ -1,9 +1,20 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="color-scheme" content="dark"><title>EchoelAI · Live rehearsal</title>
-<style>*{box-sizing:border-box}body{max-width:38rem;margin:auto;padding:1.2rem;background:#111214;color:#f5f4ed;font:1rem/1.5 system-ui,sans-serif}
-label{display:block;font-weight:650;margin-top:.7rem}button,select,input{font:inherit;color:inherit;background:#26272b;border:1px solid #919294;border-radius:.5rem;min-height:48px;padding:.5rem .85rem}
-input,select{width:100%}button{margin:.5rem .3rem .5rem 0}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8ce2a8}form{background:#1b1d20;border-radius:.8rem;padding:1rem}output{display:block;font-weight:650;color:#9ce7b3}h1{line-height:1.1}p{color:#d7d9d4}</style></head>
+<link rel="stylesheet" href="../shared.css">
+<style>main{max-width:38rem;margin:auto;padding:1.2rem}
+h1{line-height:1.1;margin-bottom:.65rem}
+p{color:var(--dim);margin:.65rem 0}
+form{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-l);padding:1rem}
+label{display:block;font-weight:700;margin-top:.7rem}
+button,select,input{font:inherit;color:var(--text);background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:var(--radius-m);min-height:48px;padding:.5rem .85rem}
+input,select{width:100%}
+button{margin:.5rem .3rem .5rem 0;cursor:pointer}
+button:disabled,select:disabled,input:disabled{opacity:.55;cursor:default}
+#prepare:not(:disabled),#start{background:var(--text);color:var(--on-accent)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+output{display:block;font-weight:700;color:var(--text);margin-top:.65rem}
+[hidden]{display:none!important}</style></head>
 <body><main><h1>Live rehearsal</h1><p>Practice setting up a channel and a show. Everything here runs in this browser with a fictional account.</p>
 <form id="settings"><label for="platform">Destination</label><select id="platform"></select>
 <label for="account">Rehearsal account</label><select id="account"><option value="existing">Existing fictional channel</option><option value="new">Create a fictional channel</option><option value="denied">Channel without live access</option></select>
