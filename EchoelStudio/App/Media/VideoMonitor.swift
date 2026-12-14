@@ -271,6 +271,11 @@ struct VideoWindow: View {
     nonisolated static let shownKey = "video.window.shown"
 
     let close: () -> Void
+
+    init(close: @escaping () -> Void) {
+        self.close = close
+    }
+
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @Environment(DocumentController.self) private var documents
