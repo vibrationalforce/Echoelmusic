@@ -1,7 +1,7 @@
 import unittest
 import uuid
 
-from watch_receipt import fresh_link, verify
+from watch_receipt import companion_seen, fresh_link, verify
 
 
 class WatchReceiptTests(unittest.TestCase):
@@ -24,6 +24,27 @@ class WatchReceiptTests(unittest.TestCase):
                         dict(sample=True), dict(sample=0), dict(sample="8")]:
             self.assertFalse(fresh_link(dict(state, **changed), self.run, "isPaired"))
         self.assertFalse(fresh_link(self.phone, self.run, "isPaired"))
+
+    def test_paired_but_one_sided_phone_needs_registration(self):
+        state = dict(self.phone, sample=386, watchAppInstalled=False, sessionReachable=False, messages=[])
+        self.assertTrue(fresh_link(state, self.run, "isPaired", 147))
+        self.assertFalse(companion_seen(state, self.run, 147))
+        for key in ("watchAppInstalled", "sessionReachable"):
+            self.assertFalse(companion_seen(dict(state, **{key: "true"}), self.run, 147))
+            active = dict(state, **{key: True})
+            self.assertTrue(companion_seen(active, self.run, 147))
+            self.assertFalse(companion_seen(active, self.run, 386))
+            self.assertFalse(companion_seen(active, self.stop, 147))
+            self.assertFalse(companion_seen(dict(active, sessionActivated=False), self.run, 147))
+            self.assertFalse(companion_seen(dict(active, isPaired=False), self.run, 147))
+            with self.assertRaises(ValueError):
+                verify(self.watch, active, self.run)
+
+    def test_a_real_exchange_can_outpace_the_installation_flag(self):
+        verify(self.watch, dict(self.phone, watchAppInstalled=False, sessionReachable=False), self.run)
+        for stage in ("launch", "handshakeFailed", "replyFailed"):
+            with self.assertRaises(ValueError):
+                verify(dict(self.watch, stage=stage), self.phone, self.run)
 
     def test_receipt_recovery_poll(self):
         verify(self.watch, self.phone, self.run)
