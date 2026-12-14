@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Echoelmusic · WAV Loop</title><link rel="stylesheet" href="../shared.css">
+<style>
+main{width:min(100%,42rem);margin:auto;padding:1.25rem}
+p{margin:.65rem 0;color:var(--dim);overflow-wrap:anywhere}
+fieldset{min-width:0;padding:1rem;margin:1rem 0;border:1px solid var(--border-strong);border-radius:var(--radius-m);background:var(--surface)}
+legend,label{font-weight:700}
+label{display:block;margin:.5rem 0}
+input,button,#download{font:inherit;color:var(--text);background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:var(--radius-m);padding:.55rem .75rem;min-height:44px}
+input{width:100%;margin-bottom:.55rem}button,#download{margin:.4rem .3rem .4rem 0;min-width:44px}
+#download:not([hidden]){display:inline-flex;align-items:center;text-decoration:underline}
+button:disabled,fieldset:disabled{opacity:.55}
+input:focus-visible,button:focus-visible,#download:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+#pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}#pads button{margin:0;min-width:0}
+#status{min-height:3em}#status[data-error]{color:var(--record)}
+main>a{text-decoration:underline;display:inline-flex;align-items:center;min-height:44px}
+</style></head>
+<body><main>
+<a href="studio.html">Back to Browser Studio</a>
+<h1>WAV Loop</h1>
+<p id="format">Open a local 16-bit PCM WAV, mono or stereo, up to 24 MiB. Nothing is uploaded.</p>
+<label for="audio">Open WAV</label><input id="audio" type="file" accept=".wav,audio/wav,audio/wave" aria-describedby="format">
+<p id="file-info"></p>
+<fieldset id="region" disabled><legend>Loop range</legend>
+<label for="start">Start (seconds)</label><input id="start" type="number" step="any" min="0" value="0">
+<label for="end">End (seconds)</label><input id="end" type="number" step="any" min="0">
+<p>Changing the range stops playback. Time is rounded to the closest original audio frame.</p>
+<button type="button" id="play">Play loop</button><button type="button" id="stop" disabled>Stop</button>
+<details><summary>Audition eight slices</summary>
+<p>Play equal slices as one-shots. The loop range and exported audio do not change.</p>
+<div id="pads" aria-label="Eight slice pads"></div></details>
+<button type="button" id="prepare">Prepare WAV</button><a id="download" hidden download="echoel-loop.wav">Save WAV</a>
+</fieldset>
+<p id="status" role="status" aria-live="polite">Choose a WAV to begin.</p>
+<p>The exported WAV contains only the selection. Reopen that file here to hear it offline; your original stays unchanged.</p>
+</main><script>
+(() => {
+  'use strict';
+  const limit = 24 * 1024 * 1024;
+  const by = id => document.getElementById(id);
+  const controls = by('region'), status = by('status'), save = by('download');
+  let file = null, audio = null, active = null, revision = 0, pending = false, downloadURL = null;
+  const message = (line, error = false) => {
+    status.textContent = line;
+    status.toggleAttribute('data-error', error);
+  };
+  const discardExport = () => {
+    if (downloadURL) URL.revokeObjectURL(downloadURL);
+    downloadURL = null;
+    save.hidden = true;
+    save.removeAttribute('href');
+  };
+  const syncTransport = () => {
+    by('play').disabled = !!active || pending;
+    by('stop').disabled = !active && !pending;
+  };
+  const interrupt = () => {
+    revision++;
+    pending = false;
+    if (active) {
+      const old = active; active = null;
+      old.onended = null;
+      old.stop();
+      old.disconnect();
+    }
+    syncTransport();
+  };
+  function parseWav(bytes) {
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < 44 || bytes.byteLength > limit) throw Error('Invalid WAV size.');
+    const d = new DataView(bytes);
+    const u16 = at => d.getUint16(at, true), u32 = at => d.getUint32(at, true);
+    const four = at => d.getUint32(at, false);
+    if (four(0) !== 0x52494646 || four(8) !== 0x57415645 || u32(4) !== bytes.byteLength - 8) throw Error('This is not a supported RIFF WAV.');
+    let format = null, samples = null;
+    for (let at = 12; at < bytes.byteLength;) {
+      if (at + 8 > bytes.byteLength) throw Error('Truncated WAV chunk.');
+      const id = four(at), size = u32(at + 4), data = at + 8, next = data + size + size % 2;
+      if (next > bytes.byteLength) throw Error('Truncated WAV chunk.');
+      if (id === 0x666d7420) {
+        if (format || size < 16 || u16(data) !== 1 || u16(data + 14) !== 16) throw Error('Use an uncompressed 16-bit PCM WAV.');
+        const channels = u16(data + 2), rate = u32(data + 4), align = u16(data + 12);
+        if (![1, 2].includes(channels) || rate < 8000 || rate > 96000 || align !== channels * 2 || u32(data + 8) !== rate * align) throw Error('Unsupported WAV format: use mono or stereo at 8–96 kHz.');
+        format = {channels, rate, align};
+      } else if (id === 0x64617461) {
+        if (samples) throw Error('Multiple audio chunks are not supported.');
+        samples = {data, size};
+      }
+      at = next;
+    }
+    if (!format || !samples || !samples.size || samples.size % format.align) throw Error('Missing or incomplete WAV audio.');
+    return {...format, ...samples, frames: samples.size / format.align, bytes};
+  }
+  function selection() {
+    if (!file) throw Error('Choose a WAV first.');
+    const fields = [by('start'), by('end')];
+    const [start, end] = fields.map(x => x.value === '' ? NaN : Math.round(x.valueAsNumber * file.rate));
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end > file.frames || end <= start) throw Error('Enter a start and end inside the file, with end after start.');
+    return {start, end};
+  }
+  function buildWav(source, start, end) {
+    const size = (end - start) * source.align;
+    const bytes = new ArrayBuffer(44 + size);
+    const d = new DataView(bytes);
+    const u16 = (at, x) => d.setUint16(at, x, true);
+    const u32 = (at, x) => d.setUint32(at, x, true);
+    for (const [at, text] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']])
+      for (let i = 0; i < 4; i++) d.setUint8(at + i, text.charCodeAt(i));
+    u32(4, 36 + size); u32(16, 16); u16(20, 1); u16(22, source.channels);
+    u32(24, source.rate); u32(28, source.rate * source.align); u16(32, source.align); u16(34, 16); u32(40, size);
+    new Uint8Array(bytes, 44).set(new Uint8Array(source.bytes, source.data + start * source.align, size));
+    return bytes;
+  }
+  by('audio').addEventListener('change', async e => {
+    if (!e.target.files?.length) return;
+    interrupt(); discardExport(); file = null; controls.disabled = true;
+    by('file-info').textContent = '';
+    const candidate = e.target.files[0], ticket = revision;
+    e.target.value = '';
+    try {
+      if (candidate.size > limit) throw Error('WAV exceeds the 24 MiB limit.');
+      const bytes = await candidate.arrayBuffer();
+      if (ticket !== revision) return;
+      file = parseWav(bytes);
+      by('start').value = '0'; by('end').value = String(file.frames / file.rate);
+      by('file-info').textContent = file.rate + ' Hz · ' + (file.channels === 1 ? 'mono' : 'stereo') + ' · ' + (file.frames / file.rate).toFixed(3) + ' s';
+      controls.disabled = false;
+      syncTransport();
+      message('WAV ready. Adjust the loop range or press Play loop.');
+    } catch (error) { if (ticket === revision) message(error.message, true); }
+  });
+  for (const id of ['start', 'end']) by(id).addEventListener('input', () => {
+    const playing = !!active || pending;
+    interrupt(); discardExport();
+    if (playing) message('Stopped because the loop range changed.');
+    else message('Loop range changed.');
+  });
+  async function playRange(slice = null) {
+    if (slice !== null) interrupt();
+    if (pending || active) return;
+    const ticket = revision;
+    try {
+      let {start, end} = selection();
+      if (slice !== null) {
+        const first = start, length = end - start;
+        if (length < 8) throw Error('Choose at least eight audio frames for the slice pads.');
+        start = first + Math.floor(slice * length / 8);
+        end = first + Math.floor((slice + 1) * length / 8);
+      }
+      const source = file;
+      const Type = window.AudioContext || window.webkitAudioContext;
+      if (!Type) throw Error('This browser does not support audio playback.');
+      audio ||= new Type();
+      pending = true; syncTransport();
+      await audio.resume();
+      if (ticket !== revision) return;
+      const buffer = audio.createBuffer(source.channels, end - start, source.rate);
+      const samples = new DataView(source.bytes);
+      for (let c = 0; c < source.channels; c++) {
+        const channel = buffer.getChannelData(c);
+        for (let i = 0; i < channel.length; i++)
+          channel[i] = samples.getInt16(source.data + (start + i) * source.align + c * 2, true) / 32768;
+      }
+      const node = audio.createBufferSource();
+      node.buffer = buffer; node.loop = slice === null;
+      if (node.loop) node.loopEnd = buffer.duration;
+      node.onended = () => {
+        if (active !== node) return;
+        active = null; node.disconnect(); syncTransport();
+        message('Slice ' + (slice + 1) + ' finished.');
+      };
+      node.connect(audio.destination);
+      try { node.start(); } catch (e) { node.disconnect(); throw e; }
+      active = node; pending = false; syncTransport();
+      message(slice === null ? 'Playing loop.' : 'Playing slice ' + (slice + 1) + '.');
+    } catch (error) {
+      if (ticket === revision) { pending = false; syncTransport(); message(error.message, true); }
+    }
+  }
+  by('play').addEventListener('click', () => playRange());
+  for (let i = 0; i < 8; i++) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = String(i + 1);
+    button.setAttribute('aria-label', 'Play slice ' + (i + 1) + ' of 8');
+    button.addEventListener('click', () => playRange(i));
+    by('pads').appendChild(button);
+  }
+  by('stop').addEventListener('click', () => { interrupt(); message('Playback stopped.'); });
+  by('prepare').addEventListener('click', () => {
+    discardExport();
+    try {
+      const {start, end} = selection();
+      downloadURL = URL.createObjectURL(new Blob([buildWav(file, start, end)], {type: 'audio/wav'}));
+      save.href = downloadURL; save.hidden = false;
+      message('WAV ready to save. The original file is unchanged.');
+    } catch (error) { message(error.message, true); }
+  });
+  addEventListener('pagehide', () => { interrupt(); discardExport(); });
+})();
+</script></body></html>
