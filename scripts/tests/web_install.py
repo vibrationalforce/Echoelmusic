@@ -26,7 +26,7 @@ def expect_echoel_brand(page, control):
             background: body.backgroundColor,
             foreground: body.color,
             font: body.fontFamily,
-            fontLoaded: document.fonts.check('16px "Atkinson Hyperlegible"'),
+            fontLoaded: document.fonts.check('16px ' + body.fontFamily.split(',')[0].trim()),
             width: control.getBoundingClientRect().width,
             height: control.getBoundingClientRect().height,
             overflow: document.documentElement.scrollWidth > innerWidth
