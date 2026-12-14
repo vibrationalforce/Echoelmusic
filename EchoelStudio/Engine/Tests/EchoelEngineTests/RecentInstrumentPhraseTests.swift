@@ -1,3 +1,4 @@
+import Dispatch
 import EchoelCore
 @testable import EchoelEngine
 import XCTest
@@ -101,27 +102,35 @@ final class RecentInstrumentPhraseTests: XCTestCase {
         let source = TrackID()
         let phrase = try XCTUnwrap(RecentInstrumentPhrase(source: source, sampleRate: 8_000, seconds: 0.001))
         XCTAssertTrue(phrase.arm())
-        await Task.detached { Self.write(phrase, track: source, [1, 2, 3, 4]) }.value
-        XCTAssertTrue(phrase.requestFreeze())
-        let acknowledgement = Task.detached {
-            phrase.acknowledgeBoundary()
-            Self.write(phrase, track: source, [5])                  // Producer cannot write frozen memory.
+        let render = DispatchQueue(label: "test.recent-instrument-phrase")
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            render.async {
+                writePhrase(phrase, track: source, [1, 2, 3, 4])
+                done.resume()
+            }
         }
-        await acknowledgement.value
+        XCTAssertTrue(phrase.requestFreeze())
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            render.async {
+                phrase.acknowledgeBoundary()
+                writePhrase(phrase, track: source, [5])             // Producer cannot write frozen memory.
+                done.resume()
+            }
+        }
         XCTAssertEqual(phrase.takeFrozen()?.left, [1, 2, 3, 4])
     }
 
     private func feed(_ phrase: RecentInstrumentPhrase, track: TrackID, _ samples: [Float]) {
-        Self.write(phrase, track: track, samples)
+        writePhrase(phrase, track: track, samples)
     }
+}
 
-    private static func write(_ phrase: RecentInstrumentPhrase, track: TrackID, _ samples: [Float]) {
-        let negative = samples.map { -$0 }
-        samples.withUnsafeBufferPointer { left in
-            negative.withUnsafeBufferPointer { right in
-                guard let l = left.baseAddress, let r = right.baseAddress else { return }
-                phrase.append(source: track, left: l, right: r, frames: samples.count)
-            }
+private func writePhrase(_ phrase: RecentInstrumentPhrase, track: TrackID, _ samples: [Float]) {
+    let negative = samples.map { -$0 }
+    samples.withUnsafeBufferPointer { left in
+        negative.withUnsafeBufferPointer { right in
+        guard let l = left.baseAddress, let r = right.baseAddress else { return }
+        phrase.append(source: track, left: l, right: r, frames: samples.count)
         }
     }
 }
