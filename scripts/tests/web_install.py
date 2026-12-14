@@ -8,6 +8,9 @@ import subprocess
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from threading import Thread
+import math
+import struct
+import wave
 from playwright.sync_api import sync_playwright, expect
 
 DOCS = Path(__file__).resolve().parents[2] / 'docs'
@@ -52,6 +55,73 @@ def expect_echoel_brand(page, control):
     assert 'Atkinson Hyperlegible' in actual['font'], actual
     assert brand_font_faces(page) == [True, True]
     assert min(actual['width'], actual['height']) >= 44, actual
+
+
+def exercise_wav_loop(page, host, temp):
+    source = temp / "input.wav"
+    rate = 16000
+    frames = b"".join(struct.pack("<hh", int(14000 * math.sin(2 * math.pi * 220 * i / rate)),
+                                 int(8500 * math.sin(2 * math.pi * 330 * i / rate)))
+                      for i in range(rate))
+    with wave.open(str(source), "wb") as file:
+        file.setparams((2, 2, rate, 0, "NONE", "not compressed"))
+        file.writeframes(frames)
+    page.get_by_role('link', name='Open a WAV and play a loop').click()
+    expect(page.get_by_role('heading', name='WAV Loop')).to_be_visible()
+    expect_echoel_brand(page, '#audio')
+    page.locator('#audio').set_input_files({
+        'name': 'bad.wav', 'mimeType': 'audio/wav', 'buffer': b'not a wave'})
+    expect(page.locator('#status')).to_contain_text('Invalid WAV size')
+    expect(page.locator('#play')).to_be_disabled()
+    page.locator('#audio').set_input_files(source)
+    expect(page.locator('#file-info')).to_contain_text('16000 Hz · stereo')
+    page.locator('#start').fill('0.25')
+    page.locator('#end').fill('0.75')
+    page.evaluate("""() => {
+        const original = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            original.apply(this, args);
+            window.observedLoop = [this.loop, this.loopEnd, this.buffer.length,
+                this.buffer.sampleRate, this.buffer.numberOfChannels,
+                this.buffer.getChannelData(1).some(sample => sample !== 0)];
+        };
+    }""")
+    page.get_by_role('button', name='Play loop').click()
+    expect(page.locator('#status')).to_have_text('Playing loop.')
+    assert page.evaluate('window.observedLoop') == [True, 0.5, 8000, rate, 2, True]
+    page.locator('#end').fill('0.8')
+    expect(page.locator('#status')).to_contain_text('Stopped')
+    expect(page.get_by_role('button', name='Play loop')).to_be_enabled()
+    page.get_by_text('Audition eight slices', exact=True).click()
+    pad = page.get_by_role('button', name='Play slice 8 of 8')
+    assert pad.bounding_box()['height'] >= 44
+    pad.press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
+    expect(page.locator('#start')).to_have_value('0.25')
+    expect(page.locator('#end')).to_have_value('0.8')
+    page.locator('#end').fill('0.1')
+    page.get_by_role('button', name='Prepare WAV').click()
+    expect(page.locator('#status')).to_contain_text('end after start')
+    expect(page.locator('#download')).to_be_hidden()
+    page.locator('#end').fill('0.75')
+    page.get_by_role('button', name='Prepare WAV').click()
+    with page.expect_download() as save:
+        page.get_by_role('link', name='Save WAV').click()
+    exported = temp / "export.wav"
+    save.value.save_as(exported)
+    with wave.open(str(exported), "rb") as file:
+        assert (file.getnchannels(), file.getsampwidth(), file.getframerate(), file.getnframes()) == (2, 2, rate, 8000)
+        assert file.readframes(8000) == frames[4000 * 4:12000 * 4]
+    # The origin was stopped before the first visit to WAV Loop. A second offline
+    # navigation and native file selection must play the exact export, not the original.
+    page.reload()
+    page.locator('#audio').set_input_files(exported)
+    expect(page.locator('#file-info')).to_contain_text('0.500 s')
+    page.get_by_role('button', name='Play loop').click()
+    expect(page.locator('#status')).to_have_text('Playing loop.')
+    page.get_by_role('button', name='Stop', exact=True).click()
+    expect(page.locator('#status')).to_have_text('Playback stopped.')
 
 
 def main():
@@ -141,6 +211,7 @@ def main():
         page.goto(host + '/echoelai/studio.html')
         expect(page.locator('#open-zip')).to_be_visible()
         expect_echoel_brand(page, '#open-zip')
+        exercise_wav_loop(page, host, Path(tmp))
         page.goto(host + '/echoelai/rehearsal.html')
         expect(page.locator('#prepare')).to_be_visible()
         expect_echoel_brand(page, '#prepare')
