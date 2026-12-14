@@ -27,3 +27,20 @@ app button, user recording, upload, external dependency, or release change in th
    buffer/event identity with independently decoded attached media, one-step Undo, project
    save/reopen, stale/expired proposal rejection, no output during recording or streaming, and
    source file byte equality. Do not distribute proprietary samples or claim public product use.
+
+## Portable audition handoff
+
+The Engine's `WaterKitAudition` joins a native BreakSlicing proposal and exact left/right PCM
+with a document generation. It validates the decoded frame count and rate, prebuilds the same
+SampleBuffer shape that PreviewPlayer consumes, and retains the original four prepared pads
+for an eventual explicit commit. A new song generation or changed sampler invalidates both.
+This is a metadata and context check, not a byte hash of a changed file; the future decoder
+must read a stable package file and fail on decode short-read/replacement.
+
+Do not enqueue this private preview on the current App's shared AVAudio source node. The
+existing live-stream tap is attached to that node, downstream of PreviewPlayer. A UI guard
+alone cannot establish that a preview is absent from the first packet of a concurrent stream
+start. Before adding the App button, provide and test a local monitor output not connected to
+that tap. Drive an independent stream sink while transitioning the stream and play all four
+pads; compare its samples against the same song without audition. Keep the existing transport,
+recording, route-change and background checks, and test hardware output and VoiceOver.
