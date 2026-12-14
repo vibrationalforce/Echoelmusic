@@ -122,7 +122,9 @@ struct ClipEditorView: View {
                          drumKit: track.instrument.device == .drums, audition: audition, selected: $stepSelection)
         } else if let track, let clip = editedClip(track) {
             PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
-                      snap: snap, audition: audition, selected: $rollSelection)
+                      snap: snap, audition: audition, auditionChord: auditionChord,
+                      canAuditionChord: hearNotes && !recording.isRecording, stopAudition: engine.stopAudition,
+                      selected: $rollSelection)
         } else if let track, clipID == nil {
             emptyState(track)
         } else if track != nil {
@@ -224,6 +226,11 @@ struct ClipEditorView: View {
     private func audition(_ pitch: Int, _ velocity: Int) {
         guard hearNotes, !recording.isRecording else { return }
         engine.audition(track: trackID, pitch: pitch, velocity: velocity)
+    }
+
+    private func auditionChord(_ pitches: [Int]) {
+        guard hearNotes, !recording.isRecording else { return }
+        engine.audition(track: trackID, pitches: pitches, velocity: 86, duration: .milliseconds(520))
     }
 
     /// Whether the bottom bar shows: on the Notes or Steps page of a note clip (not audio).
@@ -363,6 +370,9 @@ struct PianoRoll: View {
     var snap: SnapGrid = .standard
     var canvas = EditorCanvasZoom(.notes)
     let audition: (Int, Int) -> Void
+    let auditionChord: ([Int]) -> Void
+    let canAuditionChord: Bool
+    let stopAudition: () -> Void
 
     @ScaledMetric(relativeTo: .caption) private var baseRowHeight: CGFloat = 18
     @ScaledMetric(relativeTo: .caption) private var keyWidth: CGFloat = 52
@@ -382,6 +392,12 @@ struct PianoRoll: View {
     /// What the last Revoice said, with the notes it left: shown above the tools while the clip
     /// still holds exactly those notes, so it never describes an edit since.
     @State private var revoiceNote: (text: String, notes: [Note])?
+    private struct ChordComparison: Identifiable {
+        let chord: ChordSuggest.Chord
+        var id: [Int] { chord.pitchClasses }
+    }
+    @State private var chordComparison: ChordComparison?
+    @State private var inversionChoice: ChordSuggest.Inversion = .root
     /// Quantize's swing, kept on this device: 0, 0.25, 0.5 or 0.75.
     @AppStorage(PianoRoll.swingKey) private var swing = 0.0
     /// The last Idea on the chosen notes, so Again can replace it with the next seed's.
@@ -446,6 +462,9 @@ struct PianoRoll: View {
                     Button("Done") { showsNoteDetails = false }
                 }.padding(Theme.Space.s).background(Theme.Color.surface)
             }
+        }
+        .sheet(item: $chordComparison, onDismiss: stopAudition) { comparison in
+            inversionSheet(comparison.chord)
         }
         // Delete, the arrows, Copy and Paste on a hardware keyboard; inside the pad's host, so the
         // keys stand still while it types.
@@ -926,6 +945,14 @@ struct PianoRoll: View {
                     ForEach(chords, id: \.pitchClasses) { chord in
                         Button(chordTitle(chord, in: context)) { insert(chord) }
                     }
+                    Menu("Compare Inversions") {
+                        ForEach(chords, id: \.pitchClasses) { chord in
+                            Button(chordTitle(chord, in: context)) {
+                                inversionChoice = .root
+                                chordComparison = ChordComparison(chord: chord)
+                            }
+                        }
+                    }
                 }
             }
             Section("Your chords — three or more notes together") {
@@ -943,6 +970,64 @@ struct PianoRoll: View {
     }
 
     private static let suggestedChords = 6
+
+    private func inversionSheet(_ chord: ChordSuggest.Chord) -> some View {
+        let context = store.project.context
+        let current = store.project.clip(clip.id)
+        let place = current.map { ChordSuggest.position(in: $0, context: context) }
+        let hasRoom = current.map { target in place.map { $0.start < target.length } ?? false } ?? false
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                Text(chordTitle(chord, in: context))
+                    .font(.title2)
+                    .accessibilityAddTraits(.isHeader)
+                Text(canAuditionChord
+                     ? "Tap a voicing to hear and select it. Only Insert adds notes."
+                     : "Preview is off. Turn on Hear Notes and stop recording to listen.")
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(ChordSuggest.Inversion.allCases) { choice in
+                    if let place, let pitches = ChordSuggest.inversion(choice, of: chord, after: place.sounding) {
+                        let bass = pitches.first.flatMap { chord.spelledTone($0) }
+                        let bassName = bass.map { NoteNaming.english.name(of: $0) }
+                        let bassSpoken = bass.map { NoteNaming.english.spokenName(of: $0) }
+                        Button {
+                            inversionChoice = choice
+                            auditionChord(pitches)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(choice.title)
+                                    if let bassName { Text("Bass: \(bassName)").font(.caption) }
+                                }
+                                Spacer()
+                                Image(systemName: inversionChoice == choice ? "checkmark.circle.fill" : "speaker.wave.2")
+                                    .accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel(choice.title)
+                        .accessibilityValue(bassSpoken.map { "Bass: \($0)" } ?? "")
+                        .accessibilityHint(canAuditionChord ? "Previews and selects this voicing." : "Selects this voicing.")
+                        .accessibilityAddTraits(inversionChoice == choice ? .isSelected : [])
+                    }
+                }
+                if !hasRoom { Text("No room after the last note.").font(.caption) }
+                Button("Insert \(inversionChoice.title)") {
+                    stopAudition()
+                    if insert(chord, inversion: inversionChoice) { chordComparison = nil }
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+                .disabled(!hasRoom)
+                Button("Close") { chordComparison = nil }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+            }
+            .padding(Theme.Space.m)
+        }
+    }
 
     /// Strum: the chords' notes one after another, lowest first (down) or highest first (up), over
     /// a 1/128, 1/64 or 1/32 note; each note still ends where it ended (`Strum`). On the chosen
@@ -1058,19 +1143,28 @@ struct PianoRoll: View {
         return outside.isEmpty ? chord.name : "\(chord.name) — borrowed, \(outside.joined(separator: " ")) outside the scale"
     }
 
-    private func insert(_ chord: ChordSuggest.Chord) {
+    @discardableResult
+    private func insert(_ chord: ChordSuggest.Chord, inversion: ChordSuggest.Inversion? = nil) -> Bool {
         let context = store.project.context
-        let meter = store.project.clipMeter(clip.id)
-        let start = ChordSuggest.position(in: clip, context: context).start
-        guard let command = ChordSuggest.insert(chord, in: clip, context: context, length: meter.ticksPerBar(at: start)) else {
-            return announce("No room after the last note.")
+        guard let current = store.project.clip(clip.id) else {
+            announce("This clip was deleted.", urgent: true)
+            return false
+        }
+        let meter = store.project.clipMeter(current.id)
+        let start = ChordSuggest.position(in: current, context: context).start
+        guard let command = ChordSuggest.insert(chord, in: current, context: context,
+                                                length: meter.ticksPerBar(at: start), inversion: inversion) else {
+            announce("No room after the last note.")
+            return false
         }
         do {
             try store.perform([command], title: "Chord")
             let place = NoteEditing.spokenPosition(start, meter: meter, grid: NoteEditing.spokenStep(for: grid))
             announce("Added \(chord.name), \(place).")
+            return true
         } catch {
             announce("The chord could not be added.", urgent: true)
+            return false
         }
     }
 

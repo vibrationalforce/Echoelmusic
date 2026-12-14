@@ -64,6 +64,38 @@ final class ChordSuggestTests: XCTestCase {
         XCTAssertNil(full, "no room after the last note")
     }
 
+    func testInversionsKeepTheSameTonesAndInsertExactlyTheAuditionedNotes() throws {
+        var clip = Clip(name: "Voicing comparison", length: 1_500)
+        clip.notes = [60, 64, 67].map { Note(pitch: $0, velocity: 100, start: 0, length: 960) }
+        let chord = try XCTUnwrap(ChordSuggest.candidates(in: cMajor).first { $0.name == "C" })
+        let place = ChordSuggest.position(in: clip, context: cMajor)
+        for (index, choice) in ChordSuggest.Inversion.allCases.enumerated() {
+            let heard = try XCTUnwrap(ChordSuggest.inversion(choice, of: chord, after: place.sounding))
+            XCTAssertEqual(Set(heard.map(ChordSuggest.pitchClass)), Set(chord.pitchClasses))
+            XCTAssertEqual(heard.first.map(ChordSuggest.pitchClass), chord.pitchClasses[index])
+            XCTAssertEqual(heard, heard.sorted())
+            let command = try XCTUnwrap(ChordSuggest.insert(chord, in: clip, context: cMajor,
+                                                            length: 960, inversion: choice))
+            guard case let .addNotes(id, notes) = command else { return XCTFail("Expected one note-add command") }
+            XCTAssertEqual(id, clip.id)
+            XCTAssertEqual(notes.map(\.pitch), heard)
+            XCTAssertTrue(notes.allSatisfy { $0.start == 960 && $0.length == 540 })
+        }
+        XCTAssertEqual(clip.notes.count, 3, "comparing pitches creates no notes")
+    }
+
+    func testInversionsStayInRangeAtBothMIDIEdges() throws {
+        for chord in ChordSuggest.candidates(in: cMajor) {
+            for (index, choice) in ChordSuggest.Inversion.allCases.enumerated() {
+                for edge in [Note.pitchRange.lowerBound, Note.pitchRange.upperBound] {
+                    let heard = try XCTUnwrap(ChordSuggest.inversion(choice, of: chord, after: [edge]))
+                    XCTAssertTrue(heard.allSatisfy(Note.pitchRange.contains))
+                    XCTAssertEqual(heard.first.map(ChordSuggest.pitchClass), chord.pitchClasses[index])
+                }
+            }
+        }
+    }
+
     // MARK: The chords of every scale (TH-5)
 
     /// The names of the scale's own chords on `root`, in the scale's order.
