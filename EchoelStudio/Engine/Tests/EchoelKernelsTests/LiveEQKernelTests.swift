@@ -18,8 +18,8 @@ final class LiveEQKernelTests: XCTestCase {
     /// The kernel holds every value as a Float; the expected unit gets the same.
     private func held(_ value: Double) -> Double { Double(Float(value)) }
 
-    private func play(_ process: (UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>, Int) -> Void) -> [Float] {
-        var l = tone, r = tone
+    private func play(sideOnly: Bool = false, _ process: (UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>, Int) -> Void) -> [Float] {
+        var l = tone, r = sideOnly ? tone.map { -$0 } : tone
         l.withUnsafeMutableBufferPointer { a in
             r.withUnsafeMutableBufferPointer { b in
                 guard let x = a.baseAddress, let y = b.baseAddress else { return }
@@ -35,11 +35,36 @@ final class LiveEQKernelTests: XCTestCase {
             expected += ["band\(band)Shape", "band\(band)Frequency", "band\(band)Gain", "band\(band)Q", "band\(band)Place"]
         }
         expected += ["lowCutFrequency", "lowCutSlope", "highCutFrequency", "highCutSlope", "output"]
-        XCTAssertEqual(EffectKernel.parameters(for: .liveEQ).map(\.identifier), expected, "a saved insert stores its values by address")
+        let parameters = EffectKernel.parameters(for: .liveEQ)
+        XCTAssertEqual(Array(parameters.prefix(expected.count)).map(\.identifier), expected)
+        XCTAssertEqual(parameters.dropFirst(expected.count).map(\.identifier), (1...6).map { "band\($0)MidSideFocus" })
+        XCTAssertTrue(parameters.dropFirst(expected.count).allSatisfy { $0.defaultValue == 0 })
         let kernel = EffectKernel(effect: .liveEQ, sampleRate: rate)
         let input = tone
         let out = play { kernel.process(left: $0, right: $1, frames: $2) }
         XCTAssertEqual(out.map(\.bitPattern), input.map(\.bitPattern), "every gain at 0 and both cuts off: the sound as it came")
+    }
+
+    func testFocusChangesOnlyTheEQCorrection() {
+        func render(focus: Float, sideOnly: Bool) -> [Float] {
+            let kernel = EffectKernel(effect: .liveEQ, sampleRate: rate)
+            let gain = kernel.parameters.firstIndex { $0.identifier == "band4Gain" }!
+            let focusAddress = kernel.parameters.firstIndex { $0.identifier == "band4MidSideFocus" }!
+            kernel.setParameter(gain, 12)
+            kernel.setParameter(focusAddress, focus)
+            XCTAssertTrue(EffectKernel.canRamp(.liveEQ, focusAddress))
+            XCTAssertEqual(kernel.latencySeconds, 0)
+            return play(sideOnly: sideOnly) { kernel.process(left: $0, right: $1, frames: $2) }
+        }
+        let dry = tone, full = render(focus: 0, sideOnly: false)
+        XCTAssertNotEqual(full, dry)
+        XCTAssertEqual(render(focus: 1, sideOnly: false), dry, "Side EQ delta does not change mono")
+        XCTAssertEqual(render(focus: -1, sideOnly: true), dry, "Mid EQ delta does not change pure side")
+        XCTAssertEqual(render(focus: -1, sideOnly: false), full)
+        XCTAssertEqual(render(focus: 1, sideOnly: true), full)
+        let half = render(focus: 0.5, sideOnly: false)
+        let worst = zip(zip(half, dry), full).map { abs($0.0.0 - ($0.0.1 + $0.1) / 2) }.max() ?? 1
+        XCTAssertLessThan(worst, 1e-6)
     }
 
     func testTheKernelHandsItsControlsToTheUnitAndReportsNoWait() {
