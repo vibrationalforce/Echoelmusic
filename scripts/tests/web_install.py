@@ -84,6 +84,10 @@ def exercise_wav_loop(page, host, temp):
             window.observedLoop = [this.loop, this.loopEnd, this.buffer.length,
                 this.buffer.sampleRate, this.buffer.numberOfChannels,
                 this.buffer.getChannelData(1).some(sample => sample !== 0)];
+            // Int16 values scale exactly in Float32, so both full channels can
+            // be compared without tolerances or analyser timing.
+            window.observedPCM = Array.from({length: this.buffer.numberOfChannels}, (_, c) =>
+                Array.from(this.buffer.getChannelData(c), sample => sample * 32768));
         };
     }""")
     page.get_by_role('button', name='Play loop').click()
@@ -100,6 +104,52 @@ def exercise_wav_loop(page, host, temp):
     assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
     expect(page.locator('#start')).to_have_value('0.25')
     expect(page.locator('#end')).to_have_value('0.8')
+    def expect_pad_pcm(start, end):
+        stereo = list(struct.iter_unpack("<hh", frames[start * 4:end * 4]))
+        expected = [list(samples) for samples in zip(*stereo)]
+        actual = page.evaluate('window.observedPCM')
+        for channel in range(2):
+            assert actual[channel] == expected[channel], (
+                f"slice [{start}, {end}) channel {channel}: incorrect PCM")
+
+    expect_pad_pcm(11700, 12800)
+
+    def save_prepared_wav(filename):
+        with page.expect_download() as save:
+            page.get_by_role('link', name='Save WAV').click()
+        path = temp / filename
+        save.value.save_as(path)
+        return path
+
+    page.get_by_role('button', name='Prepare WAV').click()
+    before = save_prepared_wav('before-cut.wav')
+    with wave.open(str(before), "rb") as file:
+        assert (file.getnchannels(), file.getsampwidth(), file.getframerate(), file.getnframes()) == (2, 2, rate, 8800)
+        assert file.readframes(8800) == frames[4000 * 4:12800 * 4]
+
+    page.get_by_label('Boundary after slice').select_option('7')
+    boundary_time = page.get_by_label('Boundary time (seconds)')
+    boundary_time.fill('0.81')
+    page.get_by_role('button', name='Apply boundary').click()
+    expect(page.locator('#status')).to_contain_text('strictly between')
+    boundary_time.fill('0.7')
+    page.get_by_role('button', name='Apply boundary').click()
+    expect(page.locator('#status')).to_have_text('Boundary after slice 7 moved.')
+    pad.press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    assert page.evaluate('window.observedLoop') == [False, 0, 1600, rate, 2, True]
+    expect_pad_pcm(11200, 12800)
+    page.get_by_role('button', name='Play slice 7 of 8').press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 7 finished.')
+    expect_pad_pcm(10600, 11200)
+    expect(page.locator('#start')).to_have_value('0.25')
+    expect(page.locator('#end')).to_have_value('0.8')
+    assert save_prepared_wav('after-cut.wav').read_bytes() == before.read_bytes()
+    page.get_by_role('button', name='Reset to equal slices').click()
+    pad.press('Enter')
+    expect(page.locator('#status')).to_have_text('Slice 8 finished.')
+    assert page.evaluate('window.observedLoop') == [False, 0, 1100, rate, 2, True]
+    expect_pad_pcm(11700, 12800)
     page.locator('#end').fill('0.1')
     page.get_by_role('button', name='Prepare WAV').click()
     expect(page.locator('#status')).to_contain_text('end after start')
@@ -122,6 +172,117 @@ def exercise_wav_loop(page, host, temp):
     expect(page.locator('#status')).to_have_text('Playing loop.')
     page.get_by_role('button', name='Stop', exact=True).click()
     expect(page.locator('#status')).to_have_text('Playback stopped.')
+    exercise_file_read_order(page, temp, source, rate)
+    exercise_delayed_transport_stop(page, exported)
+
+
+def exercise_delayed_transport_stop(page, source):
+    page.reload()
+    page.locator('#audio').set_input_files(source)
+    expect(page.locator('#file-info')).to_contain_text('0.500 s')
+    page.evaluate("""() => {
+        const prototype = (window.AudioContext || window.webkitAudioContext).prototype;
+        const resume = prototype.resume;
+        prototype.resume = function (...args) {
+            const resumed = resume.apply(this, args);
+            prototype.resume = resume;
+            return new Promise((resolve, reject) => {
+                window.finishPendingResume = async () => {
+                    // Keeping the browser's real resume honours normal user activation.
+                    try { resolve(await resumed); } catch (error) { reject(error); }
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                };
+            });
+        };
+        window.sourceStarts = 0;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            start.apply(this, args);
+            window.sourceStarts++;
+        };
+    }""")
+    play = page.get_by_role('button', name='Play loop')
+    stop = page.get_by_role('button', name='Stop', exact=True)
+    play.press('Enter')
+    page.wait_for_function("() => typeof window.finishPendingResume === 'function'")
+    expect(play).to_be_disabled()
+    stop.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playback stopped.')
+    page.evaluate('() => window.finishPendingResume()')
+    assert page.evaluate('window.sourceStarts') == 0, 'Audio started after Stop cancelled the pending Play'
+    assert page.locator('#status').inner_text() == 'Playback stopped.'
+    expect(play).to_be_enabled()
+    expect(stop).to_be_disabled()
+    play.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playing loop.')
+    assert page.evaluate('window.sourceStarts') == 1
+    stop.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playback stopped.')
+
+
+def exercise_file_read_order(page, temp, slow_source, rate):
+    newest = temp / "newest.wav"
+    samples = [(i % 2048 - 1200, 1000 - i % 1024) for i in range(3200)]
+    newest_pcm = b"".join(struct.pack("<hh", left, right) for left, right in samples)
+    with wave.open(str(newest), "wb") as file:
+        file.setparams((2, 2, rate, 0, "NONE", "not compressed"))
+        file.writeframes(newest_pcm)
+    page.evaluate("""slowName => {
+        const original = File.prototype.arrayBuffer;
+        File.prototype.arrayBuffer = function (...args) {
+            if (this.name !== slowName) return original.apply(this, args);
+            const file = this;
+            return new Promise((resolve, reject) => {
+                window.finishSlowRead = async fail => {
+                    delete window.finishSlowRead;
+                    if (fail) reject(new Error('synthetic stale read failure'));
+                    else {
+                        try { resolve(await original.apply(file, args)); }
+                        catch (error) { reject(error); }
+                    }
+                    // Observe the application after the pending continuation has run.
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                };
+            });
+        };
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            start.apply(this, args);
+            window.newestPlayed = Array.from({length: this.buffer.numberOfChannels}, (_, c) =>
+                Array.from(this.buffer.getChannelData(c), sample => sample * 32768));
+        };
+    }""", slow_source.name)
+    audio = page.locator('#audio')
+    download = page.get_by_role('link', name='Save WAV')
+    for fail in (False, True):
+        # A previous export must disappear immediately when a different file starts loading.
+        page.get_by_role('button', name='Prepare WAV').click()
+        expect(download).to_be_visible()
+        audio.set_input_files(slow_source)
+        page.wait_for_function("() => typeof window.finishSlowRead === 'function'")
+        expect(download).to_be_hidden()
+        expect(page.get_by_role('button', name='Play loop')).to_be_disabled()
+        audio.set_input_files(newest)
+        expect(page.locator('#file-info')).to_contain_text('0.200 s')
+        ready = page.locator('#status').inner_text()
+        assert 'WAV ready' in ready
+        page.evaluate("fail => window.finishSlowRead(fail)", fail)
+        assert '0.200 s' in page.locator('#file-info').inner_text(), 'A stale WAV read replaced the newest file'
+        assert page.locator('#status').inner_text() == ready, 'A stale WAV failure replaced the newest status'
+        expect(page.locator('#start')).to_have_value('0')
+        expect(page.locator('#end')).to_have_value('0.2')
+        page.get_by_role('button', name='Play loop').click()
+        expect(page.locator('#status')).to_have_text('Playing loop.')
+        assert page.evaluate('window.newestPlayed') == [list(channel) for channel in zip(*samples)]
+        page.get_by_role('button', name='Stop', exact=True).click()
+        page.get_by_role('button', name='Prepare WAV').click()
+        with page.expect_download() as save:
+            download.click()
+        path = temp / f'newest-read-{fail}.wav'
+        save.value.save_as(path)
+        with wave.open(str(path), "rb") as file:
+            assert (file.getnchannels(), file.getsampwidth(), file.getframerate(), file.getnframes()) == (2, 2, rate, len(samples))
+            assert file.readframes(len(samples)) == newest_pcm
 
 
 def main():
