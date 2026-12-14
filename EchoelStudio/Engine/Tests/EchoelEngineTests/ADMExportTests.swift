@@ -1,6 +1,9 @@
 import EchoelCore
 import EchoelDSP
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 import XCTest
 @testable import EchoelEngine
 
@@ -137,6 +140,136 @@ final class ADMExportTests: XCTestCase {
         XCTAssertEqual(Double(value) / 8_388_607, 0.25, accuracy: 0.002, "a fifth of a bar in, the LFO would pan it right")
     }
 
+
+    func testOptInKeepsAnAntiphaseStereoTrackAndPreservesLegacyMaps() throws {
+        var s = try song()
+        let media = try XCTUnwrap(s.samples.keys.first)
+        let a = [Float](repeating: 0.25, count: 24_000)
+        s.samples[media] = try XCTUnwrap(SampleBuffer(left: a, right: a.map { -$0 }, sampleRate: 48_000))
+        try Command.setSpatialPosition(track: s.loop, position: .init(azimuth: 179, elevation: 22, distance: 0.6))
+            .apply(to: &s.project)
+        let place = try folder()
+        let (old, monoBytes) = try export(s, in: place)
+        let url = place.appendingPathComponent("paired.wav")
+        let layout = try XCTUnwrap(ADMExport.export(s.project, title: "Song", samples: s.samples,
+                                                     stereoObjectTracks: [s.loop],
+                                                     scratch: place.appendingPathComponent("paired"), to: url))
+        XCTAssertEqual(old.channelCount, 5)
+        XCTAssertEqual(layout.channelCount, 6)
+        XCTAssertEqual(layout.objects.map(\.name), ["Keys", "Lead", "Loop L", "Loop R"])
+        XCTAssertTrue(layout.hasBed)
+        XCTAssertEqual(layout.objects[2].blocks.first?.azimuth, 180)
+        XCTAssertEqual(layout.objects[3].blocks.first?.azimuth, 178)
+        XCTAssertEqual(layout.objects[2].blocks.first?.elevation, 22)
+        XCTAssertEqual(layout.objects[3].blocks.first?.distance, 0.6)
+        XCTAssertEqual(layout.objects[2].number, old.objects[2].number)
+        XCTAssertEqual(layout.objects[0], old.objects[0])
+        XCTAssertEqual(layout.objects[1], old.objects[1])
+
+        // Independently decode signed PCM, track-index rows and XML references, without
+        // regenerating the output through the writer under test.
+        let mono = try XCTUnwrap(RIFFChunks(monoBytes))
+        let file = try XCTUnwrap(RIFFChunks(Data(contentsOf: url)))
+        func data(_ f: RIFFChunks, _ id: String) throws -> Data { try XCTUnwrap(f.chunk(id)) }
+        let monoPCM = [UInt8](try data(mono, "data"))
+        let stereoPCM = [UInt8](try data(file, "data"))
+        XCTAssertEqual(try data(file, "fmt ").le16(2), 6)
+        XCTAssertEqual(monoPCM.count / 15, stereoPCM.count / 18)
+        func sample(_ bytes: [UInt8], width: Int, at: Int, channel: Int) -> Int32 {
+            let i = (at * width + channel) * 3
+            let raw = Int32(bytes[i]) | Int32(bytes[i + 1]) << 8 | Int32(bytes[i + 2]) << 16
+            return raw & 0x80_0000 != 0 ? raw - 0x100_0000 : raw
+        }
+        let frame = 10_000
+        XCTAssertEqual(sample(monoPCM, width: 5, at: frame, channel: 4), 0)
+        let splitL = sample(stereoPCM, width: 6, at: frame, channel: 4)
+        let splitR = sample(stereoPCM, width: 6, at: frame, channel: 5)
+        XCTAssertEqual(Double(splitL) / 8_388_607, Double(0.25) * 0.5.squareRoot(), accuracy: 0.002)
+        XCTAssertEqual(splitL, -splitR)
+        for i in [750, 2_500, 10_000, 20_000, 35_000] {
+            for c in 0..<4 {
+                XCTAssertEqual(sample(monoPCM, width: 5, at: i, channel: c),
+                               sample(stereoPCM, width: 6, at: i, channel: c), "same bed or unselected object")
+            }
+        }
+        let oldCHNA = try data(mono, "chna")
+        let chna = try data(file, "chna")
+        XCTAssertEqual(chna.le16(0), 6)
+        XCTAssertEqual(chna.le16(2), 6)
+        XCTAssertEqual(chna.count, 4 + 40 * 6)
+        XCTAssertEqual(chna[4..<204], oldCHNA[4..<204], "original channel rows are byte-for-byte unchanged")
+        XCTAssertEqual(chna.le16(204), 6)
+        let uid = String(decoding: chna[206..<218], as: UTF8.self)
+        XCTAssertEqual(uid, "ATU_00000006")
+        let x = try references(in: data(file, "axml"))
+        let base = try references(in: data(mono, "axml"))
+        XCTAssertEqual(x["Loop L"]?.id, base["Loop"]?.id)
+        XCTAssertEqual(x["Loop L"]?.uids, ["ATU_00000005"])
+        XCTAssertEqual(x["Loop R"]?.uids, [uid])
+        XCTAssertNotEqual(x["Loop L"]?.id, x["Loop R"]?.id)
+        XCTAssertEqual(x["Keys"]?.id, base["Keys"]?.id)
+        XCTAssertEqual(x["Lead"]?.uids, base["Lead"]?.uids)
+        XCTAssertEqual(x["Bed"]?.uids, ["ATU_00000001", "ATU_00000002"])
+    }
+
+    func testStereoPlanKeepsOneScratchFilePerPartAndRefusesAnInvalidChoiceOrIncompleteScratch() throws {
+        let s = try song()
+        for excluded in [TrackID(), s.room] {
+            XCTAssertThrowsError(try ADMExport.plan(for: s.project, samples: s.samples,
+                                                      stereoObjectTracks: [excluded])) {
+                XCTAssertEqual($0 as? ADMExport.ExportError, .invalidStereoObjectSelection)
+            }
+        }
+        let plan = try XCTUnwrap(ADMExport.plan(for: s.project, samples: s.samples,
+                                                 stereoObjectTracks: [s.keys, s.loop]))
+        XCTAssertEqual(plan.parts.map(\.track), [s.keys, s.lead, s.loop, s.room])
+        XCTAssertEqual(plan.parts.compactMap(\.rightObject), [3, 4])
+        let layout = ADMExport.layout(plan, title: "Song", frameCount: 2, sampleRate: 48_000)
+        XCTAssertEqual(layout.channelCount, 7)
+        let place = try folder()
+        let output = place.appendingPathComponent("no-partial.wav")
+        let parts = try plan.parts.indices.map { index -> URL in
+            let part = place.appendingPathComponent("\(index).f32")
+            try Data(repeating: 0, count: index == 2 ? 8 : 16).write(to: part)
+            return part
+        }
+        XCTAssertThrowsError(try ADMExport.assemble(plan, layout: layout, partFiles: parts,
+                                                     frameCount: 2, to: output)) {
+            XCTAssertEqual($0 as? ADMExport.ExportError, .incompleteStereoStem)
+        }
+        XCTAssertThrowsError(try IAMFExport.assemble(plan, title: "Song", partFiles: parts,
+                                                      frameCount: 2, to: output))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+    }
+
+    func testStereoSplitRetainsAutomatedCenterAndTiming() throws {
+        let s = try song()
+        let legacy = try XCTUnwrap(ADMExport.plan(for: s.project, samples: s.samples))
+        let paired = try XCTUnwrap(ADMExport.plan(for: s.project, samples: s.samples,
+                                                   stereoObjectTracks: [s.lead]))
+        let base = ADMExport.layout(legacy, title: "Song", frameCount: 108_000, sampleRate: 48_000).objects[1].blocks
+        let actual = ADMExport.layout(paired, title: "Song", frameCount: 108_000, sampleRate: 48_000).objects
+        XCTAssertGreaterThan(base.count, 2)
+        XCTAssertEqual(actual[1].blocks.count, base.count)
+        XCTAssertEqual(actual[3].blocks.count, base.count)
+        for i in base.indices {
+            let left = actual[1].blocks[i], right = actual[3].blocks[i], point = base[i]
+            XCTAssertEqual(left.start, point.start)
+            XCTAssertEqual(right.duration, point.duration)
+            XCTAssertEqual(left.jumps, point.jumps)
+            XCTAssertEqual(right.jumps, point.jumps)
+            XCTAssertEqual((left.azimuth + right.azimuth) / 2, point.azimuth, accuracy: 1e-5)
+        }
+    }
+
+    private func references(in raw: Data) throws -> [String: ADMObjectReferences.Object] {
+        let parser = XMLParser(data: raw)
+        let reader = ADMObjectReferences()
+        parser.delegate = reader
+        XCTAssertTrue(parser.parse(), "the ADM XML is well-formed")
+        return reader.objects
+    }
+
     func testTheSameSongGivesTheSameBytes() throws {
         let s = try song()
         let place = try folder()
@@ -169,6 +302,41 @@ final class ADMExportTests: XCTestCase {
     func testAnEmptySongExportsNothing() throws {
         let place = try folder()
         XCTAssertNil(try ADMExport.export(Project(tempo: 120), title: "Empty", scratch: place, to: place.appendingPathComponent("x.wav")))
+    }
+}
+
+
+private final class ADMObjectReferences: NSObject, XMLParserDelegate {
+    struct Object {
+        let id: String
+        var uids: [String] = []
+    }
+
+    private(set) var objects: [String: Object] = [:]
+    private var currentName: String?
+    private var uidText: String?
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName qName: String?, attributes values: [String: String]) {
+        if name == "audioObject", let id = values["audioObjectID"], let title = values["audioObjectName"] {
+            currentName = title
+            objects[title] = Object(id: id)
+        } else if name == "audioTrackUIDRef", currentName != nil {
+            uidText = ""
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if uidText != nil { uidText?.append(string) }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName qName: String?) {
+        if name == "audioTrackUIDRef", let currentName, let uidText {
+            objects[currentName]?.uids.append(uidText.trimmingCharacters(in: .whitespacesAndNewlines))
+            self.uidText = nil
+        } else if name == "audioObject" {
+            currentName = nil
+        }
     }
 }
 
