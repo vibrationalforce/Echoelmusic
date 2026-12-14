@@ -173,6 +173,51 @@ def exercise_wav_loop(page, host, temp):
     page.get_by_role('button', name='Stop', exact=True).click()
     expect(page.locator('#status')).to_have_text('Playback stopped.')
     exercise_file_read_order(page, temp, source, rate)
+    exercise_delayed_transport_stop(page, exported)
+
+
+def exercise_delayed_transport_stop(page, source):
+    page.reload()
+    page.locator('#audio').set_input_files(source)
+    expect(page.locator('#file-info')).to_contain_text('0.500 s')
+    page.evaluate("""() => {
+        const prototype = (window.AudioContext || window.webkitAudioContext).prototype;
+        const resume = prototype.resume;
+        prototype.resume = function (...args) {
+            const resumed = resume.apply(this, args);
+            prototype.resume = resume;
+            return new Promise((resolve, reject) => {
+                window.finishPendingResume = async () => {
+                    // Keeping the browser's real resume honours normal user activation.
+                    try { resolve(await resumed); } catch (error) { reject(error); }
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                };
+            });
+        };
+        window.sourceStarts = 0;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            start.apply(this, args);
+            window.sourceStarts++;
+        };
+    }""")
+    play = page.get_by_role('button', name='Play loop')
+    stop = page.get_by_role('button', name='Stop', exact=True)
+    play.press('Enter')
+    page.wait_for_function("() => typeof window.finishPendingResume === 'function'")
+    expect(play).to_be_disabled()
+    stop.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playback stopped.')
+    page.evaluate('() => window.finishPendingResume()')
+    assert page.evaluate('window.sourceStarts') == 0, 'Audio started after Stop cancelled the pending Play'
+    assert page.locator('#status').inner_text() == 'Playback stopped.'
+    expect(play).to_be_enabled()
+    expect(stop).to_be_disabled()
+    play.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playing loop.')
+    assert page.evaluate('window.sourceStarts') == 1
+    stop.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playback stopped.')
 
 
 def exercise_file_read_order(page, temp, slow_source, rate):
