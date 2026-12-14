@@ -96,6 +96,26 @@ final class ChordSuggestTests: XCTestCase {
         }
     }
 
+    func testChosenInversionUndoesTogetherWithoutTouchingExistingNotes() async throws {
+        try await MainActor.run {
+            let context = MusicalContext(root: 0, scale: .major)
+            let store = ProjectStore()
+            let track = TrackID(), id = ClipID()
+            let original = Note(pitch: 60, velocity: 100, start: 0, length: 240)
+            try store.perform(.addTrack(id: track, name: "Keys", kind: .instrument, index: nil))
+            try store.perform(.createClip(track: track, id: id, name: "Compare", length: 3_840))
+            try store.perform(.addNotes(id, [original]))
+            let clip = try XCTUnwrap(store.project.clip(id))
+            let chord = try XCTUnwrap(ChordSuggest.candidates(in: context).first)
+            let command = try XCTUnwrap(ChordSuggest.insert(chord, in: clip, context: context,
+                                                            length: 960, inversion: .first))
+            try store.perform([command], title: "Chord")
+            XCTAssertEqual(store.project.clip(id)?.notes.count, 4)
+            store.undo()
+            XCTAssertEqual(store.project.clip(id)?.notes, [original])
+        }
+    }
+
     // MARK: The chords of every scale (TH-5)
 
     /// The names of the scale's own chords on `root`, in the scale's order.

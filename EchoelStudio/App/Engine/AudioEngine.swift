@@ -1608,6 +1608,7 @@ final class AudioEngine {
         // A wireless link a standing word kept unnamed is named now, before the take: Play does not
         // reconfigure a running engine, so no route change would say it.
         hintWirelessOutput()
+        if previewRelease != nil { stopAudition() }
         onPlay?()
         playingWhenServicesLost = false
         if let countIn {

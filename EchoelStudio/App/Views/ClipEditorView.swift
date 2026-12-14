@@ -123,7 +123,8 @@ struct ClipEditorView: View {
         } else if let track, let clip = editedClip(track) {
             PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
                       snap: snap, audition: audition, auditionChord: auditionChord,
-                      canAuditionChord: hearNotes && !recording.isRecording, stopAudition: engine.stopAudition,
+                      canAuditionChord: hearNotes && !recording.isRecording && !engine.isPlaying,
+                      stopAudition: engine.stopAudition,
                       selected: $rollSelection)
         } else if let track, clipID == nil {
             emptyState(track)
@@ -229,7 +230,7 @@ struct ClipEditorView: View {
     }
 
     private func auditionChord(_ pitches: [Int]) {
-        guard hearNotes, !recording.isRecording else { return }
+        guard hearNotes, !recording.isRecording, !engine.isPlaying else { return }
         engine.audition(track: trackID, pitches: pitches, velocity: 86, duration: .milliseconds(520))
     }
 
@@ -983,7 +984,7 @@ struct PianoRoll: View {
                     .accessibilityAddTraits(.isHeader)
                 Text(canAuditionChord
                      ? "Tap a voicing to hear and select it. Only Insert adds notes."
-                     : "Preview is off. Turn on Hear Notes and stop recording to listen.")
+                     : "To hear the choices, stop the transport and turn on Hear Notes.")
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(ChordSuggest.Inversion.allCases) { choice in
                     if let place, let pitches = ChordSuggest.inversion(choice, of: chord, after: place.sounding) {
