@@ -112,11 +112,21 @@ public enum WaterKit {
         var score = -Double.infinity
         let roles = Role.allCases
         let scores = roles.map { role in candidates.map { $0.score(role) } }
-        for a in candidates.indices {
+        // Classification can see sound outside the role's shorter output window. Test the
+        // exact filtered/faded window before assigning roles; do not allocate rejected pads.
+        let audible = try roles.map { role in
+            try candidates.map { candidate in
+                try Task.checkCancellation()
+                let used = renderRange(candidate.range, rate: sampleRate, role: role)
+                return shapedSamples(left, range: used, rate: sampleRate, role: role) { abs($0) >= audiblePeak }
+                    || shapedSamples(right, range: used, rate: sampleRate, role: role) { abs($0) >= audiblePeak }
+            }
+        }
+        for a in candidates.indices where audible[0][a] {
             try Task.checkCancellation()
-            for b in candidates.indices where b != a {
-                for c in candidates.indices where c != a && c != b {
-                    for d in candidates.indices where d != a && d != b && d != c {
+            for b in candidates.indices where b != a && audible[1][b] {
+                for c in candidates.indices where c != a && c != b && audible[2][c] {
+                    for d in candidates.indices where d != a && d != b && d != c && audible[3][d] {
                         let total = scores[0][a] + scores[1][b] + scores[2][c] + scores[3][d]
                         if total > score {
                             score = total
@@ -126,17 +136,17 @@ public enum WaterKit {
                 }
             }
         }
+        guard chosen.count == roles.count else { throw Failure.fewerThanFourAudibleSlices }
         var pads: [Pad] = []
         for (role, index) in zip(roles, chosen) {
             try Task.checkCancellation()
             let frames = candidates[index].range
             // Keep at most the role's budget and apply the same envelope and cap to both sides.
-            let used = frames.lowerBound..<Swift.min(frames.upperBound,
-                                                     frames.lowerBound + Int(role.maximumSeconds * sampleRate))
+            let used = renderRange(frames, rate: sampleRate, role: role)
             var l = render(left, range: used, rate: sampleRate, role: role)
             var r = render(right, range: used, rate: sampleRate, role: role)
             let peak = Swift.max(l.reduce(0) { Swift.max($0, abs($1)) }, r.reduce(0) { Swift.max($0, abs($1)) })
-            guard peak >= 0.000_1 else { throw Failure.fewerThanFourAudibleSlices }
+            guard peak >= audiblePeak else { throw Failure.fewerThanFourAudibleSlices }
             let gain = Swift.min(2, 0.707_9 / peak)
             for i in l.indices {
                 l[i] *= gain
@@ -170,7 +180,25 @@ public enum WaterKit {
         1 - exp(-2 * Double.pi * hertz / rate)
     }
 
+    private static let audiblePeak: Float = 0.000_1
+
+    private static func renderRange(_ frames: Range<Int>, rate: Double, role: Role) -> Range<Int> {
+        frames.lowerBound..<Swift.min(frames.upperBound, frames.lowerBound + Int(role.maximumSeconds * rate))
+    }
+
     private static func render(_ input: [Float], range: Range<Int>, rate: Double, role: Role) -> [Float] {
+        var samples: [Float] = []
+        samples.reserveCapacity(range.count)
+        _ = shapedSamples(input, range: range, rate: rate, role: role) { value in
+            samples.append(value)
+            return false
+        }
+        return samples
+    }
+
+    // One shaping path for feasibility and the final PCM. Returning true stops the scan.
+    private static func shapedSamples(_ input: [Float], range: Range<Int>, rate: Double, role: Role,
+                                      stopWhen: (Float) -> Bool) -> Bool {
         let attack = Swift.max(1, Int(rate * 0.000_75))
         let release = Swift.max(1, Int(rate * 0.008))
         // Role color comes from this recording only. No added oscillators/noise, source
@@ -178,7 +206,7 @@ public enum WaterKit {
         let lo = pole(role == .kick ? 280 : role == .hat ? 3_000 : 180, rate: rate)
         let hi = pole(Swift.min(5_000, rate * 0.4), rate: rate)
         var a = 0.0, b = 0.0
-        return range.enumerated().map { index, frame in
+        for (index, frame) in range.enumerated() {
             let raw = Double(input[frame])
             a += lo * (raw - a)
             b += hi * (raw - b)
@@ -190,7 +218,8 @@ public enum WaterKit {
             }
             let edge = Swift.min(1, Double(index) / Double(attack),
                                  Double(range.count - 1 - index) / Double(release))
-            return Float(filtered * edge)
+            if stopWhen(Float(filtered * edge)) { return true }
         }
+        return false
     }
 }

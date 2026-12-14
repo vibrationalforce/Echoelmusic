@@ -74,6 +74,28 @@ final class WaterKitTests: XCTestCase {
         }
     }
 
+    func testLateSplashCannotDisplaceAPadWithAudibleAttack() throws {
+        for sampleRate in [8_000.0, 44_100, 48_000] {
+            let frameCount = Int(sampleRate * 0.6)
+            let starts = (0..<5).map { $0 * frameCount }
+            let input: [Float] = (0..<(5 * frameCount)).map { i in
+                let t = Double(i % frameCount) / sampleRate
+                switch i / frameCount {
+                case 0: return Float(0.7 * sin(2 * .pi * 70 * t) * exp(-20 * t))
+                case 1: return Float(0.6 * sin(2 * .pi * 900 * t) * exp(-25 * t))
+                case 2: return Float(0.4 * sin(2 * .pi * 2_000 * t) * exp(-35 * t))
+                case 3: return Float(0.65 * sin(2 * .pi * 350 * t))
+                default: return t < 0.25 ? 0 : Float(0.5 * sin(2 * .pi * 3_850 * t))
+                }
+            }
+            let draft = try WaterKit.prepare(left: input, sampleRate: sampleRate, starts: starts)
+            let hat = try XCTUnwrap(draft.pad(for: .hat))
+            XCTAssertNotEqual(hat.sourceFrames.lowerBound, starts[4])
+            XCTAssertEqual(Set(draft.pads.map { $0.sourceFrames.lowerBound }).count, 4)
+            XCTAssertTrue(draft.pads.allSatisfy { $0.left.contains { abs($0) >= 0.000_1 } })
+        }
+    }
+
     private func fixture() -> [Float] {
         (0..<(size * 6)).map { i in
             let time = Double(i % size) / rate
