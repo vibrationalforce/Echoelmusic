@@ -17,6 +17,9 @@ struct RegionBakeView: View {
     @Environment(\.dismiss) private var dismiss
     let trackID: TrackID
     let regionID: RegionID
+    var selectedTake: VocalNoteSource.Take? = nil
+    var selectedDocument: Int? = nil
+    var embedded = false
 
     @State private var corrects = true
     @State private var strength = 100
@@ -45,23 +48,34 @@ struct RegionBakeView: View {
     @State private var noteMessage: String?
 
     var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle("Pitch & Texture")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { close() }.keyboardShortcut(.cancelAction)
+        Group {
+            if embedded {
+                page
+            } else {
+                NavigationStack {
+                    page.toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { close() }.keyboardShortcut(.cancelAction)
+                        }
                     }
                 }
+            }
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: load)
         .onDisappear(perform: stop)
     }
 
+    private var page: some View {
+        content.navigationTitle("Pitch & Texture").navigationBarTitleDisplayMode(.inline)
+    }
+
     private var region: AudioRegion? {
-        store.project.track(trackID)?.regions.first { $0.id == regionID }
+        if let selectedTake {
+            guard selectedDocument == store.documentGeneration else { return nil }
+            return selectedTake.resolve(in: store.project)
+        }
+        return store.project.track(trackID)?.regions.first { $0.id == regionID }
     }
 
     @ViewBuilder private var content: some View {
@@ -182,10 +196,12 @@ struct RegionBakeView: View {
         let nothing = !corrects && !textured
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.s) {
-                Button(isPreviewing ? "Stop Preview" : "Preview", systemImage: isPreviewing ? "stop.fill" : "play.fill") {
-                    if isPreviewing { stop() } else { preview() }
+                if !embedded {
+                    Button(isPreviewing ? "Stop Preview" : "Preview", systemImage: isPreviewing ? "stop.fill" : "play.fill") {
+                        if isPreviewing { stop() } else { preview() }
+                    }
+                    .disabled(nothing || isBaking || !engine.isUp)
                 }
-                .disabled(nothing || isBaking || !engine.isUp)
                 if isBaking {
                     Button("Stop Bake", systemImage: "xmark") { stop() }
                 } else {
@@ -194,8 +210,10 @@ struct RegionBakeView: View {
                 }
             }
             .buttonStyle(ToolButtonStyle())
-            if let source = store.project.mediaFile(region.original.media), source.sampleRate > 0,
-               Double(region.length) / source.sampleRate > PitchTextureBake.previewSeconds {
+            if embedded {
+                NoteText("This entry edits the take offline. Preview playback is not available here.")
+            } else if let source = store.project.mediaFile(region.original.media), source.sampleRate > 0,
+                      Double(region.length) / source.sampleRate > PitchTextureBake.previewSeconds {
                 Text("Preview plays the first \(Int(PitchTextureBake.previewSeconds)) seconds.")
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
@@ -347,6 +365,7 @@ struct RegionBakeView: View {
     }
 
     private func preview() {
+        guard !embedded, region != nil else { return }
         stop()
         let flag = BakeCancellation()
         running = flag
@@ -365,6 +384,7 @@ struct RegionBakeView: View {
     }
 
     private func bake() {
+        guard region != nil else { return }
         stop()
         let flag = BakeCancellation()
         running = flag
@@ -382,6 +402,7 @@ struct RegionBakeView: View {
     }
 
     private func revert() {
+        guard region != nil else { return }
         stop()
         let documents = documents
         Task { await documents.revertBake(region: regionID, on: trackID) }
@@ -425,5 +446,63 @@ private struct EditorNote: Identifiable, Equatable {
         let pitch = (69 + 12 * log2(hertz / concertPitch)).rounded()
         guard pitch >= 0, pitch <= 127 else { return "–" }
         return NoteEditing.name(of: Int(pitch))
+    }
+}
+
+
+/// Songwriting and vocal tools both lead into the same local, monophonic note editor.
+struct VocalNotesPicker: View {
+    @Environment(ProjectStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    var track: TrackID? = nil
+    var embedded = false
+    @State private var openedDocument: Int?
+
+    var body: some View {
+        Group {
+            if embedded {
+                list
+            } else {
+                NavigationStack {
+                    list.toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear { if openedDocument == nil { openedDocument = store.documentGeneration } }
+    }
+
+    private var list: some View {
+        let belongsToSong = openedDocument == store.documentGeneration
+        let takes = belongsToSong ? VocalNoteSource.takes(in: store.project, only: track) : []
+        let generation = openedDocument
+        return List {
+            EchoelSection("Choose an Audio Take", footer: "Use one sung or played voice at a time. This edits the take locally. It does not create, train, or upload a voice profile.") {
+                if openedDocument != nil && !belongsToSong {
+                    NoteText("The song changed. Reopen Vocal Notes to choose a take in this song.")
+                } else if takes.isEmpty && belongsToSong {
+                    NoteText("Record or import audio into the arrangement, then come back here.")
+                }
+                ForEach(takes) { take in
+                    NavigationLink {
+                        RegionBakeView(trackID: take.id.track, regionID: take.id.region,
+                                       selectedTake: take, selectedDocument: generation, embedded: true)
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(take.fileName)
+                            Text("\(take.trackName) · Take \(take.ordinal)").font(Theme.Font.caption)
+                        }
+                        .frame(minHeight: Theme.Size.touch)
+                    }
+                    .accessibilityHint("Opens Pitch & Texture. Choose Find Notes to analyse this take.")
+                }
+            }
+        }
+        .echoelList()
+        .navigationTitle("Vocal Notes")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

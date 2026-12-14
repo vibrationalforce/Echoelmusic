@@ -296,6 +296,7 @@ struct StudioView: View {
         case let .regionColor(track, region): RegionColorView(trackID: track, regionID: region)
         case let .convertToMIDI(track, region): ConvertToMIDIView(trackID: track, regionID: region)
         case let .regionBake(track, region): RegionBakeView(trackID: track, regionID: region)
+        case .vocalNotes: VocalNotesPicker()
         case let .transcribe(track, region): TranscribeView(trackID: track, regionID: region)
         case .subtitles: SubtitlesView()
         case .browser: MediaBrowserView()
@@ -1578,6 +1579,8 @@ struct SongMenu: View {
                 Button(StudioPlace.styles.title, systemImage: "music.note.list") { router.sheet = .styles }
                 // A chord sketch in the song's key: a proposal, written only by Add to Track.
                 Button(StudioPlace.idea.title, systemImage: "lightbulb") { router.sheet = .idea }
+                Button("Vocal Notes…", systemImage: "tuningfork") { router.sheet = .vocalNotes }
+                    .accessibilityHint("Choose a recorded take and edit its notes without creating a voice profile.")
             }
             Section(StudioPlace.playAndSyncSection.title) {
                 // Every track at its pan's place around you, for headphones (Recovery 5). Only what
