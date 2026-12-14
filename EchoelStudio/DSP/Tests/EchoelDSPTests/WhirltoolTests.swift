@@ -11,6 +11,20 @@ import XCTest
 final class WhirltoolTests: XCTestCase {
     private static let tau = 6.283185307179586
 
+    func testCurrentCutoffIncludesTheSettledInputEnvelope() throws {
+        var settings = Whirltool.Settings()
+        settings.cutoff = 440
+        settings.curveDepth = 0
+        settings.envelopeDepth = 1
+        settings.attack = 8
+        let unit = Whirltool(sampleRate: 48_000, settings: settings)
+        for _ in 0..<8_192 { _ = unit.tick(0, 0, key: 0, tempo: 120, running: false) }
+        XCTAssertEqual(try XCTUnwrap(unit.currentCutoffHz), 440, accuracy: 3)
+        for _ in 0..<28_672 { _ = unit.tick(0.5, 0.5, key: 0.5, tempo: 120, running: false) }
+        XCTAssertEqual(try XCTUnwrap(unit.currentCutoffHz), 622.254, accuracy: 4)
+        XCTAssertEqual(unit.settings.cutoff, 440, accuracy: 0.001)
+    }
+
     /// The program the reference was rendered from.
     private static func program(_ n: Int, _ seed: inout UInt32) -> (Double, Double) {
         let t = Double(n) / 48_000

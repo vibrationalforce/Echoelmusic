@@ -20,7 +20,7 @@ The Python source creates original, independently editable geometry, materials, 
 
 ## Device and host acceptance
 
-1. Open a track insert and an AUv3 insert separately. Feed dry audio and enable Whirltool. Set Curve Depth and Envelope Depth to zero: Live Filter Cutoff must converge to Cutoff. Then enable curve depth and hear and see it moving.
+1. Open a track insert and an AUv3 insert separately. Feed dry audio and enable Whirltool. Set Curve Depth and Envelope Depth to zero: Live Filter Cutoff must converge to Cutoff. Then use a slow curve to see and hear it move. For a stable envelope check, set Cutoff to 440 Hz, Curve Depth to zero and Envelope Depth to +1 octave. After sustained half-scale input, expect about 622 Hz while the knob stays at 440 Hz. The 15 Hz screen reading samples the filter and is not suitable for judging the speed of a fast audio-rate sweep.
 2. Bypass and stop the host. A stale/bypassed reading must disappear. Resume and confirm the new frequency. Check one-handed editing, VoiceOver names and values, large text, Reduce Motion and a narrow host window. Verify retained controls under More Controls.
 3. Save, reopen and automate Cutoff in the host; verify retained parameter addresses and state. In Studio verify exact-value entry and undo. Compare render budgets before and after with the same project and host settings.
 4. Any promotional shot needs owner review and a real functioning build. This source is not published media.

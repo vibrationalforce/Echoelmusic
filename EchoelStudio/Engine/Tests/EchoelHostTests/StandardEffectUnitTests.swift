@@ -320,6 +320,32 @@ final class StandardEffectUnitTests: XCTestCase {
         XCTAssertNil(try self.unit(.tape).whirltoolCutoffReading, "Tape is a separate effect")
     }
 
+    func testWhirltoolReadingTracksTheEnvelopeRatherThanTheCutoffKnob() throws {
+        let unit = try self.unit(.whirltool)
+        let parameters = try XCTUnwrap(unit.parameterTree).allParameters
+        func parameter(_ identifier: String) throws -> AUParameter {
+            try XCTUnwrap(parameters.first { $0.identifier == identifier })
+        }
+        let cutoff = try parameter("cutoff")
+        let curve = try parameter("curveDepth"), envelope = try parameter("envelopeDepth")
+        cutoff.value = 440
+        curve.value = 0
+        envelope.value = 1
+        let attack = try parameter("attack")
+        attack.value = 0.008
+
+        _ = render(unit, [Float](repeating: 0, count: 8_192))
+        let silent = try XCTUnwrap(unit.whirltoolCutoffReading)
+        XCTAssertEqual(silent.hertz, 440, accuracy: 3)
+        _ = render(unit, [Float](repeating: 0.5, count: 28_672))
+        let driven = try XCTUnwrap(unit.whirltoolCutoffReading)
+        // The settled half-scale envelope adds half an octave: 440 × 2^(1/2).
+        // A telemetry implementation that reads the base knob would report 440 and fail here.
+        XCTAssertEqual(driven.hertz, 622.254, accuracy: 4)
+        XCTAssertEqual(cutoff.value, 440, accuracy: 0.001)
+        XCTAssertGreaterThan(driven.generation, silent.generation)
+    }
+
     /// A host's bypass passes the input through untouched, and the effect plays again when the
     /// host switches it back on (review 2026-10-23: GarageBand's switch did nothing before).
     func testTheHostsBypassPassesTheInputThrough() throws {
