@@ -36,6 +36,11 @@
 </div><div class="actions"><button id="click" aria-pressed="false" disabled>Metronome</button><button id="mic" aria-pressed="false" disabled>Share microphone</button></div>
 <audio id="partner-audio" autoplay playsinline></audio><button id="listen" hidden>Hear partner’s microphone</button>
 <p id="timing">Link timing appears after connection. Headphones are recommended for live audio.</p>
+<details id="link-diagnostics" hidden><summary>Check connection quality</summary>
+<p>Measured on this device only. These numbers do not measure delay from instrument to headphone.</p>
+<p id="link-route">Connection path: waiting for measurements.</p>
+<p id="link-audio">Incoming microphone: waiting for measurements.</p>
+</details>
 </section>
 <section id="resonance" aria-labelledby="r-title"></section>
 <section id="together" aria-labelledby="score-title">
