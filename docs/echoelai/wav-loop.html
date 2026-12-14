@@ -57,12 +57,13 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
 <button type="button" id="reset-boundaries">Reset to equal slices</button>
 </details>
 <details><summary>Capture a pad take</summary>
-<p id="take-help">Arm a take, then use the Record pads below. The Audition pads and loop never add hits. This keeps up to 128 pad hits in this tab, not a microphone recording or a new WAV. Opening a different WAV clears the take.</p>
+<p id="take-help">Arm a take, then use the Record pads below. The Audition pads and loop never add hits. This keeps up to 128 pad hits in this tab, not a microphone recording or a new WAV. Replay plays only the recorded hits; a new hit cuts off the previous one. Importing a WAV clears the take.</p>
 <button type="button" id="take-arm" aria-describedby="take-help">Arm take</button>
 <button type="button" id="take-stop" disabled>Finish take</button>
 <div id="take-pads" role="group" aria-label="Record pads"></div>
 <p id="take-status" role="status" aria-live="polite">No take. 0 hits.</p>
 <ol id="take-events" aria-label="Captured pad hits"></ol>
+<button type="button" id="take-play" disabled>Play captured take</button>
 <button type="button" id="take-undo" disabled>Remove last hit</button>
 <button type="button" id="take-clear" disabled>Clear take</button>
 </details>
@@ -94,6 +95,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   const syncTransport = () => {
     by('play').disabled = !!active || pending;
     by('stop').disabled = !active && !pending;
+    by('take-play').disabled = !!active || pending || takeArmed || !takeEvents.length;
   };
   const interrupt = () => {
     revision++;
@@ -180,6 +182,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     message('Slice ' + (chosen + 1) + (reversed[chosen] ? ' will play in reverse.' : ' will play forward.'));
   });
   function syncTake() {
+    syncTransport();
     by('take-arm').disabled = !cuts || takeArmed || takeEvents.length > 0;
     by('take-stop').disabled = !takeArmed;
     by('take-undo').disabled = by('take-clear').disabled = takeArmed || !takeEvents.length;
@@ -363,6 +366,76 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       if (ticket === revision) { pending = false; syncTransport(); message(error.message, true); }
     }
   }
+  async function playTake() {
+    if (pending || active || takeArmed || !takeEvents.length || !file) return;
+    const source = file, events = takeEvents.slice(), ticket = revision;
+    const nodes = [];
+    const group = {
+      stop() {
+        for (const node of nodes) {
+          node.onended = null;
+          try { node.stop(); } catch { /* A node may already have ended. */ }
+        }
+      },
+      disconnect() { for (const node of nodes) node.disconnect(); nodes.length = 0; }
+    };
+    try {
+      const Type = window.AudioContext || window.webkitAudioContext;
+      if (!Type) throw Error('This browser does not support audio playback.');
+      audio ||= new Type();
+      pending = true; syncTransport();
+      await audio.resume();
+      if (ticket !== revision) return;
+      const start = Math.min(...events.map(hit => hit.start));
+      const end = Math.max(...events.map(hit => hit.end));
+      const samples = new DataView(source.bytes);
+      const buffers = new Map();
+      for (const reverse of new Set(events.map(hit => hit.reverse))) {
+        const buffer = audio.createBuffer(source.channels, end - start, source.rate);
+        for (let c = 0; c < source.channels; c++) {
+          const channel = buffer.getChannelData(c);
+          for (let i = 0; i < channel.length; i++) {
+            const frame = reverse ? end - 1 - i : start + i;
+            channel[i] = samples.getInt16(source.data + frame * source.align + c * 2, true) / 32768;
+          }
+        }
+        buffers.set(reverse, buffer);
+      }
+      const rate = source.rate, jobs = [];
+      for (let i = 0; i < events.length; i++) {
+        const hit = events[i];
+        const from = hit.offset / rate, span = (hit.end - hit.start) / rate;
+        const speed = 2 ** (hit.semitones / 12);
+        const until = Math.min(from + span * hit.count / speed, (events[i + 1]?.offset ?? Infinity) / rate);
+        if (until <= from) continue;
+        const offset = (hit.reverse ? end - hit.end : hit.start - start) / rate;
+        const node = audio.createBufferSource();
+        node.buffer = buffers.get(hit.reverse); node.playbackRate.value = speed;
+        if (hit.count > 1) {
+          node.loop = true; node.loopStart = offset; node.loopEnd = offset + span;
+        }
+        node.connect(audio.destination);
+        nodes.push(node); jobs.push({node, from, until, offset});
+      }
+      nodes.at(-1).onended = () => {
+        if (active !== group) return;
+        active = null; group.disconnect(); syncTransport(); message('Captured take finished.');
+      };
+      // Pick the time after decoding and constructing the graph. Use one clock for
+      // the entire take, with lead for the first render quantum.
+      const when = audio.currentTime + 0.05;
+      for (const {node, from, until, offset} of jobs) {
+        node.start(when + from, offset);
+        node.stop(when + until);
+      }
+      active = group; pending = false; syncTransport();
+      message('Playing captured take.');
+    } catch (error) {
+      group.stop(); group.disconnect();
+      if (ticket === revision) { pending = false; syncTransport(); message(error.message, true); }
+    }
+  }
+  by('take-play').addEventListener('click', playTake);
   by('play').addEventListener('click', () => playRange());
   for (let i = 0; i < 8; i++) {
     const button = document.createElement('button');

@@ -344,6 +344,75 @@ def exercise_capture_isolation(page, source, rate):
     finish.press('Enter')
     expect(record).to_be_disabled()
     expect(page.locator('#take-status')).to_have_text('Take ready. 2 hits.')
+    # Observe the actual native graph submitted by Play captured take, replay
+    # those parameters in an offline context, and compare with independent PCM.
+    page.evaluate("""() => {
+        window.takeNodes = [];
+        const original = AudioBufferSourceNode.prototype.start;
+        const stop = AudioBufferSourceNode.prototype.stop;
+        AudioBufferSourceNode.prototype.stop = function (...args) {
+            stop.apply(this, args);
+            const entry = window.takeNodes.find(item => item.node === this);
+            if (entry) entry.until = args[0] ?? null;
+        };
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            original.apply(this, args);
+            window.takeNodes.push({node: this, at: args[0], offset: args[1]});
+        };
+    }""")
+    replay = page.get_by_role('button', name='Play captured take')
+    replay.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playing captured take.')
+    graph = page.evaluate("""() => {
+        const first = window.takeNodes[0].at;
+        return window.takeNodes.map(({node, at, until, offset}) =>
+            [at - first, until - at, offset, node.playbackRate.value, node.loop,
+             node.loopStart, node.loopEnd, node.buffer.numberOfChannels]);
+    }""")
+    assert len(graph) == 2 and graph[0][3:] == [1, False, 0, 0, 2]
+    assert graph[1][3:] == [2, True, 0, 0.125, 2]
+    assert math.isclose(graph[1][0], offset / rate, abs_tol=1e-8)
+    assert math.isclose(graph[0][1], min(0.125, offset / rate), abs_tol=1e-8)
+    assert math.isclose(graph[1][1], 0.125, abs_tol=1e-8)
+    replayed = page.evaluate("""async ({offset, rate}) => {
+        const out = new OfflineAudioContext(2, offset + 2048, rate);
+        const entries = window.takeNodes.slice(), first = entries[0].at;
+        for (const item of entries) {
+            const pad = out.createBufferSource();
+            pad.buffer = item.node.buffer; pad.playbackRate.value = item.node.playbackRate.value;
+            pad.loop = item.node.loop; pad.loopStart = item.node.loopStart; pad.loopEnd = item.node.loopEnd;
+            pad.connect(out.destination);
+            pad.start(item.at - first, item.offset); pad.stop(item.until - first);
+        }
+        const rendered = await out.startRendering();
+        return [0, 1].map(c => {
+            const pcm = rendered.getChannelData(c);
+            return [Array.from(pcm.slice(16, 48), x => x * 32768),
+                    Array.from(pcm.slice(offset + 16, offset + 48), x => x * 32768),
+                    Array.from(pcm.slice(offset + 1016, offset + 1048), x => x * 32768),
+                    Math.max(...pcm.slice(offset + 2016).map(Math.abs))];
+        });
+    }""", {'offset': offset, 'rate': rate})
+    with wave.open(str(source), "rb") as file:
+        stereo = list(struct.iter_unpack("<hh", file.readframes(rate)))
+    for c, (forward, backwards, again, tail) in enumerate(replayed):
+        assert max(abs(value - stereo[14016 + i][c]) for i, value in enumerate(forward)) <= 2
+        expected = [stereo[15999 - 2 * (16 + i)][c] for i in range(32)]
+        # Native resampling at an octave may filter the PCM; verify both
+        # channels separately against the independent source with tolerance.
+        assert max(abs(a - b) for a, b in zip(backwards, expected)) < 100
+        assert max(abs(a - b) for a, b in zip(backwards, again)) < 4
+        assert tail < 1e-6
+    expect(page.locator('#status')).to_have_text('Captured take finished.')
+    expect(hits).to_have_count(2)
+    replay.press('Enter')
+    page.get_by_role('button', name='Stop', exact=True).press('Enter')
+    expect(page.locator('#status')).to_have_text('Playback stopped.')
+    expect(replay).to_be_enabled()
+    expect(hits).to_have_count(2)
+    # The replay probes above also see offline starts. Reset the live witness
+    # before the later delayed-Record cancellation check.
+    page.evaluate('window.captureStarts.length = 0')
     page.get_by_role('button', name='Remove last hit').press('Enter')
     expect(hits).to_have_count(1)
     expect(hits.nth(0)).to_contain_text('forward · 0 semitones · 1 play')
@@ -375,9 +444,34 @@ def exercise_capture_isolation(page, source, rate):
     # Re-arming before the old resume resolves must not capture the old trigger.
     arm.press('Enter')
     page.evaluate('() => window.releaseCaptureResume()')
-    assert page.evaluate('window.captureStarts.length') == 2, 'Cancelled Record pad started audio'
+    assert page.evaluate('window.captureStarts.length') == 0, 'Cancelled Record pad started audio'
     expect(hits).to_have_count(0)
     finish.press('Enter')
+    # Two rapid triggers with a long repeating first hit. The replay graph
+    # must truncate the first at the second, rather than layering their gain.
+    arm.press('Enter')
+    page.get_by_label('Slice to edit').select_option('8')
+    page.get_by_label('Slice pitch (tape speed)').select_option('-12')
+    page.get_by_label('Slice repeats').select_option('4')
+    record.press('Enter')
+    expect(hits).to_have_count(1)
+    page.wait_for_function("""() => {
+        const {node, at} = window.takeNodes.at(-1);
+        return node.context.currentTime - at >= 0.06;
+    }""")
+    record.press('Enter')
+    expect(hits).to_have_count(2)
+    finish.press('Enter')
+    page.evaluate('window.takeNodes.length = 0')
+    replay.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playing captured take.')
+    overlap = page.evaluate('window.takeNodes.map(({at, until}) => [at, until])')
+    assert len(overlap) == 2 and 0 < overlap[1][0] - overlap[0][0] < 0.9
+    assert math.isclose(overlap[0][1], overlap[1][0], abs_tol=1e-8), 'The previous repeating hit overlaps the next trigger'
+    page.get_by_role('button', name='Stop', exact=True).press('Enter')
+    # Both active and scheduled sources receive a real Stop and no new capture.
+    assert page.evaluate('window.takeNodes.every(item => item.until === null)')
+    expect(hits).to_have_count(2)
 
 
 def exercise_delayed_transport_stop(page, source):
