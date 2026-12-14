@@ -14,7 +14,7 @@ input,select{width:100%;margin-bottom:.55rem}button,#download{margin:.4rem .3rem
 #download:not([hidden]){display:inline-flex;align-items:center;text-decoration:underline}
 button:disabled,fieldset:disabled{opacity:.55}
 input:focus-visible,select:focus-visible,button:focus-visible,#download:focus-visible{outline:2px solid var(--text);outline-offset:2px}
-#pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}#pads button{margin:0;min-width:0;padding-inline:.25rem}
+#pads,#take-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}#pads button,#take-pads button{margin:0;min-width:0;padding-inline:.25rem}
 #status{min-height:3em}#status[data-error]{color:var(--record)}
 main>a{text-decoration:underline;display:inline-flex;align-items:center;min-height:44px}
 </style></head>
@@ -56,6 +56,16 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
 <button type="button" id="move-boundary">Apply boundary</button>
 <button type="button" id="reset-boundaries">Reset to equal slices</button>
 </details>
+<details><summary>Capture a pad take</summary>
+<p id="take-help">Arm a take, then use the Record pads below. The Audition pads and loop never add hits. This keeps up to 128 pad hits in this tab, not a microphone recording or a new WAV. Opening a different WAV clears the take.</p>
+<button type="button" id="take-arm" aria-describedby="take-help">Arm take</button>
+<button type="button" id="take-stop" disabled>Finish take</button>
+<div id="take-pads" role="group" aria-label="Record pads"></div>
+<p id="take-status" role="status" aria-live="polite">No take. 0 hits.</p>
+<ol id="take-events" aria-label="Captured pad hits"></ol>
+<button type="button" id="take-undo" disabled>Remove last hit</button>
+<button type="button" id="take-clear" disabled>Clear take</button>
+</details>
 <button type="button" id="prepare">Prepare WAV</button><a id="download" hidden download="echoel-loop.wav">Save WAV</a>
 </fieldset>
 <p id="status" role="status" aria-live="polite">Choose a WAV to begin.</p>
@@ -67,6 +77,8 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   const by = id => document.getElementById(id);
   const controls = by('region'), status = by('status'), save = by('download');
   let cuts = null;
+  const maxHits = 128, takeEvents = [];
+  let takeArmed = false, takeOrigin = null;
   const reversed = Array(8).fill(false), pitches = Array(8).fill(0), repeats = Array(8).fill(1);
   let file = null, audio = null, active = null, revision = 0, pending = false, downloadURL = null;
   const message = (line, error = false) => {
@@ -167,8 +179,50 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     syncPadSettings();
     message('Slice ' + (chosen + 1) + (reversed[chosen] ? ' will play in reverse.' : ' will play forward.'));
   });
+  function syncTake() {
+    by('take-arm').disabled = !cuts || takeArmed || takeEvents.length > 0;
+    by('take-stop').disabled = !takeArmed;
+    by('take-undo').disabled = by('take-clear').disabled = takeArmed || !takeEvents.length;
+    for (const pad of by('take-pads').children) pad.disabled = !takeArmed || !cuts || takeEvents.length >= maxHits;
+    by('take-status').textContent = (takeArmed ? 'Armed. ' : takeEvents.length ? 'Take ready. ' : 'No take. ')
+      + takeEvents.length + (takeEvents.length === 1 ? ' hit.' : ' hits.');
+    by('take-events').replaceChildren(...takeEvents.map(event => {
+      const row = document.createElement('li');
+      row.textContent = 'Slice ' + (event.slice + 1) + ' at frame ' + event.offset
+        + ' · source frames [' + event.start + ', ' + event.end + ')'
+        + ' · ' + (event.reverse ? 'reverse' : 'forward') + ' · ' + signedPitch(event.semitones)
+        + ' semitones · ' + event.count + (event.count === 1 ? ' play' : ' plays');
+      return row;
+    }));
+  }
+  function finishTake() {
+    if (!takeArmed) return;
+    interrupt();
+    takeArmed = false;
+    syncTake();
+  }
+  by('take-arm').addEventListener('click', () => {
+    if (!cuts || takeArmed || takeEvents.length) return;
+    takeOrigin = null; takeArmed = true; syncTake();
+    by('take-pads').firstElementChild.focus();
+  });
+  by('take-stop').addEventListener('click', () => {
+    finishTake();
+    (takeEvents.length ? by('take-undo') : by('take-arm')).focus();
+  });
+  by('take-undo').addEventListener('click', () => {
+    if (!takeArmed && takeEvents.length) {
+      takeEvents.pop(); syncTake();
+      if (!takeEvents.length) by('take-arm').focus();
+    }
+  });
+  by('take-clear').addEventListener('click', () => {
+    if (!takeArmed) {
+      takeEvents.length = 0; syncTake(); by('take-arm').focus();
+    }
+  });
   function syncCuts() {
-    syncPadSettings();
+    syncPadSettings(); syncTake();
     const enabled = cuts !== null;
     for (const id of ['boundary', 'boundary-time', 'move-boundary', 'reset-boundaries']) by(id).disabled = !enabled;
     for (const pad of by('pads').children) pad.disabled = !enabled;
@@ -225,7 +279,8 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   }
   by('audio').addEventListener('change', async e => {
     if (!e.target.files?.length) return;
-    interrupt(); discardExport(); file = null; controls.disabled = true; resetCuts(true);
+    interrupt(); discardExport(); takeArmed = false; takeEvents.length = 0; takeOrigin = null;
+    file = null; controls.disabled = true; resetCuts(true);
     by('file-info').textContent = '';
     const candidate = e.target.files[0], ticket = revision;
     e.target.value = '';
@@ -244,11 +299,13 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   });
   for (const id of ['start', 'end']) by(id).addEventListener('input', () => {
     const playing = !!active || pending;
-    interrupt(); discardExport(); resetCuts(true);
+    if (takeArmed) finishTake(); else interrupt();
+    discardExport(); resetCuts(true);
     if (playing) message('Stopped because the loop range changed.');
     else message('Loop range changed.');
   });
-  async function playRange(slice = null) {
+  async function playRange(slice = null, recordHit = false) {
+    if (recordHit && (!takeArmed || takeEvents.length >= maxHits || slice === null)) return;
     if (slice !== null) interrupt();
     if (pending || active) return;
     const ticket = revision;
@@ -293,6 +350,12 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
         const when = audio.currentTime;
         node.start(when);
         if (count > 1) node.stop(when + buffer.duration * count / node.playbackRate.value);
+        if (recordHit && takeArmed) {
+          takeOrigin ??= when;
+          takeEvents.push({slice, offset: Math.round((when - takeOrigin) * source.rate),
+            start, end, reverse, semitones, count});
+          syncTake();
+        }
       } catch (e) { node.disconnect(); throw e; }
       active = node; pending = false; syncTransport();
       message(slice === null ? 'Playing loop.' : 'Playing slice ' + (slice + 1) + (reverse ? ' in reverse' : '') + (count > 1 ? ', ' + count + ' times' : '') + '.');
@@ -307,6 +370,11 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     by('slice-settings-pad').add(new Option(String(i + 1), String(i)));
     button.addEventListener('click', () => playRange(i));
     by('pads').appendChild(button);
+    const record = document.createElement('button');
+    record.type = 'button'; record.textContent = String(i + 1);
+    record.setAttribute('aria-label', 'Record slice ' + (i + 1) + ' of 8');
+    record.addEventListener('click', () => playRange(i, true));
+    by('take-pads').appendChild(record);
   }
   for (let i = 1; i < 8; i++) by('boundary').add(new Option(String(i), String(i)));
   resetCuts();
