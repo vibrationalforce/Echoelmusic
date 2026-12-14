@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Echoel Wasserbecken</title>
+<style>
+:root{color-scheme:dark;--base:#07161e;--ink:#f3fbfc;--soft:#b6d2d7;--glow:#a5e5db;--line:#5d8a91}
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:#061117;color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+main{width:min(100% - 2rem,60rem);margin:clamp(1rem,6vw,4rem) auto 3rem}
+header{max-width:39rem} .tag{color:var(--glow);font-size:.875rem;letter-spacing:.13em;text-transform:uppercase}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1.04;margin:.35rem 0 1rem}
+p{margin:.5rem 0;color:var(--soft)}.scene{margin:1.35rem 0 0;background:var(--base);border:1px solid var(--line);border-radius:1.15rem;overflow:hidden}
+canvas{display:block;width:100%;height:clamp(15rem,55vw,34rem);background:var(--base)}.controls{padding:1rem;display:grid;gap:1rem;border-top:1px solid var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:.65rem;align-items:end}.grow{flex:1 1 11rem}
+label{display:block;font-weight:650}button,select,input::file-selector-button{min-height:44px;background:#13313c;color:var(--ink);border:1px solid var(--line);border-radius:.5rem;padding:.5rem .85rem;font:inherit}
+input[type=file]{min-height:44px;width:100%;color:var(--ink);font:inherit;margin-top:.35rem}audio{display:block;width:100%}button:disabled{opacity:.65}button[aria-pressed=true]{background:#20555c}
+:focus-visible{outline:3px solid #ffdc8d;outline-offset:3px} select{display:block;margin-top:.25rem} #status{min-height:1.5em;margin:0} .note{font-size:.9rem}
+</style>
+</head>
+<body><main>
+<header><div class="tag">Echoel Resonance · Prototyp</div><h1>Wasserbecken</h1>
+<p>Eine Aufnahme hören. Sehen, wie ein Impuls durchs Wasser läuft.</p></header>
+<section class="scene" aria-label="Wasserbecken und Bedienung">
+<canvas id="surface" aria-hidden="true"></canvas>
+<canvas id="fallback" hidden aria-hidden="true"></canvas>
+<div class="controls">
+<div><label for="wav">Eigene WAV wählen</label><p class="note" id="file-help">16-Bit PCM, mono oder stereo, bis 60 Sekunden. Die Datei bleibt auf deinem Gerät.</p>
+<input id="wav" type="file" accept=".wav,audio/wav,audio/x-wav" aria-describedby="file-help"></div>
+<audio id="sound" controls preload="metadata" aria-label="Wiedergabe der ausgewählten WAV" hidden></audio>
+<div class="row"><button id="motion" type="button" aria-pressed="false">Bewegung</button><button type="button" id="center">Impuls Mitte</button><button type="button" id="side">Impuls seitlich</button>
+<label class="grow">Wassertiefe<select id="depth"><option value=".02">2 cm</option><option value=".01">1 cm</option></select></label></div>
+<p id="status" role="status">Die Ansicht startet ruhig.</p>
+<p id="render-info" class="note"></p>
+</div></section>
+<p class="note">Das Bild ist ein vereinfachtes Wellenmodell. Die Impulse im Bild verändern den Klang der WAV nicht.</p>
+</main>
+<script>
+"use strict";
+(() => {
+ const byId=id=>document.getElementById(id);
+ const surface=byId("surface"), fallback=byId("fallback"), audio=byId("sound");
+ const status=byId("status"), motion=byId("motion"), depth=byId("depth"), pick=byId("wav");
+ const pref=matchMedia("(prefers-reduced-motion: reduce)");
+ const roots=[3.8317059702075125,1.8411837813406593,3.0542369282271404], damping=1.1;
+ let enabled=false, raf=0, events=[], taps=[], blob=null, gen=0, painter=null, lost=false;
+ let lastPicture=[0,0,0,0,0];
+ function bessel(m,x){let term=m===0?1:m===1?x/2:x*x/8,sum=term;for(let j=1;j<=16;j++){term*=-x*x/(4*j*(m+j));sum+=term;}return sum;}
+ function coefficients(time,list,h){
+  const out=[0,0,0,0,0], indices=[0,1,3];
+  for(let m=0;m<3;m++){
+   const k=roots[m]/.1, natural=(9.81*k+.072/998*k*k*k)*Math.tanh(k*h);
+   const w=Math.sqrt(natural-damping*damping);
+   for(const e of list){
+    const t=time-e.time;if(t<0||t>5) continue;
+    const c=bessel(m,roots[m]*e.r)*e.gain*Math.exp(-damping*t)*Math.sin(w*t)/w;
+    out[indices[m]]+=c*Math.cos(m*e.angle);
+    if(m)out[indices[m]+1]+=c*Math.sin(m*e.angle);
+   }
+  }
+  return out;
+ }
+ function parseWav(bytes){
+  const v=new DataView(bytes), txt=(at,len)=>String.fromCharCode(...new Uint8Array(bytes,at,len));
+  const fail=()=>{throw new Error("Bitte eine gültige WAV mit 16 Bit PCM wählen.");};
+  if(v.byteLength<44||txt(0,4)!=="RIFF"||txt(8,4)!=="WAVE"||v.getUint32(4,true)!==v.byteLength-8)fail();
+  let fmt, data, at=12, chunks=0;
+  while(at+8<=v.byteLength&&++chunks<=64){
+   const id=txt(at,4), n=v.getUint32(at+4,true);at+=8;
+   if(at+n+(n%2)>v.byteLength)fail();
+   if(id==="fmt "){if(fmt!==undefined||n<16)fail();fmt=at;}
+   if(id==="data"){if(data!==undefined)fail();data=[at,n];}
+   at+=n+(n%2);
+  }
+  if(at!==v.byteLength||fmt===undefined||!data)fail();
+  const channels=v.getUint16(fmt+2,true), rate=v.getUint32(fmt+4,true), stride=channels*2;
+  if(v.getUint16(fmt,true)!==1||v.getUint16(fmt+14,true)!==16||channels<1||channels>2||rate<8000||rate>96000
+     ||v.getUint16(fmt+12,true)!==stride||v.getUint32(fmt+8,true)!==rate*stride||data[1]%stride!==0)fail();
+  const frames=data[1]/stride;
+  if(frames===0||frames/rate>60)throw new Error("Bitte eine WAV von höchstens 60 Sekunden wählen.");
+  const hop=Math.round(rate*.02), out=[];
+  let smoothed=0,last=-1;
+  for(let i=0;i<frames;i+=hop){
+   const end=Math.min(frames,i+hop);let power=0;
+   for(let f=i;f<end;f++)for(let c=0;c<channels;c++){const s=v.getInt16(data[0]+f*stride+c*2,true)/32768;power+=s*s;}
+   const rms=Math.sqrt(power/((end-i)*channels)), t=i/rate;
+   if(rms>Math.max(.018,smoothed*1.35)&&t-last>=.13){
+    out.push({time:t,r:.48,angle:.5,gain:Math.min(.6,rms*2.4)});last=t;
+   }
+   smoothed=.65*smoothed+.35*rms;
+  }
+  return out;
+ }
+ function resize(c){
+  const r=c.getBoundingClientRect();const scale=Math.min(devicePixelRatio||1,820/Math.max(1,r.width,r.height));
+  const w=Math.max(1,Math.round(r.width*scale)),h=Math.max(1,Math.round(r.height*scale));
+  if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
+ }
+ function webgl(){
+  const gl=surface.getContext("webgl2",{alpha:false,antialias:false,preserveDrawingBuffer:false});
+  if(!gl)return null;
+  try {
+   const compile=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
+   const v=compile(gl.VERTEX_SHADER,`#version 300 es
+   void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0.,1.);}`);
+   const f=compile(gl.FRAGMENT_SHADER,`#version 300 es
+   precision highp float;uniform vec2 size;uniform vec4 modes;uniform float lastMode;out vec4 color;
+   float b(int m,float x){float q=m==0?1.:(m==1?x*.5:x*x*.125);float t=q;for(int j=1;j<=12;j++){t*=-x*x/(4.*float(j*(m+j)));q+=t;}return q;}
+   float field(vec2 p){float r=length(p),a=atan(p.y,p.x+1e-10);return modes.x*b(0,3.831706*r)
+   +b(1,1.841184*r)*(modes.y*cos(a)+modes.z*sin(a))
+   +b(2,3.054237*r)*(modes.w*cos(2.*a)+lastMode*sin(2.*a));}
+   void main(){vec2 p=(gl_FragCoord.xy-.5*size)/(min(size.x,size.y)*.413);p.y/=0.76;
+   float r=length(p); vec3 bg=vec3(.027,.075,.102);
+   vec2 d=vec2(.004,0.);vec2 grad=vec2(field(p+d)-field(p-d),field(p+d.yx)-field(p-d.yx))/.008;
+   vec3 norm=normalize(vec3(-.72*grad,1.));
+   float fres=pow(1.-clamp(dot(norm,normalize(vec3(0.,-.64,1.))),0.,1.),3.);
+   float lit=clamp(dot(norm,normalize(vec3(-.36,.42,.8))),0.,1.);
+   float band=exp(-pow((p.y+.25*p.x+.32+.6*grad.y)*2.1,2.));
+   vec3 water=vec3(.034,.12,.17)+vec3(.04,.16,.17)*(.41*lit+.65*band+.36*fres);
+   water+=vec3(.05,.12,.13)*pow(clamp(lit,0.,1.),12.)+.014*field(p);
+   float rim=smoothstep(.86,.99,r)*(1.-smoothstep(.995,1.03,r));
+   water=mix(water,vec3(.23,.35,.37),rim*.55);
+   color=vec4(mix(water,bg,smoothstep(1.0,1.026,r)),1.);}`);
+   const program=gl.createProgram();gl.attachShader(program,v);gl.attachShader(program,f);gl.linkProgram(program);
+   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+   const u=gl.getUniformLocation(program,"size"), modes=gl.getUniformLocation(program,"modes"), tail=gl.getUniformLocation(program,"lastMode");
+   return (p)=>{resize(surface);gl.viewport(0,0,surface.width,surface.height);gl.useProgram(program);
+    gl.uniform2f(u,surface.width,surface.height);gl.uniform4f(modes,p[0],p[1],p[2],p[3]);gl.uniform1f(tail,p[4]);gl.drawArrays(gl.TRIANGLES,0,3);};
+  }catch{return null;}
+ }
+ function paint2D(p){
+  resize(fallback);const c=fallback.getContext("2d");if(!c)return;
+  const w=fallback.width,h=fallback.height,r=Math.min(w,h)*.38;
+  c.fillStyle="#07161e";c.fillRect(0,0,w,h);
+  c.save();c.translate(w/2,h/2);c.scale(1,.76);
+  for(let n=1;n<=5;n++){c.beginPath();c.arc(p[1]*r*.2,p[2]*r*.2,r*n/5+p[0]*r*.17,0,2*Math.PI);c.strokeStyle=n===5?"#699aa2":"#315e69";c.lineWidth=2;c.stroke();}
+  c.restore();
+ }
+ function choosePainter(){
+  painter=lost?null:webgl();surface.hidden=!painter;fallback.hidden=!!painter;
+  byId("render-info").textContent=painter?"Wasseroberfläche · WebGL":"Vereinfachte Ringansicht · kein WebGL";
+  draw(lastPicture);
+ }
+ function draw(p){lastPicture=p;(painter||paint2D)(p);}
+ function drawAt(now){
+  const t=audio.currentTime;
+  const w=events.filter(e=>e.time<=t&&t-e.time<5), tapsNow=taps.filter(e=>now>=e.time&&now-e.time<5);
+  const a=coefficients(t,w,Number(depth.value)),b=coefficients(now,tapsNow,Number(depth.value));
+  draw(a.map((x,i)=>Math.tanh((x+b[i])*5)*.24));
+ }
+ function frame(stamp){raf=0;const now=stamp/1000;drawAt(now);
+  if(enabled&&(!audio.paused&&!audio.ended||taps.some(e=>now-e.time<5))) raf=requestAnimationFrame(frame);
+ }
+ function start(){if(enabled&&!pref.matches&&!raf)raf=requestAnimationFrame(frame);}
+ function syncMotion(){
+  if(pref.matches){enabled=false;cancelAnimationFrame(raf);raf=0;draw([0,0,0,0,0]);}
+  motion.disabled=pref.matches;motion.setAttribute("aria-pressed",String(enabled));
+  byId("center").disabled=byId("side").disabled=!enabled;
+ }
+ function tap(r){if(!enabled||pref.matches)return;const now=performance.now()/1000;
+  taps=taps.filter(e=>now-e.time<5).slice(-11);taps.push({time:now,r,angle:.32,gain:.62});start();}
+ motion.onclick=()=>{if(pref.matches)return;enabled=!enabled;syncMotion();
+  if(!enabled){cancelAnimationFrame(raf);raf=0;taps=[];status.textContent="Bild gehalten. Audio läuft unabhängig.";}
+  else{status.textContent="Bewegung an. Wähle eine WAV oder setze einen Impuls.";start();}
+ };
+ byId("center").onclick=()=>tap(0);byId("side").onclick=()=>tap(.5);
+ depth.onchange=()=>{if(enabled)tap(0);};
+ pref.addEventListener("change",()=>{syncMotion();status.textContent=pref.matches?"Systemeinstellung: reduzierte Bewegung.":"Bewegung bleibt aus, bis du sie einschaltest.";});
+ pick.addEventListener("change",async()=>{
+  const file=pick.files?.[0];if(!file)return;const epoch=++gen;events=[];audio.pause();
+  audio.removeAttribute("src");audio.load();audio.hidden=true;
+  if(blob){URL.revokeObjectURL(blob);blob=null;}
+  try{
+   if(file.size>24_000_000)throw Error("Die Datei ist zu groß.");
+   const parsed=parseWav(await file.arrayBuffer());if(epoch!==gen)return;
+   events=parsed;blob=URL.createObjectURL(file);audio.src=blob;audio.hidden=false;status.textContent="WAV ist bereit. Drücke Wiedergabe.";
+  }catch(e){if(epoch===gen)status.textContent=e.message||"WAV konnte nicht gelesen werden.";}
+ });
+ for(const name of ["play","seeked"])audio.addEventListener(name,start);
+ audio.addEventListener("error",()=>{if(audio.hasAttribute("src"))status.textContent="Der Browser konnte diese WAV nicht abspielen.";});
+ surface.addEventListener("webglcontextlost",e=>{e.preventDefault();lost=true;choosePainter();});
+ surface.addEventListener("webglcontextrestored",()=>{lost=false;choosePainter();});
+ addEventListener("resize",()=>draw(lastPicture));
+ syncMotion();choosePainter();
+})();
+</script>
+</body></html>
