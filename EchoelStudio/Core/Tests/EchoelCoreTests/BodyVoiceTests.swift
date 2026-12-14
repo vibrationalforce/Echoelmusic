@@ -107,6 +107,77 @@ final class BodyVoiceTests: XCTestCase {
         XCTAssertFalse(project.modRoutes.contains { $0.source == .breath })
     }
 
+    func testBreathTextureIsOptInOneUndoAndKeepsExistingBodyRoutes() async throws {
+        var song = try StarterProject.empty.project()
+        try switched(true, &song)
+        let baseline = song
+        try await MainActor.run {
+            let store = ProjectStore(project: baseline)
+            XCTAssertEqual(BodyVoice.breathTextureStatus(in: store.project), .available)
+            let command = try XCTUnwrap(BodyVoice.addingBreathTexture(in: store.project))
+            XCTAssertEqual(store.project, baseline)
+            try store.perform([command], title: "Add Breath Texture")
+            let voice = try XCTUnwrap(BodyVoice.track(in: store.project))
+            let cutoff = ParameterAddress(.track(voice.id), SynthParameter.cutoff.key)
+            let routes = store.project.modRoutes
+            let targets = Set(store.project.parameters.map(\.address))
+            func filtered(_ breath: Double?) throws -> Double {
+                var readings: [ModulationSource: Double] = [.coherence: 0.2]
+                readings[.breath] = breath
+                return try Modulation.value(of: cutoff, base: 0.4, routes: routes, sources: readings, targets: targets)
+            }
+            let unmeasured = try filtered(nil)
+            XCTAssertEqual(try filtered(.nan), unmeasured)
+            XCTAssertEqual(try filtered(0), unmeasured)
+            XCTAssertEqual(try filtered(1) - unmeasured, BodyVoice.breathTextureDepth, accuracy: 1e-12)
+            XCTAssertLessThan(try filtered(0.5) - unmeasured, BodyVoice.breathTextureDepth / 2)
+            XCTAssertEqual(BodyVoice.breathTextureStatus(in: store.project), .alreadyRouted)
+            XCTAssertNil(BodyVoice.addingBreathTexture(in: store.project))
+            try store.project.validate()
+            store.undo()
+            XCTAssertEqual(store.project, baseline)
+        }
+    }
+
+    func testBreathTextureDoesNotReplaceDisabledArtistMappingOrMakeATrack() throws {
+        var project = try StarterProject.empty.project()
+        XCTAssertEqual(BodyVoice.breathTextureStatus(in: project), .noSynthVoice)
+        XCTAssertNil(BodyVoice.addingBreathTexture(in: project))
+        try switched(true, &project)
+        let voice = try XCTUnwrap(BodyVoice.track(in: project))
+        let custom = ModulationRoute(source: .breath, target: ParameterAddress(.track(voice.id), SynthParameter.cutoff.key),
+                                     depth: -0.5, polarity: .bipolar, enabled: false)
+        try Command.setModRoute(custom).apply(to: &project)
+        XCTAssertEqual(BodyVoice.breathTextureStatus(in: project), .alreadyRouted)
+        XCTAssertNil(BodyVoice.addingBreathTexture(in: project))
+        XCTAssertEqual(project.modRoutes.first(where: { $0.id == custom.id }), custom)
+    }
+
+    func testTextureReturnsToStoredCutoffOnExpiredReadingAndRecoversOnFreshInput() throws {
+        var project = try StarterProject.empty.project()
+        try switched(true, &project)
+        try XCTUnwrap(BodyVoice.addingBreathTexture(in: project)).apply(to: &project)
+        let voice = try XCTUnwrap(BodyVoice.track(in: project))
+        let cutoff = ParameterAddress(.track(voice.id), SynthParameter.cutoff.key)
+        let targets = Set(project.parameters.map(\.address))
+        var signal = BodyChannel(maximumAgeMilliseconds: 500, minimumQuality: 0.7)
+        _ = try signal.step(.start(.ble, .granted), at: 0)
+        let epoch = signal.epoch
+        func sample(_ value: Double, quality: Double, time: Int64) -> BodyChannel.Event {
+            .sample(.init(source: .ble, epoch: epoch, sequence: time,
+                          capturedMilliseconds: time, value: value, quality: quality))
+        }
+        func moved(_ reading: Double?) throws -> Double {
+            try Modulation.value(of: cutoff, base: 0.4, routes: project.modRoutes,
+                                 sources: reading.map { [.breath: $0] } ?? [:], targets: targets)
+        }
+        XCTAssertEqual(try moved(signal.step(sample(1, quality: 0.3, time: 100), at: 100).value), 0.4)
+        XCTAssertGreaterThan(try moved(signal.step(sample(1, quality: 0.9, time: 200), at: 200).value), 0.4)
+        XCTAssertEqual(try moved(signal.freshValue(at: 701)), 0.4)
+        XCTAssertEqual(try moved(signal.step(.tick, at: 701).value), 0.4)
+        XCTAssertGreaterThan(try moved(signal.step(sample(1, quality: 0.9, time: 702), at: 702).value), 0.4)
+    }
+
     func testAFullSongHasNoRoomForTheVoice() throws {
         var project = Project()
         for index in 0..<Track.limit(for: .instrument) {
