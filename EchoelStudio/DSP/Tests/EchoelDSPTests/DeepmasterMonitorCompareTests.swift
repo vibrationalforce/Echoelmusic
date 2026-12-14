@@ -31,7 +31,7 @@ final class DeepmasterMonitorCompareTests: XCTestCase {
         let wrong = signal(48_000, delay: 1)
         let result = try Compare.alignAndMatch(original: source, delayed: wrong, latencySamples: 0)
         let db = try XCTUnwrap(result.fullChainResidualDB)
-        let expected = 20 * log10(2 * sin(.pi * 997 / 48_000))
+        let expected = 20 * log10(2 * sin(Double.pi * 997 / 48_000))
         XCTAssertEqual(db, expected, accuracy: 1e-5)
         XCTAssertEqual(db, -17.69, accuracy: 0.01)
     }
