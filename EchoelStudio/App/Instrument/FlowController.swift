@@ -98,6 +98,7 @@ final class FlowController {
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(Self.lookMilliseconds))
+                guard !Task.isCancelled else { return }
                 self?.look()
             }
         }
@@ -137,11 +138,13 @@ final class FlowController {
         let now = ContinuousClock.now
         let parts = (now - (lastLook ?? now)).components
         lastLook = now
-        // An app back from the background may have slept for minutes: the glide ends, nothing more.
-        let seconds = Swift.min(1, Double(parts.seconds) + Double(parts.attoseconds) * 1e-18)
+        let seconds = Double(parts.seconds) + Double(parts.attoseconds) * 1e-18
+        if mayFollowThePulse {
+            flow.advanceLive(seconds: seconds, reading: measuredPulse)
+        } else {
+            flow.hold(at: engine.flowTempo)
+        }
         let before = flow.target
-        // No pulse handed in is a pulse Flow does not trust: the tempo holds where it is.
-        flow.advance(seconds: seconds, pulse: mayFollowThePulse ? measuredPulse : nil)
         // The song's own bar lines, while it plays: one step at each.
         if engine.isPlaying {
             let project = store.project
@@ -203,10 +206,9 @@ final class FlowController {
     }
 
     /// The pulse of the body source that is on, while it is measured.
-    private var measuredPulse: Double? {
-        if let strap, strap.isOn { return strap.beatsPerMinute.map(Double.init) }
-        if let camera, camera.isOn { return camera.beatsPerMinute.map(Double.init) }
-        return nil
+    private var measuredPulse: FlowTempo.LivePulse? {
+        if let strap, strap.isOn { return strap.flowPulse }
+        return camera?.flowPulse
     }
 
     /// The observed values, each written only when it changed.

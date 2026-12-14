@@ -3,14 +3,33 @@ import EchoelEngine
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
+import QuartzCore
 #endif
+
+/// Shared by the Field, external window and film card, including the no-Metal paths.
+/// A system preference takes precedence without overwriting the musician's local choice.
+@MainActor
+struct DisplayFlickerPreference: DynamicProperty {
+    @Environment(\.accessibilityDimFlashingLights) var system
+    @AppStorage(DisplayFlickerCompensation.storageKey) var requested = false
+    @AppStorage(StudioDisplayPolicy.stillKey) var still = false
+    @Environment(StudioScreenSession.self) private var session: StudioScreenSession?
+
+    func holdsPicture(external: Bool = false) -> Bool {
+        StudioDisplayPolicy.preview(low: requested, still: still, system: system,
+                                    localCover: session?.hidesLocalPreview == true, external: external) == .still
+    }
+
+    var lowFlicker: Bool {
+        DisplayFlickerCompensation.lowFlicker(requested: requested, system: system)
+    }
+}
 
 /// The Field (wave W3): the picture that moves with the music and the body. On a device with Metal
 /// the GPU draws it (`MetalFieldView`, the earlier app's proven renderer); anywhere else the Canvas
 /// does (`FieldCanvasView`). Both draw from the ONE `FieldFrame` snapshot, built by
 /// `FieldFrame.current(store:engine:)` from where the speaker plays the song — one timebase, no
-/// second clock — and every brightness passes the `FlashLimit`, so neither flashes more than three
-/// times a second.
+/// second clock. Brightness controls pass through FlashLimit.
 /// Calm by design: nothing on screen that the song or the body does not carry.
 ///
 /// The picture is the musician's choice (`FieldPattern`, kept on this device): the rings, the
@@ -18,6 +37,7 @@ import UIKit
 /// Dish, Water, Aurora, Depth — and a second look blended over it. They need the GPU; the Canvas
 /// draws the rings.
 struct FieldView: View {
+    private var display = DisplayFlickerPreference()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(FieldPattern.storageKey) private var patternName = FieldPattern.rings.rawValue
     @AppStorage(FieldPattern.blendStorageKey) private var partnerName = ""
@@ -36,6 +56,11 @@ struct FieldView: View {
         let meter = FieldMeter(stored: meterName)
         if !onStage, ExternalFieldStage.shared.isShowing {
             ExternalFieldNotice()
+        } else if display.holdsPicture(external: onStage) {
+            Theme.Color.background
+                .accessibilityIgnoresInvertColors(true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Field preview off")
         } else if meter != .off {
             FieldMeterView(meter: meter, reduceMotion: motionReduced)
         } else {
@@ -51,9 +76,9 @@ struct FieldView: View {
     /// setting is also read straight from UIKit; either saying "reduce" reduces.
     private var motionReduced: Bool {
         #if canImport(UIKit)
-        reduceMotion || (onStage && UIAccessibility.isReduceMotionEnabled)
+        display.lowFlicker || reduceMotion || (onStage && UIAccessibility.isReduceMotionEnabled)
         #else
-        reduceMotion
+        display.lowFlicker || reduceMotion
         #endif
     }
 
@@ -61,7 +86,8 @@ struct FieldView: View {
     private var picture: some View {
         #if canImport(MetalKit) && canImport(UIKit)
         if MetalField.isAvailable {
-            MetalFieldView(reduceMotion: motionReduced, pattern: FieldPattern(stored: patternName),
+            MetalFieldView(reduceMotion: motionReduced, lowFlicker: display.lowFlicker,
+                           pattern: FieldPattern(stored: patternName),
                            partner: FieldPattern.blend(stored: partnerName),
                            mix: Double(Swift.min(Swift.max(mixPercent, 0), 100)) / 100,
                            fold: FieldFold.segments(stored: foldSegments))
@@ -259,11 +285,15 @@ struct FieldCanvasView: View {
 final class FieldLight {
     private var beat = FlashLimit()
     private var centre = FlashLimit()
-    private var last: Date?
+    private var display = DisplayFlickerCompensation()
 
     func shown(_ frame: FieldFrame, at now: Date) -> FieldCanvasView.Shown {
-        let seconds = last.map { now.timeIntervalSince($0) } ?? 0
-        last = now
+        #if canImport(UIKit)
+        let time = CACurrentMediaTime()
+        #else
+        let time = now.timeIntervalSinceReferenceDate
+        #endif
+        let seconds = display.advance(at: time, lowFlicker: false).motionSeconds
         // A beat lights the ring at its start and lets it fade; the guard decides how fast.
         let beatTarget = frame.isPlaying ? 1 - frame.beatPhase : 0
         let centreTarget = frame.pulse ?? frame.level

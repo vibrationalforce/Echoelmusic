@@ -65,7 +65,7 @@ final class FieldLayerPass: @unchecked Sendable {
     /// without a picture), into `target`, on `buffer`. False when a pass could not be encoded.
     func encode(field shown: FieldMotion.Shown, look: FieldLookMotion.Shown, plate: ChladniMotion.Shown?,
                 over picture: MTLTexture?, placement: FieldLayerPlacement?, layer: FieldLayer, gain: Double = 1,
-                into target: MTLTexture,
+                compensation: Float = 0, into target: MTLTexture,
                 on buffer: MTLCommandBuffer) -> Bool {
         // Do not blend the new standalone look with arbitrary footage before independent
         // composite acceptance. A standalone Field/alpha render has no picture underneath.
@@ -84,6 +84,7 @@ final class FieldLayerPass: @unchecked Sendable {
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         let placed = picture == nil ? nil : placement
         var uniforms = LayerUniforms(placement: placed, layer: layer, gain: gain)
+        uniforms.compensation = compensation
         encoder.setRenderPipelineState(layerPipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<LayerUniforms>.stride, index: 0)
         // Without a picture the slot still holds a texture; the shader does not read it then.
@@ -138,7 +139,7 @@ final class FieldLayerPass: @unchecked Sendable {
     }
 
     /// The numbers the layer shader reads. Mirrored by BYTE LAYOUT in the MSL `Layer` struct in
-    /// `FieldShader.layer` (EchoelCore) — twelve floats, no compiler checks the two agree: a field is only ever
+    /// `FieldShader.layer` (EchoelCore) — thirteen floats, no compiler checks the two agree: a field is only ever
     /// appended at the end, in both places, in one commit.
     private struct LayerUniforms {
         // From an output pixel back to the picture's: x' = a·x + c·y + tx, y' = b·x + d·y + ty.
@@ -155,6 +156,7 @@ final class FieldLayerPass: @unchecked Sendable {
         var video: Float = 1
         var field: Float = 0
         var product: Float = 0
+        var compensation: Float = 0
 
         init(placement: FieldLayerPlacement?, layer: FieldLayer, gain: Double) {
             // The same linear-light footage gain for preview and export; the Field has its own guard.

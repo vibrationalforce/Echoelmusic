@@ -229,6 +229,7 @@ final class VideoMonitor {
 /// Says in the window's bar why the picture is dark while the limit holds it back.
 private struct FlashLimitNote: View {
     let gate: VideoFlashGate
+    let lowFlicker: Bool
     var cloudOverlayBlocked = false
 
     var body: some View {
@@ -248,6 +249,13 @@ private struct FlashLimitNote: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityLabel("Colour Clouds is standalone; the video layer is off.")
+        } else if lowFlicker {
+            Text("Low Flicker")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityLabel("Low Flicker dims this preview. Export stays unchanged.")
         }
     }
 }
@@ -257,10 +265,17 @@ private struct FlashLimitNote: View {
 /// With the export's Field Layer on (W15), the window draws the Field over the picture the way the
 /// export will (`FieldLayerPicture`); the setting is read cold, the moving parts in the draw loop.
 struct VideoWindow: View {
+    private var display = DisplayFlickerPreference()
+    private var still: Bool { display.holdsPicture() }
     /// Whether the window shows; kept on this device, never in the song.
     nonisolated static let shownKey = "video.window.shown"
 
     let close: () -> Void
+
+    init(close: @escaping () -> Void) {
+        self.close = close
+    }
+
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @Environment(DocumentController.self) private var documents
@@ -278,13 +293,21 @@ struct VideoWindow: View {
                 .frame(width: width, height: width * 9 / 16)
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(layer.isVisible ? "Video with the Field" : "Video")
+                .accessibilityLabel(still ? "Video preview off" : (layer.isVisible ? "Video with the Field" : "Video"))
             Divider().overlay(Theme.Color.border)
             HStack(spacing: 0) {
-                Image(systemName: "film")
-                    .frame(width: Theme.Size.touch, height: Theme.Size.touch)
-                    .accessibilityHidden(true)
-                FlashLimitNote(gate: monitor.frames.flashGate, cloudOverlayBlocked: cloudOverlayBlocked)
+                Button { display.still.toggle() } label: {
+                    Image(systemName: still ? "eye.slash" : "eye")
+                        .frame(width: Theme.Size.touch, height: Theme.Size.touch)
+                }
+                .buttonStyle(.plain)
+                .disabled(display.system)
+                .accessibilityLabel(still ? "Resume Field and video previews" : "Stop Field and video previews")
+                .accessibilityHint(display.system ? "Dim Flashing Lights is on." : "Also affects the external Field. Audio, stage lights and exports continue.")
+                if !still {
+                    FlashLimitNote(gate: monitor.frames.flashGate, lowFlicker: display.lowFlicker,
+                                   cloudOverlayBlocked: cloudOverlayBlocked)
+                }
                 Spacer(minLength: 0)
                 Button(action: close) { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
@@ -299,21 +322,21 @@ struct VideoWindow: View {
         .frame(width: width)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).stroke(Theme.Color.border, lineWidth: 1))
-        .onAppear {
-            if phase != .background { monitor.start(store: store, engine: engine, documents: documents) }
-        }
-        .onChange(of: phase) { _, next in
-            if next == .background { monitor.stop() }
-            else if next == .active { monitor.start(store: store, engine: engine, documents: documents) }
+        .onChange(of: !still && phase == .active, initial: true) { _, visible in
+            if visible { monitor.start(store: store, engine: engine, documents: documents) }
+            else { monitor.stop() }
         }
         .onDisappear { monitor.stop() }
     }
 
     @ViewBuilder private var picture: some View {
-        if layer.isVisible {
-            FieldLayerPicture(monitor: monitor, layer: layer, reduceMotion: reduceMotion)
+        if still {
+            Theme.Color.background.accessibilityIgnoresInvertColors(true)
+        } else if layer.isVisible {
+            FieldLayerPicture(monitor: monitor, layer: layer, reduceMotion: reduceMotion,
+                              lowFlicker: display.lowFlicker)
         } else {
-            CheckedPlayerPicture(monitor: monitor)
+            CheckedPlayerPicture(monitor: monitor, lowFlicker: display.lowFlicker)
         }
     }
 

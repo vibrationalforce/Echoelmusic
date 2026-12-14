@@ -35,6 +35,7 @@ struct MediaBrowserView: View {
     @AppStorage("browser.listensOnCue") private var listensOnCue = false
     /// The video whose picture shows at the top of the list, until Stop or another one.
     @State private var watching: MediaBrowser.Item?
+    private var display = DisplayFlickerPreference()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var autoplay = UIAccessibility.isVideoAutoplayEnabled
     @State private var replay = 0
@@ -66,6 +67,10 @@ struct MediaBrowserView: View {
             if !autoplay { watching = nil }
         }
         .onChange(of: reduceMotion) { _, reduced in if reduced { watching = nil } }
+        .onChange(of: display.holdsPicture()) { _, held in
+            // Re-enabling previews must not restart a previously playing video.
+            if held { watching = nil }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { model.stopListening(engine.preview) }
             if phase == .active { model.reload(songs: documents.songs, current: documents.currentURL) }
@@ -166,7 +171,9 @@ struct MediaBrowserView: View {
                 }
             }
             listeningSection
-            if let watching, let file = url(of: watching) { watchingSection(watching, file: file) }
+            if !display.holdsPicture(), let watching, let file = url(of: watching) {
+                watchingSection(watching, file: file)
+            }
             EchoelSection(footer: footer(shown: shown.count, total: all.count)) {
                 if shown.isEmpty {
                     NoteText(similarTo == nil ? emptyText(total: all.count) : "No measured matches yet. Clear filters or let indexing finish.")
@@ -211,7 +218,7 @@ struct MediaBrowserView: View {
         let repeats = MediaBrowser.repeatsPreview(reduceMotion: reduceMotion, autoplay: autoplay)
         let footer = repeats ? "The muted preview repeats until Stop." : "The muted preview plays once."
         return EchoelSection("Watching", footer: footer) {
-            VideoPeek(url: file, repeats: repeats)
+            VideoPeek(url: file, repeats: repeats, lowFlicker: display.lowFlicker)
                 .id(replay)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(maxWidth: .infinity)
@@ -317,6 +324,7 @@ struct MediaBrowserView: View {
 
     @ViewBuilder private func listenButton(_ item: MediaBrowser.Item) -> some View {
         if item.kind == .video {
+            let held = display.holdsPicture()
             let shows = watching?.id == item.id
             Button {
                 watching = shows ? nil : item
@@ -325,9 +333,9 @@ struct MediaBrowserView: View {
                     .frame(minWidth: Theme.Size.touch, minHeight: Theme.Size.touch)
             }
             .buttonStyle(.borderless)
-            .disabled(url(of: item) == nil)
+            .disabled(held || url(of: item) == nil)
             .accessibilityLabel(shows ? "Stop watching \(item.name)" : "Watch \(item.name)")
-            .accessibilityHint("Shows the picture at the top of the list, without its sound.")
+            .accessibilityHint(held ? "Video previews are off." : "Shows the picture at the top of the list, without its sound.")
         } else if item.canListen {
             ListenButton(name: item.name, take: model.listening?.id == item.id ? model.listening?.take : nil,
                          player: engine.preview, enabled: !streaming.isOn) {
@@ -477,7 +485,7 @@ private struct MediaBrowserRow<Listen: View, Place: View>: View {
 
 /// Listen and Stop for one file. Whether the take still sounds is asked of the player here, in this
 /// leaf, a few times a second while it plays — never in the browser's body (Law 6).
-private struct ListenButton: View {
+struct ListenButton: View {
     let name: String
     let take: UInt64?
     let player: PreviewPlayer

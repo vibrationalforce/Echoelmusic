@@ -128,7 +128,7 @@ public enum ADMExport {
                                   samples: [MediaID: SampleBuffer] = [:],
                                   units: [TrackID: any HostedInstrument] = [:],
                                   effects: [TrackID: [any HostedProcessor]] = [:], preMaster: [any HostedProcessor] = [], to url: URL) throws {
-        _ = FileManager.default.createFile(atPath: url.path, contents: nil)
+        try WAVFile.prepareOutput(at: url)
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
         var bytes: [UInt8] = []
@@ -247,7 +247,7 @@ public final class BW64Writer {
 
     init(url: URL, sampleRate: Double, channels: Int, chna: Data, axml: Data, riffLimit: UInt64) throws {
         guard channels > 0 else { throw WriteError.noChannels }
-        _ = FileManager.default.createFile(atPath: url.path, contents: nil)
+        try WAVFile.prepareOutput(at: url)
         handle = try FileHandle(forWritingTo: url)
         self.channels = channels
         self.riffLimit = riffLimit

@@ -2337,11 +2337,12 @@ final class AudioEngine {
             } else {
                 core.render(frameCount: frames, channels: pointers.base, channelCount: count, hostTime: hostTime)
             }
-            // The compute and delivery clocks (`RenderLoad`): atomic counters only.
+            // Charge the output scan to this buffer, including the worst case of all channels
+            // silent. The final atomic accounting and downstream mixer remain outside the interval.
+            core.load.recordOutput(pointers.base, count: count, frames: frames, playing: core.transportPlays)
             let sampleTime = timestamp.pointee.mFlags.contains(.sampleTimeValid) ? timestamp.pointee.mSampleTime : nil
             core.load.record(seconds: Double(mach_absolute_time() &- started) * secondsPerTick, frames: frames,
                              sampleRate: core.sampleRate, sampleTime: sampleTime)
-            core.load.recordOutput(pointers.base, count: count, frames: frames, playing: core.transportPlays)
             return noErr
         }
     }

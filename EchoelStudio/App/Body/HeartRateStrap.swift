@@ -63,6 +63,10 @@ final class HeartRateStrap: NSObject {
 
     var isOn: Bool { status != .off }
 
+    var flowPulse: FlowTempo.LivePulse? {
+        isOn ? FlowTempo.LivePulse(from: pulse, at: nowMilliseconds) : nil
+    }
+
     /// The strap owns these values. Another producer's writes to the shared modulation bus
     /// cannot enter its OSC batch. Both deadlines are checked when the connection reads them.
     var connectionReading: BodyEgressReading? {

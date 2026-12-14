@@ -622,11 +622,11 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1755, App/Views/StudioView.swift:1765 Resolve import of the exported files not observed
 - ST-114 `PINNED_CORE` — path=EngineCore clock ring tests=ClockStopOverflowTests no mioXL or other DIN/USB device observed
 - ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:385 A/V delay on the external display not measured
-- ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:103, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path from this door to store.perform and its tests not traced
+- ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:105, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path from this door to store.perform and its tests not traced
 - ST-132 `PARTIAL` — entry=App/Views/CompareRow.swift:88 A/B buttons (labelled by side) path=DeviceComparison.toggle tests=DeviceComparisonTests comparisons live for the session only; the buttons carry no fixed label text
 - ST-133 `NOT_FOUND` — door=App/Views/StudioView.swift:1641 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false not on sale
 - ST-134 `DOOR_ONLY` — door=App/Views/ArpeggiatorSection.swift:25, App/Views/ArpeggiatorSection.swift:34 path from this door to store.perform and its tests not traced
-- ST-135 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:289, App/Views/SoundPanel.swift:298 path from this door to store.perform and its tests not traced
+- ST-135 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:302, App/Views/SoundPanel.swift:311 path from this door to store.perform and its tests not traced
 - ST-136 `DOOR_ONLY` — door=App/Views/PlayKeysView.swift:128 Keyboard and Chords surfaces have no own door; path to store.perform and tests not traced
 - ST-137 `DOOR_ONLY` — door=App/Field/FieldGridView.swift:260 path from this door to store.perform and its tests not traced
 - ST-138 `DOOR_ONLY` — door=App/Views/StudioView.swift:701, App/Views/StudioView.swift:730 path from this door to store.perform and its tests not traced
@@ -654,8 +654,8 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:268 path from this door to store.perform and its tests not traced
 - ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1379, App/Views/ArrangeView.swift:1383 path from this door to store.perform and its tests not traced
 - ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1766 path from this door to store.perform and its tests not traced
-- ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:258, App/Views/MediaBrowserView.swift:88 path from this door to store.perform and its tests not traced
-- ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:504 path from this door to store.perform and its tests not traced
+- ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:265, App/Views/MediaBrowserView.swift:93 path from this door to store.perform and its tests not traced
+- ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:169, App/Views/SoundPanel.swift:446 SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone.
 - ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116 path from this door to store.perform and its tests not traced
 - ST-166 `DOOR_ONLY` — door=App/Views/TrackListView.swift:358, App/Views/TrackListView.swift:359 path from this door to store.perform and its tests not traced
 - ST-167 `DOOR_ONLY` — door=App/Views/RegionColorView.swift:101, App/Views/RegionColorView.swift:108 path from this door to store.perform and its tests not traced

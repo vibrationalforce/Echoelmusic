@@ -342,7 +342,9 @@ final class MediaBrowserModel {
         let id = item.id
         listenTask = Task { [weak self] in
             let decoded = await Task.detached(priority: .userInitiated) { () -> SampleBuffer? in
-                Self.decodeOpening(of: url, seconds: MediaBrowserModel.listeningSeconds)
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return Self.decodeOpening(of: url, seconds: MediaBrowserModel.listeningSeconds)
             }.value
             guard let self, !Task.isCancelled else { return }
             guard let decoded else {
@@ -356,7 +358,7 @@ final class MediaBrowserModel {
 
     func stopListening(_ player: PreviewPlayer) {
         listenTask?.cancel()
-        player.stop()
+        if let take = listening?.take, player.isPlaying(take) { player.stop() }
         listening = nil
     }
 

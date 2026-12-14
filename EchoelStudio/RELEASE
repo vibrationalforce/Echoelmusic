@@ -1,32 +1,11 @@
-1.0 — Classic-style effects, a Compressor that hears another track, more drum models, clips that follow the song's tempo
+1.0 (10102) — Internal iPhone acceptance
 
-This build carries the main line plus the plug-in work of the last days. The version is now 1.0, the
-number of the first store version; builds up to 10098 carried 11.0.0. Nothing below is verified on a
-device yet, and this file is a test list, not a promise. (Second cut of the same list.)
+Internal TestFlight only. These are test instructions, not claims of hardware acceptance.
 
-New since 10098
-- Effects: Bus Compressor, Tube EQ, Valve Compressor, Console Channel, Multiband Limiter and Granular
-  Freeze are free effects in every host. Harmonizer can follow the song's key.
-- Key Input on Compressor and Squish: choose another track as the key the compressor listens to.
-- Squish has its twelve programs; effect pages show factory presets (Deepmaster has seven).
-- On an effect's page: XY Pad, Vary and Randomize. Each is one undo step.
-- Drums: second models for kick, snare and clap; a rim on note 37 chosen per kit; mid tom and ride by
-  choice; cowbell and clave stay silent until the kit's row says "Cowbell, Clave".
-- Loops: Loop Points… for an audio clip, and Follow Song Tempo so an imported clip plays at the song's
-  tempo. Editing the loop of a playing clip crossfades.
-- Note editor: Idea… rolls new pitches or a new rhythm for the chosen notes; Delete, arrows, Copy and
-  Paste work; chosen notes can be moved, lengthened and pasted by a step. VoiceOver's Magic Tap plays
-  and stops. A small line under the transport shows the render load.
+- Cold launch: record time to the first audible note and audio route.
+- Arrangement: set a loop with VoiceOver, confirm audible wrap boundaries, then save and reopen the same project.
+- Camera pulse: cover or interrupt the camera; verify neutral contribution during loss and a clean recovery.
+- Display controls: verify labels, focus, plain controls and reduced-motion behavior on device.
+- EchoelAI: verify the entry is accessible and the app remains usable where an on-device model is unavailable.
 
-Five device checks
-1. Put Bus Compressor, Console Channel and Valve Compressor on a playing track one after another, then
-   switch between them and bypass each while the song plays. Is there no click, no silence that stays
-   and no jump louder than the bypassed sound?
-2. On a track with a Compressor open Key Input and choose the kick track. Does the compression follow the
-   kick, and does choosing no key go back to normal compression without a click?
-3. On a drum kit play the second kick, snare and clap models and the rim on note 37. Does an older song
-   with notes 56 and 75 still sound exactly as before, with cowbell and clave silent until you choose them?
-4. Place an imported audio clip in Session, open Loop Points…, move the loop while it plays, then turn on
-   Follow Song Tempo and change the song's tempo. Does the sound fade without a click and follow the tempo?
-5. On an effect's page use XY Pad, Vary and Randomize, each followed by one undo. Does the sound return to
-   what it was before? In the note editor, does Idea… then undo return the original notes?
+Watch pairing is not part of this iPhone acceptance. Use the existing internal group only.

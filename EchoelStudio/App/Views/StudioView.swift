@@ -1656,7 +1656,7 @@ struct SongMenu: View {
                 Button("Echoelmusic Plugins…", systemImage: "puzzlepiece.extension") { router.sheet = .store }
                 // Short chapters on what this build does and where its controls are (Recovery 8).
                 Button(StudioPlace.learn.title, systemImage: "book") { router.sheet = .learn }
-                // The app's own report from its diagnostics log: findings, what to try, the log to share.
+                StudioDisplayMenu()
                 Button("Report…", systemImage: "doc.text.magnifyingglass") { router.sheet = .report }
                 Button("About Echoelmusic", systemImage: "info.circle") { router.sheet = .about }
             }

@@ -235,8 +235,8 @@ jobs:
           tail -150 engine-test.log || true
           grep -n "error:" engine-ios.log | head -60 || true
 
-  app:
-    name: App (iPhone + iPad)
+  app_simulator:
+    name: App simulator (build and launch)
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -261,7 +261,7 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
 
-      # The previous combined job was cancelled during this build. Use the simulator boot interval.
+      # Keep the standalone iOS Core build while the simulator boots.
       - name: Build Core for iOS
         working-directory: EchoelStudio/Core
         run: |
@@ -349,6 +349,32 @@ jobs:
           echo "still running 20 s after launch"
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
 
+      - name: Print simulator errors on failure
+        if: failure()
+        run: |
+          grep -n "error:" core-ios.log | head -60 || true
+          bash EchoelStudio/Support/CI/build-issues.sh app-sim.log "$RUNNER_TEMP/studio-simulator.xcresult"
+
+  app_device:
+    name: App device (unsigned Release)
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Setup XcodeGen
+        uses: ./.github/actions/setup-xcodegen
+        with:
+          version: '2.42.0'
+
+      - name: Generate project
+        run: xcodegen generate --spec EchoelStudio/project.yml
+
       - name: Build for iOS device (Release)
         run: |
           set -o pipefail
@@ -361,9 +387,24 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee app-device.log | tail -30
 
-      - name: Print errors on failure
+      - name: Print device errors on failure
         if: failure()
+        run: bash EchoelStudio/Support/CI/build-issues.sh app-device.log "$RUNNER_TEMP/studio-device.xcresult"
+
+  # Preserve the existing check name without letting either sub-job be skipped or downgraded.
+  app:
+    name: App (iPhone + iPad)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [app_simulator, app_device]
+    if: ${{ always() }}
+    steps:
+      - name: Require both iOS builds
+        env:
+          SIMULATOR_RESULT: ${{ needs.app_simulator.result }}
+          DEVICE_RESULT: ${{ needs.app_device.result }}
         run: |
-          grep -n "error:" core-ios.log | head -60 || true
-          bash EchoelStudio/Support/CI/build-issues.sh app-sim.log "$RUNNER_TEMP/studio-simulator.xcresult"
-          bash EchoelStudio/Support/CI/build-issues.sh app-device.log "$RUNNER_TEMP/studio-device.xcresult"
+          set -euo pipefail
+          printf 'Simulator and launch: %s\nUnsigned device Release: %s\n' "$SIMULATOR_RESULT" "$DEVICE_RESULT"
+          test "$SIMULATOR_RESULT" = success
+          test "$DEVICE_RESULT" = success

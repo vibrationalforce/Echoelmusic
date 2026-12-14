@@ -78,6 +78,25 @@ public struct FlowTempo: Sendable, Equatable {
     private var runStart: Double?
     /// The readings of the last `steadySeconds`, oldest first.
     private var recent: [Reading] = []
+    private var liveSource: BodyChannel.Source?
+    private var liveEpoch: UInt64?
+
+    /// Ask the channel at the instant of use, even between its producer's expiry ticks.
+    /// Both camera and strap normalize the rate on the same 40…200 scale.
+    public struct LivePulse: Sendable {
+        fileprivate let source: BodyChannel.Source
+        fileprivate let epoch: UInt64
+        fileprivate let rate: Double
+
+        public init?(from channel: BodyChannel, at milliseconds: Int64) {
+            guard let source = channel.source, source == .camera || source == .ble,
+                  let value = channel.freshValue(at: milliseconds) else { return nil }
+            self.source = source
+            epoch = channel.epoch
+            let range = PulseScale.plausibleBeats
+            rate = range.lowerBound + value * (range.upperBound - range.lowerBound)
+        }
+    }
 
     struct Reading: Sendable, Equatable {
         let time: Double
@@ -123,6 +142,33 @@ public struct FlowTempo: Sendable, Equatable {
         lock = .fixed
         forget()
         return Self.kept(reached)
+    }
+
+    /// The phone polls four times a second. A gap longer than a second breaks continuity
+    /// before the glide's time step is capped. A new sensor run earns its own five seconds.
+    public mutating func advanceLive(seconds: Double, reading: LivePulse?) {
+        guard lock == .flow else { return }
+        guard seconds.isFinite, seconds > 0 else {
+            forget()
+            return
+        }
+        if seconds > 1 || reading == nil || reading?.source != liveSource || reading?.epoch != liveEpoch {
+            forget()
+        }
+        liveSource = reading?.source
+        liveEpoch = reading?.epoch
+        advance(seconds: Swift.min(1, seconds), pulse: reading?.rate)
+    }
+
+    /// When sharing is off and the tempo leaves the device, cancel any pending pulse step.
+    /// Use the last tempo actually sent to the engine, which may lag behind the glide.
+    public mutating func hold(at playing: Double?) {
+        guard lock == .flow else { return }
+        forget()
+        if let playing, playing.isFinite, Tempo.range.contains(playing) { gliding = playing }
+        aim = gliding
+        glideFrom = gliding
+        glideStart = clock
     }
 
     /// `seconds` after the last look: the pulse as a body source measures it now, in beats per
@@ -206,6 +252,8 @@ public struct FlowTempo: Sendable, Equatable {
 
     /// No pulse heard: the trust starts over.
     private mutating func forget() {
+        liveSource = nil
+        liveEpoch = nil
         runStart = nil
         recent.removeAll()
         wanted = nil

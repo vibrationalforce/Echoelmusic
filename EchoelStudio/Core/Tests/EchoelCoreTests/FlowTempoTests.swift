@@ -18,6 +18,97 @@ final class FlowTempoTests: XCTestCase {
         return played
     }
 
+    private func channel(_ source: BodyChannel.Source = .ble, restart: Bool = false) throws -> BodyChannel {
+        var channel = BodyChannel(maximumAgeMilliseconds: 3_000)
+        _ = try channel.step(.start(source, .granted), at: 0)
+        if restart { _ = try channel.step(.start(source, .granted), at: 0) }
+        return channel
+    }
+
+    private func measure(_ channel: inout BodyChannel, _ tick: Int, bpm: Double = 70) throws -> FlowTempo.LivePulse {
+        let now = Int64(tick) * 250
+        let sample = BodyChannel.Sample(source: try XCTUnwrap(channel.source), epoch: channel.epoch,
+                                        sequence: Int64(tick), capturedMilliseconds: now,
+                                        value: PulseScale.normalized(beatsPerMinute: bpm), quality: 1)
+        let step = try channel.step(.sample(sample), at: now)
+        XCTAssertTrue(step.acceptedSample)
+        return try XCTUnwrap(FlowTempo.LivePulse(from: channel, at: now))
+    }
+
+    func testLiveTempoReacquiresAfterSleepOrChangingSensorRun() throws {
+        for interruption in ["sleep", "camera", "reconnect"] {
+            var sensor = try channel()
+            var flow = FlowTempo()
+            flow.open(at: 120)
+            for tick in 0...24 {
+                flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, tick))
+            }
+            XCTAssertTrue(flow.isFollowing)
+            let first = interruption == "sleep" ? 144 : 25
+            if interruption == "camera" { sensor = try channel(.camera) }
+            if interruption == "reconnect" { sensor = try channel(.ble, restart: true) }
+            for tick in first..<(first + 20) {
+                let elapsed = tick == first && interruption == "sleep" ? 30.0 : 0.25
+                flow.advanceLive(seconds: elapsed, reading: try measure(&sensor, tick, bpm: 72.4))
+                flow.bar()
+                XCTAssertFalse(flow.isFollowing, interruption)
+                XCTAssertEqual(flow.target, 120, interruption)
+            }
+            flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, first + 20, bpm: 72.4))
+            XCTAssertEqual(try XCTUnwrap(flow.pulse), 72.4, accuracy: 1e-8)
+            flow.bar()
+            XCTAssertEqual(flow.target, 122)
+        }
+    }
+
+    func testLiveTempoRejectsExpiredReadingBetweenTicksAndUnrelatedSources() throws {
+        var sensor = try channel()
+        var flow = FlowTempo()
+        flow.open(at: 120)
+        for tick in 0...24 {
+            flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, tick))
+        }
+        XCTAssertNotNil(FlowTempo.LivePulse(from: sensor, at: 9_000))
+        let expired = FlowTempo.LivePulse(from: sensor, at: 9_001)
+        XCTAssertNil(expired)
+        XCTAssertEqual(sensor.state, .valid, "the producer has not yet run its next tick")
+        flow.advanceLive(seconds: 0.25, reading: expired)
+        flow.bar()
+        XCTAssertFalse(flow.isFollowing)
+        XCTAssertEqual(flow.target, 120)
+        for source in [BodyChannel.Source.motion, .health] {
+            var other = try channel(source)
+            let step = try other.step(.sample(.init(source: source, epoch: other.epoch, sequence: 0,
+                                                    capturedMilliseconds: 0, value: 0.5, quality: 1)), at: 0)
+            XCTAssertTrue(step.acceptedSample)
+            XCTAssertNil(FlowTempo.LivePulse(from: other, at: 0))
+        }
+    }
+
+    func testSharingHoldStopsAnUnsentGlideAndRequiresFreshTrust() throws {
+        var flow = FlowTempo()
+        var sensor = try channel()
+        flow.open(at: 120)
+        for tick in 0...24 {
+            flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, tick))
+        }
+        flow.bar()
+        flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, 25))
+        XCTAssertEqual(flow.tempo, 120.25)
+        flow.hold(at: 120)
+        XCTAssertNil(flow.pulse)
+        XCTAssertNil(flow.wanted)
+        for tick in 26...45 {
+            flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, tick))
+            flow.bar()
+            XCTAssertEqual(flow.tempo, 120)
+            XCTAssertEqual(flow.target, 120)
+        }
+        flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, 46))
+        flow.bar()
+        XCTAssertEqual(flow.target, 122)
+    }
+
     func testFixedNeverReadsThePulse() {
         var flow = FlowTempo()
         XCTAssertEqual(flow.lock, .fixed)

@@ -94,19 +94,35 @@ public enum FieldShader {
         "float2(\(cloudLiteral(p.x)), \(cloudLiteral(p.y)))"
     }.joined(separator: ", ")
 
+    /// Common to both final passes. The packed uniform is zero for exports, for
+    /// streams and for the intermediate Field texture of a composite.
+    private static let displayCurve = """
+    float4 displayOutput(float3 rgb, float strength) {
+        float3 c = clamp(rgb, 0.0, 1.0);
+        if (strength <= 0.0) return float4(c, 1.0);
+        float peak = max(c.r, max(c.g, c.b));
+        float red = c.r / max(1e-8f, c.r + c.g + c.b);
+        float neutral = max(saturate((0.008f - peak) / 0.005f), 0.70f * saturate((red - 0.50f) * 5.0f));
+        float grey = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+        float3 soft = mix(c, float3(grey), neutral) / (1.0f + \(cloudLiteral(DisplayFlickerCompensation.shoulder))f * peak);
+        return float4(mix(c, soft, saturate(strength)), 1.0);
+    }
+    """
+
     private static let fieldSource = """
     #include <metal_stdlib>
     using namespace metal;
+    \(displayCurve)
 
     struct VOut { float4 pos [[position]]; float2 uv; };
     struct Uniforms { float aspect; float beatPhase; float fieldPhase; float pulsePhase;
                       float beatLight; float centreLight; float levelLight; float coherence;
                       float breath; float toneHz; float density; float hasPulse; float hasCoherence;
                       float ringsK; float ringsCoherence;
-                      // The touch light (FieldShader.touchWords): a spare word to the float4 boundary,
+                      // The touch light (FieldShader.touchWords): compensation fills the word before float4,
                       // then two float4 a spot (x, y, progress, strength; red, green, blue, spare), the
                       // drops first, then the clouds. All zero draws no touch light.
-                      float spare; float4 touch[\(2 * FieldShader.touchSpots)]; };
+                      float compensation; float4 touch[\(2 * FieldShader.touchSpots)]; };
     struct Chladni { float4 fromM; float4 fromN; float4 fromW; float4 toM; float4 toN; float4 toW;
                      float active; float mix; float light; float grains; };
     // The looks (FieldLookMotion): which two patterns (FieldPattern.shaderIndex), how much of the
@@ -557,7 +573,7 @@ public enum FieldShader {
                                    constant Weave& weave [[buffer(3)]]) {
         if (abs(look.primary - \(FieldPattern.colourClouds.shaderIndex)) < 0.5) {
             float3 clouds = colourClouds(in.uv, u, look) * (1.0 - clamp(look.foldDark, 0.0, 1.0));
-            return float4(clamp(clouds, 0.0, 1.0), 1.0);
+            return displayOutput(clouds, u.compensation);
         }
         // Counted on across the song phase's wraps (FieldLookMotion.Shown.turns): fract() of it
         // here would jump every look that turns at a fraction of it, at every wrap.
@@ -588,18 +604,19 @@ public enum FieldShader {
         float3 touched = touchLight(in.uv, u);
         col = col + touched * (1.0 - col);
         col += (echoelHash(in.uv * 1000.0) - 0.5) / 255.0;
-        return float4(clamp(col, 0.0, 1.0), 1.0);
+        return displayOutput(col, u.compensation);
     }
     """
 
     private static let layerSource = """
     #include <metal_stdlib>
     using namespace metal;
+    \(displayCurve)
 
     struct LayerOut { float4 pos [[position]]; };
     struct Layer { float a; float b; float c; float d; float tx; float ty;
                    float sourceWidth; float sourceHeight; float hasPicture;
-                   float video; float field; float product; };
+                   float video; float field; float product; float compensation; };
 
     // A full-screen triangle from the vertex id: no vertex buffer.
     vertex LayerOut layer_vertex(uint vid [[vertex_id]]) {
@@ -623,7 +640,7 @@ public enum FieldShader {
         }
         float3 f = field.read(uint2(p)).rgb;
         float3 o = v * u.video + f * u.field + v * f * u.product;
-        return float4(clamp(o, 0.0, 1.0), 1.0);
+        return displayOutput(o, u.compensation);
     }
     """
 }
