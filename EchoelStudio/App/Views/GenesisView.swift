@@ -49,6 +49,7 @@ struct GenesisPage: View {
     @State private var variantTask: Task<Void, Never>?
     @State private var layeredSound = false
     @State private var soundDNA = GenesisSoundDNA(seed: 0)
+    @State private var phraseTone: Genesis.PhraseTone = .pure
     @State private var mapping: MappingPreset?
     @State private var savingRecipe = false
     @State private var openingRecipe = false
@@ -60,6 +61,8 @@ struct GenesisPage: View {
     private var canListen: Bool {
         !recording.isRecording && !streaming.isOn && !engine.isPlaying && scenePhase == .active
     }
+
+    private var activePhraseTone: Genesis.PhraseTone { layeredSound ? phraseTone : .pure }
 
     /// The DNA the page shows: the musician's, blended towards the chosen variation when one is.
     private var shown: GenesisDNA {
@@ -116,7 +119,7 @@ struct GenesisPage: View {
                     }
                 }
             }
-            EchoelSection("Recipe", footer: "Save the seeds, locks, sound morph and original musical context as a local recipe. The song itself keeps the editable notes and actual sound settings.") {
+            EchoelSection("Recipe", footer: "Save the seeds, locks, phrase sound, sound morph and original musical context as a local recipe. The song itself keeps the editable notes and actual sound settings.") {
                 Button("Save Recipe", systemImage: "square.and.arrow.up") { saveRecipe(request) }
                     .buttonStyle(EchoelRowButtonStyle())
                     .disabled(chosen.isEmpty || score?.isEmpty != false)
@@ -152,6 +155,7 @@ struct GenesisPage: View {
         .onChange(of: shown) { stopListening() }
         .onChange(of: soundDNA) { stopListening() }
         .onChange(of: layeredSound) { stopListening() }
+        .onChange(of: activePhraseTone) { stopListening() }
         .onChange(of: mapping) { stopListening() }
         .onChange(of: canListen) { _, allowed in if !allowed { stopListening() } }
         .onDisappear { stopVariants(); stopListening() }
@@ -281,6 +285,13 @@ struct GenesisPage: View {
         EchoelSection("Sound DNA", footer: "Layered sound uses up to eight ordinary synth tracks, with independent sound seeds and locks. Morph is a control-path timbre interpolation; a locked layer keeps its base sound.") {
             Toggle("Layered Sound", isOn: $layeredSound)
             if layeredSound {
+                Picker("Same Phrase, Different Sound", selection: $phraseTone) {
+                    Text("Pure").tag(Genesis.PhraseTone.pure)
+                    Text("Lift").tag(Genesis.PhraseTone.lift)
+                }
+                .pickerStyle(.menu)
+                .accessibilityHint("Pure keeps the current sound. Lift brightens unlocked sounds, leaving the notes, timing and bass unchanged.")
+                NoteText("Lift brightens unlocked sounds. Notes, timing and bass stay the same. Use Listen to compare.")
                 ForEach(Genesis.Part.allCases.filter(chosen.contains), id: \.self) { part in
                     ForEach(0..<GenesisSoundDNA.layerCount(for: part), id: \.self) { index in
                         let state = soundDNA.state(for: part, layer: index)
@@ -345,7 +356,7 @@ struct GenesisPage: View {
     private func saveRecipe(_ request: Genesis.GenerationRequest) {
         do {
             let recipe = try GenesisRecipe(request: request, sound: layeredSound ? soundDNA : nil,
-                                           parts: chosen, mapping: mapping)
+                                           parts: chosen, mapping: mapping, phraseTone: activePhraseTone)
             recipeDocument = GenesisRecipeFile(recipe)
             savingRecipe = true
         } catch { feedback = error.localizedDescription }
@@ -369,6 +380,7 @@ struct GenesisPage: View {
             chosen = Set(recipe.parts)
             layeredSound = recipe.sound != nil
             soundDNA = recipe.sound ?? GenesisSoundDNA(seed: 0)
+            phraseTone = recipe.phraseTone
             mapping = recipe.mapping
             feedback = "Recipe loaded. Listen or Add Tracks; the song has not changed."
         } catch { feedback = error.localizedDescription }
@@ -390,6 +402,7 @@ struct GenesisPage: View {
         stopListening()
         variants = []
         morphTarget = nil
+        phraseTone = .pure
         feedback = nil
     }
 
@@ -397,7 +410,8 @@ struct GenesisPage: View {
         stopListening()
         do {
             let proposal = try Genesis.preview(in: store, dna: shown, parts: chosen, fallback: fallback,
-                                               sound: layeredSound ? soundDNA : nil, mapping: mapping, generation: generation)
+                                               sound: layeredSound ? soundDNA : nil, mapping: mapping,
+                                               generation: generation, phraseTone: activePhraseTone)
             try proposal.apply(to: store)
             let names = proposal.parts.map(\.title).joined(separator: ", ")
             feedback = "Added \(proposal.layerCount) tracks: \(names). One Undo removes the entire edit."
@@ -415,7 +429,8 @@ struct GenesisPage: View {
         let start: Tick
         do {
             let proposal = try Genesis.preview(in: store, dna: shown, parts: chosen, fallback: fallback,
-                                               sound: layeredSound ? soundDNA : nil, mapping: mapping, generation: generation)
+                                               sound: layeredSound ? soundDNA : nil, mapping: mapping,
+                                               generation: generation, phraseTone: activePhraseTone)
             song = proposal.isolatedSong
             start = proposal.auditionStart
         } catch {

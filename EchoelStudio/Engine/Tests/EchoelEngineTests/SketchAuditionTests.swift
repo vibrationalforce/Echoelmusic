@@ -112,3 +112,29 @@ extension SketchAuditionTests {
         XCTAssertEqual(songs[0].tracks.map(\.instrument), songs[2].tracks.map(\.instrument))
     }
 }
+
+extension SketchAuditionTests {
+    func testGenesisPhraseLiftRendersADifferentBoundedTone() async throws {
+        let pair = try await MainActor.run {
+            let store = ProjectStore()
+            let dna = GenesisDNA(seed: 9, bars: 1)
+            let sound = GenesisSoundDNA(seed: 31)
+            return try [Genesis.PhraseTone.pure, .lift].map { tone in
+                try Genesis.preview(in: store, dna: dna, parts: [.arpeggio, .bass], sound: sound,
+                                    phraseTone: tone).isolatedSong
+            }
+        }
+        XCTAssertEqual(pair[0].tracks.last?.clips.map(\.length), pair[1].tracks.last?.clips.map(\.length))
+        let rendered = try pair.map { song in
+            let audio = try XCTUnwrap(SketchAudition.render(song))
+            XCTAssertLessThanOrEqual(audio.frameCount, SketchAudition.maximumFrames)
+            let samples = audio.copyFrames()
+            XCTAssertTrue(samples.allSatisfy(\.isFinite))
+            XCTAssertGreaterThan(samples.map(abs).max() ?? 0, 0.001)
+            XCTAssertLessThanOrEqual(samples.map(abs).max() ?? 1, 0.850001)
+            return samples
+        }
+        XCTAssertEqual(rendered[0].count, rendered[1].count)
+        XCTAssertGreaterThan(zip(rendered[0], rendered[1]).map { abs($0 - $1) }.max() ?? 0, 0.0001)
+    }
+}
