@@ -82,6 +82,69 @@ final class WaterKitAuditionTests: XCTestCase {
                                                 left: input, right: [0], decodedSampleRate: rate))
     }
 
+    @MainActor
+    func testPrivateMonitorCannotFeedTheProgramOrExport() async throws {
+        let (song, input, proposal) = try fixture()
+        let prepared = try WaterKitAudition(source: proposal, documentGeneration: generation,
+                                           left: input, right: input.map { -$0 / 2 }, decodedSampleRate: rate)
+        let local = try XCTUnwrap(WaterKitLocalMonitor(sampleRate: rate, channelCount: 2))
+        XCTAssertNil(WaterKitLocalMonitor(sampleRate: rate, channelCount: 1))
+        XCTAssertNil(WaterKitLocalMonitor(sampleRate: rate, channelCount: 4))
+        XCTAssertNil(WaterKitLocalMonitor(sampleRate: .nan, channelCount: 2))
+        let program = PreviewPlayer()
+        let baseline = try XCTUnwrap(SampleBuffer(samples: [Float](repeating: 0.125, count: 2_400),
+                                                  sampleRate: rate))
+        program.play(baseline)
+        let clean = OfflineRender.render(song, sampleRate: rate, tailSeconds: 0.01)
+        XCTAssertNotNil(local.play(prepared, role: .kick, in: song, documentGeneration: generation))
+        var broadcast = [Float](repeating: 0, count: 512)
+        var broadcastRight = broadcast
+        broadcast.withUnsafeMutableBufferPointer { left in
+            broadcastRight.withUnsafeMutableBufferPointer { right in
+                program.render(left: left.baseAddress!, right: right.baseAddress!, frames: left.count, outputRate: rate)
+            }
+        }
+        let sides = monitorBlock(local)
+        XCTAssertGreaterThan(sides.left.reduce(Float.zero) { max($0, abs($1)) }, 0.0001)
+        XCTAssertEqual(broadcast[256], 0.125 * PreviewPlayer.level, accuracy: 1e-6)
+        XCTAssertEqual(broadcastRight[256], broadcast[256])
+        let during = OfflineRender.render(song, sampleRate: rate, tailSeconds: 0.01)
+        XCTAssertEqual(during.left, clean.left)
+        XCTAssertEqual(during.right, clean.right)
+    }
+
+    @MainActor
+    func testStaleOrReplacedLocalRouteCannotReplayPendingAudio() async throws {
+        let (song, input, proposal) = try fixture()
+        let prepared = try WaterKitAudition(source: proposal, documentGeneration: generation,
+                                           left: input, decodedSampleRate: rate)
+        let old = try XCTUnwrap(WaterKitLocalMonitor(sampleRate: rate, channelCount: 2))
+        XCTAssertNil(old.play(prepared, role: .snare, in: song, documentGeneration: generation + 1))
+        XCTAssertNotNil(old.play(prepared, role: .snare, in: song, documentGeneration: generation))
+        XCTAssertTrue(monitorBlock(old, reportedRate: 16_000).left.allSatisfy { $0 == 0 })
+        XCTAssertTrue(monitorBlock(old).left.allSatisfy { $0 == 0 })
+        XCTAssertNil(old.play(prepared, role: .snare, in: song, documentGeneration: generation))
+        let fresh = try XCTUnwrap(WaterKitLocalMonitor(sampleRate: rate, channelCount: 2))
+        XCTAssertTrue(monitorBlock(fresh).left.allSatisfy { $0 == 0 })
+        XCTAssertNotNil(fresh.play(prepared, role: .snare, in: song, documentGeneration: generation))
+        fresh.invalidate()
+        XCTAssertTrue(monitorBlock(fresh).left.allSatisfy { $0 == 0 })
+        XCTAssertNil(fresh.play(prepared, role: .snare, in: song, documentGeneration: generation))
+    }
+
+    private func monitorBlock(_ local: WaterKitLocalMonitor, reportedRate: Double? = nil)
+        -> (left: [Float], right: [Float]) {
+        var left = [Float](repeating: 1, count: 512)
+        var right = left
+        left.withUnsafeMutableBufferPointer { l in
+            right.withUnsafeMutableBufferPointer { r in
+                local.render(left: l.baseAddress!, right: r.baseAddress!, frames: l.count,
+                             routeSampleRate: reportedRate ?? rate)
+            }
+        }
+        return (left, right)
+    }
+
     private func fixture() throws -> (Project, [Float], BreakSlicing.Draft) {
         let input: [Float] = (0..<(size * 4)).map { i in
             let t = Double(i % size) / rate
