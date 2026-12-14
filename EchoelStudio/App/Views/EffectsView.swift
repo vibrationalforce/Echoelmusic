@@ -39,6 +39,11 @@ struct EffectsView: View {
                                 .font(Theme.Font.caption)
                                 .foregroundStyle(Theme.Color.textSecondary)
                             vocalChainMenu(track: track)
+                            if store.project.track(track)?.kind == .audio {
+                                NavigationLink("Edit Vocal Notes…") { VocalNotesPicker(track: track, embedded: true) }
+                                    .buttonStyle(ToolButtonStyle())
+                                    .accessibilityHint("Opens the shared note editor for an audio take on this track.")
+                            }
                         }
                         if owner != .master, let styleError { Text(styleError).font(Theme.Font.caption) }
                         if owner == .master {
