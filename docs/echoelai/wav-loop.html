@@ -14,7 +14,7 @@ input,select{width:100%;margin-bottom:.55rem}button,#download{margin:.4rem .3rem
 #download:not([hidden]){display:inline-flex;align-items:center;text-decoration:underline}
 button:disabled,fieldset:disabled{opacity:.55}
 input:focus-visible,select:focus-visible,button:focus-visible,#download:focus-visible{outline:2px solid var(--text);outline-offset:2px}
-#pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}#pads button{margin:0;min-width:0}
+#pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}#pads button{margin:0;min-width:0;padding-inline:.25rem}
 #status{min-height:3em}#status[data-error]{color:var(--record)}
 main>a{text-decoration:underline;display:inline-flex;align-items:center;min-height:44px}
 </style></head>
@@ -32,6 +32,10 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
 <details><summary>Audition eight slices</summary>
 <p>Play the slices as one-shots. Adjust a boundary to change where adjacent pads meet. The loop and exported WAV do not change.</p>
 <div id="pads" aria-label="Eight slice pads"></div>
+<label for="reverse-pad">Slice to reverse</label>
+<select id="reverse-pad" aria-describedby="reverse-help"></select>
+<button type="button" id="reverse-toggle" aria-pressed="false" aria-describedby="reverse-help">Reverse slice 1</button>
+<p id="reverse-help">Direction applies from the next pad press. A new range or file resets all directions. The original, loop and WAV export stay forward.</p>
 <label for="boundary">Boundary after slice</label>
 <select id="boundary" aria-describedby="boundary-help"></select>
 <label for="boundary-time">Boundary time (seconds)</label>
@@ -51,6 +55,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   const by = id => document.getElementById(id);
   const controls = by('region'), status = by('status'), save = by('download');
   let cuts = null;
+  const reversed = Array(8).fill(false);
   let file = null, audio = null, active = null, revision = 0, pending = false, downloadURL = null;
   const message = (line, error = false) => {
     status.textContent = line;
@@ -109,7 +114,28 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end > file.frames || end <= start) throw Error('Enter a start and end inside the file, with end after start.');
     return {start, end};
   }
+  function syncDirections() {
+    const enabled = cuts !== null;
+    const selector = by('reverse-pad'), toggle = by('reverse-toggle');
+    selector.disabled = toggle.disabled = !enabled;
+    const chosen = Number(selector.value);
+    toggle.textContent = 'Reverse slice ' + (chosen + 1);
+    toggle.setAttribute('aria-pressed', String(reversed[chosen] === true));
+    [...by('pads').children].forEach((pad, i) => {
+      pad.textContent = (i + 1) + (reversed[i] ? ' ↶' : '');
+      pad.setAttribute('aria-label', 'Play slice ' + (i + 1) + ' of 8' + (reversed[i] ? ', reversed' : ''));
+    });
+  }
+  by('reverse-pad').addEventListener('change', syncDirections);
+  by('reverse-toggle').addEventListener('click', () => {
+    const chosen = Number(by('reverse-pad').value);
+    if (!cuts || !Number.isInteger(chosen) || chosen < 0 || chosen >= reversed.length) return;
+    reversed[chosen] = !reversed[chosen];
+    syncDirections();
+    message('Slice ' + (chosen + 1) + (reversed[chosen] ? ' will play in reverse.' : ' will play forward.'));
+  });
   function syncCuts() {
+    syncDirections();
     const enabled = cuts !== null;
     for (const id of ['boundary', 'boundary-time', 'move-boundary', 'reset-boundaries']) by(id).disabled = !enabled;
     for (const pad of by('pads').children) pad.disabled = !enabled;
@@ -125,7 +151,8 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     input.max = String((cuts[i + 1] - 1) / file.rate);
     by('boundary-help').textContent = 'Position in the original WAV. Each slice must retain at least one audio frame.';
   }
-  function resetCuts() {
+  function resetCuts(resetDirection = false) {
+    if (resetDirection) reversed.fill(false);
     cuts = null;
     try {
       const {start, end} = selection();
@@ -165,7 +192,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   }
   by('audio').addEventListener('change', async e => {
     if (!e.target.files?.length) return;
-    interrupt(); discardExport(); file = null; controls.disabled = true; resetCuts();
+    interrupt(); discardExport(); file = null; controls.disabled = true; resetCuts(true);
     by('file-info').textContent = '';
     const candidate = e.target.files[0], ticket = revision;
     e.target.value = '';
@@ -184,7 +211,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   });
   for (const id of ['start', 'end']) by(id).addEventListener('input', () => {
     const playing = !!active || pending;
-    interrupt(); discardExport(); resetCuts();
+    interrupt(); discardExport(); resetCuts(true);
     if (playing) message('Stopped because the loop range changed.');
     else message('Loop range changed.');
   });
@@ -199,6 +226,8 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
         start = cuts[slice];
         end = cuts[slice + 1];
       }
+      // Capture the direction with the range, before a browser may suspend at resume().
+      const reverse = slice !== null && reversed[slice];
       const source = file;
       const Type = window.AudioContext || window.webkitAudioContext;
       if (!Type) throw Error('This browser does not support audio playback.');
@@ -210,8 +239,10 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       const samples = new DataView(source.bytes);
       for (let c = 0; c < source.channels; c++) {
         const channel = buffer.getChannelData(c);
-        for (let i = 0; i < channel.length; i++)
-          channel[i] = samples.getInt16(source.data + (start + i) * source.align + c * 2, true) / 32768;
+        for (let i = 0; i < channel.length; i++) {
+          const frame = reverse ? end - 1 - i : start + i;
+          channel[i] = samples.getInt16(source.data + frame * source.align + c * 2, true) / 32768;
+        }
       }
       const node = audio.createBufferSource();
       node.buffer = buffer; node.loop = slice === null;
@@ -224,7 +255,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       node.connect(audio.destination);
       try { node.start(); } catch (e) { node.disconnect(); throw e; }
       active = node; pending = false; syncTransport();
-      message(slice === null ? 'Playing loop.' : 'Playing slice ' + (slice + 1) + '.');
+      message(slice === null ? 'Playing loop.' : 'Playing slice ' + (slice + 1) + (reverse ? ' in reverse.' : '.'));
     } catch (error) {
       if (ticket === revision) { pending = false; syncTransport(); message(error.message, true); }
     }
@@ -233,8 +264,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   for (let i = 0; i < 8; i++) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = String(i + 1);
-    button.setAttribute('aria-label', 'Play slice ' + (i + 1) + ' of 8');
+    by('reverse-pad').add(new Option(String(i + 1), String(i)));
     button.addEventListener('click', () => playRange(i));
     by('pads').appendChild(button);
   }
