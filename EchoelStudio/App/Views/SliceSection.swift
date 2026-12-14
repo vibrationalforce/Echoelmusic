@@ -181,7 +181,7 @@ struct SliceSection: View {
 
     private func audition(_ proposal: BreakSlicing.Draft, pad: Int) {
         stopListening()
-        guard canListen, documentGeneration == store.documentGeneration, proposal.matches(store.project),
+        guard canListen, engine.canPlay(), documentGeneration == store.documentGeneration, proposal.matches(store.project),
               let url = documents.mediaURL(proposal.file), let frames = proposal.frames(forPad: pad) else { return }
         request = Task {
             let buffer = await BreakOnsets.worker.pad(url, frames: frames, sourceRate: proposal.file.sampleRate)
@@ -194,6 +194,7 @@ struct SliceSection: View {
                 return
             }
             problem = nil
+            engine.stopAudition()
             take = engine.preview.play(buffer)
         }
     }
