@@ -42,6 +42,9 @@ def run(browser, gpu):
     page.get_by_role("button",name="Bewegung").focus()
     page.keyboard.press("Space")
     expect(page.get_by_role("button",name="Bewegung")).to_have_attribute("aria-pressed","true")
+    # No manual impulse yet: the selected WAV alone must move the field.
+    page.wait_for_timeout(165)
+    assert scene.screenshot()!=still
     page.get_by_role("button",name="Impuls seitlich").click()
     page.wait_for_timeout(145)
     assert scene.screenshot()!=still
