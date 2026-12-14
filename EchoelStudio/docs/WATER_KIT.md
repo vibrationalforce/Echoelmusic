@@ -44,3 +44,23 @@ start. Before adding the App button, provide and test a local monitor output not
 that tap. Drive an independent stream sink while transitioning the stream and play all four
 pads; compare its samples against the same song without audition. Keep the existing transport,
 recording, route-change and background checks, and test hardware output and VoiceOver.
+
+## Local monitor route candidate
+
+The new host component attaches a separate stereo source to an unused input bus of the final
+hardware mixer. It refuses to attach to a running graph, non-stereo formats, an unrouted
+program node, or a program route that does not go straight to that mixer and the device.
+The existing program tap must stay on the program source node, upstream of the private/device
+sum. Never tap the main mixer or provide these buffers to export, input, or streaming code.
+
+`WaterKitLocalMonitor` owns its own PreviewPlayer at −18 dB, not the shared Studio player.
+Invalidation is final. A sample-rate mismatch seals that monitor; a replacement starts empty.
+Install at graph construction, invalidate on route/output/interruption/background/document
+change, and do not move a queued pad to the new route. Disable when input or recording is
+active; downstream acoustics (a room microphone hearing the device) are not a graph guarantee.
+
+The two program and device endpoints are exercised by the Apple-only offline test. It checks
+that a nonzero private signal reached the hardware mix and that the nonempty program tap retained
+its exact baseline instead. There is intentionally no App connection or Water Kit button until
+the Apple graph test is confirmed and the real stream start/stop, hardware route changes and
+accessible workflow pass on iPhone.
