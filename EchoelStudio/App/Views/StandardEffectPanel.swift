@@ -26,8 +26,22 @@ struct StandardEffectPanel: View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             // The effect's factory presets (Squish's programs); nothing for an effect without any.
             HostedPresetRow(slot: .insert(insert))
-            varyButton
-            EffectXYPad(insert: insert, effect: effect)
+            if effect == .whirltool {
+                WhirltoolFace(reading: whirltoolReading)
+                controls(WhirltoolFaceLayout.front.compactMap { identifier in
+                    shownParameters.first { $0.identifier == identifier }
+                })
+                DisclosureGroup("More Controls") {
+                    controls(shownParameters.filter { !WhirltoolFaceLayout.front.contains($0.identifier) })
+                }
+                DisclosureGroup("Morph Variations") {
+                    varyButton
+                    EffectXYPad(insert: insert, effect: effect)
+                }
+            } else {
+                varyButton
+                EffectXYPad(insert: insert, effect: effect)
+            }
             if effect == .compressor || effect == .limiter || effect == .multibandCompressor || effect == .busCompressor
                 || effect == .valveCompressor {
                 ReductionMeter(slot: .insert(insert))
@@ -50,17 +64,7 @@ struct StandardEffectPanel: View {
             } label: { Label("Randomize", systemImage: "dice") }
             .disabled(!engine.plugins.isLoaded(.insert(insert)))
             if let randomizeError { Text(randomizeError).font(Theme.Font.caption) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
-                      alignment: .leading, spacing: Theme.Space.s) {
-                ForEach(shownParameters, id: \.address) { parameter in
-                    let target = insertAddress(of: parameter)
-                    if parameter.unit == .choice {
-                        EffectChoiceField(address: target, parameter: parameter)
-                    } else {
-                        EffectParameterField(address: target, parameter: parameter)
-                    }
-                }
-            }
+            if effect != .whirltool { controls(shownParameters) }
             DisclosureGroup("XY Pad") {
                 EffectPadView(owner: owner, insert: insert, effect: effect)
             }
@@ -70,6 +74,31 @@ struct StandardEffectPanel: View {
                     .foregroundStyle(Theme.Color.textSecondary)
             }
         }
+    }
+
+    private func controls(_ parameters: [EffectParameter]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
+                  alignment: .leading, spacing: Theme.Space.s) {
+            ForEach(parameters, id: \.address) { parameter in
+                let target = insertAddress(of: parameter)
+                if parameter.unit == .choice {
+                    EffectChoiceField(address: target, parameter: parameter)
+                } else {
+                    EffectParameterField(address: target, parameter: parameter)
+                }
+            }
+        }
+    }
+
+    private func whirltoolReading() -> StandardEffectUnit.WhirltoolCutoffReading? {
+        let inserts: [Insert]
+        switch owner {
+        case .track(let id): inserts = store.project.track(id)?.inserts ?? []
+        case .master: inserts = store.project.masterInserts
+        case .project: inserts = []
+        }
+        guard inserts.first(where: { $0.id == insert })?.isBypassed == false else { return nil }
+        return engine.plugins.standardEffect(.insert(insert))?.whirltoolCutoffReading
     }
 }
 

@@ -285,6 +285,41 @@ final class StandardEffectUnitTests: XCTestCase {
         XCTAssertEqual(out[24_150], 0.2, accuracy: 0.05, "and down again one quarter later")
     }
 
+    func testWhirltoolReadingFollowsRenderedCutoffAndClearsOnBypassOrNewResources() throws {
+        let unit = try self.unit(.whirltool)
+        let parameters = try XCTUnwrap(unit.parameterTree).allParameters
+        func parameter(_ identifier: String) throws -> AUParameter {
+            try XCTUnwrap(parameters.first { $0.identifier == identifier })
+        }
+        let cutoff = try parameter("cutoff")
+        let curve = try parameter("curveDepth"), envelope = try parameter("envelopeDepth")
+        curve.value = 0
+        envelope.value = 0
+        cutoff.value = 440
+        XCTAssertNil(unit.whirltoolCutoffReading, "a setting is not a measurement")
+        let input = [Float](repeating: 0.125, count: 4_096)
+        _ = render(unit, input)
+        let first = try XCTUnwrap(unit.whirltoolCutoffReading)
+        XCTAssertEqual(first.hertz, 440, accuracy: 3)
+        cutoff.value = 880
+        XCTAssertEqual(unit.whirltoolCutoffReading, first, "parameter writes do not publish UI telemetry")
+        _ = render(unit, input)
+        let second = try XCTUnwrap(unit.whirltoolCutoffReading)
+        XCTAssertEqual(second.hertz, 880, accuracy: 3)
+        XCTAssertGreaterThan(second.generation, first.generation)
+        unit.shouldBypassEffect = true
+        _ = render(unit, input)
+        XCTAssertNil(unit.whirltoolCutoffReading)
+        unit.shouldBypassEffect = false
+        XCTAssertNil(unit.whirltoolCutoffReading, "do not show the old value after a bypass block")
+        _ = render(unit, input)
+        XCTAssertNotNil(unit.whirltoolCutoffReading)
+        unit.deallocateRenderResources()
+        try unit.allocateRenderResources()
+        XCTAssertNil(unit.whirltoolCutoffReading, "new render resources are not yet playing")
+        XCTAssertNil(try self.unit(.tape).whirltoolCutoffReading, "Tape is a separate effect")
+    }
+
     /// A host's bypass passes the input through untouched, and the effect plays again when the
     /// host switches it back on (review 2026-10-23: GarageBand's switch did nothing before).
     func testTheHostsBypassPassesTheInputThrough() throws {
