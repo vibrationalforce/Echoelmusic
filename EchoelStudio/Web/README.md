@@ -66,7 +66,9 @@ The host selects the tempo and creates an invitation. The guest pastes it, choos
 
 Both players hear local pads immediately through their own audio hardware. In **One bar later**, remote pad events preserve the strike’s beat position one 4/4 bar later. **Live** plays them as soon as the peer receives them. The host owns the fixed tempo. The optional metronome shares its phase. Clock offset uses the midpoint of the freshest low-RTT probes, so directional network asymmetry can shift playback. The display reports the sample’s RTT and offset uncertainty. Events missing their scheduling deadline are skipped. **Share microphone** adds live WebRTC audio with the delay of that device and network. Headphones prevent the partner’s audio feeding back. End the connection on either device to stop sharing.
 
-Run the two-browser check with `python3 EchoelStudio/Web/Tests/world_jam.py --chromium /path/to/chromium`. It uses local connections and a synthetic microphone. A two-country headphone/loopback recording remains a separate acceptance test.
+Once connected, open **Check connection quality** to see whether WebRTC selected a direct or TURN-relayed path. When the partner shares a microphone, supported browsers also show inbound RTP jitter, recent mean jitter-buffer delay, changes in packets reported lost and samples concealed. The jitter-buffer value is the change in seconds spent buffered divided by the change in emitted samples, converted to milliseconds. The panel samples locally while it is open and visible, does not initiate microphone sharing or transmit or save readings, and does not display network addresses. These values and pad round trip are separate from physical instrument-to-headphone delay.
+
+Run the diagnostic counters and lifecycle fixtures with `node --test EchoelStudio/Web/Tests/jam_diagnostics_test.cjs`. Run the two-browser check with `python3 EchoelStudio/Web/Tests/world_jam.py --chromium /path/to/chromium`. It uses local connections and a synthetic microphone. A two-country headphone/loopback recording remains a separate acceptance test.
 
 ### Studio Together in World Jam
 

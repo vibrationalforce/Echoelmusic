@@ -9,6 +9,8 @@
   let session = null;
   let busy = false;
   const voices = new Set();
+  const diagnostics = ui("link-diagnostics");
+  let diagnosticRun = null;
 
   async function enableAudio() {
     if (!context || context.state === "closed") {
@@ -91,6 +93,79 @@
       " ms at the probe · " + (s.mode === "bar" ? "pad delay 1 bar (" + Math.round(barMs) + " ms at " + s.bpm + " BPM)" :
       "live pads on arrival") + " · late notes skipped " + s.late + ". Microphone audio follows the network.";
     ui("click").disabled = s.hostAnchor === null;
+  }
+
+  function readDiagnostics(report) {
+    // Read only coarse RTC metrics. Never retain the RTC report, candidate addresses or credentials.
+    const all = [...report.values()];
+    const audio = all.filter(item => item.type === "inbound-rtp" && item.kind === "audio" && item.packetsReceived > 0);
+    const inbound = audio.length === 1 ? audio[0] : null;
+    const transports = all.filter(item => item.type === "transport" && item.selectedCandidatePairId);
+    const transport = inbound?.transportId ? report.get(inbound.transportId) : transports.length === 1 ? transports[0] : null;
+    const pair = transport?.selectedCandidatePairId ? report.get(transport.selectedCandidatePairId) : null;
+    const types = pair ? [pair.localCandidateId, pair.remoteCandidateId].map(id => report.get(id)?.candidateType) : [];
+    const route = types.includes("relay") ? "relayed (TURN)" :
+      types.length === 2 && types.every(type => ["host", "srflx", "prflx"].includes(type)) ? "direct" : "unavailable";
+    if (!inbound) return {route, audio: null};
+    const {id, timestamp, jitter, jitterBufferDelay, jitterBufferEmittedCount, packetsLost, concealedSamples} = inbound;
+    return {route, audio: {id, pair: pair?.id, timestamp, jitter, jitterBufferDelay, jitterBufferEmittedCount,
+      packetsLost, concealedSamples}};
+  }
+
+  function showDiagnostics({route, audio}, prior) {
+    ui("link-route").textContent = "Connection path: " + route + ".";
+    if (!audio) {
+      ui("link-audio").textContent = "Incoming microphone: no measured audio.";
+      return;
+    }
+    const metric = (n, unit = "") => Number.isFinite(n) && n >= 0 ? Math.round(n) + unit : "unavailable";
+    const interval = audio.timestamp - prior?.timestamp;
+    // Counters belong to one stream and one path. Warm up on a new stream, path or sampling gap.
+    const same = prior && audio.id === prior.id && audio.pair === prior.pair && interval > 0 && interval <= 5000;
+    const delta = name => same && Number.isFinite(audio[name]) && Number.isFinite(prior[name]) &&
+      audio[name] >= prior[name] ? audio[name] - prior[name] : NaN;
+    const emitted = delta("jitterBufferEmittedCount");
+    const buffer = emitted > 0 ? 1000 * delta("jitterBufferDelay") / emitted : NaN;
+    ui("link-audio").textContent = "Incoming microphone · RTP jitter " + metric(1000 * audio.jitter, " ms") +
+      " · mean buffer delay " + metric(buffer, " ms") + " · packets lost " + metric(delta("packetsLost")) +
+      " · samples concealed " + metric(delta("concealedSamples")) + " (changes since the last measurement).";
+  }
+
+  function refreshDiagnostics() {
+    const s = session;
+    const connected = s?.pc.connectionState === "connected";
+    diagnostics.hidden = !connected;
+    if (!connected) diagnostics.open = false;
+    const visible = () => s && session === s && s.pc.connectionState === "connected" && diagnostics.open && !document.hidden;
+    if (!visible()) {
+      if (diagnosticRun) clearTimeout(diagnosticRun.timer);
+      diagnosticRun = null;
+      ui("link-route").textContent = "Connection path: waiting for measurements.";
+      ui("link-audio").textContent = "Incoming microphone: waiting for measurements.";
+      return;
+    }
+    if (diagnosticRun) return;
+    const run = {prior: null, timer: null};
+    diagnosticRun = run;
+    const active = () => diagnosticRun === run && visible();
+    async function sample() {
+      if (!active()) return;
+      try {
+        const report = await s.pc.getStats();
+        if (!active()) return;
+        const reading = readDiagnostics(report);
+        showDiagnostics(reading, run.prior);
+        run.prior = reading.audio;
+      } catch {
+        if (!active()) return;
+        ui("link-route").textContent = "Connection path: unavailable.";
+        ui("link-audio").textContent = "Incoming microphone statistics are unavailable in this browser.";
+        run.prior = null;
+        return;
+      }
+      run.timer = setTimeout(sample, 1000);
+    }
+    void sample();
   }
 
   function scheduleClick(s) {
@@ -227,6 +302,7 @@
     ui("leave").hidden = false;
     pc.onconnectionstatechange = () => {
       if (session !== s) return;
+      refreshDiagnostics();
       if (pc.connectionState === "failed") end("Connection failed. Try a TURN relay on both devices, then exchange fresh codes.");
       if (pc.connectionState === "disconnected") status("Link interrupted. Reconnecting…");
       if (pc.connectionState === "connected") status("Connected. Use headphones for live microphone audio.");
@@ -330,6 +406,7 @@
     const s = session;
     wave.disconnect();
     session = null;
+    refreshDiagnostics();
     studio.detach();
     if (s) {
       clearInterval(s.timer);
@@ -421,6 +498,8 @@
     };
     button.onclick = event => { if (event.detail === 0) playPad(Number(button.dataset.key)); };
   }
+  diagnostics.addEventListener("toggle", refreshDiagnostics);
+  document.addEventListener("visibilitychange", refreshDiagnostics);
   ui("host").onclick = () => pair(true);
   ui("accept").onclick = () => pair(false);
   ui("leave").onclick = () => end();

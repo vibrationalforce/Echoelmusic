@@ -117,6 +117,18 @@ async def check_microphone(page):
     print(f"Remote player PCM: 330 Hz {levels[0]:.4f}, 1 kHz {levels[1]:.5f}")
 
 
+async def check_diagnostics(page, relayed):
+    panel = page.get_by_text("Check connection quality", exact=True)
+    await panel.press("Enter")
+    expected = "relayed (TURN)" if relayed else "direct"
+    await page.wait_for_function(
+        "expected => document.querySelector('#link-route').textContent.includes(expected)", arg=expected,
+    )
+    assert "no measured audio" in await page.locator("#link-audio").inner_text()
+    await panel.press("Enter")
+    await page.wait_for_function("!document.querySelector('#link-diagnostics').open")
+
+
 async def test(options, url, microphone):
     async with async_playwright() as pw:
         launch = dict(executable_path=options.chromium, args=[
@@ -132,7 +144,8 @@ async def test(options, url, microphone):
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
                 await page.add_init_script(PROBE)
                 await page.goto(url)
-                await page.locator("summary").click()
+                assert await page.is_hidden("#link-diagnostics")
+                await page.get_by_text("Network settings", exact=True).click()
                 await page.select_option("#route", "relay" if options.turn else "local")
                 if options.turn:
                     await page.fill("#relay", options.turn)
@@ -161,6 +174,7 @@ async def test(options, url, microphone):
             }""")
             if options.turn:
                 assert candidates == ["relay", "relay"], candidates
+            await check_diagnostics(host, bool(options.turn))
             for page in pages:
                 await page.click("#r-start")
                 assert await page.is_hidden("#r-stop")
@@ -214,6 +228,9 @@ async def test(options, url, microphone):
             await host.click("#r-start")
             assert await host.is_hidden("#r-stop")
             await check_microphone(guest)
+            await guest.get_by_text("Check connection quality", exact=True).press("Enter")
+            await guest.wait_for_function("document.querySelector('#link-audio').textContent.includes('RTP jitter')")
+            await guest.get_by_text("Check connection quality", exact=True).press("Enter")
             await host.evaluate("window.testMic = pcs[0].getSenders().find(s => s.track).track")
             await host.click("#mic")
             assert await host.evaluate("testMic.readyState === 'ended'")
@@ -223,6 +240,8 @@ async def test(options, url, microphone):
             await guest.evaluate("window.testMic = pcs[0].getSenders().find(s => s.track).track")
             await host.click("#leave")
             await guest.wait_for_function("document.querySelector('#leave').hidden && testMic.readyState === 'ended'")
+            assert await guest.is_hidden("#link-diagnostics")
+            assert await host.is_hidden("#link-diagnostics")
             # Rejoin with a fresh code in live mode. 220 ms of simulated transit
             # should be audible here, with none of the intentional extra bar.
             if options.turn:
