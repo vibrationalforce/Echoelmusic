@@ -18,15 +18,42 @@ enum BreakOnsets {
 
     /// The hits and the tempo of the audio file at `url`, counted in bars of `beatsPerBar`
     /// quarter notes; none when it cannot be read.
-    static func read(_ url: URL, name: String, beatsPerBar: Double) -> Reading {
+    static func read(_ url: URL, name: String, beatsPerBar: Double) -> Reading? {
         guard let mono = try? SampleFile.readMono(url, maximumSeconds: AudioFileImport.maximumSeconds,
                                                   maximumFrames: AudioFileImport.maximumFrames) else {
-            return Reading(onsets: [], bpm: AudioRegion.nativeBPM(heard: TempoHint.bpm(inName: name)))
+            return nil
         }
         var detector = OnsetDetector(sampleRate: mono.sampleRate)
         detector.process(mono.samples)
         let heard = TempoDetector.detect(mono.samples, sampleRate: mono.sampleRate, beatsPerBar: beatsPerBar)
         let bpm = AudioRegion.nativeBPM(heard: TempoHint.resolve(name: name, heard: heard?.bpm))
         return Reading(onsets: detector.onsets, bpm: bpm)
+    }
+
+    /// A single worker prevents stacked file decodes when a view closes during analysis.
+    static let worker = Worker()
+
+    actor Worker {
+        func analyze(_ url: URL, name: String, beatsPerBar: Double) -> Reading? {
+            guard !Task.isCancelled else { return nil }
+            return BreakOnsets.read(url, name: name, beatsPerBar: beatsPerBar)
+        }
+
+        /// Audition at most two seconds, with a hard cap independent of the file's rate.
+        /// Like the media browser, this is local monitor output, not a document operation.
+        func pad(_ url: URL, frames: Range<Int>, sourceRate: Double) -> SampleBuffer? {
+            guard !Task.isCancelled, !frames.isEmpty,
+                  let reader = try? SampleFile.Reader(url, maximumSeconds: AudioFileImport.maximumSeconds,
+                                                       maximumFrames: AudioFileImport.maximumFrames),
+                  reader.sampleRate == sourceRate, frames.lowerBound >= 0,
+                  frames.upperBound <= reader.frameCount,
+                  (try? reader.seek(to: frames.lowerBound)) != nil else { return nil }
+            let cap = Int(Swift.min(reader.sampleRate * 2, 384_000))
+            let capacity = Swift.min(frames.count, cap)
+            guard capacity > 0 else { return nil }
+            return try? SampleBuffer(capacity: capacity, channels: reader.keptChannels, sampleRate: reader.sampleRate) { output in
+                try reader.read(sidesInto: output)
+            }
+        }
     }
 }
