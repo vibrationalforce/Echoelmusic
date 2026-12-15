@@ -124,8 +124,7 @@ struct AutomationRow: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     let lane: AutomationLane
-    let signature: TimeSignature
-    let pointsPerBar: CGFloat
+    let ticksPerPoint: Double
 
     /// What the current drag holds: a point, or the bend of the segment after a point.
     @GestureState private var touch: DragGesture.Value?
@@ -136,8 +135,6 @@ struct AutomationRow: View {
     /// The magnet the arrangement and the note editor use: a point lands where the musician's grid
     /// says, a triplet or none (audit A3 #4; before, every lane snapped to a sixteenth).
     @AppStorage(SnapGrid.storageKey) private var snap: SnapGrid = .standard
-
-    private var ticksPerPoint: Double { Double(MusicalTime.ticksPerBar(signature)) / Double(pointsPerBar) }
 
     var body: some View {
         let descriptor = store.project.descriptor(for: lane.target)

@@ -46,6 +46,7 @@ enum StudioSheet: Identifiable, Hashable {
     case idea
     /// A new name for the open song, which its package takes too.
     case renameSong
+    case arrangementBridge(Tick, Int)
     /// A new name for a track, a clip or a scene.
     case rename(RenameTarget)
     /// Pick a video from the photo library to place at a tick, on a video track or a new one (W7).
