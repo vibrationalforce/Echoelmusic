@@ -24,3 +24,5 @@ Baseline: TestFlight 1.0 (10102), source `d1d53bdf4a3ac256ba7320ef3b2f4a782aae2a
 ## Release sequence
 
 Clean candidate source → matrix and focused regression checks → green exact Apple iOS source build → signed internal archive and upload → Apple processing VALID → internal group can see it → separate physical acceptance. Never spend the physical gates early by calling a source build market-ready. No public release from this work.
+
+For the pan A/B, use the same tick and input in live and reopened playback. The engine fixture compares left and right gains at three sampled positions. It does not assert equality between samples or verify the physical timing of a camera or strap. A shared pan curve may reveal changes in that source even though the file contains no raw readings.
