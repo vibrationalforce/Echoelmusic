@@ -88,9 +88,20 @@ struct ChannelStrip: View {
             Text(title)
                 .font(Theme.Font.label)
                 .foregroundStyle(Theme.Color.text)
-                .lineLimit(2)
+                .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
+            // The identical heading band comes before every rail. Conditional controls (sends,
+            // master menus, and the 3D Object door) belong below the primary mixer controls so
+            // they cannot shift the fader, meter or unity mark in one strip.
+            HStack(alignment: .bottom, spacing: Theme.Space.xs) {
+                Fader(address: volume, passed: $passedVolume, height: faderHeight)
+                PeakMeter(title: title, track: track?.id, height: faderHeight)
+            }
+            levelReadout
+            BodyMappingMenu(target: volume, prompt: "Map Level")
+            PanControl(address: pan)
+            BodyMappingMenu(target: pan, prompt: "Map Pan")
             if let track {
                 if (track.kind == .instrument || track.kind == .audio) && track.output == nil {
                     Button("3D Object") { router.sheet = .spatialObject(track.id) }
@@ -131,14 +142,6 @@ struct ChannelStrip: View {
                     ParameterField(address: .send(track.id, to: target.id))
                 }
             }
-            PanControl(address: pan)
-            BodyMappingMenu(target: pan, prompt: "Map Pan")
-            HStack(alignment: .bottom, spacing: Theme.Space.xs) {
-                Fader(address: volume, passed: $passedVolume, height: faderHeight)
-                PeakMeter(title: title, track: track?.id, height: faderHeight)
-            }
-            levelReadout
-            BodyMappingMenu(target: volume, prompt: "Map Level")
             if let track {
                 HStack(spacing: Theme.Space.xs) {
                     Button("M") { documents.attempt(.setMute(track.id, !track.mixer.isMuted)) }

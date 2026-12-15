@@ -8,7 +8,7 @@
 # polled App Store Connect after every upload; this is that lesson, for Echoel Studio.
 #
 #   ruby scripts/asc-build-state.rb auth                 # sign in once: GET /v1/apps/<APP_ID>
-#   ruby scripts/asc-build-state.rb preflight-10102      # require 1.0 (10101) and no 10102
+#   ruby scripts/asc-build-state.rb preflight-internal <build> # require valid predecessor and free number
 #   ruby scripts/asc-build-state.rb wait <build> <ver>   # poll until VALID, INVALID or FAILED
 #
 # Environment: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_CONTENT (the .p8 text), APP_ID.
@@ -102,7 +102,10 @@ when 'auth'
   puts "::error title=ASC sign-in failed::HTTP #{code} — #{hint}#{apple.empty? ? '' : " (Apple: #{apple})"}"
   exit 1
 
-when 'preflight-10102'
+when 'preflight-10102', 'preflight-internal'
+  target = ARGV[0] == 'preflight-10102' ? '10102' : ARGV[1]
+  predecessor = { '10102' => '10101', '10103' => '10102' }[target]
+  abort '::error title=ASC::Not a reserved internal build number' unless predecessor
   # Read-only. Never treat a failed or malformed response as an available number.
   query = "filter%5Bapp%5D=#{APP_ID}&filter%5BpreReleaseVersion.version%5D=1.0" \
           '&filter%5BpreReleaseVersion.platform%5D=IOS&limit=1'
@@ -118,13 +121,13 @@ when 'preflight-10102'
   end
   previous = read_builds.call('sort=-uploadedDate')
   attrs = previous.first['attributes'] if previous.size == 1 && previous.first.is_a?(Hash)
-  unless attrs.is_a?(Hash) && attrs['version'] == '10101' && attrs['processingState'] == 'VALID'
-    abort '::error title=ASC::Expected 10101 to be the latest valid iOS 1.0 build'
+  unless attrs.is_a?(Hash) && attrs['version'] == predecessor && attrs['processingState'] == 'VALID'
+    abort "::error title=ASC::Expected #{predecessor} to be the latest valid iOS 1.0 build"
   end
-  unless read_builds.call('filter%5Bversion%5D=10102').empty?
-    abort '::error title=ASC::Build 1.0 (10102) is already present'
+  unless read_builds.call("filter%5Bversion%5D=#{target}").empty?
+    abort "::error title=ASC::Build 1.0 (#{target}) is already present"
   end
-  puts '[ASC] Latest iOS 1.0 build is 10101 and no 10102 is visible'
+  puts "[ASC] Latest iOS 1.0 build is #{predecessor} and no #{target} is visible"
 
 when 'wait'
   build = ARGV[1].to_s
@@ -172,6 +175,6 @@ when 'wait'
   exit 0
 
 else
-  puts '::error title=ASC::usage: asc-build-state.rb auth | preflight-10102 | wait <build> <version>'
+  puts '::error title=ASC::usage: asc-build-state.rb auth | preflight-internal <build> | wait <build> <version>'
   exit 1
 end

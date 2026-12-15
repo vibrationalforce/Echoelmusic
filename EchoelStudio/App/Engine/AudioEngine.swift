@@ -1675,7 +1675,11 @@ final class AudioEngine {
         if let project { rest(at: playheadTick(in: project)) }
     }
 
+    /// Finish time-indexed control capture before a hard locate changes its clock.
+    @ObservationIgnored var beforeSeek: (() -> Void)?
+
     func seek(toTick tick: Tick) {
+        beforeSeek?()
         guard let core, let project else { return }
         let sample = TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).sample(at: tick)
         inputPosition?.seek(to: sample, rate: core.sampleRate)
@@ -1694,7 +1698,9 @@ final class AudioEngine {
     /// Moves the playhead to `seconds` of the song's clock time (MTC chase). Any tempo map: the
     /// engine's sample counter is clock time.
     func seek(toSeconds seconds: Double) {
-        guard let core, seconds.isFinite else { return }
+        guard seconds.isFinite else { return }
+        beforeSeek?()
+        guard let core else { return }
         let sample = Int64(Swift.min(Swift.max(seconds, 0), 86_400) * core.sampleRate)
         inputPosition?.seek(to: sample, rate: core.sampleRate)
         core.seek(toSample: sample)

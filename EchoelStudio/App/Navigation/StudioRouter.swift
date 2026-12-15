@@ -19,6 +19,8 @@ enum StudioSheet: Identifiable, Hashable {
     case importEarlierTake
     /// Pick an audio file for the click to play, on this device (`ClickSoundFile`).
     case clickSound
+    /// Read camera acquisition guidance without shifting the mixer rails.
+    case cameraPulseHelp
     /// Pick an audio file to become a clip in an audio track's session slot.
     case importClip(TrackID, SceneID)
     /// A track's insert effects.

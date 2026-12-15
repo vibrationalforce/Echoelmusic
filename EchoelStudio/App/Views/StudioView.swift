@@ -216,7 +216,7 @@ struct StudioView: View {
     /// it is (W18, m17): the transport, the chosen view, the keys, the bar of views.
     private var studio: some View {
         VStack(spacing: 0) {
-            TransportBar(keysSwitch: surface.keysSwitch, chooseClickSound: { router.sheet = .clickSound })
+            TransportBar(keysSwitch: surface.keysSwitch, showsMixerCameraHelp: surface == .mixer, chooseClickSound: { router.sheet = .clickSound })
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Transport")
                 // Return, comma and period: the locate keys, which have no button of their own.
@@ -327,6 +327,7 @@ struct StudioView: View {
         case .cameraTake(let track): CameraTakeView(track: track)
         case .exportVideo: VideoExportView()
         case .exportIAMF: IAMFExportView()
+        case .cameraPulseHelp: CameraPulseHelpView()
         case .clickSound:
             AudioFilePicker(pick: { url in
                 router.sheet = nil
@@ -416,6 +417,8 @@ struct TransportBar: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// What the Keys switch does under the chosen view; dimmed where the view settles it.
     var keysSwitch = StudioView.KeysSwitch.decides
+    /// A camera cue cannot move the mixer rails. Pull up its full text from the pulse control instead.
+    var showsMixerCameraHelp = false
     /// Opens the file picker for the click's own sound, through the studio's one sheet slot.
     var chooseClickSound: () -> Void = {}
 
@@ -486,7 +489,7 @@ struct TransportBar: View {
                 .padding(.leading, Theme.Space.s)
             switchesGroup
                 .padding(.leading, Theme.Space.m)
-            PulseReading(showsWords: true)
+            PulseReading(showsWords: true, showsCameraHelp: showsMixerCameraHelp)
             editGroup(more: false)
         }
         .padding(.vertical, Theme.Space.xs)
@@ -500,7 +503,7 @@ struct TransportBar: View {
                 .padding(.leading, Theme.Space.m)
             display(.regular, steps: false, fills: false)
                 .padding(.leading, Theme.Space.s)
-            PulseReading(showsWords: false)
+            PulseReading(showsWords: false, showsCameraHelp: showsMixerCameraHelp)
             editGroup(more: true)
         }
         .padding(.vertical, Theme.Space.xs)
@@ -566,7 +569,7 @@ struct TransportBar: View {
     private func songRow(more: Bool) -> some View {
         HStack(spacing: 0) {
             songMenu
-            PulseReading(showsWords: !more)
+            PulseReading(showsWords: !more, showsCameraHelp: showsMixerCameraHelp)
             editGroup(more: more)
         }
     }
@@ -810,7 +813,7 @@ struct TransportBar: View {
             }
             // What the fingertip on the camera should do (wave W1); its own leaf, so this strip
             // never observes the camera.
-            TransportCueLine()
+            if !showsMixerCameraHelp { TransportCueLine() }
             // The beats a count-in still clicks before Record's downbeat; its own leaf.
             CountInLine()
             // "Loop Record · take N" while a take is cut into passes; its own leaf.
@@ -1354,9 +1357,8 @@ struct TempoField: View {
                 .onChanged { value in
                     let start = dragStart ?? store.project.tempo
                     dragStart = start
-                    // 4 pt per BPM, rounded to tenths.
-                    let target = ((start - Double(value.translation.height) / 4) * 10).rounded() / 10
-                    set(target)
+                    // 4 pt per BPM. Do not quantize the stored tempo to the displayed precision.
+                    set(Tempo.adjusted(start, by: -Double(value.translation.height) / 4))
                 }
                 .onEnded { _ in
                     dragStart = nil
@@ -1470,7 +1472,7 @@ struct TempoField: View {
     }
 
     private func nudge(_ delta: Double) {
-        set((store.project.tempo + delta).rounded())
+        set(Tempo.adjusted(store.project.tempo, by: delta))
         store.endGesture()
     }
 

@@ -5,6 +5,7 @@ import SwiftUI
 struct MappingPresetView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(HealthHeartRate.self) private var health
@@ -74,6 +75,18 @@ struct MappingPresetView: View {
                         Text("Use one linear phone-motion route on stereo pan. An existing pan lane or 3D object path is protected.")
                     }
                 }
+                if BioPanCapture(track: track, in: store.project) != nil || recording.isRecordingBioPan {
+                    Section("Biofeedback to Automation") {
+                        if recording.isRecordingBioPan {
+                            Button("Finish Bio Pan Recording") { recording.finishBioPan() }
+                        } else {
+                            Button("Record Bio Pan in Song") { recording.beginBioPan(track) }
+                                .disabled(recording.isRecording || recording.isCommitting)
+                        }
+                        Text("Play without a loop with Camera or Strap. Apple Health stays live only. The song saves the pan movement, not sensor readings. A shared pan curve can still reveal changes in your live signal.")
+                    }
+                }
+                if let message = recording.bioPanMessage { Text(message) }
                 Section("Factory Presets") {
                     ForEach(choices, id: \.self) { preset in
                         Button(preset.rawValue) { propose(preset) }
@@ -111,6 +124,9 @@ struct MappingPresetView: View {
             }
             .navigationTitle("Mapping Presets")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+        .onChange(of: recording.bioPanMessage) { _, message in
+            if voiceOver, let message { Theme.Accessibility.announce(Announcement(message, priority: .normal)) }
         }
         .onChange(of: motion.pointingStatus) { _, status in
             if let pointingReference, status.reference != pointingReference || !status.canPreview {
