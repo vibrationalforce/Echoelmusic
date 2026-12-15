@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ud0WYzhJvhK4z+siEdf/EFrf6eH956BSB+DTTjKgJIQ='; style-src 'self' 'sha256-x5+AzkYjI4NEIZXrcXiBmHz2a4XlVfWvgeoHeE1domg='; img-src 'self'; font-src 'self'; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Eine lokale Atem- und Klangübung mit optionalem Pulsfeedback. Ohne Konto.">
+<title>Resonance — Echoelmusic</title>
+<link rel="canonical" href="https://echoelmusic.com/resonance.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shared.css?v=10.39.0">
+<link rel="stylesheet" href="site-menu.css">
+<style>[hidden]{display:none!important}
+.res-shell{max-width:62rem;margin:auto;padding:clamp(2rem,7vw,4rem) clamp(1rem,5vw,3rem) 2rem}
+.res-intro{max-width:44rem;margin:0 0 1.8rem}
+.res-intro h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1.04;margin:.4rem 0 1rem;letter-spacing:-.02em}
+.res-kicker{color:var(--dim);font-size:.93rem}
+.res-card{padding:clamp(1rem,4vw,2rem);background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--radius-l);margin:0 0 1rem}
+.res-card h2,.res-info h2{margin-bottom:.75rem;font-size:1.38rem}
+.res-card fieldset{margin:.75rem 0 1rem;border:0;min-inline-size:0}
+.res-card legend{margin-bottom:.35rem;font-weight:700}
+.res-options,.res-config,.res-actions{display:flex;flex-wrap:wrap;gap:.55rem .75rem;align-items:center}
+.res-card button,.res-card select,.res-options label,.res-check{font:inherit;color:var(--text);min-height:44px;background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:var(--radius-m);padding:.45rem .7rem}
+.res-options label,.res-check{display:inline-flex;align-items:center;gap:.5rem;cursor:pointer;max-width:100%}
+.res-options label:has(input:checked){border-color:var(--text)}
+.res-card input{accent-color:var(--text);width:1.1rem;height:1.1rem;flex:none}
+.res-card input:focus-visible,.res-card select:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.res-card button{cursor:pointer}
+.res-card button:disabled{opacity:.55;cursor:default}
+.res-card .res-primary{background:var(--text);color:var(--bg);font-weight:700;margin-top:1rem}
+.res-help{color:var(--dim);margin:.45rem 0 .6rem}
+.res-read{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.8rem;margin:.75rem 0}
+.res-read>div{padding:.75rem;border:1px solid var(--border);border-radius:var(--radius-m)}
+.res-big{font-size:clamp(1.15rem,4.5vw,1.55rem);font-variant-numeric:tabular-nums}
+.res-actions{margin-top:.65rem}
+.res-info{padding:.8rem 0}
+.res-info p{max-width:50rem;margin:0 0 .8rem}
+.res-info details{padding:.7rem 0;border-top:1px solid var(--border)}
+.res-info summary{cursor:pointer;min-height:44px;padding:.4rem 0}
+.res-info ul{padding-left:1.25rem}
+.res-info a{text-decoration:underline}
+.res-sr,#camera{height:1px;width:1px;position:absolute;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
+@media(min-width:48rem){.res-intro{margin-top:1rem}}
+
+.skip-link:not(:focus){clip-path:inset(50%)}
+.res-settings{margin:.5rem 0 0}.res-settings summary{min-height:44px;cursor:pointer;padding:.5rem 0}.res-config{padding:.35rem 0}
+
+.res-pad{touch-action:none;user-select:none;max-width:34rem;min-height:110px;border:1px solid var(--border-strong);border-radius:var(--radius-m);cursor:crosshair;background:var(--surface-raised)}
+.res-pad canvas{display:block;width:100%;height:auto;pointer-events:none}
+.res-xy-ranges{display:flex;flex-wrap:wrap;gap:.45rem 1rem;margin-top:.6rem}
+.res-xy-ranges label{display:grid;min-width:min(100%,11rem);gap:.15rem}
+.res-xy-ranges input{width:100%;height:44px}
+
+#background audio{display:block;width:min(100%,32rem);margin:.7rem 0}
+</style>
+</head>
+<body>
+    <a href="#main" class="skip-link">Zum Inhalt</a>
+    <header class="nav">
+        <div class="nav-bar">
+            <a href="/" class="nav-logo" aria-label="Echoelmusic home">
+                <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><text x="50" y="46" text-anchor="middle" font-family="'Atkinson Hyperlegible',sans-serif" font-weight="700" font-size="52" fill="#e0e0e0">E</text><g stroke="#e0e0e0" fill="none" stroke-width="3" stroke-linecap="round"><path d="M24,60 C29,54 37,54 42,60 C47,66 53,66 58,60 C63,54 71,54 76,60" opacity="0.8"/><path d="M24,70 C29,64 37,64 42,70 C47,76 53,76 58,70 C63,64 71,64 76,70" opacity="0.4"/><path d="M24,80 C29,74 37,74 42,80 C47,86 53,86 58,80 C63,74 71,74 76,80" opacity="0.2"/></g></svg>
+                <span>Echoelmusic</span>
+            </a>
+            <nav class="nav-links" aria-label="Hauptmenü">
+                <a href="features.html">Features</a>
+                <a href="artist.html">Artist</a>
+                <a href="support.html">Support</a>
+            </nav>
+        </div>
+    </header>
+
+<main id="main" class="res-shell">
+<header class="res-intro">
+<p class="res-kicker">Echoelmusic · Resonance</p>
+<h1>Ein Moment zum Runterkommen.</h1>
+<p>Wähle deine Pulsquelle und deinen Klang. Atme bequem in deinem Tempo. Du kannst jederzeit aufhören.</p>
+</header>
+<section class="res-card" id="setup" aria-labelledby="setup-label">
+<h2 id="setup-label">Deine Session</h2>
+<fieldset id="source-choice"><legend>1 · Pulsquelle</legend>
+<div class="res-options">
+<label><input name="source" type="radio" value="free" checked> Ohne Sensor</label>
+<label><input name="source" type="radio" value="camera"> Kamera <small>Experimentell</small></label>
+<label><input name="source" type="radio" value="bluetooth"> Bluetooth</label>
+</div>
+<p class="res-help" id="source-help">Du kannst alle Klänge und die Atemhilfe ohne Pulsmessung nutzen.</p>
+</fieldset>
+<fieldset id="sound-choice"><legend>2 · Klangstil</legend>
+<div class="res-options">
+<label><input name="sound" type="radio" value="ambient" checked> Ambient</label>
+<label><input name="sound" type="radio" value="dub"> Dub</label>
+<label><input name="sound" type="radio" value="field"> Resonanzfeld</label>
+<label><input name="sound" type="radio" value="silent"> Stille</label>
+</div>
+<p class="res-help">Drei Klangfarben aus einem kurzen Auszug aus Nachklang. Kein Ton startet von allein.</p>
+</fieldset>
+<details class="res-settings"><summary>Optionen: Dauer, Atemhilfe und Pulssteuerung</summary><div class="res-config">
+<label for="length">Dauer <select id="length"><option value="120" selected>2 Minuten</option><option value="300">5 Minuten</option><option value="600">10 Minuten</option></select></label>
+<label for="pace">Atemhilfe <select id="pace"><option value="0" selected>Eigenes Tempo</option><option value="8">8 Atemzüge / Min.</option><option value="6">6 Atemzüge / Min.</option></select></label>
+<label class="res-check"><input type="checkbox" id="announce"> Atemphasen vom Screenreader ansagen</label>
+<label class="res-check"><input type="checkbox" id="shape"> Klang sanft mit dem Puls verändern</label>
+</div></details>
+<button class="res-primary" id="start" type="button" disabled>Session starten</button>
+<p class="res-help"><button type="button" class="res-native-toggle">Nachklang im Hintergrund hören</button></p>
+<noscript><p>Für Timer, Klang und optionales Pulsfeedback ist JavaScript nötig. Du kannst auch ohne die Seite leise und bequem in deinem eigenen Rhythmus atmen.</p></noscript>
+</section>
+<section class="res-card res-session" id="session" aria-labelledby="session-label" hidden>
+<h2 id="session-label" tabindex="-1">Deine Ruhezeit</h2>
+<div class="res-read">
+<div><span class="res-kicker">Atem</span><p id="phase" class="res-big">Eigenes Tempo</p></div>
+<div><span class="res-kicker">Verbleibend</span><p id="remaining" class="res-big">2:00</p></div>
+<div><span class="res-kicker">Puls</span><p id="pulse" class="res-big">Nicht gemessen</p></div>
+</div>
+<p id="phase-announce" class="res-sr" role="status"></p>
+<p id="sensor-status" class="res-help" role="status">Sensor aus.</p>
+<button type="button" id="enable" hidden></button>
+<div class="res-actions">
+<button type="button" id="pause">Pause</button>
+<button type="button" id="mute">Stummschalten</button>
+<button type="button" id="stop">Beenden</button>
+<button type="button" class="res-native-toggle">Im Hintergrund hören</button>
+</div>
+<details id="sound-field" class="res-settings">
+<summary>Klang mit dem XY-Feld formen</summary>
+<p id="xy-help" class="res-help">Links wird der Klang dunkler, rechts heller. Nach oben entsteht mehr Raum. Zwei oder mehr Finger steuern gemeinsam ihren Mittelpunkt. Alternativ nutze die Regler unter dem Feld.</p>
+<div id="xy-pad" class="res-pad" aria-hidden="true">
+<canvas id="xy-draw" width="360" height="160"></canvas>
+</div>
+<div class="res-xy-ranges">
+<label for="tone">Klangfarbe <input type="range" id="tone" min="0" max="100" value="50" aria-describedby="xy-help"></label>
+<label for="space">Raumtiefe <input type="range" id="space" min="0" max="100" value="25" aria-describedby="xy-help"></label>
+</div>
+</details>
+<video id="camera" autoplay muted playsinline aria-hidden="true"></video>
+</section>
+<section class="res-card" id="background" aria-labelledby="background-label" hidden>
+<h2 id="background-label" tabindex="-1">Nachklang im Hintergrund</h2>
+<p>Der kurze Nachklang-Auszug läuft unverändert in einer Schleife, bis du stoppst. Sensor, XY-Feld und Atemtimer sind dabei aus. Sperrbildschirm und App-Wechsel hängen vom Browser ab; wenn du Safari im App-Umschalter ganz schließt, kann die Webseite nicht weiterlaufen.</p>
+<audio id="background-audio" controls loop preload="none" aria-label="Nachklang Hintergrundspieler"></audio>
+<button type="button" id="background-stop">Hintergrundklang beenden</button>
+</section>
+<p id="session-status" class="res-help" role="status"></p>
+<section class="res-info" aria-labelledby="safety">
+<h2 id="safety">Ruhig, nicht erzwungen.</h2>
+<p>Die Atemhilfe ist optional, ohne Luftanhalten und ohne Atemtiefe vorzugeben. Wenn dir schwindelig wird, sich der Atem unangenehm anfühlt oder etwas wehtut, beende die Übung und atme normal weiter. Falls du dich von einer OP erholst, halte dich an die Anweisungen deines Behandlungsteams.</p>
+<details><summary>Was misst die Seite?</summary>
+<p>Wenn du Bluetooth aktivierst, zeigt der Browser Pulsdaten eines kompatiblen Herzfrequenzsensors an. Die Kamera kann bei ruhigem Fingerkontakt und gutem Signal eine experimentelle Pulsschätzung liefern. Bei einem instabilen Signal gibt es keinen Messwert. Kein Zielpuls, keine HRV-Beurteilung, keine Diagnose.</p>
+<p>Kamera aus beim Beenden, Pausieren und Tabwechsel. Kamerabilder und Puls bleiben im Arbeitsspeicher deines Geräts; die Übung speichert und sendet nichts davon. Beim normalen Webseitenaufruf gelten die <a href="privacy.html">Datenschutzhinweise</a> des Hostings.</p>
+</details>
+<details><summary>Was sagt die Forschung?</summary>
+<p>Atemübungen können empfundenen Stress verringern. Die Studien verwenden unterschiedliche Übungen, und in einer großen Vergleichsstudie war langsames Atmen nicht wirksamer als eine andere angeleitete Atemrate. Die Zeit und der Klang hier sind Gestaltung, keine nachgewiesene Behandlung. Pulsverlauf ist Feedback, kein Maß für Heilung. Die Kamera dieser Seite ist nicht klinisch validiert.</p>
+<ul>
+<li><a href="https://pubmed.ncbi.nlm.nih.gov/36624160/">Fincham et al. · Meta-Analyse zu Atemübungen und Stress</a></li>
+<li><a href="https://pubmed.ncbi.nlm.nih.gov/38092805/">Fincham et al. · Kontrollierte Studie zu langsamem Atmen</a></li>
+<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4104929/">Lehrer und Gevirtz · Herzratenvariabilität und Biofeedback</a></li>
+<li><a href="https://pubmed.ncbi.nlm.nih.gov/31758768/">De Ridder et al. · Kamerabasierte Pulsmessung in Smartphone-Apps</a></li>
+<li><a href="https://www.nhs.uk/mental-health/self-help/guides-tools-and-activities/breathing-exercises-for-stress/">NHS · Sanft atmen ohne Druck</a></li>
+</ul>
+</details>
+</section>
+</main>
+    <footer class="base">
+        <nav class="foot-row" aria-label="Site">
+            <small>© 2026 Echoelmusic</small>
+            <a href="privacy.html">Privacy</a>
+            <a href="terms.html">Terms</a>
+            <a href="impressum.html">Legal notice</a>
+            <a href="accessibility.html">Accessibility</a>
+        </nav>
+        <details class="directory">
+            <summary>More</summary>
+            <nav aria-label="More pages">
+                <a href="beta.html">Beta &amp; devices</a>
+                <a href="faq.html">FAQ</a>
+                <a href="beta.html#stems">How to export stems</a>
+                <a href="one-clock.html">One Clock</a>
+                <a href="roadmap.html">Roadmap</a>
+                <a href="press.html">Press</a>
+                <a href="claims.html">What we do not claim</a>
+                <a href="health.html">Health</a>
+                <a href="security.html">Security</a>
+                <a href="overview.html">Earlier app (10.79)</a>
+                <a href="integrations.html">Integrations (10.79)</a>
+            </nav>
+        </details>
+    </footer>
+<script>(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const el = Object.fromEntries(['setup','start','pause','mute','stop','session','phase','phase-announce','remaining','pulse','sensor-status','source-help','source-choice','sound-choice','length','pace','announce','shape','enable','camera','session-status','session-label','sound-field','xy-pad','xy-draw','tone','space','background','background-label','background-audio','background-stop'].map(id => [id,$(id)]));
+  const checked = name => document.querySelector('input[name="'+name+'"]:checked').value;
+  const cameraOK = () => typeof navigator.mediaDevices?.getUserMedia === 'function';
+  const bleOK = () => typeof navigator.bluetooth?.requestDevice === 'function';
+  const caps = { camera: cameraOK, bluetooth: bleOK };
+  const labels = {
+    free:'Du kannst alle Klänge und die Atemhilfe ohne Pulsmessung nutzen.',
+    camera:'Am Smartphone: Finger sanft und still auf die Rückkamera legen. Helles Umgebungslicht hilft. Die Seite schaltet kein Blitzlicht ein.',
+    bluetooth:'Ein Brustgurt mit Bluetooth-Herzfrequenzdienst und ein kompatibler Browser sind nötig. Safari auf dem iPhone bietet diese Verbindung nicht.'
+  };
+  function sourceHelp() { 
+    const s = checked('source');
+    el['source-help'].textContent = labels[s] + (s !== 'free' && !caps[s]() ? ' Hier ist diese Quelle nicht verfügbar. Du kannst ohne Sensor starten.' : '');
+  }
+  el['source-choice'].addEventListener('change',sourceHelp);
+  sourceHelp();
+
+  const flavours = {
+    ambient:{ f:[110,164.81,220], cutoff:1000, speed:.072, type:'sine',echo:.17 },
+    dub:{ f:[73.42,110,146.83], cutoff:630, speed:.145, type:'triangle',echo:.31 },
+    field:{ f:[98,146.83,195.99], cutoff:1320, speed:.048, type:'sine',echo:.49 }
+  };
+  let graph = null, isMuted = false;
+  const fingers = new Map(), padCtx=el['xy-draw'].getContext('2d');
+  function padPoint(event){
+    const box=el['xy-pad'].getBoundingClientRect();
+    if(!box.width||!box.height)return;
+    const clamp=n=>Math.max(0,Math.min(1,n));
+    fingers.set(event.pointerId,[clamp((event.clientX-box.left)/box.width),clamp(1-(event.clientY-box.top)/box.height)]);
+    const points=[...fingers.values()];
+    el.tone.value=Math.round(100*points.reduce((s,p)=>s+p[0],0)/points.length);
+    el.space.value=Math.round(100*points.reduce((s,p)=>s+p[1],0)/points.length);
+    paintPad(); shapeSound();
+  }
+  el['xy-pad'].addEventListener('pointerdown',e=>{
+    if(e.pointerType==='mouse'&&e.button!==0)return;
+    e.preventDefault();el['xy-pad'].setPointerCapture(e.pointerId);padPoint(e);
+  });
+  el['xy-pad'].addEventListener('pointermove',e=>{if(fingers.has(e.pointerId))padPoint(e);});
+  for(const name of ['pointerup','pointercancel','lostpointercapture'])el['xy-pad'].addEventListener(name,e=>fingers.delete(e.pointerId));
+  for(const range of [el.tone,el.space])range.addEventListener('input',()=>{paintPad();shapeSound();});
+  function paintPad(){
+    if(!padCtx)return;
+    const w=el['xy-draw'].width,h=el['xy-draw'].height;
+    padCtx.clearRect(0,0,w,h);
+    padCtx.strokeStyle='#42474a';padCtx.beginPath();padCtx.moveTo(w/2,0);padCtx.lineTo(w/2,h);padCtx.moveTo(0,h/2);padCtx.lineTo(w,h/2);padCtx.stroke();
+    padCtx.fillStyle='#e0e0e0';padCtx.beginPath();
+    padCtx.arc(9+(w-18)*Number(el.tone.value)/100,9+(h-18)*(1-Number(el.space.value)/100),7,0,2*Math.PI);
+    padCtx.fill();
+  }
+  function shapeSound(){
+    if(!graph)return;
+    const {ac,filter,wet,dry,p}=graph, t=ac.currentTime;
+    const x=Number(el.tone.value)/100, y=Number(el.space.value)/100;
+    const b=config?.shape&&currentPulse!==null ? Math.max(-65,Math.min(65,(currentPulse-70)*2)) : 0;
+    filter.frequency.setTargetAtTime(p.cutoff*Math.pow(3,2*x-1)+b,t,.13);
+    wet.gain.setTargetAtTime(.035+y*.46,t,.16); dry.gain.setTargetAtTime(1-y*.26,t,.16);
+  }
+  function playBed(g){
+    if(!g||mode!=='running')return;
+    g.ac.resume().catch(()=>{});
+    g.bed.play().catch(()=>{
+      if(graph===g&&mode==='running')el['session-status'].textContent='Nachklang konnte nicht geladen werden. Der leise lokale Klang läuft weiter.';
+    });
+  }
+  function openSound(style) {
+    if(style==='silent')return;
+    const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;
+    if(!Audio)return;
+    let ac=null;
+    try {
+      ac=new Audio();
+      const gain=ac.createGain(),filter=ac.createBiquadFilter(),drift=ac.createOscillator(),swell=ac.createGain(),dry=ac.createGain(),wet=ac.createGain(),delay=ac.createDelay(1);
+      const p=flavours[style];
+      gain.gain.value=0;filter.type='lowpass';filter.frequency.value=p.cutoff;filter.Q.value=.3;
+      dry.gain.value=.93;wet.gain.value=.15;delay.delayTime.value=p.echo;
+      filter.connect(dry).connect(gain);filter.connect(delay).connect(wet).connect(gain);gain.connect(ac.destination);
+      drift.frequency.value=p.speed;swell.gain.value=24;drift.connect(swell).connect(filter.frequency);drift.start();
+      const bed=new AudioElement();
+      bed.preload='none';bed.loop=true;
+      const media=ac.createMediaElementSource(bed), bedGain=ac.createGain();
+      bedGain.gain.value=1;media.connect(bedGain).connect(filter);
+      bed.src='resonance-nachklang.mp3';
+      p.f.forEach((f,i)=>{
+        const o=ac.createOscillator(), voice=ac.createGain();
+        o.type=i===0?p.type:'sine';o.frequency.value=f;
+        voice.gain.value=[.020,.012,.007][i];o.connect(voice).connect(filter);o.start();
+      });
+      graph={ac,gain,filter,p,bed,wet,dry};shapeSound();
+    }catch{if(ac)ac.close().catch(()=>{});el['session-status'].textContent='Klang nicht verfügbar. Die Übung läuft in Stille.';}
+  }
+  const AudioElement=window.Audio;
+  function soundGain(on){
+    if(!graph)return;
+    const {ac,gain}=graph;
+    gain.gain.cancelScheduledValues(ac.currentTime);
+    gain.gain.setTargetAtTime(on && !isMuted ? .68 : 0,ac.currentTime,.075);
+  }
+  function closeSound(){
+    const old=graph;if(!old)return;
+    soundGain(false);graph=null;
+    setTimeout(()=>{
+      old.bed.pause();old.bed.removeAttribute('src');old.bed.load();old.ac.close().catch(()=>{});
+    },290);
+  }
+
+  let mode='idle', config=null, ticker=0, accumulated=0, began=0, previousPhase='';
+  let sensorEpoch=0, busy=false, device=null, characteristic=null, stream=null, cameraTimer=0, frames=[], lastFrame=-1, lastScan=0, agreement=[], currentPulse=null, pulseAt=0, lastPointAt=0;
+  let bleUpdate=null, bleDisconnected=null;
+  const canvas=document.createElement('canvas');
+  canvas.width=16; canvas.height=16;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  function sensorStatus(text) { if(el['sensor-status'].textContent!==text) el['sensor-status'].textContent=text; }
+  function updatePulse(v){
+    currentPulse=v;
+    if(v!==null) pulseAt=performance.now();
+    const label=v===null?'Nicht gemessen':(config?.source==='camera'?'≈ ':'')+v+' / Min.';
+    if(label!==el.pulse.textContent) el.pulse.textContent=label;
+    shapeSound();
+  }
+  function disconnectSensor(){
+    sensorEpoch++; busy=false;
+    clearInterval(cameraTimer); cameraTimer=0;
+    for(const track of stream?.getTracks()||[]) track.stop();
+    stream=null; el.camera.srcObject=null;
+    if(characteristic&&bleUpdate) characteristic.removeEventListener('characteristicvaluechanged',bleUpdate);
+    if(device&&bleDisconnected) device.removeEventListener('gattserverdisconnected',bleDisconnected);
+    if(device?.gatt?.connected) device.gatt.disconnect();
+    device=null; characteristic=null; bleUpdate=null; bleDisconnected=null;
+    frames=[]; agreement=[]; lastFrame=-1; lastScan=0; lastPointAt=0; pulseAt=0; updatePulse(null);
+  }
+  function showConnect(){
+    const src=config?.source;
+    el.enable.hidden=mode!=='running'||!src||src==='free'||!caps[src]();
+    el.enable.disabled=false;
+    el.enable.textContent=src==='camera'?'Kamera aktivieren':'Bluetooth-Sensor verbinden';
+  }
+  function acceptPulsePacket(view){
+    if(!view||view.byteLength<2) return null;
+    const f=view.getUint8(0);
+    if((f&4)&&!(f&2)) return null;
+    if((f&1)&&view.byteLength<3) return null;
+    const n=(f&1)?view.getUint16(1,true):view.getUint8(1);
+    return n>=25&&n<=250?n:null;
+  }
+  async function connectBluetooth(epoch){
+    const candidate=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+    if(epoch!==sensorEpoch||mode!=='running') return;
+    device=candidate;
+    bleDisconnected=()=>{
+      if(epoch!==sensorEpoch) return;
+      disconnectSensor(); sensorStatus('Bluetooth getrennt. Die Übung läuft ohne Sensor weiter.'); showConnect();
+    };
+    candidate.addEventListener('gattserverdisconnected',bleDisconnected);
+    const server=await candidate.gatt.connect();
+    if(epoch!==sensorEpoch||mode!=='running'){if(server.connected)server.disconnect();return;}
+    const svc=await server.getPrimaryService('heart_rate');
+    const measure=await svc.getCharacteristic('heart_rate_measurement');
+    if(epoch!==sensorEpoch||mode!=='running') return;
+    characteristic=measure;
+    bleUpdate=e=>{
+      if(epoch!==sensorEpoch||mode!=='running') return;
+      const v=acceptPulsePacket(e.target.value);
+      updatePulse(v);
+      sensorStatus(v===null?'Bluetooth: kein zuverlässiger Pulswert.':'Bluetooth verbunden. Keine Bewertung des Pulses.');
+    };
+    measure.addEventListener('characteristicvaluechanged',bleUpdate);
+    await measure.startNotifications();
+    if(epoch!==sensorEpoch)return;
+    el.enable.hidden=true; sensorStatus('Bluetooth verbunden. Warte auf Pulssignal.');
+  }
+  // Estimate a periodic contact-camera pulse, or return no estimate. Camera frames never leave this page.
+  function estimate(points){
+    if(points.length<100 || points.at(-1)[0]-points[0][0]<7200) return null;
+    const start=points.at(-1)[0]-7000, step=50, vals=[];
+    let j=0;
+    for(let i=0;i<140;i++){
+      const t=start+i*step;
+      while(j+1<points.length&&points[j+1][0]<t)j++;
+      const a=points[j],b=points[j+1];
+      if(!b||a[0]>t||b[0]-a[0]>280)return null;
+      vals.push(a[1]+(b[1]-a[1])*(t-a[0])/(b[0]-a[0]));
+    }
+    const avg=vals.reduce((a,b)=>a+b)/vals.length;
+    const detr=vals.map((v,i)=>{
+      let sum=0,n=0;
+      for(let k=Math.max(0,i-15);k<=Math.min(vals.length-1,i+15);k++){sum+=vals[k];n++;}
+      return v-sum/n;
+    });
+    const rms=Math.sqrt(detr.reduce((a,b)=>a+b*b,0)/detr.length);
+    if(rms<.12||rms>Math.max(3,avg*.09))return null;
+    const corr=lag=>{
+      let dp=0,x=0,y=0;
+      for(let i=lag;i<detr.length;i++){const a=detr[i],b=detr[i-lag];dp+=a*b;x+=a*a;y+=b*b;}
+      return dp/Math.sqrt(x*y);
+    };
+    const r=Array.from({length:34},(_,i)=>i<4?0:corr(i));
+    const peaks=[];
+    for(let l=7;l<=30;l++) if(r[l]>=.72&&r[l]>r[l-1]&&r[l]>=r[l+1])peaks.push(l);
+    if(!peaks.length)return null;
+    const best=Math.max(...peaks.map(l=>r[l]));
+    const i=peaks.find(l=>r[l]>=best-.07);
+    const dd=r[i-1]-2*r[i]+r[i+1];
+    const frac=dd<-.00001 ? Math.max(-.5,Math.min(.5,.5*(r[i-1]-r[i+1])/dd)) : 0;
+    const v=Math.round(1200/(i+frac));
+    // Check half-window periodic consistency. Reject nonstationary artefacts instead of inventing a pulse.
+    function segment(begin,end,lag){
+      let xy=0,xx=0,yy=0;
+      for(let k=begin+lag;k<end;k++){const a=detr[k],b=detr[k-lag];xy+=a*b;xx+=a*a;yy+=b*b;}
+      return xy/Math.sqrt(xx*yy);
+    }
+    return v>=40&&v<=170&&segment(0,70,i)>.64&&segment(70,140,i)>.64?v:null;
+  }
+  function noCameraSignal(text){
+    frames=[]; agreement=[]; updatePulse(null); sensorStatus(text);
+  }
+  function sampleCamera(epoch){
+    if(epoch!==sensorEpoch||mode!=='running'||!stream||!ctx)return;
+    const v=el.camera, t=performance.now();
+    if(v.readyState<2||!v.videoWidth||!v.videoHeight||v.currentTime===lastFrame)return;
+    lastFrame=v.currentTime;
+    if(lastPointAt&&t-lastPointAt>380)noCameraSignal('Kamera: Signal wird neu gesucht.');
+    lastPointAt=t;
+    const side=Math.min(v.videoWidth,v.videoHeight)*.42;
+    ctx.drawImage(v,(v.videoWidth-side)/2,(v.videoHeight-side)/2,side,side,0,0,16,16);
+    const p=ctx.getImageData(0,0,16,16).data;
+    let r=0,g=0,b=0,c=0;
+    for(let i=0;i<p.length;i+=4){r+=p[i];g+=p[i+1];b+=p[i+2];if(p[i]>251&&p[i+1]>249)c++;}
+    r/=256;g/=256;b/=256;
+    if(r<42||g<9||g>230||r<g*1.14||r<b*1.2||c>56) {noCameraSignal('Kamera: kein stabiler Fingerkontakt oder zu wenig Licht.');return;}
+    const last=frames.at(-1);
+    if(last&&Math.abs(g-last[1])>Math.max(4,g*.13))noCameraSignal('Kamera: Bewegung erkannt · Signal wird neu gesucht.');
+    frames.push([t,g]); while(frames.length&&t-frames[0][0]>8500)frames.shift();
+    if(t-lastScan<900)return;
+    lastScan=t;
+    const bpm=estimate(frames);
+    if(bpm===null){agreement=[];updatePulse(null);sensorStatus('Kamera: Signal wird gesucht. Finger ruhig halten.');return;}
+    if(agreement.length&&Math.abs(agreement.at(-1)-bpm)>6){agreement=[];updatePulse(null);}
+    agreement.push(bpm);if(agreement.length>3)agreement.shift();
+    if(agreement.length!==3){sensorStatus('Kamera: prüft, ob der Puls stabil ist.');return;}
+    updatePulse([...agreement].sort((a,b)=>a-b)[1]);sensorStatus('Kamera: experimentelle Schätzung. Kein medizinischer Messwert.');
+  }
+  async function connectCamera(epoch){
+    if(!ctx)throw new Error('No canvas');
+    const incoming=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:320},height:{ideal:240},frameRate:{ideal:30}},audio:false});
+    if(epoch!==sensorEpoch||mode!=='running'){incoming.getTracks().forEach(t=>t.stop());return;}
+    stream=incoming;
+    for(const track of stream.getVideoTracks())track.addEventListener('ended',()=>{
+      if(epoch!==sensorEpoch)return;disconnectSensor();sensorStatus('Kamera beendet. Die Übung läuft ohne Sensor weiter.');showConnect();
+    },{once:true});
+    el.camera.srcObject=stream;
+    await el.camera.play();
+    if(epoch!==sensorEpoch)return;
+    el.enable.hidden=true; sensorStatus('Kamera an. Finger sanft und ruhig auf die Linse legen.');
+    cameraTimer=setInterval(()=>{
+      try{ sampleCamera(epoch); }
+      catch {if(epoch===sensorEpoch){disconnectSensor();sensorStatus('Kamera nicht auswertbar. Die Übung läuft ohne Sensor weiter.');showConnect();}}
+    },40);
+  }
+  el.enable.addEventListener('click',async ()=>{
+    if(mode!=='running'||busy||!caps[config.source]?.())return;
+    disconnectSensor();const epoch=sensorEpoch;busy=true;el.enable.disabled=true;
+    sensorStatus(config.source==='camera'?'Warte auf Kamerafreigabe.':'Warte auf Bluetooth-Auswahl.');
+    try{
+      if(config.source==='camera')await connectCamera(epoch);
+      else await connectBluetooth(epoch);
+    }catch{
+      if(epoch===sensorEpoch){disconnectSensor();sensorStatus('Sensor nicht verbunden. Du kannst ohne ihn weitermachen.');showConnect();}
+    }finally{
+      if(epoch===sensorEpoch){busy=false;el.enable.disabled=false;}
+    }
+  });
+  const elapsed=()=>accumulated+(mode==='running'?performance.now()-began:0);
+  function paint(){
+    if(!config)return;
+    const ms=elapsed();
+    const secs=Math.max(0,Math.ceil(config.duration-ms/1000));
+    const display=Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');
+    if(el.remaining.textContent!==display)el.remaining.textContent=display;
+    if(mode==='running'&&ms>=config.duration*1000){finish(true);return;}
+    const cycle=60000/config.pace;
+    const phase=mode==='paused'?'Pausiert':!config.pace?'Eigenes Tempo':(ms%cycle<cycle/2?'Sanft einatmen':'Sanft ausatmen');
+    if(phase!==previousPhase){el.phase.textContent=phase;previousPhase=phase;if(config.announce)el['phase-announce'].textContent=phase;}
+    if(currentPulse!==null&&performance.now()-pulseAt>4500){
+      updatePulse(null);sensorStatus('Kein aktuelles Pulssignal. Die Übung läuft weiter.');
+    }
+  }
+  function lock(flag){
+    for(const id of ['source-choice','sound-choice','length','pace','announce','shape','start'])el[id].disabled=flag;
+  }
+  function resume(){
+    mode='running';began=performance.now();el.pause.textContent='Pause';soundGain(true);playBed(graph);
+    showConnect();
+    const s=config.source;
+    sensorStatus(s==='free'?'Ohne Sensor.':!caps[s]()?'Diese Pulsquelle ist in diesem Browser nicht verfügbar. Du übst ohne Sensor.':'Pulsquelle erst nach deiner Freigabe aktiv.');
+    paint();clearInterval(ticker);ticker=setInterval(paint,140);
+  }
+  el.start.addEventListener('click',()=>{
+    if(mode!=='idle')return;
+    stopBackground(false);
+    config={source:checked('source'),style:checked('sound'),duration:Number(el.length.value),pace:Number(el.pace.value),announce:el.announce.checked,shape:el.shape.checked};
+    accumulated=0;previousPhase='';el['phase-announce'].textContent='';isMuted=false;el.mute.hidden=config.style==='silent';el['sound-field'].hidden=config.style==='silent';el.mute.textContent='Stummschalten';
+    el.tone.value=50;el.space.value=25;fingers.clear();paintPad();
+    el['session-status'].textContent='';el.session.hidden=false;lock(true);el.setup.hidden=true;
+    openSound(config.style);resume();el['session-label'].focus();
+  });
+  function pause(reason='Session pausiert. Sensor aus.'){
+    if(mode!=='running')return;
+    accumulated=elapsed();mode='paused';clearInterval(ticker);disconnectSensor();soundGain(false);graph?.bed.pause();fingers.clear();
+    el.pause.textContent='Fortsetzen';el.enable.hidden=true;sensorStatus(reason);paint();
+  }
+  el.pause.addEventListener('click',()=>{if(mode==='running')pause();else if(mode==='paused')resume();});
+  el.mute.addEventListener('click',()=>{isMuted=!isMuted;el.mute.textContent=isMuted?'Klang einschalten':'Stummschalten';soundGain(mode==='running');});
+  function finish(done){
+    if(mode==='idle')return;
+    mode='idle';clearInterval(ticker);disconnectSensor();closeSound();fingers.clear();config=null;
+    el['phase-announce'].textContent='';el.session.hidden=true;el.setup.hidden=false;lock(false);
+    el['session-status'].textContent=done?'Session abgeschlossen.':'Session beendet.';
+    if(!document.hidden)el.start.focus();
+  }
+  el.stop.addEventListener('click',()=>finish(false));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause('Tab im Hintergrund. Session pausiert; der Sensor ist aus.');});
+  const native=el['background-audio'];
+  const backgroundButtons=[...document.querySelectorAll('.res-native-toggle')];
+  let backgroundEpoch=0, oldAudioType=null;
+  function stopBackground(focus){
+    backgroundEpoch++;
+    native.pause();
+    if(native.hasAttribute('src')){native.removeAttribute('src');native.load();}
+    el.background.hidden=true;
+    if(oldAudioType!==null && navigator.audioSession){try{navigator.audioSession.type=oldAudioType;}catch{}}
+    oldAudioType=null;
+    try{if(navigator.mediaSession)navigator.mediaSession.metadata=null;}catch{}
+    if(focus&&!document.hidden)el.start.focus();
+  }
+  function startBackground(){
+    if(!el.background.hidden){el['background-label'].focus();return;}
+    finish(false);
+    const stamp=++backgroundEpoch;
+    el.background.hidden=false;
+    el['session-status'].textContent='';
+    if(navigator.audioSession){
+      try{oldAudioType=navigator.audioSession.type;navigator.audioSession.type='playback';}catch{}
+    }
+    try{
+      if(navigator.mediaSession&&'MediaMetadata' in window)navigator.mediaSession.metadata=new MediaMetadata({title:'Nachklang',artist:'Echoelmusic Resonance'});
+    }catch{}
+    native.src='resonance-nachklang.mp3';
+    native.play().catch(()=>{
+      if(stamp===backgroundEpoch&&!el.background.hidden)el['session-status'].textContent='Bitte im Audioplayer auf Wiedergabe tippen.';
+    });
+    el['background-label'].focus();
+  }
+  for(const button of backgroundButtons)button.addEventListener('click',startBackground);
+  el['background-stop'].addEventListener('click',()=>stopBackground(true));
+  addEventListener('pagehide',()=>{finish(false);stopBackground(false);});
+  lock(false);
+})();
+</script>
+</body>
+</html>
