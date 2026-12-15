@@ -291,25 +291,26 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     new Uint8Array(bytes, 44).set(new Uint8Array(source.bytes, source.data + start * source.align, size));
     return bytes;
   }
+  let wavImportRevision = 0;
   by('audio').addEventListener('change', async e => {
     if (!e.target.files?.length) return;
-    interrupt(); discardExport(); discardTakeFile(); takeIO = null; takeArmed = false; takeEvents.length = 0; takeOrigin = null;
-    file = null; controls.disabled = true; resetCuts(true);
-    by('file-info').textContent = '';
-    const candidate = e.target.files[0], ticket = revision;
+    const candidate = e.target.files[0], ticket = ++wavImportRevision;
     e.target.value = '';
     try {
       if (candidate.size > limit) throw Error('WAV exceeds the 24 MiB limit.');
       const bytes = await candidate.arrayBuffer();
-      if (ticket !== revision) return;
-      file = parseWav(bytes);
+      if (ticket !== wavImportRevision) return;
+      const parsed = parseWav(bytes);
+      interrupt(); discardExport(); discardTakeFile(); takeIO = null;
+      takeArmed = false; takeEvents.length = 0; takeOrigin = null;
+      file = parsed;
       by('start').value = '0'; by('end').value = String(file.frames / file.rate);
       by('file-info').textContent = file.rate + ' Hz · ' + (file.channels === 1 ? 'mono' : 'stereo') + ' · ' + (file.frames / file.rate).toFixed(3) + ' s';
       controls.disabled = false;
       resetCuts();
       syncTransport();
       message('WAV ready. Adjust the loop range or press Play loop.');
-    } catch (error) { if (ticket === revision) message(error.message, true); }
+    } catch (error) { if (ticket === wavImportRevision) message(error.message, true); }
   });
   for (const id of ['start', 'end']) by(id).addEventListener('input', () => {
     const playing = !!active || pending;
