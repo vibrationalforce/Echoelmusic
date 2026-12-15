@@ -9,11 +9,11 @@ p{margin:.65rem 0;color:var(--dim);overflow-wrap:anywhere}
 fieldset{min-width:0;padding:1rem;margin:1rem 0;border:1px solid var(--border-strong);border-radius:var(--radius-m);background:var(--surface)}
 legend,label{font-weight:700}
 label{display:block;margin:.5rem 0}
-input,select,button,#download{font:inherit;color:var(--text);background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:var(--radius-m);padding:.55rem .75rem;min-height:44px}
-input,select{width:100%;margin-bottom:.55rem}button,#download{margin:.4rem .3rem .4rem 0;min-width:44px}
-#download:not([hidden]){display:inline-flex;align-items:center;text-decoration:underline}
+input,select,button,#download,#take-download{font:inherit;color:var(--text);background:var(--surface-raised);border:1px solid var(--border-strong);border-radius:var(--radius-m);padding:.55rem .75rem;min-height:44px}
+input,select{width:100%;margin-bottom:.55rem}button,#download,#take-download{margin:.4rem .3rem .4rem 0;min-width:44px}
+#download:not([hidden]),#take-download:not([hidden]){display:inline-flex;align-items:center;text-decoration:underline}
 button:disabled,fieldset:disabled{opacity:.55}
-input:focus-visible,select:focus-visible,button:focus-visible,#download:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+input:focus-visible,select:focus-visible,button:focus-visible,#download:focus-visible,#take-download:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 #pads,#take-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}#pads button,#take-pads button{margin:0;min-width:0;padding-inline:.25rem}
 #status{min-height:3em}#status[data-error]{color:var(--record)}
 main>a{text-decoration:underline;display:inline-flex;align-items:center;min-height:44px}
@@ -66,6 +66,11 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
 <button type="button" id="take-play" disabled>Play captured take</button>
 <button type="button" id="take-undo" disabled>Remove last hit</button>
 <button type="button" id="take-clear" disabled>Clear take</button>
+<p id="take-file-help">A take file contains hit settings but no audio. To reopen it, load the same WAV first and leave the take empty. Stay offline if you like.</p>
+<button type="button" id="take-prepare" aria-describedby="take-file-help" disabled>Prepare take file</button>
+<a id="take-download" hidden download="echoel-pad-take.json">Save take file</a>
+<label for="take-file">Open take file</label>
+<input id="take-file" type="file" accept=".json,application/json" aria-describedby="take-file-help" disabled>
 </details>
 <button type="button" id="prepare">Prepare WAV</button><a id="download" hidden download="echoel-loop.wav">Save WAV</a>
 </fieldset>
@@ -78,7 +83,9 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   const by = id => document.getElementById(id);
   const controls = by('region'), status = by('status'), save = by('download');
   let cuts = null;
-  const maxHits = 128, takeEvents = [];
+  const maxHits = 128, takeEvents = [], takeFormat = 'echoel-pad-take';
+  const maxTakeBytes = 64 * 1024, maxTakeSeconds = 86400;
+  let takeIO = null, takeURL = null;
   let takeArmed = false, takeOrigin = null;
   const reversed = Array(8).fill(false), pitches = Array(8).fill(0), repeats = Array(8).fill(1);
   let file = null, audio = null, active = null, revision = 0, pending = false, downloadURL = null;
@@ -183,9 +190,11 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   });
   function syncTake() {
     syncTransport();
-    by('take-arm').disabled = !cuts || takeArmed || takeEvents.length > 0;
+    by('take-arm').disabled = !!takeIO || !cuts || takeArmed || takeEvents.length > 0;
     by('take-stop').disabled = !takeArmed;
-    by('take-undo').disabled = by('take-clear').disabled = takeArmed || !takeEvents.length;
+    by('take-undo').disabled = by('take-clear').disabled = by('take-prepare').disabled
+      = !!takeIO || takeArmed || !takeEvents.length;
+    by('take-file').disabled = !!takeIO || !file || takeArmed || !!takeEvents.length;
     for (const pad of by('take-pads').children) pad.disabled = !takeArmed || !cuts || takeEvents.length >= maxHits;
     by('take-status').textContent = (takeArmed ? 'Armed. ' : takeEvents.length ? 'Take ready. ' : 'No take. ')
       + takeEvents.length + (takeEvents.length === 1 ? ' hit.' : ' hits.');
@@ -205,7 +214,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     syncTake();
   }
   by('take-arm').addEventListener('click', () => {
-    if (!cuts || takeArmed || takeEvents.length) return;
+    if (takeIO || !cuts || takeArmed || takeEvents.length) return;
     takeOrigin = null; takeArmed = true; syncTake();
     by('take-pads').firstElementChild.focus();
   });
@@ -214,14 +223,14 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     (takeEvents.length ? by('take-undo') : by('take-arm')).focus();
   });
   by('take-undo').addEventListener('click', () => {
-    if (!takeArmed && takeEvents.length) {
-      takeEvents.pop(); syncTake();
+    if (!takeIO && !takeArmed && takeEvents.length) {
+      discardTakeFile(); takeEvents.pop(); syncTake();
       if (!takeEvents.length) by('take-arm').focus();
     }
   });
   by('take-clear').addEventListener('click', () => {
-    if (!takeArmed) {
-      takeEvents.length = 0; syncTake(); by('take-arm').focus();
+    if (!takeIO && !takeArmed) {
+      discardTakeFile(); takeEvents.length = 0; syncTake(); by('take-arm').focus();
     }
   });
   function syncCuts() {
@@ -282,7 +291,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   }
   by('audio').addEventListener('change', async e => {
     if (!e.target.files?.length) return;
-    interrupt(); discardExport(); takeArmed = false; takeEvents.length = 0; takeOrigin = null;
+    interrupt(); discardExport(); discardTakeFile(); takeIO = null; takeArmed = false; takeEvents.length = 0; takeOrigin = null;
     file = null; controls.disabled = true; resetCuts(true);
     by('file-info').textContent = '';
     const candidate = e.target.files[0], ticket = revision;
@@ -351,6 +360,8 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       node.connect(audio.destination);
       try {
         const when = audio.currentTime;
+        if (recordHit && takeOrigin !== null && when - takeOrigin > maxTakeSeconds)
+          throw Error('This take has reached its 24-hour time limit.');
         node.start(when);
         if (count > 1) node.stop(when + buffer.duration * count / node.playbackRate.value);
         if (recordHit && takeArmed) {
@@ -366,6 +377,75 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       if (ticket === revision) { pending = false; syncTransport(); message(error.message, true); }
     }
   }
+  function discardTakeFile() {
+    if (takeURL) URL.revokeObjectURL(takeURL);
+    takeURL = null;
+    const link = by('take-download');
+    link.hidden = true; link.removeAttribute('href');
+  }
+  async function takeSource(source) {
+    if (!window.crypto?.subtle) throw Error('Take files need HTTPS or localhost.');
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', source.bytes));
+    const sha256 = Array.from(bytes, x => x.toString(16).padStart(2, '0')).join('');
+    return {sha256, rate: source.rate, channels: source.channels, frames: source.frames};
+  }
+  function decodeTake(raw, source) {
+    if (!raw || raw.format !== takeFormat || raw.version !== 1 || !raw.source
+        || !Array.isArray(raw.events) || raw.events.length < 1 || raw.events.length > maxHits)
+      throw Error('Unsupported or invalid take file.');
+    if (['sha256', 'rate', 'channels', 'frames'].some(k => raw.source[k] !== source[k]))
+      throw Error('This take belongs to a different WAV.');
+    let last = 0;
+    return raw.events.map((hit, i) => {
+      if (!hit || typeof hit !== 'object') throw Error('Invalid take hit.');
+      const {slice, offset, start, end, reverse, semitones, count} = hit;
+      if (![slice, offset, start, end].every(Number.isSafeInteger) || slice < 0 || slice > 7
+          || offset < last || (!i && offset !== 0) || offset > source.rate * maxTakeSeconds
+          || start < 0 || end <= start || end > source.frames || typeof reverse !== 'boolean'
+          || ![-12, -7, 0, 7, 12].includes(semitones) || ![1, 2, 4].includes(count))
+        throw Error('Invalid take hit.');
+      last = offset;
+      return {slice, offset, start, end, reverse, semitones, count};
+    });
+  }
+  by('take-prepare').addEventListener('click', async () => {
+    if (!file || takeIO || takeArmed || !takeEvents.length) return;
+    discardTakeFile();
+    const source = file, job = {}, events = takeEvents.slice();
+    takeIO = job; syncTake();
+    try {
+      const identity = await takeSource(source);
+      if (takeIO !== job) return;
+      const data = {format: takeFormat, version: 1, source: identity, events};
+      const link = by('take-download');
+      takeURL = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2) + '\n'], {type: 'application/json'}));
+      link.href = takeURL; link.hidden = false;
+      message('Take file ready to save. Keep the original WAV separately.');
+    } catch (error) {
+      if (takeIO === job) message(error.message, true);
+    } finally { if (takeIO === job) { takeIO = null; syncTake(); } }
+  });
+  by('take-file').addEventListener('change', async event => {
+    const candidate = event.target.files?.[0];
+    event.target.value = '';
+    if (!candidate || !file || takeIO || takeArmed || takeEvents.length) return;
+    const source = file, job = {};
+    takeIO = job; syncTake();
+    try {
+      if (candidate.size > maxTakeBytes) throw Error('Take file exceeds the 64 KiB limit.');
+      const text = await candidate.text();
+      if (takeIO !== job) return;
+      let raw;
+      try { raw = JSON.parse(text); } catch { throw Error('Unsupported or invalid take file.'); }
+      const identity = await takeSource(source);
+      if (takeIO !== job) return;
+      const events = decodeTake(raw, identity);
+      takeEvents.push(...events);
+      message('Take opened. The WAV and loop are unchanged.');
+    } catch (error) {
+      if (takeIO === job) message(error.message, true);
+    } finally { if (takeIO === job) { takeIO = null; syncTake(); } }
+  });
   async function playTake() {
     if (pending || active || takeArmed || !takeEvents.length || !file) return;
     const source = file, events = takeEvents.slice(), ticket = revision;
@@ -461,6 +541,6 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       message('WAV ready to save. The original file is unchanged.');
     } catch (error) { message(error.message, true); }
   });
-  addEventListener('pagehide', () => { interrupt(); discardExport(); });
+  addEventListener('pagehide', () => { interrupt(); discardExport(); discardTakeFile(); takeIO = null; syncTake(); });
 })();
 </script></body></html>

@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
 import json
 import ssl
 import subprocess
@@ -294,12 +295,12 @@ def exercise_wav_loop(page, host, temp):
     expect(page.locator('#status')).to_have_text('Playing loop.')
     page.get_by_role('button', name='Stop', exact=True).click()
     expect(page.locator('#status')).to_have_text('Playback stopped.')
-    exercise_capture_isolation(page, source, rate)
+    exercise_capture_isolation(page, temp, source, rate)
     exercise_file_read_order(page, temp, source, rate)
     exercise_delayed_transport_stop(page, exported)
 
 
-def exercise_capture_isolation(page, source, rate):
+def exercise_capture_isolation(page, temp, source, rate):
     page.locator('#audio').set_input_files(source)
     expect(page.locator('#file-info')).to_contain_text('1.000 s')
     page.get_by_text('Audition eight slices', exact=True).click()
@@ -472,6 +473,83 @@ def exercise_capture_isolation(page, source, rate):
     # Both active and scheduled sources receive a real Stop and no new capture.
     assert page.evaluate('window.takeNodes.every(item => item.until === null)')
     expect(hits).to_have_count(2)
+
+    exercise_take_file(page, temp, source, rate, hits)
+
+
+def exercise_take_file(page, temp, source, rate, hits):
+    page.get_by_role('button', name='Prepare take file').press('Enter')
+    expect(page.locator('#status')).to_contain_text('Take file ready')
+    with page.expect_download() as save:
+        page.get_by_role('link', name='Save take file').click()
+    exported = temp / "echoel-pad-take.json"
+    save.value.save_as(exported)
+    raw = json.loads(exported.read_text())
+    dry = source.read_bytes()
+    assert raw['format'] == 'echoel-pad-take' and raw['version'] == 1
+    assert raw['source'] == {'sha256': hashlib.sha256(dry).hexdigest(),
+                             'rate': rate, 'channels': 2, 'frames': rate}
+    assert len(raw['events']) == 2 and raw['events'][0]['offset'] == 0
+    assert raw['events'][1]['offset'] > 0
+    assert all(e['count'] == 4 and e['semitones'] == -12 for e in raw['events'])
+    assert 'audio' not in raw and exported.stat().st_size < 1800
+
+    page.reload()
+    page.get_by_text('Capture a pad take', exact=True).click()
+    load_take = page.get_by_label('Open take file')
+    wrong = temp / 'same-metadata.wav'
+    changed = bytearray(dry)
+    changed[-1] ^= 1
+    wrong.write_bytes(changed)
+    page.locator('#audio').set_input_files(wrong)
+    expect(load_take).to_be_enabled()
+    load_take.set_input_files(exported)
+    expect(page.locator('#status')).to_have_text('This take belongs to a different WAV.')
+    expect(hits).to_have_count(0)
+    page.locator('#audio').set_input_files(source)
+    expect(load_take).to_be_enabled()
+    page.evaluate("""() => {
+        const original = File.prototype.text;
+        File.prototype.text = function () {
+            const read = original.call(this);
+            File.prototype.text = original;
+            return new Promise(resolve => {
+                window.releaseOldTake = async () => {
+                    resolve(await read);
+                    await new Promise(done => setTimeout(done, 0));
+                };
+            });
+        };
+    }""")
+    load_take.set_input_files(exported)
+    page.wait_for_function("() => typeof window.releaseOldTake === 'function'")
+    page.locator('#audio').set_input_files(wrong)
+    expect(load_take).to_be_enabled()
+    page.evaluate('() => window.releaseOldTake()')
+    expect(hits).to_have_count(0)
+    expect(page.locator('#status')).to_contain_text('WAV ready')
+    page.locator('#audio').set_input_files(source)
+    expect(load_take).to_be_enabled()
+    malformed = json.loads(exported.read_text())
+    malformed['events'][1]['end'] = rate + 1
+    load_take.set_input_files({'name': 'bad.json', 'mimeType': 'application/json',
+                               'buffer': json.dumps(malformed).encode()})
+    expect(page.locator('#status')).to_have_text('Invalid take hit.')
+    expect(hits).to_have_count(0)
+    load_take.set_input_files(exported)
+    expect(page.locator('#status')).to_have_text('Take opened. The WAV and loop are unchanged.')
+    expect(hits).to_have_count(2)
+    expect(hits.nth(1)).to_contain_text(f'frame {raw["events"][1]["offset"]}')
+    page.get_by_role('button', name='Play captured take').press('Enter')
+    expect(page.locator('#status')).to_have_text('Playing captured take.')
+    page.get_by_role('button', name='Stop', exact=True).press('Enter')
+    page.get_by_role('button', name='Prepare WAV').press('Enter')
+    with page.expect_download() as saved_wav:
+        page.get_by_role('link', name='Save WAV').click()
+    restored = temp / "unmodified-source.wav"
+    saved_wav.value.save_as(restored)
+    with wave.open(str(source), "rb") as before, wave.open(str(restored), "rb") as after:
+        assert before.getparams() == after.getparams() and before.readframes(rate) == after.readframes(rate)
 
 
 def exercise_delayed_transport_stop(page, source):
