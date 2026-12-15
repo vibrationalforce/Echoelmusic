@@ -495,6 +495,28 @@ def exercise_take_file(page, temp, source, rate, hits):
     assert all(e['count'] == 4 and e['semitones'] == -12 for e in raw['events'])
     assert 'audio' not in raw and exported.stat().st_size < 1800
 
+    # An invalid replacement must preserve both prepared downloads and the live take.
+    page.get_by_role('button', name='Prepare WAV').press('Enter')
+    wav_link = page.get_by_role('link', name='Save WAV')
+    take_link = page.get_by_role('link', name='Save take file')
+    before_links = [link.get_attribute('href') for link in (wav_link, take_link)]
+    before_info = page.locator('#file-info').inner_text()
+    before_hits = hits.all_text_contents()
+    page.locator('#audio').set_input_files({
+        'name': 'bad-replacement.wav', 'mimeType': 'audio/wav', 'buffer': b'not a wave'})
+    expect(page.locator('#status')).to_contain_text('Invalid WAV size')
+    expect(hits).to_have_count(2)
+    assert hits.all_text_contents() == before_hits
+    assert page.locator('#file-info').inner_text() == before_info
+    assert [link.get_attribute('href') for link in (wav_link, take_link)] == before_links
+    expect(page.get_by_role('button', name='Play captured take')).to_be_enabled()
+    for link, contents, name in ((wav_link, dry, 'kept.wav'), (take_link, exported.read_bytes(), 'kept.json')):
+        with page.expect_download() as save:
+            link.click()
+        kept = temp / name
+        save.value.save_as(kept)
+        assert kept.read_bytes() == contents
+
     page.reload()
     page.get_by_text('Capture a pad take', exact=True).click()
     load_take = page.get_by_label('Open take file')
@@ -714,15 +736,16 @@ def exercise_file_read_order(page, temp, slow_source, rate):
     audio = page.locator('#audio')
     download = page.get_by_role('link', name='Save WAV')
     for fail in (False, True):
-        # A previous export must disappear immediately when a different file starts loading.
+        # Keep the current source until a candidate has been validated.
         page.get_by_role('button', name='Prepare WAV').click()
         expect(download).to_be_visible()
         audio.set_input_files(slow_source)
         page.wait_for_function("() => typeof window.finishSlowRead === 'function'")
-        expect(download).to_be_hidden()
-        expect(page.get_by_role('button', name='Play loop')).to_be_disabled()
+        expect(download).to_be_visible()
+        expect(page.get_by_role('button', name='Play loop')).to_be_enabled()
         audio.set_input_files(newest)
         expect(page.locator('#file-info')).to_contain_text('0.200 s')
+        expect(download).to_be_hidden()
         ready = page.locator('#status').inner_text()
         assert 'WAV ready' in ready
         page.evaluate("fail => window.finishSlowRead(fail)", fail)
