@@ -64,6 +64,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
 <p id="take-status" role="status" aria-live="polite">No take. 0 hits.</p>
 <ol id="take-events" aria-label="Captured pad hits"></ol>
 <button type="button" id="take-play" disabled>Play captured take</button>
+<button type="button" id="take-play-stop" disabled>Stop captured take</button>
 <button type="button" id="take-undo" disabled>Remove last hit</button>
 <button type="button" id="take-clear" disabled>Clear take</button>
 <p id="take-file-help">A take file contains hit settings but no audio. To reopen it, load the same WAV first and leave the take empty. Stay offline if you like.</p>
@@ -85,7 +86,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
   let cuts = null;
   const maxHits = 128, takeEvents = [], takeFormat = 'echoel-pad-take';
   const maxTakeBytes = 64 * 1024, maxTakeSeconds = 86400;
-  let takeIO = null, takeURL = null;
+  let takeIO = null, takeURL = null, takePlaying = false;
   let takeArmed = false, takeOrigin = null;
   const reversed = Array(8).fill(false), pitches = Array(8).fill(0), repeats = Array(8).fill(1);
   let file = null, audio = null, active = null, revision = 0, pending = false, downloadURL = null;
@@ -103,10 +104,11 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
     by('play').disabled = !!active || pending;
     by('stop').disabled = !active && !pending;
     by('take-play').disabled = !!active || pending || takeArmed || !takeEvents.length;
+    by('take-play-stop').disabled = !takePlaying;
   };
   const interrupt = () => {
     revision++;
-    pending = false;
+    pending = false; takePlaying = false;
     if (active) {
       const old = active; active = null;
       old.onended = null;
@@ -463,7 +465,9 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       const Type = window.AudioContext || window.webkitAudioContext;
       if (!Type) throw Error('This browser does not support audio playback.');
       audio ||= new Type();
-      pending = true; syncTransport();
+      const keepFocus = document.activeElement === by('take-play');
+      pending = true; takePlaying = true; syncTransport();
+      if (keepFocus) by('take-play-stop').focus();
       await audio.resume();
       if (ticket !== revision) return;
       const start = Math.min(...events.map(hit => hit.start));
@@ -499,7 +503,7 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       }
       nodes.at(-1).onended = () => {
         if (active !== group) return;
-        active = null; group.disconnect(); syncTransport(); message('Captured take finished.');
+        group.disconnect(); finishTakePreview(); message('Captured take finished.');
       };
       // Pick the time after decoding and constructing the graph. Use one clock for
       // the entire take, with lead for the first render quantum.
@@ -512,10 +516,21 @@ main>a{text-decoration:underline;display:inline-flex;align-items:center;min-heig
       message('Playing captured take.');
     } catch (error) {
       group.stop(); group.disconnect();
-      if (ticket === revision) { pending = false; syncTransport(); message(error.message, true); }
+      if (ticket === revision) { finishTakePreview(); message(error.message, true); }
     }
   }
+  function finishTakePreview() {
+    const keepFocus = document.activeElement === by('take-play-stop');
+    active = null; pending = false; takePlaying = false; syncTransport();
+    if (keepFocus) by('take-play').focus();
+  }
   by('take-play').addEventListener('click', playTake);
+  by('take-play-stop').addEventListener('click', () => {
+    if (!takePlaying) return;
+    interrupt();
+    by('take-play').focus();
+    message('Captured take stopped.');
+  });
   by('play').addEventListener('click', () => playRange());
   for (let i = 0; i < 8; i++) {
     const button = document.createElement('button');

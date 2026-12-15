@@ -296,6 +296,7 @@ def exercise_wav_loop(page, host, temp):
     page.get_by_role('button', name='Stop', exact=True).click()
     expect(page.locator('#status')).to_have_text('Playback stopped.')
     exercise_capture_isolation(page, temp, source, rate)
+    exercise_mono_take_stop(page, temp, source)
     exercise_file_read_order(page, temp, source, rate)
     exercise_delayed_transport_stop(page, exported)
 
@@ -550,6 +551,88 @@ def exercise_take_file(page, temp, source, rate, hits):
     saved_wav.value.save_as(restored)
     with wave.open(str(source), "rb") as before, wave.open(str(restored), "rb") as after:
         assert before.getparams() == after.getparams() and before.readframes(rate) == after.readframes(rate)
+
+
+def exercise_mono_take_stop(page, temp, stereo_source):
+    rate = 16000
+    pcm = [(i * 13 + 7) % 31000 - 15500 for i in range(512)]
+    mono = temp / "mono.wav"
+    with wave.open(str(mono), "wb") as file:
+        file.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        file.writeframes(struct.pack("<512h", *pcm))
+    data = {"format": "echoel-pad-take", "version": 1,
+            "source": {"sha256": hashlib.sha256(mono.read_bytes()).hexdigest(),
+                       "channels": 1, "rate": rate, "frames": len(pcm)},
+            "events": [
+                {"slice": 0, "offset": 0, "start": 10, "end": 42, "reverse": False, "semitones": 0, "count": 1},
+                {"slice": 2, "offset": 48000, "start": 50, "end": 114, "reverse": True, "semitones": 0, "count": 2}
+            ]}
+    page.reload()
+    page.get_by_text('Capture a pad take', exact=True).click()
+    page.locator('#audio').set_input_files(mono)
+    expect(page.locator('#file-info')).to_contain_text('16000 Hz · mono')
+    page.get_by_label('Open take file').set_input_files(
+        {'name': 'mono-take.json', 'mimeType': 'application/json', 'buffer': json.dumps(data).encode()})
+    expect(page.locator('#take-status')).to_have_text('Take ready. 2 hits.')
+    replay = page.get_by_role('button', name='Play captured take')
+    stop = page.get_by_role('button', name='Stop captured take')
+    assert min(stop.bounding_box()['width'], stop.bounding_box()['height']) >= 44
+    expect(stop).to_be_disabled()
+    page.evaluate("""() => {
+        const prototype = (window.AudioContext || window.webkitAudioContext).prototype;
+        const resume = prototype.resume;
+        prototype.resume = function (...args) {
+            const resumed = resume.apply(this, args);
+            prototype.resume = resume;
+            return new Promise((resolve, reject) => {
+                window.releasePreviewResume = async () => {
+                    try { resolve(await resumed); } catch (error) { reject(error); }
+                    await new Promise(done => setTimeout(done, 0));
+                };
+            });
+        };
+        window.monoNodes = [];
+        const start = AudioBufferSourceNode.prototype.start;
+        const stop = AudioBufferSourceNode.prototype.stop;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            start.apply(this, args);
+            window.monoNodes.push({node: this, at: args[0], offset: args[1], stops: []});
+        };
+        AudioBufferSourceNode.prototype.stop = function (...args) {
+            stop.apply(this, args);
+            window.monoNodes.find(row => row.node === this)?.stops.push(args[0] ?? null);
+        };
+    }""")
+    replay.press('Enter')
+    page.wait_for_function("() => typeof window.releasePreviewResume === 'function'")
+    expect(stop).to_be_focused()
+    stop.press('Enter')
+    expect(page.locator('#status')).to_have_text('Captured take stopped.')
+    expect(replay).to_be_focused()
+    page.evaluate('() => window.releasePreviewResume()')
+    assert page.evaluate('window.monoNodes.length') == 0, 'Aborted preview scheduled stale audio'
+    expect(page.locator('#take-status')).to_have_text('Take ready. 2 hits.')
+
+    replay.press('Enter')
+    expect(page.locator('#status')).to_have_text('Playing captured take.')
+    graph = page.evaluate("""() => window.monoNodes.map(row => {
+        const buf = row.node.buffer, pcm = buf.getChannelData(0);
+        const offset = Math.round(row.offset * buf.sampleRate);
+        return {channels: buf.numberOfChannels, pcm: Array.from(pcm.slice(offset, offset + 8), x => x * 32768),
+                offset, at: row.at, loop: row.node.loop};
+    })""")
+    assert len(graph) == 2 and all(x['channels'] == 1 for x in graph)
+    assert graph[0]['pcm'] == pcm[10:18] and graph[1]['pcm'] == pcm[106:114][::-1]
+    assert graph[0]['offset'] == graph[1]['offset'] == 0
+    assert not graph[0]['loop'] and graph[1]['loop']
+    assert math.isclose(graph[1]['at'] - graph[0]['at'], 3, abs_tol=1e-8)
+    page.locator('#audio').set_input_files(stereo_source)
+    expect(page.locator('#file-info')).to_contain_text('16000 Hz · stereo')
+    expect(page.locator('#take-status')).to_have_text('No take. 0 hits.')
+    expect(replay).to_be_disabled()
+    expect(stop).to_be_disabled()
+    assert page.evaluate('window.monoNodes[1].stops.at(-1) === null'), 'WAV switch left a future hit scheduled'
+    expect(page.locator('#status')).to_contain_text('WAV ready')
 
 
 def exercise_delayed_transport_stop(page, source):
