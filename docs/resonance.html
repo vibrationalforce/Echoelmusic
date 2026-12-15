@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-w/6k1firEJ5PO3M6w6w4PCBuW2W8qvoBVW8Z70BV6nw='; style-src 'self' 'sha256-oEZeLTZwpjgkPlioMWCLMzSEunjBba3EsgtLQ5floZc='; img-src 'self'; font-src 'self'; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ud0WYzhJvhK4z+siEdf/EFrf6eH956BSB+DTTjKgJIQ='; style-src 'self' 'sha256-x5+AzkYjI4NEIZXrcXiBmHz2a4XlVfWvgeoHeE1domg='; img-src 'self'; font-src 'self'; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="Eine lokale Atem- und Klangübung mit optionalem Pulsfeedback. Ohne Konto.">
@@ -54,10 +54,6 @@
 .res-xy-ranges input{width:100%;height:44px}
 
 #background audio{display:block;width:min(100%,32rem);margin:.7rem 0}
-
-.res-field{background:#121017;border:1px solid var(--border);border-radius:var(--radius-m);margin:.55rem 0 .85rem}
-.res-field svg{width:100%;height:clamp(72px,16vw,132px);display:block}
-.res-camera-tools{display:flex;align-items:center;gap:.45rem 1rem;flex-wrap:wrap;margin:.45rem 0}
 </style>
 </head>
 <body>
@@ -106,7 +102,6 @@
 <label for="pace">Atemhilfe <select id="pace"><option value="0" selected>Eigenes Tempo</option><option value="8">8 Atemzüge / Min.</option><option value="6">6 Atemzüge / Min.</option></select></label>
 <label class="res-check"><input type="checkbox" id="announce"> Atemphasen vom Screenreader ansagen</label>
 <label class="res-check"><input type="checkbox" id="shape"> Klang sanft mit dem Puls verändern</label>
-<label for="visual-choice">Ansicht <select id="visual-choice"><option value="field">Stilles Resonanzfeld</option><option value="text">Nur Text</option></select></label>
 </div></details>
 <button class="res-primary" id="start" type="button" disabled>Session starten</button>
 <p class="res-help"><button type="button" class="res-native-toggle">Nachklang im Hintergrund hören</button></p>
@@ -114,18 +109,7 @@
 </section>
 <section class="res-card res-session" id="session" aria-labelledby="session-label" hidden>
 <h2 id="session-label" tabindex="-1">Deine Ruhezeit</h2>
-<div class="res-field" id="visual" aria-hidden="true">
-<svg viewBox="0 0 640 158" preserveAspectRatio="xMidYMid slice" focusable="false">
-<defs><radialGradient id="field-tones"><stop stop-color="#7f54af"/><stop offset="1" stop-color="#5458db"/></radialGradient></defs>
-<g fill="none" stroke="url(#field-tones)" stroke-width="1.25">
-<path opacity=".60" d="M88 79c32-21 73-40 126-40s62 24 106 24 53-24 106-24 94 19 126 40c-32 21-73 40-126 40s-62-24-106-24-53 24-106 24-94-19-126-40z"/>
-<path opacity=".56" d="M58 79c36-28 92-51 152-51s67 26 110 26 50-26 110-26 116 23 152 51c-36 28-92 51-152 51s-67-26-110-26-50 26-110 26-116-23-152-51z"/>
-<path opacity=".49" d="M35 79c40-35 111-63 172-63s74 30 113 30 52-30 113-30 132 28 172 63c-40 35-111 63-172 63s-74-30-113-30-52 30-113 30-132-28-172-63z"/>
-<path opacity=".35" d="M13 79C67 34 134 5 205 5c64 0 74 31 115 31s51-31 115-31c71 0 138 29 192 74-54 45-121 74-192 74-64 0-74-31-115-31s-51 31-115 31c-71 0-138-29-192-74z"/>
-<path opacity=".75" d="M125 79c38-21 63-28 96-28 43 0 61 19 99 19s56-19 99-19c33 0 58 7 96 28-38 21-63 28-96 28-43 0-61-19-99-19s-56 19-99 19c-33 0-58-7-96-28z"/>
-<path opacity=".80" d="M167 79c30-13 39-16 66-16 40 0 55 15 87 15s47-15 87-15c27 0 36 3 66 16-30 13-39 16-66 16-40 0-55-15-87-15s-47 15-87 15c-27 0-36-3-66-16z"/>
-</g></svg>
-</div><div class="res-read">
+<div class="res-read">
 <div><span class="res-kicker">Atem</span><p id="phase" class="res-big">Eigenes Tempo</p></div>
 <div><span class="res-kicker">Verbleibend</span><p id="remaining" class="res-big">2:00</p></div>
 <div><span class="res-kicker">Puls</span><p id="pulse" class="res-big">Nicht gemessen</p></div>
@@ -133,10 +117,6 @@
 <p id="phase-announce" class="res-sr" role="status"></p>
 <p id="sensor-status" class="res-help" role="status">Sensor aus.</p>
 <button type="button" id="enable" hidden></button>
-<div id="camera-tools" class="res-camera-tools" hidden>
-<button type="button" id="torch" aria-pressed="false">Kameralicht einschalten</button>
-<span id="torch-status" class="res-help" role="status"></span>
-</div>
 <div class="res-actions">
 <button type="button" id="pause">Pause</button>
 <button type="button" id="mute">Stummschalten</button>
@@ -168,7 +148,7 @@
 <p>Die Atemhilfe ist optional, ohne Luftanhalten und ohne Atemtiefe vorzugeben. Wenn dir schwindelig wird, sich der Atem unangenehm anfühlt oder etwas wehtut, beende die Übung und atme normal weiter. Falls du dich von einer OP erholst, halte dich an die Anweisungen deines Behandlungsteams.</p>
 <details><summary>Was misst die Seite?</summary>
 <p>Wenn du Bluetooth aktivierst, zeigt der Browser Pulsdaten eines kompatiblen Herzfrequenzsensors an. Die Kamera kann bei ruhigem Fingerkontakt und gutem Signal eine experimentelle Pulsschätzung liefern. Bei einem instabilen Signal gibt es keinen Messwert. Kein Zielpuls, keine HRV-Beurteilung, keine Diagnose.</p>
-<p>Das Kameralicht ist optional und leuchtet nur auf Anforderung, ohne Blinken. Finger nur locker auflegen; bei Wärme oder Unbehagen das Licht ausschalten. Kamera und Licht gehen beim Beenden, Pausieren und Tabwechsel aus. Kamerabilder und Puls bleiben im Arbeitsspeicher deines Geräts; die Übung speichert und sendet nichts davon. Beim normalen Webseitenaufruf gelten die <a href="privacy.html">Datenschutzhinweise</a> des Hostings.</p>
+<p>Kamera aus beim Beenden, Pausieren und Tabwechsel. Kamerabilder und Puls bleiben im Arbeitsspeicher deines Geräts; die Übung speichert und sendet nichts davon. Beim normalen Webseitenaufruf gelten die <a href="privacy.html">Datenschutzhinweise</a> des Hostings.</p>
 </details>
 <details><summary>Was sagt die Forschung?</summary>
 <p>Atemübungen können empfundenen Stress verringern. Die Studien verwenden unterschiedliche Übungen, und in einer großen Vergleichsstudie war langsames Atmen nicht wirksamer als eine andere angeleitete Atemrate. Die Zeit und der Klang hier sind Gestaltung, keine nachgewiesene Behandlung. Pulsverlauf ist Feedback, kein Maß für Heilung. Die Kamera dieser Seite ist nicht klinisch validiert.</p>
@@ -210,14 +190,14 @@
 <script>(() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const el = Object.fromEntries(['setup','start','pause','mute','stop','session','phase','phase-announce','remaining','pulse','sensor-status','source-help','source-choice','sound-choice','length','pace','announce','shape','enable','camera','session-status','session-label','sound-field','xy-pad','xy-draw','tone','space','background','background-label','background-audio','background-stop','visual','visual-choice','camera-tools','torch','torch-status'].map(id => [id,$(id)]));
+  const el = Object.fromEntries(['setup','start','pause','mute','stop','session','phase','phase-announce','remaining','pulse','sensor-status','source-help','source-choice','sound-choice','length','pace','announce','shape','enable','camera','session-status','session-label','sound-field','xy-pad','xy-draw','tone','space','background','background-label','background-audio','background-stop'].map(id => [id,$(id)]));
   const checked = name => document.querySelector('input[name="'+name+'"]:checked').value;
   const cameraOK = () => typeof navigator.mediaDevices?.getUserMedia === 'function';
   const bleOK = () => typeof navigator.bluetooth?.requestDevice === 'function';
   const caps = { camera: cameraOK, bluetooth: bleOK };
   const labels = {
     free:'Du kannst alle Klänge und die Atemhilfe ohne Pulsmessung nutzen.',
-    camera:'Am Smartphone: Finger sanft und still auf die Rückkamera legen. Helles Umgebungslicht hilft. Falls es dein Browser unterstützt, kannst du nach dem Start Dauerlicht einschalten.',
+    camera:'Am Smartphone: Finger sanft und still auf die Rückkamera legen. Helles Umgebungslicht hilft. Die Seite schaltet kein Blitzlicht ein.',
     bluetooth:'Ein Brustgurt mit Bluetooth-Herzfrequenzdienst und ein kompatibler Browser sind nötig. Safari auf dem iPhone bietet diese Verbindung nicht.'
   };
   function sourceHelp() { 
@@ -233,7 +213,6 @@
     field:{ f:[98,146.83,195.99], cutoff:1320, speed:.048, type:'sine',echo:.49 }
   };
   let graph = null, isMuted = false;
-  let tone=.5,space=.25,pendingXY=null,padUpdate=0;
   const fingers = new Map(), padCtx=el['xy-draw'].getContext('2d');
   function padPoint(event){
     const box=el['xy-pad'].getBoundingClientRect();
@@ -241,13 +220,9 @@
     const clamp=n=>Math.max(0,Math.min(1,n));
     fingers.set(event.pointerId,[clamp((event.clientX-box.left)/box.width),clamp(1-(event.clientY-box.top)/box.height)]);
     const points=[...fingers.values()];
-    pendingXY=[points.reduce((s,p)=>s+p[0],0)/points.length,points.reduce((s,p)=>s+p[1],0)/points.length];
-    if(!padUpdate)padUpdate=requestAnimationFrame(()=>{
-      padUpdate=0;if(!pendingXY||mode==='idle')return;
-      [tone,space]=pendingXY; pendingXY=null;
-      el.tone.value=Math.round(tone*100);el.space.value=Math.round(space*100);
-      paintPad();shapeSound();
-    });
+    el.tone.value=Math.round(100*points.reduce((s,p)=>s+p[0],0)/points.length);
+    el.space.value=Math.round(100*points.reduce((s,p)=>s+p[1],0)/points.length);
+    paintPad(); shapeSound();
   }
   el['xy-pad'].addEventListener('pointerdown',e=>{
     if(e.pointerType==='mouse'&&e.button!==0)return;
@@ -255,21 +230,20 @@
   });
   el['xy-pad'].addEventListener('pointermove',e=>{if(fingers.has(e.pointerId))padPoint(e);});
   for(const name of ['pointerup','pointercancel','lostpointercapture'])el['xy-pad'].addEventListener(name,e=>fingers.delete(e.pointerId));
-  for(const range of [el.tone,el.space])range.addEventListener('input',()=>{clearPad();tone=Number(el.tone.value)/100;space=Number(el.space.value)/100;paintPad();shapeSound();});
-  function clearPad(){fingers.clear();pendingXY=null;if(padUpdate)cancelAnimationFrame(padUpdate);padUpdate=0;}
+  for(const range of [el.tone,el.space])range.addEventListener('input',()=>{paintPad();shapeSound();});
   function paintPad(){
     if(!padCtx)return;
     const w=el['xy-draw'].width,h=el['xy-draw'].height;
     padCtx.clearRect(0,0,w,h);
     padCtx.strokeStyle='#42474a';padCtx.beginPath();padCtx.moveTo(w/2,0);padCtx.lineTo(w/2,h);padCtx.moveTo(0,h/2);padCtx.lineTo(w,h/2);padCtx.stroke();
     padCtx.fillStyle='#e0e0e0';padCtx.beginPath();
-    padCtx.arc(9+(w-18)*tone,9+(h-18)*(1-space),7,0,2*Math.PI);
+    padCtx.arc(9+(w-18)*Number(el.tone.value)/100,9+(h-18)*(1-Number(el.space.value)/100),7,0,2*Math.PI);
     padCtx.fill();
   }
   function shapeSound(){
     if(!graph)return;
     const {ac,filter,wet,dry,p}=graph, t=ac.currentTime;
-    const x=tone, y=space;
+    const x=Number(el.tone.value)/100, y=Number(el.space.value)/100;
     const b=config?.shape&&currentPulse!==null ? Math.max(-65,Math.min(65,(currentPulse-70)*2)) : 0;
     filter.frequency.setTargetAtTime(p.cutoff*Math.pow(3,2*x-1)+b,t,.13);
     wet.gain.setTargetAtTime(.035+y*.46,t,.16); dry.gain.setTargetAtTime(1-y*.26,t,.16);
@@ -325,44 +299,6 @@
   let mode='idle', config=null, ticker=0, accumulated=0, began=0, previousPhase='';
   let sensorEpoch=0, busy=false, device=null, characteristic=null, stream=null, cameraTimer=0, frames=[], lastFrame=-1, lastScan=0, agreement=[], currentPulse=null, pulseAt=0, lastPointAt=0;
   let bleUpdate=null, bleDisconnected=null;
-  let frameCallback=null, fallbackTimer=0, lastDispatch=0, lastGoodFrame=0, lightSettlesUntil=0, cameraActiveAt=0, lastAttemptAt=0, torchRequested=false;
-  function setTorchStatus(text){if(el['torch-status'].textContent!==text)el['torch-status'].textContent=text;}
-  function torchTrack(){return stream?.getVideoTracks()[0]||null;}
-  function torchAvailable(track){
-    try{const c=track?.getCapabilities?.().torch;return typeof track?.applyConstraints==='function'&&(c===true||(Array.isArray(c)&&c.includes(true)));}catch{return false;}
-  }
-  function showTorch(track){
-    const available=torchAvailable(track);
-    el['camera-tools'].hidden=false;el.torch.hidden=!available;el.torch.disabled=false;
-    el.torch.textContent='Kameralicht einschalten';el.torch.setAttribute('aria-pressed','false');
-    setTorchStatus(available?'Aus · optionales Dauerlicht.':'Kameralicht wird von diesem Gerät oder Browser nicht angeboten.');
-  }
-  el.torch.addEventListener('click',async ()=>{
-    const track=torchTrack(), epoch=sensorEpoch;
-    if(mode!=='running'||!torchAvailable(track)||el.torch.disabled)return;
-    const on=!torchRequested;
-    el.torch.disabled=true;lightSettlesUntil=Infinity;noCameraSignal('Kamera: Signal wird nach dem Lichtwechsel neu gesucht.');
-    setTorchStatus('Kameralicht wird '+(on?'eingeschaltet.':'ausgeschaltet.'));
-    try{
-      const {advanced=[],torch:previousTorch,...prior}=track.getConstraints?.()||{};
-      await track.applyConstraints({...prior,advanced:[...advanced.filter(r=>!('torch' in r)),{torch:on}]});
-      if(epoch!==sensorEpoch||track!==torchTrack())return;
-      let actual;try{actual=track.getSettings?.().torch;}catch{}
-      if(!on&&actual!==false){
-        // A stopped track is the reliable off-switch if the browser does not confirm the LED.
-        disconnectSensor();sensorStatus('Kamera beendet, damit das Licht sicher ausgeschaltet ist.');showConnect();return;
-      }
-      torchRequested=on;el.torch.setAttribute('aria-pressed',String(on));
-      el.torch.textContent=on?'Kameralicht ausschalten':'Kameralicht einschalten';
-      setTorchStatus(on?(actual===true?'Dauerlicht an (Browser bestätigt).':'Licht angefordert, vom Browser nicht bestätigt.'):'Kameralicht aus.');
-    }catch{
-      if(epoch!==sensorEpoch||track!==torchTrack())return;
-      if(!on){disconnectSensor();sensorStatus('Kamera beendet, damit das Licht sicher ausgeschaltet ist.');showConnect();return;}
-      setTorchStatus('Kameralicht konnte nicht eingeschaltet werden. Helles Umgebungslicht kann helfen.');
-    }finally{
-      if(epoch===sensorEpoch){lightSettlesUntil=performance.now()+700;el.torch.disabled=false;}
-    }
-  });
   const canvas=document.createElement('canvas');
   canvas.width=16; canvas.height=16;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -376,10 +312,7 @@
   }
   function disconnectSensor(){
     sensorEpoch++; busy=false;
-    clearInterval(cameraTimer); cameraTimer=0;clearInterval(fallbackTimer);fallbackTimer=0;
-    if(frameCallback!==null&&typeof el.camera.cancelVideoFrameCallback==='function')el.camera.cancelVideoFrameCallback(frameCallback);
-    frameCallback=null;el['camera-tools'].hidden=true;el.torch.disabled=false;el.torch.setAttribute('aria-pressed','false');setTorchStatus('');
-    torchRequested=false;lastDispatch=0;lastGoodFrame=0;lightSettlesUntil=0;cameraActiveAt=0;lastAttemptAt=0;
+    clearInterval(cameraTimer); cameraTimer=0;
     for(const track of stream?.getTracks()||[]) track.stop();
     stream=null; el.camera.srcObject=null;
     if(characteristic&&bleUpdate) characteristic.removeEventListener('characteristicvaluechanged',bleUpdate);
@@ -473,16 +406,11 @@
   function noCameraSignal(text){
     frames=[]; agreement=[]; updatePulse(null); sensorStatus(text);
   }
-  function sampleCamera(epoch, mediaTime){
+  function sampleCamera(epoch){
     if(epoch!==sensorEpoch||mode!=='running'||!stream||!ctx)return;
-    const v=el.camera, now=performance.now();
-    const t=1000*(Number.isFinite(mediaTime)?mediaTime:v.currentTime);
-    if(v.readyState<2||!v.videoWidth||!v.videoHeight||!Number.isFinite(t)||t===lastFrame)return;
-    lastGoodFrame=now;
-    if(now<lightSettlesUntil||now-lastAttemptAt<41)return;
-    lastAttemptAt=now;
-    if(lastFrame>=0&&t<lastFrame)noCameraSignal('Kamera: Zeitbasis neu. Signal wird gesucht.');
-    lastFrame=t;
+    const v=el.camera, t=performance.now();
+    if(v.readyState<2||!v.videoWidth||!v.videoHeight||v.currentTime===lastFrame)return;
+    lastFrame=v.currentTime;
     if(lastPointAt&&t-lastPointAt>380)noCameraSignal('Kamera: Signal wird neu gesucht.');
     lastPointAt=t;
     const side=Math.min(v.videoWidth,v.videoHeight)*.42;
@@ -516,35 +444,10 @@
     await el.camera.play();
     if(epoch!==sensorEpoch)return;
     el.enable.hidden=true; sensorStatus('Kamera an. Finger sanft und ruhig auf die Linse legen.');
-    const track=torchTrack();
-    showTorch(track); cameraActiveAt=performance.now();lastDispatch=cameraActiveAt;
-    for(const ev of ['mute','unmute'])track?.addEventListener(ev,()=>{
-      if(epoch!==sensorEpoch||track!==torchTrack())return;
-      if(lightSettlesUntil!==Infinity)lightSettlesUntil=performance.now()+700;
-      noCameraSignal(ev==='mute'?'Kamera pausiert.':'Kamera: Signal wird nach der Unterbrechung neu gesucht.');
-    });
-    function tick(mediaTime){
-      try{sampleCamera(epoch,mediaTime);}
-      catch{if(epoch===sensorEpoch){disconnectSensor();sensorStatus('Kamera nicht auswertbar. Die Übung läuft ohne Sensor weiter.');showConnect();}}
-    }
-    const supportsFrames=typeof el.camera.requestVideoFrameCallback==='function';
-    function onFrame(now,metadata){
-      if(epoch!==sensorEpoch||!stream)return;
-      lastDispatch=performance.now();
-      if(fallbackTimer){clearInterval(fallbackTimer);fallbackTimer=0;}
-      tick(metadata?.mediaTime);
-      if(epoch===sensorEpoch&&stream)frameCallback=el.camera.requestVideoFrameCallback(onFrame);
-    }
-    if(supportsFrames)frameCallback=el.camera.requestVideoFrameCallback(onFrame);
-    else fallbackTimer=setInterval(tick,51);
     cameraTimer=setInterval(()=>{
-      if(epoch!==sensorEpoch||!stream)return;
-      const now=performance.now();
-      if(supportsFrames&&!fallbackTimer&&now-lastDispatch>320)fallbackTimer=setInterval(tick,51);
-      if(now-(lastGoodFrame||cameraActiveAt)>900 && lightSettlesUntil!==Infinity){
-        noCameraSignal('Kamera: keine neuen Bilder. Übung läuft ohne Pulswert weiter.');
-      }
-    },160);
+      try{ sampleCamera(epoch); }
+      catch {if(epoch===sensorEpoch){disconnectSensor();sensorStatus('Kamera nicht auswertbar. Die Übung läuft ohne Sensor weiter.');showConnect();}}
+    },40);
   }
   el.enable.addEventListener('click',async ()=>{
     if(mode!=='running'||busy||!caps[config.source]?.())return;
@@ -575,34 +478,34 @@
     }
   }
   function lock(flag){
-    for(const id of ['source-choice','sound-choice','length','pace','announce','shape','visual-choice','start'])el[id].disabled=flag;
+    for(const id of ['source-choice','sound-choice','length','pace','announce','shape','start'])el[id].disabled=flag;
   }
   function resume(){
     mode='running';began=performance.now();el.pause.textContent='Pause';soundGain(true);playBed(graph);
     showConnect();
     const s=config.source;
     sensorStatus(s==='free'?'Ohne Sensor.':!caps[s]()?'Diese Pulsquelle ist in diesem Browser nicht verfügbar. Du übst ohne Sensor.':'Pulsquelle erst nach deiner Freigabe aktiv.');
-    paint();clearInterval(ticker);ticker=setInterval(paint,250);
+    paint();clearInterval(ticker);ticker=setInterval(paint,140);
   }
   el.start.addEventListener('click',()=>{
     if(mode!=='idle')return;
     stopBackground(false);
     config={source:checked('source'),style:checked('sound'),duration:Number(el.length.value),pace:Number(el.pace.value),announce:el.announce.checked,shape:el.shape.checked};
     accumulated=0;previousPhase='';el['phase-announce'].textContent='';isMuted=false;el.mute.hidden=config.style==='silent';el['sound-field'].hidden=config.style==='silent';el.mute.textContent='Stummschalten';
-    el.tone.value=50;el.space.value=25;clearPad();tone=.5;space=.25;paintPad();el.visual.hidden=el['visual-choice'].value==='text';
+    el.tone.value=50;el.space.value=25;fingers.clear();paintPad();
     el['session-status'].textContent='';el.session.hidden=false;lock(true);el.setup.hidden=true;
     openSound(config.style);resume();el['session-label'].focus();
   });
   function pause(reason='Session pausiert. Sensor aus.'){
     if(mode!=='running')return;
-    accumulated=elapsed();mode='paused';clearInterval(ticker);disconnectSensor();soundGain(false);graph?.bed.pause();clearPad();
+    accumulated=elapsed();mode='paused';clearInterval(ticker);disconnectSensor();soundGain(false);graph?.bed.pause();fingers.clear();
     el.pause.textContent='Fortsetzen';el.enable.hidden=true;sensorStatus(reason);paint();
   }
   el.pause.addEventListener('click',()=>{if(mode==='running')pause();else if(mode==='paused')resume();});
   el.mute.addEventListener('click',()=>{isMuted=!isMuted;el.mute.textContent=isMuted?'Klang einschalten':'Stummschalten';soundGain(mode==='running');});
   function finish(done){
     if(mode==='idle')return;
-    mode='idle';clearInterval(ticker);disconnectSensor();closeSound();clearPad();config=null;
+    mode='idle';clearInterval(ticker);disconnectSensor();closeSound();fingers.clear();config=null;
     el['phase-announce'].textContent='';el.session.hidden=true;el.setup.hidden=false;lock(false);
     el['session-status'].textContent=done?'Session abgeschlossen.':'Session beendet.';
     if(!document.hidden)el.start.focus();
