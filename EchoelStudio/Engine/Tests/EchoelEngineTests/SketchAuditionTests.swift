@@ -60,3 +60,55 @@ extension SketchAuditionTests {
         XCTAssertEqual(try XCTUnwrap(SketchAudition.listenable(quiet)).copyFrames()[0], 0.1, accuracy: 1e-7)
     }
 }
+
+extension SketchAuditionTests {
+    /// Genesis previews hold one to five built-in tracks without inserts; each renders and is bounded.
+    func testAGenesisPreviewOfOneToFiveTracksRenders() async throws {
+        for parts in [Set([Genesis.Part.bass]), Set(Genesis.Part.allCases)] {
+            let song = try await MainActor.run {
+                var project = Project()
+                project.context = MusicalContext(root: 7, scale: .major)
+                return try Genesis.preview(in: ProjectStore(project: project), dna: GenesisDNA(seed: 9, bars: 2),
+                                           parts: parts).isolatedSong
+            }
+            XCTAssertEqual(song.tracks.count, parts.count)
+            let sample = try XCTUnwrap(SketchAudition.render(song), "\(parts.count) parts")
+            XCTAssertLessThanOrEqual(sample.frameCount, SketchAudition.maximumFrames)
+            let values = sample.copyFrames()
+            XCTAssertTrue(values.allSatisfy(\.isFinite))
+            XCTAssertTrue(values.contains { abs($0) > 0.0001 }, "it sounds")
+            XCTAssertLessThanOrEqual(values.map(abs).max() ?? 1, 0.850001)
+        }
+    }
+}
+
+
+extension SketchAuditionTests {
+    func testLayeredGenesisSoundDNAReachesFiniteAudibleOutput() async throws {
+        let songs = try await MainActor.run {
+            var project = Project()
+            project.context = MusicalContext(root: 7, scale: .major)
+            let store = ProjectStore(project: project)
+            let dna = GenesisDNA(seed: 9, bars: 2)
+            return try [UInt64(31), UInt64(32), UInt64(31)].map { seed in
+                try Genesis.preview(in: store, dna: dna, parts: Set(Genesis.Part.allCases),
+                                    sound: GenesisSoundDNA(seed: seed)).isolatedSong
+            }
+        }
+        let buffers = try songs.map { song -> [Float] in
+            XCTAssertEqual(song.tracks.count, 8)
+            let sample = try XCTUnwrap(SketchAudition.render(song))
+            XCTAssertLessThanOrEqual(sample.frameCount, SketchAudition.maximumFrames)
+            let values = sample.copyFrames()
+            XCTAssertTrue(values.allSatisfy(\.isFinite))
+            XCTAssertTrue(values.contains { abs($0) > 0.0001 })
+            XCTAssertLessThanOrEqual(values.map(abs).max() ?? 1, 0.850001)
+            return values
+        }
+        XCTAssertEqual(buffers[0].count, buffers[1].count)
+        XCTAssertNotEqual(buffers[0], buffers[1], "the sound seed must affect the real render")
+        // The sound settings and notes are deterministic. Do not equate exact audio bytes across
+        // independent renders: the engine may use voice-local initialization or other state.
+        XCTAssertEqual(songs[0].tracks.map(\.instrument), songs[2].tracks.map(\.instrument))
+    }
+}
