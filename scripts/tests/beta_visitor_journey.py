@@ -34,7 +34,7 @@ def visit_guides(page, origin, width):
     page.get_by_role("link", name="Explore all products").press("Enter")
     page.wait_for_url(origin + "/products/")
     for slug, label in (("studio", "Echoelmusic Studio"), ("instrument", "Echoelmusic Instrument"),
-                        ("plugins", "Echoelmusic Plug-in Suite"), ("bodyvibe", "Echoelmusic BodyVibe")):
+                        ("plugins", "Echoelmusic Plug-in Suite"), ("bodyvibe", "Echoelmusic Body Wave")):
         link = page.get_by_role("link", name=label)
         box = link.bounding_box()
         assert box and box["height"] >= 48 and 0 <= box["x"] <= width - box["width"] + 1
