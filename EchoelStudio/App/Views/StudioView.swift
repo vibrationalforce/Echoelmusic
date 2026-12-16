@@ -405,6 +405,7 @@ struct TransportBar: View {
     @Environment(RecordController.self) private var recording
     @Environment(MIDIInput.self) private var midi
     @Environment(ParameterWriter.self) private var writer
+    @Environment(StudioRouter.self) private var router
     @Environment(JamSession.self) private var jam: JamSession?
     /// Off at every launch, as the engine's click (2026-11-19).
     @State private var clickOn = false
@@ -576,9 +577,16 @@ struct TransportBar: View {
             .frame(idealWidth: Theme.Size.songMenuIdeal, maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Undo, Redo and, where the switches have no room, More: bare glyphs, as in a navigation bar.
+    /// Assistant, Undo, Redo and, where the switches have no room, More.
     private func editGroup(more: Bool) -> some View {
         HStack(spacing: 0) {
+            // Every transport layout has this entry; it never depends on model availability.
+            Button("AI") { router.sheet = .agent }
+                .buttonStyle(BarQuietStyle())
+                .accessibilityLabel("EchoelAI")
+                .accessibilityHint("Opens the on-device assistant and composition tools.")
+                .accessibilityIdentifier("studio.echoelAI")
+
             Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                 .buttonStyle(BarQuietStyle())
                 .shortcut(.undo)
@@ -1492,6 +1500,7 @@ struct SongMenu: View {
 
     var body: some View {
         Menu {
+            Button("EchoelAI…", systemImage: "music.note.list") { router.sheet = .agent }
             Section(StudioPlace.songSection.title) {
                 Menu(StudioPlace.newSong.title, systemImage: "plus") {
                     ForEach(StarterProject.allCases, id: \.self) { starter in
@@ -1636,7 +1645,6 @@ struct SongMenu: View {
                 moreFormatsMenu
             }
             Section(StudioPlace.appSection.title) {
-                Button("EchoelAI…", systemImage: "music.note.list") { router.sheet = .agent }
                 Button("Echoelmusic Plugins…", systemImage: "puzzlepiece.extension") { router.sheet = .store }
                 // Short chapters on what this build does and where its controls are (Recovery 8).
                 Button(StudioPlace.learn.title, systemImage: "book") { router.sheet = .learn }
@@ -1671,7 +1679,7 @@ struct SongMenu: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Song \(documents.songTitle)")
-        .accessibilityHint("Start or open a song, join a jam, choose body sources or lights, compose and export. Songs save automatically.")
+        .accessibilityHint("Open EchoelAI, start or open a song, join a jam, choose body sources or lights, compose and export. Songs save automatically.")
         .onAppear { documents.refresh() }
     }
 
