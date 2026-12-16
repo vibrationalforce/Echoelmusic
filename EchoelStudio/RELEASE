@@ -1,11 +1,11 @@
-1.0 (10102) — Internal iPhone acceptance
+1.0 (10103) — Internal iPhone and iPad acceptance
 
-Internal TestFlight only. These are test instructions, not claims of hardware acceptance.
+Internal TestFlight only. These are test instructions, not hardware acceptance claims.
 
-- Cold launch: record time to the first audible note and audio route.
-- Arrangement: set a loop with VoiceOver, confirm audible wrap boundaries, then save and reopen the same project.
-- Camera pulse: cover or interrupt the camera; verify neutral contribution during loss and a clean recovery.
-- Display controls: verify labels, focus, plain controls and reduced-motion behavior on device.
-- EchoelAI: verify the entry is accessible and the app remains usable where an on-device model is unavailable.
+- In a scratch song with no pan lane, map a live camera or strap source to stereo pan. Play without a loop, record Bio Pan from Mapping Presets, stop, reopen with the sensor off, and verify editable playback and one Undo.
+- Verify a pre-existing pan lane cannot be replaced. Shared pan traces may reveal live signal changes. No raw sensor samples or Apple Health readings are stored by this tool.
+- In the Mixer, hold a fader still while camera guidance changes. Repeat with VoiceOver and larger text in portrait and landscape, then drag intentionally.
+- Enter 128.25 BPM, use + and −, then drag. Verify the fractional value after saving and reopening.
+- Play through an audio-route interruption and recovery. No claim that the separate Sunrizer draft, Watch acceptance or native XR changes are included.
 
-Watch pairing is not part of this iPhone acceptance. Use the existing internal group only.
+Device checks: EchoelStudio/docs/INTERNAL_BETA_BIO_AND_ADAPTIVE.md. Use the existing internal group only.
