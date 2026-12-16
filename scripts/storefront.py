@@ -11,17 +11,15 @@ CONFIG = ROOT / 'scripts/storefront.json'
 HOME = ROOT / 'docs/index.html'
 ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         'aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg>')
-INVITE = ('mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access'
-          '&body=Device%3A%20%0AiOS%20version%3A%20')
 START = '<!-- storefront:start -->'
 END = '<!-- storefront:end -->'
 INDENT = '\n            '
 
 
 def offer(config):
-    if config == {'state': 'invitation'}:
-        return (INVITE, 'Request free access',
-                'By email · iOS 18+ · <a href="beta.html#request">TestFlight details</a>')
+    if config == {'state': 'informational'}:
+        return ('/studio/', 'Explore Studio',
+                'Internal TestFlight only · <a href="beta.html#request">Device status</a>')
     if config.get('state') != 'approved':
         raise ValueError('Unknown or incomplete storefront state')
     # Public commit references attest to review, not the contents of a transaction.
@@ -56,9 +54,7 @@ def render(html, config):
     content = (f'<a class="button" href="{escape(url)}">{escape(label)} {ICON}</a>'
                f'{INDENT}<p class="availability">{details}</p>')
     html = html.partition(START)[0] + START + INDENT + content + INDENT + END + html.partition(END)[2]
-    base = 'Record and mix music on your iPhone. Keep your song on your device and export WAV, stems or MIDI.'
-    tail = ' Request access to the free TestFlight beta.'
-    return html.replace(base + tail, base).replace(base, base + (tail if config['state'] == 'invitation' else ''))
+    return html
 
 
 if __name__ == '__main__':

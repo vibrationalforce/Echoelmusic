@@ -17,10 +17,10 @@
       "id": "iphone",
       "device": "iPhone, iOS&nbsp;18 or later",
       "status": "CLOSED_BETA",
-      "status_text": "Closed beta in TestFlight",
-      "how_text": "Request access by e-mail (below)",
+      "status_text": "Internal TestFlight; build 10102 tested on iPhone",
+      "how_text": "Internal team only",
       "gates": {
-        "build_reaches_testers": {"state": "YES", "evidence": "TestFlight builds up to 10088 installed from TestFlight on an iPhone and played"},
+        "build_reaches_testers": {"state": "YES", "evidence": "Build 10102 installed and exercised on an iPhone on 2026-12-15."},
         "device_acceptance": {"state": "NOT_TESTED", "evidence": "No device test of the current candidate yet"},
         "release_approval": {"state": "NO", "evidence": "No approval for testers outside the team"}
       }
@@ -29,8 +29,8 @@
       "id": "ipad",
       "device": "iPad, iPadOS&nbsp;18 or later",
       "status": "CLOSED_BETA",
-      "status_text": "Closed beta in TestFlight, the same app as on iPhone; not yet tried on an iPad",
-      "how_text": "Request access by e-mail (below)",
+      "status_text": "Internal TestFlight target; iPad device testing is pending",
+      "how_text": "Internal team only",
       "gates": {
         "build_reaches_testers": {"state": "YES", "evidence": "The same TestFlight build supports iPad (EchoelStudio/project.yml TARGETED_DEVICE_FAMILY 1,2); it has not yet been installed on an iPad"},
         "device_acceptance": {"state": "NOT_TESTED", "evidence": "No iPad device test of the current candidate yet"},

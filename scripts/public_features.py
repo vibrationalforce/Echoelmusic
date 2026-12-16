@@ -72,7 +72,7 @@ NOTES = {
     'ST-026':'In the draft, open Modulate → Body Source. Pick a live signal and a destination. Use Your mappings to adjust or remove it.',
     'ST-034':'Optional camera input for music. The draft checks for fresh frames after an interruption. Recovery still needs testing on a phone.',
     'ST-141':'An earlier check found tempo drift. Verify timing before relying on this for a performance.',
-    'ST-189':'The public site accepts requests for iPhone testing by email. It takes no payment.',
+    'ST-189':'The public site shows availability. There is no public TestFlight sign-up or payment.',
 }
 STATUS = {'review':'Needs review', 'open':'Needs testing', 'test':'Test recorded',
           'plan':'Proposed or on hold', 'output':'Output checked'}

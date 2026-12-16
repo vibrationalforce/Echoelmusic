@@ -1,4 +1,4 @@
-"""Exercise the published site's beta request, export guide and FAQ with repository files served at an isolated HTTPS test origin.
+"""Exercise the published site's internal beta status, export guide and FAQ with repository files served at an isolated HTTPS test origin.
 
     python scripts/tests/beta_visitor_journey.py --browser chromium
     python scripts/tests/beta_visitor_journey.py --browser firefox
@@ -9,7 +9,7 @@ Requires Playwright and its selected browser. Use --executable for a local brows
 import argparse
 import json
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -19,7 +19,9 @@ def serve_site(route, docs, origin):
     if f"{url.scheme}://{url.netloc}" != origin:
         route.abort()
         return
-    relative = unquote(url.path).lstrip("/") or "index.html"
+    relative = unquote(url.path).lstrip("/")
+    if not relative or relative.endswith("/"):
+        relative += "index.html"
     source = (docs / relative).resolve()
     if not source.is_relative_to(docs) or not source.is_file():
         route.fulfill(status=404, body="File not found")
@@ -28,27 +30,36 @@ def serve_site(route, docs, origin):
 
 
 def visit_guides(page, origin, width):
-    for fragment in ("request", "stems"):
-        page.goto(origin + "/index.html")
-        if fragment == "stems":
-            page.locator(".directory summary").press("Enter")
-        link = page.locator(f'a[href="beta.html#{fragment}"]')
+    page.goto(origin + "/")
+    page.get_by_role("link", name="Explore all products").press("Enter")
+    page.wait_for_url(origin + "/products/")
+    for slug, label in (("studio", "Echoelmusic Studio"), ("instrument", "Echoel Instrument"),
+                        ("plugins", "Echoel Plug-in Suite"), ("bodyvibe", "EchoelBodyVibe")):
+        link = page.get_by_role("link", name=label)
         box = link.bounding_box()
-        assert box and box["height"] >= 48, f"{fragment}: undersized touch target"
-        assert box["x"] >= 0 and box["x"] + box["width"] <= width + 1
-        link.focus()
-        page.keyboard.press("Enter")
-        page.wait_for_url(origin + "/beta.html#" + fragment)
-        assert page.locator("#" + fragment).is_visible()
-        if fragment == "request":
-            section = page.locator("section").filter(has=page.locator("#request"))
-            button = section.get_by_role("link", name="Request TestFlight access")
-            mail = urlsplit(button.get_attribute("href"))
-            assert mail.scheme == "mailto" and mail.path == "echoel@tropicaldrones.com"
-            assert "TestFlight access" in parse_qs(mail.query)["subject"][0]
-            assert section.get_by_text(mail.path, exact=True).is_visible()
-        else:
-            assert page.get_by_text("Export Stems…", exact=True).is_visible()
+        assert box and box["height"] >= 48 and 0 <= box["x"] <= width - box["width"] + 1
+        link.press("Enter")
+        page.wait_for_url(origin + f"/{slug}/")
+        assert page.get_by_role("heading", level=1, name=label).is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.get_by_role("link", name="All products").press("Enter")
+        page.wait_for_url(origin + "/products/")
+    page.goto(origin + "/")
+    link = page.get_by_role("link", name="Device status")
+    link.press("Enter")
+    page.wait_for_url(origin + "/beta.html#request")
+    assert page.get_by_role("heading", name="Internal TestFlight").is_visible()
+    assert page.get_by_text("There is no public TestFlight invitation", exact=False).is_visible()
+    for path in ("/", "/beta.html", "/press.html", "/faq.html"):
+        page.goto(origin + path)
+        assert not page.locator('a[href^="mailto:"][href*="TestFlight%20access"]').count()
+    page.goto(origin + "/")
+    page.locator(".directory summary").press("Enter")
+    stems = page.get_by_role("link", name="How to export stems")
+    assert stems.bounding_box()["height"] >= 48
+    stems.press("Enter")
+    page.wait_for_url(origin + "/beta.html#stems")
+    assert page.get_by_text("Export Stems…", exact=True).is_visible()
 
 
 def check_faq(page, origin):
