@@ -21,8 +21,9 @@ class StorefrontTests(unittest.TestCase):
         config = json.loads(sf.CONFIG.read_text())
         self.assertEqual(sf.render(HOME, config), HOME)
         self.assertEqual(HOME.count('class="button"'), 1)
-        if config['state'] == 'invitation':
-            self.assertIn('Request free access', HOME)
+        if config['state'] == 'informational':
+            self.assertIn('Explore Studio', HOME)
+            self.assertNotIn('Request free access', HOME)
             self.assertNotRegex(HOME, r'PreOrder|buy\.stripe|gumroad\.com|apps\.apple\.com|Buy ')
             self.assertNotRegex(HOME, r'<audio|<video|sketch\.js')
 
@@ -53,11 +54,11 @@ class StorefrontTests(unittest.TestCase):
 
     def test_no_service_offers_or_unreachable_pages(self):
         docs = sf.HOME.parent
-        pages = {p.name:p.read_text() for p in docs.glob('*.html')}
+        pages = {p.relative_to(docs).as_posix():p.read_text() for p in docs.rglob('*.html')}
         self.assertNotIn('consulting.html', pages)
-        targets = {urlsplit(i.text).path.strip('/') or 'index.html'
+        targets = {(urlsplit(i.text).path.lstrip('/') + 'index.html' if urlsplit(i.text).path.endswith('/') else urlsplit(i.text).path.lstrip('/') or 'index.html')
                    for i in ET.parse(docs/'sitemap.xml').iterfind('.//{*}loc')}
-        self.assertEqual(targets, set(pages) - {'404.html','og-image.html'})
+        self.assertEqual(targets, set(pages) - {'404.html', 'og-image.html', 'privacy/index.html', 'terms/index.html', 'support/index.html'})
         self.assertNotIn('consulting.html', (docs/'sw.js').read_text())
         seen, queue = set(), ['index.html']
         while queue:
@@ -71,7 +72,7 @@ class StorefrontTests(unittest.TestCase):
                 url = urlsplit(raw)
                 if url.scheme or url.netloc:
                     continue
-                filename = (url.path.lstrip('/') or 'index.html') if url.path else page
+                filename = (url.path.lstrip('/') + 'index.html' if url.path.endswith('/') else url.path.lstrip('/')) if url.path else page
                 self.assertTrue((docs/filename).is_file(), (page, raw))
                 if filename in pages:
                     if url.fragment:
