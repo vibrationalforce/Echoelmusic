@@ -24,3 +24,5 @@
 .product-links { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin-block: 1.5rem 0; }
 .product-breadcrumb { margin-block-end: 1rem; }
 .product-secondary { margin-block: .6rem 0; }
+
+.product-main #availability { margin-block-start: 1.5rem; }
