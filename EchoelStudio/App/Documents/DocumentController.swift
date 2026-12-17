@@ -1427,12 +1427,30 @@ final class DocumentController {
         var menuTitle: String { self == .adm ? "Export ADM BWF (immersive)…" : "Export IAMF (first-order scene)…" }
     }
 
-    /// The same 48 kHz pre-master stems supply the discrete ADM objects and the IAMF soundfield.
-    /// Each pass gets fresh plugin instances. Only a complete file is handed to the Share sheet.
+    /// One frozen project supplies the object stems, the picture and the optional Field.
+    /// No share is possible before both outputs have been checked.
+    private struct ImmersiveFilm: Sendable {
+        let options: VideoExport.Options
+        let look: FieldLookChoice
+        let pass: FieldLayerPass?
+    }
+
+    private func immersiveWork<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        let work = Task.detached(priority: .userInitiated, operation: operation)
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
     func exportImmersive(_ format: ImmersiveFormat, plugins: PluginHost,
                          rotation: FirstOrderRotation = .identity) async -> URL? {
-        guard !isExporting else { return nil }
+        await renderImmersive(format, plugins: plugins, rotation: rotation, film: nil)
+    }
+
+    private func renderImmersive(_ format: ImmersiveFormat, plugins: PluginHost,
+                                 rotation: FirstOrderRotation, film: ImmersiveFilm?) async -> URL? {
+        guard !isExporting, !Task.isCancelled else { return nil }
         isExporting = true
+        lastExportIsNews = false
         defer {
             isExporting = false
             exportProgress = nil
@@ -1444,107 +1462,164 @@ final class DocumentController {
         let songName = openSongName
         await mediaLoaded(for: exportedSong)
         guard exportedSong == songsOpened else { return exportStopped(songName) }
+        guard !Task.isCancelled else { return nil }
         plugins.store(into: store)
         let project = store.project
         let buffers = samples
         let unread = Self.unreadMedia(in: project, buffers: buffers, notLoaded: unfitMedia)
         guard let plan = ADMExport.plan(for: project, samples: buffers) else {
-            lastExportIsNews = false
             lastError = unread.isEmpty
                 ? "No track that plays is heard in the mix: unmute one to export it."
                 : Self.nothingToExport(audio: unread)
             return nil
         }
+        let segments = film == nil ? [] : VideoPlan.program(of: project)
+        var videoFiles: [MediaID: URL] = [:]
+        var grading: [RegionID: ColorGrade] = [:]
+        if film != nil {
+            guard unread.isEmpty else {
+                lastError = "Some sounds could not be loaded. Restore them before exporting the immersive film."
+                return nil
+            }
+            guard !segments.isEmpty else {
+                lastError = VideoExport.ExportError.noPicture.errorDescription
+                return nil
+            }
+            for segment in segments {
+                guard let media = project.mediaFile(segment.media), let file = mediaURL(media) else {
+                    lastError = VideoExport.ExportError.unreadablePicture.errorDescription
+                    return nil
+                }
+                videoFiles[segment.media] = file
+            }
+            for track in project.tracks where track.kind == .video {
+                for region in track.regions { grading[region.id] = region.grade }
+            }
+        }
+        let sources = videoFiles, grades = grading
         let name = ProjectLibrary.safeFileName(for: "\(songName) (\(format.rawValue))")
         let exports = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        // One share keeps its own immutable file even if the same song is exported again.
         let delivery = exports.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let url = delivery.appendingPathComponent(name).appendingPathExtension(format == .adm ? "wav" : "iamf")
+        let ext = film != nil ? "mp4" : (format == .adm ? "wav" : "iamf")
+        let url = delivery.appendingPathComponent(name).appendingPathExtension(ext)
         let scratch = exports.appendingPathComponent(format.rawValue + " " + UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        exportProgress = "Measuring the song…"
-        let measuring = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
-        guard exportedSong == songsOpened else { return exportStopped(songName) }
-        // The mix's length as its channels sum to it: without the master's inserts.
-        let measured: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
-            Result {
+        var finished = false
+        defer {
+            try? FileManager.default.removeItem(at: scratch)
+            if !finished { try? FileManager.default.removeItem(at: delivery) }
+        }
+        do {
+            exportProgress = "Measuring the song…"
+            let measuring = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
+            guard exportedSong == songsOpened else { return exportStopped(songName) }
+            let measured = try await immersiveWork {
                 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-                let render = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
-                                                  effects: measuring.chains.mapValues { $0 as [any HostedProcessor] },
-                                                  masterEffects: measuring.preMaster) { _, _, _ in }
+                let render = try OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
+                                                      effects: measuring.chains.mapValues { $0 as [any HostedProcessor] },
+                                                      masterEffects: measuring.preMaster) { _, _, _ in
+                    try Task.checkCancellation()
+                }
                 guard measuring.renderFailures == 0 else { throw PluginRenderFailed() }
                 return render.frameCount
             }
-        }.value
-        var outcome = measured.map { _ in () }
-        var missing = measuring.missing
-        var sceneGain: Float = 1
-        if case .success(0) = measured {
-            lastExportIsNews = false
-            lastError = Self.nothingToExport(audio: unread)
-            return nil
-        }
-        if case .success(let length) = measured {
+            guard measured > 0 else { lastError = Self.nothingToExport(audio: unread); return nil }
+            let length: Int
+            let pictureCount: Int
+            if film != nil {
+                let end = VideoPlan.programEnd(of: project)
+                guard let frames = Int(exactly: (end * Double(FieldExport.framesPerSecond)).rounded(.up)) else {
+                    throw IAMFMovie.Failure.timing
+                }
+                let aligned = try IAMFMovie.plan(audioSamples: measured, pictureFrames: frames, fps: FieldExport.framesPerSecond)
+                length = aligned.audioSamples
+                pictureCount = aligned.pictureFrames
+            } else {
+                length = measured
+                pictureCount = 0
+            }
+            var missing = measuring.missing
             let files = plan.parts.indices.map { scratch.appendingPathComponent("part-\($0).f32") }
             for (index, part) in plan.parts.enumerated() {
+                try Task.checkCancellation()
+                guard exportedSong == songsOpened else { return exportStopped(songName) }
                 exportProgress = "Rendering \(index + 1) of \(plan.parts.count)…"
                 let offline = await plugins.stemUnits(for: project, sampleRate: rate, samples: buffers)
-                guard exportedSong == songsOpened else { break }
+                guard exportedSong == songsOpened else { return exportStopped(songName) }
                 for plugin in offline.missing where !missing.contains(plugin) { missing.append(plugin) }
+                if film != nil, !missing.isEmpty {
+                    throw VideoExport.ExportError.failed("A required plug-in is missing. Restore it and try again.")
+                }
                 let file = files[index]
-                outcome = await Task.detached(priority: .userInitiated) {
-                    Result {
-                        try ADMExport.renderPart(part, of: plan, frameCount: length, sampleRate: rate, samples: buffers,
-                                                 units: offline.units,
-                                                 effects: offline.chains.mapValues { $0 as [any HostedProcessor] }, preMaster: offline.preMaster, to: file)
-                        guard offline.renderFailures == 0 else { throw PluginRenderFailed() }
+                try await immersiveWork {
+                    try ADMExport.renderPart(part, of: plan, frameCount: measured, sampleRate: rate, samples: buffers,
+                                             units: offline.units,
+                                             effects: offline.chains.mapValues { $0 as [any HostedProcessor] },
+                                             preMaster: offline.preMaster, to: file)
+                    guard offline.renderFailures == 0 else { throw PluginRenderFailed() }
+                    // Do not play synth tails past the measured end merely to fill a video frame.
+                    if length > measured {
+                        let handle = try FileHandle(forWritingTo: file)
+                        defer { try? handle.close() }
+                        guard try handle.seekToEnd() == UInt64(measured) * 8 else { throw IAMFExport.ExportError.incompleteStem }
+                        try handle.truncate(atOffset: UInt64(length) * 8)
                     }
-                }.value
-                if case .failure = outcome { break }
+                }
             }
-            if case .success = outcome, exportedSong == songsOpened {
-                exportProgress = "Writing the \(format.rawValue) file…"
-                let result: Result<Float, Error> = await Task.detached(priority: .userInitiated) {
-                    Result {
-                        try FileManager.default.createDirectory(at: delivery, withIntermediateDirectories: true)
-                        switch format {
-                        case .adm:
-                            let layout = ADMExport.layout(plan, title: songName, frameCount: length, sampleRate: rate)
-                            try ADMExport.assemble(plan, layout: layout, partFiles: files, frameCount: length, to: url)
-                            return 1
-                        case .iamf:
-                            return try IAMFExport.assemble(plan, title: songName, partFiles: files, frameCount: length,
-                                                           rotation: rotation, to: url)
-                        }
-                    }
-                }.value
-                outcome = result.map { sceneGain = $0 }
-            }
-        }
-        guard exportedSong == songsOpened, case .success = outcome else {
-            try? FileManager.default.removeItem(at: delivery)
             guard exportedSong == songsOpened else { return exportStopped(songName) }
-            if case .failure(let error) = outcome {
-                log.error("Immersive export failed — \(error.localizedDescription, privacy: .private)")
-                lastExportIsNews = false
-                lastError = error is PluginRenderFailed
-                    ? "A plugin stopped rendering during the export, so the file would have had gaps. Nothing was saved."
-                    : "Could not export the \(format.rawValue) file. Check the free space and try again."
+            exportProgress = film == nil ? "Writing the \(format.rawValue) file…" : "Rendering spatial audio and picture…"
+            let sceneGain: Float = try await immersiveWork {
+                try FileManager.default.createDirectory(at: delivery, withIntermediateDirectories: true)
+                if format == .adm {
+                    let layout = ADMExport.layout(plan, title: songName, frameCount: length, sampleRate: rate)
+                    try ADMExport.assemble(plan, layout: layout, partFiles: files, frameCount: length, to: url)
+                    return 1
+                }
+                guard let film else {
+                    return try IAMFExport.assemble(plan, title: songName, partFiles: files, frameCount: length,
+                                                   rotation: rotation, to: url)
+                }
+                let audio = scratch.appendingPathComponent("scene.iamf")
+                let picture = scratch.appendingPathComponent("picture.mp4")
+                var levels = film.pass.map { _ in FieldExport.Peaks(sampleRate: rate, partials: !film.look.listening.isEmpty) }
+                let gain = try IAMFExport.assemble(plan, title: songName, partFiles: files, frameCount: length,
+                                                   rotation: rotation, to: audio) { left, right in
+                    levels?.add(left: left, right: right, count: left.count)
+                }
+                let overlay = film.pass.map {
+                    VideoExport.FieldOverPicture(pass: $0, project: project, fromSeconds: 0,
+                                                 peaks: levels?.finished ?? [], look: film.look,
+                                                 partials: levels?.finishedPartials ?? [])
+                }
+                try await VideoExport.write(segments: segments, files: sources, grades: grades, mix: nil,
+                                            duration: Double(length) / rate, options: film.options, field: overlay,
+                                            immersiveFrames: pictureCount, to: picture)
+                try Task.checkCancellation()
+                try IAMFMovie.write(picture: picture, iamf: audio, to: url)
+                return gain
             }
+            try Task.checkCancellation()
+            guard exportedSong == songsOpened else { return exportStopped(songName) }
+            lastExportLoudness = nil
+            var notes = [Self.exportedWithout(plugins: missing, audio: unread)].compactMap { $0 }
+            if project.masterInserts.contains(where: { !$0.isBypassed }) {
+                notes.append("The \(format.rawValue) file contains the mix before the master effects.")
+            }
+            if sceneGain < 1 {
+                let decibels = String(format: "%.1f", -20 * Foundation.log10(Double(sceneGain)))
+                notes.append("The four scene channels were lowered together by \(decibels) dB to prevent clipping.")
+            }
+            lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
+            finished = true
+            return url
+        } catch {
+            if Task.isCancelled || error is CancellationError { return nil }
+            if exportedSong != songsOpened { return exportStopped(songName) }
+            log.error("Immersive export failed — \(error.localizedDescription, privacy: .private)")
+            lastError = error is PluginRenderFailed
+                ? "A plug-in stopped rendering. Nothing was saved."
+                : (error as? LocalizedError)?.errorDescription ?? "Could not export the \(format.rawValue) file. Check the free space and try again."
             return nil
         }
-        lastExportLoudness = nil
-        lastExportIsNews = false
-        var notes = [Self.exportedWithout(plugins: missing, audio: unread)].compactMap { $0 }
-        if project.masterInserts.contains(where: { !$0.isBypassed }) {
-            notes.append("The \(format.rawValue) file contains the mix before the master effects.")
-        }
-        if sceneGain < 1 {
-            let decibels = String(format: "%.1f", -20 * Foundation.log10(Double(sceneGain)))
-            notes.append("The four scene channels were lowered together by " + decibels + " dB to prevent clipping.")
-        }
-        lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
-        return url
     }
 
     /// What the Mix Analysis measured: the mix as the master's effects receive it, each stem's
@@ -2529,6 +2604,20 @@ final class DocumentController {
                 return nil
             }
             fieldPass = pass
+        }
+        if options.immersive {
+            guard options.range == nil, options.codec == .h264, options.shape != .spherical,
+                  options.loudness == .off,
+                  (-180...180).contains(options.rollDegrees), (-90...90).contains(options.pitchDegrees),
+                  (-180...180).contains(options.yawDegrees) else {
+                lastError = "Choose a flat H.264 frame and the entire song without loudness processing for IAMF."
+                return nil
+            }
+            let rotation = FirstOrderRotation(yawDegrees: Float(options.yawDegrees),
+                                              pitchDegrees: Float(options.pitchDegrees),
+                                              rollDegrees: Float(options.rollDegrees))
+            return await renderImmersive(.iamf, plugins: plugins, rotation: rotation,
+                                         film: ImmersiveFilm(options: options, look: look, pass: fieldPass))
         }
         let layerPass = fieldPass
         let exportedSong = songsOpened

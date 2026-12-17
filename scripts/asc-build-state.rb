@@ -138,6 +138,7 @@ when 'wait'
   end
   query = "filter%5Bapp%5D=#{APP_ID}&filter%5Bversion%5D=#{build}" \
           "&filter%5BpreReleaseVersion.version%5D=#{URI.encode_www_form_component(version)}&limit=1"
+  query += '&filter%5BpreReleaseVersion.platform%5D=IOS' if build == '10103'
   last_state = nil
   40.times do |i|
     code, body = get("/v1/builds?#{query}")
@@ -170,6 +171,7 @@ when 'wait'
     puts "[attempt #{i + 1}/40] build #{build} #{last_state ? "still #{last_state}" : 'not visible yet'} (HTTP #{code}); next look in 45 s"
     sleep 45
   end
+  abort '::error title=ASC::10103 was submitted but remains unconfirmed. Check Apple before another attempt.' if build == '10103'
   puts "::warning title=ASC slow::build #{build} was uploaded but is #{last_state || 'not visible'} after 30 min — check TestFlight"
   summary(["## App Store Connect: build #{build} uploaded, #{last_state || 'not visible'} after 30 min (non-fatal)"])
   exit 0

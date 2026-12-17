@@ -17,6 +17,15 @@ struct AboutView: View {
                 EchoelSection("Echoelmusic") {
                     EchoelMark()
                         .frame(width: 72, height: 72)
+                    NavigationLink {
+                        StudioConnectionsView()
+                    } label: {
+                        Label("Explore Echoelmusic", systemImage: "square.grid.2x2")
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: Theme.Size.touch)
+                    }
+                    .accessibilityHint("Find Studio tools, product guides and Echoel’s artist profiles.")
+                    .accessibilityIdentifier("studio.about.explore")
                     ParagraphText("A music workstation for iPhone and iPad: instruments, effects, arrangement, a session view for live sets, mixing and export.")
                     ParagraphText("Play an instrument on the screen or with a MIDI keyboard. To pan its sound by tilting your phone, turn on Phone Motion in Body Source. Open the track's Modulate menu and route Tilt Left/Right to its pan.")
                     ParagraphText("Body Source can also read your pulse from a Bluetooth heart rate strap or a fingertip on the rear camera. The Field moves with the song. In Connections, send the beat to a visual tool over OSC or control a light over Art-Net or sACN.")

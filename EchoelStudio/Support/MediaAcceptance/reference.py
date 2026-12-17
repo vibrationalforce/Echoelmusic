@@ -289,11 +289,12 @@ def check_stem_set(root):
             'onset_frames': onsets, 'max_difference_pcm24_steps': max_error/256}
 
 
-def check_iamf(root):
-    path = root / 'Directional.iamf'
+def iamf_readback(path, frames):
+    # Independent demux and decode via FFmpeg (four planes) and libiamf (stereo).
     groups = json.loads(run('ffprobe', '-v', 'error', '-show_stream_groups', '-show_streams',
                             '-of', 'json', str(path)))
-    streams = groups['streams']
+    movie = path.suffix == '.mp4'
+    streams = [s for s in groups['streams'] if s['codec_type'] == 'audio'] if movie else groups['streams']
     checked(len(streams) == 4 and all(s['codec_name'] == 'pcm_s24le' and
             int(s['sample_rate']) == 48_000 and s['channels'] == 1 for s in streams),
             'expected four 24-bit 48 kHz mono planes')
@@ -308,23 +309,14 @@ def check_iamf(root):
         plane.frombytes(data)
         if sys.byteorder != 'little':
             plane.byteswap()
-        checked(len(plane) == 144_137, f'plane {i} lost end trim: decoded {len(plane)} frames')
+        checked(len(plane) == frames, f'{path.name}: plane {i} decoded {len(plane)} frames, expected {frames}')
         planes.append(plane)
-    w, y, z, x = planes
-    # The track starts hard left, then moves to hard right. In ACN/SN3D these are +Y and -Y.
-    checked(max(abs(v) for v in z) == 0, 'horizontal reference gained elevation')
-    for begin, end, sign in [(2_000, 20_000, 1), (30_000, 46_000, -1)]:
-        checked(max(abs(v) for v in w[begin:end]) > (1 << 26), 'missing directional tone')
-        checked(all(abs(y[i] - sign * w[i]) <= 512 and abs(x[i]) <= 512 for i in range(begin, end)),
-                'decoded object has the wrong direction')
-    checked(max(abs(v) for v in x[23_800:24_200]) > (1 << 26), 'object does not pass through the front')
-    checked(all(not any(plane[-137:]) for plane in planes), 'unexpected audio after the two-second tail')
-    stereo_path = root / 'aom-stereo.wav'
+    stereo_path = path.with_name('aom-movie.wav' if movie else 'aom-stereo.wav')
     # The pinned CLI stores its output filename in 128 bytes. Simulator container paths
     # exceed that limit, so pass basenames from the directory containing the export.
     stereo_path.unlink(missing_ok=True)
-    decoder_output = run(os.environ['ECHOEL_IAMF_DECODER'], '-i0', '-o3', stereo_path.name,
-                         '-s0', '-d', '24', '-disable_limiter', path.name, cwd=root)
+    decoder_output = run(os.environ['ECHOEL_IAMF_DECODER'], '-i1' if movie else '-i0', '-o3', stereo_path.name,
+                         '-s0', '-d', '24', '-disable_limiter', path.name, cwd=path.parent)
     checked(stereo_path.is_file(), 'AOMedia produced no stereo file: ' +
             decoder_output.decode(errors='replace')[-600:])
     stereo, = metadata(stereo_path)
@@ -334,7 +326,23 @@ def check_iamf(root):
     pcm.frombytes(ff('-i', stereo_path, '-f', 's32le', 'pipe:1'))
     if sys.byteorder != 'little':
         pcm.byteswap()
-    checked(len(pcm) == 2 * len(w), 'AOMedia and FFmpeg disagree on end trim')
+    checked(len(pcm) == 2 * frames, f'{path.name}: AOMedia and FFmpeg disagree on duration')
+    return groups, planes, pcm
+
+
+def check_iamf(root):
+    path = root / 'Directional.iamf'
+    groups, planes, pcm = iamf_readback(path, 144_137)
+    layout = groups['stream_groups'][0]['components'][0]['subcomponents'][0]['channel_layout']
+    w, y, z, x = planes
+    # The track starts hard left, then moves to hard right. In ACN/SN3D these are +Y and -Y.
+    checked(max(abs(v) for v in z) == 0, 'horizontal reference gained elevation')
+    for begin, end, sign in [(2_000, 20_000, 1), (30_000, 46_000, -1)]:
+        checked(max(abs(v) for v in w[begin:end]) > (1 << 26), 'missing directional tone')
+        checked(all(abs(y[i] - sign * w[i]) <= 512 and abs(x[i]) <= 512 for i in range(begin, end)),
+                'decoded object has the wrong direction')
+    checked(max(abs(v) for v in x[23_800:24_200]) > (1 << 26), 'object does not pass through the front')
+    checked(all(not any(plane[-137:]) for plane in planes), 'unexpected audio after the two-second tail')
     stereo_ratios = []
     for start, end, side in [(2_000, 20_000, 0), (30_000, 46_000, 1)]:
         loud = sum(v*v for v in pcm[2*start+side:2*end:2])
@@ -346,6 +354,72 @@ def check_iamf(root):
             'aom_stereo_frames': len(pcm)//2, 'aom_correct_to_opposite_energy_ratio': stereo_ratios,
             'file_sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
 
+
+def check_iamf_movie(root):
+    # 144,137 frames in the standalone share. The first common boundary for 960-sample
+    # audio and 1,600-sample picture periods is at 148,800. Both exports begin at zero.
+    path = root / 'Directional.mp4'
+    frames, samples = 93, 148_800
+    groups, planes, pcm = iamf_readback(path, samples)
+    _, original, original_pcm = iamf_readback(root / 'Directional.iamf', 144_137)
+    for label, before, after in zip(('W', 'Y', 'Z', 'X', 'libiamf stereo'), original + [original_pcm], planes + [pcm]):
+        checked(after[:len(before)] == before and not any(after[len(before):]),
+                f'{label} changed or has non-silent padding in the movie')
+
+    # Check actual box boundaries, not byte strings that can occur inside AVC or PCM.
+    def boxes(data):
+        start = 0
+        while start < len(data):
+            size = int.from_bytes(data[start:start+4], 'big')
+            checked(8 <= size <= len(data) - start, 'invalid MP4 box length')
+            yield bytes(data[start+4:start+8]), data[start+8:start+size]
+            start += size
+
+    data = path.read_bytes()
+    top = list(boxes(memoryview(data)))
+    checked([k for k, _ in top] == [b'ftyp', b'moov', b'mdat'], 'expected Fast Start MP4')
+    brands = top[0][1]
+    checked(any(brands[i:i+4] == b'iamf' for i in range(8, len(brands), 4)), 'missing iamf brand')
+    tracks = [dict(boxes(t)) for k, t in boxes(top[1][1]) if k == b'trak']
+    checked(len(tracks) == 2 and all(b'edts' not in t and b'elst' not in t for t in tracks),
+            'expected two tracks with no edit lists')
+
+    streams = groups['streams']
+    video, = [s for s in streams if s['codec_type'] == 'video']
+    checked(len(streams) == 5 and video['codec_name'] == 'h264' and video['profile'] == 'High' and
+            video['pix_fmt'] == 'yuv420p' and video['field_order'] == 'progressive' and
+            (video['width'], video['height'], video['avg_frame_rate']) == (1920, 1080, '30/1'),
+            'expected a 1080p30 AVC High movie with one IAMF scene')
+    checked(all(video.get(k) == 'bt709' for k in ('color_primaries', 'color_transfer', 'color_space')),
+            'movie is missing BT.709 signalling')
+    packets = json.loads(run('ffprobe', '-v', 'error', '-show_packets', '-show_entries',
+                             'packet=stream_index,pts,dts,duration', '-of', 'json', str(path)))['packets']
+    for stream in streams:
+        checked((stream['time_base'], stream['start_pts'], stream['duration_ts']) == ('1/48000', 0, samples),
+                'mismatched movie timeline')
+        step = 1600 if stream['codec_type'] == 'video' else 960
+        times = [(p['pts'], p['dts'], p['duration']) for p in packets if p['stream_index'] == stream['index']]
+        checked(times == [(t, t, step) for t in range(0, samples, step)], 'gap, reorder or trim in movie packets')
+
+    # The 3:2 chart fits inside 16:9. In the 240 x 240 check image the first patch
+    # begins at x=18.75. Its cue and a five-period audio accent start together.
+    pixels = rgb(path)
+    checked(len(pixels) == frames * SIZE * SIZE * 3, 'missing decoded AVC pictures')
+    bright = [i for i in range(frames) if statistics.mean(color(pixels, i, 36, 24)) > 130]
+    checked(bright == [i + j for i in CUES for j in range(3)], f'wrong movie picture cue frames: {bright}')
+    checked(statistics.mean(color(pixels, FRAMES-1, 120, 120)) > 20 and
+            max(pixels[FRAMES * SIZE * SIZE * 3:]) < 16, 'wrong picture end or non-black film tail')
+    w = planes[0]
+    # The next sine peak is 24 samples after the zero crossing. Compare the entire
+    # 10 ms accent at amplitude peaks to the first bright frame on the movie clock.
+    nominal = max(map(abs, w[2_000:18_000]))
+    loud = [i for i in range(24, 48_137, 48) if abs(w[i]) > 1.5 * nominal]
+    first = bright[0] * 1_600
+    checked(loud == list(range(first + 24, first + 480, 48)), 'audio accent out of sync with picture')
+    return {'video_frames': frames, 'samples_per_axis': samples, 'silent_padding_samples': samples - len(original[0]),
+            'aom_stereo_frames': len(pcm)//2, 'matched_pcm24': ['W', 'Y', 'Z', 'X', 'libiamf stereo'],
+            'cue_frames': bright, 'black_tail_frames': frames - FRAMES,
+            'file_sha256': hashlib.sha256(data).hexdigest()}
 
 
 def prepare_impulses(root):
@@ -526,6 +600,7 @@ def verify(root):
             measure(name + '_streams', lambda: observed(path))
             print(name, json.dumps(result.get(name + '_streams')), flush=True)
     measure('ST14_iOS_document_share', lambda: check_iamf(root))
+    measure('ST14_iOS_immersive_movie', lambda: check_iamf_movie(root))
     measure('MU01_selected_clip_MIDI', lambda: check_selected_midi(root))
     measure('MU07_MU10_MU12_reopened_concert_pitch', lambda: check_tuned_mix(root))
     measure('MU24_iOS_replace_IR', lambda: check_replaced_impulse(root))

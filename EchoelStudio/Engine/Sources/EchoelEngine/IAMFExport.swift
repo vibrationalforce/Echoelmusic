@@ -12,7 +12,8 @@ public enum IAMFExport {
     /// Returns the single gain applied to all four components to avoid integer clipping.
     @discardableResult
     public static func assemble(_ plan: ADMExport.Plan, title: String, partFiles: [URL],
-                                frameCount: Int, rotation: FirstOrderRotation = .identity, to url: URL) throws -> Float {
+                                frameCount: Int, rotation: FirstOrderRotation = .identity, to url: URL,
+                                onStereoBlock: (([Float], [Float]) -> Void)? = nil) throws -> Float {
         guard frameCount > 0, !plan.parts.isEmpty, plan.parts.count == partFiles.count else {
             throw ExportError.invalidScene
         }
@@ -24,7 +25,7 @@ public enum IAMFExport {
         let candidate = work.appendingPathComponent("scene.iamf")
         let peak = try writeSoundfield(plan, files: partFiles, frameCount: frameCount, rotation: rotation, to: floats)
         let gain: Float = peak > 1 ? 1 / peak : 1
-        try writeStream(from: floats, frameCount: frameCount, gain: gain, title: title, to: candidate)
+        try writeStream(from: floats, frameCount: frameCount, gain: gain, title: title, to: candidate, onStereoBlock: onStereoBlock)
         try fm.moveItem(at: candidate, to: url)
         return gain
     }
@@ -59,6 +60,7 @@ public enum IAMFExport {
         let centre = Float(0.5.squareRoot())
         var peak: Float = 0
         for offset in stride(from: 0, to: frameCount, by: packet) {
+            try Task.checkCancellation()
             let count = min(packet, frameCount - offset)
             var field = [Float](repeating: 0, count: count * 4)
             for source in sources {
@@ -111,7 +113,8 @@ public enum IAMFExport {
         return peak
     }
 
-    private static func writeStream(from floats: URL, frameCount: Int, gain: Float, title: String, to file: URL) throws {
+    private static func writeStream(from floats: URL, frameCount: Int, gain: Float, title: String, to file: URL,
+                                    onStereoBlock: (([Float], [Float]) -> Void)?) throws {
         let reader = try FileHandle(forReadingFrom: floats)
         let writer = try newFile(file)
         defer { try? reader.close(); try? writer.close() }
@@ -121,6 +124,7 @@ public enum IAMFExport {
         var peak: Float = 0
         var shortLeft: [Float] = [], shortRight: [Float] = []
         for offset in stride(from: 0, to: frameCount, by: packet) {
+            try Task.checkCancellation()
             let count = min(packet, frameCount - offset)
             let raw = try read(reader, count: count * 4 * MemoryLayout<Float>.size)
             var left = [Float](repeating: 0, count: count), right = left
@@ -140,6 +144,9 @@ public enum IAMFExport {
                     peak = max(peak, abs(left[i]), abs(right[i]))
                 }
             }
+            // The optional offline Field layer hears exactly what we meter. Exclude trim
+            // padding and short-program repeats, and never render hosted instruments again.
+            onStereoBlock?(left, right)
             meter.process(left: left, right: right, count: count)
             if frameCount < 19_200 { shortLeft += left; shortRight += right }
             let trim = packet - count

@@ -18,6 +18,11 @@ enum VideoExport {
         var shape: VideoExportPlan.Shape = .vertical
         var fit: VideoExportPlan.Fit = .fill
         var codec: VideoExportPlan.Codec = .h264
+        /// Opt in per export. The ordinary share remains stereo AAC.
+        var immersive = false
+        var yawDegrees = 0.0
+        var pitchDegrees = 0.0
+        var rollDegrees = 0.0
         /// What the mix is brought to on the way (CUT): −14 LUFS, where social platforms play, as the
         /// video export always did; Off writes the mix as it plays.
         var loudness = ExportLoudness.minus14
@@ -142,7 +147,13 @@ enum VideoExport {
     /// unless a part has a colour correction in `grades` (COLOR): then every frame is drawn by
     /// `ColorGradeCompositor`, the drawing the video window shows it with.
     static func write(segments: [VideoPlan.Segment], files: [MediaID: URL], grades: [RegionID: ColorGrade] = [:],
-                      mix: URL?, duration: Double, options: Options, field: FieldOverPicture?, to url: URL) async throws {
+                      mix: URL?, duration: Double, options: Options, field: FieldOverPicture?,
+                      immersiveFrames: Int? = nil, to url: URL) async throws {
+        if options.immersive != (immersiveFrames != nil) { throw IAMFMovie.Failure.video }
+        if immersiveFrames != nil {
+            guard mix == nil, options.codec == .h264, options.shape != .spherical,
+                  options.range == nil else { throw IAMFMovie.Failure.video }
+        }
         try Task.checkCancellation()
         let timescale: CMTimeScale = 48_000
         func moment(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: timescale) }
@@ -161,13 +172,13 @@ enum VideoExport {
         for segment in segments {
             try Task.checkCancellation()
             guard let fileURL = files[segment.media] else {
-                if options.shape == .spherical { throw ExportError.unreadablePicture }
+                if options.shape == .spherical || immersiveFrames != nil { throw ExportError.unreadablePicture }
                 continue
             }
             let asset = AVURLAsset(url: fileURL)
             guard let source = try? await asset.loadTracks(withMediaType: .video).first,
                   let loaded = try? await source.load(.naturalSize, .preferredTransform, .timeRange) else {
-                if options.shape == .spherical { throw ExportError.unreadablePicture }
+                if options.shape == .spherical || immersiveFrames != nil { throw ExportError.unreadablePicture }
                 continue
             }
             let (natural, transform, available) = loaded
@@ -179,12 +190,16 @@ enum VideoExport {
             }
             let from = moment(segment.fileSeconds)
             let end = CMTimeMinimum(CMTimeRangeGetEnd(available), CMTimeAdd(from, moment(segment.duration)))
-            guard CMTimeCompare(end, from) > 0 else { continue }
+            guard CMTimeCompare(end, from) > 0 else {
+                if immersiveFrames != nil { throw ExportError.unreadablePicture }
+                continue
+            }
             let length = CMTimeSubtract(end, from)
             let at = CMTimeMaximum(moment(segment.songSeconds), cursor)
             do {
                 try picture.insertTimeRange(CMTimeRange(start: from, duration: length), of: source, at: at)
             } catch {
+                if immersiveFrames != nil { throw ExportError.unreadablePicture }
                 continue
             }
             black(until: at)
@@ -261,6 +276,13 @@ enum VideoExport {
                 }
                 return instruction
             }
+        }
+
+        if let immersiveFrames {
+            try await ImmersivePicture.prepare(composition: composition, videoComposition: video,
+                                                frameCount: immersiveFrames, width: options.shape.width,
+                                                height: options.shape.height, to: url)
+            return
         }
 
         let preset = options.codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
