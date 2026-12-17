@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def serve_site(route, docs, origin):
@@ -33,6 +33,15 @@ def visit_guides(page, origin, width):
     page.goto(origin + "/")
     page.get_by_role("link", name="Explore all products").press("Enter")
     page.wait_for_url(origin + "/products/")
+    for anchor, name in (("echoelai", "EchoelAI in Studio"), ("social-video", "Video for social media")):
+        link = page.get_by_role("link", name=name, exact=True)
+        assert link.bounding_box()["height"] >= 48
+        link.press("Enter")
+        page.wait_for_url(origin + "/studio/#" + anchor)
+        assert page.get_by_role("heading", level=2, name=name).is_visible()
+        expect(page.locator("#" + anchor)).to_be_focused()
+        page.get_by_role("link", name="All products").press("Enter")
+        page.wait_for_url(origin + "/products/")
     for slug, label in (("studio", "Echoelmusic Studio"), ("instrument", "Echoelmusic Instrument"),
                         ("plugins", "Echoelmusic Plug-in Suite"), ("bodyvibe", "Echoelmusic Body Wave")):
         link = page.get_by_role("link", name=label)

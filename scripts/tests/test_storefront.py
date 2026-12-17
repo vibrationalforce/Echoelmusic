@@ -89,6 +89,25 @@ class StorefrontTests(unittest.TestCase):
                 page = (sf.HOME.parent / url.strip('/') / 'index.html').read_text()
                 self.assertNotRegex(page, r'buy[.]stripe|gumroad[.]com|apps[.]apple[.]com|<form\b')
 
+    def test_product_guides_are_local_and_lightweight(self):
+        docs = sf.HOME.parent
+        for slug in ('products', 'studio', 'plugins', 'instrument', 'bodyvibe'):
+            with self.subTest(slug=slug):
+                source = (docs / slug / 'index.html').read_text()
+                self.assertNotRegex(source, r'(?i)<(?:audio|video|iframe|form|script|embed|object)\b')
+                for attr in re.findall(r'(?:href|src)="([^"]+)"', source):
+                    target = urlsplit(attr)
+                    if target.scheme or target.netloc:
+                        self.assertEqual(attr, f'https://echoelmusic.com/{slug}/')
+        overview = (docs / 'products/index.html').read_text()
+        studio = (docs / 'studio/index.html').read_text()
+        for anchor in ('echoelai', 'social-video'):
+            self.assertIn(f'href="/studio/#{anchor}"', overview)
+            self.assertIn(f'id="{anchor}" tabindex="-1"', studio)
+        self.assertIn('href="/privacy.html#studio"', studio)
+        self.assertIn('href="/artist.html#echoel"', studio)
+        self.assertIn('without a sensor', (docs / 'bodyvibe/index.html').read_text())
+
     def test_no_service_offers_or_unreachable_pages(self):
         docs = sf.HOME.parent
         pages = {p.relative_to(docs).as_posix():p.read_text() for p in docs.rglob('*.html')}
