@@ -248,7 +248,11 @@ enum VideoExport {
             total = CMTimeMaximum(total, range.duration)
         }
         // The picture runs as long as the export: black after its last part, never a cut sound.
-        if CMTimeCompare(total, cursor) > 0 {
+        // A trailing empty edit is not a source of AVAssetReader frames. For the
+        // silent IAMF picture, read only the validated edit and draw the planned
+        // tail on the writer clock. A short source was already refused above.
+        let footageEnd = cursor
+        if immersiveFrames == nil, CMTimeCompare(total, cursor) > 0 {
             picture.insertEmptyTimeRange(CMTimeRange(start: cursor, end: total))
             black(until: total)
         }
@@ -258,13 +262,14 @@ enum VideoExport {
         // before the film is written; a frame that flashes is drawn darker, as the video window
         // shows it. Footage that never flashes leaves the film as it was.
         try Task.checkCancellation()
-        let measured = try flashGains(of: composition, end: total.seconds, picture: picture, shots: shots, frame: frame,
+        let measured = try flashGains(of: composition, end: (immersiveFrames == nil ? total : footageEnd).seconds, picture: picture, shots: shots, frame: frame,
                                       blended: layered != nil)
         let flash = measured.dims ? measured : nil
 
         let video = AVMutableVideoComposition()
         video.renderSize = frame
         video.frameDuration = CMTime(value: 1, timescale: CMTimeScale(FieldExport.framesPerSecond))
+        var tailField: FieldLayerFilm?
         if let layered {
             // Every frame's Field, computed before the first is drawn, from the song and the mix only.
             let frames = Int((CMTimeGetSeconds(total) * Double(FieldExport.framesPerSecond)).rounded(.up)) + 1
@@ -272,6 +277,7 @@ enum VideoExport {
                                                             count: frames, levels: FieldExport.levels(peaks: layered.peaks)),
                                          look: layered.look, partials: layered.partials)
             let film = FieldLayerFilm(pass: layered.pass, layer: options.fieldLayer, film: shown)
+            tailField = film
             video.customVideoCompositorClass = FieldLayerCompositor.self
             video.instructions = shots.map { shot in
                 let placed = shot.placing.flatMap {
@@ -305,6 +311,7 @@ enum VideoExport {
 
         if let immersiveFrames {
             try await ImmersivePicture.prepare(composition: composition, videoComposition: video,
+                                                footageEnd: footageEnd, tailField: tailField, flash: flash,
                                                 frameCount: immersiveFrames, width: options.shape.width,
                                                 height: options.shape.height, to: url)
             return
