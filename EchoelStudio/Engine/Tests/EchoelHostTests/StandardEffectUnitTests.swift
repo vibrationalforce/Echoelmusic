@@ -29,6 +29,15 @@ final class StandardEffectUnitTests: XCTestCase {
             XCTAssertEqual(tree.allParameters.map(\.value), presets[0].values)
             au.currentPreset = menu[1]
             XCTAssertEqual(tree.allParameters.map(\.value), changed)
+            // Backwards through both studio sounds, then back to the original two. Even
+            // parameters that only one sound uses must return to the next sound's defaults.
+            if effect.studioSounds != nil {
+                for (item, preset) in zip(menu, presets).reversed() {
+                    au.currentPreset = item
+                    XCTAssertEqual(au.currentPreset?.number, item.number)
+                    XCTAssertEqual(tree.allParameters.map(\.value), preset.values, preset.name)
+                }
+            }
         }
     }
 

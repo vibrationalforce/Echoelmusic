@@ -5,7 +5,7 @@ import XCTest
 @testable import EchoelHost
 
 /// The factory presets of Echoel's effects as their Audio Unit offers them: Squish's programs in a
-/// host's menu, what choosing one does, and that an effect without presets is as it was.
+/// host's menu, what choosing one does, and recall of the complete sound.
 final class EffectPresetsTests: XCTestCase {
     private func unit(_ effect: StandardEffect) throws -> StandardEffectUnit {
         try StandardEffectUnit(componentDescription: StandardEffectUnit.audioComponent(effect.component))
@@ -19,7 +19,8 @@ final class EffectPresetsTests: XCTestCase {
         let squish = try unit(.squish)
         XCTAssertEqual(squish.factoryPresets?.map(\.name), presets.map(\.name))
         XCTAssertEqual(squish.currentPreset?.name, "Init", "a new unit plays the defaults, the first preset")
-        XCTAssertEqual(try unit(.equalizer).factoryPresets?.map(\.name), ["Initial", "Low Cut"])
+        XCTAssertEqual(try unit(.equalizer).factoryPresets?.map(\.name),
+                       ["Initial", "Low Cut", "Lead Clarity", "Warm Drum Bus"])
     }
 
     /// A number in the list is its factory preset; a user preset's (negative) and one past the

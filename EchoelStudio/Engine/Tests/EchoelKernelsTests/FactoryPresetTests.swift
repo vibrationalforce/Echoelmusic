@@ -4,21 +4,40 @@ import XCTest
 
 /// What a host's preset menu offers for each instrument plugin: the app's presets, by address.
 final class FactoryPresetTests: XCTestCase {
-    /// The synth plugin lists the app's presets under their names, in the app's order — the
-    /// number a host stores for a preset is its place.
     func testEveryEffectOffersDistinctCompleteInRangeSounds() throws {
         for effect in StandardEffect.allCases where effect != .squish && effect != .deepmaster {
             let rows = EffectKernel.parameters(for: effect)
             let sounds = EffectKernelPreset.factory(for: effect)
-            XCTAssertEqual(sounds.count, 2)
-            XCTAssertEqual(sounds.first?.values, rows.map(\.defaultValue))
-            let second = try XCTUnwrap(sounds.last)
-            XCTAssertNotEqual(second.values, sounds.first?.values, effect.title)
-            XCTAssertEqual(second.values.count, rows.count)
-            for row in rows { XCTAssertTrue(row.range.contains(second.values[row.address])) }
+            let slots = EffectFactorySlot.allCases
+            XCTAssertEqual(sounds.map(\.name), slots.map { $0.name(for: effect) }, effect.title)
+            XCTAssertEqual(Set(sounds.map(\.name)).count, slots.count, effect.title)
+            XCTAssertEqual(Set(sounds.map(\.values)).count, slots.count, effect.title)
+            let defaults = rows.map(\.defaultValue)
+            XCTAssertEqual(sounds.first?.values, defaults)
+            let old = try XCTUnwrap(effect.factoryVariation)
+            let legacy = rows.map { $0.identifier == old.identifier ? old.value : $0.defaultValue }
+            XCTAssertEqual(sounds.dropFirst().first?.values, legacy, effect.title)
+
+            let pair = try XCTUnwrap(effect.studioSounds)
+            for (sound, recipe) in zip(sounds.dropFirst(2), [pair.a, pair.b]) {
+                XCTAssertEqual(sound.values.count, rows.count, sound.name)
+                let ids = Set(rows.map(\.identifier))
+                XCTAssertTrue(Set(recipe.settings.keys).isSubset(of: ids), sound.name)
+                var changed = 0
+                for (row, value) in zip(rows, sound.values) {
+                    XCTAssertEqual(value, recipe.settings[row.identifier] ?? row.defaultValue, sound.name)
+                    XCTAssertTrue(value.isFinite && row.range.contains(value), "\(sound.name) \(row.identifier)")
+                    if row.unit == .choice || row.unit == .boolean {
+                        XCTAssertEqual(value, value.rounded(), sound.name)
+                    }
+                    if value != row.defaultValue { changed += 1 }
+                }
+                XCTAssertGreaterThanOrEqual(changed, Swift.min(2, rows.count), sound.name)
+            }
         }
     }
 
+    /// The synth plugin lists the app's presets in their order. A host stores the number.
     func testTheSynthOffersTheAppsPresetsInTheirOrder() {
         XCTAssertEqual(SynthKernel.factoryPresets.map(\.name), InstrumentPreset.all.map(\.name))
         XCTAssertFalse(SynthKernel.factoryPresets.isEmpty)
