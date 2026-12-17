@@ -57,6 +57,7 @@ enum VideoExport {
         case fieldLayerStopped
         /// The footage could not be read through once to check it for flashing (2026-11-19).
         case unreadablePicture
+        case incompletePicture
         case failed(String)
 
         var errorDescription: String? {
@@ -68,6 +69,7 @@ enum VideoExport {
             case .noFieldLayer: "This device cannot draw the Field layer. Export with Field Layer set to Off."
             case .fieldLayerStopped: "The Field could not be drawn into the video. Keep Echoelmusic open while it exports, and export again."
             case .unreadablePicture: "The video could not be checked for flashing before it was written. Keep Echoelmusic open while it exports, and export again."
+            case .incompletePicture: "A video file no longer covers its selected clip. Restore the original or shorten the clip before exporting."
             case .failed(let reason): "The video could not be written (\(reason)). Check the free space and export again."
             }
         }
@@ -175,7 +177,8 @@ enum VideoExport {
                 if options.shape == .spherical || immersiveFrames != nil { throw ExportError.unreadablePicture }
                 continue
             }
-            let asset = AVURLAsset(url: fileURL)
+            let asset = AVURLAsset(url: fileURL, options: immersiveFrames == nil ? nil
+                                    : [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let source = try? await asset.loadTracks(withMediaType: .video).first,
                   let loaded = try? await source.load(.naturalSize, .preferredTransform, .timeRange) else {
                 if options.shape == .spherical || immersiveFrames != nil { throw ExportError.unreadablePicture }
@@ -188,14 +191,36 @@ enum VideoExport {
                     throw ExportError.needsStitchedPanorama
                 }
             }
-            let from = moment(segment.fileSeconds)
-            let end = CMTimeMinimum(CMTimeRangeGetEnd(available), CMTimeAdd(from, moment(segment.duration)))
+            let requestedStart = moment(segment.fileSeconds)
+            let requestedEnd = CMTimeAdd(requestedStart, moment(segment.duration))
+            let sourceEnd = CMTimeRangeGetEnd(available)
+            var from = requestedStart
+            var placementTime = moment(segment.songSeconds)
+            if immersiveFrames != nil {
+                // Compare on the edit clock. Use the exact native bounds for insertion so
+                // a fractional source frame never extends the read past the actual track.
+                func sample(_ time: CMTime) -> Int64? {
+                    let scaled = CMTimeConvertScale(time, timescale: timescale, method: .roundHalfAwayFromZero)
+                    return scaled.isNumeric && scaled.epoch == 0 ? scaled.value : nil
+                }
+                guard let first = sample(available.start), let last = sample(sourceEnd),
+                      let startTick = sample(requestedStart), let endTick = sample(requestedEnd),
+                      placementTime.isNumeric, CMTimeCompare(placementTime, .zero) >= 0,
+                      VideoExportPlan.coversImmersiveCut(requestedStart: startTick, requestedEnd: endTick,
+                                                        sourceStart: first, sourceEnd: last) else {
+                    throw ExportError.incompletePicture
+                }
+                // If the track begins slightly late, leave the same gap on the song clock.
+                from = CMTimeMaximum(requestedStart, available.start)
+                placementTime = CMTimeAdd(placementTime, CMTimeSubtract(from, requestedStart))
+            }
+            let end = CMTimeMinimum(sourceEnd, requestedEnd)
             guard CMTimeCompare(end, from) > 0 else {
                 if immersiveFrames != nil { throw ExportError.unreadablePicture }
                 continue
             }
             let length = CMTimeSubtract(end, from)
-            let at = CMTimeMaximum(moment(segment.songSeconds), cursor)
+            let at = CMTimeMaximum(placementTime, cursor)
             do {
                 try picture.insertTimeRange(CMTimeRange(start: from, duration: length), of: source, at: at)
             } catch {

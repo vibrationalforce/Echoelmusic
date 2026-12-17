@@ -153,6 +153,23 @@ import SwiftUI
         }.value
         guard stopped, try Data(contentsOf: cancelled) == prior else { throw CocoaError(.fileWriteUnknown) }
         try FileManager.default.removeItem(at: cancelled)
+        // The two-second source is readable but ends three frames before this cut does.
+        // An immersive export must reject it before the black tail can hide the shortage.
+        var immersive = VideoExport.Options()
+        immersive.immersive = true
+        immersive.loudness = .off
+        let overrun = VideoPlan.Segment(region: region.id, media: video.id, fileSeconds: 0.5,
+                                        songSeconds: 0, duration: 1.6)
+        let truncated = root.appendingPathComponent("truncated-source.mp4")
+        do {
+            try await VideoExport.write(segments: [overrun], files: [video.id: source], mix: nil, duration: 2,
+                                        options: immersive, field: nil, immersiveFrames: 60, to: truncated)
+            throw NSError(domain: "MediaAcceptance.TruncatedVideo", code: 1)
+        } catch VideoExport.ExportError.incompletePicture {
+            guard !FileManager.default.fileExists(atPath: truncated.path) else {
+                throw NSError(domain: "MediaAcceptance.TruncatedVideo", code: 2)
+            }
+        }
         var tiny: CVPixelBuffer?
         var cells = VideoFlashCells()
         guard CVPixelBufferCreate(nil, 2, 2, kCVPixelFormatType_32BGRA, nil, &tiny) == kCVReturnSuccess,

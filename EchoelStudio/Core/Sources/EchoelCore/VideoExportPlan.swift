@@ -64,6 +64,19 @@ public enum VideoExportPlan {
         case hevc
     }
 
+    /// Compare the cut with the actual video track on Studio's 48 kHz media clock.
+    /// A container can run slightly longer than its last picture. Allow one 30 fps
+    /// output frame in total, shared by both edges, but never a wholly missing cut.
+    public static func coversImmersiveCut(requestedStart: Int64, requestedEnd: Int64,
+                                          sourceStart: Int64, sourceEnd: Int64) -> Bool {
+        guard requestedStart >= 0, requestedEnd > requestedStart else { return false }
+        let first = max(requestedStart, sourceStart)
+        let last = min(requestedEnd, sourceEnd)
+        guard first < last else { return false }
+        let missing = (first - requestedStart) + (requestedEnd - last)
+        return missing <= Int64(MediaFile.videoTimeBase / 30)
+    }
+
     /// Where a picture of `source` size sits in a frame of `target` size: the scale and the offset
     /// of its top-left corner, centred. Nil for a size that is not a picture.
     public static func placement(sourceWidth: Double, sourceHeight: Double, targetWidth: Double, targetHeight: Double,

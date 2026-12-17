@@ -50,6 +50,36 @@ public enum BodyVoice {
         Route(source: .breath, parameter: .level, depth: 0.1, polarity: .bipolar),
     ]
 
+    /// Optional, quiet filter movement on the existing Body voice. Neither creating nor recalling
+    /// this route starts a sensor. The canonical breath producer only publishes trusted readings.
+    public static let breathTextureDepth = 0.18
+
+    public enum BreathTextureStatus: Equatable, Sendable {
+        case noSynthVoice, available, alreadyRouted, full
+    }
+
+    public static func breathTextureStatus(in project: Project) -> BreathTextureStatus {
+        guard let voice = track(in: project), voice.instrument.device == .synth else { return .noSynthVoice }
+        let target = ParameterAddress(.track(voice.id), SynthParameter.cutoff.key)
+        guard project.descriptor(for: target) != nil else { return .noSynthVoice }
+        if project.modRoutes.contains(where: { $0.source == .breath && $0.target == target }) {
+            return .alreadyRouted
+        }
+        return project.storedRoutes.count < Modulation.routeLimit ? .available : .full
+    }
+
+    /// Keep a musician's existing route (even if it is disabled), never add a duplicate,
+    /// and do not change the stored cutoff, level, volume automation, or any other route.
+    public static func addingBreathTexture(in project: Project, id: UUID = UUID()) -> Command? {
+        guard breathTextureStatus(in: project) == .available, let voice = track(in: project),
+              !project.modRoutes.contains(where: { $0.id == id }),
+              !project.storedRoutes.kept.contains(where: { $0.id == id }) else { return nil }
+        return .setModRoute(ModulationRoute(
+            id: id, source: .breath, target: ParameterAddress(.track(voice.id), SynthParameter.cutoff.key),
+            depth: breathTextureDepth, curve: .square, polarity: .unipolar
+        ))
+    }
+
     /// The song's Body track: the first instrument track named `trackName`.
     public static func track(in project: Project) -> Track? {
         project.tracks.first { $0.kind == .instrument && $0.name == trackName }

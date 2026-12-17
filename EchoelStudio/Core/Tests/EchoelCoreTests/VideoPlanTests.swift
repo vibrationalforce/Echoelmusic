@@ -107,6 +107,25 @@ final class VideoPlanTests: XCTestCase {
 
     // MARK: - Export
 
+    func testImmersiveCutUsesTheRealTrackRangeAndSharesOneFrameBetweenBothEnds() {
+        // A 1.5 s cut starting 0.5 s into a file. One 30 fps output frame is 1,600 ticks.
+        func fits(_ start: Int64, _ end: Int64) -> Bool {
+            VideoExportPlan.coversImmersiveCut(requestedStart: 24_000, requestedEnd: 96_000,
+                                               sourceStart: start, sourceEnd: end)
+        }
+        XCTAssertTrue(fits(0, 96_000))
+        XCTAssertTrue(fits(-800, 94_400))
+        XCTAssertFalse(fits(0, 94_399))
+        XCTAssertTrue(fits(24_800, 95_200))
+        XCTAssertFalse(fits(24_801, 95_200))
+        XCTAssertFalse(fits(25_601, 192_000))
+        XCTAssertFalse(fits(96_000, 144_000))
+        XCTAssertFalse(VideoExportPlan.coversImmersiveCut(requestedStart: 0, requestedEnd: 800,
+                                                          sourceStart: 800, sourceEnd: 96_000))
+        XCTAssertFalse(VideoExportPlan.coversImmersiveCut(requestedStart: -1, requestedEnd: 960,
+                                                          sourceStart: 0, sourceEnd: 96_000))
+    }
+
     func testALongExportRunsAsLongAsTheLongerOfMixAndPicture() throws {
         let project = try song()
         XCTAssertEqual(VideoExportPlan.longFormSeconds(mixSeconds: 3, of: project), 20, "a short mix never cuts the picture")

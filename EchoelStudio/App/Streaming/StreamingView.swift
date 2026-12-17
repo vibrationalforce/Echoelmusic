@@ -17,6 +17,7 @@ struct StreamingView: View {
         NavigationStack {
             List {
                 liveSection
+                if !streaming.isOn { SessionCareSection() }
                 destinationsSection
                 if streaming.plan.targets.isEmpty {
                     Text("Add a destination, enter its stream key and turn it on to enable Go Live.")
@@ -54,7 +55,7 @@ struct StreamingView: View {
     // MARK: - Regions
 
     @ViewBuilder private var liveSection: some View {
-        EchoelSection(footer: "Picture: the Field. Sound: the master mix. Nothing else leaves the phone, and nothing at all until Go Live.") {
+        EchoelSection(footer: "Picture: the Field. Sound: the master mix. Sample previews are unavailable while streaming.") {
             if streaming.isOn {
                 StreamLiveReadout()
                 Button(role: .destructive) {

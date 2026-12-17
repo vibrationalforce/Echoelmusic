@@ -1,3 +1,4 @@
+import EchoelCore
 import SwiftUI
 
 /// A push inside About. Native actions use the existing Studio sheet slot.
@@ -5,14 +6,20 @@ import SwiftUI
 struct StudioConnectionsView: View {
     @Environment(StudioRouter.self) private var router
 
+    @Environment(ProjectStore.self) private var store
+    @Environment(DocumentController.self) private var documents
+
     var body: some View {
         List {
             EchoelSection("In Studio") {
                 tool("EchoelAI", "Preview a change in Song Tools. Ask EchoelAI is available on supported devices.", .agent)
                 tool("Echoelmusic Plugins", "Find instruments and effects for compatible AUv3 hosts.", .store)
+                tool("Export Video", "Add a video clip to the song. Choose stereo for social video or IAMF for a compatible player.", .exportVideo)
+                    .disabled(documents.isExporting || VideoPlan.program(of: store.project).isEmpty)
                 tool("Learn Studio", "Search the feature guide for controls and examples.", .learn)
                 NoteText("To play in Studio, close About and select Instrument in the bottom bar. Use the Song menu to export stems or MIDI for another workstation.")
             }
+            SessionCareSection()
             EchoelSection("On echoelmusic.com") {
                 NoteText("Links open in your browser or another app. Studio sends no song, recordings or body readings with the link. Each site has its own privacy policy.")
                 external("Studio", "https://echoelmusic.com/studio/", detail: "Recording, arranging and export")
@@ -69,5 +76,45 @@ struct StudioConnectionsView: View {
         .frame(minHeight: Theme.Size.touch)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Personal reminders for a rehearsal or performance. These flags live only in
+/// this view. They never record a participant's consent or control the stream.
+struct SessionCareSection: View {
+    private static let reminders = [
+        "Agree on a pause signal. Anyone can stop or take a break.",
+        "Check the listening level together and offer a quiet space.",
+        "Offer a still picture or no screen. Preview motion and lighting together.",
+        "Make sensors optional. Check what movement the saved song reveals.",
+        "Confirm permission for each recording and each destination before sharing.",
+        "Find clean drinking water and show everyone where to refill.",
+        "Agree who can help if someone feels unsafe or excluded."
+    ]
+    @State private var marked: Set<Int> = []
+
+    var body: some View {
+        EchoelSection("Session care") {
+            DisclosureGroup {
+                NoteText("A personal checklist for this screen. Each item resets when you leave. Checking a box never starts a stream or records anyone’s permission.")
+                ForEach(Self.reminders.indices, id: \.self) { i in
+                    Toggle(isOn: Binding(get: { marked.contains(i) }, set: { on in
+                        if on { marked.insert(i) } else { marked.remove(i) }
+                    })) {
+                        Text(Self.reminders[i])
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(minHeight: Theme.Size.touch)
+                }
+                Button("Reset Checklist") { marked.removeAll() }
+                    .frame(minHeight: Theme.Size.touch)
+                    .disabled(marked.isEmpty)
+            } label: {
+                Label("Before a session", systemImage: "checklist")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: Theme.Size.touch)
+                    .accessibilityValue(Text("\(marked.count) of \(Self.reminders.count) checked"))
+            }
+        }
     }
 }
