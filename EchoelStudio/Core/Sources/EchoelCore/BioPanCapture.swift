@@ -6,10 +6,11 @@ public struct BioPanCapture: Sendable {
     private let route: ModulationRoute
     private let descriptor: ParameterDescriptor
     private let base: Double
+    private let outputGeneration: UInt64
     private var points: [AutomationPoint] = []
     private var moved = false
 
-    public init?(track id: TrackID, in song: Project) {
+    public init?(track id: TrackID, in song: Project, outputGeneration: UInt64 = 0) {
         let target = ParameterAddress.pan(id)
         guard let track = song.track(id), track.kind == .audio || track.kind == .instrument,
               track.spatialObject == nil, song.automation(for: target) == nil,
@@ -21,6 +22,7 @@ public struct BioPanCapture: Sendable {
         self.route = route
         self.descriptor = descriptor
         base = track.mixer.pan
+        self.outputGeneration = outputGeneration
     }
 
     public var source: ModulationSource { route.source }
@@ -30,10 +32,13 @@ public struct BioPanCapture: Sendable {
         return current.route == route && current.base == base
     }
 
+    /// A take cannot join samples timed against different audio outputs or graph generations.
+    public func acceptsOutput(_ generation: UInt64) -> Bool { generation == outputGeneration }
+
     /// The caller ends the take on transport discontinuities or loss of the measured source.
     /// No allocations or locks are added to the audio callback.
-    public mutating func sample(_ reading: Double, at tick: Tick) -> Bool {
-        guard reading.isFinite, (0...1).contains(reading),
+    public mutating func sample(_ reading: Double, at tick: Tick, outputGeneration: UInt64 = 0) -> Bool {
+        guard acceptsOutput(outputGeneration), reading.isFinite, (0...1).contains(reading),
               tick > 0, tick < MusicalTime.maximumTick,
               points.count < AutomationLane.maximumPoints - 2 else { return false }
         if let last = points.last {

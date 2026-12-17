@@ -10,10 +10,12 @@ public struct Project: Codable, Equatable, Sendable {
     /// 5 (2026-11-27): `bodyTakes`, optional; an older file opens with none (body recording BR-2).
     /// 6: a track can carry an authored 3D object. Older writers would discard the object.
     /// 7: an editable note can carry its MIDI 2.0 pitch curve in note-relative ticks.
-    public static let currentFormatVersion = 7
+    /// 8: MIDI events beyond the playback end are retained, never silently dropped by an older build.
+    public static let currentFormatVersion = 8
     /// Songs without spatial objects remain editable on format-5 builds.
     public static let baselineFormatVersion = 5
     private static func version(for tracks: [Track]) -> Int {
+        if tracks.contains(where: { $0.clips.contains { $0.retainedTail != nil } }) { return 8 }
         if tracks.contains(where: { $0.clips.contains(where: \.hasPitchBends) }) { return 7 }
         return tracks.contains { $0.spatialObject != nil } ? 6 : baselineFormatVersion
     }
@@ -475,6 +477,33 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
     public var audio: ClipAudio?
     /// Pitch bends and controllers, sorted by start. Only a MIDI clip has them.
     public var controls: [ControlChange]
+    /// The inactive suffix: still source data, but never played, exported or selected by note editors.
+    /// Keeping it separate leaves all the existing live playback boundaries intact.
+    struct RetainedTail: Codable, Equatable, Sendable {
+        let sourceLength: Tick
+        let notes: [Note]
+        let controls: [ControlChange]
+    }
+    var retainedTail: RetainedTail?
+    /// Length before an event-bearing tail was hidden, if there is material to recover.
+    public var retainedSourceLength: Tick? { retainedTail?.sourceLength }
+
+    mutating func setPlaybackLength(_ newLength: Tick) {
+        guard newLength != length else { return }
+        if audio != nil { length = newLength; return }
+        let sourceLength = max(length, retainedTail?.sourceLength ?? 0)
+        // The partitions never share a start tick; appending preserves the order of control
+        // changes at the same tick, including the last value that wins.
+        let allNotes = notes + (retainedTail?.notes ?? [])
+        let allControls = controls + (retainedTail?.controls ?? [])
+        length = newLength
+        notes = allNotes.filter { $0.start < newLength }
+        controls = allControls.filter { $0.start < newLength }
+        let hiddenNotes = allNotes.filter { $0.start >= newLength }
+        let hiddenControls = allControls.filter { $0.start >= newLength }
+        retainedTail = hiddenNotes.isEmpty && hiddenControls.isEmpty ? nil
+            : RetainedTail(sourceLength: sourceLength, notes: hiddenNotes, controls: hiddenControls)
+    }
 
     public init(id: ClipID = ClipID(), name: String, length: Tick, notes: [Note] = [], audio: ClipAudio? = nil,
                 controls: [ControlChange] = []) {
@@ -485,9 +514,10 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
         self.hasPitchBends = notes.contains { $0.pitchBends != nil }
         self.audio = audio
         self.controls = controls
+        self.retainedTail = nil
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, length, notes, audio, controls }
+    private enum CodingKeys: String, CodingKey { case id, name, length, notes, audio, controls, retainedTail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -498,6 +528,7 @@ public struct Clip: Codable, Equatable, Sendable, Identifiable {
         hasPitchBends = notes.contains { $0.pitchBends != nil }
         audio = try c.decodeIfPresent(ClipAudio.self, forKey: .audio)
         controls = try c.decodeIfPresent([ControlChange].self, forKey: .controls) ?? []
+        retainedTail = try c.decodeIfPresent(RetainedTail.self, forKey: .retainedTail)
     }
 }
 

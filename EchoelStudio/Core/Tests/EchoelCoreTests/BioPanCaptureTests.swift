@@ -29,6 +29,23 @@ final class BioPanCaptureTests: XCTestCase {
         }
     }
 
+    func testOutputChangeKeepsOnlyPreviousSoundingPrefix() throws {
+        let track = Track(name: "Sensor gesture", kind: .audio)
+        let target = ParameterAddress.pan(track.id)
+        var song = Project(tracks: [track])
+        try Command.setModRoute(.init(source: .breath, target: target, depth: 0.6)).apply(to: &song)
+        var capture = try XCTUnwrap(BioPanCapture(track: track.id, in: song, outputGeneration: 27))
+        XCTAssertTrue(capture.sample(0.125, at: 100, outputGeneration: 27))
+        XCTAssertTrue(capture.sample(0.825, at: 180, outputGeneration: 27))
+        XCTAssertFalse(capture.acceptsOutput(28))
+        // Same route and forward timing are not enough after a change of output.
+        XCTAssertTrue(capture.matches(track: track.id, in: song))
+        XCTAssertFalse(capture.sample(0.95, at: 189, outputGeneration: 28))
+        for command in capture.commands() { try command.apply(to: &song) }
+        let lane = try XCTUnwrap(song.automation(for: target))
+        XCTAssertEqual(lane.points.map(\.tick), [99, 100, 180, 181])
+    }
+
     func testExistingLaneAndMultipleAuthorsProtected() throws {
         let track = Track(name: "Existing lane", kind: .audio)
         let target = ParameterAddress.pan(track.id)

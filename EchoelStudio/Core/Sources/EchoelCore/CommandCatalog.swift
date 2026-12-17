@@ -499,7 +499,7 @@ public enum CommandCatalog {
                                parameters: [P("clip", .clipID, "The clip."), P("name", .string, "The new name.")])
         case .setClipLength:
             return CommandSpec(name: "clip.length", title: "Change Clip Length",
-                               summary: "Sets a clip's loop length in ticks.",
+                               summary: "Sets a clip's loop length in ticks without losing MIDI beyond its end.",
                                parameters: [P("clip", .clipID, "The clip."), P("length", .ticks, "New length in ticks.")])
         case .setClipAudio:
             return CommandSpec(name: "clip.audio", title: "Change Loop Points",

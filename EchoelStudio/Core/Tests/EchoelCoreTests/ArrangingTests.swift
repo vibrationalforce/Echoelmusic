@@ -111,7 +111,9 @@ final class ArrangingTests: XCTestCase {
                                                     project: p, snap: .bar), to: p)
         let short = try XCTUnwrap(shorter.track(track)?.clips.first { $0.id == clip })
         XCTAssertEqual(short.length, 2 * bar)
-        XCTAssertEqual(short.notes.map(\.pitch), [60, 61], "what starts past the new end goes")
+        XCTAssertEqual(short.notes.map(\.pitch), [60, 61], "MIDI beyond the playback end is currently silent")
+        XCTAssertEqual(short.retainedTail?.notes.map(\.pitch), [62, 63])
+        XCTAssertEqual(shorter.formatVersion, 8)
         let longer = try applied(Arranging.trimmed(placement, edge: .end, byTicks: 3 * bar, in: try XCTUnwrap(p.track(track)),
                                                    project: p, snap: .bar), to: p)
         XCTAssertEqual(longer.track(track)?.clips.first { $0.id == clip }?.length, 7 * bar)

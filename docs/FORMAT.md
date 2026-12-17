@@ -1,4 +1,4 @@
-# The Echoel song format (formats 5, 6 and 7)
+# The Echoel song format (formats 5–8)
 
 A song is a folder ending in `.echoel` — a package of the type `com.echoelmusic.song`, which the
 Files app shows as one file and opens in Echoel:
@@ -21,8 +21,8 @@ that would be larger fails, and the song on disk stays as it was.
 
 ## Versioning
 
-- `formatVersion` (integer) is required. This document describes **5, 6 and 7**. The current reader opens formats 1 through 7.
-  Format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
+- `formatVersion` (integer) is required. This document describes **5–8**. The current reader opens formats 1 through 8.
+  Format 8 preserves hidden MIDI beyond a clip playback end; format 7 preserves pitch curves on individual notes. A song with authored spatial objects otherwise uses format 6. Other songs use format 5.
 - A file with a **newer** number is refused rather than opened with parts missing; a number below
   1 is refused as damaged.
 - Saving selects the version required by the song. Undo or removal restores the lowest version that can preserve the remaining song.
@@ -354,6 +354,16 @@ starting at zero or later and ending before the note length. A value holds until
 the end of the note. The built-in synth uses its existing ±2-semitone range. A single-channel MIDI 1
 file carries the notes and channel wheel. A native MIDI 2.0 performance can preserve its original
 addressed messages separately.
+
+**Retained MIDI beyond the playback end (format 8).** A MIDI clip may carry an optional
+`retainedTail` object `{sourceLength, notes, controls}`. The visible `length` remains the
+playback boundary; the optional tail preserves original event IDs, ticks, durations, velocity,
+per-note pitch and controller order without making them sound. Its event starts lie in
+`length..<sourceLength`. At least one retained event is required, and IDs remain unique across
+the active and hidden events of that clip. Lengthening restores eligible events; the field is
+omitted when none remain hidden. Earlier readers must refuse a format-8 document rather than
+silently omit the hidden MIDI. Audio clips cannot carry the field. This is separate from pulling
+out a repeated loop or discarding material with a destructive edit.
 
 **Control change:** `{id, kind, start, value}` where `kind` is `{"pitchBend": {}}` or
 `{"controller": {"number": n}}`. A placement that bends the wheel or holds the sustain pedal

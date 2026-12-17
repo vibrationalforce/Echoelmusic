@@ -26,6 +26,46 @@ private final class KernelInsert: HostedProcessor, @unchecked Sendable {
 final class ExportTests: XCTestCase {
     private let bar = MusicalTime.ticksPerBar(.common)
 
+    func testCapturedTakeSurvivesRightTrimMixerReopenAndBothExports() throws {
+        var take = MIDITake()
+        take.noteOn(pitch: 60, velocity: 96, at: 0)
+        take.noteOff(pitch: 60, at: 480)
+        take.noteOn(pitch: 69, velocity: 80, at: bar)
+        take.noteOff(pitch: 69, at: bar + 480)
+        let recorded = try XCTUnwrap(take.clip(endingAt: 2 * bar, bar: bar))
+        let track = Track(name: "Take", kind: .instrument)
+        let id = ClipID()
+        var song = Project(tempo: 120, tracks: [track])
+        try Command.createClip(track: track.id, id: id, name: "Part", length: recorded.length).apply(to: &song)
+        try Command.addNotes(id, recorded.notes).apply(to: &song)
+        try Command.placeClip(track: track.id, id: PlacementID(), clip: id, start: recorded.start).apply(to: &song)
+        let originalMIDI = MIDIFile.data(for: song)
+        try Command.setClipLength(id, length: bar).apply(to: &song)
+        try Command.setVolume(.track(track.id), db: -6).apply(to: &song)
+        try Command.setPan(.track(track.id), pan: 0.5).apply(to: &song)
+        song = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let shortened = try XCTUnwrap(song.track(track.id)?.clips.first)
+        let cut = try MIDIFileImport.read(MIDIFile.data(for: song))
+        XCTAssertEqual(cut.tracks.flatMap(\.notes).map(\.pitch), [60])
+        let cutMix = OfflineRender.render(song, sampleRate: 48_000, tailSeconds: 0, ringOutSeconds: 0)
+        XCTAssertEqual(cutMix.frameCount, 12_000)
+        for edit in try ClipLength.restoreHiddenMIDI(for: shortened, in: song).get() {
+            try edit.apply(to: &song)
+        }
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let restored = try XCTUnwrap(reopened.track(track.id))
+        XCTAssertEqual(restored.clips.first?.notes, recorded.notes)
+        XCTAssertEqual(restored.mixer.volumeDB, -6)
+        XCTAssertEqual(restored.mixer.pan, 0.5)
+        XCTAssertEqual(MIDIFile.data(for: reopened), originalMIDI)
+        let mix = OfflineRender.render(reopened, sampleRate: 48_000, tailSeconds: 0, ringOutSeconds: 0)
+        XCTAssertEqual(mix.frameCount, 108_000)
+        XCTAssertTrue(mix.right.dropFirst(96_000).contains { abs($0) > 0.001 })
+        let wave = WAVFile.data(left: mix.left, right: mix.right, sampleRate: 48_000)
+        XCTAssertEqual(wave.count, 44 + 108_000 * 6)
+        XCTAssertEqual(String(decoding: wave[8..<12], as: UTF8.self), "WAVE")
+    }
+
     private func oneNoteSong(start: Tick = 0, length: Tick = 960) throws -> Project {
         var project = Project(tempo: 120)
         let track = TrackID(), clip = ClipID()

@@ -114,6 +114,23 @@ extension Project {
                     throw Self.invalid("controls", "two controller changes share an id")
                 }
                 for control in clip.controls { try Command.validate(control, in: clip) }
+                if let hidden = clip.retainedTail {
+                    guard clip.audio == nil, !hidden.notes.isEmpty || !hidden.controls.isEmpty,
+                          hidden.sourceLength > clip.length else {
+                        throw Self.invalid("retainedTail", "missing MIDI or invalid hidden range")
+                    }
+                    try Command.validateLength(hidden.sourceLength)
+                    let bounds = clip.length..<hidden.sourceLength
+                    for note in hidden.notes {
+                        guard noteIDs.insert(note.id).inserted else { throw CommandError.duplicateID(note.id.description) }
+                        try Command.validate(note, startRange: bounds)
+                    }
+                    var controlIDs = Set(clip.controls.map(\.id))
+                    for control in hidden.controls {
+                        guard controlIDs.insert(control.id).inserted else { throw CommandError.duplicateID(control.id.description) }
+                        try Command.validate(control, startRange: bounds)
+                    }
+                }
                 guard clip.audio == nil || clip.controls.isEmpty else {
                     throw Self.invalid("controls", "an audio clip has no controllers")
                 }

@@ -1144,11 +1144,7 @@ extension Command {
         case let .setClipLength(id, length):
             let (t, c) = try project.requireClip(id)
             try Self.validateLength(length)
-            // What starts past the new end is dropped with it, so the clip stays a valid one —
-            // a note left behind would make the song refuse to open (undo brings it back).
-            project.tracks[t].clips[c].length = length
-            project.tracks[t].clips[c].notes.removeAll { $0.start >= length }
-            project.tracks[t].clips[c].controls.removeAll { $0.start >= length }
+            project.tracks[t].clips[c].setPlaybackLength(length)
 
         case let .setClipAudio(id, offset, length):
             let (t, c) = try project.requireClip(id)
@@ -1174,7 +1170,7 @@ extension Command {
             let (t, c) = try project.requireClip(id)
             var clip = project.tracks[t].clips[c]
             guard clip.audio == nil else { throw CommandError.invalidValue(parameter: "clip", reason: "an audio clip has no notes") }
-            var seen = Set(clip.notes.map(\.id))
+            var seen = Set((clip.notes + (clip.retainedTail?.notes ?? [])).map(\.id))
             for note in notes {
                 try Self.validate(note, in: clip)
                 guard seen.insert(note.id).inserted else { throw CommandError.duplicateID(note.id.description) }
@@ -1211,7 +1207,7 @@ extension Command {
             guard clip.audio == nil || controls.isEmpty else {
                 throw CommandError.invalidValue(parameter: "clip", reason: "an audio clip has no controllers")
             }
-            var seen = Set<ControlID>()
+            var seen = Set((clip.retainedTail?.controls ?? []).map(\.id))
             for control in controls {
                 try Self.validate(control, in: clip)
                 guard seen.insert(control.id).inserted else { throw CommandError.duplicateID(control.id.description) }
@@ -1254,6 +1250,7 @@ extension Command {
             let placement = project.tracks[t].placements[p]
             guard let c = project.tracks[t].clipIndex(placement.clip) else { throw CommandError.unknownClip(placement.clip) }
             let clip = project.tracks[t].clips[c]
+            try Self.requireExposedMIDI(clip)
             guard cut > placement.start, cut < placement.start + clip.length else {
                 throw CommandError.invalidValue(parameter: "at", reason: "must lie inside the placed clip, after its first tick")
             }
@@ -1288,6 +1285,7 @@ extension Command {
                 guard let clip = track.clips.first(where: { $0.id == placement.clip }) else {
                     throw CommandError.unknownClip(placement.clip)
                 }
+                try Self.requireExposedMIDI(clip)
                 parts.append((placement, clip))
             }
             guard let first = parts.min(by: { $0.placement.start < $1.placement.start }) else {
@@ -1642,25 +1640,40 @@ extension Command {
         }
     }
 
+    static func requireExposedMIDI(_ clip: Clip) throws {
+        guard clip.retainedTail == nil else {
+            throw CommandError.invalidValue(parameter: "clip",
+                                            reason: "restore the hidden MIDI with Clip Length before this edit")
+        }
+    }
+
     static func validate(_ control: ControlChange, in clip: Clip) throws {
+        try validate(control, startRange: 0..<max(0, clip.length))
+    }
+
+    static func validate(_ control: ControlChange, startRange: Range<Tick>) throws {
         guard control.isValid else {
             throw CommandError.invalidValue(parameter: "controls",
                                             reason: "a bend is 0…16383; a controller is 0…119 with a value of 0…127")
         }
-        guard control.start >= 0, control.start < clip.length else {
-            throw CommandError.invalidValue(parameter: "start", reason: "must lie inside the clip (0…\(clip.length - 1))")
+        guard startRange.contains(control.start) else {
+            throw CommandError.invalidValue(parameter: "start", reason: "must lie inside the clip (\(startRange.lowerBound)…\(startRange.upperBound - 1))")
         }
     }
 
     static func validate(_ note: Note, in clip: Clip) throws {
+        try validate(note, startRange: 0..<max(0, clip.length))
+    }
+
+    static func validate(_ note: Note, startRange: Range<Tick>) throws {
         guard Note.pitchRange.contains(note.pitch) else {
             throw CommandError.invalidValue(parameter: "pitch", reason: "must be within \(Note.pitchRange)")
         }
         guard Note.velocityRange.contains(note.velocity) else {
             throw CommandError.invalidValue(parameter: "velocity", reason: "must be within \(Note.velocityRange)")
         }
-        guard note.start >= 0, note.start < clip.length else {
-            throw CommandError.invalidValue(parameter: "start", reason: "must lie inside the clip (0…\(clip.length - 1))")
+        guard startRange.contains(note.start) else {
+            throw CommandError.invalidValue(parameter: "start", reason: "must lie inside the clip (\(startRange.lowerBound)…\(startRange.upperBound - 1))")
         }
         if let points = note.pitchBends {
             var last: Tick = -1

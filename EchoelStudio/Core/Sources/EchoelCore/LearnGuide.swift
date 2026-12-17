@@ -23,7 +23,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     case monitor, useTheWholeTake, unfoldTakes
     // The track editor, and its length menu at the bottom.
     case notes, steps, sound, done, quantize, chords
-    case length, repeatTheClipTo, setTheLengthTo
+    case length, repeatTheClipTo, setTheLengthTo, restoreHiddenMIDI
     // Session.
     case addScene, stopAll, backToArrangement, launchQuantization
     // The Sound page.
@@ -116,6 +116,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .length: "Length"
         case .repeatTheClipTo: "Repeat the Clip to"
         case .setTheLengthTo: "Set the Length to"
+        case .restoreHiddenMIDI: "Restore Hidden MIDI"
         case .addScene: "Add Scene"
         case .stopAll: "Stop All"
         case .backToArrangement: "Back to Arrangement"
@@ -332,7 +333,7 @@ public enum LearnGuide {
             summary: "Repeat a short clip into a longer part, or set its length.",
             paragraphs: [
                 "Open a clip in the editor: tap an instrument track in “Tracks”, or touch and hold a clip in “Arrange” for “Edit Notes”. The “Length” menu at the bottom of the editor shows how many bars the clip lasts.",
-                "“Repeat the Clip to” repeats what the clip holds until it is 2, 4, 8 or 16 bars long, so a one-bar beat becomes sixteen bars of that beat; a note that rang past the old end is cut there in every copy, so the repeat sounds as the clip did. “Set the Length to” sets the length outright: longer adds empty bars, shorter drops what starts past the new end. Each is one undo step.",
+                "“Repeat the Clip to” repeats what the clip holds until it is 2, 4, 8 or 16 bars long, so a one-bar beat becomes sixteen bars of that beat; a note that rang past the old end is cut there in every copy, so the repeat sounds as the clip did. “Set the Length to” changes what plays without removing MIDI. A shorter end hides the rest; lengthen the clip or choose “Restore Hidden MIDI” to hear it again, even after reopening the song. Each change is one undo step.",
                 "A length that would run into the next clip on the track is dimmed, and the menu says why. Before repeating notes played in by hand, “Quantize” beside “Chords” on the “Notes” page puts them on the grid.",
             ],
             paths: [[.tracks, .length, .repeatTheClipTo], [.arrange, .editNotes, .length]],

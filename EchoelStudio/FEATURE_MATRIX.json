@@ -1143,7 +1143,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/ClipEditorView.swift:599 Lasso tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests, AutomationPointEditsTests",
+        "found": "entry=App/Views/ClipEditorView.swift:611 Lasso tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests, AutomationPointEditsTests",
         "remaining": "keyboard bindings untested"
       },
       "dimensions": {
@@ -7345,7 +7345,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:660, App/Views/ClipEditorView.swift:888",
+        "found": "door=App/Views/ClipEditorView.swift:672, App/Views/ClipEditorView.swift:900",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-148",
@@ -7982,7 +7982,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1379, App/Views/ArrangeView.swift:1383",
+        "found": "door=App/Views/ArrangeView.swift:1385, App/Views/ArrangeView.swift:1389",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-161",
@@ -8031,7 +8031,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1766",
+        "found": "door=App/Views/ArrangeView.swift:1772",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-162",
@@ -9028,7 +9028,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:626, App/Views/ClipEditorView.swift:1450",
+        "found": "door=App/Views/ClipEditorView.swift:638, App/Views/ClipEditorView.swift:1462",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-182",

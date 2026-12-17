@@ -237,7 +237,7 @@ struct ClipEditorView: View {
     }
 
     /// The clip's length (`ClipLength`): repeat what it holds up to a longer length, or set a
-    /// length outright (longer adds empty bars, shorter drops what starts past the end). A length
+    /// length outright (shorter hides MIDI; a longer end brings those events back). A length
     /// that would run into the next clip on the track is dimmed, and the menu says why.
     private func lengthMenu(_ clip: Clip) -> some View {
         let project = store.project
@@ -250,9 +250,16 @@ struct ClipEditorView: View {
             return nil
         }
         let blocked = ClipLength.choices.compactMap(refused).first
+        let restored = ClipLength.restoreHiddenMIDI(for: clip, in: project)
         let title: String = current.map { "Length " + Self.barsTitle($0) } ?? "Length"
         return Menu {
-            if !clip.notes.isEmpty, !longer.isEmpty {
+            if clip.retainedSourceLength != nil {
+                if case .failure(let refusal) = restored { Text(refusal.text) }
+                else {
+                    Button(StudioPlace.restoreHiddenMIDI.title, systemImage: "arrow.uturn.backward") { restoreMIDI(clip) }
+                }
+                Text("Events past the end are still saved. Lengthen the clip to hear them again.")
+            } else if !clip.notes.isEmpty, !longer.isEmpty {
                 Section("Repeat the Clip to") {
                     ForEach(longer, id: \.self) { bars in
                         Button(Self.barsTitle(bars)) { setLength(of: clip.id, bars: bars, repeating: true) }
@@ -282,14 +289,19 @@ struct ClipEditorView: View {
                 .labelStyle(.titleAndIcon)
         }
         .accessibilityLabel("Clip Length")
-        .accessibilityValue(current.map(Self.barsTitle) ?? "not whole bars")
+        .accessibilityValue((current.map(Self.barsTitle) ?? "not whole bars")
+                            + (clip.retainedSourceLength != nil ? ", hidden MIDI retained" : ""))
     }
 
     private func setLength(of clip: ClipID, bars: Int, repeating: Bool) {
         guard case .success(let commands) = ClipLength.commands(for: clip, bars: bars, repeating: repeating,
                                                                 in: store.project) else { return }
+        performLength(commands, title: repeating ? "Repeat Clip" : "Clip Length")
+    }
+
+    private func performLength(_ commands: [Command], title: String) {
         do {
-            try store.perform(commands, title: repeating ? "Repeat Clip" : "Clip Length")
+            try store.perform(commands, title: title)
         } catch {
             Theme.Accessibility.announce(Announcement("The clip's length could not be changed.", priority: .urgent))
         }
@@ -1470,5 +1482,17 @@ final class NoteClipboard {
     func hold(_ notes: [Note], from clip: ClipID) {
         self.notes = notes
         source = clip
+    }
+}
+
+private extension ClipEditorView {
+    func restoreMIDI(_ clip: Clip) {
+        switch ClipLength.restoreHiddenMIDI(for: clip, in: store.project) {
+        case .success(let commands):
+            guard !commands.isEmpty else { return }
+            performLength(commands, title: StudioPlace.restoreHiddenMIDI.title)
+        case .failure(let refusal):
+            Theme.Accessibility.announce(Announcement(refusal.text, priority: .urgent))
+        }
     }
 }

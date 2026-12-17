@@ -265,7 +265,7 @@ final class RecordController {
     func beginBioPan(_ track: TrackID) {
         guard case .none = takePhase else { return }
         guard engine.isPlaying, !engine.countsIn, engine.activeLoop == nil,
-              let capture = BioPanCapture(track: track, in: store.project),
+              let capture = BioPanCapture(track: track, in: store.project, outputGeneration: engine.outputBreaks),
               engine.modulation.shareableValue(capture.source) != nil else {
             bioPanMessage = "Play without a loop and use a measuring camera or strap source routed to stereo pan. Existing automation is protected."
             return
@@ -284,6 +284,8 @@ final class RecordController {
 
     private func sampleBioPan() {
         guard var take = bioPanTake else { return }
+        let output = engine.outputBreaks
+        guard take.capture.acceptsOutput(output) else { finishBioPan(); return }
         guard engine.isPlaying, !engine.countsIn, engine.activeLoop == nil,
               take.generation == store.documentGeneration,
               take.capture.matches(track: take.track, in: store.project),
@@ -310,7 +312,7 @@ final class RecordController {
         }
         let tick = Tick(timing.tick.rounded(.down))
         guard tick > 0 else { return }
-        guard take.capture.sample(level, at: tick) else { finishBioPan(); return }
+        guard take.capture.sample(level, at: tick, outputGeneration: output) else { finishBioPan(); return }
         take.last = (timing.tick, now, wraps)
         bioPanTake = take
     }
@@ -326,14 +328,19 @@ final class RecordController {
             bioPanMessage = "Recording not saved because the song or mapping changed."
             return
         }
+        let outputChanged = !take.capture.acceptsOutput(engine.outputBreaks)
         let commands = take.capture.commands()
         guard !commands.isEmpty else {
-            bioPanMessage = "No moving pan was captured."
+            bioPanMessage = outputChanged ? "Audio setup changed before enough pan was recorded." : "No moving pan was captured."
             return
         }
-        bioPanMessage = documents.attempt(commands, title: "Record Bio Pan")
-            ? "Pan automation saved. The live route is off to avoid doubling."
-            : "Pan automation could not be saved."
+        if documents.attempt(commands, title: "Record Bio Pan") {
+            bioPanMessage = outputChanged
+                ? "Audio setup changed. Pan before the change was saved; the live route is off."
+                : "Pan automation saved. The live route is off to avoid doubling."
+        } else {
+            bioPanMessage = "Pan automation could not be saved."
+        }
     }
 
     func stopRecording() async {

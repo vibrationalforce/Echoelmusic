@@ -11,6 +11,7 @@ public enum ClipLength {
     /// Why a clip cannot take a length.
     public enum Refusal: Error, Equatable, Sendable {
         case audio
+        case restoreHiddenMIDIFirst
         case runsIntoNextClip
         case tooLong
 
@@ -18,6 +19,7 @@ public enum ClipLength {
         public var text: String {
             switch self {
             case .audio: "An audio clip's length is set in Session."
+            case .restoreHiddenMIDIFirst: "Restore the hidden MIDI with Clip Length before repeating."
             case .runsIntoNextClip: "Longer would run into the next clip on this track."
             case .tooLong: "That is longer than a song can hold."
             }
@@ -46,18 +48,34 @@ public enum ClipLength {
     /// controller changes repeat after one another until the new end, so a one-bar beat becomes
     /// sixteen bars of that beat; a note that rang past the old end — where playback cut it — is
     /// cut there in every copy and in the original, so the repeat sounds as the clip did. Longer
-    /// and not repeating, the new bars are empty. Shorter drops what starts past the new end
-    /// (`Command.setClipLength`). Empty when the clip has that length.
+    /// and not repeating, previously hidden events return, with empty time after the source.
+    /// Shorter withholds events from playback without deleting them. Empty when already that length.
     public static func commands(for clip: ClipID, bars: Int, repeating: Bool,
                                 in project: Project) -> Result<[Command], Refusal> {
+        guard bars > 0 else { return .failure(.tooLong) }
+        return commands(for: clip, length: ticks(bars: bars, of: clip, in: project), repeating: repeating, in: project)
+    }
+
+    /// The recovery choice supports a pre-trim end that is not one of the editor's preset bars.
+    public static func restoreHiddenMIDI(for clip: Clip, in project: Project) -> Result<[Command], Refusal> {
+        // A menu can outlive an edit. A stale clip must never shorten an already restored take.
+        guard let location = project.clipLocation(clip.id),
+              let length = project.tracks[location.track].clips[location.clip].retainedSourceLength else {
+            return .success([])
+        }
+        return commands(for: clip.id, length: length, repeating: false, in: project)
+    }
+
+    private static func commands(for clip: ClipID, length: Tick, repeating: Bool,
+                                 in project: Project) -> Result<[Command], Refusal> {
         guard let location = project.clipLocation(clip) else { return .success([]) }
         let track = project.tracks[location.track]
         let held = track.clips[location.clip]
         guard held.audio == nil else { return .failure(.audio) }
-        let length = ticks(bars: bars, of: clip, in: project)
-        guard bars > 0, length > 0, length <= MusicalTime.maximumTick else { return .failure(.tooLong) }
+        guard length > 0, length <= MusicalTime.maximumTick else { return .failure(.tooLong) }
         guard length != held.length else { return .success([]) }
         if length > held.length {
+            guard !repeating || held.retainedTail == nil else { return .failure(.restoreHiddenMIDIFirst) }
             // Each place the clip plays must have room up to the new end: a longer clip would
             // otherwise sound over the clip that follows it.
             for placement in track.placements where placement.clip == clip {
