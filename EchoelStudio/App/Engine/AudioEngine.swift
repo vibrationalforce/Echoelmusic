@@ -207,6 +207,9 @@ final class AudioEngine {
 
     /// The live stream's ear on the master (W14), while a stream runs; nil otherwise. Installed on
     /// the source node — the whole mix, before the interface — and again after every rebuild.
+    // Observable on the main actor so a preview in another window also stops
+    // when the shared engine is reserved for a programme.
+    private(set) var streamReserved = false
     @ObservationIgnored private var streamTap: MasterAudioTap?
     @ObservationIgnored private var tappedNode: AVAudioNode?
     /// The Field's ear on the master for the Chladni plate, while a plate is drawn. It shares the
@@ -218,6 +221,7 @@ final class AudioEngine {
         removeStreamTap()
         streamTap = tap
         preview.reserveForProgram(tap != nil)
+        streamReserved = tap != nil
         installStreamTap()
     }
 

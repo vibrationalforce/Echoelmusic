@@ -123,6 +123,11 @@ struct FilmDirectorView: View {
         Form {
             Group {
                 Section {
+                    NavigationLink("Music Clips") { MusicClipsView() }
+                        .accessibilityHint("Find and preview short excerpts from the arranged video and song mix.")
+                        .accessibilityIdentifier("studio.film.musicClips")
+                }
+                Section {
                     TextField("Describe your film", text: $brief, axis: .vertical)
                     Button("Draft Storyboard with EchoelAI") {
                         launch {

@@ -150,7 +150,7 @@ enum VideoExport {
     /// `ColorGradeCompositor`, the drawing the video window shows it with.
     static func write(segments: [VideoPlan.Segment], files: [MediaID: URL], grades: [RegionID: ColorGrade] = [:],
                       mix: URL?, duration: Double, options: Options, field: FieldOverPicture?,
-                      immersiveFrames: Int? = nil, to url: URL) async throws {
+                      immersiveFrames: Int? = nil, requireCompletePicture: Bool = false, to url: URL) async throws {
         if options.immersive != (immersiveFrames != nil) { throw IAMFMovie.Failure.video }
         if immersiveFrames != nil {
             guard mix == nil, options.codec == .h264, options.shape != .spherical,
@@ -171,17 +171,18 @@ enum VideoExport {
             shots.append(Shot(range: CMTimeRange(start: cursor, end: end), placing: nil))
             cursor = end
         }
+        let strictPicture = requireCompletePicture || immersiveFrames != nil
         for segment in segments {
             try Task.checkCancellation()
             guard let fileURL = files[segment.media] else {
-                if options.shape == .spherical || immersiveFrames != nil { throw ExportError.unreadablePicture }
+                if options.shape == .spherical || strictPicture { throw ExportError.unreadablePicture }
                 continue
             }
-            let asset = AVURLAsset(url: fileURL, options: immersiveFrames == nil ? nil
+            let asset = AVURLAsset(url: fileURL, options: !strictPicture ? nil
                                     : [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let source = try? await asset.loadTracks(withMediaType: .video).first,
                   let loaded = try? await source.load(.naturalSize, .preferredTransform, .timeRange) else {
-                if options.shape == .spherical || immersiveFrames != nil { throw ExportError.unreadablePicture }
+                if options.shape == .spherical || strictPicture { throw ExportError.unreadablePicture }
                 continue
             }
             let (natural, transform, available) = loaded
@@ -196,7 +197,7 @@ enum VideoExport {
             let sourceEnd = CMTimeRangeGetEnd(available)
             var from = requestedStart
             var placementTime = moment(segment.songSeconds)
-            if immersiveFrames != nil {
+            if strictPicture {
                 // Compare on the edit clock. Use the exact native bounds for insertion so
                 // a fractional source frame never extends the read past the actual track.
                 func sample(_ time: CMTime) -> Int64? {
@@ -216,7 +217,7 @@ enum VideoExport {
             }
             let end = CMTimeMinimum(sourceEnd, requestedEnd)
             guard CMTimeCompare(end, from) > 0 else {
-                if immersiveFrames != nil { throw ExportError.unreadablePicture }
+                if strictPicture { throw ExportError.unreadablePicture }
                 continue
             }
             let length = CMTimeSubtract(end, from)
@@ -224,7 +225,7 @@ enum VideoExport {
             do {
                 try picture.insertTimeRange(CMTimeRange(start: from, duration: length), of: source, at: at)
             } catch {
-                if immersiveFrames != nil { throw ExportError.unreadablePicture }
+                if strictPicture { throw ExportError.unreadablePicture }
                 continue
             }
             black(until: at)

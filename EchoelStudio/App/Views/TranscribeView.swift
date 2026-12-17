@@ -15,8 +15,10 @@ struct TranscribeView: View {
 
     @State private var languages: [Locale] = []
     @State private var language = Locale.current.identifier
+    @State private var wordTiming = false
     @State private var job: Task<Void, Never>?
     @State private var outcome: String?
+    @State private var timingUnavailable = false
 
     var body: some View {
         NavigationStack {
@@ -55,7 +57,7 @@ struct TranscribeView: View {
                     Text(source.file.name)
                         .font(Theme.Font.label)
                         .foregroundStyle(Theme.Color.textSecondary)
-                    Text("Turns the speech in this part into subtitles on the timeline. Recognition runs on this device; the audio does not leave it. Subtitles already in this stretch are replaced.")
+                    Text("Speech recognition runs on this device. New subtitles replace overlapping cues. Undo restores them.")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
                     languagePicker
@@ -85,6 +87,12 @@ struct TranscribeView: View {
             }
             .pickerStyle(.menu)
             .disabled(job != nil || outcome != nil)
+            Toggle("Keep word timing", isOn: $wordTiming)
+                .frame(minHeight: Theme.Size.touch)
+                .disabled(job != nil || outcome != nil)
+            Text("Words that share a time stay together. Leave this off for longer, easier-to-read phrases.")
+                .font(Theme.Font.caption)
+                .foregroundStyle(Theme.Color.textSecondary)
         }
     }
 
@@ -102,6 +110,11 @@ struct TranscribeView: View {
                 .font(Theme.Font.body)
                 .foregroundStyle(Theme.Color.text)
             if outcome == SpeechTranscription.Failure.notAllowed.message { OpenSettingsButton() }
+        }
+        if timingUnavailable {
+            Text("This part cannot keep every word timing. Try a shorter part or turn off Keep word timing.")
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Color.warning)
         }
     }
 
@@ -126,6 +139,7 @@ struct TranscribeView: View {
 
     /// Hears the part off the main thread, then writes the cues through the one door.
     private func transcribe() {
+        timingUnavailable = false
         guard let source, let url = documents.mediaURL(source.file) else {
             outcome = "The file is not where the song keeps it; transcribing needs it."
             return
@@ -134,16 +148,32 @@ struct TranscribeView: View {
         let start = Double(source.region.offset) / rate, length = Double(source.region.length) / rate
         let locale = Locale(identifier: language)
         let project = store.project
-        let origin = project.tempoMap.seconds(at: source.region.start)
+        let generation = store.documentGeneration
+        let map = project.tempoMap
+        let origin = map.seconds(at: source.region.start)
+        let keepWords = wordTiming
         // A part that follows the tempo plays its file faster or slower: its speech lands stretched.
-        var scale = 1.0
+        let scale: Double
         if source.region.warpBPM != nil, let stop = Arranging.end(of: source.region, in: project), length > 0 {
-            let played = project.tempoMap.seconds(at: stop) - origin
-            if played.isFinite, played > 0 { scale = played / length }
+            let played = map.seconds(at: stop) - origin
+            scale = played.isFinite && played > 0 ? played / length : 1
+        } else {
+            scale = 1
         }
         job = Task {
-            let hearing = Task.detached(priority: .userInitiated) { () async throws -> [Subtitles.Word] in
-                try await SpeechTranscription.words(of: url, from: start, length: length, locale: locale)
+            let hearing = Task.detached(priority: .userInitiated) { () async throws -> [SubtitleCue]? in
+                let words = try await SpeechTranscription.words(of: url, from: start, length: length, locale: locale)
+                try Task.checkCancellation()
+                let timed: [Subtitles.TimedText]
+                if keepWords {
+                    guard let runs = Subtitles.wordCues(from: words, duration: length) else { return nil }
+                    timed = runs
+                } else {
+                    timed = Subtitles.cues(from: words)
+                }
+                let cues = Subtitles.placed(timed, at: origin, scale: scale, tempoMap: map)
+                guard !keepWords || cues.count == timed.count else { return nil }
+                return cues
             }
             let result = await withTaskCancellationHandler { await hearing.result } onCancel: { hearing.cancel() }
             job = nil
@@ -152,9 +182,17 @@ struct TranscribeView: View {
             case .failure(let error):
                 if error is CancellationError { return }
                 outcome = (error as? SpeechTranscription.Failure)?.message ?? SpeechTranscription.Failure.recognizer.message
-            case .success(let words):
-                let cues = Subtitles.placed(Subtitles.cues(from: words), at: origin, scale: scale,
-                                            tempoMap: store.project.tempoMap)
+            case .success(let resultCues):
+                guard let cues = resultCues else {
+                    timingUnavailable = true
+                    return
+                }
+                guard generation == store.documentGeneration, let current = self.source,
+                      current.file == source.file, current.region == source.region,
+                      store.project.tempoMap == map, store.project.subtitles == project.subtitles else {
+                    outcome = "The song changed while listening. No subtitles were added. Transcribe the part again."
+                    return
+                }
                 guard !cues.isEmpty else {
                     outcome = "No speech was heard in this part."
                     return

@@ -50,17 +50,17 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "revision": "752cb2a0f83aa2451f1d34b0418ff3b40143d883",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "55d861c733632a957dede3590eb8c1976937ea615b15a6c72bc4edbf565d2dbf",
-    "anchor": "Button(\"Export Film with Song Mix\")",
+    "sha256": "15dd1f4b9a7782956cd6f1aa3ba8f26b3a59c7ab472941f65c38848a4f8bd383",
+    "anchor": "NavigationLink(\"Music Clips\")",
     "title": [
-      "Film and sound",
-      "Film und Ton"
+      "Film, sound and music clips",
+      "Film, Ton und Musikclips"
     ],
     "summary": [
-      "In Film Director, arrange shots and export a film with the song mix. Device and format acceptance is tracked separately.",
-      "Im Film Director lassen sich Einstellungen anordnen und als Film mit Songmix exportieren. Die Abnahme hängt von Gerät und Format ab."
+      "In builds with Music Clips, open Film Director to plan Reels from arranged video. Review the bars, render a preview and choose what to share. Subtitles are separate files.",
+      "In Versionen mit Music Clips kannst du im Film Director Reels aus deinem Video im Arrangement planen. Prüfe die Takte und die Vorschau. Du entscheidest, was du teilst. Untertitel sind separate Dateien."
     ]
   },
   {
