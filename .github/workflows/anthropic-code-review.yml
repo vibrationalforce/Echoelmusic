@@ -1,46 +1,68 @@
-name: Review public Studio excerpts with Claude
+name: Review public Swift excerpts with Claude
 
 on:
   workflow_dispatch:
     inputs:
+      operation:
+        description: Review the submitted task, enqueue only, review the next queued task, or inspect the budget
+        type: choice
+        options: [review, enqueue, next, status]
+        default: review
+      repository:
+        description: Participating public repository for review or enqueue
+        type: string
+        default: vibrationalforce/Echoelmusic
       revision:
-        description: Full commit SHA in Echoelmusic
-        required: true
+        description: Full commit SHA for review or enqueue
         type: string
       excerpts:
-        description: Up to six comma-separated EchoelStudio Swift paths with inclusive line ranges (path.swift:10-45)
-        required: true
+        description: Up to six public Swift ranges, e.g. EchoelStudio/Core/File.swift:10-45
         type: string
       focus:
-        description: Public engineering question about these public excerpts
-        required: true
+        description: Public engineering question (recorded in the public budget ledger)
         type: string
+      priority:
+        description: Blockers first, then regressions and improvements
+        type: choice
+        options: [regression, blocker, improvement]
+        default: regression
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   review:
     if: github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
           sparse-checkout: |
             /.github/scripts/anthropic_code_review.py
+            /.github/scripts/fable_budget.py
             /.github/scripts/test_anthropic_code_review.py
+            /.github/scripts/test_fable_budget.py
           sparse-checkout-cone-mode: false
-      - name: Check request handling offline
-        run: python3 -I -m unittest discover -s .github/scripts -p test_anthropic_code_review.py
-      - name: Read public excerpts at the requested revision
+      - name: Check request handling and budget offline
+        run: |
+          python3 -I -m unittest discover -s .github/scripts -p test_anthropic_code_review.py
+          python3 -I -m unittest discover -s .github/scripts -p test_fable_budget.py
+      - name: Prepare public excerpts and select the queued review
         env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REVIEW_OPERATION: ${{ inputs.operation || 'review' }}
+          REVIEW_REPOSITORY: ${{ inputs.repository || 'vibrationalforce/Echoelmusic' }}
           REVIEW_REVISION: ${{ inputs.revision }}
           REVIEW_EXCERPTS: ${{ inputs.excerpts }}
           REVIEW_FOCUS: ${{ inputs.focus }}
+          REVIEW_PRIORITY: ${{ inputs.priority || 'regression' }}
         run: python3 -I .github/scripts/anthropic_code_review.py prepare
-      - name: Ask Claude once
+      - name: Reserve from the central budget and ask Claude once
+        if: inputs.operation != 'enqueue' && inputs.operation != 'status'
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python3 -I .github/scripts/anthropic_code_review.py review
