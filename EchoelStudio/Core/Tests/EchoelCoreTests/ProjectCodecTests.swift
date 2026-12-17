@@ -27,6 +27,20 @@ final class ProjectCodecTests: XCTestCase {
         XCTAssertEqual(decoded, project)
     }
 
+    func testTempoGesturesKeepFractionalBPMThroughSaveAndReopen() throws {
+        var project = try sampleProject()
+        let start = 128.234375
+        try Command.setTempo(bpm: start).apply(to: &project)
+        let nudged = Tempo.adjusted(project.tempo, by: 1)
+        XCTAssertEqual(nudged, 129.234375)
+        let dragged = Tempo.adjusted(nudged, by: -0.1875)
+        try Command.setTempo(bpm: dragged).apply(to: &project)
+        let decoded = try ProjectCodec.decode(ProjectCodec.encode(project))
+        XCTAssertEqual(decoded.tempo, 129.046875)
+        XCTAssertEqual(Tempo.adjusted(20.1, by: -1), Tempo.range.lowerBound)
+        XCTAssertEqual(Tempo.adjusted(998.9, by: 1), Tempo.range.upperBound)
+    }
+
     func testTheSameProjectAlwaysProducesTheSameBytes() throws {
         let project = try sampleProject()
         XCTAssertEqual(try ProjectCodec.encode(project), try ProjectCodec.encode(project))

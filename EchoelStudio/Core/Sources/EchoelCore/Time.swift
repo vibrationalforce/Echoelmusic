@@ -52,4 +52,9 @@ public struct TimeSignature: Codable, Hashable, Sendable {
 public enum Tempo {
     public static let range: ClosedRange<Double> = 20...999
     public static let defaultBPM: Double = 120
+
+    /// Continuous tempo edits preserve the stored precision. Presentation can round separately.
+    public static func adjusted(_ bpm: Double, by delta: Double) -> Double {
+        Swift.min(Swift.max(bpm + delta, range.lowerBound), range.upperBound)
+    }
 }

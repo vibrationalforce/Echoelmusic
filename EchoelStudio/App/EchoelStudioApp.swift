@@ -91,6 +91,7 @@ struct EchoelStudioApp: App {
         engine.beforeRateChange = { [weak store, weak engine, weak recording, weak phoneMotion] in
             guard let store, let engine else { return nil }
             phoneMotion?.finishMotionTake()
+            recording?.finishBioPan()
             recording?.endMIDITake()
             engine.plugins.store(into: store)
             return store.project
@@ -98,9 +99,10 @@ struct EchoelStudioApp: App {
         // Play starts a fresh status line: the last export's loudness is no longer news.
         engine.onPlay = { [weak documents] in documents?.playStarted() }
         // Opening another song saves this one first, with the plugins' settings in it.
-        documents.beforeLeavingSong = { [weak store, weak engine, weak phoneMotion] in
+        documents.beforeLeavingSong = { [weak store, weak engine, weak phoneMotion, weak recording] in
             guard let store, let engine else { return }
             phoneMotion?.finishMotionTake()
+            recording?.finishBioPan()
             engine.plugins.store(into: store)
         }
         // A control moved in a plugin's own interface: the learn target while learning, else written.

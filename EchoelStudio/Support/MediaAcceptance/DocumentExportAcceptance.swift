@@ -50,7 +50,11 @@ import Foundation
         let media = MediaFile(name: "Tone", path: "Media/input.wav", frameCount: frames, sampleRate: 48_000)
         let track = Track(name: "Moving source", kind: .audio,
                           regions: [AudioRegion(media: media.id, start: 0, length: frames)])
-        var song = Project(name: "Directional", tempo: 120, tracks: [track], media: [media])
+        let chart = MediaFile(name: "Chart", path: "Media/chart.mp4", frameCount: 96_000,
+                              sampleRate: 48_000, kind: .video)
+        let picture = Track(name: "Picture", kind: .video,
+                            regions: [AudioRegion(media: chart.id, start: 0, length: chart.frameCount)])
+        var song = Project(name: "Directional", tempo: 120, tracks: [track, picture], media: [media, chart])
         let points = [AutomationPoint(tick: 0, value: -1), .init(tick: 900, value: -1),
                       .init(tick: 1_020, value: 1), .init(tick: 2_000, value: 1)]
         try Command.setAutomation(.pan(track.id), points: points).apply(to: &song)
@@ -58,16 +62,50 @@ import Foundation
         try library.write(song, to: package)
         let input = package.appendingPathComponent(media.path)
         try FileManager.default.createDirectory(at: input.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let tone = (0..<frames).map { Float(sin(Double($0) * 2 * .pi * 500 / 48_000)) * 0.28 }
+        try FileManager.default.copyItem(at: root.appendingPathComponent("source.mp4"),
+                                         to: package.appendingPathComponent(chart.path))
+        var tone = (0..<frames).map { Float(sin(Double($0) * 2 * .pi * 500 / 48_000)) * 0.28 }
+        // Five complete periods at double amplitude align with the first picture cue (frame 12).
+        for i in 19_200..<19_680 { tone[i] *= 2 }
         try WAVFile.data(left: tone, right: tone, sampleRate: 48_000).write(to: input)
         let store = ProjectStore(project: Project(name: "Empty"))
         let documents = DocumentController(store: store, directory: directory)
+        let plugins = PluginHost()
         guard documents.open(package), store.project == song,
-              let url = await documents.exportImmersive(.iamf, plugins: PluginHost()) else {
+              let url = await documents.exportImmersive(.iamf, plugins: plugins) else {
             throw NSError(domain: "MediaAcceptance.IAMF", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "Could not reopen and export the IAMF song."])
         }
-        try FileManager.default.copyItem(at: url, to: root.appendingPathComponent("Directional.iamf"))
+        let raw = root.appendingPathComponent("Directional.iamf")
+        try FileManager.default.copyItem(at: url, to: raw)
+
+        // Same project, different delivery. The raw export keeps its trim. The movie must
+        // render to 93 video frames / 155 whole IAMF units and preserve the first share.
+        var options = VideoExport.Options()
+        options.immersive = true
+        options.shape = .landscape
+        options.fit = .fit
+        options.loudness = .off
+        // Unsupported combinations must fail before rendering. Never return an AAC fallback.
+        var hevc = options, sphere = options, excerpt = options, normalized = options
+        hevc.codec = .hevc
+        sphere.shape = .spherical
+        excerpt.range = 0...960
+        normalized.loudness = .minus14
+        for rejected in [hevc, sphere, excerpt, normalized] {
+            guard await documents.exportVideo(plugins: plugins, options: rejected) == nil,
+                  documents.lastError != nil, !documents.isExporting else {
+                throw NSError(domain: "MediaAcceptance.IAMFMovie", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Unsupported immersive settings did not fail cleanly."])
+            }
+        }
+        guard let movie = await documents.exportVideo(plugins: plugins, options: options),
+              movie.pathExtension == "mp4", !documents.isExporting, documents.lastError == nil,
+              FileManager.default.contentsEqual(atPath: url.path, andPath: raw.path) else {
+            throw NSError(domain: "MediaAcceptance.IAMFMovie", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "Missing movie or changed IAMF share."])
+        }
+        try FileManager.default.copyItem(at: movie, to: root.appendingPathComponent("Directional.mp4"))
     }
 
     /// Import independent stereo recordings at song start, save, reopen, and export a dry

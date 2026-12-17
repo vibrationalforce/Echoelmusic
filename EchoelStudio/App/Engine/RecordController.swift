@@ -1,5 +1,6 @@
 import EchoelCore
 import EchoelEngine
+import Darwin
 import Foundation
 import Observation
 
@@ -40,7 +41,7 @@ final class RecordController {
     /// A take records now, audio or MIDI (a count-in included).
     var isRecording: Bool {
         switch takePhase {
-        case .audio, .midi: true
+        case .audio, .midi, .bioPan: true
         case .none, .committing: false
         }
     }
@@ -67,6 +68,7 @@ final class RecordController {
         case none
         /// An audio take onto `track`, into `file`.
         case audio([DocumentController.RecordingLane])
+        case bioPan
         /// A MIDI take onto the instrument track `track`, begun at `start` on the engine's two
         /// clocks: its passes of the loop are counted from there. `latency` is the output latency
         /// in samples at its start, the output's measured offset included — read then, as an audio
@@ -96,12 +98,14 @@ final class RecordController {
         // here, against the engine core it was played on: on a rate change a new core replaces
         // that one as soon as this returns.
         engine.onPausedFromOutside = { [weak self] in
+            self?.finishBioPan()
             self?.endMIDITake()
             Task {
                 await self?.stopRecording()
                 await self?.inputOpensForUnseenSong()
             }
         }
+        engine.beforeSeek = { [weak self] in self?.finishBioPan() }
         // The audio is back — after a call, the background, a reset or a failed start: a song
         // that monitors always and waited for it opens its input now, where it stands.
         engine.onAudioBack = { [weak self] in
@@ -243,6 +247,102 @@ final class RecordController {
         if !engine.isPlaying { engine.playForRecording() }
     }
 
+    private(set) var bioPanMessage: String?
+    var isRecordingBioPan: Bool {
+        if case .bioPan = takePhase { return true }
+        return false
+    }
+    @ObservationIgnored private var bioPanTask: Task<Void, Never>?
+    @ObservationIgnored private var bioPanTake: BioPanTake?
+
+    private struct BioPanTake {
+        let track: TrackID
+        let generation: Int
+        var capture: BioPanCapture
+        var last: (tick: Double, time: Double, wraps: Int64)?
+    }
+
+    func beginBioPan(_ track: TrackID) {
+        guard case .none = takePhase else { return }
+        guard engine.isPlaying, !engine.countsIn, engine.activeLoop == nil,
+              let capture = BioPanCapture(track: track, in: store.project, outputGeneration: engine.outputBreaks),
+              engine.modulation.shareableValue(capture.source) != nil else {
+            bioPanMessage = "Play without a loop and use a measuring camera or strap source routed to stereo pan. Existing automation is protected."
+            return
+        }
+        bioPanTake = .init(track: track, generation: store.documentGeneration, capture: capture)
+        takePhase = .bioPan
+        bioPanMessage = "Recording pan only. Stop to save the editable lane."
+        bioPanTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isRecordingBioPan else { return }
+                self.sampleBioPan()
+                try? await Task.sleep(for: .milliseconds(33))
+            }
+        }
+    }
+
+    private func sampleBioPan() {
+        guard var take = bioPanTake else { return }
+        let output = engine.outputBreaks
+        guard take.capture.acceptsOutput(output) else { finishBioPan(); return }
+        guard engine.isPlaying, !engine.countsIn, engine.activeLoop == nil,
+              take.generation == store.documentGeneration,
+              take.capture.matches(track: take.track, in: store.project),
+              let level = engine.modulation.shareableValue(take.capture.source) else {
+            finishBioPan()
+            return
+        }
+        let host = mach_absolute_time()
+        guard let timing = engine.soundingPosition(atHostTime: host), timing.tick.isFinite,
+              timing.tick >= 0, timing.tick < Double(MusicalTime.maximumTick),
+              let rate = engine.sampleRate, timing.samplesPerTick > 0 else {
+            if take.last != nil { finishBioPan() }
+            return
+        }
+        let now = engine.hostSeconds(host), wraps = engine.loopWrapCount
+        if let last = take.last {
+            let elapsed = now - last.time
+            let travelled = timing.tick - last.tick
+            guard elapsed <= 0.25, wraps == last.wraps, travelled >= 0,
+                  travelled <= (elapsed + 0.05) * rate / timing.samplesPerTick else {
+                finishBioPan()
+                return
+            }
+        }
+        let tick = Tick(timing.tick.rounded(.down))
+        guard tick > 0 else { return }
+        guard take.capture.sample(level, at: tick, outputGeneration: output) else { finishBioPan(); return }
+        take.last = (timing.tick, now, wraps)
+        bioPanTake = take
+    }
+
+    func finishBioPan() {
+        guard let take = bioPanTake else { return }
+        bioPanTask?.cancel()
+        bioPanTask = nil
+        bioPanTake = nil
+        takePhase = .none
+        guard take.generation == store.documentGeneration,
+              take.capture.matches(track: take.track, in: store.project) else {
+            bioPanMessage = "Recording not saved because the song or mapping changed."
+            return
+        }
+        let outputChanged = !take.capture.acceptsOutput(engine.outputBreaks)
+        let commands = take.capture.commands()
+        guard !commands.isEmpty else {
+            bioPanMessage = outputChanged ? "Audio setup changed before enough pan was recorded." : "No moving pan was captured."
+            return
+        }
+        if documents.attempt(commands, title: "Record Bio Pan") {
+            bioPanMessage = outputChanged
+                ? "Audio setup changed. Pan before the change was saved; the live route is off."
+                : "Pan automation saved. The live route is off to avoid doubling."
+        } else {
+            bioPanMessage = "Pan automation could not be saved."
+        }
+    }
+
     func stopRecording() async {
         if let ended = await takeEnds() { await land(ended) }
     }
@@ -259,6 +359,7 @@ final class RecordController {
     /// transport's Stop does not wait for that.
     private func takeEnds() async -> EndedTake? {
         guard isRecording else { return nil }
+        if isRecordingBioPan { finishBioPan(); return nil }
         engine.mpe.stopLiveThru()
         // Record or Stop pressed while the count-in still clicks: nothing was recorded, and the
         // song does not start.
@@ -311,6 +412,8 @@ final class RecordController {
             for lane in lanes { documents.discardEmptyTake(lane.file) }
         case .none, .committing:
             break
+        case .bioPan:
+            finishBioPan()
         }
     }
 

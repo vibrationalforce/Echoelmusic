@@ -58,6 +58,28 @@ final class IAMFExportTests: XCTestCase {
         return (plan, [stem])
     }
 
+    func testFieldMeterGetsOnlyRealSamplesAndDoesNotChangeTheScene() throws {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        let (plan, stems) = try fixture(1937, directory: work)
+        let raw = work.appendingPathComponent("audio.iamf")
+        let movie = work.appendingPathComponent("metered.iamf")
+        var blocks: [Int] = []
+        var audible = false
+        _ = try IAMFExport.assemble(plan, title: "Test", partFiles: stems, frameCount: 1937, to: raw)
+        _ = try IAMFExport.assemble(plan, title: "Test", partFiles: stems, frameCount: 1937, to: movie) { l, r in
+            XCTAssertEqual(l.count, r.count)
+            XCTAssertTrue(l.allSatisfy { $0.isFinite } && r.allSatisfy { $0.isFinite })
+            if l.contains(where: { $0 != 0 }) { audible = true }
+            blocks.append(l.count)
+        }
+        XCTAssertEqual(blocks, [960, 960, 17])
+        XCTAssertTrue(audible)
+        XCTAssertEqual(try Data(contentsOf: raw), try Data(contentsOf: movie))
+    }
+
     func testTailTrimsEveryACNStreamAndKeepsTheSilentLastStream() throws {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

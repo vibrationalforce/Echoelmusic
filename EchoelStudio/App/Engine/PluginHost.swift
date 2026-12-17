@@ -87,7 +87,7 @@ final class PluginHost {
     /// Whether `offlineUnits` made units since the last `restoreLiveUnits`.
     @ObservationIgnored private(set) var madeOfflineUnits = false
     @ObservationIgnored private var requests: [Slot: Request] = [:]
-    @ObservationIgnored private var failed: [Slot: PluginComponent] = [:]
+    @ObservationIgnored private var failed: [Slot: PluginLoadFailure<PluginComponent>] = [:]
     /// The failures the restart limit made: a unit that kept stopping is not tried again by a
     /// change in what is installed.
     @ObservationIgnored private var refused: Set<Slot> = []
@@ -374,7 +374,19 @@ final class PluginHost {
             // creating a second instance of the same unit.
             if request.state != target.state { requests[slot]?.state = target.state }
         }
-        failed = failed.filter { wanted[$0.key]?.component == $0.value }
+        // A format rejection blocks another attempt at that rate, not every future route.
+        // Leave instantiation failures and crash limits sticky across route changes.
+        for (slot, failure) in failed {
+            guard let target = wanted[slot], target.component == failure.component,
+                  !failure.blocks(target.component, at: sampleRate) else { continue }
+            reloads.forget(slot)
+            reloads.stopped(slot, name: target.component.name, component: target.component, cause: .rate)
+            notice = reloads.text
+        }
+        failed = failed.filter { slot, failure in
+            guard let target = wanted[slot] else { return false }
+            return failure.blocks(target.component, at: sampleRate)
+        }
         refused = refused.filter { failed[$0] != nil }
         // A slot no longer wanted, or wanting another plugin, is not loaded again: nothing is said.
         reloads.keep { slot, component in wanted[slot]?.component == component }
@@ -386,7 +398,7 @@ final class PluginHost {
             return false
         }
         for slot in stale { saveProblems[slot] = nil }
-        for (slot, want) in wanted where loaded[slot] == nil && requests[slot] == nil && failed[slot] != want.component {
+        for (slot, want) in wanted where loaded[slot] == nil && requests[slot] == nil && failed[slot] == nil {
             if holdsPlugins, want.component.manufacturer != Self.ownManufacturer {
                 problems[slot] = "Not loaded: Echoelmusic did not finish starting twice, so plugins from other makers wait. Load them from the status line."
                 continue
@@ -466,8 +478,14 @@ final class PluginHost {
             log.info("plugin: allocate \(request.component.name, privacy: .public)")
             try Self.prepare(unit, isEffect: isEffect, sampleRate: request.sampleRate, state: state, clock: clock)
         } catch {
+            let formatRate: Double?
+            if let refusal = error as? UnitPreparation.Failure, case .formatRefused = refusal {
+                formatRate = request.sampleRate
+            } else {
+                formatRate = nil
+            }
             fail(slot, request.component, reason: "\(request.component.name) cannot play in stereo or mono at this sample rate. Choose another plugin, or another audio output.",
-                 detail: error.localizedDescription)
+                 detail: error.localizedDescription, formatRate: formatRate)
             return
         }
         let rate = request.sampleRate
@@ -490,11 +508,12 @@ final class PluginHost {
         onUnitsChanged?()
     }
 
-    /// Not retried until the slot names another plugin or the musician taps Reload Plugin
-    /// (`reload`): every automatic retry would load and fail again.
-    private func fail(_ slot: Slot, _ component: PluginComponent, reason: String, detail: String?) {
+    /// Sticky until the slot changes, a retry is requested, or an explicit format refusal
+    /// is no longer at the active rate. In particular, audio route changes don't retry crashes.
+    private func fail(_ slot: Slot, _ component: PluginComponent, reason: String, detail: String?,
+                      formatRate: Double? = nil) {
         log.error("plugin: \(component.name, privacy: .public) failed — \(detail ?? "", privacy: .public)")
-        failed[slot] = component
+        failed[slot] = PluginLoadFailure(component: component, formatRate: formatRate)
         problems[slot] = reason
         // A unit that stopped and does not come back: the status line says so, not the page alone.
         if reloads.isPending(slot) {
@@ -520,7 +539,7 @@ final class PluginHost {
         // taken back and the slot waits like a reload after a stop, so what happens now is said
         // (loaded again, or why not). Other units' sentences stay. A first load that failed is
         // said on the page only, and nothing in the line changes for it.
-        if let component = failed.removeValue(forKey: slot), notice?.contains(component.name) == true {
+        if let component = failed.removeValue(forKey: slot)?.component, notice?.contains(component.name) == true {
             reloads.forget(slot)
             reloads.stopped(slot, name: component.name, component: component, cause: .crash)
             notice = reloads.text

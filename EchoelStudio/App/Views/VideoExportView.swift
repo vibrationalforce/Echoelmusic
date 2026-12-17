@@ -35,6 +35,17 @@ struct VideoExportView: View {
         NavigationStack {
             Form {
                 exportStatus
+                EchoelSection("Audio") {
+                    Picker("Soundtrack", selection: $options.immersive) {
+                        Text("Stereo · AAC").tag(false)
+                        Text("Immersive · IAMF").tag(true)
+                    }
+                    .disabled(exportTask != nil)
+                    if options.immersive {
+                        NoteText("One spatial track for Eclipsa players. A player without IAMF support may be silent. Use Stereo for a standard social video.")
+                        NoteText("Uses the entire song before master effects. Recorded movement and automation can be heard. Check your film before sharing.")
+                    }
+                }
                 EchoelSection("Frame") {
                     EchoelSegments("Frame", selection: $options.shape, options: shapeOptions)
                     if options.shape == .spherical {
@@ -48,29 +59,34 @@ struct VideoExportView: View {
                     }
                 }
                 fieldSection
-                EchoelSection("Length") {
-                    Picker("Length", selection: $shortSeconds) {
-                        Text("Whole Song").tag(Double?.none)
-                        ForEach(VideoExportPlan.shortFormSeconds, id: \.self) { seconds in
-                            Text("About " + NumberText.string(seconds, decimals: 0, unit: "s")).tag(Double?.some(seconds))
+                if options.immersive {
+                    immersiveSection
+                } else {
+                    EchoelSection("Length") {
+                        Picker("Length", selection: $shortSeconds) {
+                            Text("Whole Song").tag(Double?.none)
+                            ForEach(VideoExportPlan.shortFormSeconds, id: \.self) { seconds in
+                                Text("About " + NumberText.string(seconds, decimals: 0, unit: "s")).tag(Double?.some(seconds))
+                            }
+                        }
+                        if let range = shortRange {
+                            let seconds = VideoExportPlan.seconds(of: range, in: store.project)
+                            NoteText(rangeText(range, seconds: seconds.to - seconds.from))
                         }
                     }
-                    if let range = shortRange {
-                        let seconds = VideoExportPlan.seconds(of: range, in: store.project)
-                        NoteText(rangeText(range, seconds: seconds.to - seconds.from))
+                    EchoelSection("Encoding") {
+                        EchoelSegments("Codec", selection: $options.codec, options: [
+                            SegmentOption(VideoExportPlan.Codec.h264, "H.264"),
+                            SegmentOption(VideoExportPlan.Codec.hevc, "HEVC"),
+                        ])
+                        Picker("Loudness", selection: $options.loudness) {
+                            ForEach(ExportLoudness.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        NoteText("Brings the mix to the chosen loudness with its peaks at or under −1 dBTP: −14 LUFS for social and streaming platforms, −16 LUFS for podcasts, −23 LUFS for broadcast. Off keeps the mix as it plays.")
                     }
-                }
-                EchoelSection("Encoding") {
-                    EchoelSegments("Codec", selection: $options.codec, options: [
-                        SegmentOption(VideoExportPlan.Codec.h264, "H.264"),
-                        SegmentOption(VideoExportPlan.Codec.hevc, "HEVC"),
-                    ])
-                    Picker("Loudness", selection: $options.loudness) {
-                        ForEach(ExportLoudness.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    NoteText("Brings the mix to the chosen loudness with its peaks at or under −1 dBTP: −14 LUFS for social and streaming platforms, −16 LUFS for podcasts, −23 LUFS for broadcast. Off keeps the mix as it plays.")
                 }
             }
+            .disabled(exportTask != nil || documents.isExporting)
             .echoelList()
             // Field Opacity is typed on Echoel's number pad, docked here.
             .numberPadHost()
@@ -95,6 +111,9 @@ struct VideoExportView: View {
         }
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(exportTask != nil || documents.isExporting)
+        .onChange(of: options.immersive) { _, enabled in
+            if enabled && options.shape == .spherical { options.shape = .landscape }
+        }
         .onAppear {
             // The bar the playhead stands in: read once, never observed.
             startBar = Int(clamping: store.project.meterMap.bar(at: Swift.max(0, engine.playheadTick(in: store.project)))) + 1
@@ -116,8 +135,33 @@ struct VideoExportView: View {
 
     /// The frames and the blends by name, for their rows of cells.
     private var shapeOptions: [SegmentOption<VideoExportPlan.Shape>] {
-        VideoExportPlan.Shape.allCases.map { (shape: VideoExportPlan.Shape) -> SegmentOption<VideoExportPlan.Shape> in
+        VideoExportPlan.Shape.allCases.filter { !options.immersive || $0 != .spherical }.map { (shape: VideoExportPlan.Shape) -> SegmentOption<VideoExportPlan.Shape> in
             SegmentOption(shape, shape.title)
+        }
+    }
+
+    private var immersiveSection: some View {
+        EchoelSection("Soundfield rotation") {
+            NoteText("H.264 · 30 fps · 48 kHz · 24-bit AmbiX. Picture and audio end together. Shorter material ends in black or silence, rounded up to the next 100 ms.")
+            angle("Roll", value: $options.rollDegrees, limit: 180)
+            angle("Pitch", value: $options.pitchDegrees, limit: 90)
+            angle("Yaw", value: $options.yawDegrees, limit: 180)
+            Button("Reset Rotation") {
+                options.rollDegrees = 0
+                options.pitchDegrees = 0
+                options.yawDegrees = 0
+            }
+            .disabled(exportTask != nil)
+        }
+    }
+
+    private func angle(_ name: String, value: Binding<Double>, limit: Double) -> some View {
+        VStack(alignment: .leading) {
+            LabeledContent(name, value: "\(Int(value.wrappedValue))°")
+            Slider(value: value, in: -limit...limit, step: 1)
+                .accessibilityLabel(Text(name))
+                .accessibilityValue(Text("\(Int(value.wrappedValue)) degrees"))
+                .disabled(exportTask != nil)
         }
     }
 
@@ -143,7 +187,7 @@ struct VideoExportView: View {
                 if cloudOverlayBlocked {
                     NoteText("Colour Clouds is a standalone look. Choose another look or turn Field Layer off to export this video.", tone: .problem)
                 }
-                NoteText("The Field follows the song's beat, key and mix, with the looks the Field window shows, and the video window shows it as the export will draw it. Body readings are live and not part of the song, so the export leaves them out: two exports of a song with the same looks chosen look the same.")
+                NoteText("The Field follows the song's beat, key and mix, with the looks the Field window shows, and the video window shows it as the export will draw it. The export uses the saved song. No live body reading is needed. Recorded automation can affect the result.")
             }
         }
     }
@@ -168,7 +212,11 @@ struct VideoExportView: View {
     private func export() {
         guard exportTask == nil, !documents.isExporting else { return }
         var chosen = options
-        chosen.range = shortRange
+        chosen.range = options.immersive ? nil : shortRange
+        if chosen.immersive {
+            chosen.codec = .h264
+            chosen.loudness = .off
+        }
         chosen.fieldLayer = fieldLayer
         failure = nil
         exportTask = Task { @MainActor in

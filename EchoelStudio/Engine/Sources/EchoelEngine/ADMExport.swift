@@ -134,6 +134,7 @@ public enum ADMExport {
         var bytes: [UInt8] = []
         _ = try OfflineRender.render(plan.project(for: part), sampleRate: sampleRate, samples: samples, units: units,
                                      effects: effects, masterEffects: preMaster, isolating: part.track, frameCount: frameCount) { left, right, count in
+            try Task.checkCancellation()
             let size = count * 8
             if bytes.count != size { bytes = [UInt8](repeating: 0, count: size) }
             bytes.withUnsafeMutableBufferPointer { out in

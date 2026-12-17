@@ -1136,7 +1136,7 @@ private struct PlacementBlock: View {
                     .padding(.trailing, grips && endsLoop ? 2 * Self.loopGripInset : 0)
             }
             .overlay(alignment: .bottomTrailing) { linkBadge }
-            .overlay(alignment: .leading) { if grips { edgeHandle(.start, color: color) } }
+            .overlay(alignment: .leading) { if grips, clip.retainedSourceLength == nil { edgeHandle(.start, color: color) } }
             .overlay(alignment: .trailing) { if grips { edgeHandle(.end, color: color) } }
             .frame(width: width, height: rowHeight - Theme.Space.s)
         return loopParts(face, color: color, width: width, grips: grips)
@@ -1190,6 +1190,9 @@ private struct PlacementBlock: View {
     }
 
     private func trim(_ edge: Arranging.Edge, byTicks delta: Tick, snap: SnapGrid) {
+        if edge == .start, clip.retainedSourceLength != nil {
+            return ArrangeSpeech.say("Extend the clip end to restore hidden MIDI before trimming the start.")
+        }
         guard let commands = Arranging.trimmed(placement, edge: edge, byTicks: delta, in: track,
                                                project: store.project, snap: snap) else { return }
         documents.attempt(commands, title: "Trim Clip")
@@ -1198,6 +1201,9 @@ private struct PlacementBlock: View {
     /// VoiceOver's trims by one bar, on the bar whatever the magnet says — and what came of it is
     /// said, or why nothing did (audit A3 #6: these actions were silent).
     private func trim(_ edge: Arranging.Edge, bars: Int64) {
+        if edge == .start, clip.retainedSourceLength != nil {
+            return ArrangeSpeech.say("Extend the clip end to restore hidden MIDI before trimming the start.")
+        }
         let from: Tick = edge == .start ? placement.start : placement.start + clip.length
         guard let commands = Arranging.trimmed(placement, edge: edge,
                                                byTicks: Arranging.ticks(movingBars: bars, from: from, meter: meter),

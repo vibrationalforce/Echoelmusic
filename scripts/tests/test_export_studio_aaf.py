@@ -88,6 +88,49 @@ class StudioAAFTests(unittest.TestCase):
                                          (1, 3, 48000, 17))
                         self.assertEqual(w.readframes(17), b"".join(pair[channel] for pair in struct.iter_unpack("<3s3s", pcm)))
 
+    def test_rational_picture_rate_preserves_pcm_cues_and_ceilings(self):
+        for rate, nominal, frames, expected, drop in (
+            ("24000/1001", 24, 32032, 16, False),
+            ("30000/1001", 30, 25626, 17, True),
+            ("60000/1001", 60, 12812, 16, True),
+            ("60000/1001", 60, 12813, 17, False),
+            ("60", 60, 12800, 16, False),
+            ("60", 60, 12801, 17, False),
+        ):
+            with self.subTest(rate=rate, frames=frames, drop=drop):
+                stem = self.stems / "01 Measure.wav"
+                wave_bytes(stem, frames, 11)
+                input_bytes = stem.read_bytes()
+                args = ["pack", self.stems, self.aaf, "--fps", rate, "--start-frame", 18_001]
+                if drop:
+                    args.append("--drop-frame")
+                self.cli(*args)
+                with aaf2.open(str(self.aaf)) as file:
+                    top, = file.content.toplevel()
+                    tc, = [slot for slot in top.slots if slot.media_kind == "Timecode"]
+                    num, _, den = rate.partition("/")
+                    self.assertEqual((tc.edit_rate.numerator, tc.edit_rate.denominator),
+                                     (int(num), int(den or 1)))
+                    self.assertEqual(tc.segment["FPS"].value, nominal)
+                    self.assertEqual(tc.segment["Drop"].value, drop)
+                    self.assertEqual((tc.segment.start, tc.segment.length), (18001, expected))
+                    sound = [slot for slot in top.slots if slot.media_kind == "Sound"]
+                    self.assertEqual([(slot.edit_rate, slot.segment.length) for slot in sound],
+                                     [(48000, frames), (48000, frames)])
+                restored = self.root / f"restored-{rate.replace('/', '_')}-{frames}"
+                stem.unlink()
+                self.cli("unpack", self.aaf, restored)
+                self.assertEqual((restored / stem.name).read_bytes(), input_bytes)
+                self.aaf.unlink()
+
+    def test_rejects_drop_frame_at_incorrect_rate_without_creating_output(self):
+        wave_bytes(self.stems / "01 Snare.wav", 17, 1)
+        for args in (("--fps", "24000/1001", "--drop-frame"), ("--fps", "60", "--drop-frame"),
+                     ("--fps", "29.97"), ("--fps", "30000/0"), ("--start-frame", "-1")):
+            with self.subTest(args=args):
+                self.cli("pack", self.stems, self.aaf, *args, success=False)
+                self.assertFalse(self.aaf.exists())
+
     def test_inconsistent_stems_and_existing_output(self):
         wave_bytes(self.stems/"01 Keys.wav", 17, 23)
         wave_bytes(self.stems/"02 Bass.wav", 18, 31)

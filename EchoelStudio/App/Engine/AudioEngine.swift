@@ -217,6 +217,7 @@ final class AudioEngine {
     func setStreamTap(_ tap: MasterAudioTap?) {
         removeStreamTap()
         streamTap = tap
+        preview.reserveForProgram(tap != nil)
         installStreamTap()
     }
 
@@ -245,9 +246,13 @@ final class AudioEngine {
             DiagnosticLog.app.note("graph: stream tap refused the format")
         }
         let spectrum = listening ? fieldSpectrum : nil
+        let preview = self.preview
+        let token = streamTap != nil ? preview.reserveForProgram(true) : 0
         guard stream != nil || spectrum != nil else { return }
         node.installTap(onBus: 0, bufferSize: 4_096, format: format) { @Sendable buffer, when in
-            stream?(buffer, when)
+            if let stream, when.isHostTimeValid, preview.permitsProgramBuffer(token: token, hostTime: when.hostTime) {
+                stream(buffer, when)
+            }
             spectrum?.receive(buffer)
         }
         tappedNode = node
@@ -1675,7 +1680,11 @@ final class AudioEngine {
         if let project { rest(at: playheadTick(in: project)) }
     }
 
+    /// Finish time-indexed control capture before a hard locate changes its clock.
+    @ObservationIgnored var beforeSeek: (() -> Void)?
+
     func seek(toTick tick: Tick) {
+        beforeSeek?()
         guard let core, let project else { return }
         let sample = TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).sample(at: tick)
         inputPosition?.seek(to: sample, rate: core.sampleRate)
@@ -1694,7 +1703,9 @@ final class AudioEngine {
     /// Moves the playhead to `seconds` of the song's clock time (MTC chase). Any tempo map: the
     /// engine's sample counter is clock time.
     func seek(toSeconds seconds: Double) {
-        guard let core, seconds.isFinite else { return }
+        guard seconds.isFinite else { return }
+        beforeSeek?()
+        guard let core else { return }
         let sample = Int64(Swift.min(Swift.max(seconds, 0), 86_400) * core.sampleRate)
         inputPosition?.seek(to: sample, rate: core.sampleRate)
         core.seek(toSample: sample)
@@ -1780,7 +1791,8 @@ final class AudioEngine {
     /// Plays the calibration's click track through the listening player, on the main pair at
     /// −6 dB, over whatever plays. Nil while no graph runs: nothing would be heard.
     func playOutputCalibration(_ click: OutputOffsetClick) -> UInt64? {
-        guard core != nil, engine.isRunning, let buffer = click.buffer(level: 1) else { return nil }
+        guard !preview.isReservedForProgram, core != nil, engine.isRunning,
+              let buffer = click.buffer(level: 1) else { return nil }
         if listeningBeforeCalibration == nil {
             let gain = Double(preview.gain)
             listeningBeforeCalibration = (gain > 0 ? 20 * Foundation.log10(gain) : PreviewPlayer.levelRange.lowerBound,

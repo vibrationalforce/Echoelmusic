@@ -9,6 +9,7 @@ struct PulseReading: View {
     /// rows show "–" instead: the words need more room than a phone's top row has. VoiceOver says
     /// the words either way.
     var showsWords = true
+    var showsCameraHelp = false
     /// The reading keeps one width whatever it shows, so a word or a number arriving never moves
     /// the bar to another shape: the heart and three digits, or the heart and the longest word.
     @ScaledMetric(relativeTo: .headline) private var numberWidth: CGFloat = Theme.Size.pulseReading
@@ -17,24 +18,63 @@ struct PulseReading: View {
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(HealthHeartRate.self) private var health
+    @Environment(StudioRouter.self) private var router
 
     var body: some View {
-        if strap.isOn {
-            reading(beatsPerMinute: strap.beatsPerMinute, words: Self.words(for: strap.status), label: "Heart rate strap")
-        } else if camera.isOn {
-            reading(beatsPerMinute: camera.beatsPerMinute, words: Self.words(for: camera.status, cue: camera.cue),
-                    label: "Camera pulse")
-        } else if health.isOn {
-            reading(beatsPerMinute: health.beatsPerMinute, words: Self.words(for: health.status), label: "Apple Health pulse")
+        Group {
+            if strap.isOn {
+                reading(beatsPerMinute: strap.beatsPerMinute, words: Self.words(for: strap.status), label: "Heart rate strap")
+            } else if camera.isOn && showsCameraHelp {
+                cameraHelpButton
+            } else if camera.isOn {
+                reading(beatsPerMinute: camera.beatsPerMinute, words: Self.words(for: camera.status, cue: camera.cue),
+                        label: "Camera pulse")
+            } else if health.isOn {
+                reading(beatsPerMinute: health.beatsPerMinute, words: Self.words(for: health.status), label: "Apple Health pulse")
+            } else if showsCameraHelp {
+                // In the mixer, enabling a source also must not change the transport layout.
+                Color.clear.accessibilityHidden(true).allowsHitTesting(false)
+            }
         }
+        .frame(width: showsCameraHelp ? readingWidth + Theme.Space.s : nil,
+               height: showsCameraHelp ? Theme.Size.touch : nil, alignment: .trailing)
+    }
+
+    private var readingWidth: CGFloat { showsWords ? wordsWidth : numberWidth }
+
+    private var cameraHelpButton: some View {
+        let cue = CameraPulseCueLine.line(for: camera.status, cue: camera.cue)
+        let words = Self.words(for: camera.status, cue: camera.cue)
+        return Button {
+            router.sheet = .cameraPulseHelp
+        } label: {
+            face(beatsPerMinute: camera.beatsPerMinute, words: words,
+                 symbol: cue == nil ? "heart.fill" : "questionmark.circle")
+                .frame(minHeight: Theme.Size.touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Camera pulse help")
+        .accessibilityValue(cue ?? spoken(beatsPerMinute: camera.beatsPerMinute, words: words))
+        .accessibilityHint("Opens camera status and guidance.")
     }
 
     private func reading(beatsPerMinute: Int?, words: String, label: String) -> some View {
+        face(beatsPerMinute: beatsPerMinute, words: words)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(label)
+            .accessibilityValue(spoken(beatsPerMinute: beatsPerMinute, words: words))
+    }
+
+    private func spoken(beatsPerMinute: Int?, words: String) -> String {
+        beatsPerMinute.map { "\($0) beats per minute" } ?? words
+    }
+
+    private func face(beatsPerMinute: Int?, words: String, symbol: String = "heart.fill") -> some View {
         let text = beatsPerMinute.map { "\($0)" } ?? (showsWords ? words : "–")
-        let spoken = beatsPerMinute.map { "\($0) beats per minute" } ?? words
         let isWord = beatsPerMinute == nil && showsWords
         return HStack(spacing: Theme.Space.xs) {
-            Image(systemName: "heart.fill")
+            Image(systemName: symbol)
                 .font(Theme.Font.label)
                 .foregroundStyle(beatsPerMinute == nil ? Theme.Color.textSecondary : Theme.Color.accent)
             Text(text)
@@ -45,11 +85,8 @@ struct PulseReading: View {
                 .minimumScaleFactor(isWord ? 0.85 : 0.9)
                 .truncationMode(.tail)
         }
-        .frame(width: showsWords ? wordsWidth : numberWidth, alignment: .trailing)
+        .frame(width: readingWidth, alignment: .trailing)
         .padding(.leading, Theme.Space.s)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(label)
-        .accessibilityValue(spoken)
     }
 
     static func words(for status: HeartRateStrap.Status) -> String {
@@ -84,6 +121,38 @@ struct PulseReading: View {
         case .starting: "Starting camera"
         case .measuring: cue.shortLabel
         case .interrupted: "Camera paused"
+        }
+    }
+}
+
+
+/// Full camera guidance, available from the mixer without any change to the fader layout.
+struct CameraPulseHelpView: View {
+    @Environment(CameraPulseSource.self) private var camera
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    if let line = CameraPulseCueLine.line(for: camera.status, cue: camera.cue) {
+                        Text(line)
+                    } else if case .off = camera.status {
+                        Text("Camera pulse is off. Choose Camera in Song › Connect › Body Source to turn it on.")
+                    } else {
+                        Text("Camera pulse locked.")
+                    }
+                    if case .denied = camera.status { OpenSettingsButton() }
+                }
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Color.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Theme.Space.m)
+            }
+            .background(Theme.Color.background)
+            .navigationTitle("Camera Pulse")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 }

@@ -201,8 +201,8 @@ public enum Arranging {
 
     /// The commands for a clip placement's edge dragged by `delta` ticks onto the nearest line of
     /// the magnet (`SnapGrid`; with it off, to the tick), as an audio region's edge is (2026-11-19).
-    /// The end: the clip ends there; longer adds empty time, shorter drops what starts past the
-    /// new end. The start: the placement starts there and every note and controller change keeps
+    /// The end: the clip ends there; longer reveals the original material before adding empty
+    /// time, shorter hides what starts past the new end. The start: the placement starts there and every note and controller change keeps
     /// its place in the song; shorter drops the notes that now start before the clip and carries
     /// the controller value in effect there to the new start, longer adds empty time before it. An edge stops at the clip next to it on the track and at bar 1. A clip that plays
     /// in more than one place (a linked copy, or also in a session slot) first becomes a clip of
@@ -235,6 +235,8 @@ public enum Arranging {
             guard stop > start, stop != end else { return nil }
             return commands + [.setClipLength(target, length: stop - start)]
         case .start:
+            // This edit rebases MIDI events. Restore a hidden suffix before rebasing it.
+            guard clip.retainedTail == nil else { return nil }
             var begin = snap.nearest(start + delta, meter: meter)
             begin = Swift.max(begin, previousEnd, 0)
             guard begin < end, begin != start else { return nil }
@@ -475,8 +477,16 @@ public enum Arranging {
         if rest > 0 {
             let piece = PlacementID()
             commands += [.placeClip(track: track.id, id: piece, clip: current.clip, start: start(ofPass: whole + 1)),
-                         .makePlacementUnique(track: track.id, piece, clip: newClip),
-                         .setClipLength(newClip, length: rest)]
+                         .makePlacementUnique(track: track.id, piece, clip: newClip)]
+            if let source = track.clips.first(where: { $0.id == current.clip }) {
+                // A loop's partial last pass is generated from the source; it is not a trim
+                // of that source. Only this disposable new copy loses the unplayed events.
+                let extra = source.notes.filter { $0.start >= rest }.map(\.id)
+                if !extra.isEmpty { commands.append(.removeNotes(newClip, extra)) }
+                let controls = source.controls.filter { $0.start < rest }
+                if controls.count != source.controls.count { commands.append(.setControls(newClip, controls)) }
+            }
+            commands.append(.setClipLength(newClip, length: rest))
         }
         var scratch = project
         guard !commands.isEmpty, applied(commands, to: &scratch) else { return nil }
@@ -511,7 +521,7 @@ public enum Arranging {
 
         /// A clip of notes with a length: what a loop repeats.
         func loopable(_ id: ClipID) -> Clip? {
-            guard let clip = clips[id], clip.audio == nil, clip.length > 0 else { return nil }
+            guard let clip = clips[id], clip.audio == nil, clip.length > 0, clip.retainedTail == nil else { return nil }
             return clip
         }
 
@@ -519,6 +529,7 @@ public enum Arranging {
         func isTail(_ piece: Placement, after pass: Placement) -> Bool {
             guard piece.clip != pass.clip, uses[piece.clip] == 1,
                   let whole = loopable(pass.clip), let cut = loopable(piece.clip),
+                  whole.retainedTail == nil, cut.retainedTail == nil,
                   piece.start == pass.start + whole.length, cut.length < whole.length, cut.name == whole.name else {
                 return false
             }

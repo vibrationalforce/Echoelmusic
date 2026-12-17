@@ -1,11 +1,17 @@
-1.0 (10102) — Internal iPhone acceptance
+1.0 (10103) — Internal Studio · immersive video, session care and live privacy
 
-Internal TestFlight only. These are test instructions, not claims of hardware acceptance.
+Internal TestFlight only. These are test instructions, not hardware acceptance claims.
 
-- Cold launch: record time to the first audible note and audio route.
-- Arrangement: set a loop with VoiceOver, confirm audible wrap boundaries, then save and reopen the same project.
-- Camera pulse: cover or interrupt the camera; verify neutral contribution during loss and a clean recovery.
-- Display controls: verify labels, focus, plain controls and reduced-motion behavior on device.
-- EchoelAI: verify the entry is accessible and the app remains usable where an on-device model is unavailable.
+- Use a copy of a song. Retained trimmed MIDI can require project format 8. Older builds may refuse that copy.
+- In Export Video choose Immersive · IAMF. Check a flat 30 fps film with a longer audio tail, rotation and a Field overlay. Confirm that the two-second reference cut ends with 33 black frames over the longer audio. Verify the stereo AAC option separately. Save locally. Some players cannot play the spatial track.
+- In About, explore Studio tools with VoiceOver and larger text. Opening an outside link must be deliberate. Nothing should post automatically.
+- In About and Go Live, review the optional Session care checklist. Leave the screen and verify it resets. No transmission or broadcast is needed for this test.
+- With a Body Voice, add Breath Texture without starting a sensor. Check Undo and verify existing modulation routes stay intact. Retest the sampler after replacing a sample.
+- Check external units at 44.1 and 48 kHz on a test project. The local sample preview is blocked during streaming. Verify only against an isolated receiver with synthetic audio.
+- In a scratch song with no pan lane, map a live camera or strap source to stereo pan. Play without a loop, record Bio Pan from Mapping Presets, stop, reopen with the sensor off, and verify editable playback and one Undo.
+- Verify a pre-existing pan lane cannot be replaced. Shared pan traces may reveal live signal changes. No raw sensor samples or Apple Health readings are stored by this tool.
+- In the Mixer, hold a fader still while camera guidance changes. Repeat with VoiceOver and larger text in portrait and landscape, then drag intentionally.
+- Enter 128.25 BPM, use + and −, then drag. Verify the fractional value after saving and reopening.
+- Play through an audio-route interruption and recovery. No claim that the separate Sunrizer draft, Watch acceptance or native XR changes are included.
 
-Watch pairing is not part of this iPhone acceptance. Use the existing internal group only.
+Device checks: EchoelStudio/docs/INTERNAL_BETA_BIO_AND_ADAPTIVE.md. Use the existing internal group only.
