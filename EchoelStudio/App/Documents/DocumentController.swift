@@ -1124,7 +1124,7 @@ final class DocumentController {
     /// With `measuresSections` the finished file is read back once more for the loudness of each
     /// stretch between the song's markers; a failure there leaves the sections out and never the export.
     private func renderMix(plugins: PluginHost, loudness: ExportLoudness, headphoneSpatial: Bool,
-                           measuresSections: Bool = false) async -> MixRender {
+                           measuresSections: Bool = false, isolated: Bool = false) async -> MixRender {
         let rate = 48_000.0
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
@@ -1145,7 +1145,8 @@ final class DocumentController {
         let offline = await plugins.offlineUnits(for: project, sampleRate: rate)
         let name = ProjectLibrary.safeFileName(for: headphoneSpatial ? "\(songName) (Headphone Spatial)" : songName)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        let url = folder.appendingPathComponent(name).appendingPathExtension("wav")
+        // Preview files must never replace a song mix waiting in a share sheet.
+        let url = folder.appendingPathComponent(isolated ? UUID().uuidString : name).appendingPathExtension("wav")
         // With a target, the render's own file sits beside the export until it is brought there.
         let renderFile = !loudness.changesMix ? url : folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
         let depth: WAVFile.BitDepth = !loudness.changesMix ? .twentyFour : .float32
@@ -2587,8 +2588,22 @@ final class DocumentController {
     /// Renders the song (or `options.range` of it) as an MP4 in a temporary folder: the mix,
     /// brought to `options.loudness`, under what the video tracks show in the chosen frame. Returns
     /// its URL for the share sheet. Nothing in the song changes; the export writes one new file.
-    func exportVideo(plugins: PluginHost, options: VideoExport.Options) async -> URL? {
+    func exportVideo(plugins: PluginHost, options: VideoExport.Options,
+                     approvedProject: Project? = nil) async -> URL? {
         guard !isExporting, !Task.isCancelled else { return nil }
+        let reviewing = approvedProject != nil
+        let changed = "The song changed. Find clips again to review the current arrangement."
+        if let approvedProject {
+            guard approvedProject == store.project, let range = options.range,
+                  range.lowerBound >= 0, range.upperBound <= MusicalTime.maximumTick,
+                  range.upperBound > range.lowerBound, !options.immersive, options.codec == .h264,
+                  MusicClipPlan.Brief.shapes.contains(options.shape) else { lastError = changed; return nil }
+            let span = VideoExportPlan.seconds(of: range, in: approvedProject)
+            guard (0...MusicClipTiming.maximumSeconds).contains(span.to - span.from) else {
+                lastError = "Choose a clip up to two minutes long."
+                return nil
+            }
+        }
         // Freeze the look before the first suspension and reject an unaccepted composite.
         let look = FieldLookChoice.onThisDevice
         guard !options.fieldLayer.isVisible || look.allowsVideoOverlay else {
@@ -2629,10 +2644,18 @@ final class DocumentController {
             exportProgress = nil
             followRenamedSong()
         }
-        let mixRender = await renderMix(plugins: plugins, loudness: .exportDefault, headphoneSpatial: false)
+        let mixRender = await renderMix(plugins: plugins, loudness: reviewing ? .off : .exportDefault,
+                                        headphoneSpatial: false, isolated: reviewing)
         guard let sound = filmMix(mixRender) else { return nil }
         let mix = sound.file
         defer { if let mix { try? FileManager.default.removeItem(at: mix) } }
+        if let approvedProject {
+            guard store.project == approvedProject else { lastError = changed; return nil }
+            guard mix != nil, sound.without == nil else {
+                lastError = sound.without ?? "Music Clips needs a song mix. Add audio to the arrangement first."
+                return nil
+            }
+        }
         exportProgress = "Writing the video…"
         let project = store.project
         let mixSeconds = mix.flatMap { try? AVAudioFile(forReading: $0) }.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
@@ -2642,10 +2665,13 @@ final class DocumentController {
         } else {
             span = (0, VideoExportPlan.longFormSeconds(mixSeconds: mixSeconds, of: project))
         }
-        let segments = VideoExportPlan.program(of: project, from: span.from, to: span.to)
+        if reviewing && mixSeconds + 1 / 48_000.0 < span.to {
+            lastError = "The mix ends before the selected clip. Choose earlier bars or extend the arrangement."
+            return nil
+        }
         var files: [MediaID: URL] = [:]
-        for segment in segments where files[segment.media] == nil {
-            if let file = project.mediaFile(segment.media), let url = mediaURL(file) { files[segment.media] = url }
+        for file in project.media where file.kind == .video {
+            if let url = mediaURL(file) { files[file.id] = url }
         }
         let sources = files
         // Each part's colour correction (COLOR), drawn as the video window shows it.
@@ -2656,13 +2682,16 @@ final class DocumentController {
         let grades = grading
         // The look was frozen before rendering the mix, so a change meanwhile cannot affect it.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        let url = folder.appendingPathComponent(ProjectLibrary.safeFileName(for: songName)).appendingPathExtension("mp4")
+        let movieName = reviewing ? "Clip-" + UUID().uuidString : ProjectLibrary.safeFileName(for: songName)
+        let url = folder.appendingPathComponent(movieName).appendingPathExtension("mp4")
         // Render beside the destination. A cancelled or failed attempt must leave an earlier film intact.
         let pending = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("mp4")
         defer { try? FileManager.default.removeItem(at: pending) }
         let videoWork = Task.detached(priority: .userInitiated) { () async -> Result<MixLoudness.Report?, Error> in
             do {
                 try Task.checkCancellation()
+                let segments = try VideoExportPlan.program(of: project, from: span.from, to: span.to,
+                                                            checkpoint: Task.checkCancellation)
                 let prepared = try mix.flatMap {
                     // The mix is analysed for partials only when the Field layer draws a look that listens.
                     try VideoExport.preparedMix($0, from: span.from, to: span.to, loudness: options.loudness,
@@ -2678,7 +2707,12 @@ final class DocumentController {
                                                  partials: prepared?.partials ?? [])
                 }
                 try await VideoExport.write(segments: segments, files: sources, grades: grades, mix: prepared?.url,
-                                            duration: span.to - span.from, options: options, field: field, to: pending)
+                                            duration: span.to - span.from, options: options, field: field,
+                                            requireCompletePicture: reviewing, to: pending)
+                if reviewing {
+                    try await MusicClipCheck.verify(pending, shape: options.shape, seconds: span.to - span.from,
+                                                    requireAudio: true)
+                }
                 return .success(prepared?.loudness)
             } catch {
                 return .failure(error)
@@ -2687,6 +2721,7 @@ final class DocumentController {
         let rendered = await withTaskCancellationHandler { await videoWork.value } onCancel: { videoWork.cancel() }
         guard !Task.isCancelled else { return nil }
         guard exportedSong == songsOpened else { return exportStopped(songName) }
+        if let approvedProject, store.project != approvedProject { lastError = changed; return nil }
         let result = rendered.flatMap { report in
             Result { () throws -> MixLoudness.Report? in
                 let manager = FileManager.default

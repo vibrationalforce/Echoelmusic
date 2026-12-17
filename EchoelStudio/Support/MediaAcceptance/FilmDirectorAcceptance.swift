@@ -73,6 +73,15 @@ import UIKit
         }
         let copy = root.appendingPathComponent("film-director.mp4")
         try fm.copyItem(at: exported, to: copy)
+        try await MusicClipCheck.verify(copy, shape: .landscape, seconds: 2, requireAudio: true)
+        do {
+            try await MusicClipCheck.verify(copy, shape: .vertical, seconds: 2, requireAudio: true)
+            throw NSError(domain: "MediaAcceptance.ClipFrame", code: 1)
+        } catch MusicClipCheck.Failure.picture {}
+        do {
+            try await MusicClipCheck.verify(copy, shape: .landscape, seconds: 1, requireAudio: true)
+            throw NSError(domain: "MediaAcceptance.ClipDuration", code: 1)
+        } catch MusicClipCheck.Failure.duration {}
         let beforeImport = store.project.tracks
         guard let take = await documents.importVideoFile(copy, placement: nil),
               store.project.media.contains(where: { $0.id == take.id }), store.project.tracks == beforeImport else {

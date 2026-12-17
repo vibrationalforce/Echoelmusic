@@ -122,6 +122,36 @@ public enum Subtitles {
         }
     }
 
+    /// Keep the device's word boundaries. A run can contain several words with one
+    /// measured time. Overlapping runs share a cue so no word needs an invented time.
+    /// Nil means the recording cannot be represented this way without losing text.
+    public static func wordCues(from words: [Word], duration: Double) -> [TimedText]? {
+        guard duration.isFinite, duration > 0 else { return nil }
+        var timed: [TimedText] = []
+        for word in words {
+            let text = normalized(word.text)
+            guard !text.isEmpty else { continue }
+            guard word.start.isFinite, word.end.isFinite else { return nil }
+            let start = Swift.max(0, word.start)
+            let end = Swift.min(duration, word.end)
+            guard start < end, end - start <= maximumCueSeconds, isValidText(text) else { return nil }
+            timed.append(TimedText(start: start, end: end, text: text))
+        }
+        var result: [TimedText] = []
+        for run in timed.sorted(by: { $0.start < $1.start }) {
+            if let last = result.last, run.start < last.end {
+                let text = last.text + " " + run.text
+                let end = Swift.max(last.end, run.end)
+                guard isValidText(text), end - last.start <= maximumCueSeconds else { return nil }
+                result[result.count - 1] = TimedText(start: last.start, end: end, text: text)
+            } else {
+                guard result.count < SubtitleCue.maximumCount else { return nil }
+                result.append(run)
+            }
+        }
+        return result
+    }
+
     /// The words gathered into cues: a pause longer than `pauseSeconds` starts a new one, as does a
     /// cue that would last longer than `maximumCueSeconds` or not fit two lines. Words without
     /// text or with a time that is not a number are left out; the words are taken in time order,
@@ -186,11 +216,15 @@ public enum Subtitles {
         var placed: [SubtitleCue] = []
         for cue in cues {
             // To the nearest tick: a second of speech lands on the tick it names, not one before.
-            let start = MusicalTime.integer(map.position(atSeconds: origin + cue.start * scale).rounded())
-            var end = MusicalTime.integer(map.position(atSeconds: origin + cue.end * scale).rounded())
+            let from = origin + cue.start * scale
+            let to = origin + cue.end * scale
+            guard from.isFinite, to.isFinite else { continue }
+            let start = MusicalTime.integer(map.position(atSeconds: from).rounded())
+            var end = MusicalTime.integer(map.position(atSeconds: to).rounded())
+            guard start >= 0, start < MusicalTime.maximumTick else { continue }
             if let last = placed.last, start < last.end { continue }
             if end <= start { end = start + 1 }
-            guard start >= 0, end <= MusicalTime.maximumTick else { continue }
+            guard end <= MusicalTime.maximumTick else { continue }
             let text = normalized(cue.text)
             guard isValidText(text) else { continue }
             placed.append(SubtitleCue(start: start, end: end, text: text))
@@ -242,6 +276,8 @@ public enum Subtitles {
         return "\(pad(hours, 2)):\(pad(minutes, 2)):\(pad(seconds, 2))\(separator)\(pad(rest, 3))"
     }
 
+    private typealias OutputCue = (start: Int, end: Int, lines: [String])
+
     /// Each cue's start and end in milliseconds from the song's start, over its tempo map; an end
     /// that rounds onto its start lasts one millisecond.
     static func times(_ project: Project) -> [(start: Int, end: Int, lines: [String])] {
@@ -251,6 +287,36 @@ public enum Subtitles {
             let end = Swift.max(start + 1, milliseconds(map.seconds(at: cue.end)))
             return (start, end, lines(cue.text))
         }
+    }
+
+    /// The movie's upper tick is exclusive. A phrase spanning a cut may contain speech
+    /// from outside the chosen excerpt, so only complete cues travel with it.
+    /// Subtract before rounding to keep the song's tempo changes and fractional origin.
+    private static func excerpt(_ project: Project, within range: ClosedRange<Tick>) -> [OutputCue] {
+        guard range.lowerBound >= 0, range.upperBound <= MusicalTime.maximumTick,
+              range.lowerBound < range.upperBound else { return [] }
+        let map = project.tempoMap
+        let origin = map.seconds(at: range.lowerBound)
+        let duration = milliseconds(map.seconds(at: range.upperBound) - origin)
+        guard duration > 0 else { return [] }
+        var result: [OutputCue] = []
+        for cue in project.subtitles {
+            guard cue.start >= range.lowerBound, cue.start < cue.end, cue.end <= range.upperBound else { continue }
+            let offset = Swift.min(milliseconds(map.seconds(at: cue.start) - origin), duration - 1)
+            let start = Swift.max(result.last?.end ?? 0, offset)
+            let end = Swift.min(duration, Swift.max(offset + 1, milliseconds(map.seconds(at: cue.end) - origin)))
+            // Multiple tiny cues may share the same millisecond. Never push the rest of the
+            // subtitles later to fit them into the sidecar.
+            guard start < end else {
+                if let last = result.last {
+                    let combined = (last.lines + [cue.text]).joined(separator: " ")
+                    if isValidText(combined) { result[result.count - 1].lines = lines(combined) }
+                }
+                continue
+            }
+            result.append((start, end, lines(cue.text)))
+        }
+        return result
     }
 
     /// SRT has no escape: the angle brackets players read as tags are written as their look-alikes
@@ -269,8 +335,17 @@ public enum Subtitles {
     /// The song's subtitles as SubRip text: numbered from 1, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, the
     /// lines, a blank line; UTF-8, `\n` line ends. The same song gives the same bytes.
     public static func srt(for project: Project) -> String {
+        srt(times(project))
+    }
+
+    /// SubRip for a reviewed excerpt. Cue numbers start at one and time starts at the cut.
+    public static func srt(for project: Project, within range: ClosedRange<Tick>) -> String {
+        srt(excerpt(project, within: range))
+    }
+
+    private static func srt(_ cues: [OutputCue]) -> String {
         var out = ""
-        for (index, cue) in times(project).enumerated() {
+        for (index, cue) in cues.enumerated() {
             out += "\(index + 1)\n"
             out += "\(timestamp(cue.start, separator: ",")) --> \(timestamp(cue.end, separator: ","))\n"
             for line in cue.lines { out += escapedSRT(line) + "\n" }
@@ -282,8 +357,17 @@ public enum Subtitles {
     /// The song's subtitles as WebVTT: the `WEBVTT` header, then each cue's
     /// `HH:MM:SS.mmm --> HH:MM:SS.mmm` and its lines, a blank line between; UTF-8, `\n` line ends.
     public static func vtt(for project: Project) -> String {
+        vtt(times(project))
+    }
+
+    /// WebVTT for a reviewed excerpt. An excerpt without complete cues has only a header.
+    public static func vtt(for project: Project, within range: ClosedRange<Tick>) -> String {
+        vtt(excerpt(project, within: range))
+    }
+
+    private static func vtt(_ cues: [OutputCue]) -> String {
         var out = "WEBVTT\n\n"
-        for cue in times(project) {
+        for cue in cues {
             out += "\(timestamp(cue.start, separator: ".")) --> \(timestamp(cue.end, separator: "."))\n"
             for line in cue.lines { out += escapedVTT(line) + "\n" }
             out += "\n"
