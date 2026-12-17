@@ -27,7 +27,9 @@ struct MusicClipsView: View {
     @State private var movies: [Tick: URL] = [:]
     @State private var selected: Tick?
 
-    private var blocked: Bool { recording.isRecording || streaming?.isOn == true || engine.isPlaying }
+    private var blocked: Bool {
+        recording.isRecording || recording.isCommitting || streaming?.isOn == true || engine.streamReserved || engine.isPlaying
+    }
     private var busy: Bool { work != nil || documents.packageIsBusy }
     private var current: Bool { generation == store.documentGeneration && source == store.project }
 
@@ -60,6 +62,9 @@ struct MusicClipsView: View {
         }
         .navigationTitle("Music Clips")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            hits?.find(in: store.project) { documents.mediaURL($0) }
+        }
         .onChange(of: brief) { _, _ in reset() }
         .onChange(of: fit) { _, _ in reset() }
         .onChange(of: field) { _, _ in reset() }
@@ -106,6 +111,10 @@ struct MusicClipsView: View {
             if MetalField.isAvailable {
                 Toggle("Add Field visuals", isOn: $field)
                 if field { Text("Blends the current Field look with the picture. Recorded automation can affect it. No live reading is used.") }
+            }
+            if let hits, store.project.media.contains(where: { $0.kind == .video && hits.files[$0.id] == nil }) {
+                Text("Camera analysis is incomplete. You can find clips now and try again later for more timing cues.")
+                    .font(.footnote)
             }
             Button("Find Clips") { find() }
                 .frame(minHeight: Theme.Size.touch)
@@ -177,6 +186,10 @@ struct MusicClipsView: View {
     private func find() {
         guard !busy, !blocked else { return }
         reset()
+        guard engine.plugins.store(into: store) else {
+            message = "A plug-in could not save its current settings. Check the plug-in and try again."
+            return
+        }
         let song = store.project
         let tick = engine.playheadTick(in: song)
         let request = brief
@@ -243,11 +256,19 @@ private struct MusicClipReview: View {
     let clip: MusicClipPlan.Clip
     let project: Project
     let shape: VideoExportPlan.Shape
+    @Environment(AudioEngine.self) private var engine
     private var display = DisplayFlickerPreference()
     @Environment(\.scenePhase) private var phase
     @State private var monitor = VideoMonitor()
     @State private var files: [URL] = []
     @State private var problem: String?
+
+    init(movie: URL, clip: MusicClipPlan.Clip, project: Project, shape: VideoExportPlan.Shape) {
+        self.movie = movie
+        self.clip = clip
+        self.project = project
+        self.shape = shape
+    }
 
     var body: some View {
         Section("Preview · Bars \(clip.firstBar)–\(clip.lastBar)") {
@@ -261,6 +282,7 @@ private struct MusicClipReview: View {
             }
             Button("Play from Start", systemImage: "play.fill") {
                 monitor.stop()
+                guard phase == .active, !engine.streamReserved, !engine.isPlaying else { return }
                 monitor.player.allowsExternalPlayback = false
                 monitor.player.isMuted = false
                 monitor.player.replaceCurrentItem(with: AVPlayerItem(url: movie))

@@ -1124,7 +1124,7 @@ final class DocumentController {
     /// With `measuresSections` the finished file is read back once more for the loudness of each
     /// stretch between the song's markers; a failure there leaves the sections out and never the export.
     private func renderMix(plugins: PluginHost, loudness: ExportLoudness, headphoneSpatial: Bool,
-                           measuresSections: Bool = false, isolated: Bool = false) async -> MixRender {
+                           measuresSections: Bool = false, approvedProject: Project? = nil) async -> MixRender {
         let rate = 48_000.0
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
@@ -1136,7 +1136,10 @@ final class DocumentController {
             _ = exportStopped(songName)
             return .stopped
         }
-        plugins.store(into: store)
+        let captured = plugins.store(into: store)
+        if let approvedProject, !captured || store.project != approvedProject {
+            return .failed(message: "The song or its plug-ins changed. Find clips again before rendering.")
+        }
         // The song and its audio are taken together, with no wait between them: a song opened
         // while the plugins load must not lend this one its buffers (review 2026-10-22).
         let project = store.project
@@ -1146,7 +1149,7 @@ final class DocumentController {
         let name = ProjectLibrary.safeFileName(for: headphoneSpatial ? "\(songName) (Headphone Spatial)" : songName)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
         // Preview files must never replace a song mix waiting in a share sheet.
-        let url = folder.appendingPathComponent(isolated ? UUID().uuidString : name).appendingPathExtension("wav")
+        let url = folder.appendingPathComponent(approvedProject != nil ? UUID().uuidString : name).appendingPathExtension("wav")
         // With a target, the render's own file sits beside the export until it is brought there.
         let renderFile = !loudness.changesMix ? url : folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
         let depth: WAVFile.BitDepth = !loudness.changesMix ? .twentyFour : .float32
@@ -2645,7 +2648,7 @@ final class DocumentController {
             followRenamedSong()
         }
         let mixRender = await renderMix(plugins: plugins, loudness: reviewing ? .off : .exportDefault,
-                                        headphoneSpatial: false, isolated: reviewing)
+                                        headphoneSpatial: false, approvedProject: approvedProject)
         guard let sound = filmMix(mixRender) else { return nil }
         let mix = sound.file
         defer { if let mix { try? FileManager.default.removeItem(at: mix) } }
