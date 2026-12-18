@@ -1,132 +1,267 @@
 import EchoelCore
+import Foundation
 import SwiftUI
 
-/// "Modulate" for one owner (wave W2): the body moves the owner's volume, pan or instrument values. Only sources
-/// with a producer are offered — the pulse, HRV, coherence and breath of the chest strap or the
-/// camera (W1; the breath, read from the timing of the heartbeat, since W12b), and the phone's own tilt, turning and
-/// movement (Recovery 9), the Bar LFO, a sine over each bar read from the song position
-/// (`Modulation.songLFO`), and the Bar Weave, a value for each bar from the Weave of the song's key
-/// (`Modulation.songWeave`), and the Envelope Follower, the level of the song's first follower
-/// insert (`envelope.1`); a source nothing measures would be a control that does nothing. Every change goes through
-/// `ProjectStore.perform` (`modulation.set` / `modulation.remove`), one undo step each.
+/// The track or master entry point. The sheet edits a draft; it does not turn on a sensor.
 struct ModulateMenu: View {
     @Environment(ProjectStore.self) private var store
-    @Environment(DocumentController.self) private var documents
     @Environment(HeartRateStrap.self) private var strap
     @Environment(CameraPulseSource.self) private var camera
     @Environment(HealthHeartRate.self) private var health
     @Environment(PhoneMotionSource.self) private var phoneMotion
     let owner: ParameterAddress.Owner
-    @State private var showPresets = false
+    @State private var sheet: Sheet?
 
-    /// The sources a route can be made from today, with the words the menu uses: a body source's
-    /// pulse and what its beat-to-beat intervals carry. HRV needs 8 beats and coherence 16
-    /// before they add anything, the breath a few slow, even breaths.
+    private enum Sheet: Identifiable {
+        case presets(TrackID)
+        case route(song: Int, original: ModulationRoute?)
+
+        var id: String {
+            switch self {
+            case .presets(let track): "presets.\(track)"
+            case let .route(song, original): "route.\(song).\(original?.id.uuidString ?? "new")"
+            }
+        }
+    }
+
+    /// Keep to sources the live engine actually produces.
     static let sources: [(ModulationSource, String)] = [(.heartRate, "Heart Rate"), (.hrv, "HRV"),
                                                         (.coherence, "Coherence"), (.breath, "Breath"),
                                                         (.motionTiltX, "Tilt Left/Right"), (.motionTiltY, "Tilt Forward/Back"),
                                                         (.motionRotation, "Turning"), (.motionEnergy, "Movement"),
                                                         (.lfo1, "Bar LFO"), (.weave1, "Bar Weave"),
                                                         (.envelope1, "Envelope Follower")]
-    /// The depths offered, as a share of the control's travel.
-    static let depths: [Double] = [0.1, 0.25, 0.5, 1]
 
-    /// The values a route can move: the mixer's volume and pan, the track's sends, and on an instrument track the
-    /// values of the built-in instrument it plays (a plugin's parameters are not routable yet).
-    private func targets(in project: Project) -> [ParameterAddress] {
-        switch owner {
-        case .master: return [.masterVolume, .masterPan]
-        case .project: return []
-        case .track(let id):
-            var list: [ParameterAddress] = [.volume(id), .pan(id)]
-            guard let track = project.track(id) else { return list }
-            list += track.sends.map { .send(id, to: $0.target) }
-            if track.kind == .instrument {
-                list += track.instrument.device.parameters.map { ParameterAddress(.track(id), $0.key) }
-            }
-            return list
-        }
+    private var measuring: Set<ModulationSource> {
+        strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
     }
 
     var body: some View {
         let project = store.project
-        let routable = targets(in: project)
-        let routes = project.modRoutes.filter { routable.contains($0.target) }
-        let measuring = strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
+        let targets = ModulationRouteEdit.targets(for: owner, in: project)
+        // Keep dormant routes visible: the instrument may have been switched since they were made.
+        let routes = project.modRoutes.filter { $0.target.owner == owner }
         Menu("Modulate", systemImage: "waveform.path.ecg") {
             Text(Self.measuringLine(measuring, sourceOn: strap.isOn || camera.isOn || health.isOn || phoneMotion.isOn))
-            if case .track(let id) = owner, project.track(id)?.kind != .video {
-                Button("Mapping Presets…") { showPresets = true }
+            Button("Add Modulation Route…") {
+                sheet = .route(song: store.documentGeneration, original: nil)
             }
-            ForEach(routable, id: \.self) { target in
-                if let descriptor = project.descriptor(for: target) {
-                    Menu(descriptor.title) {
-                        ForEach(Self.sources, id: \.0) { source, title in
-                            let label = "\(title) → \(descriptor.title)\(measuring.contains(source) ? " · measuring" : "")"
-                            // A pair already routed is checked and adds nothing: a second tap used to
-                            // add a second route and quietly double the depth (audit A3 #9). Its row
-                            // in Arrange sets the depth.
-                            if project.modRoutes.contains(where: { $0.source == source && $0.target == target }) {
-                                Button { } label: { Label(label, systemImage: "checkmark") }
-                                    .accessibilityHint("Already routed; its depth is in the row under the track.")
-                            } else {
-                                Button(label) {
-                                    documents.attempt([.setModRoute(ModulationRoute(source: source, target: target, depth: 0.25))],
-                                                      title: "Modulate")
-                                }
-                            }
-                        }
-                    }
-                }
+            .disabled(targets.isEmpty)
+            .accessibilityIdentifier("modulation.addRoute")
+            if case .track(let id) = owner, let track = project.track(id), track.kind != .video {
+                Button("Mapping Presets…") { sheet = .presets(id) }
             }
             if !routes.isEmpty { Divider() }
             ForEach(routes) { route in
-                Menu(Self.title(of: route, in: project)) { RouteActions(route: route) }
+                Button(Self.title(of: route, in: project)) {
+                    sheet = .route(song: store.documentGeneration, original: route)
+                }
+                .accessibilityHint("Opens this modulation route for editing.")
             }
         }
-        .disabled(routable.isEmpty)
-        .sheet(isPresented: $showPresets) {
-            if case .track(let id) = owner { MappingPresetView(track: id) }
+        .disabled(targets.isEmpty && routes.isEmpty)
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .presets(let track): MappingPresetView(track: track)
+            case let .route(song, original):
+                ModulationRouteView(owner: owner, song: song, original: original)
+            }
         }
     }
 
-    /// The menu's first line: which sources a route would follow right now. HRV, coherence and
-    /// the breath arrive after enough clean beats; with nothing measured a route adds nothing.
     static func measuringLine(_ measuring: Set<ModulationSource>, sourceOn: Bool) -> String {
         let names = sources.filter { measuring.contains($0.0) }.map(\.1)
         if !names.isEmpty { return "Measuring: " + names.joined(separator: ", ") }
         return sourceOn ? "Nothing measured yet" : "Body source off — body routes add nothing"
     }
 
+    static func sourceTitle(_ source: ModulationSource) -> String {
+        sources.first { $0.0 == source }?.1 ?? source.rawValue
+    }
+
     static func title(of route: ModulationRoute, in project: Project) -> String {
-        let source = sources.first { $0.0 == route.source }?.1 ?? route.source.rawValue
         let target = project.descriptor(for: route.target)?.title ?? route.target.description
         let depth = NumberText.percent((route.depth * 100).rounded(), signed: true)
-        return "\(source) → \(target) \(depth)\(route.enabled ? "" : " (off)")"
+        return "\(sourceTitle(route.source)) → \(target) \(depth)\(route.enabled ? "" : " (off)")"
     }
 }
 
-/// What one route can do: its depth and sign, its polarity, on or off, removed.
-private struct RouteActions: View {
+/// A plain-language route editor, usable without a drag or a patch cable. No live song changes
+/// happen while choosing controls or dismissing the sheet; Done applies at most one command.
+private struct ModulationRouteView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
-    let route: ModulationRoute
+    @Environment(HeartRateStrap.self) private var strap
+    @Environment(CameraPulseSource.self) private var camera
+    @Environment(HealthHeartRate.self) private var health
+    @Environment(PhoneMotionSource.self) private var phoneMotion
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    let owner: ParameterAddress.Owner
+    let song: Int
+    let original: ModulationRoute?
+    @State private var source: ModulationSource?
+    @State private var target: ParameterAddress?
+    @State private var depth: Double
+    @State private var polarity: ModulationRoute.Polarity
+    @State private var curve: ModulationRoute.Curve
+    @State private var enabled: Bool
+    @State private var refusal: String?
 
-    var body: some View {
-        ForEach(ModulateMenu.depths, id: \.self) { depth in
-            Button("Depth " + NumberText.percent(depth * 100)) { change { $0.depth = depth * ($0.depth < 0 ? -1 : 1) } }
-        }
-        Button("Invert") { change { $0.depth = -$0.depth } }
-        Button(route.polarity == .unipolar ? "Center the Source (Bipolar)" : "Source from Zero (Unipolar)") {
-            change { $0.polarity = $0.polarity == .unipolar ? .bipolar : .unipolar }
-        }
-        Button(route.enabled ? "Turn Off" : "Turn On") { change { $0.enabled.toggle() } }
-        Button("Remove", role: .destructive) { documents.attempt([.removeModRoute(route.id)], title: "Remove Modulation") }
+    init(owner: ParameterAddress.Owner, song: Int, original: ModulationRoute?) {
+        self.owner = owner
+        self.song = song
+        self.original = original
+        _source = State(initialValue: original?.source)
+        _target = State(initialValue: original?.target)
+        _depth = State(initialValue: original?.depth ?? 0.25)
+        _polarity = State(initialValue: original?.polarity ?? .unipolar)
+        _curve = State(initialValue: original?.curve ?? .linear)
+        _enabled = State(initialValue: original?.enabled ?? true)
     }
 
-    private func change(_ edit: (inout ModulationRoute) -> Void) {
-        var changed = route
-        edit(&changed)
-        documents.attempt([.setModRoute(changed)], title: "Modulation")
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("1. Source") {
+                    if let original {
+                        Text(ModulateMenu.sourceTitle(original.source))
+                    } else {
+                        Picker("Source", selection: $source) {
+                            Text("Choose").tag(nil as ModulationSource?)
+                            ForEach(ModulateMenu.sources, id: \.0) { choice, title in
+                                Text(title).tag(Optional(choice))
+                            }
+                        }
+                        .frame(minHeight: Theme.Size.touch)
+                        .accessibilityIdentifier("modulation.source")
+                    }
+                    if let source { Text(sourceStatus(source)).foregroundStyle(.secondary) }
+                }
+                Section("2. Target") {
+                    if let original {
+                        Text(targetTitle(original.target))
+                    } else {
+                        Picker("Target", selection: $target) {
+                            Text("Choose").tag(nil as ParameterAddress?)
+                            ForEach(ModulationRouteEdit.targets(for: owner, in: store.project), id: \.self) { choice in
+                                Text(targetTitle(choice)).tag(Optional(choice))
+                            }
+                        }
+                        .frame(minHeight: Theme.Size.touch)
+                        .accessibilityIdentifier("modulation.target")
+                    }
+                }
+                Section("3. Strength") {
+                    SettingField(title: "Strength", value: Int((depth * 1_000).rounded()),
+                                 range: -1_000...1_000, unit: "%", decimals: 1, adjustStep: 10,
+                                 standard: 250, spokenUnit: "percent", commit: { depth = Double($0) / 1_000 })
+                        .accessibilityHint("Negative strength reverses the movement. Zero adds nothing.")
+                        .accessibilityIdentifier("modulation.strength")
+                    Toggle("Route On", isOn: $enabled)
+                        .frame(minHeight: Theme.Size.touch)
+                }
+                Section("Response") {
+                    Picker("Range", selection: $polarity) {
+                        Text("From Zero").tag(ModulationRoute.Polarity.unipolar)
+                        Text("Centered").tag(ModulationRoute.Polarity.bipolar)
+                    }
+                    .frame(minHeight: Theme.Size.touch)
+                    Picker("Curve", selection: $curve) {
+                        Text("Linear").tag(ModulationRoute.Curve.linear)
+                        Text("Squared").tag(ModulationRoute.Curve.square)
+                    }
+                    .frame(minHeight: Theme.Size.touch)
+                }
+                if let original {
+                    Section {
+                        Button(role: .destructive) { remove(original) } label: {
+                            Text("Remove Route").frame(minHeight: Theme.Size.touch)
+                        }
+                    }
+                }
+                if let refusal {
+                    Section {
+                        Text(refusal)
+                    }
+                }
+            }
+            .numberPadHost()
+            .navigationTitle(original == nil ? "New Modulation Route" : "Edit Modulation Route")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { apply() }
+                        .disabled(source == nil || target == nil)
+                        .accessibilityIdentifier("modulation.commit")
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onChange(of: store.documentGeneration) { _, opened in
+            if opened != song { dismiss() }
+        }
+        .onChange(of: source) { _, _ in refusal = nil }
+        .onChange(of: target) { _, _ in refusal = nil }
+    }
+
+    private func targetTitle(_ choice: ParameterAddress) -> String {
+        store.project.descriptor(for: choice)?.title ?? choice.description
+    }
+
+    private func sourceStatus(_ source: ModulationSource) -> String {
+        switch source {
+        case .lfo1, .weave1: return "Follows the song position."
+        case .envelope1: return "Needs an active Envelope Follower insert."
+        default:
+            let measured = strap.measuring.union(camera.measuring).union(health.measuring).union(phoneMotion.measuring)
+            return measured.contains(source) ? "Measuring now." : "No live reading now. This does not turn a sensor on."
+        }
+    }
+
+    private func apply() {
+        guard store.documentGeneration == song else { dismiss(); return }
+        guard let source, let target else { return }
+        let route = ModulationRoute(id: original?.id ?? UUID(), source: source, target: target,
+                                    depth: depth, curve: curve, polarity: polarity, enabled: enabled)
+        do {
+            guard let command = try ModulationRouteEdit.save(route, replacing: original, owner: owner, in: store.project)
+            else { dismiss(); return }
+            if documents.attempt([command], title: original == nil ? "Add Modulation Route" : "Edit Modulation Route") {
+                dismiss()
+            } else {
+                tell("The song could not take this edit.")
+            }
+        } catch ModulationRouteEdit.Failure.duplicatePair {
+            tell("This source already moves that target. Open its existing route to edit it.")
+        } catch ModulationRouteEdit.Failure.capacity {
+            tell("This song is at its modulation route limit. Remove a route first.")
+        } catch ModulationRouteEdit.Failure.target {
+            tell("That target is not active. Choose a different target or reopen the route on its original instrument.")
+        } catch {
+            tell("This route changed or is no longer available. Reopen it before editing.")
+        }
+    }
+
+    private func tell(_ message: String) {
+        refusal = message
+        if voiceOver { Theme.Accessibility.announce(Announcement(message, priority: .normal)) }
+    }
+
+    private func remove(_ original: ModulationRoute) {
+        guard store.documentGeneration == song else { dismiss(); return }
+        do {
+            let command = try ModulationRouteEdit.remove(original, owner: owner, in: store.project)
+            if documents.attempt([command], title: "Remove Modulation Route") {
+                dismiss()
+            } else {
+                tell("The song could not remove this route.")
+            }
+        } catch {
+            tell("This route changed or is no longer available. Reopen it before removing.")
+        }
     }
 }

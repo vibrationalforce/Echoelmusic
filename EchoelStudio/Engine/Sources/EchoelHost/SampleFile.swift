@@ -74,6 +74,12 @@ public enum SampleFile {
             chunk = made
         }
 
+        /// Position a bounded preview reader without decoding the preceding audio.
+        public func seek(to frame: Int) throws {
+            guard frame >= 0, frame < frameCount else { throw ReadError.empty }
+            audio.framePosition = AVAudioFramePosition(frame)
+        }
+
         /// Reads the file from where it stands, mixed down to one channel, into `destination`
         /// from its start; returns how many frames it wrote — fewer than `frameCount` when the
         /// file ends early, never more than `destination` holds.
