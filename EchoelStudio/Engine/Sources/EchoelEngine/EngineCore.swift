@@ -253,6 +253,17 @@ public final class EngineCore: @unchecked Sendable {
     private var outputCount = 2
     /// The interface inputs, from the input callback; a monitoring audio lane plays one.
     public let inputs = InputMonitor()
+
+    // Main → render: low byte is channel + 1 or zero when off. The generation also
+    // resets a reselected input when both changes arrive inside one render callback.
+    private let feedbackRequest = Atomic<UInt32>(0)
+    // Render → main: generation and Float frequency in one word, so the UI can never
+    // show another input's cut after a change.
+    private let feedbackReading = Atomic<UInt64>(0)
+    private var feedbackSelection: UInt32 = 0
+    private var feedback = LiveFeedbackGuard(sampleRate: 48_000)
+    private var bypassChannel = -1
+
     /// How hard each render callback works and whether the output's samples run on whole,
     /// recorded by whoever drives the render (`RenderLoad`); read on the main thread.
     public let load = RenderLoad()
@@ -443,6 +454,7 @@ public final class EngineCore: @unchecked Sendable {
     public init(sampleRate: Double, slotCapacity: Int = Track.limit(for: .instrument), preview: PreviewPlayer? = nil) {
         let rate = sampleRate > 0 && sampleRate.isFinite ? sampleRate : 48_000
         self.sampleRate = rate
+        feedback = LiveFeedbackGuard(sampleRate: rate)
         self.preview = preview
         timecode = MTCGenerator(sampleRate: rate)
         self.slotCapacity = Swift.max(1, slotCapacity)
@@ -895,6 +907,22 @@ public final class EngineCore: @unchecked Sendable {
     /// Main thread: whether the output's guard limits what leaves the engine (see `guards`). The
     /// app's live engine turns it on; an export's or a bake's leaves it off.
     public func setOutputGuard(_ on: Bool) { guardFlag.store(on, ordering: .relaxed) }
+
+    /// Main thread: opt in for one zero-based, monitored input. This cannot enable
+    /// monitoring, change a route or affect samples written by the recorder.
+    public func setFeedbackInput(_ channel: Int?) {
+        let next = (feedbackRequest.load(ordering: .relaxed) &+ 256) & ~UInt32(255)
+        let valid = channel.flatMap { (0..<InputMonitor.channelLimit).contains($0) ? $0 : nil }
+        feedbackRequest.store(next | UInt32((valid ?? -1) + 1), ordering: .releasing)
+    }
+
+    /// The centre of the current live mic cut, in Hz. Zero when no cut is active.
+    public var feedbackFrequency: Double {
+        let reading = feedbackReading.load(ordering: .acquiring)
+        let request = feedbackRequest.load(ordering: .acquiring)
+        guard request & 255 != 0, reading >> 32 == UInt64(request) else { return 0 }
+        return Double(Float(bitPattern: UInt32(truncatingIfNeeded: reading)))
+    }
 
     /// Headphone Spatial monitoring on or off (`spatialFlag`); it crossfades over 10 ms.
     public func setHeadphoneSpatial(_ on: Bool) { spatialFlag.store(on, ordering: .relaxed) }
@@ -2957,6 +2985,40 @@ public final class EngineCore: @unchecked Sendable {
     /// level where one ramp leaves 1.6 % (click hunt, 2026-11-01). 2.7 ms at 48 kHz.
     static let moveFadeFrames: Double = 128
 
+    /// After the input rings, before *any* track reads them. Two tracks sharing a mic
+    /// hear one filtered copy. The other side of a stereo pair stays untouched.
+    private func filterFeedback(monitored: UInt32, frames: Int) {
+        let request = feedbackRequest.load(ordering: .acquiring)
+        let channel = Int(request & 255) - 1
+        if request != feedbackSelection {
+            let previous = Int(feedbackSelection & 255) - 1
+            if channel < 0, previous >= 0, feedback.frequency > 0 {
+                bypassChannel = previous
+            } else {
+                bypassChannel = -1
+                feedback.reset()
+            }
+            feedbackSelection = request
+        }
+        let selected = channel >= 0 ? channel : bypassChannel
+        guard selected >= 0 else { return }
+        let audible = monitored & (UInt32(1) << selected) != 0
+        if !audible {
+            feedback.reset()
+            bypassChannel = -1
+        } else {
+            let samples = heard + selected * Self.maximumFrames
+            if channel < 0 {
+                for i in 0..<frames { samples[i] = feedback.bypass(samples[i]) }
+                if feedback.frequency == 0 { bypassChannel = -1 }
+            } else {
+                for i in 0..<frames { samples[i] = feedback.process(samples[i]) }
+            }
+        }
+        let bits = UInt64(Float(feedback.frequency).bitPattern)
+        feedbackReading.store((UInt64(request) << 32) | bits, ordering: .releasing)
+    }
+
     /// Audio regions are read straight from the snapshot at the playhead — no voices, no state —
     /// so a seek or an edit lands on the right frame at once.
     /// Stopped, a lane renders its input if it monitors one and its inserts with silence, so a
@@ -2964,9 +3026,12 @@ public final class EngineCore: @unchecked Sendable {
     /// `fadingFrom` fades out over a few milliseconds instead of being cut.
     private func renderAudio(_ snapshot: EngineSnapshot, frames: Int, playing: Bool = true, fadingFrom: Int64? = nil) {
         let blockEnd = playhead + Int64(frames)
+        var monitored: UInt32 = 0
         for group in snapshot.inputGroups {
             inputs.read(group: group, into: heard, stride: Self.maximumFrames, frames: frames)
+            monitored |= group
         }
+        filterFeedback(monitored: monitored, frames: frames)
         // Delay compensation: the lines of the box whose snapshot this is (see `mixLanes`).
         let lines = current?.lines
         for (index, lane) in snapshot.audioLanes.enumerated() {

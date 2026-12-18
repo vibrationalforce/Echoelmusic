@@ -39,6 +39,7 @@
     "pr476": "3f57d9f71280324b9d2400221ca61c5924507553",
     "pr572": "571e05c32899e7b6620a1add8d1cc096fa656240",
     "pr601": "ac78f1bdcc3444bcc10edfa2fe18d6753b6636e7",
+    "intentRepin": "f1929fa5bf6ccf73ade0a92924aad8e29c6602c8",
     "build10101": "9d0e02f95e15a306c2eef6aea031277685022467"
   },
   "merge_graph": [
@@ -8672,8 +8673,8 @@
       "ownership_ref": "pr601",
       "entry_pin": {
         "verdict": "DOOR_ONLY",
-        "tree": "pr601",
-        "found": "door=App/Intents/StudioIntents.swift:192, App/Intents/StudioIntents.swift:218",
+        "tree": "intentRepin",
+        "found": "door=App/Intents/StudioIntents.swift:189, App/Intents/StudioIntents.swift:215",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-178",
