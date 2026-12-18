@@ -38,7 +38,7 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
     errors: list[str] = []
     if data.get("schema") != "echoelmusic-studio-feature-evidence-v2":
         errors.append("schema: wrong or missing version")
-    if data.get("snapshot_date") != "2026-12-09":
+    if data.get("snapshot_date") != "2026-12-10":
         errors.append("snapshot: must be independently re-dated when this ledger changes")
     refs = data.get("provenance_refs")
     if not isinstance(refs, dict):
