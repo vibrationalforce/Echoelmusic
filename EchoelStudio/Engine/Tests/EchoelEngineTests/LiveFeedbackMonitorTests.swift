@@ -36,16 +36,25 @@ final class LiveFeedbackMonitorTests: XCTestCase {
         let id = TrackID()
         try Command.addTrack(id: id, name: "Stereo", kind: .audio, index: nil).apply(to: &song)
         let engine = EngineCore(sampleRate: rate)
-        engine.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: [:],
-                                      sampleRate: rate, generation: 1, monitoring: [id: 2], monitoringRight: [id: 3]))
-        for i in 0..<40 {
-            let (left, right) = render(engine, start: i * 256)
-            XCTAssertEqual(left, right)
+        let reference = EngineCore(sampleRate: rate)
+        for instance in [engine, reference] {
+            instance.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: [:],
+                                            sampleRate: rate, generation: 1, monitoring: [id: 2], monitoringRight: [id: 3]))
         }
+        // Centre pan can round the left and right gains differently. Compare each side
+        // bit for bit with its own unfiltered counterpart at the same sample instead.
+        func compare(_ block: Int, filtering channel: Int? = nil) -> ([Float], [Float]) {
+            let actual = render(engine, start: block * 256)
+            let dry = render(reference, start: block * 256)
+            if channel != 2 { XCTAssertTrue(actual.0 == dry.0, "left changed at block \(block)") }
+            if channel != 3 { XCTAssertTrue(actual.1 == dry.1, "right changed at block \(block)") }
+            return actual
+        }
+        for i in 0..<40 { _ = compare(i) }
         XCTAssertEqual(engine.feedbackFrequency, 0)
         engine.setFeedbackInput(2)
-        for i in 0..<40 { _ = render(engine, start: i * 256) }
-        let (filtered, dry) = render(engine, start: 40 * 256)
+        for i in 0..<40 { _ = compare(i, filtering: 2) }
+        let (filtered, dry) = compare(40, filtering: 2)
         XCTAssertEqual(engine.feedbackFrequency, 1_000, accuracy: 1)
         let rightPeak = try XCTUnwrap(dry.max())
         XCTAssertGreaterThan(rightPeak, 0.14)
@@ -53,12 +62,11 @@ final class LiveFeedbackMonitorTests: XCTestCase {
 
         engine.setFeedbackInput(nil)
         XCTAssertEqual(engine.feedbackFrequency, 0)
-        _ = render(engine, start: 41 * 256)
-        let (left, right) = render(engine, start: 42 * 256)
-        XCTAssertEqual(left, right)
+        _ = compare(41, filtering: 2) // allow the 5 ms release
+        _ = compare(42)
         engine.setFeedbackInput(3)
-        for i in 0..<40 { _ = render(engine, start: i * 256) }
-        let (original, suppressed) = render(engine, start: 40 * 256)
+        for i in 0..<40 { _ = compare(i, filtering: 3) }
+        let (original, suppressed) = compare(40, filtering: 3)
         XCTAssertEqual(engine.feedbackFrequency, 1_000, accuracy: 1)
         let leftPeak = try XCTUnwrap(original.max())
         XCTAssertGreaterThan(leftPeak, 0.14)
@@ -68,10 +76,9 @@ final class LiveFeedbackMonitorTests: XCTestCase {
         engine.setFeedbackInput(nil)
         engine.setFeedbackInput(3)
         XCTAssertEqual(engine.feedbackFrequency, 0)
-        let (afterLeft, afterRight) = render(engine, start: 41 * 256)
-        XCTAssertEqual(afterLeft, afterRight)
+        _ = compare(41)
         engine.setFeedbackInput(Int.max)
-        for i in 0..<40 { _ = render(engine, start: i * 256) }
+        for i in 0..<40 { _ = compare(i) }
         XCTAssertEqual(engine.feedbackFrequency, 0)
         XCTAssertFalse(engine.inputs.isWanted(1))
     }
