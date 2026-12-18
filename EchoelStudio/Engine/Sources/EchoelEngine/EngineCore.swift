@@ -1612,6 +1612,16 @@ public final class EngineCore: @unchecked Sendable {
         lane.unit?.allNotesOff(offset: offset)
     }
 
+    /// On a loop, seek or Session switch the clip is replaced, but a performer may
+    /// already have moved a member wheel or be holding an overdub. Only video pads
+    /// have a separate bank. Arps and a shared MIDI output still need the full sweep.
+    private func releasedPadScore(_ slot: Int) -> Bool {
+        guard devices[slot] == .sampler, slot != noteOutHeard, !arps.isOn(slot),
+              sampleTargets[slot]?.releaseVideoPadScore() == true else { return false }
+        soundingNotes.scoreReleased(slot)
+        return true
+    }
+
     /// All notes off (CC 123) on every built-in device of a slot: held notes release, a drum hit
     /// rings out.
     private func releaseBuiltIns(_ slot: Int) {
@@ -1647,7 +1657,7 @@ public final class EngineCore: @unchecked Sendable {
             let tick = snapshot.time.tick(atSample: playhead)
             switch request.action {
             case .backToArrangement:
-                silence(lane, offset: 0)
+                if !releasedPadScore(lane.slot) { silence(lane, offset: 0) }
                 sessions[lane.slot] = SessionSlot()
                 cursors[lane.slot] = PlaybackPlan.firstIndex(in: lane.events, atOrAfter: tick)
                 report(lane.slot, nil, .arrangement)
@@ -1755,7 +1765,7 @@ public final class EngineCore: @unchecked Sendable {
         case .none:
             return
         case .launch(let clip):
-            silence(lane, offset: offset)
+            if !releasedPadScore(lane.slot) { silence(lane, offset: offset) }
             session.overrides = true
             session.clip = clip
             session.index = clipIndex(clip, in: lane)
@@ -1765,7 +1775,7 @@ public final class EngineCore: @unchecked Sendable {
             if session.index < 0 { session.clip = nil }
             report(lane.slot, session.clip ?? clip, session.index < 0 ? .stopped : .playing)
         case .stop:
-            silence(lane, offset: offset)
+            if !releasedPadScore(lane.slot) { silence(lane, offset: offset) }
             report(lane.slot, session.clip, .stopped)
             session.clip = nil
             session.index = -1
@@ -2429,7 +2439,9 @@ public final class EngineCore: @unchecked Sendable {
                 lane.unit?.allNotesOff(offset: 0)
             }
         }
-        for slot in 0..<slotCapacity where !keepsLiveNotes(slot) { releaseBuiltIns(slot) }
+        for slot in 0..<slotCapacity where !keepsLiveNotes(slot) {
+            if !releasedPadScore(slot) { releaseBuiltIns(slot) }
+        }
     }
 
     private func keepsLiveNotes(_ slot: Int) -> Bool {
@@ -2546,6 +2558,7 @@ public final class EngineCore: @unchecked Sendable {
     private func mixLanes(frames: Int) {
         guard let box = current else { return }
         let snapshot = box.snapshot
+        snapshot.videoPadBus?.latch()
         let lines = box.lines
         // What every keying track plays, before any chain changes or clears a bus.
         for slot in snapshot.keySlots where slot >= 0 && slot < slotCapacity {

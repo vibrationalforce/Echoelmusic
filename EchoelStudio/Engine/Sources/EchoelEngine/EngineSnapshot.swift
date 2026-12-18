@@ -129,6 +129,7 @@ public struct EngineSnapshot: Sendable {
 
     /// A track's gains that move with automation. Pure, render-safe.
     public struct MovingMix: RecordedGainCurve {
+        var padLayer: VideoPadMixBus.Lane? = nil
         public let strip: MixerStrip
         public let volume: AutomationLane?
         public let pan: AutomationLane?
@@ -157,7 +158,10 @@ public struct EngineSnapshot: Sendable {
                 if let routes = master.volumeRoutes { bus.volumeDB = routes.value(bus.volumeDB, at: position) }
                 if let routes = master.panRoutes { bus.pan = routes.value(bus.pan, at: position) }
             }
-            return EngineSnapshot.gains(track: track, master: bus)
+            let pair = EngineSnapshot.gains(track: track, master: bus)
+            guard let padLayer else { return pair }
+            let gain = padLayer.gain
+            return (pair.0 * gain, pair.1 * gain)
         }
     }
 
@@ -316,6 +320,7 @@ public struct EngineSnapshot: Sendable {
     /// the plan counts as fed, so a mute, a solo or a send pulled to silence never moves the
     /// others in time (`DelayCompensation`).
     private let feeds: [TrackID: [Int]]
+    let videoPadBus: VideoPadMixBus?
 
     /// `samples` holds the loaded buffer of every media file a sampler track may play; a
     /// file that is missing or not yet loaded leaves its track silent.
@@ -338,7 +343,8 @@ public struct EngineSnapshot: Sendable {
                 monitoringRight: [TrackID: Int] = [:],
                 masterEffects: [any HostedProcessor] = [], isolating: TrackID? = nil,
                 modulation: ModulationInputs? = nil, renderRecordedMotion: Bool = false, warped: [RegionWarp.Key: SampleBuffer] = [:],
-                wavetables: [WavetableSource: WavetableBank] = [:], handFilter: HandFilterBinding? = nil) {
+                wavetables: [WavetableSource: WavetableBank] = [:], handFilter: HandFilterBinding? = nil,
+                videoMix: VideoPadMixBus? = nil) {
         /// Whether a track's own output reaches the mix in this render.
         let heard = { (track: TrackID) in isolating == nil || isolating == track }
         let inserts = { (track: TrackID) in (effects[track] ?? []).filter { $0.sampleRate == sampleRate } }
@@ -378,13 +384,17 @@ public struct EngineSnapshot: Sendable {
         /// Nil when nothing moves the track's gains, so the render thread keeps the fixed ones.
         /// A route moves them as a lane does; an offline render passes no inputs, so only a route on
         /// the song clock (`lfo.1`) does there.
+        let layers = videoMix?.matches(project) == true ? videoMix : nil
+        videoPadBus = layers
         let moving = { (track: Track, throughMaster: Bool) -> MovingMix? in
+            let layer = layers?.lane(for: track.id)
             let volume = automation[.volume(track.id)], pan = automation[.pan(track.id)]
             let volumeRoutes = MixModulation(.volume(track.id), in: project, inputs: modulation, follower: follower, recordings: recordings)
             let panRoutes = MixModulation(.pan(track.id), in: project, inputs: modulation, follower: follower, recordings: recordings)
-            guard volume != nil || pan != nil || volumeRoutes != nil || panRoutes != nil || (throughMaster && masterMoves)
+            guard layer != nil || volume != nil || pan != nil || volumeRoutes != nil || panRoutes != nil || (throughMaster && masterMoves)
             else { return nil }
             var mix = MovingMix(strip: track.mixer, volume: volume, pan: pan, master: throughMaster ? masterMix : nil)
+            mix.padLayer = layer
             mix.volumeRoutes = volumeRoutes
             mix.panRoutes = panRoutes
             return mix

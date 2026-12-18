@@ -364,10 +364,10 @@ public struct SamplerPatch: Equatable, Sendable {
 /// the root note, with linear interpolation and an amplitude envelope. Fixed voices, all
 /// allocated in `init`; nothing allocates while rendering.
 ///
-/// The voices are mono, and a stereo sample plays its two sides averaged. An instrument transposes
+/// Ordinary voices are mono, with a stereo sample's two sides averaged. An instrument transposes
 /// one sound across the keys, and its kernel spreads the voices over the track's bus — the track's
 /// pan and inserts place it; the average is exactly the mono file the import made of a stereo one
-/// before W17, so a sampler track sounds as it did, and a voice costs what it did.
+/// before W17. Verified video pads may keep both sides of the take on one shared playhead.
 public struct Sampler: Sendable {
     public static let defaultVoiceCount = 16
 
@@ -518,6 +518,21 @@ public struct Sampler: Sendable {
     /// glides it moves in a straight line across the buffer; at rest every frame gets the level
     /// itself, exactly.
     public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>) {
+        render(into: buffer, right: nil)
+    }
+
+    /// True only when the caller supplied a matching second bus and the video take
+    /// actually has two sides. A false result leaves both buffers and the voices
+    /// untouched, so the kernel can use its existing mono path. Pre-clear both sides.
+    public mutating func renderVideoPair(left: UnsafeMutableBufferPointer<Float>,
+                                         right: UnsafeMutableBufferPointer<Float>) -> Bool {
+        guard slices.videoPads, sample?.channelCount == 2, !left.isEmpty,
+              left.count == right.count, left.baseAddress != right.baseAddress else { return false }
+        render(into: left, right: right.baseAddress)
+        return true
+    }
+
+    private mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, right: UnsafeMutablePointer<Float>?) {
         guard let sample, !buffer.isEmpty else { return }
         let target = Self.playable(patch.level)
         let start = levelNow
@@ -532,7 +547,7 @@ public struct Sampler: Sendable {
         let glide = levelGlide
         voices.withUnsafeMutableBufferPointer { all in
             for i in all.indices where all[i].isActive {
-                all[i].render(into: buffer, sample: sample, level: start, step: step, glide: glide)
+                all[i].render(into: buffer, sample: sample, level: start, step: step, glide: glide, right: right)
             }
         }
     }
@@ -563,6 +578,7 @@ struct SamplerVoice: Sendable {
     private var pressure: Float = 0, targetPressure: Float = 0
     private var slide: Float = 0, targetSlide: Float = 0
     private var low: Float = 0
+    private var lowRight: Float = 0
     private var coloured = false
 
     var sourceFrame: Int? {
@@ -584,17 +600,28 @@ struct SamplerVoice: Sendable {
     /// Smoothed high-frequency attenuation below centre and emphasis above. At neutral this is a
     /// bit-identical bypass. Pressure has the same +3 dB ceiling as the synth.
     @inline(__always)
-    private mutating func colour(_ input: Float, glide: Float) -> Float {
+    private static func shelf(_ input: Float, low: inout Float, tone: Float) -> Float {
+        low += (input - low) * 0.125
+        let result = input + (input - low) * tone
+        if !low.isFinite || Swift.abs(low) < 1e-20 { low = 0 }
+        return result.isFinite ? result : 0
+    }
+
+    @inline(__always)
+    private mutating func colour(_ input: inout (Float, Float), glide: Float, stereo: Bool) {
         pressure += (targetPressure - pressure) * glide
         slide += (targetSlide - slide) * glide
-        low += (input - low) * 0.125
         let amount = slide < 0 ? slide : 0.35 * slide
-        let result = (input + (input - low) * amount) * (1 + 0.41253754 * pressure)
-        if !low.isFinite || Swift.abs(low) < 1e-20 { low = 0 }
+        let scale = 1 + 0.41253754 * pressure
+        input.0 = Self.shelf(input.0, low: &low, tone: amount) * scale
+        if !input.0.isFinite { input.0 = 0 }
+        if stereo {
+            input.1 = Self.shelf(input.1, low: &lowRight, tone: amount) * scale
+            if !input.1.isFinite { input.1 = 0 }
+        }
         if targetPressure == 0, targetSlide == 0, pressure < 1e-6, Swift.abs(slide) < 1e-6 {
             coloured = false
         }
-        return result.isFinite ? result : 0
     }
     private var gain: Float = 0
     /// A stolen voice first fades out what it was playing — its read position would jump, a
@@ -606,6 +633,7 @@ struct SamplerVoice: Sendable {
     private var fadeGain: Float = 0
     private var fadeTone: Float = 0
     private var fadeLow: Float = 0
+    private var fadeLowRight: Float = 0
     /// The stretch of the sample the note plays — the whole sample, or one slice — as the last
     /// frame it may read, and the frame a backwards note mirrors its reads around (−1: forwards).
     /// The stolen note's own, while it fades.
@@ -638,6 +666,7 @@ struct SamplerVoice: Sendable {
             fadeGain = gain * envelope.level * (1 + 0.41253754 * pressure)
             fadeTone = coloured ? (slide < 0 ? slide : 0.35 * slide) : 0
             fadeLow = low
+            fadeLowRight = lowRight
             fadeLast = last
             fadeMirror = mirror
         }
@@ -655,6 +684,7 @@ struct SamplerVoice: Sendable {
         slide = 0
         targetSlide = 0
         low = 0
+        lowRight = 0
         coloured = false
         position = Double(start)
         let v = Float(Swift.min(velocity, 127)) / 127
@@ -677,17 +707,27 @@ struct SamplerVoice: Sendable {
     /// The sample at `position`, linearly interpolated, read forwards — or, with a `mirror` of 0
     /// or more, at `mirror − position`: the same stretch backwards.
     @inline(__always)
-    private static func read(_ sample: SampleBuffer, _ position: Double, mirror: Double, last: Int) -> Float {
+    private static func read(_ sample: SampleBuffer, _ position: Double, mirror: Double,
+                             last: Int, stereo: Bool) -> (Float, Float) {
         let at = mirror >= 0 ? Swift.max(0, mirror - position) : position
         let index = Int(at)
+        let fraction = Float(at - Double(index))
+        if stereo {
+            let from = 2 * index, to = index < last ? from + 2 : from
+            let l = sample.frames[from], r = sample.frames[from + 1]
+            return (l + (sample.frames[to] - l) * fraction,
+                    r + (sample.frames[to + 1] - r) * fraction)
+        }
         let a = sample.mono(index)
         let b = index < last ? sample.mono(index + 1) : a
-        return a + (b - a) * Float(at - Double(index))
+        return (a + (b - a) * fraction, 0)
     }
 
     /// Frame `i` of `buffer` plays at `level + step × i`.
     @inline(__always)
-    mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, sample: SampleBuffer, level: Float, step: Float, glide: Float = 0.005) {
+    mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, sample: SampleBuffer,
+                         level: Float, step: Float, glide: Float = 0.005, right: UnsafeMutablePointer<Float>? = nil) {
+        let stereo = right != nil && sample.channelCount == 2
         let last = Swift.min(self.last, sample.frameCount - 1)
         var first = buffer.startIndex
         if fadeLeft > 0 {
@@ -695,22 +735,21 @@ struct SamplerVoice: Sendable {
             let fadeEndScale = 1 / (Double(Self.endFadeFrames) * fadeIncrement)
             let end = Swift.min(first + fadeLeft, buffer.endIndex)
             while first < end {
-                let index = Int(fadePosition)
-                guard index < fadeLast || (index == fadeLast && fadePosition == Double(fadeLast)) else {
+                guard fadePosition <= Double(fadeLast) else {
                     fadeLeft = 0
                     break
                 }
-                var value = Self.read(sample, fadePosition, mirror: fadeMirror, last: fadeLast)
+                var value = Self.read(sample, fadePosition, mirror: fadeMirror, last: fadeLast, stereo: stereo)
                 // Keep the old note's CC74 shelf and filter history throughout its tail.
                 if fadeTone != 0 {
-                    fadeLow += (value - fadeLow) * 0.125
-                    value += (value - fadeLow) * fadeTone
-                    if !fadeLow.isFinite || Swift.abs(fadeLow) < 1e-20 { fadeLow = 0 }
-                    if !value.isFinite { value = 0 }
+                    value.0 = Self.shelf(value.0, low: &fadeLow, tone: fadeTone)
+                    if stereo { value.1 = Self.shelf(value.1, low: &fadeLowRight, tone: fadeTone) }
                 }
                 let ramp = Float(fadeLeft) / Float(Self.stealFadeFrames)
                     * Float(Swift.min(1, (Double(fadeLast) - fadePosition) * fadeEndScale))
-                buffer[first] += value * fadeGain * ramp * (level + step * Float(first - buffer.startIndex))
+                let levelAtFrame = level + step * Float(first - buffer.startIndex)
+                buffer[first] += value.0 * fadeGain * ramp * levelAtFrame
+                if let right { right[first] += value.1 * fadeGain * ramp * levelAtFrame }
                 fadePosition += fadeIncrement
                 fadeLeft -= 1
                 first += 1
@@ -722,15 +761,19 @@ struct SamplerVoice: Sendable {
         }
         let endScale = 1 / (Double(Self.endFadeFrames) * increment)
         for i in first..<buffer.endIndex {
-            let index = Int(position)
-            guard index < last || (index == last && position == Double(last)) else {
+            // Check before converting to an integer. A finite, extreme sample rate
+            // can still advance by more than Int.max in one frame.
+            guard position <= Double(last) else {
                 silence()
                 return
             }
-            var value = Self.read(sample, position, mirror: mirror, last: last)
-            if coloured { value = colour(value, glide: glide) }
+            var value = Self.read(sample, position, mirror: mirror, last: last, stereo: stereo)
+            if coloured { colour(&value, glide: glide, stereo: stereo) }
             let toEnd = Float(Swift.min(1, (Double(last) - position) * endScale))
-            buffer[i] += value * envelope.next() * gain * toEnd * (level + step * Float(i - buffer.startIndex))
+            let amplitude = envelope.next()
+            let levelAtFrame = level + step * Float(i - buffer.startIndex)
+            buffer[i] += value.0 * amplitude * gain * toEnd * levelAtFrame
+            if let right { right[i] += value.1 * amplitude * gain * toEnd * levelAtFrame }
             position += increment
             if !envelope.isActive { return }
         }

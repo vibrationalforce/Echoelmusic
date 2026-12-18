@@ -99,6 +99,15 @@ final class SoundingNotes {
         slots[slot].sequencerMoved = true
     }
 
+    /// A video sampler can finish its clip bank without touching the live bank.
+    func scoreReleased(_ slot: Int) {
+        guard slot >= 0, slot < count else { return }
+        slots[slot].owedLow = 0
+        slots[slot].owedHigh = 0
+        slots[slot].sequencerMoved = false
+        slots[slot].parkedUnderPedal = false
+    }
+
     /// All notes off reached the slot (or its devices were reset): nothing sounds there and
     /// nothing is owed.
     func swept(_ slot: Int) {

@@ -184,4 +184,92 @@ final class VideoPadPerformanceTests: XCTestCase {
         }
         XCTAssertEqual(try VideoPadPerformance(track: key, in: busy, range: 0..<240).cutCount, 80)
     }
+
+    func testReturningToHeldPadRestoresHiddenBendAndRoundTripsInOneUndo() async throws {
+        // At 150 BPM the held pad disappears from 100 to 300 ms. Its speed doubles
+        // halfway through the hidden portion, so it must resume at 400 ms in the movie.
+        let long = Note(pitch: 36, start: 0, length: 1_920, pitchBends: [.init(offset: 480, value: 0xa000_0000)])
+        let short = Note(pitch: 37, start: 240, length: 480)
+        let (source, id) = song(notes: [long, short])
+        let plan = try VideoPadPerformance(track: id, in: source, resumeHeldPads: true)
+        XCTAssertEqual(try XCTUnwrap(plan.fileSeconds(atSongSeconds: 0.05)), 0.05, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(plan.fileSeconds(atSongSeconds: 0.15)), 1.05, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(plan.fileSeconds(atSongSeconds: 0.35)), 0.50, accuracy: 1e-4)
+        XCTAssertNil(plan.fileSeconds(atSongSeconds: 0.61))
+        let cropped = try VideoPadPerformance(track: id, in: source, range: 600..<1_200, resumeHeldPads: true)
+        XCTAssertEqual(try XCTUnwrap(cropped.fileSeconds(atSongSeconds: 0.35)), 0.50, accuracy: 1e-4)
+        XCTAssertNil(cropped.fileSeconds(atSongSeconds: 0.51))
+        try await MainActor.run {
+            let store = ProjectStore(project: source)
+            let commands = try VideoPadPerformance.commands(for: id, in: source, resumeHeldPads: true)
+            try store.perform(commands, title: "Pad Film")
+            let copy = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+            for n in 0..<18 {
+                let t = (Double(n) + 0.5) / 30
+                let shot = try XCTUnwrap(VideoPlan.shot(in: copy, atSeconds: t))
+                XCTAssertEqual(shot.fileSeconds, try XCTUnwrap(plan.fileSeconds(atSongSeconds: t)), accuracy: 1e-8)
+            }
+            store.undo()
+            XCTAssertEqual(store.project, source)
+            store.redo()
+            XCTAssertEqual(store.project, copy)
+        }
+    }
+
+    func testReturningPadRespectsHiddenGateEndAndNaturalOneShotEnd() throws {
+        let short = Note(pitch: 37, start: 240, length: 720)
+        let (a, id) = song(notes: [Note(pitch: 36, start: 0, length: 480), short])
+        let gated = try VideoPadPerformance(track: id, in: a, resumeHeldPads: true)
+        XCTAssertNil(gated.fileSeconds(atSongSeconds: 0.42))
+        // A slow first shot plays for two seconds. The second runs out at 1.1 s
+        // after both keys are up. The original source reappears without a new hit.
+        let (b, key) = song(notes: [Note(pitch: 36, start: 0, length: 120), short],
+                            oneShot: true, first: SampleSlice(start: 0, tune: -12))
+        let shots = try VideoPadPerformance(track: key, in: b, resumeHeldPads: true)
+        XCTAssertEqual(try XCTUnwrap(shots.fileSeconds(atSongSeconds: 0.9)), 1.8, accuracy: 1e-5)
+        XCTAssertEqual(try XCTUnwrap(shots.fileSeconds(atSongSeconds: 1.15)), 0.575, accuracy: 1e-4)
+        XCTAssertNil(shots.fileSeconds(atSongSeconds: 2.01))
+    }
+
+    func testLongPerformanceOnlyRetimesTheBentPassages() throws {
+        let note = Note(pitch: 36, start: 0, length: 2_400, pitchBends: [
+            .init(offset: 480, value: 0xa000_0000), .init(offset: 720, value: 0x8000_0000)
+        ])
+        var (project, id) = song(notes: [note])
+        let clip = try XCTUnwrap(project.tracks[0].clips.first)
+        project.tracks[0].placements = (0..<40).map { Placement(clip: clip.id, start: Tick($0) * clip.length) }
+        let plan = try VideoPadPerformance(track: id, in: project)
+        // 40 one-second notes formerly exhausted the 960 edit limit.
+        XCTAssertLessThanOrEqual(plan.cutCount, 40 * 6)
+        for i in [0, 20, 39] {
+            let t = project.tempoMap.seconds(at: Tick(i) * clip.length)
+            XCTAssertEqual(try XCTUnwrap(plan.fileSeconds(atSongSeconds: t + 0.1)), 0.1, accuracy: 1e-5)
+            XCTAssertEqual(try XCTUnwrap(plan.fileSeconds(atSongSeconds: t + 0.25)), 0.3, accuracy: 1e-4)
+            XCTAssertEqual(try XCTUnwrap(plan.fileSeconds(atSongSeconds: t + 0.6)), 0.7, accuracy: 1e-5)
+        }
+    }
+
+    func testFastBendIntegratesFromTheActualSwungAttackBeforeTickRounding() throws {
+        let note = Note(pitch: 36, start: 240, length: 960, pitchBends: [.init(offset: 0, value: 0xe000_0000)])
+        var (project, id) = song(notes: [note])
+        project.context.swing = 0.371
+        let actual = project.tempoMap.seconds(atPosition: Swing(project.context.swing).position(of: note.start))
+        let plan = try VideoPadPerformance(track: id, in: project)
+        let centre = project.tempoMap.seconds(at: 270) + 1.0 / 60
+        XCTAssertEqual(try XCTUnwrap(plan.fileSeconds(atSongSeconds: centre)), (centre - actual) * 8, accuracy: 0.00005)
+    }
+
+    func testCancellingBeforePlanningReturnsNoEditCommands() async {
+        let (source, id) = song(notes: [Note(pitch: 36, start: 0, length: 1_920)])
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try VideoPadPerformance.commands(for: id, in: source, resumeHeldPads: true)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled pad film still produced an edit")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+    }
 }

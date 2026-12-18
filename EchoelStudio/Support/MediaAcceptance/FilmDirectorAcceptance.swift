@@ -99,6 +99,22 @@ import UIKit
         try await checkVideoPads(root: root, take: take, silent: pictures[0], store: store, documents: documents, package: package)
     }
 
+    /// One inaccessible layer between two tracks sharing a movie must not slide
+    /// either surviving cursor to another mixer slot or decode the movie twice.
+    private static func checkLayerProxies(root: URL, source: URL, track: TrackID, sample: MediaID) async throws {
+        let missing = root.appendingPathComponent("no-such-pad-movie.mp4")
+        let mix = try await VideoPadFrames.prepareMix([
+            .init(index: 0, track: track, sample: sample, url: source, rate: 48_000, duration: 1),
+            .init(index: 1, track: TrackID(), sample: MediaID(), url: missing, rate: 48_000, duration: 2),
+            .init(index: 2, track: TrackID(), sample: MediaID(), url: source, rate: 48_000, duration: 2)
+        ])
+        guard mix.map({ $0.source.index }) == [0, 2],
+              let a = mix[0].proxy.image(at: 0.25), let b = mix[1].proxy.image(at: 0.25), a === b,
+              let end = mix[1].proxy.image(at: 1.25), end !== b else {
+            throw NSError(domain: "MediaAcceptance.VideoPads.Layers", code: 1)
+        }
+    }
+
     /// The rendered two-second film carries its score. The still-only take
     /// does not. Exercise the app's reader, sampler, undo and package reload.
     private static func checkVideoPads(root: URL, take: MediaFile, silent: MediaFile, store: ProjectStore,
@@ -126,6 +142,7 @@ import UIKit
               first.width > first.height, second.width == first.width else {
             throw NSError(domain: "MediaAcceptance.VideoPads.Preview", code: 1)
         }
+        try await checkLayerProxies(root: root, source: source, track: id, sample: audio)
         var sampler = EchoelDSP.Sampler()
         sampler.setSample(pcm)
         var slices = SampleSlices(starts: pads.map(\.start), frameCount: pcm.frameCount)

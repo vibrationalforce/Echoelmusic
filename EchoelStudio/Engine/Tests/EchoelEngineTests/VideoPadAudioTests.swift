@@ -6,7 +6,7 @@ import XCTest
 final class VideoPadAudioTests: XCTestCase {
     /// 2 x 1 s at 48 kHz. A quiet alternating sequence makes the slide filter measurable.
     private func player(video: Bool = true, note: Note? = nil, reverse: Bool = false,
-                        twoTracks: Bool = false) throws -> EngineCore {
+                        twoTracks: Bool = false, stereo: Bool = false, controls: [ControlChange] = []) throws -> EngineCore {
         var song = Project(tempo: 120)
         let track = TrackID(), audioID = MediaID()
         let movie = MediaFile(name: "Take", path: "Media/Take.mov", frameCount: 96_000,
@@ -24,10 +24,13 @@ final class VideoPadAudioTests: XCTestCase {
             let clip = ClipID()
             try Command.createClip(track: track, id: clip, name: "Phrase", length: 3_840).apply(to: &song)
             try Command.addNotes(clip, [note]).apply(to: &song)
+            if !controls.isEmpty { try Command.setControls(clip, controls).apply(to: &song) }
             try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &song)
         }
         let samples: [Float] = (0..<96_000).map { $0.isMultiple(of: 2) ? 0.125 : -0.125 }
-        let buffer = try XCTUnwrap(SampleBuffer(samples: samples, sampleRate: 48_000))
+        let buffer = try XCTUnwrap(stereo
+            ? SampleBuffer(left: samples, right: samples.map { -0.5 * $0 }, sampleRate: 48_000)
+            : SampleBuffer(samples: samples, sampleRate: 48_000))
         var slots = [track: 0]
         if twoTracks {
             let other = TrackID()
@@ -45,6 +48,10 @@ final class VideoPadAudioTests: XCTestCase {
     }
 
     private func render(_ core: EngineCore, _ frames: Int) -> [Float] {
+        pair(core, frames).left
+    }
+
+    private func pair(_ core: EngineCore, _ frames: Int) -> (left: [Float], right: [Float]) {
         var left = [Float](repeating: 0, count: frames)
         var right = left
         left.withUnsafeMutableBufferPointer { l in
@@ -54,7 +61,48 @@ final class VideoPadAudioTests: XCTestCase {
             }
         }
         XCTAssertTrue(left.allSatisfy(\.isFinite))
-        return left
+        XCTAssertTrue(right.allSatisfy(\.isFinite))
+        return (left, right)
+    }
+
+    func testStereoVideoMaintainsSideInformationThroughExpressionWithoutASecondClock() throws {
+        for video in [true, false] {
+            let core = try player(video: video, reverse: true, stereo: true)
+            core.playLive(slot: 0, status: 0xD1, 120, 0)
+            core.playLive(slot: 0, status: 0xB1, 74, 15)
+            core.playLive(slot: 0, status: 0xE1, 0, 48) // −12 semitones
+            core.playLive(slot: 0, status: 0x91, 37, 100)
+            let (left, right) = pair(core, 2_048)
+            XCTAssertTrue(left.contains { abs($0) > 0.0001 })
+            for i in left.indices {
+                XCTAssertEqual(right[i], left[i] * (video ? -0.5 : 1), accuracy: 0.000001)
+            }
+            if video { XCTAssertEqual(core.videoPadPosition(slot: 0)?.frame, 95_999 - 1_024) }
+            else { XCTAssertNil(core.videoPadPosition(slot: 0)) }
+        }
+    }
+
+    func testLoopKeepsLiveMemberBendEvenBeforeANoteAndBesideRecordedControls() throws {
+        // At 120 BPM this loop wraps every 6000 frames. Neither a wheel in
+        // the clip nor the release of its pad may reset the live channel.
+        let core = try player(note: Note(pitch: 37, start: 5, length: 10),
+                              controls: [.init(kind: .pitchBend, start: 1, value: 12_288)])
+        core.setLoop(0..<240)
+        core.play()
+        core.playLive(slot: 0, status: 0xE1, 0, 80)
+        _ = render(core, 6_050)
+        XCTAssertEqual(core.wrapCount, 1)
+        core.playLive(slot: 0, status: 0x91, 36, 100)
+        _ = render(core, 50)
+        XCTAssertEqual(core.videoPadPosition(slot: 0)?.frame, 100)
+        _ = render(core, 1_000)
+        core.playLive(slot: 0, status: 0x91, 36, 100)
+        _ = render(core, 4_950)
+        XCTAssertEqual(core.wrapCount, 2)
+        XCTAssertEqual(core.videoPadPosition(slot: 0)?.frame, 9_900)
+        core.playLive(slot: 0, status: 0xE1, 0, 64)
+        _ = render(core, 50)
+        XCTAssertEqual(core.videoPadPosition(slot: 0)?.frame, 9_950)
     }
 
     func testPreStrikeBendAndReverseUseActualSourceFrameAndResetOnDisconnect() throws {

@@ -20,7 +20,7 @@ public struct VideoPadPerformance: Sendable {
         }
     }
 
-    private struct Cut: Sendable {
+    struct Cut: Sendable {
         let start: Tick
         let seconds: Double
         let offset: Int
@@ -29,13 +29,17 @@ public struct VideoPadPerformance: Sendable {
 
     public let media: MediaID
     private let rate: Double
-    private let cuts: [Cut]
+    let cuts: [Cut]
     public var cutCount: Int { cuts.count }
 
     /// The latest pad takes the picture. At one instant the last attack in PlaybackPlan's
     /// order (highest pitch) wins. Its gate ending reveals the existing film underneath.
     /// A one-shot runs to the next attack or slice boundary, whichever comes first.
-    public init(track id: TrackID, in project: Project, range: Range<Tick>? = nil) throws {
+    /// With resumeHeldPads, return to a still-running gate or one-shot at its current
+    /// position when the latest picture ends. Envelope releases stay audio only.
+    public init(track id: TrackID, in project: Project, range: Range<Tick>? = nil,
+                resumeHeldPads: Bool = false) throws {
+        try Task.checkCancellation()
         guard let track = project.track(id), let video = VideoPadPlan.source(for: track, in: project),
               let sample = track.instrument.sample, let audio = project.mediaFile(sample),
               let pads = track.instrument.slices else { throw Failure.missingSource }
@@ -48,9 +52,35 @@ public struct VideoPadPerformance: Sendable {
         let mode = project.automation(for: ParameterAddress(.track(id), SynthParameter.samplerMode.key))
         let defaultMode = track.instrument.value(.samplerMode)
         var edits: [Cut] = []
-        var active: Strike?
+        // At most the sampler's 16 voices can return. Hidden notes continue to
+        // integrate their own bends and the master wheel. Never replay a note-on.
+        var active: [Strike] = []
+        var visibleFrom = window.lowerBound
         var wheel = 0.0
+
+        func finishPicture(until end: Tick) throws {
+            defer { visibleFrom = max(visibleFrom, end) }
+            let throughTime = map.seconds(at: end)
+            while let voice = active.last, visibleFrom < end {
+                let expired = voice.exhaustion <= throughTime
+                var boundary = end
+                if expired, active.count > 1 {
+                    // A region can start only on a tick. Round the return down so an
+                    // underlying film never flashes through a sub-tick hole.
+                    let returnPoint = map.position(atSeconds: voice.exhaustion)
+                    boundary = min(end, MusicalTime.integer((returnPoint + 1e-7).rounded(.down)))
+                }
+                if visibleFrom < boundary {
+                    try voice.append(to: &edits, until: boundary, fromTick: visibleFrom, map: map, video: video)
+                }
+                if !expired { return }
+                active.removeLast()
+                visibleFrom = max(visibleFrom, boundary)
+            }
+        }
+
         for event in try Self.events(track, in: project) {
+            try Task.checkCancellation()
             let at = event.tick + (event.nudge >= 0.5 ? 1 : 0)
             if at >= window.upperBound { break }
             let position = Double(event.tick) + event.nudge
@@ -61,27 +91,38 @@ public struct VideoPadPerformance: Sendable {
                 guard pads.indices.contains(i) else { continue }
                 let end = i + 1 < pads.count ? pads[i + 1].start : audio.frameCount
                 guard end - pads[i].start > 1 else { continue }
-                try active?.append(to: &edits, until: at, in: window, map: map, video: video)
-                active = Strike(pitch: event.pitch, start: at, pad: pads[i], end: end,
-                                rate: audio.sampleRate, now: map.seconds(at: at), wheel: wheel)
-            case .noteOff where active?.pitch == event.pitch:
+                try finishPicture(until: at)
+                if resumeHeldPads {
+                    active.removeAll { $0.exhaustion <= now }
+                    if active.count == SampleSlice.maximumCount { active.removeFirst() }
+                } else {
+                    active.removeAll(keepingCapacity: true)
+                }
+                active.append(Strike(pitch: event.pitch, start: at, pad: pads[i], end: end,
+                                     rate: audio.sampleRate, now: now, wheel: wheel))
+            case .noteOff:
+                guard let index = active.lastIndex(where: { $0.pitch == event.pitch && $0.held }) else { continue }
                 if (mode?.heldValue(atPosition: position) ?? defaultMode) >= 0.5 {
                     // A released one-shot keeps its current speed. MIDI no longer owns it.
-                    active?.held = false
+                    active[index].held = false
                 } else {
-                    try active?.append(to: &edits, until: at, in: window, map: map, video: video)
-                    active = nil
+                    if index == active.count - 1 || (active.last?.exhaustion ?? 0) <= map.seconds(at: at) {
+                        try finishPicture(until: at)
+                    }
+                    // A naturally exhausted note was already removed by finishPicture.
+                    if active.indices.contains(index) { active.remove(at: index) }
                 }
             case .pitchBend(let value):
                 wheel = (Double(value) - 8192) * 2 / 8192
-                active?.bend(at: now, wheel: wheel)
-            case .notePitchBend(let value) where active?.pitch == event.pitch:
+                for index in active.indices { active[index].bend(at: now, wheel: wheel) }
+            case .notePitchBend(let value):
+                guard let index = active.lastIndex(where: { $0.pitch == event.pitch && $0.held }) else { continue }
                 let member = (Double(value) - 2_147_483_648) * 48 / 2_147_483_648
-                active?.bend(at: now, wheel: wheel, member: member)
+                active[index].bend(at: now, wheel: wheel, member: member)
             default: break
             }
         }
-        try active?.append(to: &edits, until: window.upperBound, in: window, map: map, video: video)
+        try finishPicture(until: window.upperBound)
         guard !edits.isEmpty else { throw Failure.noNotes }
         media = video.id
         rate = video.sampleRate
@@ -95,6 +136,7 @@ public struct VideoPadPerformance: Sendable {
         var budget = limit
         var costs: [ClipID: Int] = [:]
         for clip in track.clips {
+            try Task.checkCancellation()
             try Command.validateLength(clip.length)
             for note in clip.notes { try Command.validate(note, in: clip) }
             for control in clip.controls { try Command.validate(control, in: clip) }
@@ -105,6 +147,7 @@ public struct VideoPadPerformance: Sendable {
             budget -= costs[placement.clip] ?? 1
             if budget < 0 { throw Failure.tooManyEvents }
         }
+        try Task.checkCancellation()
         var notes = PlaybackPlan.noteIntervals(of: track)
         if let arp = track.playingArpeggio {
             var steps: Tick = 0
@@ -114,6 +157,7 @@ public struct VideoPadPerformance: Sendable {
             }
             notes = PlaybackPlan.arpeggiate(notes, arp, meter: project.meterMap)
         }
+        try Task.checkCancellation()
         let events = PlaybackPlan.events(from: notes, controls: PlaybackPlan.controls(of: track))
         return Swing(project.context.swing).apply(to: events)
     }
@@ -135,14 +179,16 @@ public struct VideoPadPerformance: Sendable {
 
     /// Apply as a single ProjectStore transaction. Keep the sampler and every existing
     /// film track intact. A section retains song position and the original source offset.
-    public static func commands(for id: TrackID, in project: Project, range: Range<Tick>? = nil) throws -> [Command] {
+    public static func commands(for id: TrackID, in project: Project, range: Range<Tick>? = nil,
+                                resumeHeldPads: Bool = false) throws -> [Command] {
         guard project.canAddTrack(.video) else { throw Failure.noTrack }
-        let plan = try Self(track: id, in: project, range: range)
+        let plan = try Self(track: id, in: project, range: range, resumeHeldPads: resumeHeldPads)
         let film = TrackID()
         let name = Names.unique("Pad Film", taken: project.tracks.map(\.name))
         let top = project.tracks.firstIndex { $0.kind == .video }
         var commands: [Command] = [.addTrack(id: film, name: name, kind: .video, index: top)]
         for cut in plan.cuts {
+            try Task.checkCancellation()
             let region = RegionID()
             commands.append(.placeVideo(track: film, id: region, media: plan.media, start: cut.start))
             commands.append(.trimRegion(track: film, region, offset: cut.offset, length: cut.length))
@@ -179,6 +225,11 @@ public struct VideoPadPerformance: Sendable {
             points = [Point(time: now, distance: 0, speed: exp2((pad.tune + wheel) / 12))]
         }
 
+        var exhaustion: Double {
+            guard let last = points.last else { return 0 }
+            return last.time + (to - from - last.distance) / last.speed
+        }
+
         mutating func bend(at now: Double, wheel: Double, member: Double? = nil) {
             guard held, let last = points.last else { return }
             if let member { self.member = member }
@@ -193,26 +244,39 @@ public struct VideoPadPerformance: Sendable {
         /// A forward pad at its native rate takes one edit. Reverse and variable rate use
         /// short forward grains centred on their source positions, at Studio's 30 fps.
         /// Round absolute boundaries to ticks, never add up rounded frame lengths.
-        func append(to edits: inout [Cut], until end: Tick, in window: Range<Tick>,
+        func append(to edits: inout [Cut], until end: Tick, fromTick: Tick,
                     map: TempoMap, video: MediaFile) throws {
-            let first = max(start, window.lowerBound)
-            guard first < end, let last = points.last else { return }
+            let first = max(start, fromTick)
+            guard first < end, !points.isEmpty else { return }
             let begin = map.seconds(at: first)
-            let stop = min(map.seconds(at: end), last.time + (to - from - last.distance) / last.speed)
+            let stop = min(map.seconds(at: end), exhaustion)
             guard stop > begin, stop.isFinite else { return }
             let rate = video.sampleRate
             let lower = Int((from * rate).rounded())
             let upper = min(video.frameCount, Int((to * rate).rounded()))
             guard upper > lower else { return }
-            let plain = !pad.reverse && points.count == 1 && last.speed == 1
             let grain = min(1.0 / 30, Double(upper - lower) / rate)
-            var tick = first, index = 0, cursor = 0
+            var tick = first, cursor = 0
+            // A previously hidden note may already contain thousands of bend points.
+            var high = points.count
+            while cursor + 1 < high {
+                let middle = (cursor + high) / 2
+                if points[middle].time <= begin { cursor = middle } else { high = middle }
+            }
             while tick < end {
                 let t = map.seconds(at: tick)
                 guard t < stop else { break }
                 guard edits.count < 960 else { throw Failure.tooManyCuts }
-                index += 1
-                let time = plain ? stop : min(stop, begin + Double(index) * grain)
+                try Task.checkCancellation()
+                while cursor + 1 < points.count, points[cursor + 1].time <= t { cursor += 1 }
+                // A short pitch gesture should not fragment the whole take into
+                // 30 edits per second. Keep forward, unbent stretches as one region.
+                let nextGrain = begin + (((t - begin) / grain).rounded() + 1) * grain
+                var time = min(stop, nextGrain)
+                if !pad.reverse, points[cursor].speed == 1 {
+                    let change = cursor + 1 < points.count ? points[cursor + 1].time : stop
+                    time = min(stop, max(time, change))
+                }
                 let next = time >= stop ? end : min(end, max(tick + 1, MusicalTime.integer(map.position(atSeconds: time).rounded())))
                 let finish = min(stop, map.seconds(at: next))
                 // Cover fractional media samples at a cut. The next region takes priority

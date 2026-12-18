@@ -10,30 +10,37 @@ import UIKit
 final class VideoPadFeed {
     let store: ProjectStore
     let engine: AudioEngine
-    let track: TrackID
-    let sample: MediaID
+    let layers: [VideoPadFrames.Layer]
+    let mix: VideoPadLayerMix?
     let generation: Int
-    let frames: VideoPadFrames
-    let rate: Double
     let opened = ContinuousClock.now
     var style = VideoPadLook.follow
 
-    init(store: ProjectStore, engine: AudioEngine, track: TrackID, audio: MediaFile, frames: VideoPadFrames) {
+    init(store: ProjectStore, engine: AudioEngine, layers: [VideoPadFrames.Layer], mix: VideoPadLayerMix?) {
         self.store = store
         self.engine = engine
-        self.track = track
-        sample = audio.id
-        rate = audio.sampleRate
+        self.layers = layers
+        self.mix = mix
         generation = store.documentGeneration
-        self.frames = frames
     }
 
-    var current: Bool {
-        guard generation == store.documentGeneration, let selected = store.project.track(track),
-              selected.instrument.sample == sample, selected.instrument.device == .sampler,
-              selected.instrument.slices != nil, !selected.mixer.isMuted else { return false }
-        return selected.mixer.isSoloed || !store.project.tracks.contains { $0.mixer.isSoloed }
+    /// The bit mask also invalidates old pictures on mute and solo transitions.
+    var audible: Int {
+        guard generation == store.documentGeneration else { return 0 }
+        let project = store.project
+        let solo = project.tracks.contains { $0.mixer.isSoloed }
+        var result = 0
+        for (i, layer) in layers.enumerated() {
+            guard let selected = project.track(layer.source.track),
+                  selected.instrument.sample == layer.source.sample, selected.instrument.device == .sampler,
+                  selected.instrument.slices != nil else { return 0 }
+            let audible = mix == nil || selected.mixer.volumeDB > MixerStrip.volumeRange.lowerBound
+            if audible && !selected.mixer.isMuted && (!solo || selected.mixer.isSoloed) { result |= 1 << i }
+        }
+        return result
     }
+
+    var current: Bool { audible != 0 }
 }
 
 enum VideoPadLook: String, CaseIterable {
@@ -61,6 +68,8 @@ struct VideoPadPicture: UIViewRepresentable {
 @MainActor
 final class PadScreen: UIView {
     private struct Cursor: Sendable {
+        let layer: Int
+        let weight: Double
         var index: Int
         var frame: Int
         var pressure = 0.0
@@ -72,7 +81,7 @@ final class PadScreen: UIView {
     private var external = false
     private var low = false
     private var reduced = false
-    private var history = HeardHistory<Cursor?>(capacity: 96, forgetAfter: 0.15)
+    private var history = HeardHistory<[Cursor]>(capacity: 96, forgetAfter: 0.15)
     private var timing = DisplayFlickerCompensation()
     private var presentation = VideoFramePresentation<CGImage>()
     private var link: CADisplayLink?
@@ -80,16 +89,27 @@ final class PadScreen: UIView {
     private let space = CGColorSpace(name: CGColorSpace.sRGB)
     private struct DrawKey: Equatable {
         let source: ObjectIdentifier
+        let weight: Double
         let pan: Double
         let pressure: Double
         let particleFrame: Int?
     }
-    private var lastDraw: DrawKey?
+    private struct Image {
+        let frame: CGImage
+        let key: DrawKey
+    }
+
+    private struct Held {
+        let index: Int
+        let bucket: Int
+        let image: CGImage
+    }
+
+    private var lastDraw: [DrawKey]?
     private var grid: CGContext?
     private var lastBreak: UInt64?
-    private var frozen: CGImage?
-    private var lastIndex: Int?
-    private var lastBucket: Int?
+    private var lastAudible = 0
+    private var frozen = [Held?](repeating: nil, count: VideoPadBlend.limit)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -109,7 +129,7 @@ final class PadScreen: UIView {
     }
 
     func connect(_ next: VideoPadFeed, external: Bool, lowFlicker: Bool, reduced: Bool) {
-        if next !== feed || self.external != external { clear() }
+        if next !== feed || self.external != external || self.reduced != reduced { clear() }
         self.external = external
         self.reduced = reduced
         low = lowFlicker
@@ -140,69 +160,96 @@ final class PadScreen: UIView {
 
     private func clear() {
         history = HeardHistory(capacity: 96, forgetAfter: 0.15)
-        frozen = nil
-        lastIndex = nil
-        lastBucket = nil
+        resetHeld()
         lastDraw = nil
         presentation.discardPicture()
         imageLayer.contents = nil
     }
 
-    private func cursor(_ feed: VideoPadFeed, now: Double) -> Cursor? {
+    private func resetHeld() {
+        for i in frozen.indices { frozen[i] = nil }
+    }
+
+    /// Capture the mix and all sampler positions together, then compensate once. Never
+    /// enqueue a private weight or private crop in the external display's history.
+    private func cursors(_ feed: VideoPadFeed, now: Double, audible: Int) -> [Cursor] {
         let engine = feed.engine
-        if lastBreak != engine.outputBreaks {
+        if lastBreak != engine.outputBreaks || lastAudible != audible {
             clear()
             lastBreak = engine.outputBreaks
+            lastAudible = audible
         }
-        var value: Cursor?
-        if let source = engine.videoPadPosition(for: feed.track) {
-            var point = Cursor(index: source.index, frame: source.frame)
+        let weights: [Double]
+        if let mix = feed.mix {
+            weights = external ? mix.publicWeights : mix.weights
+        } else {
+            weights = [1]
+        }
+        let project = feed.store.project
+        let live = engine.liveTrackID(in: project)
+        var points: [Cursor] = []
+        for (i, layer) in feed.layers.enumerated() where audible & (1 << i) != 0 {
+            let input = layer.source
+            guard weights.indices.contains(input.index),
+                  let source = engine.videoPadPosition(for: input.track) else { continue }
+            let weight = weights[input.index]
+            guard weight.isFinite, weight > 0, weight <= 1 else { continue }
+            var point = Cursor(layer: i, weight: weight, index: source.index, frame: source.frame)
             if !reduced {
-                let project = feed.store.project
-                if engine.liveTrackID(in: project) == feed.track, let gesture = engine.live.videoPadSignal(),
+                if live == input.track, let gesture = engine.live.videoPadSignal(),
                    gesture.began >= feed.opened, gesture.index == point.index, gesture.held {
                     point.pressure = gesture.pressure
                     point.slide = gesture.slide
                 }
                 if !external {
-                    point.pan = VideoPadControls.picturePan(track: feed.track, project: project, engine: engine) ?? 0
+                    point.pan = VideoPadControls.picturePan(track: input.track, project: project, engine: engine) ?? 0
                 }
             }
-            value = point
+            points.append(point)
         }
-        history.record(value, at: now)
-        return history.reading(at: now - engine.outputLatencySeconds) ?? nil
+        history.record(points, at: now)
+        return history.reading(at: now - engine.outputLatencySeconds) ?? []
+    }
+
+    private func materialize(_ points: [Cursor], in feed: VideoPadFeed) -> [Image] {
+        let style = reduced ? VideoPadLook.follow : feed.style
+        var pictures: [Image] = []
+        for i in frozen.indices where !points.contains(where: { $0.layer == i }) { frozen[i] = nil }
+        for point in points {
+            let i = point.layer
+            let layer = feed.layers[i]
+            let rate = layer.source.rate
+            let bucket = point.frame / max(1, Int(rate / 8))
+            let hold = style == .freeze || (style == .stutter && bucket == frozen[i]?.bucket)
+            if !hold || frozen[i]?.index != point.index { frozen[i] = nil }
+            guard let frame = frozen[i]?.image ?? layer.proxy.image(at: Double(point.frame) / rate),
+                  point.pan.isFinite, point.slide.isFinite, point.pressure.isFinite else { continue }
+            frozen[i] = Held(index: point.index, bucket: bucket, image: frame)
+            let x = min(1, max(-1, point.pan + 2 * point.slide - 1))
+            let key = DrawKey(source: ObjectIdentifier(frame), weight: point.weight, pan: x,
+                              pressure: point.pressure, particleFrame: style == .scatter ? point.frame : nil)
+            pictures.append(Image(frame: frame, key: key))
+        }
+        return pictures
     }
 
     @objc private func drawFrame() {
         let now = CACurrentMediaTime()
-        guard let feed, feed.current, feed.engine.isRunning else {
-            if imageLayer.contents != nil { clear() }
+        let audible = feed?.audible ?? 0
+        guard let feed, audible != 0, feed.engine.isRunning else {
+            if imageLayer.contents != nil || lastAudible != 0 { clear(); lastAudible = 0 }
             presentation.hold(blended: false, at: now)
             return
         }
         let motion = timing.advance(at: now, lowFlicker: low)
-        if let point = cursor(feed, now: now) {
-            let style = reduced ? VideoPadLook.follow : feed.style
-            let bucket = point.frame / max(1, Int(feed.rate / 8))
-            let hold = style == .freeze || (style == .stutter && bucket == lastBucket)
-            if !hold || lastIndex != point.index { frozen = nil }
-            lastBucket = bucket
-            lastIndex = point.index
-            if let original = frozen ?? feed.frames.image(at: Double(point.frame) / feed.rate) {
-                frozen = original
-                if !measure(original, point: point, particles: style == .scatter, at: now) {
-                    presentation.hold(blended: false, at: now)
-                }
-            } else {
-                lastDraw = nil
-                presentation.discardPicture()
-                presentation.hold(blended: false, at: now)
-            }
-        } else {
-            lastIndex = nil
-            frozen = nil
-            // Hold the last approved frame across rests instead of strobing to black.
+        let points = cursors(feed, now: now, audible: audible)
+        let pictures = materialize(points, in: feed)
+        if pictures.isEmpty && !points.isEmpty {
+            lastDraw = nil
+            presentation.discardPicture()
+        }
+        // Hold the last approved frame across rests instead of strobing to black.
+        if !measure(pictures, mixed: feed.mix != nil, at: now) {
             presentation.hold(blended: false, at: now)
         }
         CATransaction.begin()
@@ -212,26 +259,41 @@ final class PadScreen: UIView {
         CATransaction.commit()
     }
 
-    private func measure(_ image: CGImage, point: Cursor, particles: Bool, at now: Double) -> Bool {
-        let width = image.width, height = image.height
-        guard let space, width >= 8, height >= 8, point.pan.isFinite, point.slide.isFinite,
-              point.pressure.isFinite else { return false }
-        let x = min(1, max(-1, point.pan + 2 * point.slide - 1))
-        let key = DrawKey(source: ObjectIdentifier(image), pan: x, pressure: point.pressure,
-                          particleFrame: particles ? point.frame : nil)
+    private func measure(_ pictures: [Image], mixed: Bool, at now: Double) -> Bool {
+        guard let first = pictures.first, let space else { return false }
+        let key = pictures.map(\.key)
         guard lastDraw != key else { return false }
+        let width = mixed ? 320 : first.frame.width
+        let height = mixed ? 180 : first.frame.height
         let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                      bytesPerRow: width * 4, space: space, bitmapInfo: flags) else { return false }
-        let crop = 0.15 * abs(x) + 0.32 * point.pressure
         let w = Double(width), h = Double(height)
-        let rect = CGRect(x: -w * crop * (1 + x) / 2, y: -h * crop / 2,
-                          width: w * (1 + crop), height: h * (1 + crop))
-        canvas.draw(image, in: rect)
-        if particles {
-            // Fragment the same picture. No added flashes or independent animation clock.
-            let phase = Double(point.frame) / 12_000
+        let total = pictures.reduce(0.0) { $0 + $1.key.weight }
+        guard total > 0 else { return false }
+        if mixed {
+            canvas.setFillColor(gray: 0, alpha: 1)
+            canvas.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            canvas.setBlendMode(.plusLighter)
+        }
+        // Fit portrait and landscape in a stable frame. Normalize only the visible
+        // layers so one missing movie cannot dim or shift the surviving tracks.
+        for picture in pictures {
+            let image = picture.frame
+            let x = picture.key.pan
+            let crop = 0.15 * abs(x) + 0.32 * picture.key.pressure
+            let scale = min(w / Double(image.width), h / Double(image.height))
+            let iw = scale * Double(image.width), ih = scale * Double(image.height)
+            let rect = CGRect(x: (w - iw) / 2 - iw * crop * (1 + x) / 2, y: (h - ih) / 2 - ih * crop / 2,
+                              width: iw * (1 + crop), height: ih * (1 + crop))
+            canvas.setAlpha(CGFloat(picture.key.weight / total))
+            canvas.draw(image, in: rect)
+        }
+        if let frame = first.key.particleFrame, let scene = canvas.makeImage() {
+            // Fragment one composite rather than spending 18 extra draws per layer.
+            let phase = Double(frame) / 12_000
             let edge = min(w, h) / 9
+            canvas.setBlendMode(.normal)
             canvas.setAlpha(0.65)
             for i in 0..<18 {
                 let angle = Double(i) * 2.4 + phase
@@ -239,7 +301,7 @@ final class PadScreen: UIView {
                 let v = h * (0.46 + 0.36 * sin(angle * 1.3))
                 canvas.saveGState()
                 canvas.clip(to: CGRect(x: u, y: v, width: edge, height: edge))
-                canvas.draw(image, in: rect.offsetBy(dx: edge * cos(angle), dy: edge * sin(angle)))
+                canvas.draw(scene, in: CGRect(x: edge * cos(angle), y: edge * sin(angle), width: w, height: h))
                 canvas.restoreGState()
             }
         }
@@ -265,6 +327,8 @@ struct VideoPadMonitorView: View {
     let track: TrackID
     let audio: MediaFile
     let url: URL
+    let layers: VideoPadLayerMix?
+    @Environment(DocumentController.self) private var documents
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @Environment(\.scenePhase) private var phase
@@ -277,10 +341,34 @@ struct VideoPadMonitorView: View {
     private var stage: ExternalFieldStage { .shared }
     private var active: Bool { enabled && phase == .active && !display.holdsPicture() }
 
-    init(track: TrackID, audio: MediaFile, url: URL) {
+    init(track: TrackID, audio: MediaFile, url: URL, layers: VideoPadLayerMix? = nil) {
         self.track = track
         self.audio = audio
         self.url = url
+        self.layers = layers
+    }
+
+    private struct Request: Equatable {
+        let generation: Int
+        let mix: ObjectIdentifier?
+        let sources: [VideoPadFrames.Source]
+    }
+
+    private var request: Request? {
+        guard active else { return nil }
+        let project = store.project
+        let ids = layers?.tracks ?? [track]
+        guard (1...VideoPadBlend.limit).contains(ids.count) else { return nil }
+        var sources: [VideoPadFrames.Source] = []
+        for (index, id) in ids.enumerated() {
+            guard let item = project.track(id), let movie = VideoPadPlan.source(for: item, in: project),
+                  let sampleID = item.instrument.sample, let sample = project.mediaFile(sampleID),
+                  let file = documents.mediaURL(movie) else { continue }
+            if id == track && (sample != audio || file != url) { continue }
+            sources.append(.init(index: index, track: id, sample: sampleID, url: file,
+                                 rate: sample.sampleRate, duration: sample.duration))
+        }
+        return Request(generation: store.documentGeneration, mix: layers.map { ObjectIdentifier($0) }, sources: sources)
     }
 
     var body: some View {
@@ -288,14 +376,17 @@ struct VideoPadMonitorView: View {
             Toggle("Live picture", isOn: $enabled)
                 .disabled(display.holdsPicture())
             if active {
-                if let preview, preview.current {
+                if let preview, preview.current, preview.mix === layers {
+                    if let layers, preview.layers.count < layers.tracks.count {
+                        Text("Some movies could not be displayed. All pads still play.").font(Theme.Font.caption)
+                    }
                     if stage.videoPads === preview {
                         Label("Video on external display", systemImage: "rectangle.on.rectangle")
                     } else {
                         VideoPadPicture(feed: preview, external: false, lowFlicker: display.lowFlicker)
                             .aspectRatio(16 / 9, contentMode: .fit)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
-                            .accessibilityLabel("Picture follows the sampler")
+                            .accessibilityLabel(layers == nil ? "Picture follows the sampler" : "Picture follows the layer mix")
                     }
                     if !reduced {
                         Picker("Live look", selection: $look) {
@@ -310,35 +401,40 @@ struct VideoPadMonitorView: View {
                         Toggle("Project video instead of Field", isOn: Binding(
                             get: { stage.videoPads === preview },
                             set: { on in
-                                if on && stage.isShowing && active && preview.current && stage.store === store {
+                                if on && stage.isShowing && active && preview.current && preview.mix === layers
+                                    && stage.store === store && stage.engine === engine {
                                     stage.videoPads = preview
                                 } else if stage.videoPads === preview {
                                     stage.videoPads = nil
                                 }
                             }
                         ))
-                        .accessibilityHint("Only while this page is open. Local bio pan stays on this device.")
+                        .accessibilityHint("Only while this page is open. Body controls stay off the external picture.")
                     }
                 } else if problem {
                     Text("Picture unavailable. Pads still play. Switch Live picture off and on to retry.")
                 } else if preview == nil {
                     ProgressView("Preparing the live picture…")
+                } else {
+                    Text("Check mute and solo to see a playing layer.").font(Theme.Font.caption)
                 }
             } else if display.holdsPicture() {
                 Text("Still mode keeps the picture off. Pads still play.")
             }
         }
-        .task(id: active ? url : nil) {
+        .task(id: request) {
+            guard !Task.isCancelled else { return }
             close()
-            guard active else { return }
-            let generation = store.documentGeneration
-            let seconds = audio.duration, source = url
-            let job = Task.detached(priority: .utility) { try await VideoPadFrames.prepare(source, seconds: seconds) }
+            guard let load = request else { return }
+            let sources = load.sources
+            let job = Task.detached(priority: .utility) { try await VideoPadFrames.prepareMix(sources) }
             do {
-                let frames = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
-                guard !Task.isCancelled, generation == store.documentGeneration, active else { return }
-                preview = VideoPadFeed(store: store, engine: engine, track: track, audio: audio, frames: frames)
-            } catch { if !Task.isCancelled { problem = true } }
+                let decoded = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+                guard !Task.isCancelled, request == load else { return }
+                let feed = VideoPadFeed(store: store, engine: engine, layers: decoded, mix: layers)
+                feed.style = look
+                preview = feed
+            } catch { if !Task.isCancelled, request == load { problem = true } }
         }
         .onChange(of: preview?.current) { _, visible in
             if visible != true, let preview, stage.videoPads === preview { stage.videoPads = nil }

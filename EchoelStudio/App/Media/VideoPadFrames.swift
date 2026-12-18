@@ -26,7 +26,47 @@ struct VideoPadFrames: Sendable {
         return lo == 0 ? nil : frames[lo - 1].image
     }
 
-    static func prepare(_ url: URL, seconds: Double) async throws -> Self {
+    struct Source: Sendable, Equatable {
+        let index: Int
+        let track: TrackID
+        let sample: MediaID
+        let url: URL
+        let rate: Double
+        let duration: Double
+    }
+
+    struct Layer: Sendable {
+        let source: Source
+        let proxy: VideoPadFrames
+    }
+
+    /// One decoder at a time. Reuse identical movies even across independently pitched
+    /// samplers. A failed layer has no picture, but keeps its index in the mix.
+    static func prepareMix(_ sources: [Source]) async throws -> [Layer] {
+        guard (1...VideoPadBlend.limit).contains(sources.count) else { throw Failure.unreadable }
+        var lengths: [URL: Double] = [:]
+        for source in sources {
+            lengths[source.url] = max(lengths[source.url] ?? 0, source.duration)
+        }
+        var loaded: [URL: Self] = [:]
+        for (url, seconds) in lengths {
+            try Task.checkCancellation()
+            do {
+                loaded[url] = try await prepare(url, seconds: seconds, sharing: lengths.count)
+            } catch {
+                try Task.checkCancellation()
+            }
+        }
+        try Task.checkCancellation()
+        guard !loaded.isEmpty else { throw Failure.unreadable }
+        return sources.compactMap { source in
+            loaded[source.url].map { Layer(source: source, proxy: $0) }
+        }
+    }
+
+    static func prepare(_ url: URL, seconds: Double, sharing: Int = 1) async throws -> Self {
+        guard (1...VideoPadBlend.limit).contains(sharing) else { throw Failure.unreadable }
+        let allowance = budget / sharing
         guard url.isFileURL, seconds.isFinite, seconds > 0, seconds <= VideoPadPlan.maximumSeconds else {
             throw Failure.unreadable
         }
@@ -46,8 +86,9 @@ struct VideoPadFrames: Sendable {
         let context = CIContext(options: [.cacheIntermediates: false])
         let flip = CGAffineTransform(scaleX: 1, y: -1)
         let upright = flip.concatenating(transform).concatenating(flip)
-        let bytes = Double(budget) / (ceil(seconds * 30) + 1)
+        let bytes = Double(allowance) / (ceil(seconds * 30) + 1)
         var used = 0
+        var provenScale = 1.0
         var pictures: [Frame] = []
         var previous = -1
         var more = true
@@ -65,16 +106,31 @@ struct VideoPadFrames: Sendable {
                     throw Failure.unreadable
                 }
                 // Allow for row alignment and colour-management overhead on portrait assets.
-                let scale: Double = min(1.0, 640.0 / Double(max(size.width, size.height)),
-                                sqrt(bytes / (6 * Double(size.width * size.height))))
-                let card = source.transformed(by: CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale)),
-                                              highQualityDownsample: true)
-                guard let image = context.createCGImage(card, from: card.extent.integral,
-                                                        format: .BGRA8, colorSpace: space, deferred: false) else {
-                    throw Failure.unreadable
+                func card(_ factor: Double) -> CGImage? {
+                    let scale = CGFloat(factor)
+                    let small = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale),
+                                                   highQualityDownsample: true)
+                    return context.createCGImage(small, from: small.extent.integral,
+                                                 format: .BGRA8, colorSpace: space, deferred: false)
                 }
+                var factor = min(provenScale, 640.0 / Double(max(size.width, size.height)),
+                                 sqrt(bytes / (6 * Double(size.width * size.height))))
+                guard var image = card(factor) else { throw Failure.unreadable }
+                // On narrow portrait sources a padded row may cost more than the pixels.
+                // Keep the 30 Hz cursor grid, reducing the proxy dimensions as needed.
+                for _ in 0..<8 {
+                    if Double(image.bytesPerRow * image.height) <= bytes { break }
+                    try Task.checkCancellation()
+                    guard min(image.width, image.height) > 8 else { throw Failure.memory }
+                    factor *= 0.8
+                    guard let smaller = card(factor) else { throw Failure.unreadable }
+                    image = smaller
+                }
+                guard min(image.width, image.height) >= 8 else { throw Failure.unreadable }
+                guard Double(image.bytesPerRow * image.height) <= bytes else { throw Failure.memory }
+                provenScale = factor
                 used += image.bytesPerRow * image.height
-                guard used <= budget else { throw Failure.memory }
+                guard used <= allowance else { throw Failure.memory }
                 pictures.append(Frame(time: time, image: image))
                 previous = bucket
                 return true

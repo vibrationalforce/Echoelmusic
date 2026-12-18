@@ -141,7 +141,13 @@ public protocol SampleAssigningKernel: EngineInstrumentKernel {
     /// Preserves the live port and member channel only on video-backed slices.
     func receiveVideoPad(source: UInt8, status: UInt8, _ first: UInt8, _ second: UInt8, owner: UInt64) -> Bool
     func resetVideoPadSource(_ source: UInt8)
+    /// Finish only the sequencer bank on a transport move. False asks for a full sweep.
+    func releaseVideoPadScore() -> Bool
     func videoPadPosition() -> (index: Int, frame: Int)?
+}
+
+extension SampleAssigningKernel {
+    public func releaseVideoPadScore() -> Bool { false }
 }
 
 extension SynthKernel: InstrumentKernel {
