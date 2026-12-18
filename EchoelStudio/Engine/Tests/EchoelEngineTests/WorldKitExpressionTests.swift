@@ -80,7 +80,7 @@ final class WorldKitExpressionTests: XCTestCase {
     }
 
     func testLiveBreathMovesOnlyTheLevelAndAnAbsentReadingRestoresTheWrittenHits() throws {
-        let kit = try WorldKit(samples: WorldKit.voices.map { WorldPercussion.render(note: $0) })
+        let kit = try WorldKit(samples: WorldKit.voices.map { WorldPercussion.bakeSample(note: $0) })
         let id = MediaID(), track = TrackID()
         let audio = MediaFile(id: id, name: "Kit", path: WorldKit.path(audio: id),
                               frameCount: kit.samples.count, sampleRate: WorldKit.sampleRate)

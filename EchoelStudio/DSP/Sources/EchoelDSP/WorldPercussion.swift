@@ -22,7 +22,8 @@ public enum WorldPercussion {
     /// Tone is an independent spectral tilt from warm (−1) to bright (+1), neutral at 0.
     /// Values outside the range are clamped and a non-finite value gives the neutral sound.
     /// Velocity zero means note-off. An unmapped key has no sample.
-    public static func render(note: Int, velocity: Int = 110, tone: Double = 0) -> [Float] {
+    /// Allocates a complete PCM take on the offline worker. Never call from an audio callback.
+    public static func bakeSample(note: Int, velocity: Int = 110, tone: Double = 0) -> [Float] {
         guard velocity > 0, let model = strike(note) else { return [] }
         let force = Double(Swift.min(127, velocity)) / 127
         let count = model.milliseconds * (sampleRate / 1_000)

@@ -19,7 +19,7 @@ final class WorldRhythmRenderTests: XCTestCase {
             (0..<kit.buffer.frameCount).map { bytes.loadUnaligned(fromByteOffset: $0 * 4, as: Float.self) }
         }
         XCTAssertEqual(restored, kit.buffer.copyFrames())
-        XCTAssertEqual(restored, WorldKit.voices.flatMap { WorldPercussion.render(note: $0, tone: -0.5) })
+        XCTAssertEqual(restored, WorldKit.voices.flatMap { WorldPercussion.bakeSample(note: $0, tone: -0.5) })
         let clip = WorldRhythm.defaultRhythm.clip(part: .variation, seed: 777)
         let track = TrackID()
         var project = Project(tempo: 150)

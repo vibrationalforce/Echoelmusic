@@ -255,9 +255,9 @@
       "evidence_ref": "pr563",
       "code_owner": "EchoelStudio/DSP/Sources/EchoelDSP/SynthEngine.swift",
       "baseline_evidence": "S",
-      "independent_acceptance": "render vectors, real MIDI and touch",
+      "independent_acceptance": "Render reference vectors and play by MIDI and touch. For World Rhythms, verify eight 7/8 cycles span seven 4/4 bars and compare the exported MIDI timing with a separate reader.",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "Entry and behaviour tests pinned on the #569 tree; independently replay the musician action",
+      "open_gap": "Independently replay the original #569 instrument action. On iPhone, compare a 7/8 phrase over 4/4 before and after reopening. Check breath loss, per-note bends on an MPE controller, headphone motion, Undo and sample recovery. The World Rhythms sampler path needs its own build and device evidence.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -265,8 +265,8 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr569",
-        "found": "entry=App/Views/SoundPanel.swift:240 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests",
-        "remaining": ""
+        "found": "entry=App/Views/SoundPanel.swift:266 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests.",
+        "remaining": "World Rhythms is a separate sampler draft. Open Sound → Drums or Sampler → World Rhythms (App/Views/SoundPanel.swift:103). In WorldRhythmView, preview a cycle, add a new eight-pad kit or append notes to an existing sampler. WorldRhythmTests, WorldPercussionTests, WorldKitTests, WorldKitExpressionTests and WorldRhythmRenderTests cover parts of this path. Earlier CI, device and upload results exclude this draft."
       },
       "dimensions": {
         "implementation": {
@@ -335,7 +335,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/SoundPanel.swift:221 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test",
+        "found": "entry=App/Views/SoundPanel.swift:247 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test",
         "remaining": ""
       },
       "dimensions": {
@@ -6467,7 +6467,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:111, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
+        "found": "door=App/Views/SoundPanel.swift:124, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-131",
@@ -6682,7 +6682,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:308, App/Views/SoundPanel.swift:317",
+        "found": "door=App/Views/SoundPanel.swift:321, App/Views/SoundPanel.swift:330",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-135",
@@ -8129,7 +8129,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:175, App/Views/SoundPanel.swift:452",
+        "found": "door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:188, App/Views/SoundPanel.swift:465",
         "remaining": "SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone."
       },
       "id": "ST-164",
@@ -9679,7 +9679,7 @@
       "**Private context**: founder decisions live in a private repository. Never claim implicit access."
     ],
     "rows_intro": "Columns: the six dimensions, then the legacy evidence label and the branch the evidence came from. A row stays open until the ordinary UI path, the canonical song flow, the clock and an externally observed output have been checked.",
-    "pins_intro": "Rows ST-001 to ST-130 were read on the #569 tree, which #601 contains: PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. Rows from ST-131 on were added on 2026-12-09 from the #601 tree and carry DOOR_ONLY: a door was found, nothing behind it was traced. A pin is not a replay, not CI on that tree and not a device result.",
+    "pins_intro": "Rows ST-001 to ST-130 were read on the #569 tree, which #601 contains: PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. Rows from ST-131 on were added on 2026-12-09 from the #601 tree and carry DOOR_ONLY: a door was found, nothing behind it was traced. A pin is not a replay, not CI on that tree and not a device result. SoundPanel line numbers follow the current source. Historical revisions and test results remain tied to their original scope.",
     "trace_contract": [
       "Identify the **exact** checkout, PR head, code owner and compiler/CI run. `main` is never inferred from a green draft job.",
       "Reproduce the musician action via the ordinary UI. Every edit goes through `ProjectStore.perform`, the canonical song format, command catalog and undo chain.",

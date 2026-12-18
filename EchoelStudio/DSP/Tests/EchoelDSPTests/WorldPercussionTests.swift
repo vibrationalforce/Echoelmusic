@@ -8,19 +8,19 @@ final class WorldPercussionTests: XCTestCase {
 
     func testInvalidHitsAndClampedVelocity() {
         for pitch in [Int.min, 59, 68, Int.max] {
-            XCTAssertTrue(WorldPercussion.render(note: pitch).isEmpty)
+            XCTAssertTrue(WorldPercussion.bakeSample(note: pitch).isEmpty)
         }
-        XCTAssertTrue(WorldPercussion.render(note: 64, velocity: Int.min).isEmpty)
-        XCTAssertTrue(WorldPercussion.render(note: 64, velocity: 0).isEmpty)
-        let loudest = WorldPercussion.render(note: 64, velocity: 127)
-        XCTAssertTrue(loudest == WorldPercussion.render(note: 64, velocity: Int.max))
+        XCTAssertTrue(WorldPercussion.bakeSample(note: 64, velocity: Int.min).isEmpty)
+        XCTAssertTrue(WorldPercussion.bakeSample(note: 64, velocity: 0).isEmpty)
+        let loudest = WorldPercussion.bakeSample(note: 64, velocity: 127)
+        XCTAssertTrue(loudest == WorldPercussion.bakeSample(note: 64, velocity: Int.max))
     }
 
     func testEveryStrokeIsRepeatableBoundedAndChangesColourWithForce() {
         for pitch in 60...67 {
-            let full = WorldPercussion.render(note: pitch, velocity: 127)
-            let soft = WorldPercussion.render(note: pitch, velocity: 48)
-            XCTAssertTrue(full == WorldPercussion.render(note: pitch, velocity: 127))
+            let full = WorldPercussion.bakeSample(note: pitch, velocity: 127)
+            let soft = WorldPercussion.bakeSample(note: pitch, velocity: 48)
+            XCTAssertTrue(full == WorldPercussion.bakeSample(note: pitch, velocity: 127))
             XCTAssertEqual(full.count, soft.count)
             XCTAssertTrue((4_800...48_000).contains(full.count))
             XCTAssertTrue(full.allSatisfy(\.isFinite))
@@ -40,7 +40,7 @@ final class WorldPercussionTests: XCTestCase {
 
     func testMembranesAirAndMetalHaveDistinctShapes() throws {
         func reading(_ note: Int) throws -> SoundRuler.Reading {
-            try XCTUnwrap(SoundRuler.measure(WorldPercussion.render(note: note)))
+            try XCTUnwrap(SoundRuler.measure(WorldPercussion.bakeSample(note: note)))
         }
         let dum = try reading(64)
         let tek = try reading(63)
@@ -67,21 +67,21 @@ final class WorldPercussionTests: XCTestCase {
             return difference / Swift.max(energy, 1e-12)
         }
         for pitch in 60...67 {
-            let warm = WorldPercussion.render(note: pitch, tone: -1)
-            let neutral = WorldPercussion.render(note: pitch)
-            let bright = WorldPercussion.render(note: pitch, tone: 1)
+            let warm = WorldPercussion.bakeSample(note: pitch, tone: -1)
+            let neutral = WorldPercussion.bakeSample(note: pitch)
+            let bright = WorldPercussion.bakeSample(note: pitch, tone: 1)
             XCTAssertEqual(warm.count, bright.count)
             XCTAssertEqual(peak(warm), peak(bright), accuracy: 1e-5)
             XCTAssertLessThan(brightness(warm), brightness(neutral))
             XCTAssertLessThan(brightness(neutral), brightness(bright))
         }
-        XCTAssertTrue(WorldPercussion.render(note: 62, tone: .nan) == WorldPercussion.render(note: 62))
-        XCTAssertTrue(WorldPercussion.render(note: 63, tone: 2) == WorldPercussion.render(note: 63, tone: 1))
+        XCTAssertTrue(WorldPercussion.bakeSample(note: 62, tone: .nan) == WorldPercussion.bakeSample(note: 62))
+        XCTAssertTrue(WorldPercussion.bakeSample(note: 63, tone: 2) == WorldPercussion.bakeSample(note: 63, tone: 1))
     }
 
     func testExpressionFollowsOneVoiceWithoutDrivingAVideoCursor() throws {
-        let tek = WorldPercussion.render(note: 63)
-        let dum = WorldPercussion.render(note: 64)
+        let tek = WorldPercussion.bakeSample(note: 63)
+        let dum = WorldPercussion.bakeSample(note: 64)
         let buffer = try XCTUnwrap(SampleBuffer(samples: tek + dum, sampleRate: 48_000))
 
         func play(_ pitches: [UInt8], rhythm: Bool = true, bend: Float = 0,
@@ -125,7 +125,7 @@ final class WorldPercussionTests: XCTestCase {
         var starts: [Int] = []
         for pitch in 60...67 {
             starts.append(bank.count)
-            bank += WorldPercussion.render(note: pitch)
+            bank += WorldPercussion.bakeSample(note: pitch)
         }
         let buffer = try XCTUnwrap(SampleBuffer(samples: bank, sampleRate: Double(WorldPercussion.sampleRate)))
         let pads = SampleSlices(starts: starts, frameCount: bank.count)

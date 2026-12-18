@@ -71,6 +71,16 @@ struct WorldRhythmView: View {
         .background(Theme.Color.background)
         .navigationTitle("World Rhythms")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: take) {
+            guard let number = take else { return }
+            while engine.preview.isPlaying(number) {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            }
+            if !Task.isCancelled, take == number { take = nil }
+        }
+        .onChange(of: target?.id) { _, value in
+            if value == nil { selection = nil }
+        }
         .onChange(of: choices) { _, _ in stop(); feedback = "" }
         .onChange(of: unavailable) { _, value in if value { stop() } }
         .onChange(of: store.documentGeneration) { _, _ in

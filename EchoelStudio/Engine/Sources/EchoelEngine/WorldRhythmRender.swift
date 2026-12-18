@@ -13,7 +13,7 @@ public struct WorldRhythmRender: Sendable {
         var hits: [[Float]] = []
         for pitch in WorldKit.voices {
             try Task.checkCancellation()
-            hits.append(WorldPercussion.render(note: pitch, tone: tone))
+            hits.append(WorldPercussion.bakeSample(note: pitch, tone: tone))
         }
         let kit = try WorldKit(samples: hits)
         guard let sample = SampleBuffer(samples: kit.samples, sampleRate: WorldKit.sampleRate)
