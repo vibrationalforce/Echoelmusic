@@ -51,6 +51,84 @@ final class VocalChainTests: XCTestCase {
         XCTAssertEqual(Set(VocalChain.allCases.map(\.title)).count, VocalChain.allCases.count, "no two names alike")
     }
 
+    /// Touching the displayed position must not jump the other parameter of a linked fader.
+    func testStudioChainsOpenAtTheSettingsTheirFadersWrite() throws {
+        for chain in [VocalChain.closeSilk, .streetSlap, .wideHook, .dubThrow, .pocketRadio, .midnightHall] {
+            let stages = chain.stages
+            let inserts = stages.map { Insert(plugin: $0.effect.component, state: $0.state) }
+            let strip = try XCTUnwrap(VocalStrip(inserts: inserts))
+            for fader in strip.faders {
+                let index = try XCTUnwrap(inserts.firstIndex { $0.id == fader.insert })
+                let position = try XCTUnwrap(fader.control.position(in: inserts[index]))
+                let settings = stages[index].settings
+                for setting in fader.control.settings(at: position) {
+                    let found = try XCTUnwrap(settings.first { $0.identifier == setting.identifier })
+                    XCTAssertEqual(found.value, setting.value, accuracy: 1e-4, "\(chain.title) \(setting.identifier)")
+                }
+            }
+        }
+    }
+
+    /// Check the audio that the stored insert settings actually produce. An isolated word
+    /// leaves an echo on the left at 300 ms and on the right at 600 ms.
+    func testDubDelayRepeatsAcrossTheStereoFieldAt150() throws {
+        let delay = try XCTUnwrap(VocalChain.dubThrow.stages.first { $0.effect == .delay })
+        for rate in [44_100, 48_000] {
+            var impulse = [Float](repeating: 0, count: rate)
+            impulse[0] = 0.4
+            let (left, right) = try render([delay], input: impulse, rate: rate)
+            let first = rate * 3 / 10
+            XCTAssertGreaterThan(left[first], 0.07)
+            XCTAssertEqual(right[first], 0, accuracy: 1e-6)
+            XCTAssertGreaterThan(right[2 * first], 0.004)
+            XCTAssertEqual(left[2 * first], 0, accuracy: 1e-6)
+        }
+    }
+
+    func testStudioChainsRenderDistinctAudioWithHeadroomOnTheSamePhrase() throws {
+        let rate = 48_000
+        let phrase = (0..<24_000).map { (n: Int) -> Float in
+            guard n < 8_000 else { return 0 }
+            let t = Double(n) / Double(rate)
+            let vowel = 0.18 * sin(2 * Double.pi * 185 * t) + 0.05 * sin(2 * Double.pi * 740 * t)
+            let hiss = n < 1_800 ? 0.07 * sin(2 * Double.pi * 7_200 * t) : 0
+            return Float(vowel + hiss)
+        }
+        var previous: [[Float]] = []
+        for chain in [VocalChain.closeSilk, .streetSlap, .wideHook, .dubThrow, .pocketRadio, .midnightHall] {
+            let (left, right) = try render(chain.stages, input: phrase, rate: rate)
+            for channel in [left, right] {
+                XCTAssertTrue(channel.allSatisfy { $0.isFinite && abs($0) < 1 }, chain.title)
+                XCTAssertGreaterThan(channel.map { abs($0) }.max() ?? 0, 0.02, chain.title)
+            }
+            for other in previous {
+                let difference = zip(left, other).reduce(Float(0)) { $0 + abs($1.0 - $1.1) }
+                XCTAssertGreaterThan(difference / Float(left.count), 0.001, chain.title)
+            }
+            previous.append(left)
+        }
+    }
+
+    private func render(_ stages: [VocalChain.Stage], input: [Float], rate: Int) throws -> ([Float], [Float]) {
+        var left = input, right = input
+        for stage in stages {
+            let state = try XCTUnwrap(stage.state)
+            let kernel = EffectKernel(effect: stage.effect, sampleRate: Double(rate))
+            for setting in StandardEffectSettings.values(in: state, for: stage.effect) {
+                kernel.setParameter(setting.address, setting.value)
+            }
+            left.withUnsafeMutableBufferPointer { l in
+                right.withUnsafeMutableBufferPointer { r in
+                    guard let a = l.baseAddress, let b = r.baseAddress else { return }
+                    for offset in stride(from: 0, to: l.count, by: 256) {
+                        kernel.process(left: a + offset, right: b + offset, frames: min(256, l.count - offset))
+                    }
+                }
+            }
+        }
+        return (left, right)
+    }
+
     func testApplyingIsOneUndoStepThatReplacesTheTracksEffects() async throws {
         try await MainActor.run {
             let store = ProjectStore()
