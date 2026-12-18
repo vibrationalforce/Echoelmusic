@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Atem und Filter · Hörlabor — Echoelmusic</title>
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<header>
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 100 100"><text x="50" y="46" text-anchor="middle" fill="currentColor" font-weight="700" font-size="52">E</text><g stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round"><path id="wave" d="M24,60 C29,54 37,54 42,60 C47,66 53,66 58,60 C63,54 71,54 76,60"/><use href="#wave" y="10" opacity=".65"/><use href="#wave" y="20" opacity=".4"/></g></svg>Echoelmusic</div>
+  <span>Hörlabor · 01</span>
+</header>
+<main>
+<noscript>Zum Vorhören und Filtern bitte diese Datei in einem Browser mit JavaScript öffnen.</noscript>
+<section class="console" aria-labelledby="name">
+  <div class="figure">
+    <div class="topline"><span>Simulation</span><span>150 BPM · 8 Takte</span></div>
+    <canvas id="figure" width="880" height="760" aria-hidden="true"></canvas>
+    <dl aria-live="off">
+      <div><dt>Atemkurve</dt><dd id="amount">0 %</dd></div>
+      <div><dt id="effect">Versatz</dt><dd id="offset">+0,0 Pkt.</dd></div>
+      <div><dt>Tiefpass</dt><dd id="hz">220 Hz</dd></div>
+    </dl>
+  </div>
+  <div class="controls">
+    <h1 id="name">Atem und Filter</h1>
+    <p>Hör, wie ein simulierter Atemzug die Klangfarbe verändert. Das Tempo bleibt gleich.</p>
+    <div class="row buttons"><button id="play" class="primary">Abspielen</button><button id="ab" aria-pressed="true">Modulation an</button></div>
+    <p id="status" role="status">Testsignal bereit. Alle Daten bleiben hier.</p>
+    <label for="depth">Stärke <output id="depthValue" for="depth">100 %</output></label>
+    <input id="depth" type="range" min="0" max="100" step="1" value="100">
+    <div class="row"><label for="source">Signal</label><select id="source"><option value="auto">Atemkurve</option><option value="hand">Von Hand</option><option value="lost">Signal weg</option></select></div>
+    <div id="manualBox" hidden><label for="manual">Atemwert <output id="handValue" for="manual">50 %</output></label><input id="manual" type="range" min="0" max="100" value="50"></div>
+    <div class="row"><label for="mode">Kennlinie</label><select id="mode"><option value="studio">Breath Texture</option><option value="wide">Weite Fahrt</option></select></div>
+    <div class="row"><label for="style">Ansicht</label><select id="style"><option value="shell">Schallkörper</option><option value="tide">Gezeiten</option><option value="deck">Plattenspieler</option></select></div>
+    <button id="try">Andere Bildidee ansehen</button>
+    <div id="decision" hidden>
+      <p role="status" id="idea"></p>
+      <div class="row buttons"><button id="keep">Behalten</button><button id="discard">Verwerfen</button></div>
+    </div>
+    <label class="check"><input type="checkbox" id="still">Bild ruhig halten</label>
+    <details>
+      <summary>Meine Spur und WAV-Export</summary>
+      <p>Wähle einen Loop mit genau 12,8 Sekunden, 48 kHz, PCM 16 Bit, mono oder stereo. Der Hörvergleich nutzt eine Monokopie mit kurzen Randblenden. Die Originaldatei bleibt unverändert.</p>
+      <input type="file" id="file" aria-label="Eigene WAV-Datei auswählen" accept=".wav,audio/wav">
+      <div class="row buttons"><button id="clear" disabled>Testsignal</button><button id="save">WAV sichern</button></div>
+      <p id="fileStatus" role="status"></p><p id="origin">Aktiv ist das technische Testsignal. Nur für die interne Probe.</p>
+    </details>
+  </div>
+</section>
+<section class="lesson" aria-labelledby="learning">
+  <div class="guide">
+    <div class="guideInner">
+      <span class="kicker">In drei Schritten</span>
+      <h2 id="learning">Was hörst du?</h2>
+      <canvas id="curve" width="800" height="264" aria-hidden="true"></canvas>
+      <div id="meter" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p id="explain" aria-live="polite">Bei 50 % Eingang öffnet sich der Filter um 4,5 Prozentpunkte.</p>
+      <div class="row buttons"><button id="speak">Vorlesen</button><button id="reset">Zurücksetzen</button></div>
+      <p id="speechStatus" role="status"></p>
+      <label class="check"><input id="scroll" type="checkbox">Schritte beim Scrollen anzeigen</label>
+    </div>
+  </div>
+  <div class="steps">
+    <article><span>01 / Signal</span><h3>Halber Atemwert</h3><p>Die Kurve wird quadriert. Aus der Hälfte wird ein Viertel. Ein Viertel der maximalen 18 Prozentpunkte ergibt 4,5.</p><button data-step="0">50 % einstellen</button></article>
+    <article><span>02 / Klang</span><h3>Höhen freigeben</h3><p>Bei vollem Atemwert öffnet sich der Tiefpass stärker. Vergleiche die hellen Töne mit und ohne Modulation.</p><button data-step="1">100 % einstellen</button></article>
+    <article><span>03 / Ausfall</span><h3>Signal unterbrechen</h3><p>Fehlt ein verwertbares Signal, fällt sein Beitrag auf null. Die Grundeinstellung bleibt erhalten. Der Loop läuft im selben Tempo weiter.</p><button data-step="2">Ausfall simulieren</button></article>
+  </div>
+</section>
+<footer><p>Im Studio-Entwurf 10103 findest du die Zuordnung unter <b>Instrument → Body Voice → Add Breath Texture</b>. Sie startet keinen Sensor. Hier kannst du die Kennlinie isoliert hören. Der Testklang, die Frequenzen in Hz und die alternative „Weite Fahrt“ gehören nur zum Hörlabor.</p><p>Das Labor verwendet weder Mikrofon noch Kamera. Eine lokale deutsche Stimme liest auf Wunsch den ausgewählten Schritt vor.</p></footer>
+</main>
+<script src="sound.js"></script>
+<script src="scene.js"></script>
+<script src="wave.js"></script>
+<script src="lab.js"></script>
+</body></html>
