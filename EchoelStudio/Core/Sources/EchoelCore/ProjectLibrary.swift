@@ -22,6 +22,9 @@ public struct ProjectLibrary: Sendable {
 
     public enum LibraryError: Error, Equatable, Sendable {
         case notAPackage(URL)
+        /// The document is not a regular file — a named pipe, a device, a folder. Nothing is read
+        /// from it.
+        case notARegularFile(URL)
     }
 
     /// A change of case that failed half way and could not go back: the package is at `url`,
@@ -75,7 +78,7 @@ public struct ProjectLibrary: Sendable {
     public func write(_ project: Project, to url: URL) throws {
         let data = try ProjectCodec.encode(project)
         let document = url.appendingPathComponent(Self.documentName)
-        if let old = try? Data(contentsOf: document), old != data, (try? ProjectCodec.decode(old)) != nil {
+        if let old = try? Self.boundedContents(of: document), old != data, (try? ProjectCodec.decode(old)) != nil {
             try? old.write(to: url.appendingPathComponent(Self.previousDocumentName), options: .atomic)
         }
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -139,11 +142,15 @@ public struct ProjectLibrary: Sendable {
         return try ProjectCodec.decode(Self.boundedContents(of: document))
     }
 
-    /// A document's bytes, refused by its size on disk before any is read when it is larger than a
-    /// song document can be (`ProjectCodec.maximumDocumentBytes`).
-    static func boundedContents(of document: URL) throws -> Data {
-        if let size = try? document.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           size > ProjectCodec.maximumDocumentBytes {
+    /// A document's bytes, refused before any is read when it is not a regular file, or when its size
+    /// on disk is larger than a song document can be (`ProjectCodec.maximumDocumentBytes`). A package
+    /// comes from outside: a named pipe in the document's place would hold a plain read forever, so
+    /// the kind of file is asked first and a pipe is never opened. A link is followed to what it
+    /// names. Opening a song, saving over one and listing the library's media all read through here.
+    public static func boundedContents(of document: URL) throws -> Data {
+        let values = try document.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true else { throw LibraryError.notARegularFile(document) }
+        if let size = values.fileSize, size > ProjectCodec.maximumDocumentBytes {
             throw ProjectCodec.DecodeError.tooLarge(bytes: size)
         }
         return try Data(contentsOf: document)
