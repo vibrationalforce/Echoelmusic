@@ -156,15 +156,16 @@ public struct ProjectLibrary: Sendable {
     }
 
     /// Reads the song at `url`; when its document does not open, the copy the last write kept
-    /// (`previousDocumentName`) instead. Not for a document saved by a newer Echoel: that one is
-    /// fine, only this app is too old for it, and opening the copy would let the next save write
-    /// the older song over the newer. A package without a document is not a song, copy or not.
-    /// When the copy does not open either, the document's own error is thrown.
+    /// (`previousDocumentName`) instead. Not for a document saved by a newer Echoel, whether by its
+    /// format number or by a name only a newer build knows (`DecodeError.isFromNewerBuild`): that
+    /// one is fine, only this app is too old for it, and opening the copy would let the next save
+    /// write the older song over the newer. A package without a document is not a song, copy or
+    /// not. When the copy does not open either, the document's own error is thrown.
     public func readRecovering(_ url: URL) throws -> Recovered {
         do {
             return Recovered(project: try read(url), fromPrevious: false)
         } catch {
-            if case ProjectCodec.DecodeError.newerFormat = error { throw error }
+            if (error as? ProjectCodec.DecodeError)?.isFromNewerBuild == true { throw error }
             if case LibraryError.notAPackage = error { throw error }
             let previous = url.appendingPathComponent(Self.previousDocumentName)
             guard let data = try? Self.boundedContents(of: previous), let project = try? ProjectCodec.decode(data) else { throw error }
