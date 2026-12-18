@@ -55,7 +55,7 @@ struct ConvertToMIDIView: View {
                     Text(source.file.name)
                         .font(Theme.Font.label)
                         .foregroundStyle(Theme.Color.textSecondary)
-                    Text("Hears one voice: a melody sung, whistled or played one note at a time. In a chord or a mix only the leading voice is found; drums are not converted.")
+                    Text("Use a melody sung, whistled or played one note at a time. Chords or mixed tracks can produce wrong notes. Drums are not supported.")
                         .font(Theme.Font.caption)
                         .foregroundStyle(Theme.Color.textSecondary)
                     options
@@ -139,9 +139,9 @@ struct ConvertToMIDIView: View {
             do {
                 try store.perform(commands, title: AudioToMIDI.title)
                 let count = heard.notes.count
-                var line = "\(count) \(count == 1 ? "note" : "notes") heard."
+                var line = "\(count) \(count == 1 ? "note" : "notes") added. Check the pitches."
                 if heard.voicedShare < 0.5 {
-                    line += " Much of this region has no single clear pitch, so only the leading voice was taken."
+                    line += " Much of this region did not yield a clear pitch estimate."
                 }
                 outcome = line
             } catch {
