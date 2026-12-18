@@ -162,6 +162,7 @@ private struct GenesisPage: View {
             .buttonStyle(.bordered)
             .accessibilityLabel("Lock \(part.title)")
             .accessibilityValue(locked ? "locked" : "free")
+            .accessibilityHint("A locked part keeps its own notes through Randomize, Evolve, Variations and Morph.")
             .accessibilityAddTraits(locked ? .isSelected : [])
         }
         .frame(minHeight: Theme.Size.touch)
