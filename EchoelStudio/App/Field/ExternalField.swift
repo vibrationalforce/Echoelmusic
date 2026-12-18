@@ -115,10 +115,10 @@ struct ExternalFieldRoot: View {
                     }
                 } else {
                     FieldView(onStage: true)
-                    .ignoresSafeArea()
-                    .environment(store)
-                    .environment(engine)
-                    .environment(strap)
+                        .ignoresSafeArea()
+                        .environment(store)
+                        .environment(engine)
+                        .environment(strap)
                 }
             }
         }

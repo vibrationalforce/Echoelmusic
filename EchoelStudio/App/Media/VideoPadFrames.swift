@@ -65,12 +65,12 @@ struct VideoPadFrames: Sendable {
                     throw Failure.unreadable
                 }
                 // Allow for row alignment and colour-management overhead on portrait assets.
-                let scale = min(1.0, 640 / max(size.width, size.height),
+                let scale: Double = min(1.0, 640.0 / Double(max(size.width, size.height)),
                                 sqrt(bytes / (6 * Double(size.width * size.height))))
-                let card = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale),
+                let card = source.transformed(by: CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale)),
                                               highQualityDownsample: true)
                 guard let image = context.createCGImage(card, from: card.extent.integral,
-                                                        format: .BGRA8, colorSpace: space) else {
+                                                        format: .BGRA8, colorSpace: space, deferred: false) else {
                     throw Failure.unreadable
                 }
                 used += image.bytesPerRow * image.height

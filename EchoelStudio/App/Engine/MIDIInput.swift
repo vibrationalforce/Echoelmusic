@@ -315,9 +315,15 @@ final class LiveRouter: Sendable {
                     }
                 }
             }
-            if let source, let slot = state.slot, state.videoPads != nil {
+            if let source {
+                // A port can have left expression on several tracks. Order one reset after its
+                // releases and before any reconnect, even with no track in focus and no held key.
                 state.videoMonitor?.disconnect(source)
-                core?.resetVideoPadSource(slot: slot, source: source)
+                core?.resetVideoPadSource(source: source)
+                capture.withLock { events in
+                    events?.append(Captured(sample: sample, played: played, status: 0, data1: 0, data2: 0,
+                                            noteControl: .videoPadDisconnect, source: source))
+                }
             }
         }
     }

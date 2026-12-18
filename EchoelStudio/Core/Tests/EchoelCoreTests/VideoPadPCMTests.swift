@@ -34,6 +34,23 @@ final class VideoPadPCMTests: XCTestCase {
         XCTAssertEqual(pcm.left.count, 4_800)
     }
 
+    func testSplitMicSelectionRecoversCancellationAndRejectsAnEmptySide() throws {
+        var take = try XCTUnwrap(VideoPadPCM(seconds: 2 / VideoPadPCM.rate))
+        XCTAssertTrue(take.append([0.6, -0.6, 0.2, -0.2], at: 0))
+        XCTAssertTrue(take.cancelsInMono)
+        var right = take
+        right.select(.right)
+        XCTAssertEqual(right.left, take.right)
+        XCTAssertFalse(right.cancelsInMono)
+        take.select(.left)
+        XCTAssertEqual(take.left, take.right)
+        XCTAssertFalse(take.cancelsInMono)
+        var split = try XCTUnwrap(VideoPadPCM(seconds: 2 / VideoPadPCM.rate))
+        XCTAssertTrue(split.append([1, 0, 0, 0], at: 0))
+        split.select(.right)
+        XCTAssertFalse(split.hasSound)
+    }
+
     func testBoundsTheExcerptBeforeConvertingToFrames() {
         for seconds in [Double.nan, .infinity, -1, 0, 0.1 / VideoPadPCM.rate] {
             XCTAssertNil(VideoPadPCM(seconds: seconds))

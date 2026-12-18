@@ -132,15 +132,21 @@ final class VideoPadSignalTests: XCTestCase {
         XCTAssertNil(offset(.local))
     }
 
-    func testRecordedMotionWinsAndItsGapsStayEmpty() {
+    func testMotionTakesOnlyOverrideLiveReadingsForAnOfflineRender() {
         let id = TrackID(), inputs = ModulationInputs()
         var project = Project(modRoutes: [.init(source: .motionTiltX, target: .pan(id), depth: 0.5)])
         project.bodyTakes = [.init(source: .motionTiltX, runs: [
             .init(points: [.init(tick: 20, value: 0), .init(tick: 40, value: 1)])
         ])]
         inputs.set(.motionTiltX, 1)
+        XCTAssertEqual(VideoPadPan.offset(track: id, in: project, inputs: inputs, at: nil, destination: .local), 1)
+        XCTAssertEqual(VideoPadPan.offset(track: id, in: project, inputs: inputs, at: 30, destination: .local), 1)
+        inputs.set(.motionTiltX, .nan)
+        XCTAssertNil(VideoPadPan.offset(track: id, in: project, inputs: inputs, at: 30, destination: .local))
+        inputs.set(.motionTiltX, 1)
         func offset(_ tick: Double?) -> Double? {
-            VideoPadPan.offset(track: id, in: project, inputs: inputs, at: tick, destination: .local)
+            VideoPadPan.offset(track: id, in: project, inputs: inputs, at: tick, destination: .local,
+                               renderRecordedMotion: true)
         }
         XCTAssertEqual(offset(30), 0.5)
         XCTAssertNil(offset(19))

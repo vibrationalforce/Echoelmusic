@@ -4,6 +4,30 @@ import Foundation
 /// movie's zero, including any silence before the first sound. This is offline
 /// storage only. Two 30-second Float channels occupy at most 11,520,000 bytes.
 public struct VideoPadPCM: Sendable {
+    public enum Channel: String, Sendable { case both, left, right }
+
+    /// The sampler renders point sources. Let a musician recover a split mic or
+    /// antiphase take without silently changing the channels of the original.
+    public mutating func select(_ channel: Channel) {
+        switch channel {
+        case .both: return
+        case .left: right = left
+        case .right: left = right
+        }
+        hasSound = left.contains { $0 != 0 }
+    }
+
+    public var cancelsInMono: Bool {
+        guard hasSound else { return false }
+        var sidePower = 0.0, sumPower = 0.0
+        for i in left.indices {
+            let l = Double(left[i]), r = Double(right[i])
+            sidePower += l * l + r * r
+            sumPower += (l + r) * (l + r)
+        }
+        return sumPower < sidePower * 0.0001
+    }
+
     public static let rate = MediaFile.videoTimeBase
     public static let maximumFrames = Int(rate * VideoPadPlan.maximumSeconds)
     public private(set) var left: [Float]

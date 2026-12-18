@@ -78,6 +78,14 @@ final class PadScreen: UIView {
     private var link: CADisplayLink?
     private let imageLayer = CALayer()
     private let space = CGColorSpace(name: CGColorSpace.sRGB)
+    private struct DrawKey: Equatable {
+        let source: ObjectIdentifier
+        let pan: Double
+        let pressure: Double
+        let particleFrame: Int?
+    }
+    private var lastDraw: DrawKey?
+    private var grid: CGContext?
     private var lastBreak: UInt64?
     private var frozen: CGImage?
     private var lastIndex: Int?
@@ -135,6 +143,7 @@ final class PadScreen: UIView {
         frozen = nil
         lastIndex = nil
         lastBucket = nil
+        lastDraw = nil
         presentation.discardPicture()
         imageLayer.contents = nil
     }
@@ -186,6 +195,7 @@ final class PadScreen: UIView {
                     presentation.hold(blended: false, at: now)
                 }
             } else {
+                lastDraw = nil
                 presentation.discardPicture()
                 presentation.hold(blended: false, at: now)
             }
@@ -206,12 +216,15 @@ final class PadScreen: UIView {
         let width = image.width, height = image.height
         guard let space, width >= 8, height >= 8, point.pan.isFinite, point.slide.isFinite,
               point.pressure.isFinite else { return false }
+        let x = min(1, max(-1, point.pan + 2 * point.slide - 1))
+        let key = DrawKey(source: ObjectIdentifier(image), pan: x, pressure: point.pressure,
+                          particleFrame: particles ? point.frame : nil)
+        guard lastDraw != key else { return false }
         let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                      bytesPerRow: width * 4, space: space, bitmapInfo: flags) else { return false }
-        let x = min(1, max(-1, point.pan + 2 * point.slide - 1))
         let crop = 0.15 * abs(x) + 0.32 * point.pressure
-        let w = CGFloat(width), h = CGFloat(height)
+        let w = Double(width), h = Double(height)
         let rect = CGRect(x: -w * crop * (1 + x) / 2, y: -h * crop / 2,
                           width: w * (1 + crop), height: h * (1 + crop))
         canvas.draw(image, in: rect)
@@ -230,9 +243,21 @@ final class PadScreen: UIView {
                 canvas.restoreGState()
             }
         }
-        guard let final = canvas.makeImage(), let pointer = canvas.data else { return false }
-        return presentation.present(final, measuring: UnsafeRawBufferPointer(start: pointer, count: width * height * 4),
-                                    width: width, height: height, bytesPerRow: width * 4, blended: false, at: now)
+        guard let final = canvas.makeImage() else { return false }
+        // Measure the actual composited raster on the same bounded grid as the song's monitor.
+        let side = VideoFlashCells.pixelsPerSide
+        if grid == nil {
+            grid = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                             bytesPerRow: side * 4, space: space, bitmapInfo: flags)
+            grid?.interpolationQuality = .high
+            grid?.setBlendMode(.copy)
+        }
+        guard let grid, let pointer = grid.data else { return false }
+        grid.draw(final, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard presentation.present(final, measuring: UnsafeRawBufferPointer(start: pointer, count: side * side * 4),
+                                   width: side, height: side, bytesPerRow: side * 4, blended: false, at: now) else { return false }
+        lastDraw = key
+        return true
     }
 }
 

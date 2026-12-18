@@ -138,10 +138,9 @@ struct VideoPadControls: View {
     /// The local picture uses only the same active pan routes as the sound. While the
     /// programme output is reserved, also enforce the two body-data egress gates.
     static func picturePan(track: TrackID, project: Project, engine: AudioEngine) -> Double? {
-        // The frame history compensates the output latency once, after sampling this position.
-        let followsTake = engine.isPlaying && !project.bodyTakes.isEmpty
+        // Studio plays live motion even when a motion take is enabled for offline export.
         return VideoPadPan.offset(track: track, in: project, inputs: engine.modulation,
-                                  at: followsTake ? Double(engine.playheadTick(in: project)) : nil,
+                                  at: nil,
                                   destination: engine.streamReserved ? .outgoing(engine.bodyConsent) : .local)
     }
 }

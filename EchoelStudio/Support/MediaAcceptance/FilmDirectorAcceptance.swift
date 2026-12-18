@@ -119,6 +119,13 @@ import UIKit
               pcm.frameCount == take.frameCount, VideoPadPlan.source(for: track, in: installed) == take
         else { throw NSError(domain: "MediaAcceptance.VideoPads.Install", code: 1) }
 
+        guard let source = documents.mediaURL(take) else { throw CocoaError(.fileReadNoSuchFile) }
+        let preview = try await VideoPadFrames.prepare(source, seconds: installed.mediaFile(audio)?.duration ?? 0)
+        guard preview.image(at: -1) == nil, preview.image(at: .nan) == nil,
+              let first = preview.image(at: 0.25), let second = preview.image(at: 1.25), first !== second,
+              first.width > first.height, second.width == first.width else {
+            throw NSError(domain: "MediaAcceptance.VideoPads.Preview", code: 1)
+        }
         var sampler = EchoelDSP.Sampler()
         sampler.setSample(pcm)
         var slices = SampleSlices(starts: pads.map(\.start), frameCount: pcm.frameCount)
@@ -154,5 +161,31 @@ import UIKit
               VideoPadPlan.source(for: reopened, in: store.project) == take,
               documents.samples[audio]?.copyFrames() == pcm.copyFrames()
         else { throw NSError(domain: "MediaAcceptance.VideoPads.Reopen", code: 1) }
+
+        // At 120 BPM the third pad starts at the second picture. Cut it first,
+        // then the opening shot. Verify the app can render those ordinary edits.
+        let clip = ClipID()
+        try store.perform([
+            .createClip(track: id, id: clip, name: "Reorder", length: 3_840),
+            .addNotes(clip, [Note(pitch: 38, start: 0, length: 960), Note(pitch: 36, start: 960, length: 960)]),
+            .placeClip(track: id, id: PlacementID(), clip: clip, start: 0)
+        ], title: "Pad rehearsal")
+        let recorded = store.project
+        try store.perform(VideoPadPerformance.commands(for: id, in: recorded), title: "Create Film from Pads")
+        guard let a = VideoPlan.shot(in: store.project, atSeconds: 0.25),
+              let b = VideoPlan.shot(in: store.project, atSeconds: 0.75),
+              a.media == take.id, b.media == take.id,
+              abs(a.fileSeconds - 1.25) < 0.0001, abs(b.fileSeconds - 0.25) < 0.0001 else {
+            throw NSError(domain: "MediaAcceptance.VideoPads.Cuts", code: 1)
+        }
+        var rendering = VideoExport.Options()
+        rendering.shape = .landscape
+        rendering.range = 0...3_840
+        guard let movie = await documents.exportVideo(plugins: PluginHost(), options: rendering) else {
+            throw NSError(domain: "MediaAcceptance.VideoPads.Export", code: 1)
+        }
+        try await MusicClipCheck.verify(movie, shape: .landscape, seconds: 2, requireAudio: true)
+        store.undo()
+        guard store.project == recorded else { throw NSError(domain: "MediaAcceptance.VideoPads.Undo", code: 2) }
     }
 }

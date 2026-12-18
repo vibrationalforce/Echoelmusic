@@ -5,7 +5,8 @@ import XCTest
 
 final class VideoPadAudioTests: XCTestCase {
     /// 2 x 1 s at 48 kHz. A quiet alternating sequence makes the slide filter measurable.
-    private func player(video: Bool = true, note: Note? = nil, reverse: Bool = false) throws -> EngineCore {
+    private func player(video: Bool = true, note: Note? = nil, reverse: Bool = false,
+                        twoTracks: Bool = false) throws -> EngineCore {
         var song = Project(tempo: 120)
         let track = TrackID(), audioID = MediaID()
         let movie = MediaFile(name: "Take", path: "Media/Take.mov", frameCount: 96_000,
@@ -27,8 +28,17 @@ final class VideoPadAudioTests: XCTestCase {
         }
         let samples: [Float] = (0..<96_000).map { $0.isMultiple(of: 2) ? 0.125 : -0.125 }
         let buffer = try XCTUnwrap(SampleBuffer(samples: samples, sampleRate: 48_000))
-        let core = EngineCore(sampleRate: 48_000, slotCapacity: 1)
-        core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: [track: 0],
+        var slots = [track: 0]
+        if twoTracks {
+            let other = TrackID()
+            try Command.addTrack(id: other, name: "Second", kind: .instrument, index: nil).apply(to: &song)
+            try Command.setInstrumentDevice(other, .sampler).apply(to: &song)
+            try Command.setInstrumentSample(other, audioID).apply(to: &song)
+            try Command.setSamplerSlices(other, slices).apply(to: &song)
+            slots[other] = 1
+        }
+        let core = EngineCore(sampleRate: 48_000, slotCapacity: slots.count)
+        core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: slots,
                                     sampleRate: 48_000, generation: 1, samples: [audioID: buffer]))
         _ = render(core, 64)
         return core
@@ -58,7 +68,7 @@ final class VideoPadAudioTests: XCTestCase {
         core.playLive(slot: 0, status: 0xE2, 0, 0, source: 2)
         _ = render(core, 256)
         XCTAssertEqual(core.videoPadPosition(slot: 0)?.frame, 95_999 - 1_024)
-        core.resetVideoPadSource(slot: 0, source: 2)
+        core.resetVideoPadSource(source: 2)
         _ = render(core, 256)
         XCTAssertEqual(core.videoPadPosition(slot: 0)?.frame, 95_999 - 1_280)
         core.playLive(slot: 0, status: 0xB0, 120, 0)
@@ -119,6 +129,72 @@ final class VideoPadAudioTests: XCTestCase {
         XCTAssertEqual(core.videoPadPosition(slot: 0)?.frame, at + 1_536)
     }
 
+    func testPortResetReachesBothSamplersInOrderAndLeavesOtherPortsIntact() throws {
+        let core = try player(twoTracks: true)
+        for slot in 0...1 {
+            core.playLive(slot: slot, status: 0xE1, 0, 80, source: 2)
+            core.playLive(slot: slot, status: 0xE1, 0, 80, source: 3)
+        }
+        // No held key on either track. Reconnect and strike before the next audio callback.
+        core.resetVideoPadSource(source: 2)
+        for slot in 0...1 { core.playLive(slot: slot, status: 0x91, 36, 100, source: 2) }
+        _ = render(core, 256)
+        for slot in 0...1 { XCTAssertEqual(core.videoPadPosition(slot: slot)?.frame, 256) }
+        for slot in 0...1 { core.playLive(slot: slot, status: 0x91, 37, 100, source: 3) }
+        _ = render(core, 256)
+        for slot in 0...1 { XCTAssertEqual(core.videoPadPosition(slot: slot)?.frame, 48_512) }
+    }
+
+    func testRecordedDisconnectClearsOnlyItsPortAndIsInvisibleOnNormalClips() throws {
+        func at(_ frame: Int64) -> LoopRecording.Moment { .init(sample: frame, played: frame) }
+        let events: [LoopRecording.Event] = [
+            .init(moment: at(0), status: 0xE1, data1: 0, data2: 80, source: 2),
+            .init(moment: at(0), status: 0xE1, data1: 0, data2: 80, source: 3),
+            .init(moment: at(0), status: 0xE0, data1: 0, data2: 96, source: 2),
+            .init(moment: at(0), status: 0xB0, data1: 74, data2: 32, source: 3),
+            .init(moment: at(0), status: 0x91, data1: 36, data2: 96, source: 2),
+            .init(moment: at(2_400), status: 0, data1: 0, data2: 0, noteControl: .videoPadDisconnect, source: 2),
+            .init(moment: at(4_800), status: 0x91, data1: 37, data2: 96, source: 2),
+            .init(moment: at(4_800), status: 0x91, data1: 38, data2: 96, source: 3)
+        ]
+        func pass(_ pads: Bool) throws -> LoopRecording.MIDIPass {
+            try XCTUnwrap(LoopRecording.midiPasses(events, from: at(0), to: at(12_000), wraps: [],
+                loop: nil, latency: 0, time: TimeConversion(bpm: 120, sampleRate: 48_000),
+                meter: Project(tempo: 120).meterMap, videoPads: pads).first)
+        }
+        let take = try pass(true)
+        XCTAssertEqual(take.notes.first?.pitchBends,
+                       [Note.PitchBend(offset: 0, value: 0xA000_0000), Note.PitchBend(offset: 96, value: 0x8000_0000)])
+        XCTAssertNil(take.notes.first(where: { $0.pitch == 37 })?.pitchBends)
+        XCTAssertEqual(take.notes.last?.pitchBends, [Note.PitchBend(offset: 0, value: 0xA000_0000)])
+        XCTAssertEqual(take.controls.map(\.value), [12_288, 32, 8_192])
+        let old = try pass(false)
+        XCTAssertNil(old.notes.first?.pitchBends)
+        XCTAssertEqual(old.controls.map(\.value), [10_240, 10_240, 12_288, 32])
+    }
+
+    func testChannelModesWriteNeutralMasterWheelAndSlideAtTheResetTick() throws {
+        func at(_ frame: Int64) -> LoopRecording.Moment { .init(sample: frame, played: frame) }
+        for mode: UInt8 in [120, 121, 123] {
+            let events: [LoopRecording.Event] = [
+                .init(moment: at(0), status: 0xE0, data1: 0, data2: 96),
+                .init(moment: at(0), status: 0xB0, data1: 74, data2: 18),
+                .init(moment: at(0), status: 0x91, data1: 36, data2: 96),
+                .init(moment: at(1_200), status: 0xB1, data1: 121, data2: 0), // member only
+                .init(moment: at(2_400), status: 0xB0, data1: mode, data2: 0),
+                .init(moment: at(4_800), status: 0x91, data1: 37, data2: 96)
+            ]
+            let take = try XCTUnwrap(LoopRecording.midiPasses(events, from: at(0), to: at(12_000), wraps: [],
+                loop: nil, latency: 0, time: TimeConversion(bpm: 120, sampleRate: 48_000),
+                meter: Project(tempo: 120).meterMap, videoPads: true).first)
+            XCTAssertEqual(take.controls.map(\.value), [12_288, 18, 8_192, 64])
+            XCTAssertEqual(take.controls.suffix(2).map(\.kind), [.pitchBend, .controller(number: 74)])
+            XCTAssertEqual(take.controls.suffix(2).map(\.start), [96, 96])
+            XCTAssertEqual(take.notes.first?.length, mode == 121 ? 480 : 96)
+            XCTAssertNil(take.notes.last?.pitchBends)
+        }
+    }
+
     func testMissingVideoLeavesConventionalSamplerUnchanged() throws {
         let ordinary = try player(video: false)
         let plain = try player(video: false)
@@ -126,6 +202,8 @@ final class VideoPadAudioTests: XCTestCase {
         ordinary.playLive(slot: 0, status: 0xB1, 74, 0)
         ordinary.playLive(slot: 0, status: 0xD1, 127, 0)
         for core in [plain, ordinary] { core.playLive(slot: 0, status: 0x91, 36, 100) }
+        XCTAssertEqual(render(ordinary, 256), render(plain, 256))
+        ordinary.resetVideoPadSource(source: 0)
         XCTAssertEqual(render(ordinary, 256), render(plain, 256))
         XCTAssertNil(ordinary.videoPadPosition(slot: 0))
     }

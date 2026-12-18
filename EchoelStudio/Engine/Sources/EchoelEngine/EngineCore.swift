@@ -98,7 +98,7 @@ public final class EngineCore: @unchecked Sendable {
 
     private enum LiveEvent: Sendable {
         case midi(slot: Int, status: UInt8, pitch: UInt8, value: UInt8, owner: UInt64, source: UInt8)
-        case resetVideoSource(slot: Int, source: UInt8)
+        case resetVideoSource(source: UInt8)
         case expression(slot: Int, pitch: UInt8, owner: UInt64, NoteExpression)
     }
     private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0, source: 0))
@@ -978,10 +978,10 @@ public final class EngineCore: @unchecked Sendable {
         return sampleTargets[slot]?.videoPadPosition()
     }
 
-    /// The same serialized producer as playLive. Keep a reconnect from inheriting a bend.
-    public func resetVideoPadSource(slot: Int, source: UInt8) {
-        guard slot >= 0, slot < slotCapacity else { return }
-        if !live.push(.resetVideoSource(slot: slot, source: source)) {
+    /// One ordered event for the whole port. A previously focused sampler can remember
+    /// expression even if it has no held notes and the new live track is a different device.
+    public func resetVideoPadSource(source: UInt8) {
+        if !live.push(.resetVideoSource(source: source)) {
             liveDropped.store(true, ordering: .releasing)
         }
     }
@@ -2177,8 +2177,10 @@ public final class EngineCore: @unchecked Sendable {
                 kernel(slot, deviceIndices[slot])?.applyLiveNoteExpression(expression, pitch: pitch, owner: owner)
                 continue
             }
-            if case let .resetVideoSource(slot, source) = event {
-                sampleTargets[slot]?.resetVideoPadSource(source)
+            if case let .resetVideoSource(source) = event {
+                for slot in 0..<slotCapacity where devices[slot] == .sampler {
+                    sampleTargets[slot]?.resetVideoPadSource(source)
+                }
                 continue
             }
             guard case let .midi(slot, status, pitch, value, owner, source) = event else { continue }

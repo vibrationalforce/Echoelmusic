@@ -10,7 +10,7 @@ import Foundation
 @MainActor
 enum VideoPadImport {
     static func install(source: MediaFile, track: TrackID?, mode: VideoPadPlan.Mode, count: Int,
-                        store: ProjectStore, documents: DocumentController) async throws -> TrackID {
+                        channel: VideoPadPCM.Channel = .both, store: ProjectStore, documents: DocumentController) async throws -> TrackID {
         try Task.checkCancellation()
         let generation = store.documentGeneration
         guard !documents.packageIsBusy, (1...SampleSlice.maximumCount).contains(count),
@@ -20,7 +20,7 @@ enum VideoPadImport {
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: staging) }
         let job = Task.detached(priority: .userInitiated) {
-            try await PadDecoder.prepare(source, at: url, mode: mode, in: staging)
+            try await PadDecoder.prepare(source, at: url, mode: mode, channel: channel, in: staging)
         }
         let prepared = try await withTaskCancellationHandler {
             try await job.value
@@ -51,6 +51,7 @@ enum VideoPadImport {
 enum VideoPadImportError: String, LocalizedError {
     case destination = "The song, sampler or source changed, or the song is busy. Check the destination and try again."
     case budget = "There is not enough room for this sample within the song’s audio memory limit."
+    case cancellation = "The two channels cancel in mono. Choose Left only or Right only for the sampler."
     case silent = "Choose a video with sound in its first 30 seconds."
     case audio = "Could not read the sound of this video."
     case picture = "Could not read the picture of this video."
@@ -81,7 +82,7 @@ private enum PadDecoder {
         let cuts: [Double]
     }
 
-    static func prepare(_ source: MediaFile, at url: URL, mode: VideoPadPlan.Mode, in staging: URL) async throws -> Prepared {
+    static func prepare(_ source: MediaFile, at url: URL, mode: VideoPadPlan.Mode, channel: VideoPadPCM.Channel, in staging: URL) async throws -> Prepared {
         try Task.checkCancellation()
         let revision = try Revision(url)
         let asset = AVURLAsset(url: url)
@@ -97,7 +98,7 @@ private enum PadDecoder {
                              frameCount: frames, sampleRate: VideoPadPCM.rate)
         guard let target = file.url(in: staging) else { throw VideoPadImportError.destination }
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let onsets = try writeSound(asset, track: track, frames: frames, at: target, findHits: mode == .hits)
+        let onsets = try writeSound(asset, track: track, frames: frames, at: target, channel: channel, findHits: mode == .hits)
         try Task.checkCancellation()
         let cuts = mode == .cuts ? try pictureCuts(asset, track: video, frames: frames) : []
         try Task.checkCancellation()
@@ -135,7 +136,7 @@ private enum PadDecoder {
     /// Write Float PCM to preserve the sampler's original dynamics. Analyse the
     /// two sides separately so an out-of-phase hit is still a hit.
     private static func writeSound(_ asset: AVAsset, track: AVAssetTrack, frames: Int, at target: URL,
-                                   findHits: Bool) throws -> [Double] {
+                                   channel: VideoPadPCM.Channel, findHits: Bool) throws -> [Double] {
         let rate = VideoPadPCM.rate
         guard var pcm = VideoPadPCM(seconds: Double(frames) / rate) else { throw VideoPadImportError.audio }
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -158,7 +159,9 @@ private enum PadDecoder {
             }
             guard status == kCMBlockBufferNoErr, pcm.append(interleaved, at: start) else { throw VideoPadImportError.audio }
         }
+        pcm.select(channel)
         guard pcm.hasSound else { throw VideoPadImportError.silent }
+        if channel == .both && pcm.cancelsInMono { throw VideoPadImportError.cancellation }
         let writer = try WAVWriter(url: target, sampleRate: rate, bitDepth: .float32, channels: 2)
         var a = OnsetDetector(sampleRate: rate), b = OnsetDetector(sampleRate: rate)
         try pcm.left.withUnsafeBufferPointer { left in

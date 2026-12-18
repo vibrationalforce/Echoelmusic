@@ -604,6 +604,8 @@ struct SamplerVoice: Sendable {
     private var fadePosition: Double = 0
     private var fadeIncrement: Double = 0
     private var fadeGain: Float = 0
+    private var fadeTone: Float = 0
+    private var fadeLow: Float = 0
     /// The stretch of the sample the note plays — the whole sample, or one slice — as the last
     /// frame it may read, and the frame a backwards note mirrors its reads around (−1: forwards).
     /// The stolen note's own, while it fades.
@@ -634,6 +636,8 @@ struct SamplerVoice: Sendable {
             fadePosition = position
             fadeIncrement = self.increment
             fadeGain = gain * envelope.level * (1 + 0.41253754 * pressure)
+            fadeTone = coloured ? (slide < 0 ? slide : 0.35 * slide) : 0
+            fadeLow = low
             fadeLast = last
             fadeMirror = mirror
         }
@@ -696,7 +700,14 @@ struct SamplerVoice: Sendable {
                     fadeLeft = 0
                     break
                 }
-                let value = Self.read(sample, fadePosition, mirror: fadeMirror, last: fadeLast)
+                var value = Self.read(sample, fadePosition, mirror: fadeMirror, last: fadeLast)
+                // Keep the old note's CC74 shelf and filter history throughout its tail.
+                if fadeTone != 0 {
+                    fadeLow += (value - fadeLow) * 0.125
+                    value += (value - fadeLow) * fadeTone
+                    if !fadeLow.isFinite || Swift.abs(fadeLow) < 1e-20 { fadeLow = 0 }
+                    if !value.isFinite { value = 0 }
+                }
                 let ramp = Float(fadeLeft) / Float(Self.stealFadeFrames)
                     * Float(Swift.min(1, (Double(fadeLast) - fadePosition) * fadeEndScale))
                 buffer[first] += value * fadeGain * ramp * (level + step * Float(first - buffer.startIndex))

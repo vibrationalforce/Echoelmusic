@@ -207,6 +207,8 @@ public enum LoopRecording {
     public enum NoteControl: Equatable, Sendable {
         case bend(UInt32)
         case detach
+        /// Internal marker only. There is no wire message and no stored controller number.
+        case videoPadDisconnect
     }
 
     /// A message played while a MIDI take recorded, at the moment it was played.
@@ -244,6 +246,34 @@ public enum LoopRecording {
         }
         var held: [Int: Key] = [:]
         var wheels: [Int: UInt32] = [:]
+        var masterWheelSource: UInt8?
+        var masterSlideSource: UInt8?
+
+        mutating func disconnect(_ source: UInt8, in take: inout MIDITake, at tick: Tick) {
+            let first = Int(source) * 16
+            for member in first..<(first + 16) { wheels[member] = nil }
+            // A merged pitch can remain held by a second physical key. Clear the departing
+            // owner's expression without cutting that note or bending it on a later reconnect.
+            for (pitch, key) in held where key.member / 16 == Int(source) {
+                take.noteBend(pitch: pitch, owner: key.owner, value: 0x8000_0000, at: tick)
+                take.detachNote(pitch: pitch, owner: key.owner)
+            }
+            held = held.filter { $0.value.member / 16 != Int(source) }
+            resetMaster(source, in: &take, at: tick)
+        }
+
+        /// Channel-mode bytes cannot be clip controls. Encode the audible reset on the two
+        /// affected lanes, restricted to the departing port unless all voices were swept.
+        mutating func resetMaster(_ source: UInt8?, in take: inout MIDITake, at tick: Tick) {
+            if let wheel = masterWheelSource, source == nil || wheel == source {
+                take.control(.pitchBend, value: 8_192, at: tick)
+                masterWheelSource = nil
+            }
+            if let slide = masterSlideSource, source == nil || slide == source {
+                take.control(.controller(number: 74), value: 64, at: tick)
+                masterSlideSource = nil
+            }
+        }
 
         mutating func record(_ event: Event, in take: inout MIDITake, at tick: Tick) -> Bool {
             let channel = Int(event.status & 15)
@@ -264,15 +294,21 @@ public enum LoopRecording {
                 let raw = UInt32(event.data1 & 127) | (UInt32(event.data2 & 127) << 7)
                 move(member, to: raw << 18, in: &take, at: tick)
                 return true
-            case 0xB0 where event.data1 == 74 && channel > 0:
-                return true
-            case 0xB0 where event.data1 == 121 && channel > 0:
-                move(member, to: 0x8000_0000, in: &take, at: tick)
+            case 0xE0:
+                masterWheelSource = event.data1 == 0 && event.data2 == 64 ? nil : event.source
+            case 0xB0 where event.data1 == 74:
+                if channel > 0 { return true }
+                masterSlideSource = event.data2 == 64 ? nil : event.source
+            case 0xB0 where event.data1 == 121:
+                if channel == 0 { resetMaster(event.source, in: &take, at: tick) }
+                else { move(member, to: 0x8000_0000, in: &take, at: tick) }
                 return true
             case 0xB0 where event.data1 == 120 || event.data1 == 123:
                 for key in held.keys { take.noteOff(pitch: key, at: tick) }
                 held.removeAll(keepingCapacity: true)
                 wheels.removeAll(keepingCapacity: true)
+                resetMaster(nil, in: &take, at: tick)
+                return true
             default: break
             }
             return false
@@ -319,6 +355,8 @@ public enum LoopRecording {
                     takes[pass, default: MIDITake()].noteBend(pitch: Int(event.data1), owner: event.owner, value: value, at: at)
                 case .detach:
                     takes[pass, default: MIDITake()].detachNote(pitch: Int(event.data1), owner: event.owner)
+                case .videoPadDisconnect:
+                    if videoPads { pads.disconnect(event.source, in: &takes[pass, default: MIDITake()], at: at) }
                 }
                 continue
             }

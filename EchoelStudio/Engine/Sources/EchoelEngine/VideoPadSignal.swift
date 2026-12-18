@@ -117,8 +117,9 @@ public struct VideoPadMonitor: Sendable {
     }
 }
 
-/// Mirror only deliberately mapped pan motion. Missing input and gaps in a selected motion
-/// take contribute nothing. A frame for another device needs consent AND a shareable reading.
+/// Follow the live mixer, even in a project with an enabled take. Only an offline render
+/// can choose the recorded motion instead. Gaps in that take contribute nothing.
+/// A frame for another device needs consent AND a shareable reading.
 public enum VideoPadPan {
     public enum Destination: Sendable {
         case local
@@ -126,7 +127,8 @@ public enum VideoPadPan {
     }
 
     public static func offset(track: TrackID, in project: Project, inputs: ModulationInputs,
-                              at position: Double?, destination: Destination) -> Double? {
+                              at position: Double?, destination: Destination,
+                              renderRecordedMotion: Bool = false) -> Double? {
         var sum = 0.0
         var measured = false
         let target = ParameterAddress.pan(track)
@@ -136,7 +138,7 @@ public enum VideoPadPan {
             if case .outgoing(let consent) = destination,
                !BioEgressPolicy.allowsLeaving(of: source, consent: consent) { continue }
             let reading: Double?
-            if PhoneMotion.sources.contains(source),
+            if renderRecordedMotion, PhoneMotion.sources.contains(source),
                let take = project.bodyTakes.first(where: { $0.source == source && $0.enabled }) {
                 reading = position.flatMap { take.value(atPosition: $0) }
             } else {

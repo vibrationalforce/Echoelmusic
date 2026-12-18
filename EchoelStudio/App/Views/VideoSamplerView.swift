@@ -9,12 +9,14 @@ struct VideoSamplerView: View {
     @Environment(AudioEngine.self) private var engine
     @Environment(DocumentController.self) private var documents
     @Environment(RecordController.self) private var recording
+    @Environment(StreamingController.self) private var streaming: StreamingController?
     @Environment(StudioRouter.self) private var router
     @Environment(\.scenePhase) private var phase
     @State private var selected: TrackID?
     @State private var video: MediaID?
     @State private var mode = VideoPadPlan.Mode.hits
     @State private var count = 8
+    @State private var channel = VideoPadPCM.Channel.both
     @State private var task: Task<Void, Never>?
     @State private var picker: PickerSource?
     @State private var pickerSong = 0
@@ -29,9 +31,12 @@ struct VideoSamplerView: View {
 
     private var target: TrackID? { destination ?? selected }
     private var sampler: Track? { target.flatMap(store.project.track) }
+    private var hasPicture: Bool {
+        store.project.tracks.contains { $0.kind == .video && !$0.mixer.isMuted && !$0.regions.isEmpty }
+    }
     private var busy: Bool { task != nil || documents.packageIsBusy }
     private var performing: Bool {
-        recording.isRecording || recording.isCommitting || engine.isPlaying || engine.streamReserved
+        recording.isRecording || recording.isCommitting || engine.isPlaying || engine.streamReserved || streaming?.isOn == true
     }
 
     var body: some View {
@@ -69,6 +74,10 @@ struct VideoSamplerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .numberPadHost()
         .onAppear { if video == nil { followSelection() } }
+        .onChange(of: engine.loopRegion) { _, value in if value == nil { limitToLoop = false } }
+        .onChange(of: video.flatMap(store.project.mediaFile)) { _, file in
+            if file == nil { video = nil; message = "" }
+        }
         .onChange(of: selected) { _, _ in followSelection() }
         .onChange(of: store.documentGeneration) { _, _ in
             task?.cancel()
@@ -110,7 +119,9 @@ struct VideoSamplerView: View {
     private var trackMenu: some View {
         Picker("Instrument", selection: $selected) {
             Text("New video sampler").tag(TrackID?.none)
-            ForEach(store.project.tracks.filter { VideoPadPlan.source(for: $0, in: store.project) != nil }) { item in
+            ForEach(store.project.tracks.filter { track in
+                track.id == selected || VideoPadPlan.source(for: track, in: store.project) != nil
+            }) { item in
                 Text(item.name).tag(Optional(item.id))
             }
         }
@@ -136,6 +147,11 @@ struct VideoSamplerView: View {
             }
             .pickerStyle(.menu)
             .frame(minHeight: Theme.Size.touch)
+            Picker("Source audio", selection: $channel) {
+                Text("Both channels").tag(VideoPadPCM.Channel.both)
+                Text("Left only").tag(VideoPadPCM.Channel.left)
+                Text("Right only").tag(VideoPadPCM.Channel.right)
+            }.frame(minHeight: Theme.Size.touch)
             Picker("Split by", selection: $mode) {
                 Text("Audio hits").tag(VideoPadPlan.Mode.hits)
                 Text("Picture cuts").tag(VideoPadPlan.Mode.cuts)
@@ -161,7 +177,7 @@ struct VideoSamplerView: View {
     @ViewBuilder private func instrument(_ track: Track, audio: MediaFile, source: MediaFile) -> some View {
         if let url = documents.mediaURL(source) {
             VideoPadMonitorView(track: track.id, audio: audio, url: url)
-                .id(audio.id)
+                .id(audio.id).id(track.id).id(store.documentGeneration)
         } else {
             Text("The original movie is missing. Restore the source to see a picture.")
         }
@@ -184,9 +200,10 @@ struct VideoSamplerView: View {
         Text("Record a pad take, then stop. The latest hit cuts the picture. Gate ends on release. This adds an editable video track from arranged notes. Undo it before rebuilding after edits. Live picture effects stay off the recording.")
             .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
         NavigationLink("Music Clips") { MusicClipsView() }
-            .frame(minHeight: Theme.Size.touch).disabled(performing || busy)
-        Button("Export Video · Stereo or IAMF") { router.sheet = .exportVideo }
-            .buttonStyle(ToolButtonStyle()).disabled(performing || busy)
+            .frame(minHeight: Theme.Size.touch).disabled(performing || busy || !hasPicture)
+        Button("Export Arrangement · Stereo or IAMF") { router.sheet = .exportVideo }
+            .buttonStyle(ToolButtonStyle()).disabled(performing || busy || !hasPicture)
+            .accessibilityHint("Export all arranged picture tracks and the song mix, including the Pad Film track if created.")
         NavigationLink("Light Show") { LightShowView() }
             .frame(minHeight: Theme.Size.touch)
     }
@@ -232,7 +249,7 @@ struct VideoSamplerView: View {
             defer { task = nil }
             do {
                 let id = try await VideoPadImport.install(source: file, track: original, mode: mode,
-                                                          count: count, store: store, documents: documents)
+                                                          count: count, channel: channel, store: store, documents: documents)
                 if destination == nil { selected = id }
                 expanded = false
                 if let pads = store.project.track(id)?.instrument.slices {
