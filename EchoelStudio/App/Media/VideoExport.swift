@@ -30,6 +30,23 @@ enum VideoExport {
         var range: ClosedRange<Tick>?
         /// The Field over the picture (W15); Off writes the picture as it is.
         var fieldLayer = FieldLayer()
+        /// Only used by the local eight-bar action in Music Clips.
+        var layerReel: LayerReelPlan.Picture?
+        var headphoneSpatial = false
+        var reelLook: FieldLookPreset?
+
+        static func reel(_ clip: MusicClipPlan.Clip, picture: LayerReelPlan.Picture,
+                         headphones: Bool, framing: VideoExportPlan.Fit, look: FieldLookPreset?) -> Self {
+            var options = Self()
+            options.range = clip.range
+            options.fit = framing
+            options.layerReel = picture
+            options.reelLook = look
+            options.headphoneSpatial = headphones
+            options.loudness = .off
+            options.fieldLayer = FieldLayer(blend: .screen, opacity: picture == .field ? 0.42 : 0.24)
+            return options
+        }
     }
 
     /// What the Field Layer draws from (W15): the GPU pass, made on the main thread before the
@@ -46,6 +63,18 @@ enum VideoExport {
         /// Each frame's partials of the mix (`FieldExport.Peaks`), for a look that listens; empty
         /// for none.
         let partials: [SpectralPeaks]
+
+        func film(options: Options, seconds: Double) -> FieldLayerFilm {
+            let count = Int((seconds * Double(FieldExport.framesPerSecond)).rounded(.up)) + 1
+            let shown = FieldExport.film(FieldExport.frames(of: project, fromSeconds: fromSeconds,
+                                                            count: count, levels: FieldExport.levels(peaks: peaks)),
+                                         look: look, partials: partials)
+            var ink: LayerReelInk?
+            if options.layerReel != nil, let range = options.range {
+                ink = LayerReelInk(project: project, range: range, peaks: peaks)
+            }
+            return FieldLayerFilm(pass: pass, layer: options.fieldLayer, film: shown, ink: ink)
+        }
     }
 
     enum ExportError: LocalizedError {
@@ -157,6 +186,18 @@ enum VideoExport {
                   options.range == nil else { throw IAMFMovie.Failure.video }
         }
         try Task.checkCancellation()
+        if let picture = options.layerReel {
+            guard requireCompletePicture, options.shape == .vertical, options.codec == .h264,
+                  options.loudness == .off, options.range != nil, !options.immersive,
+                  duration > 0, duration <= MusicClipTiming.maximumSeconds, options.fieldLayer.isVisible,
+                  let field, let mix else { throw ExportError.cannotEncode }
+            if picture == .field {
+                guard segments.isEmpty else { throw ExportError.cannotEncode }
+                try await LayerReelWriter.write(film: field.film(options: options, seconds: duration),
+                                                mix: mix, duration: duration, shape: options.shape, to: url)
+                return
+            }
+        }
         let timescale: CMTimeScale = 48_000
         func moment(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: timescale) }
         let composition = AVMutableComposition()
@@ -273,11 +314,7 @@ enum VideoExport {
         var tailField: FieldLayerFilm?
         if let layered {
             // Every frame's Field, computed before the first is drawn, from the song and the mix only.
-            let frames = Int((CMTimeGetSeconds(total) * Double(FieldExport.framesPerSecond)).rounded(.up)) + 1
-            let shown = FieldExport.film(FieldExport.frames(of: layered.project, fromSeconds: layered.fromSeconds,
-                                                            count: frames, levels: FieldExport.levels(peaks: layered.peaks)),
-                                         look: layered.look, partials: layered.partials)
-            let film = FieldLayerFilm(pass: layered.pass, layer: options.fieldLayer, film: shown)
+            let film = layered.film(options: options, seconds: CMTimeGetSeconds(total))
             tailField = film
             video.customVideoCompositorClass = FieldLayerCompositor.self
             video.instructions = shots.map { shot in

@@ -1,3 +1,4 @@
+import AVFoundation
 import EchoelCore
 import EchoelEngine
 import Foundation
@@ -106,6 +107,118 @@ import Foundation
                           userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "Missing movie or changed IAMF share."])
         }
         try FileManager.default.copyItem(at: movie, to: root.appendingPathComponent("Directional.mp4"))
+    }
+
+    /// The public stereo-movie entry point must not read the edited tempo after its mix snapshot.
+    /// Keep a separately shared WAV alive while the movie uses and discards its temporary mix.
+    static func stereoSnapshot(in root: URL) async throws {
+        let directory = root.appendingPathComponent("Stereo movie library", isDirectory: true)
+        let library = ProjectLibrary(directory: directory)
+        let frames = 96_000
+        let media = MediaFile(name: "Tone", path: "Media/input.wav", frameCount: frames, sampleRate: 48_000)
+        let chart = MediaFile(name: "Chart", path: "Media/chart.mp4", frameCount: frames,
+                              sampleRate: 48_000, kind: .video)
+        let tracks = [
+            Track(name: "Tone", kind: .audio,
+                  regions: [AudioRegion(media: media.id, start: 0, length: frames)]),
+            Track(name: "Picture", kind: .video,
+                  regions: [AudioRegion(media: chart.id, start: 0, length: frames)])
+        ]
+        let song = Project(name: "Snapshot " + UUID().uuidString, tempo: 150, tracks: tracks, media: [media, chart])
+        let package = library.newURL(for: song.name)
+        try library.write(song, to: package)
+        let audioPath = package.appendingPathComponent(media.path)
+        try FileManager.default.createDirectory(at: audioPath.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("source.mp4"),
+                                         to: package.appendingPathComponent(chart.path))
+        let tone = (0..<frames).map { Float(sin(Double($0) * 2 * .pi * 750 / 48_000)) * 0.25 }
+        try WAVFile.data(left: tone, right: tone, sampleRate: 48_000).write(to: audioPath)
+        let store = ProjectStore(project: Project())
+        let documents = DocumentController(store: store, directory: directory)
+        let plugins = PluginHost()
+        guard documents.open(package), store.project == song,
+              let wav = await documents.exportWAV(plugins: plugins, loudness: .off) else {
+            throw NSError(domain: "MediaAcceptance.StereoSnapshot", code: 1)
+        }
+        let originalWAV = try Data(contentsOf: wav)
+        defer { try? FileManager.default.removeItem(at: wav) }
+        var options = VideoExport.Options()
+        options.range = 0...960
+        options.shape = .landscape
+        options.loudness = .off
+        let expected = VideoExportPlan.seconds(of: 0...960, in: song).to
+        var edit: Result<Void, Error>?
+        documents.didCaptureStereoMixForAcceptance = {
+            edit = Result { try store.perform(.setTempo(bpm: 75)) }
+        }
+        defer { documents.didCaptureStereoMixForAcceptance = nil }
+        guard let output = await documents.exportVideo(plugins: plugins, options: options) else {
+            throw NSError(domain: "MediaAcceptance.StereoSnapshot", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "No stereo movie."])
+        }
+        defer { try? FileManager.default.removeItem(at: output) }
+        guard let edit, store.project.tempo == 75,
+              try Data(contentsOf: wav) == originalWAV else {
+            throw NSError(domain: "MediaAcceptance.StereoSnapshot", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "No mid-mix edit or the original WAV changed."])
+        }
+        try edit.get()
+        let movie = AVURLAsset(url: output)
+        let duration = try await movie.load(.duration).seconds
+        let sound = try await movie.loadTracks(withMediaType: .audio)
+        let picture = try await movie.loadTracks(withMediaType: .video)
+        guard duration.isFinite, abs(duration - expected) <= 1 / 30.0 + 1 / 48_000.0,
+              sound.count == 1, picture.count == 1 else {
+            throw NSError(domain: "MediaAcceptance.StereoSnapshot", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "The movie did not keep the original mix tempo."])
+        }
+    }
+
+    /// Reopen real sampler slices in a project with no camera or picture tracks.
+    /// The local export must render its own Field, keep the mix spatial when selected,
+    /// ignore live breath and pass a full decode before accepting the staged movie.
+    static func layerReel(in root: URL) async throws {
+        let directory = root.appendingPathComponent("Layer Reel library", isDirectory: true)
+        let library = ProjectLibrary(directory: directory)
+        var song = Project(name: "Eight bars", tempo: 150)
+        let kit = try WorldRhythmRender(tone: -0.07, breakBeat: true)
+        let clip = WorldRhythm.breakBeat.clip(part: .phrase, seed: 155, strength: 0.65)
+        let commands = try kit.commands(clip: clip, at: 0, track: TrackID(), body: true,
+                                        spatial: true, expression: true)
+        for command in commands { try command.apply(to: &song) }
+        let package = library.newURL(for: song.name)
+        try library.write(song, to: package)
+        try kit.write(in: package)
+        let store = ProjectStore(project: Project())
+        let documents = DocumentController(store: store, directory: directory)
+        guard documents.open(package), store.project == song else { throw CocoaError(.fileReadCorruptFile) }
+        let cut = try LayerReelPlan.clip(in: song, playhead: 480, picture: .field)
+        let options = VideoExport.Options.reel(cut, picture: .field, headphones: true, framing: .fit, look: .prism)
+        let plugins = PluginHost()
+        guard cut.shots == 0, abs(cut.seconds - 12.8) < 1e-8,
+              let movie = await documents.exportVideo(plugins: plugins, options: options, approvedProject: song),
+              !documents.isExporting, store.project == song else {
+            throw NSError(domain: "MediaAcceptance.LayerReel", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "Eight-bar reel failed."])
+        }
+        defer { try? FileManager.default.removeItem(at: movie) }
+        try FileManager.default.copyItem(at: movie, to: root.appendingPathComponent("LayerReel.mp4"))
+        let id = try await VideoPadImport.resampleReel(movie, clip: cut, project: song,
+                                                        generation: store.documentGeneration, documents: documents)
+        let expected = (0..<8).map { $0 * 76_800 }
+        guard let pads = store.project.track(id),
+              pads.instrument.slices?.map(\.start) == expected,
+              VideoPadPlan.source(for: pads, in: store.project) != nil else {
+            throw NSError(domain: "MediaAcceptance.LayerReel", code: 3)
+        }
+        store.undo()
+        guard store.project == song else { throw NSError(domain: "MediaAcceptance.LayerReel", code: 4) }
+        var invalid = options
+        invalid.range = 0...3_840
+        guard await documents.exportVideo(plugins: plugins, options: invalid, approvedProject: song) == nil,
+              await documents.exportVideo(plugins: plugins, options: options) == nil else {
+            throw NSError(domain: "MediaAcceptance.LayerReel", code: 2)
+        }
     }
 
     /// Import independent stereo recordings at song start, save, reopen, and export a dry

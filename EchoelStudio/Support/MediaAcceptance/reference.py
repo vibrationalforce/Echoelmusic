@@ -581,6 +581,33 @@ def check_film_director(root):
             'mix_peak': mix_peak, 'source_audio_peak': location_peak, 'device_capabilities': caps}
 
 
+def check_layer_reel(path):
+    streams = metadata(path)
+    video = next(s for s in streams if s['codec_type'] == 'video')
+    audio = audio_format(next(s for s in streams if s['codec_type'] == 'audio'))
+    checked(len(streams) == 2 and video['codec_name'] == 'h264'
+            and (video['width'], video['height']) == (1080, 1920), 'expected a two-track portrait reel')
+    checked(int(video['nb_read_frames']) == 384 and abs(float(video['duration']) - 12.8) < 0.001,
+            'eight bars at 150 BPM must occupy 384 frames')
+    checked(audio['sample_rate_hz'] == 48000, 'expected a 48 kHz stereo mix')
+    samples = array.array('f', ff('-i', path, '-map', '0:a:0', '-f', 'f32le', 'pipe:1'))
+    checked(abs(len(samples) // 2 - 614400) <= 1024, 'audio stops outside the final AAC packet')
+    for bar in range(8):
+        for channel in range(2):
+            window = samples[bar * 153600 + channel:(bar + 1) * 153600:2]
+            checked(max(map(abs, window)) > 1e-4, f'empty bar {bar + 1} channel {channel + 1}')
+    pixels = ff('-i', path, '-map', '0:v:0', '-vf', 'scale=90:160', '-pix_fmt', 'gray',
+                '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1')
+    stride = 90 * 160
+    checked(len(pixels) == stride * 384, 'incomplete decoded reel')
+    for start in range(0, 384, 96):
+        a = pixels[start * stride:(start + 1) * stride]
+        b = pixels[(start + 48) * stride:(start + 49) * stride]
+        checked(max(a) - min(a) > 15 and sum(abs(x - y) for x, y in zip(a, b)) > stride,
+                'static or blank Field section')
+    return {'frames': 384, 'bars': 8, 'audio': audio, 'decoded_samples': len(samples) // 2}
+
+
 def verify(root):
     receipt = json.loads((root / 'done.json').read_text())
     failures = dict(receipt.get('errors', {}))
@@ -630,9 +657,11 @@ def verify(root):
     measure('Q19', lambda: check_sphere(root))
     measure('Q19_audio', lambda: audio_format(next(s for s in metadata(root / 'sphere.mp4') if s['codec_type'] == 'audio')))
     if receipt['metal']:
+        measure('LayerReel', lambda: check_layer_reel(root / 'LayerReel.mp4'))
         for kind in ('h264', 'hevc'):
             measure('AV04_' + kind, lambda: check_av(root / f'field-{kind}.mp4', kind, rgb(root / 'neutral.mp4')))
     else:
+        result['LayerReel'] = 'UNAVAILABLE: the eight-bar reel requires Metal'
         result['AV04'] = 'UNAVAILABLE: this Simulator exposes no Metal device'
     if receipt.get('alphaCodec'):
         measure('AV05', lambda: check_alpha(root, receipt['alphaCodec']))

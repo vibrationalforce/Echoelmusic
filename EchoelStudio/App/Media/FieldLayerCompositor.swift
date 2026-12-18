@@ -14,13 +14,15 @@ final class FieldLayerFilm: @unchecked Sendable {
     private let pass: FieldLayerPass
     private let layer: FieldLayer
     private let film: [FieldExport.Shown]
+    private let ink: LayerReelInk?
     /// One frame on the GPU at a time: the pass keeps one Field texture.
     private let lock = NSLock()
 
-    init(pass: FieldLayerPass, layer: FieldLayer, film: [FieldExport.Shown]) {
+    init(pass: FieldLayerPass, layer: FieldLayer, film: [FieldExport.Shown], ink: LayerReelInk? = nil) {
         self.pass = pass
         self.layer = layer
         self.film = film
+        self.ink = ink
     }
 
     /// Draws the film's frame at `seconds` into `output`: `source` placed by `placement` (black
@@ -48,7 +50,8 @@ final class FieldLayerFilm: @unchecked Sendable {
             buffer.waitUntilCompleted()
         }
         pass.flush()
-        return buffer.status == .completed
+        guard buffer.status == .completed else { return false }
+        return ink?.draw(at: seconds, into: output) ?? true
     }
 }
 

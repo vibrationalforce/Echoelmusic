@@ -187,14 +187,21 @@ final class PadScreen: UIView {
         }
         let project = feed.store.project
         let live = engine.liveTrackID(in: project)
+        // An audio-only corner still shows the first playing video. Evaluate
+        // this from the destination's weights so local body pan stays private.
+        let percussion = feed.mix?.bus.sources.enumerated().contains { index, source in
+            source.movie == nil && weights.indices.contains(index) && weights[index] > 0
+        } ?? false
+        var fallback: Cursor?
         var points: [Cursor] = []
         for (i, layer) in feed.layers.enumerated() where audible & (1 << i) != 0 {
             let input = layer.source
             guard weights.indices.contains(input.index),
                   let source = engine.videoPadPosition(for: input.track) else { continue }
             let weight = weights[input.index]
-            guard weight.isFinite, weight > 0, weight <= 1 else { continue }
-            var point = Cursor(layer: i, weight: weight, index: source.index, frame: source.frame)
+            guard weight.isFinite, (0...1).contains(weight) else { continue }
+            if weight == 0 && (!percussion || fallback != nil || !points.isEmpty) { continue }
+            var point = Cursor(layer: i, weight: weight == 0 ? 1 : weight, index: source.index, frame: source.frame)
             if !reduced {
                 if live == input.track, let gesture = engine.live.videoPadSignal(),
                    gesture.began >= feed.opened, gesture.index == point.index, gesture.held {
@@ -205,8 +212,9 @@ final class PadScreen: UIView {
                     point.pan = VideoPadControls.picturePan(track: input.track, project: project, engine: engine) ?? 0
                 }
             }
-            points.append(point)
+            if weight == 0 { fallback = point } else { points.append(point) }
         }
+        if points.isEmpty, let fallback { points.append(fallback) }
         history.record(points, at: now)
         return history.reading(at: now - engine.outputLatencySeconds) ?? []
     }
@@ -377,7 +385,7 @@ struct VideoPadMonitorView: View {
                 .disabled(display.holdsPicture())
             if active {
                 if let preview, preview.current, preview.mix === layers {
-                    if let layers, preview.layers.count < layers.tracks.count {
+                    if let layers, preview.layers.count < layers.bus.sources.filter({ $0.movie != nil }).count {
                         Text("Some movies could not be displayed. All pads still play.").font(Theme.Font.caption)
                     }
                     if stage.videoPads === preview {

@@ -14,6 +14,8 @@ struct VideoPadControls: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let track: Track
 
+    var rhythm = false
+
     @State private var pressure = false
     @State private var panic = 0
 
@@ -41,7 +43,7 @@ struct VideoPadControls: View {
                 padGrid(slices)
                 transport
                 if let armed = recording.armedTrack, armed != track.id {
-                    Button("Arm video pads instead of " + (store.project.track(armed)?.name ?? "current track")) {
+                    Button((rhythm ? "Arm percussion instead of " : "Arm video pads instead of ") + (store.project.track(armed)?.name ?? "current track")) {
                         Task {
                             guard canChoose, live, recording.armedTrack == armed else { return }
                             await recording.toggleArm(track.id)
@@ -73,7 +75,7 @@ struct VideoPadControls: View {
                 }
             }
             DisclosureGroup("Space and body") {
-                VideoPadSpace(track: track)
+                VideoPadSpace(track: track, rhythm: rhythm)
                     .id(track.id)
             }
         }
@@ -88,7 +90,8 @@ struct VideoPadControls: View {
                 HStack(spacing: Theme.Space.s) {
                     ForEach(row, id: \.self) { index in
                         VideoPadKey(index: index, reverse: pads[index].reverse, router: engine.live,
-                                    pressure: pressure, panic: panic)
+                                    pressure: pressure, panic: panic,
+                                    stroke: rhythm ? WorldRhythmView.stroke(at: index) : nil)
                     }
                     ForEach(row.count..<max(columns, row.count), id: \.self) { _ in
                         Color.clear.frame(maxWidth: .infinity, minHeight: Theme.Size.touch)
@@ -98,7 +101,7 @@ struct VideoPadControls: View {
         }
         .id(track.instrument.sample)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Video pads")
+        .accessibilityLabel(rhythm ? "Percussion pads" : "Video pads")
         .disabled(!engine.isRunning || documents.isExporting)
     }
 
@@ -152,6 +155,7 @@ private struct VideoPadKey: View {
     let router: LiveRouter
     let pressure: Bool
     let panic: Int
+    let stroke: String?
 
     @Environment(\.scenePhase) private var phase
     @GestureState private var touching = false
@@ -172,7 +176,7 @@ private struct VideoPadKey: View {
                         .strokeBorder(held ? Theme.Color.accent : Theme.Color.borderStrong, lineWidth: held ? 3 : 1)
                     HStack(spacing: Theme.Space.xxs) {
                         if reverse { Image(systemName: "backward.fill").font(Theme.Font.caption) }
-                        Text(String(index + 1)).font(Theme.Font.value)
+                        Text(stroke ?? String(index + 1)).font(Theme.Font.value).minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(held ? Theme.Color.accent : Theme.Color.text)
                 }
@@ -207,8 +211,8 @@ private struct VideoPadKey: View {
         .onChange(of: panic) { interrupted = touching; release() }
         .onDisappear { release() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Pad \(index + 1), MIDI \(Int(pitch))" + (reverse ? ", reverse" : ""))
-        .accessibilityIdentifier("studio.video.pad.\(index + 1)")
+        .accessibilityLabel((stroke ?? "Pad \(index + 1)") + ", MIDI \(Int(pitch))" + (reverse ? ", reverse" : ""))
+        .accessibilityIdentifier((stroke == nil ? "studio.video.pad." : "studio.rhythm.pad.") + String(index + 1))
         .accessibilitySortPriority(Double(SampleSlice.maximumCount - index))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
@@ -242,6 +246,7 @@ private struct VideoPadSpace: View {
     @Environment(AudioEngine.self) private var engine
     @Environment(RecordController.self) private var recording
     let track: Track
+    let rhythm: Bool
     @State private var position = SpatialPosition.from(pan: 0)
     @State private var status: String?
 
@@ -254,10 +259,15 @@ private struct VideoPadSpace: View {
                 Text("Stereo pan")
                 PanControl(address: .pan(track.id))
             }
-            BodyMappingMenu(target: .pan(track.id), prompt: "Map body to pan and picture")
+            BodyMappingMenu(target: .pan(track.id), prompt: rhythm ? "Map body to stereo pan" : "Map body to pan and picture")
+            if rhythm {
+                BodyMappingMenu(target: .volume(track.id), prompt: "Map body to percussion level")
+            }
             ModulateMenu(owner: .track(track.id))
                 .frame(minHeight: Theme.Size.touch)
-            Text("Choose Body Source to connect a sensor. An enabled pan mapping moves the local picture with the sound. Lost signals add no movement.")
+            Text(rhythm
+                 ? "Connect a sensor in Body Source. Missing signals leave the original level and pan in place."
+                 : "Choose Body Source to connect a sensor. An enabled pan mapping moves the local picture with the sound. Lost signals add no movement.")
                 .font(Theme.Font.caption)
                 .foregroundStyle(Theme.Color.textSecondary)
             if track.output == nil {
@@ -310,7 +320,8 @@ private struct VideoPadSpace: View {
     private func write(timed: Bool) {
         let project = store.project
         guard let current = project.track(track.id), current.instrument.sample == track.instrument.sample,
-              VideoPadPlan.source(for: current, in: project) != nil else { return }
+              VideoPadPlan.source(for: current, in: project) != nil
+                || WorldKit.isExpressive(track: current, in: project) else { return }
         let tick = timed ? engine.playheadTick(in: project) : nil
         let commands = project.spatialCommands(track: track.id, position: position, at: tick)
         do {

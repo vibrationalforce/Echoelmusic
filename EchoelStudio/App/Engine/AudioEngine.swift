@@ -2225,7 +2225,8 @@ final class AudioEngine {
         session.retain(Set(slots.slots.keys))
         let directSynthSlots = project.tracks.compactMap { track -> Int? in
             guard track.kind == .instrument, track.playingArpeggio == nil,
-                  track.instrument.device == .synth || VideoPadPlan.source(for: track, in: project) != nil else { return nil }
+                  track.instrument.device == .synth || VideoPadPlan.source(for: track, in: project) != nil
+                    || WorldKit.isExpressive(track: track, in: project) else { return nil }
             return slots.slots[track.id]
         }
         live.set(core: core, slot: liveSlot(in: project), lock: liveLock(in: project), directSynthSlots: Set(directSynthSlots),

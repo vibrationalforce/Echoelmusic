@@ -44,6 +44,8 @@ import SwiftUI
         catch { receipt.errors["document-recovery"] = error.localizedDescription }
         do { try await DocumentExportAcceptance.immersive(in: root) }
         catch { receipt.errors["ST14-export"] = error.localizedDescription }
+        do { try await DocumentExportAcceptance.stereoSnapshot(in: root) }
+        catch { receipt.errors["stereo-movie-snapshot"] = error.localizedDescription }
         do { try await DocumentExportAcceptance.stems(in: root) }
         catch { receipt.errors["MU10-export"] = error.localizedDescription }
         do { try await NoteAndImpulseAcceptance.tunedClip(in: root) }
@@ -203,6 +205,8 @@ import SwiftUI
 
         receipt.metal = MTLCreateSystemDefaultDevice() != nil
         guard receipt.metal else { return }
+        do { try await DocumentExportAcceptance.layerReel(in: root) }
+        catch { receipt.errors["LayerReel"] = error.localizedDescription }
         guard let pass = FieldLayerPass.make() else { throw VideoExport.ExportError.noFieldLayer }
         let look = FieldLookChoice(primary: .rings)
         let layer = VideoExport.FieldOverPicture(pass: pass, project: song, fromSeconds: 0, peaks: prepared.peaks,

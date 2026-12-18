@@ -1,5 +1,6 @@
 import EchoelCore
 import EchoelEngine
+import Foundation
 import SwiftUI
 
 /// The monitor and audio snapshot share the same order. Only the local monitor
@@ -10,6 +11,8 @@ final class VideoPadLayerMix {
     let bus: VideoPadMixBus
     let opened = ContinuousClock.now
     let generation: Int
+    // Only the local control surface reads this gesture, after optional pan.
+    var localPose = VideoPadBlend.corner(0)
     var weights: [Double]
     var publicWeights: [Double]
     var take: VideoPadMixTake?
@@ -35,6 +38,9 @@ struct VideoPadLayerView: View {
     @Environment(RecordController.self) private var recording
     @Environment(StreamingController.self) private var streaming: StreamingController?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var display = DisplayFlickerPreference()
+    @State private var wireframe = false
     @State private var selected: [TrackID] = []
     @State private var expanded = false
     @State private var message = ""
@@ -52,12 +58,16 @@ struct VideoPadLayerView: View {
         phase == .active && !engine.streamReserved && streaming?.isOn != true && engine.isRunning
     }
 
+    private var wireAllowed: Bool {
+        !reduced && !display.holdsPicture() && !display.lowFlicker && !ExternalFieldStage.shared.isShowing
+    }
+
     private var candidates: [Track] {
-        store.project.tracks.filter { $0.id != track && VideoPadPlan.source(for: $0, in: store.project) != nil }
+        store.project.tracks.filter { $0.id != track && VideoPadMixSource($0, in: store.project) != nil }
     }
 
     var body: some View {
-        DisclosureGroup(mix == nil ? "Layer mix" : "Layer mix · Live", isExpanded: $expanded) {
+        DisclosureGroup(mix == nil ? "Echoel Layer" : "Echoel Layer · Live", isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 if let mix {
                     live(mix)
@@ -91,13 +101,19 @@ struct VideoPadLayerView: View {
     }
 
     @ViewBuilder private var setup: some View {
+        NavigationLink("Break Beat and World Rhythms") { WorldRhythmView(source: track) }
+            .frame(minHeight: Theme.Size.touch)
+            .disabled(!available || busy || engine.isPlaying || recording.isRecording || recording.isCommitting)
+            .accessibilityIdentifier("studio.videoSampler.mix.rhythms")
+            .accessibilityHint("Choose Break Beat, preview it and add a percussion sampler. Return here to blend it.")
         if candidates.isEmpty {
-            Text("Make a second Video Sampler in Film Director. Record a clip on each instrument to blend pictures and sound.")
+            Text("Add a percussion sampler above or make another Video Sampler. Record a clip on each instrument.")
         } else {
-            Text("Start with this instrument. Choose up to seven more in the order you want to play them. Other tracks keep their mix.")
+            Text("Choose up to seven more samplers in playing order. Percussion changes the sound while the first playing video continues at a percussion corner. For layer recording, keep level mappings off. You can still map pan.")
                 .font(Theme.Font.caption)
             ForEach(candidates) { item in
-                Toggle(item.name, isOn: Binding(get: { selected.contains(item.id) }, set: { on in
+                let label = WorldKit.isExpressive(track: item, in: store.project) ? "Percussion · " : "Video · "
+                Toggle(label + item.name, isOn: Binding(get: { selected.contains(item.id) }, set: { on in
                     selected.removeAll { $0 == item.id }
                     if on && selected.count < VideoPadBlend.limit - 1 { selected.append(item.id) }
                 }))
@@ -112,7 +128,7 @@ struct VideoPadLayerView: View {
                     return
                 }
                 x = 0; y = 0; z = 0
-                followBody = false; followNote = false
+                followBody = false; followNote = false; wireframe = false
                 lastBreak = engine.outputBreaks
                 message = ""
                 mix = opened
@@ -123,7 +139,7 @@ struct VideoPadLayerView: View {
     }
 
     @ViewBuilder private func live(_ layer: VideoPadLayerMix) -> some View {
-        Text("Play Arrange or launch clips separately. Pads and MIDI play the selected instrument. Touch a name to isolate its layer.")
+        Text("Play Arrange or launch clips separately. Start on the first layer. Choose Center blend to hear all layers or tap a name to isolate it. Pads and MIDI play the selected instrument.")
             .font(Theme.Font.caption)
         ForEach(layer.tracks, id: \.self) { id in
             if let source = store.project.track(id), let index = layer.tracks.firstIndex(of: id) {
@@ -146,11 +162,15 @@ struct VideoPadLayerView: View {
                         .disabled(capturing || pending || busy || work != nil)
                     }
                 }
+                if layer.bus.sources[index].movie == nil {
+                    DisclosureGroup("Percussion · " + source.name) {
+                        VideoPadControls(track: source, rhythm: true)
+                    }
+                    .disabled(pending || busy || work != nil)
+                }
             }
         }
-        if layer.tracks.count > 2 {
-            surface
-        }
+        wireControls(layer)
         axis("X · Pair", $x)
         if layer.tracks.count > 2 { axis("Y · Row", $y) }
         if layer.tracks.count > 4 { axis("Z · Bank", $z) }
@@ -160,7 +180,7 @@ struct VideoPadLayerView: View {
             .font(Theme.Font.caption)
         Toggle("Use mapped body pan locally", isOn: $followBody)
             .disabled(capturing || pending)
-        Text("Map a source under Space and body. It offsets X on this device only. Body control is off during a mix take. Starting a stream ends this blend.")
+        Text("Map pan under Space and body on the live instrument. It offsets X on this device only. Body control is off during a mix take. Starting a stream ends this blend.")
             .font(Theme.Font.caption)
         if capturing {
             Button("End Layer Take") { finish() }
@@ -191,21 +211,44 @@ struct VideoPadLayerView: View {
         available && !engine.isPlaying && !busy && !recording.isRecording && !recording.isCommitting
     }
 
+    @ViewBuilder private func wireControls(_ layer: VideoPadLayerMix) -> some View {
+        Toggle("Local 3D wireframe", isOn: $wireframe)
+            .frame(minHeight: Theme.Size.touch)
+            .disabled(!wireAllowed && !wireframe)
+            .accessibilityIdentifier("studio.videoSampler.mix.wireframe")
+            .accessibilityHint("Show the blend after touch, played notes and any mapped body pan. Only on this screen.")
+        if !wireAllowed {
+            Text("Wireframe pauses with Still, Low Flicker, Reduce Motion or an active stage display.")
+                .font(Theme.Font.caption)
+        } else if wireframe {
+            Text("The dot follows your finger. The braid follows the resulting mix. To move it with breath, map breath to pan and switch on local body pan.")
+                .font(Theme.Font.caption)
+        }
+        if layer.tracks.count > 2 || wireframe { surface(layer) }
+    }
+
     /// The sliders below provide full single-axis and VoiceOver alternatives.
-    private var surface: some View {
-        GeometryReader { proxy in
+    private func surface(_ layer: VideoPadLayerMix) -> some View {
+        let pair = layer.tracks.count == 2
+        return GeometryReader { proxy in
             let w = max(1, proxy.size.width - 30), h = max(1, proxy.size.height - 30)
             ZStack {
                 RoundedRectangle(cornerRadius: Theme.Radius.medium).fill(Theme.Color.surfaceRaised)
                 Rectangle().fill(Theme.Color.borderStrong).frame(width: 1)
                 Rectangle().fill(Theme.Color.borderStrong).frame(height: 1)
+                if wireframe && wireAllowed {
+                    VideoPadLayerWireframe(layer: layer)
+                        .id(ObjectIdentifier(layer))
+                        .allowsHitTesting(false)
+                }
                 Circle().fill(Theme.Color.accent).frame(width: 28, height: 28)
-                    .position(x: 15 + w * CGFloat(x), y: 15 + h * CGFloat(y))
+                    .position(x: 15 + w * CGFloat(x), y: 15 + h * CGFloat(pair ? 0.5 : y))
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { event in
                 let pose = VideoPadBlend(x: Double((event.location.x - 15) / w), y: Double((event.location.y - 15) / h))
-                x = pose.x; y = pose.y
+                x = pose.x
+                if !pair { y = pose.y }
             })
         }
         .frame(height: 144)
@@ -221,7 +264,8 @@ struct VideoPadLayerView: View {
 
     private func update(_ layer: VideoPadLayerMix) {
         var pose = VideoPadBlend(x: x, y: y, z: z)
-        if followNote, engine.liveTrackID(in: store.project) == track,
+        let played = engine.liveTrackID(in: store.project).flatMap { layer.tracks.contains($0) ? $0 : nil }
+        if followNote, played != nil,
            let note = engine.live.videoPadSignal(), note.began >= layer.opened, note.held {
             pose = VideoPadBlend(x: x + note.bend + (layer.tracks.count == 2 ? note.pressure : 0),
                                  y: y + note.slide - 0.5, z: z + note.pressure)
@@ -233,9 +277,10 @@ struct VideoPadLayerView: View {
                   layer.take?.add(pose, at: engine.playheadTick(in: store.project)) == true else { finish(); return }
         }
         if followBody && !capturing && !pending && !engine.streamReserved,
-           let pan = VideoPadControls.picturePan(track: track, project: store.project, engine: engine) {
+           let pan = VideoPadControls.picturePan(track: played ?? track, project: store.project, engine: engine) {
             pose = VideoPadBlend(x: pose.x + pan, y: pose.y, z: pose.z)
         }
+        layer.localPose = pose
         layer.weights = pose.weights(count: layer.tracks.count)
         layer.bus.move(pose)
     }
@@ -297,5 +342,77 @@ struct VideoPadLayerView: View {
     private func report(_ value: String) {
         message = value
         Theme.Accessibility.announce(Announcement(value, priority: .normal))
+    }
+}
+
+/// Display-only smoothing. The bus and the recorded lane still receive the original
+/// gesture. This leaf reads the local pose, never a sensor or the external feed.
+@MainActor
+private struct VideoPadLayerWireframe: View {
+    let layer: VideoPadLayerMix
+    @State private var easing = Easing()
+
+    @MainActor private final class Easing {
+        private var previous: Date?
+        private var pose = VideoPadBlend.corner(0)
+
+        func read(_ target: VideoPadBlend, at date: Date) -> VideoPadBlend {
+            defer { previous = date }
+            guard let previous else { pose = target; return pose }
+            // Bound motion after a missed display frame. No idle spin or brightness pulses.
+            let dt = min(1.0 / 24, max(0, date.timeIntervalSince(previous)))
+            func next(_ a: Double, _ b: Double) -> Double {
+                let step = (b - a) * (1 - exp(-10 * dt))
+                return a + min(2.2 * dt, max(-2.2 * dt, step))
+            }
+            pose = VideoPadBlend(x: next(pose.x, target.x), y: next(pose.y, target.y), z: next(pose.z, target.z))
+            return pose
+        }
+    }
+
+    var body: some View {
+        ForegroundTimeline(.animation(minimumInterval: 1.0 / 30)) { date in
+            let pose = easing.read(layer.localPose, at: date)
+            Canvas { canvas, size in
+                Self.draw(pose, in: &canvas, size: size)
+            }
+        }
+        .clipped()
+        .accessibilityHidden(true)
+    }
+
+    /// Three ribbons threaded around a torus, projected in perspective. X turns
+    /// the winding, Y tilts its axis and Z opens the strands toward the player.
+    private static func draw(_ pose: VideoPadBlend, in canvas: inout GraphicsContext, size: CGSize) {
+        let width = Double(size.width), height = Double(size.height)
+        let radius = min(width * 0.31, height * 0.35)
+        guard radius > 0 else { return }
+        let cx = width / 2 + (pose.x - 0.5) * max(0, width - 3 * radius)
+        let cy = height / 2 + (pose.y - 0.5) * 0.12 * height
+        let tilt = 0.38 + 0.76 * pose.y
+        let cosine = cos(tilt), sine = sin(tilt)
+        let spread = 0.20 + 0.13 * pose.z
+        let yaw = 1.9 * (pose.x - 0.5)
+        for strand in 0..<3 {
+            let ink = Theme.Color.track(5 + strand * 2)
+            let phase = Double(strand) * 2 * Double.pi / 3
+            for line in -2...2 {
+                var curve = Path()
+                for step in 0...96 {
+                    let t = Double(step) * Double.pi / 48
+                    let twist = 3 * t + phase + Double(line) * 0.13 + yaw * 0.5
+                    let ring = 0.76 + spread * cos(twist)
+                    let x = ring * cos(2 * t + yaw)
+                    let y = ring * sin(2 * t + yaw)
+                    let z = spread * sin(twist)
+                    let depth = y * sine + z * cosine
+                    let scale = radius / (1 - 0.15 * depth)
+                    let point = CGPoint(x: cx + x * scale, y: cy + (y * cosine - z * sine) * scale)
+                    if step == 0 { curve.move(to: point) } else { curve.addLine(to: point) }
+                }
+                let edge = abs(line) == 2
+                canvas.stroke(curve, with: .color(ink.opacity(edge ? 0.64 : 0.32)), lineWidth: edge ? 1 : 0.65)
+            }
+        }
     }
 }

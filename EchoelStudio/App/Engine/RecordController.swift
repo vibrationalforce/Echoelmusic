@@ -460,9 +460,10 @@ final class RecordController {
         }
         // The bars of the meter the take was played in (a jam host's while following one).
         let meter = engine.playedMeterMap(of: store.project)
+        let expressivePads = VideoPadPlan.source(for: held, in: store.project) != nil
+            || WorldKit.isExpressive(track: held, in: store.project)
         var passes = LoopRecording.midiPasses(events, from: start, to: loop.end, wraps: loop.wraps, loop: loop.loop,
-                                              latency: latency, time: time, meter: meter,
-                                              videoPads: VideoPadPlan.source(for: held, in: store.project) != nil)
+                                              latency: latency, time: time, meter: meter, videoPads: expressivePads)
         guard !passes.isEmpty else { return }
         if passes.count > 1, let span = loop.loop {
             passes = LoopRecording.newest(passes, room: LoopRecording.room(on: held, in: store.project, over: span))

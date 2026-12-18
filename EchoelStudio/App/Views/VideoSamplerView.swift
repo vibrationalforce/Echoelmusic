@@ -226,8 +226,9 @@ struct VideoSamplerView: View {
             .accessibilityIdentifier("studio.videoSampler.film")
         Text("Record a pad take, then stop. The latest hit cuts the picture. Gate ends on release. This adds an editable video track from arranged notes. Undo it before rebuilding after edits. Live picture effects stay off the recording.")
             .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
-        NavigationLink("Music Clips") { MusicClipsView() }
-            .frame(minHeight: Theme.Size.touch).disabled(performing || busy || !hasPicture || layers != nil)
+        NavigationLink("Music Clips · Echoel Layer") { MusicClipsView() }
+            .frame(minHeight: Theme.Size.touch).disabled(performing || busy || layers != nil)
+            .accessibilityHint("Export eight arranged bars with Field visuals, with or without a film.")
         Button("Export Arrangement · Stereo or IAMF") { router.sheet = .exportVideo }
             .buttonStyle(ToolButtonStyle()).disabled(performing || busy || !hasPicture || layers != nil)
             .accessibilityHint("Export all arranged picture tracks and the song mix, including the Pad Film track if created.")

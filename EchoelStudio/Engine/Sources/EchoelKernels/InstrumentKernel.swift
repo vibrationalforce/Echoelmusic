@@ -138,7 +138,7 @@ public protocol SampleAssigningKernel: EngineInstrumentKernel {
     func assign(_ buffer: SampleBuffer?)
     /// Render thread: the pads `buffer` is cut into from the next note on (`.none`: none).
     func assign(slices: SampleSlices)
-    /// Preserves the live port and member channel only on video-backed slices.
+    /// Preserves the live port and member channel on video or generated rhythm pads.
     func receiveVideoPad(source: UInt8, status: UInt8, _ first: UInt8, _ second: UInt8, owner: UInt64) -> Bool
     func resetVideoPadSource(_ source: UInt8)
     /// Finish only the sequencer bank on a transport move. False asks for a full sweep.

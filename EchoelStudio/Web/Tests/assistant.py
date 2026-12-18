@@ -112,7 +112,7 @@ def main():
             if onward: native.get_by_role("button",name=onward).click()
             assert native.evaluate("window.routes.at(-1)")==expected
             if onward:native.locator("#back").click()
-        for prompt in ("Musikclips", "Reels", "music clips", "Video Sampler", "MPE", "Pads"):
+        for prompt in ("Musikclips", "Reels", "music clips", "Video Sampler", "MPE", "Pads", "Break Beat", "Echoel Layer", "Reel"):
             native.locator("#request").fill(prompt)
             hit = native.locator("#knowledge-hits details").filter(has_text="Film Director")
             hit.locator("summary").click()
