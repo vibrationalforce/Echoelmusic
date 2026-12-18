@@ -21,9 +21,10 @@ final class BoundedSongReadTests: XCTestCase {
         Project(name: "Bounded")
     }
 
-    /// What the worker saw: whether the call threw. Written once by the worker, read after the wait.
+    /// What the worker saw: whether the call threw, and what. Written once by the worker, read after the wait.
     private final class Outcome: @unchecked Sendable {
         var threw: Bool?
+        var error: Error?
     }
 
     /// Replaces the package's document with a named pipe. Nothing writes to it, so any plain read
@@ -60,6 +61,53 @@ final class BoundedSongReadTests: XCTestCase {
         XCTAssertEqual(outcome.threw, true)
     }
 
+    /// The refusal is the library's own, by the kind of file, on every platform; until 18.12.2026 it was
+    /// whatever Foundation's plain read did with the pipe or the folder. A link is followed to what it names.
+    func testWhatIsNotARegularFileIsRefusedByItsKindAndALinkIsFollowed() throws {
+        let (library, directory) = library()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let elsewhere = directory.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let pipe = elsewhere.appendingPathComponent("pipe")
+        XCTAssertEqual(mkfifo(pipe.path, 0o600), 0, "mkfifo")
+        let kept = library.newURL(for: "Kept")
+        try library.write(song(), to: kept)
+        let keptDocument = kept.appendingPathComponent(ProjectLibrary.documentName)
+        let cases: [(String, (URL) throws -> Void)] = [
+            ("a pipe", { try self.makePipe(at: $0) }),
+            ("a folder", { document in
+                try FileManager.default.removeItem(at: document)
+                try FileManager.default.createDirectory(at: document, withIntermediateDirectories: false)
+            }),
+            ("a link to a pipe", { document in
+                try FileManager.default.removeItem(at: document)
+                try FileManager.default.createSymbolicLink(at: document, withDestinationURL: pipe)
+            }),
+        ]
+        for (what, replace) in cases {
+            let url = library.newURL(for: "Kind \(what)")
+            try library.write(song(), to: url)
+            let document = url.appendingPathComponent(ProjectLibrary.documentName)
+            try replace(document)
+            let outcome = Outcome()
+            returnsQuickly(document) {
+                do { _ = try library.read(url); outcome.threw = false } catch { outcome.threw = true; outcome.error = error }
+            }
+            // Foundation ends the URL of a folder with a slash, so the document is compared by its path.
+            guard case .notARegularFile(let named)? = outcome.error as? ProjectLibrary.LibraryError else {
+                XCTFail("\(what): \(String(describing: outcome.error))")
+                continue
+            }
+            XCTAssertEqual(named.path, document.path, what)
+        }
+        let linked = library.newURL(for: "Linked")
+        try library.write(song(), to: linked)
+        let document = linked.appendingPathComponent(ProjectLibrary.documentName)
+        try FileManager.default.removeItem(at: document)
+        try FileManager.default.createSymbolicLink(at: document, withDestinationURL: keptDocument)
+        XCTAssertEqual(try library.read(linked), song())
+    }
+
     func testSavingOverAPipeNeitherBlocksNorKeepsItAsTheSpareCopy() throws {
         let (library, directory) = library()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -88,7 +136,14 @@ final class BoundedSongReadTests: XCTestCase {
         XCTAssertThrowsError(try ProjectLibrary.boundedContents(of: document)) { error in
             guard case .tooLarge = error as? ProjectCodec.DecodeError else { return XCTFail("\(error)") }
         }
+        // Reading the 2 GiB of the old document took 1.56 s on Linux and 2.3 s on the macOS runner
+        // (18.12.2026, before the save asked the size first); the save without that read takes milliseconds.
+        // Half a second leaves the save a wide margin and still catches the read on both. A machine fast
+        // enough to read 2 GiB in less would let a regression pass here, never fail a correct save.
+        let start = Date()
         try library.write(song(), to: url)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5, "the save read the old document")
         XCTAssertEqual(try library.read(url), song())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.appendingPathComponent(ProjectLibrary.previousDocumentName).path))
     }
 }
