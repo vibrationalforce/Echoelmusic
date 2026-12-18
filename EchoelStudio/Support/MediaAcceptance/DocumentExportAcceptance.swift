@@ -1,3 +1,4 @@
+import AVFoundation
 import EchoelCore
 import EchoelEngine
 import Foundation
@@ -106,6 +107,71 @@ import Foundation
                           userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "Missing movie or changed IAMF share."])
         }
         try FileManager.default.copyItem(at: movie, to: root.appendingPathComponent("Directional.mp4"))
+    }
+
+    /// The public stereo-movie entry point must not read the edited tempo after its mix snapshot.
+    /// Keep a separately shared WAV alive while the movie uses and discards its temporary mix.
+    static func stereoSnapshot(in root: URL) async throws {
+        let directory = root.appendingPathComponent("Stereo movie library", isDirectory: true)
+        let library = ProjectLibrary(directory: directory)
+        let frames = 96_000
+        let media = MediaFile(name: "Tone", path: "Media/input.wav", frameCount: frames, sampleRate: 48_000)
+        let chart = MediaFile(name: "Chart", path: "Media/chart.mp4", frameCount: frames,
+                              sampleRate: 48_000, kind: .video)
+        let tracks = [
+            Track(name: "Tone", kind: .audio,
+                  regions: [AudioRegion(media: media.id, start: 0, length: frames)]),
+            Track(name: "Picture", kind: .video,
+                  regions: [AudioRegion(media: chart.id, start: 0, length: frames)])
+        ]
+        let song = Project(name: "Snapshot " + UUID().uuidString, tempo: 150, tracks: tracks, media: [media, chart])
+        let package = library.newURL(for: song.name)
+        try library.write(song, to: package)
+        let audioPath = package.appendingPathComponent(media.path)
+        try FileManager.default.createDirectory(at: audioPath.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("source.mp4"),
+                                         to: package.appendingPathComponent(chart.path))
+        let tone = (0..<frames).map { Float(sin(Double($0) * 2 * .pi * 750 / 48_000)) * 0.25 }
+        try WAVFile.data(left: tone, right: tone, sampleRate: 48_000).write(to: audioPath)
+        let store = ProjectStore(project: Project())
+        let documents = DocumentController(store: store, directory: directory)
+        let plugins = PluginHost()
+        guard documents.open(package), store.project == song,
+              let wav = await documents.exportWAV(plugins: plugins, loudness: .off) else {
+            throw NSError(domain: "MediaAcceptance.StereoSnapshot", code: 1)
+        }
+        let originalWAV = try Data(contentsOf: wav)
+        defer { try? FileManager.default.removeItem(at: wav) }
+        var options = VideoExport.Options()
+        options.range = 0...960
+        options.shape = .landscape
+        options.loudness = .off
+        let expected = VideoExportPlan.seconds(of: 0...960, in: song).to
+        var edit: Result<Void, Error>?
+        documents.didCaptureStereoMixForAcceptance = {
+            edit = Result { try store.perform(.setTempo(bpm: 75)) }
+        }
+        defer { documents.didCaptureStereoMixForAcceptance = nil }
+        guard let output = await documents.exportVideo(plugins: plugins, options: options) else {
+            throw NSError(domain: "MediaAcceptance.StereoSnapshot", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "No stereo movie."])
+        }
+        defer { try? FileManager.default.removeItem(at: output) }
+        guard let edit, store.project.tempo == 75,
+              try Data(contentsOf: wav) == originalWAV else {
+            throw NSError(domain: "MediaAcceptance.StereoSnapshot", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey: "No mid-mix edit or the original WAV changed."])
+        }
+        try edit.get()
+        let movie = AVURLAsset(url: output)
+        let duration = try await movie.load(.duration).seconds
+        let sound = try await movie.loadTracks(withMediaType: .audio)
+        let picture = try await movie.loadTracks(withMediaType: .video)
+        guard duration.isFinite, abs(duration - expected) <= 1 / 30.0 + 1 / 48_000.0,
+              sound.count == 1, picture.count == 1 else {
+            throw NSError(domain: "MediaAcceptance.StereoSnapshot", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey: "The movie did not keep the original mix tempo."])
+        }
     }
 
     /// Import independent stereo recordings at song start, save, reopen, and export a dry
