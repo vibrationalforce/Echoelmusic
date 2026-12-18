@@ -16,7 +16,6 @@ jobs:
       matrix:
         rate: [48000, 44100]
     runs-on: ubuntu-latest
-    container: swift:6.2
     timeout-minutes: 30
     defaults:
       run:
@@ -30,11 +29,12 @@ jobs:
           RATE: ${{ matrix.rate }}
         run: |
           set -euo pipefail
-          swift --version
           python3 --version
+          docker pull swift:6.2
+          docker run --rm swift:6.2 swift --version
           mkdir -p "$GITHUB_WORKSPACE/pr736-evidence"
           git rev-parse HEAD > "$GITHUB_WORKSPACE/pr736-evidence/provenance.txt"
-          swift --version >> "$GITHUB_WORKSPACE/pr736-evidence/provenance.txt"
+          docker run --rm swift:6.2 swift --version >> "$GITHUB_WORKSPACE/pr736-evidence/provenance.txt"
           uname -a >> "$GITHUB_WORKSPACE/pr736-evidence/provenance.txt"
           python3 scripts/pr736-lab/make_fixture.py "$GITHUB_WORKSPACE/pr736-evidence/fixtures" --rates "$RATE"
           cp scripts/pr736-lab/PR736ListeningLabTests.swift EchoelStudio/Engine/Tests/EchoelKernelsTests/
@@ -43,8 +43,11 @@ jobs:
           RATE: ${{ matrix.rate }}
         run: |
           set -euo pipefail
-          ECHOEL_PR736_LAB="$GITHUB_WORKSPACE/pr736-evidence" ECHOEL_PR736_RATE="$RATE" \
-            swift test --package-path EchoelStudio/Engine -c release --filter PR736ListeningLabTests.testRenderPR736MusicalAB 2>&1 | tee "$GITHUB_WORKSPACE/pr736-evidence/swift.log"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$GITHUB_WORKSPACE:/repo" -w /repo \
+            -e ECHOEL_PR736_LAB=/repo/pr736-evidence -e ECHOEL_PR736_RATE="$RATE" \
+            swift:6.2 swift test --package-path EchoelStudio/Engine -c release \
+            --filter PR736ListeningLabTests.testRenderPR736MusicalAB 2>&1 | tee "$GITHUB_WORKSPACE/pr736-evidence/swift.log"
           test -s "$GITHUB_WORKSPACE/pr736-evidence/renders-$RATE/COMPLETE.txt"
       - name: Validate actual measurements and A/B coverage
         env:
