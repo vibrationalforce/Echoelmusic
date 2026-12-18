@@ -177,7 +177,32 @@ struct InstrumentSurface: View {
                 .disabled(!BodyVoice.hasRoom(in: project))
                 .accessibilityHint("A pad the keys play; your body shapes its sound.")
             NoteText("The keys play it. Your breath swells its level, coherence opens and brightens its sound, and your pulse sets its vibrato. Silent until switched on.")
-            NoteText("Breath is read from the timing of your heartbeats. Breathe slowly and evenly, and it joins after a few breaths.")
+            NoteText("Breath motion is estimated from heartbeat timing. No estimate means no breath modulation.")
+            switch BodyVoice.breathTextureStatus(in: project) {
+            case .available:
+                Button {
+                    if let command = BodyVoice.addingBreathTexture(in: store.project) {
+                        do {
+                            try store.perform([command], title: "Add Breath Texture")
+                            problem = nil
+                        } catch {
+                            problem = "Couldn't add the breath route. The song is unchanged."
+                        }
+                    }
+                } label: {
+                    Label("Add Breath Texture", systemImage: "waveform.path")
+                        .frame(minHeight: Theme.Size.touch)
+                }
+                .buttonStyle(ToolButtonStyle())
+                .accessibilityIdentifier("body.addBreathTexture")
+                .accessibilityHint("Lets a trusted breath estimate gently open the filter. Does not start a sensor.")
+            case .alreadyRouted:
+                NoteText("A Breath → Filter route already exists. Edit it under Modulate.")
+            case .full:
+                NoteText("This song is at its modulation route limit.")
+            case .noSynthVoice:
+                EmptyView()
+            }
             if let problem {
                 NoteText(problem, tone: .problem)
             }
