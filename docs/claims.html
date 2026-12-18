@@ -11,17 +11,6 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
 
-    <!-- Cache Guardian: breaks stale SW/CDN cache loops -->
-    <script>
-    (function(){var V='10.36.0',K='echoel-nuke';try{
-    var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
-    fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
-    if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
-    if('caches' in window)p.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))}));
-    if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}));
-    Promise.all(p).then(function(){window.location.reload()});}).catch(function(){});}catch(e){}})();
-    </script>
-
     <title>What we do not claim — Echoelmusic</title>
     <meta name="description" content="What Echoelmusic in TestFlight does not claim today, and thirteen things the earlier app (10.79) did not claim, each with the reason.">
     <meta name="theme-color" content="#000000">
@@ -45,9 +34,10 @@
     <link rel="canonical" href="https://echoelmusic.com/claims.html">
     <link rel="alternate" hreflang="en" href="https://echoelmusic.com/claims.html">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://echoelmusic.com/"},{"@type":"ListItem","position":2,"name":"What we do not claim","item":"https://echoelmusic.com/claims.html"}]}</script>
-    <link rel="stylesheet" href="shared.css?v=10.36.0">
+    <link rel="stylesheet" href="shared.css?v=10.39.0">
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="site-menu.css">
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -58,24 +48,12 @@
                 <span>Echoelmusic</span>
             </a>
             <nav class="nav-links" aria-label="Main">
+                <a href="features.html">Features</a>
                 <a href="artist.html">Artist</a>
-                <a href="/">App</a>
-                <a href="consulting.html">Consulting</a>
                 <a href="support.html">Support</a>
-                <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
-            <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <div class="menu-overlay" id="menuOverlay" role="dialog" aria-label="Navigation menu">
-        <nav>
-            <a href="artist.html">Artist</a>
-            <a href="/">App</a>
-            <a href="consulting.html">Consulting</a>
-            <a href="support.html">Support</a>
-            <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
-        </nav>
-    </div>
 
     <main id="main" class="subpage subpage--wider">
         <div class="subpage-hero">
@@ -91,7 +69,7 @@
                 <li id="today-devices"><strong>Not finished.</strong> The build is in TestFlight and still being tested on devices; we call nothing in it proven until a device has shown it.</li>
                 <li id="today-hosts"><strong>Not &ldquo;works in AUM, Logic Pro or GarageBand&rdquo;.</strong> Its own instruments and effects exist as Audio Units, but none has been run in a host app on a device yet.</li>
                 <li id="today-purchase"><strong>Nothing to buy: no price, no &ldquo;Pro&rdquo;, no trial.</strong> The app is free. A one-time purchase for its own instrument plugins is planned and not yet on sale; there is no subscription.</li>
-                <li id="today-export"><strong>Not mastering, and not a normalised export.</strong> The export measures loudness and true peak and reports them; it does not change the level for you.</li>
+                <li id="today-export"><strong>Not mastering.</strong> The stereo mix export and the video export measure loudness and true peak and report them. The stereo mix export, by default, only lowers a mix whose true peak would pass &minus;1&nbsp;dBTP, by one plain gain; it never raises or limits it. A loudness target (&minus;14, &minus;16 or &minus;23&nbsp;LUFS) applies only when you choose one in the loudness menu, and the app says when a mix could not reach it. A video export brings the mix to &minus;14&nbsp;LUFS unless you choose another level. Stems are only lowered, all by the same gain. The spatial headphone mix and the ADM file are neither lowered nor raised; the ADM file, like the stems, is the mix before the master effects.</li>
                 <li id="today-assistant"><strong>Not an AI that writes your song.</strong> The assistant appears only on devices with Apple Intelligence. It changes tempo, tracks, sounds, the mix and simple patterns when you ask; it does not compose, and it has not been run on a device yet.</li>
                 <li id="today-voice"><strong>Not &ldquo;Autotune&rdquo;, voice cloning or an AI voice.</strong> Pitch correction is an effect on a track, nothing more.</li>
                 <li id="today-body"><strong>Not a health product.</strong> A heart-rate strap is a modulation source: we describe what it moves, never an effect on you, and nothing here is a medical device or a diagnosis.</li>
@@ -206,40 +184,32 @@
         </section>
     </main>
 
-    <footer>
-        <nav class="footer-links" aria-label="Site">
-            <div class="footer-group">
-                <p class="footer-head">App</p>
-                <a href="beta.html">Beta</a>
+    <footer class="base">
+        <nav class="foot-row" aria-label="Site">
+            <small>© 2026 Echoelmusic</small>
+            <a href="privacy.html">Privacy</a>
+            <a href="terms.html">Terms</a>
+            <a href="impressum.html">Legal notice</a>
+            <a href="accessibility.html">Accessibility</a>
+        </nav>
+        <details class="directory">
+            <summary>More</summary>
+            <nav aria-label="More pages">
+                <a href="beta.html">Beta &amp; devices</a>
                 <a href="faq.html">FAQ</a>
+                <a href="beta.html#stems">How to export stems</a>
+                <a href="one-clock.html">One Clock</a>
                 <a href="roadmap.html">Roadmap</a>
                 <a href="press.html">Press</a>
                 <a href="claims.html" aria-current="page">What we do not claim</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">About</p>
-                <a href="consulting.html">Consulting</a>
-                <a href="artist.html">Artist</a>
-                <a href="one-clock.html">One Clock</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">Archive</p>
-                <a href="overview.html">Earlier app (10.79)</a>
-                <a href="integrations.html">Integrations (10.79)</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">Legal</p>
-                <a href="privacy.html">Privacy</a>
-                <a href="terms.html">Terms</a>
-                <a href="impressum.html">Legal Notice</a>
-                <a href="accessibility.html">Accessibility</a>
                 <a href="health.html">Health</a>
                 <a href="security.html">Security</a>
-            </div>
-        </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic &middot; in TestFlight</span>
+                <a href="overview.html">Earlier app (10.79)</a>
+                <a href="integrations.html">Integrations (10.79)</a>
+            </nav>
+        </details>
     </footer>
 
-    <script src="shared.js?v=10.36.0"></script>
+    <script src="shared.js?v=10.39.0"></script>
 </body>
 </html>

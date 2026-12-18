@@ -11,17 +11,6 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
 
-    <!-- Cache Guardian: breaks stale SW/CDN cache loops -->
-    <script>
-    (function(){var V='10.36.0',K='echoel-nuke';try{
-    var t=sessionStorage.getItem(K);if(t&&Date.now()-parseInt(t)<60000)return;
-    fetch('/version.json?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
-    if(!d.version||d.version===V)return;sessionStorage.setItem(K,''+Date.now());var p=[];
-    if('caches' in window)p.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))}));
-    if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.unregister()}))}));
-    Promise.all(p).then(function(){window.location.reload()});}).catch(function(){});}catch(e){}})();
-    </script>
-
     <title>Press Kit — Echoelmusic</title>
     <meta name="description" content="Press kit for Echoelmusic, a music workstation for iPhone and iPad in TestFlight. Facts, boilerplate, story angles and brand assets.">
     <meta name="theme-color" content="#000000">
@@ -44,9 +33,10 @@
     <link rel="apple-touch-icon" sizes="512x512" href="favicon-512.png">
     <link rel="canonical" href="https://echoelmusic.com/press.html">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://echoelmusic.com/"},{"@type":"ListItem","position":2,"name":"Press Kit","item":"https://echoelmusic.com/press.html"}]}</script>
-    <link rel="stylesheet" href="shared.css?v=10.36.0">
+    <link rel="stylesheet" href="shared.css?v=10.39.0">
     <link rel="preload" href="fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="site-menu.css">
 </head>
 <body>
     <a href="#main" class="skip-link">Skip to main content</a>
@@ -57,24 +47,12 @@
                 <span>Echoelmusic</span>
             </a>
             <nav class="nav-links" aria-label="Main">
+                <a href="features.html">Features</a>
                 <a href="artist.html">Artist</a>
-                <a href="/">App</a>
-                <a href="consulting.html">Consulting</a>
                 <a href="support.html">Support</a>
-                <a class="nav-cta" href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
             </nav>
-            <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
         </div>
     </header>
-    <div class="menu-overlay" id="menuOverlay" role="dialog" aria-label="Navigation menu">
-        <nav>
-            <a href="artist.html">Artist</a>
-            <a href="/">App</a>
-            <a href="consulting.html">Consulting</a>
-            <a href="support.html">Support</a>
-            <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access&amp;body=Device%20%28for%20example%20iPhone%2015%2C%20iPad%20Air%29%3A%0AiOS%20version%3A%0A">Request TestFlight access</a>
-        </nav>
-    </div>
 
     <main id="main" class="subpage subpage--wide">
         <div class="subpage-hero">
@@ -84,19 +62,24 @@
 
         <div class="faq-section">
             <h2>One-liner</h2>
-            <p>Echoelmusic is a music workstation for iPhone and iPad: write, arrange, record and mix songs with eleven synth engines, a drum kit and a sampler, then export WAV, stems or MIDI. In TestFlight, free, with no account.</p>
+            <p>Echoelmusic Studio is a music workstation for iPhone and iPad: write, arrange, record and mix songs with eleven synth engines, a drum kit and a sampler, then export WAV, stems or MIDI. In internal TestFlight testing; there is no public download.</p>
         </div>
 
         <div class="faq-section">
             <h2>Boilerplate (short)</h2>
-            <p>Echoelmusic is a music workstation for iPhone and iPad, in TestFlight and still being tested on devices. It has a 16-voice synth with eleven engines, a synthesized drum kit and a sampler, a piano roll and a drum step grid, an arrangement timeline and a session grid, MIDI and audio recording, a mixer with sends and automation, and export as WAV, stems or a MIDI file. Songs are files on the device in an open, documented format; there is no account, no ads and no tracking. Echoelmusic is built in Hamburg by artist and developer Echoel (Michael Terbuyken).</p>
+            <p>Echoelmusic Studio is a music workstation for iPhone and iPad, in internal TestFlight and still being tested on devices. It has a 16-voice synth with eleven engines, a synthesized drum kit and a sampler, a piano roll and a drum step grid, an arrangement timeline and a session grid, MIDI and audio recording, a mixer with sends and automation, and export as WAV, stems or a MIDI file. Songs are files on the device in an open, documented format; there is no account, no ads and no tracking. Echoelmusic is built in Hamburg by artist and developer Echoel (Michael Terbuyken).</p>
         </div>
 
         <div class="faq-section">
             <h2>Boilerplate (long)</h2>
-            <p>Echoelmusic is a music workstation for iPhone and iPad, built in Hamburg by Echoel (Michael Terbuyken), an artist for electronic music, live performance and immersive, multi-sensory installations, who also develops audio software. In TestFlight since 19 October 2026 and still being tested on devices, it holds instrument, audio and return tracks; a 16-voice synth with eleven engines (Classic, Supersaw, FM, Sub, Morph, Mallet, DDSP, Choir, Pluck, Wavetable and Texture), a synthesized eight-piece drum kit and a sampler; a piano roll, a drum step grid, an arrangement timeline and a session grid that launches clips and scenes on the next bar; MIDI and mono audio recording; a mixer with sends, automation and up to eight effects on every track and the master; and export as a 24-bit, 48&nbsp;kHz WAV with its loudness and true peak reported, as stems, or as a Standard MIDI file (.mid). Songs are open, documented .echoel files on the device.</p>
-            <p>A Bluetooth heart-rate chest strap can be a modulation source: heart rate, HRV or coherence moves a fader, pan, send or synth parameter the player routes it to &mdash; a control signal, presented for self-observation, never as a medical diagnosis. Also in TestFlight and not yet checked on a device: a Connections page that sends OSC, ADM-OSC, Art-Net and sACN to the local network, each off until switched on, and Go Live, which streams the Field&rsquo;s picture and the master mix over RTMP or RTMPS to a service the player chooses. The app is free, with no account, no ads and no tracking.</p>
+            <p>Echoelmusic Studio is a music workstation for iPhone and iPad, built in Hamburg by Echoel (Michael Terbuyken), an artist for electronic music, live performance and immersive, multi-sensory installations, who also develops audio software. In TestFlight since 19 October 2026 and still being tested on devices, it holds instrument, audio and return tracks; a 16-voice synth with eleven engines (Classic, Supersaw, FM, Sub, Morph, Mallet, DDSP, Choir, Pluck, Wavetable and Texture), a synthesized eight-piece drum kit and a sampler; a piano roll, a drum step grid, an arrangement timeline and a session grid that launches clips and scenes on the next bar; MIDI and mono audio recording; a mixer with sends, automation and up to eight effects on every track and the master; and export as a 24-bit, 48&nbsp;kHz WAV with its loudness and true peak reported, as stems, or as a Standard MIDI file (.mid). Songs are open, documented .echoel files on the device.</p>
+            <p>A Bluetooth heart-rate chest strap can be a modulation source: heart rate, HRV or coherence moves a fader, pan, send or synth parameter the player routes it to &mdash; a control signal, presented for self-observation, never as a medical diagnosis. Also in TestFlight and not yet checked on a device: a Connections page that sends OSC, ADM-OSC, Art-Net and sACN to the local network, each off until switched on, and Go Live, which streams the Field&rsquo;s picture and the master mix over RTMP or RTMPS to a service the player chooses. The internal beta has no account, ads or tracking; there is no public download.</p>
             <p>Until October 2026 TestFlight carried an earlier app (10.79, now frozen), an instrument played by the body. It is documented in the <a href="overview.html">archive</a>; its parts return to Echoelmusic in the order on the <a href="roadmap.html">Roadmap</a>.</p>
+        </div>
+
+        <div class="faq-section">
+            <h2>Product family</h2>
+            <p><a href="/products/">See all Echoelmusic products</a>, including <a href="/instrument/">Echoelmusic Instrument</a>, <a href="/plugins/">Echoelmusic Plug-in Suite</a> and <a href="/bodyvibe/">Echoelmusic Body Wave</a>. Their pages distinguish current availability from development plans.</p>
         </div>
 
         <div class="faq-section">
@@ -105,10 +88,10 @@
                 <strong>Name:</strong> Echoelmusic (one word: the app, the project, the repository and the domain). The artist behind it is Echoel.<br>
                 <strong>What:</strong> a music workstation for iPhone and iPad, in TestFlight now. The earlier app (10.79, frozen) was a bio-reactive performance instrument (music · visuals · light)<br>
                 <strong>Platform:</strong> iOS 18 or later. Echoelmusic runs on iPhone and iPad; the earlier app ran on iPhone. Mac, Watch and Vision are planned.<br>
-                <strong>Price:</strong> Free · no account · no ads · no tracking. A one-time purchase for Echoelmusic&rsquo;s own instrument plugins is planned; no subscription, nothing on sale yet.<br>
+                <strong>Pricing:</strong> Nothing is on sale today. Public prices and purchase options have not been announced.<br>
                 <strong>Privacy:</strong> No account, no analytics, no tracking or advertising SDKs, no server of ours. What leaves the device, and only when you switch it on, is listed on the <a href="privacy.html">Privacy</a> page.<br>
                 <strong>Developer:</strong> Echoel (Michael Terbuyken), Hamburg, Germany<br>
-                <strong>Availability:</strong> In TestFlight now; the App Store release is planned, and what the build holds is on the <a href="roadmap.html">Roadmap</a>. <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20%E2%80%94%20TestFlight%20access">Request TestFlight access</a><br>
+                <strong>Availability:</strong> Internal TestFlight only. Build 10102 was tested on iPhone. No public TestFlight invitation or App Store download. See <a href="/studio/">Studio</a> and <a href="beta.html">device status</a>.<br>
                 <strong>Website:</strong> <a href="https://echoelmusic.com">echoelmusic.com</a><br>
                 <strong>Contact:</strong> <a href="mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20Press">echoel@tropicaldrones.com</a>
             </div></div>
@@ -118,7 +101,7 @@
             <h2>Story angles</h2>
             <div class="faq-item"><div class="faq-answer" style="display:block">
                 <ul>
-                    <li><strong>A full workstation on a phone:</strong> instruments, a piano roll and a drum grid, an arrangement timeline and a session grid, recording, mixing and export on iPhone and iPad &mdash; free, with no account.</li>
+                    <li><strong>A full workstation on a phone:</strong> instruments, a piano roll and a drum grid, an arrangement timeline and a session grid, recording, mixing and export on iPhone and iPad, with no account required in the internal beta.</li>
                     <li><strong>The body as a modulation source:</strong> a Bluetooth heart-rate strap moves a fader, a send or a synth parameter the player routes it to &mdash; described as a mechanism, never as an effect on the player.</li>
                     <li><strong>Science, not wellness:</strong> heart rate, HRV and coherence from a chest strap as a modulation source, presented for self-observation, never as therapy.</li>
                     <li><strong>Open standards on stage:</strong> OSC, ADM-OSC, Art-Net and sACN out from one phone, each off until switched on &mdash; in TestFlight, not yet checked on a device.</li>
@@ -148,40 +131,32 @@
         </div>
     </main>
 
-    <footer>
-        <nav class="footer-links" aria-label="Site">
-            <div class="footer-group">
-                <p class="footer-head">App</p>
-                <a href="beta.html">Beta</a>
+    <footer class="base">
+        <nav class="foot-row" aria-label="Site">
+            <small>© 2026 Echoelmusic</small>
+            <a href="privacy.html">Privacy</a>
+            <a href="terms.html">Terms</a>
+            <a href="impressum.html">Legal notice</a>
+            <a href="accessibility.html">Accessibility</a>
+        </nav>
+        <details class="directory">
+            <summary>More</summary>
+            <nav aria-label="More pages">
+                <a href="beta.html">Beta &amp; devices</a>
                 <a href="faq.html">FAQ</a>
+                <a href="beta.html#stems">How to export stems</a>
+                <a href="one-clock.html">One Clock</a>
                 <a href="roadmap.html">Roadmap</a>
                 <a href="press.html" aria-current="page">Press</a>
                 <a href="claims.html">What we do not claim</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">About</p>
-                <a href="consulting.html">Consulting</a>
-                <a href="artist.html">Artist</a>
-                <a href="one-clock.html">One Clock</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">Archive</p>
-                <a href="overview.html">Earlier app (10.79)</a>
-                <a href="integrations.html">Integrations (10.79)</a>
-            </div>
-            <div class="footer-group">
-                <p class="footer-head">Legal</p>
-                <a href="privacy.html">Privacy</a>
-                <a href="terms.html">Terms</a>
-                <a href="impressum.html">Legal Notice</a>
-                <a href="accessibility.html">Accessibility</a>
                 <a href="health.html">Health</a>
                 <a href="security.html">Security</a>
-            </div>
-        </nav>
-        <span class="footer-copy">&copy; 2026 Echoelmusic &middot; in TestFlight</span>
+                <a href="overview.html">Earlier app (10.79)</a>
+                <a href="integrations.html">Integrations (10.79)</a>
+            </nav>
+        </details>
     </footer>
 
-    <script src="shared.js?v=10.36.0"></script>
+    <script src="shared.js?v=10.39.0"></script>
 </body>
 </html>

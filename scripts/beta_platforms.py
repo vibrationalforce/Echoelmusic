@@ -100,7 +100,7 @@ def render(data: dict) -> str:
         BEGIN,
         '            <table class="spec-table" data-layout="stack" role="table">',
         '                <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Device</th>'
-        '<th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">How to get it</th></tr></thead>',
+        '<th role="columnheader" scope="col">Status</th><th role="columnheader" scope="col">Access</th></tr></thead>',
         '                <tbody role="rowgroup">',
     ]
     for row in data["platforms"]:
