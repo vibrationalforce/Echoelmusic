@@ -73,6 +73,7 @@ final class ExternalFieldStage {
     }
 
     func attach(store: ProjectStore, engine: AudioEngine, strap: HeartRateStrap) {
+        if self.store !== store || self.engine !== engine { videoPads = nil }
         self.store = store
         self.engine = engine
         self.strap = strap
@@ -102,6 +103,8 @@ final class ExternalFieldStage {
 struct ExternalFieldRoot: View {
     let output: UUID
     private var display = DisplayFlickerPreference()
+
+    init(output: UUID) { self.output = output }
 
     var body: some View {
         let stage = ExternalFieldStage.shared

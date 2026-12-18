@@ -277,6 +277,12 @@ struct VideoPadMonitorView: View {
     private var stage: ExternalFieldStage { .shared }
     private var active: Bool { enabled && phase == .active && !display.holdsPicture() }
 
+    init(track: TrackID, audio: MediaFile, url: URL) {
+        self.track = track
+        self.audio = audio
+        self.url = url
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             Toggle("Live picture", isOn: $enabled)
@@ -303,7 +309,13 @@ struct VideoPadMonitorView: View {
                     if stage.isShowing {
                         Toggle("Project video instead of Field", isOn: Binding(
                             get: { stage.videoPads === preview },
-                            set: { stage.videoPads = $0 ? preview : nil }
+                            set: { on in
+                                if on && stage.isShowing && active && preview.current && stage.store === store {
+                                    stage.videoPads = preview
+                                } else if stage.videoPads === preview {
+                                    stage.videoPads = nil
+                                }
+                            }
                         ))
                         .accessibilityHint("Only while this page is open. Local bio pan stays on this device.")
                     }
@@ -327,6 +339,9 @@ struct VideoPadMonitorView: View {
                 guard !Task.isCancelled, generation == store.documentGeneration, active else { return }
                 preview = VideoPadFeed(store: store, engine: engine, track: track, audio: audio, frames: frames)
             } catch { if !Task.isCancelled { problem = true } }
+        }
+        .onChange(of: preview?.current) { _, visible in
+            if visible != true, let preview, stage.videoPads === preview { stage.videoPads = nil }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             enabled = false

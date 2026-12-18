@@ -96,12 +96,12 @@ import UIKit
             throw CocoaError(.fileReadCorruptFile)
         }
         try fm.copyItem(at: sound, to: root.appendingPathComponent("film-location.m4a"))
-        try await checkVideoPads(take: take, silent: pictures[0], store: store, documents: documents, package: package)
+        try await checkVideoPads(root: root, take: take, silent: pictures[0], store: store, documents: documents, package: package)
     }
 
     /// The rendered two-second film carries its score. The still-only take
     /// does not. Exercise the app's reader, sampler, undo and package reload.
-    private static func checkVideoPads(take: MediaFile, silent: MediaFile, store: ProjectStore,
+    private static func checkVideoPads(root: URL, take: MediaFile, silent: MediaFile, store: ProjectStore,
                                        documents: DocumentController, package: URL) async throws {
         let before = store.project
         do {
@@ -185,6 +185,7 @@ import UIKit
             throw NSError(domain: "MediaAcceptance.VideoPads.Export", code: 1)
         }
         try await MusicClipCheck.verify(movie, shape: .landscape, seconds: 2, requireAudio: true)
+        try FileManager.default.copyItem(at: movie, to: root.appendingPathComponent("film-video-pads.mp4"))
         store.undo()
         guard store.project == recorded else { throw NSError(domain: "MediaAcceptance.VideoPads.Undo", code: 2) }
     }

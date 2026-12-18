@@ -18,15 +18,16 @@ struct VideoSamplerView: View {
     @State private var count = 8
     @State private var channel = VideoPadPCM.Channel.both
     @State private var task: Task<Void, Never>?
-    @State private var picker: PickerSource?
-    @State private var pickerSong = 0
+    @State private var picker: PickerRequest?
     @State private var message = ""
     @State private var limitToLoop = false
     @State private var expanded = false
 
-    private enum PickerSource: String, Identifiable {
-        case photos, files
-        var id: String { rawValue }
+    private enum PickerSource { case photos, files }
+    private struct PickerRequest: Identifiable {
+        let id = UUID()
+        let choice: PickerSource
+        let generation: Int
     }
 
     private var target: TrackID? { destination ?? selected }
@@ -79,6 +80,7 @@ struct VideoSamplerView: View {
             if file == nil { video = nil; message = "" }
         }
         .onChange(of: selected) { _, _ in followSelection() }
+        .onChange(of: sampler?.instrument.sample) { _, _ in followSelection() }
         .onChange(of: store.documentGeneration) { _, _ in
             task?.cancel()
             picker = nil
@@ -90,21 +92,24 @@ struct VideoSamplerView: View {
         .onChange(of: performing) { _, active in if active { task?.cancel() } }
         .onChange(of: phase) { _, state in if state == .background { task?.cancel() } }
         .onDisappear { task?.cancel() }
-        .sheet(item: $picker) { choice in
-            switch choice {
+        .sheet(item: $picker) { request in
+            switch request.choice {
             case .photos:
                 VideoLibraryPicker(pick: { url in
+                    guard picker?.id == request.id else {
+                        try? FileManager.default.removeItem(at: url)
+                        return
+                    }
                     picker = nil
-                    let generation = pickerSong
                     Task {
                         defer { try? FileManager.default.removeItem(at: url) }
-                        guard generation == store.documentGeneration else { return }
+                        guard request.generation == store.documentGeneration else { return }
                         await addSource(url)
                     }
-                }, cancel: { picker = nil })
+                }, cancel: { if picker?.id == request.id { picker = nil } })
             case .files:
                 FilmMediaPicker { url in
-                    guard pickerSong == store.documentGeneration else { return }
+                    guard picker?.id == request.id, request.generation == store.documentGeneration else { return }
                     await addSource(url)
                 }
             }
@@ -181,7 +186,7 @@ struct VideoSamplerView: View {
         } else {
             Text("The original movie is missing. Restore the source to see a picture.")
         }
-        VideoPadControls(track: track).id(track.id)
+        VideoPadControls(track: track).id(audio.id).id(track.id).id(store.documentGeneration)
         DisclosureGroup("Trim, tune and reverse") {
             SliceSection(track: track, file: audio)
         }.disabled(performing || busy)
@@ -227,8 +232,7 @@ struct VideoSamplerView: View {
     }
 
     private func open(_ choice: PickerSource) {
-        pickerSong = store.documentGeneration
-        picker = choice
+        picker = PickerRequest(choice: choice, generation: store.documentGeneration)
     }
 
     private func addSource(_ url: URL) async {

@@ -50,17 +50,17 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "752cb2a0f83aa2451f1d34b0418ff3b40143d883",
+    "revision": "48b612242a7464c51974813b98054363a6e61554",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "15dd1f4b9a7782956cd6f1aa3ba8f26b3a59c7ab472941f65c38848a4f8bd383",
-    "anchor": "NavigationLink(\"Music Clips\")",
+    "sha256": "fd4d82d1b1029241725d7ecc5173d5ae7204c90fc21b706afbd2edb4dfab46ab",
+    "anchor": "NavigationLink(\"Video Sampler\")",
     "title": [
-      "Film, sound and music clips",
-      "Film, Ton und Musikclips"
+      "Film, Video Sampler and Music Clips",
+      "Film, Video Sampler und Musikclips"
     ],
     "summary": [
-      "In builds with Music Clips, open Film Director to plan Reels from arranged video. Review the bars, render a preview and choose what to share. Subtitles are separate files.",
-      "In Versionen mit Music Clips kannst du im Film Director Reels aus deinem Video im Arrangement planen. Prüfe die Takte und die Vorschau. Du entscheidest, was du teilst. Untertitel sind separate Dateien."
+      "In builds with Video Sampler, open Film Director, choose a movie with sound and play its pads by touch or MPE. Record and stop, then use Create Film from Pads to add an editable picture track. In Music Clips, review the bars and preview your Reel before sharing. Subtitles are separate files.",
+      "In Versionen mit Video Sampler kannst du im Film Director ein Video mit Ton wählen und die Pads per Touch oder MPE spielen. Nimm die Folge auf, stoppe und erstelle mit „Create Film from Pads“ eine editierbare Bildspur. Prüfe in Music Clips die Takte und die Vorschau, bevor du dein Reel teilst. Untertitel bleiben separate Dateien."
     ]
   },
   {

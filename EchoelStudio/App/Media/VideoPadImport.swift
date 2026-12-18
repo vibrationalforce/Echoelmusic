@@ -148,6 +148,13 @@ private enum PadDecoder {
             let count = CMSampleBufferGetNumSamples(sample)
             let stamp = CMSampleBufferGetPresentationTimeStamp(sample)
             guard stamp.isNumeric, stamp.epoch == 0, count <= 1_048_576,
+                  let format = CMSampleBufferGetFormatDescription(sample),
+                  let description = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
+                  description.mFormatID == kAudioFormatLinearPCM,
+                  description.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+                  description.mFormatFlags & (kAudioFormatFlagIsNonInterleaved | kAudioFormatFlagIsBigEndian) == 0,
+                  description.mSampleRate == rate, description.mChannelsPerFrame == 2,
+                  description.mBitsPerChannel == 32, description.mBytesPerFrame == 8,
                   let block = CMSampleBufferGetDataBuffer(sample),
                   CMBlockBufferGetDataLength(block) == count * 8 else { throw VideoPadImportError.audio }
             let time = CMTimeConvertScale(stamp, timescale: 48_000, method: .roundHalfAwayFromZero)

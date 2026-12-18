@@ -535,6 +535,25 @@ def check_replaced_impulse(root):
     return measurements
 
 
+def check_video_pads(root):
+    # The source opens warm, then cool. Reordering pads 3 and 1 must give a
+    # cool first beat, a warm second beat, then reveal the old film.
+    movie = root / 'film-video-pads.mp4'
+    colors = []
+    for timestamp, cool in ((0.25, True), (0.75, False), (1.5, True)):
+        pixel = ff('-ss', str(timestamp), '-i', movie, '-frames:v', '1', '-vf', 'scale=1:1:flags=area',
+                   '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-')
+        checked(len(pixel) == 3, f'missing pad film sample at {timestamp}s')
+        delta = pixel[2] - pixel[0]
+        checked((delta if cool else -delta) > 12, f'wrong pad film picture at {timestamp}s')
+        colors.append(list(pixel))
+    sound = array.array('f', ff('-i', movie, '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'))
+    checked(abs(len(sound) - 96000) <= 2048, 'unexpected pad film audio duration')
+    peaks = [max(map(abs, sound[i:i+24000]), default=0) for i in (0, 24000)]
+    checked(all(0.001 < peak <= 1.1 for peak in peaks), 'silent or invalid audio in pad film')
+    return {'reordered_rgb': colors, 'mix_peaks': peaks}
+
+
 def check_film_director(root):
     movie = root / 'film-director.mp4'
     streams = metadata(movie)
@@ -584,6 +603,7 @@ def verify(root):
             failures[name] = str(error) or 'missing expected stream or frame'
 
     measure('FilmDirector', lambda: check_film_director(root))
+    measure('VideoPads', lambda: check_video_pads(root))
 
     def color_variants():
         checked(set(receipt['grades']) == {'exposure', 'auto', 'matched'}, 'missing graded output')
