@@ -91,6 +91,8 @@ public final class RoomProbe: @unchecked Sendable {
     private let input = Atomic<Int>(-1)
     private let output = Atomic<Int>(-1)
     private let state = Atomic<Int>(0)
+    private let started = Atomic<Bool>(false)
+    public var hasStarted: Bool { started.load(ordering: .acquiring) }
     private static let idle = 0, armed = 1, running = 2, done = 3, stopped = 4, drained = 5
 
     public init?(sampleRate: Double, channels: Int) {
@@ -131,6 +133,7 @@ public final class RoomProbe: @unchecked Sendable {
             return stimulus.write(start, count: buffer.count)
         }
         guard count == stimulus.capacity else { cancel(); return false }
+        started.store(true, ordering: .releasing)
         self.input.store(input, ordering: .relaxed)
         self.output.store(output, ordering: .relaxed)
         return state.compareExchange(expected: Self.idle, desired: Self.armed, ordering: .releasing).exchanged
@@ -155,6 +158,14 @@ public final class RoomProbe: @unchecked Sendable {
         for i in 0..<count { outputs[i].update(repeating: 0, count: frames) }
         guard count == channels else { cancel(); return }
         guard state.load(ordering: .acquiring) == Self.running else { return }
+        // The microphone can stall without a route notification. Never run more than
+        // 150 ms ahead of actual captured frames, including this callback.
+        let remaining = stimulus.available
+        let sent = stimulus.capacity - remaining
+        guard sent + min(frames, remaining) <= recorded.available + Int(sampleRate * 0.15) else {
+            cancel()
+            return
+        }
         let index = output.load(ordering: .relaxed)
         _ = stimulus.read(into: outputs[index], count: frames)
         if stimulus.available == 0 {

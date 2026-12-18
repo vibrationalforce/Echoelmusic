@@ -248,7 +248,7 @@ final class AudioEngine {
 
     private func installStreamTap() {
         let listening = !spectrumListeners.isEmpty
-        guard streamTap != nil || listening, let node = sourceNode, tappedNode == nil else { return }
+        guard roomProbe == nil, streamTap != nil || listening, let node = sourceNode, tappedNode == nil else { return }
         step("graph: install stream tap")
         let format = node.outputFormat(forBus: 0)
         let stream = streamTap?.receiver(for: format)
@@ -579,10 +579,16 @@ final class AudioEngine {
             let lost = reason == .oldDeviceUnavailable
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if reason != .categoryChange {
-                    self.outputBreaks &+= 1
+                if reason != .categoryChange { self.outputBreaks &+= 1 }
+                // Preferred-input notifications may arrive after graph construction. Before
+                // the first pass the view checks the full route again, even for these events.
+                if self.roomProbe?.hasStarted == true || lost {
                     self.invalidateRoomIO()
+                } else if let applied = self.roomProfile, applied.output != RoomOutput.current ||
+                            (reason != .categoryChange && reason != .override && reason != .routeConfigurationChange) {
+                    self.discardRoomProfile()
                 }
+                if reason != .categoryChange, self.feedbackInput != nil { self.selectFeedback(nil) }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
                 if lost { self.interrupted = InterruptionPlayback() }
                 if lost, self.isPlaying {
@@ -2103,7 +2109,10 @@ final class AudioEngine {
     }
 
     func setHeadphoneSpatial(_ on: Bool) {
-        if on { discardRoomProfile() }
+        if on {
+            if roomProbe != nil { finishRoom() }
+            discardRoomProfile()
+        }
         headphoneSpatial = on
         core?.setHeadphoneSpatial(on)
     }
@@ -2420,7 +2429,7 @@ extension AudioEngine {
         let keep = probe.invalid ? nil : profile
         probe.cancel()
         configure(input: false, preservingTransport: true, restoring: keep)
-        if roomProfile != nil { enableRoom(true) }
+        if roomProfile != nil, isUp { enableRoom(true) } else { discardRoomProfile() }
     }
 
     func enableRoom(_ on: Bool) {

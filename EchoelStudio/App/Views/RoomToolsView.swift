@@ -336,6 +336,7 @@ struct RoomToolsView: View {
     private func connect() {
         message = "Checking wired output and microphone…"
         task = Task { @MainActor in
+            guard !Task.isCancelled else { return }
             let connected = await engine.prepareRoom(mic)
             guard !Task.isCancelled else { return }
             task = nil
@@ -359,9 +360,12 @@ struct RoomToolsView: View {
         let target = output
         let curve = mic == .calibrated ? calibration : nil
         let bands = verify ? (passes[target]?.cuts ?? []) : []
+        // A failed repeat must never keep permission from a previous successful pass.
+        passes[target]?.check = nil
         message = "Measuring \(label) · Out \(target + 1)…"
         task = Task { @MainActor in
-            guard !Task.isCancelled, valid(connection, probe),
+            guard !Task.isCancelled else { return }
+            guard valid(connection, probe),
                   probe.start(input: input, output: target, verify: bands) else { cancel(); return }
             for _ in 0..<140 {
                 if probe.complete { break }

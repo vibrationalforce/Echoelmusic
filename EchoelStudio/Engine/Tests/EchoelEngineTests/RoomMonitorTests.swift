@@ -121,9 +121,18 @@ final class RoomMonitorTests: XCTestCase {
         XCTAssertTrue(stalled.invalid, "the input filled up without a complete output sweep")
         XCTAssertNil(stalled.take())
 
+        let lostMic = try XCTUnwrap(RoomProbe(sampleRate: rate, channels: 2))
+        XCTAssertFalse(lostMic.hasStarted)
+        XCTAssertTrue(lostMic.start(input: 0, output: 1))
+        XCTAssertTrue(lostMic.hasStarted)
+        feed(lostMic, [0])
+        for _ in 0..<20 { XCTAssertTrue(silent(outputs(lostMic, count: 2, frames: 512))) }
+        XCTAssertTrue(lostMic.invalid)
+        XCTAssertNil(lostMic.take())
+
         let stopped = try XCTUnwrap(RoomProbe(sampleRate: rate, channels: 2))
         XCTAssertTrue(stopped.start(input: 1, output: 0))
-        feed(stopped, [0])
+        feed(stopped, [Float](repeating: 0, count: 16_384))
         XCTAssertFalse(silent(outputs(stopped, count: 2, frames: 16_384)))
         stopped.cancel()
         feed(stopped, [0])
