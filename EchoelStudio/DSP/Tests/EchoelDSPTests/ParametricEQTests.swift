@@ -59,6 +59,50 @@ final class ParametricEQTests: XCTestCase {
         XCTAssertLessThan(steepest, 0.04)
     }
 
+    func testBypassingLowCutFadesItsPreviousResponseToDry() {
+        for rate in [44_100.0, 48_000, 96_000] {
+            var settings = ParametricEQ.Settings()
+            settings.highpass = 500
+            var switching = ParametricEQ(sampleRate: rate, settings: settings)
+            var held = switching
+            let count = Int(rate / 10)
+            func tone(_ start: Int, phase: Double) -> [Float] {
+                (0..<count).map { Float(0.5 * sin(2 * Double.pi * 50 * Double(start + $0) / rate + phase)) }
+            }
+            func render(_ eq: inout ParametricEQ, _ l: inout [Float], _ r: inout [Float]) {
+                let frames = l.count
+                l.withUnsafeMutableBufferPointer { a in
+                    r.withUnsafeMutableBufferPointer { b in
+                        eq.process(left: a.baseAddress!, right: b.baseAddress!, frames: frames)
+                    }
+                }
+            }
+            var warmL = tone(0, phase: 0.6)
+            var warmR = tone(0, phase: 1.7)
+            render(&switching, &warmL, &warmR)
+            // Copy the same filter histories, then change only one processor's target.
+            held = switching
+            switching.settings.highpass = 20
+            XCTAssertTrue(switching.sections.isEmpty)
+            let dryL = tone(count, phase: 0.6)
+            let dryR = tone(count, phase: 1.7)
+            var fadeL = dryL, fadeR = dryR, wetL = dryL, wetR = dryR
+            render(&switching, &fadeL, &fadeR)
+            render(&held, &wetL, &wetR)
+            let duration = 0.003 * rate
+            let steps = Int(0.015 * rate)
+            var maximumError: Float = 0
+            for i in 0..<steps {
+                let wetMix = Float(exp(-Double(i + 1) / duration))
+                maximumError = max(maximumError, abs(fadeL[i] - (dryL[i] + (wetL[i] - dryL[i]) * wetMix)))
+                maximumError = max(maximumError, abs(fadeR[i] - (dryR[i] + (wetR[i] - dryR[i]) * wetMix)))
+            }
+            XCTAssertLessThan(maximumError, 0.00005, "low-cut fade mixed the wrong response at \(rate) Hz")
+            XCTAssertEqual(Array(fadeL.suffix(128)), Array(dryL.suffix(128)))
+            XCTAssertEqual(Array(fadeR.suffix(128)), Array(dryR.suffix(128)))
+        }
+    }
+
     func testABellBoostsItsFrequencyAndLeavesTheRest() {
         var settings = ParametricEQ.Settings()
         settings.highMidFrequency = 1_000
