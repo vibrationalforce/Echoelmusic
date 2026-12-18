@@ -83,6 +83,10 @@ def check_distribution(claims, profile, bundle_id, team):
 
 def check_bundle(bundle, bundle_id, version, build, team, distribution):
     info = plistlib.loads((bundle / "Info.plist").read_bytes())
+    # Check the final bundles, including keys injected by build settings.
+    require(not any(key.startswith("NSLocation") for key in info)
+            and "location" not in info.get("UIBackgroundModes", []),
+            "Unexpected location access in Studio")
     require(info.get("CFBundleIdentifier") == bundle_id, "Bundle identifier mismatch")
     require(info.get("CFBundleVersion") == build and info.get("CFBundleShortVersionString") == version,
             "Version or build number mismatch")

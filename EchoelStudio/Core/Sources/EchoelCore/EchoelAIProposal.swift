@@ -13,14 +13,19 @@ public struct EchoelAIRequest {
     private let generation: Int
     private let original: Project
 
+    // A reference pitch comes from the musician, never from a model response or a track name.
+    private static var modelTools: [CreativeSongTool] {
+        CreativeSongTool.allCases.filter { $0 != .tuning }
+    }
+
     public static var schema: [String: Set<String>] {
-        Dictionary(uniqueKeysWithValues: CreativeSongTool.allCases.map { tool in
+        Dictionary(uniqueKeysWithValues: modelTools.map { tool in
             (tool.rawValue, Set(tool.fields.map(\.rawValue)))
         })
     }
 
     public static var instructions: String {
-        let tools = CreativeSongTool.allCases.map { tool in
+        let tools = modelTools.map { tool in
             "\(tool.rawValue): \(tool.fields.map(\.rawValue).joined(separator: ", "))"
         }.joined(separator: "\n")
         return """
@@ -89,7 +94,7 @@ public struct EchoelAIRequest {
 
     @MainActor private static func prepare(_ intent: EchoelAIWire.Intent, in store: ProjectStore,
                                             hiddenTracks: Set<TrackID> = []) throws -> Prepared {
-        guard let tool = CreativeSongTool(rawValue: intent.operation) else {
+        guard let tool = CreativeSongTool(rawValue: intent.operation), tool != .tuning else {
             throw EchoelAIWire.Failure.unsupportedOperation
         }
         var entries: [CreativeSongTool.Field: String] = [:]
@@ -110,6 +115,78 @@ public struct EchoelAIRequest {
         let preview = try tool.preview(entries, in: store)
         let destructive = tool.requiresConfirmation(for: preview, entries: entries)
         return Prepared(preview: preview, requiresDestructiveConfirmation: destructive)
+    }
+}
+
+extension EchoelAIRequest {
+    public static let tuningExamples = "Try A4 442 Hz, Tone 225 Hz, Period 0.1 s or Tuning pythagorean."
+
+    /// Read only the text typed in the request field, before creating a model session. Unrelated
+    /// requests pass through. An invalid tuning request stays here rather than becoming another edit.
+    @MainActor public static func localTuning(_ request: String, in store: ProjectStore) throws -> Prepared? {
+        guard request.utf8.count <= EchoelAIWire.maximumRequestBytes else { throw EchoelAIWire.Failure.requestSize }
+        var words = request.lowercased().replacingOccurrences(of: "=", with: " = ")
+            .split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        if words.first == "set" || words.first == "setze" { words.removeFirst() }
+        if words.prefix(2).elementsEqual(["tone", "down"]) { return nil }
+        guard let kind = words.first, ["a4", "kammerton", "period", "periode", "tone", "ton", "tuning", "stimmung"].contains(kind)
+        else { return nil }
+        words.removeFirst()
+        if words.first == "=" || words.first == "to" || words.first == "auf" { words.removeFirst() }
+
+        let context = store.project.context
+        let command: Command
+        let detail: String
+        if kind == "tuning" || kind == "stimmung" {
+            guard words.count == 1, let system = TuningSystem.library.first(where: { $0.id == words[0] }),
+                  system.repeatsAtTheOctave else {
+                throw AgentError.invalid("Use an octave-based tone system ID, for example edo12 or pythagorean.")
+            }
+            command = .setTuning(id: system.id)
+            let coverage = system.reachesEveryStep ? "" :
+                "\nThe keyboard reaches \(system.stepsTheKeysReach) of \(system.degreesCents.count) steps."
+            detail = "Tone system · \(system.name)\(coverage)\nThe A4 reference, key and tempo stay unchanged."
+        } else {
+            let period = kind == "period" || kind == "periode"
+            let unit = period ? "s" : "hz"
+            guard let first = words.first, (words.count == 2 && words.last == unit)
+                    || (words.count == 1 && first.hasSuffix(unit)) else { throw AgentError.invalid(tuningExamples) }
+            let digits = words.count == 2 ? first : String(first.dropLast(unit.count))
+            let decimal = digits.replacingOccurrences(of: ",", with: ".")
+            let parts = decimal.split(separator: ".", omittingEmptySubsequences: false)
+            guard (1...2).contains(parts.count),
+                  parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+                  let number = Double(decimal), number > 0, number.isFinite else { throw AgentError.invalid(tuningExamples) }
+
+            let reference: Double
+            let calculation: String
+            if kind == "a4" || kind == "kammerton" {
+                guard let typed = MusicalContext.typedConcertPitch(decimal) else {
+                    throw AgentError.invalid("Enter A4 between 400 and 480 Hz with up to two decimal places.")
+                }
+                reference = typed
+                calculation = ""
+            } else {
+                // CycleTone's nearest key is defined in twelve equal steps. Never silently change
+                // the song's temperament to fit that conversion.
+                guard TuningSystem.named(context.tuning).playsAsTwelveEqual else {
+                    throw AgentError.invalid("This conversion needs twelve equal steps. Choose Tuning edo12 separately or enter A4 in Hz.")
+                }
+                guard let tone = CycleTone(periodSeconds: period ? number : 1 / number) else {
+                    throw AgentError.invalid("This value cannot be converted to a tone.")
+                }
+                reference = (tone.concertPitch * 100).rounded() / 100
+                let source = period ? "1 / (\(number) s)" : "\(number) Hz"
+                calculation = "\(source) × 2^\(tone.octaves) ≈ \(String(format: "%.4f", tone.hertz)) Hz"
+                    + " (\(NoteEditing.name(of: tone.pitch))).\n"
+            }
+            command = .setConcertPitch(hertz: reference)
+            detail = calculation + "A4 reference · \(context.concertPitch) → \(reference) Hz\n"
+                + "The tone system, key and tempo stay unchanged."
+        }
+        let preview = try CreativeSongTool.Preview([command], title: CreativeSongTool.tuning.rawValue,
+            detail: detail, store: store)
+        return Prepared(preview: preview, requiresDestructiveConfirmation: false)
     }
 }
 

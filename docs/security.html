@@ -80,7 +80,7 @@
             <ul>
                 <li><strong>Apple Data Protection:</strong> On-device files are encrypted at rest by iOS Data Protection (hardware-backed). Echoelmusic uses the iOS default: files become readable after the first unlock following a restart and stay readable until the next restart, which is what lets a song keep playing with the screen locked.</li>
                 <li><strong>No servers:</strong> we operate none, so your data is never sent to us and there is no account or database to breach.</li>
-                <li><strong>What you switch on does travel:</strong> if you explicitly enable OSC / ADM-OSC output or Art-Net / sACN lighting, biosignal values leave the device <strong>unencrypted</strong> to a destination you choose &mdash; plain UDP, because those open standards define no encryption, and that is the point of those features. Treat that network as you would any stage or studio LAN. <strong>Nearby session sharing is different:</strong> it runs device-to-device over Apple's MultipeerConnectivity with encryption <em>required</em>, so it is not on that list. In all cases, values read from Apple Health or Apple Watch are excluded and never leave. In Echoelmusic, body values go out only where you send them: on the Connections page while you allow it there, as MPE pressure and slide to a MIDI output you choose, and as movement in the Field&rsquo;s picture during a live stream. A live stream started with Go Live sends that picture and the master mix to the streaming service you entered, encrypted over RTMPS and unencrypted over plain RTMP.</li>
+                <li><strong>What you switch on does travel:</strong> if you explicitly enable OSC / ADM-OSC output or Art-Net / sACN lighting, biosignal values leave the device <strong>unencrypted</strong> to a destination you choose &mdash; plain UDP, because those open standards define no encryption, and that is the point of those features. Treat that network as you would any stage or studio LAN. <strong>Nearby session sharing is different:</strong> it runs device-to-device over Apple's MultipeerConnectivity with encryption <em>required</em>, so it is not on that list. Studio 1.0 does not access Apple Health. In Echoelmusic, body values go out only where you send them: on the Connections page while you allow it there, as MPE pressure and slide to a MIDI output you choose, and as movement in the Field&rsquo;s picture during a live stream. A live stream started with Go Live sends that picture and the master mix to the streaming service you entered, encrypted over RTMPS and unencrypted over plain RTMP.</li>
             </ul>
         </section>
 
@@ -88,7 +88,7 @@
             <h2>No Accounts, No Login</h2>
             <ul>
                 <li><strong>Nothing to sign into:</strong> Echoelmusic has no user accounts and no passwords of its own. The one secret it keeps is a stream key you enter for a live stream: it stays in the iOS Keychain on this device, is not synced to iCloud, and is gone when you tap Remove Key.</li>
-                <li><strong>You hold the keys:</strong> Access to the camera, the microphone, Bluetooth, the local network, your location, speech recognition, Apple Health and adding to your photo library is gated entirely by the iOS permission prompts you grant, and can be revoked any time in Settings. Echoelmusic asks for the microphone only when you arm an audio track or set one to hear its input; the earlier app (10.79) does not use it.</li>
+                <li><strong>You hold the keys:</strong> Access to the camera, the microphone, Bluetooth, the local network, speech recognition and adding to your photo library is gated entirely by the iOS permission prompts you grant, and can be revoked any time in Settings. Echoelmusic asks for the microphone only when you arm an audio track or set one to hear its input; the earlier app (10.79) does not use it.</li>
             </ul>
         </section>
 
@@ -101,7 +101,7 @@
                 <li><strong>Not stored permanently:</strong> Session data exists only during active use</li>
                 <li><strong>User-controlled:</strong> Biometric access requires explicit permission and can be revoked at any time</li>
             </ul>
-            <p>In Echoelmusic, heart rate, HRV, coherence and a breathing value derived from a Bluetooth chest strap or the camera, and a heart rate read from Apple Health, are processed on the device and are never written into a song; a song stores only which source moves which value. They leave the device only over an output you switch on, each named in the <a href="privacy.html#studio">Privacy Policy</a>. A heart rate read from Apple Health is kept out of Connections and MPE Out.</p>
+            <p>Studio 1.0 processes pulse signals from a Bluetooth chest strap or the camera on the device. It does not read or write Apple Health. A song can contain a tempo derived from a pulse or pan automation recorded from a live source. See the <a href="privacy.html#studio">Privacy Policy</a> for recording, sharing and output choices.</p>
             <p>Echoelmusic is <strong>not a medical device</strong>. Biometric readings are used for creative and entertainment purposes only. See our <a href="health.html">Health Disclaimer</a>.</p>
         </section>
 

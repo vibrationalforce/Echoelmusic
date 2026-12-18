@@ -65,6 +65,19 @@ class SigningTests(unittest.TestCase):
                         with self.assertRaises(signing.Invalid):
                             signing.check_distribution(claims, profile, identifier, TEAM)
 
+    def test_location_does_not_return_via_the_generated_plist(self):
+        for bundle, identifier in ((self.app, signing.APP), (self.au, signing.AU)):
+            path = bundle / "Info.plist"
+            base = plistlib.loads(path.read_bytes())
+            for key, value in (("NSLocationWhenInUseUsageDescription", "unused"),
+                               ("NSLocationAlwaysAndWhenInUseUsageDescription", "unused"),
+                               ("UIBackgroundModes", ["audio", "location"])):
+                with self.subTest(identifier=identifier, key=key):
+                    path.write_bytes(plistlib.dumps({**base, key: value}))
+                    with self.assertRaisesRegex(signing.Invalid, "Unexpected location access"):
+                        signing.check_bundle(bundle, identifier, VERSION, BUILD, TEAM, False)
+            path.write_bytes(plistlib.dumps(base))
+
     def test_required_claims(self):
         for identifier in (signing.APP, signing.AU):
             for key, value in ((signing.GROUPS, []), (signing.GROUPS, ["other"]),

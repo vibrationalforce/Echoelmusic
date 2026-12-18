@@ -101,7 +101,7 @@ final class VideoTakeRecorder {
         self.engine = engine
         self.store = store
         self.documents = documents
-        // The one arbitration lives with the camera's owner (take > pulse > sky).
+        // The one arbitration lives with the camera's owner (take > pulse).
         guard let holder = pulse.beginTake() else { return }
         guard let generation = life.open() else {
             giveBack()
@@ -274,7 +274,7 @@ final class VideoTakeRecorder {
         if closesAfterTake { release() }
     }
 
-    /// The take is over: the camera goes back to a pulse that is on, else to a waiting sky view.
+    /// The take is over: the camera goes back to a pulse that is on, otherwise it stays idle.
     private func giveBack() {
         pulse?.endTake()
     }

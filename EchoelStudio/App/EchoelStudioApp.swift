@@ -42,6 +42,10 @@ struct EchoelStudioApp: App {
     init() {
         // First, so a launch that dies anywhere below still names its build (NEUPLANUNG §6).
         DiagnosticLog.beginApp()
+        // Remove the former local place cache on upgrade. Never change song files or tuning.
+        for key in ["sky.place.latitude", "sky.place.longitude", "sky.place.chosen"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         // The system's reports on how earlier runs ended go into that log, never off the device.
         CrashReports.shared.start()
         // The standard effects load like any Audio Unit once they are registered in this process.

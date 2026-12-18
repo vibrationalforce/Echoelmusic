@@ -39,10 +39,15 @@ The simulator may report an installed watch late. The harness registers the comp
 
 Review each workflow for the candidate revision. A cancelled, missing or failed run leaves the affected platform open. TestFlight uses its own exact-revision Studio check. A PR merge simulation cannot replace that check. Before broad availability, confirm individual access, actual installation, song compatibility and device results. The website retains its separate beta, purchase and publication decisions.
 
+### Tuning and location on upgrade
+
+- Open a copy of a project saved with custom tuning. Check A4, key, tempo and playback before and after saving. Restore the last tab and inspect the Pulse view. There should be no location prompt, stored place or automatic camera activation.
+- In Song Tools choose Tune by Request and type "Period 0.1 s". Check the 160 Hz calculation and A4 preview. Apply, verify that tempo is unchanged and undo. Repeat with the language model unavailable. Also check the direct request field on a supported device.
+
 ### Sensor recovery on iPhone
 
-- With the sky camera visible, choose Camera Pulse, make a short video take, switch the pulse off during the take, then finish the take. The torch stays off until a new explicit selection. On retry, accept fresh samples only. Also test denial followed by granting access in Settings.
-- Interrupt the pulse capture until it reports failure. A later video take must leave the failed pulse off and release the lens to the previous owner. Choose Retry Camera Pulse once and confirm that the displayed input and the mapped target recover together.
+- Choose Camera Pulse, make a short video take, switch the pulse off during the take, then finish the take. The torch stays off until a new explicit selection. On retry, accept fresh samples only. Also test denial followed by granting access in Settings.
+- Interrupt the pulse capture until it reports failure. A later video take must leave the failed pulse off and leave the lens idle. Choose Retry Camera Pulse once and confirm that the displayed input and the mapped target recover together.
 - With a Bluetooth test peripheral advertising Heart Rate, withhold the connection, services, characteristics or notification acknowledgement in separate runs. Each setup must allow retry after 20 seconds. An old callback cannot restore a value. Confirm successful notification setup remains live past the deadline and Off clears all mapped values.
 
 ### External timecode after losing an audio output

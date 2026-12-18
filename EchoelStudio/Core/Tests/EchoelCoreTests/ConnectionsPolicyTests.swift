@@ -114,7 +114,7 @@ final class ConnectionsPolicyTests: XCTestCase {
                        "the detail switch alone shares nothing")
     }
 
-    /// Taking a pulse into the song's tempo or key (Cycle Tones, Body) asks what following asks for
+    /// Taking a pulse into the song's tempo or key (Pulse) asks what following asks for
     /// the strap, the camera and the phone, and never takes one from the Health store.
     func testAPulseIsTakenIntoTheSongOnlyWhereItMayLeave() {
         for source: BodyChannel.Source in [.camera, .ble, .health, .motion] {

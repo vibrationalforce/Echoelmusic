@@ -946,7 +946,7 @@ extension DiagnosticReport {
 
 extension StudioPlace {
     /// The views of the bar at the bottom of the studio, in its order.
-    static let views: [StudioPlace] = [.instrument, .tracks, .arrange, .session, .mixer, .field, .cycleTones]
+    static let views: [StudioPlace] = [.instrument, .tracks, .arrange, .session, .mixer, .field, .pulseTuning]
 
     /// The line the diagnostics log gets when this view is shown — at launch and at each change —
     /// so the report can count the views and place a refused edit in one; nil for a place that is
@@ -959,7 +959,7 @@ extension StudioPlace {
         case .session: "view: session"
         case .mixer: "view: mixer"
         case .field: "view: field"
-        case .cycleTones: "view: cycle tones"
+        case .pulseTuning: "view: pulse"
         default: nil
         }
     }

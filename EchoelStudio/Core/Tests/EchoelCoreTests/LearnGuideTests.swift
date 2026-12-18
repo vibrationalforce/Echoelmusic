@@ -6,7 +6,7 @@ import XCTest
 /// controls on the one list of names, and can be found by searching.
 final class LearnGuideTests: XCTestCase {
     /// Words no Echoel text uses (ContentPipeline/CLAIMS.md §2 and the language law of the root
-    /// CLAUDE.md), compared as whole words, lower-cased. Also read by `CycleToneTests`.
+    /// CLAUDE.md), compared as whole words, lower-cased. Also read by `BodyTonesTests`.
     static let forbiddenWords: Set<String> = [
         "wellness", "meditation", "meditate", "meditative", "relax", "relaxing", "relaxation",
         "sleep", "sleeping", "focus", "therapy", "therapeutic", "therapist", "medical", "medicine",
@@ -31,7 +31,7 @@ final class LearnGuideTests: XCTestCase {
     /// Where a path may start: a view of the bar at the bottom, the Song menu or a control of the
     /// transport — what is on screen wherever the musician is.
     private static let starts: Set<StudioPlace> = [
-        .instrument, .tracks, .arrange, .session, .mixer, .field, .cycleTones,
+        .instrument, .tracks, .arrange, .session, .mixer, .field, .pulseTuning,
         .songMenu, .play, .record, .loop, .keys, .click, .more,
     ]
 

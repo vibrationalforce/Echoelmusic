@@ -42,6 +42,7 @@ struct EchoelAILanguageView: View {
                 Text("On-device assistant")
             } footer: {
                 Text("Review up to \(EchoelAIWire.maximumSteps) steps in order. Applying the plan creates one undo step. Song metadata stays on this device.")
+                Text(EchoelAIRequest.tuningExamples)
             }
             if let prepared {
                 Section("Preview") {
@@ -76,6 +77,17 @@ struct EchoelAILanguageView: View {
         guard available, work == nil else { return }
         prepared = nil
         feedback = nil
+        // Numeric tuning requests need neither song metadata nor a language model.
+        do {
+            if let local = try EchoelAIRequest.localTuning(request, in: store) {
+                prepared = local
+                if voiceOver { Theme.Accessibility.announce(Announcement(local.preview.detail, priority: .normal)) }
+                return
+            }
+        } catch {
+            tell((error as? AgentError)?.description ?? EchoelAIRequest.tuningExamples)
+            return
+        }
         let proposal: EchoelAIRequest
         do { proposal = try EchoelAIRequest(request: request, store: store) }
         catch { tell("Use a shorter, nonempty request."); return }
