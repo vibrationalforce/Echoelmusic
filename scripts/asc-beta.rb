@@ -128,6 +128,10 @@ def whats_new(path)
   out.length > WHATS_NEW_LIMIT ? out[0, WHATS_NEW_LIMIT - 1] + '…' : out
 end
 
+def public_platform_report?
+  ARGV[0] == 'platforms' && (ENV['GITHUB_ACTIONS'] == 'true' || ENV['ASC_PUBLIC_REPORT'] == '1')
+end
+
 def find_build(build, version, platform: nil)
   filters = { 'filter[app]' => APP_ID, 'filter[version]' => build,
               'filter[preReleaseVersion.version]' => version, 'limit' => 1 }
@@ -137,7 +141,13 @@ def find_build(build, version, platform: nil)
   data = parsed['data'] if parsed.is_a?(Hash)
   id = data.first['id'] if data.is_a?(Array) && data.first.is_a?(Hash)
   unless code == 200 && id.is_a?(String) && !id.empty?
-    puts "::error title=ASC::build #{build} (#{version}) not found (HTTP #{code}) #{reason(parsed)}"
+    if public_platform_report?
+      message = "Build lookup unavailable (HTTP #{code})."
+      puts "::error title=ASC::#{message}"
+      summary(['## TestFlight access unverified', message])
+    else
+      puts "::error title=ASC::build #{build} (#{version}) not found (HTTP #{code}) #{reason(parsed)}"
+    end
     exit ERROR_EXIT
   end
   id
@@ -246,7 +256,7 @@ def listed(path, groups: false)
     end
     message = "#{path.split('?').first} HTTP #{code} #{why}".strip
     if block_given?
-      yield message
+      yield message, code
       break
     end
     puts "::error title=ASC::#{message}"
@@ -287,13 +297,18 @@ def platforms(build, version)
   code, parsed = call(:get, "/v1/builds/#{build_id}")
   resource = parsed['data'] if parsed.is_a?(Hash)
   unless code == 200 && resource.is_a?(Hash) && resource['attributes'].is_a?(Hash)
-    message = "build #{build} information unavailable (HTTP #{code}) #{reason(parsed)}".strip
+    message = if public_platform_report?
+                "Build information unavailable (HTTP #{code})."
+              else
+                "build #{build} information unavailable (HTTP #{code}) #{reason(parsed)}".strip
+              end
     puts "::error title=ASC::#{message}"
     summary(["## TestFlight group availability", message])
     exit ERROR_EXIT
   end
   build_attrs = resource['attributes']
   code, parsed = call(:get, "/v1/builds/#{build_id}/buildBetaDetail")
+  detail_code = code
   detail = parsed['data'] if code == 200 && parsed.is_a?(Hash)
   detail_attrs = detail['attributes'] if detail.is_a?(Hash) && detail['attributes'].is_a?(Hash)
   notes = []
@@ -303,26 +318,45 @@ def platforms(build, version)
   fields = 'name,isInternalGroup,hasAccessToAllBuilds,iosBuildsAvailableForAppleSiliconMac,iosBuildsAvailableForAppleVision'
   options = { 'fields[betaGroups]' => fields, 'limit' => 200 }
   filter = options.merge('filter[app]' => APP_ID, 'filter[builds]' => build_id)
-  link_error = app_error = nil
-  linked = listed("/v1/betaGroups?#{URI.encode_www_form(filter)}", groups: true) { |error| link_error = error }
-  groups = listed("/v1/apps/#{APP_ID}/betaGroups?#{URI.encode_www_form(options)}", groups: true) { |error| app_error = error }
+  link_error = app_error = link_code = app_code = nil
+  linked = listed("/v1/betaGroups?#{URI.encode_www_form(filter)}", groups: true) do |error, status|
+    link_error, link_code = error, status
+  end
+  groups = listed("/v1/apps/#{APP_ID}/betaGroups?#{URI.encode_www_form(options)}", groups: true) do |error, status|
+    app_error, app_code = error, status
+  end
   notes.concat([link_error, app_error].compact)
   known = (groups + linked).uniq { |g| g['id'] }
   rows = AscPlatforms.rows(build_attrs, detail_attrs, known, linked.map { |g| g['id'] },
                            groups_complete: app_error.nil?, links_complete: link_error.nil?)
-  table = AscPlatforms.table(build, rows)
-  table << ''
-  table << "- Apple processing: #{build_attrs['processingState'] || 'unknown'}"
-  table << "- Internal testing: #{detail_attrs&.dig('internalBuildState') || 'unknown'}"
-  table << "- External testing: #{detail_attrs&.dig('externalBuildState') || 'unknown'}"
-  notes.each { |note| table << "- Incomplete Apple response: #{note}" }
+  if public_platform_report?
+    require_relative 'asc_public_report'
+    table = AscPublicReport.lines(build, version, rows, build_attrs, detail_attrs,
+                                 detail: [!detail_attrs.nil?, detail_code],
+                                 linked: [link_error.nil?, link_code],
+                                 app: [app_error.nil?, app_code])
+  else
+    table = AscPlatforms.table(build, rows)
+    table << ''
+    table << "- Apple processing: #{build_attrs['processingState'] || 'unknown'}"
+    table << "- Internal testing: #{detail_attrs&.dig('internalBuildState') || 'unknown'}"
+    table << "- External testing: #{detail_attrs&.dig('externalBuildState') || 'unknown'}"
+    notes.each { |note| table << "- Incomplete Apple response: #{note}" }
+  end
   puts table
   summary(table)
   verdict = AscPlatforms.exit_code(rows)
   if verdict != 0
-    puts "::warning title=TestFlight groups::See group availability by device for build #{build}."
+    puts '::warning title=TestFlight groups::See group availability by device.'
   end
   exit verdict
+rescue StandardError
+  raise unless public_platform_report?
+
+  message = 'TestFlight access unverified: the read-only diagnostic failed.'
+  puts "::error title=ASC::#{message}"
+  summary(['## TestFlight access unverified', message])
+  exit ERROR_EXIT
 end
 
 case ARGV[0]
