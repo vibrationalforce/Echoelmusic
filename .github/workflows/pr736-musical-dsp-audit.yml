@@ -1,0 +1,64 @@
+# Founder-approved, opt-in PR #736 diagnostic branch only.
+# Diagnostic branch only, no release/signing permissions or publish jobs.
+name: PR 736 musical DSP audition
+on:
+  push:
+    branches: [codex/pr736-musical-dsp-audit]
+    paths:
+      - 'scripts/pr736-lab/**'
+      - '.github/workflows/pr736-musical-dsp-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [48000, 44100]
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare procedural fixture and opt-in test
+        env:
+          RATE: ${{ matrix.rate }}
+        run: |
+          set -euo pipefail
+          swift --version
+          python3 --version
+          mkdir -p "$GITHUB_WORKSPACE/pr736-evidence"
+          git rev-parse HEAD > "$GITHUB_WORKSPACE/pr736-evidence/provenance.txt"
+          swift --version >> "$GITHUB_WORKSPACE/pr736-evidence/provenance.txt"
+          uname -a >> "$GITHUB_WORKSPACE/pr736-evidence/provenance.txt"
+          python3 scripts/pr736-lab/make_fixture.py "$GITHUB_WORKSPACE/pr736-evidence/fixtures" --rates "$RATE"
+          cp scripts/pr736-lab/PR736ListeningLabTests.swift EchoelStudio/Engine/Tests/EchoelKernelsTests/
+      - name: Execute actual kernels
+        env:
+          RATE: ${{ matrix.rate }}
+        run: |
+          set -euo pipefail
+          ECHOEL_PR736_LAB="$GITHUB_WORKSPACE/pr736-evidence" ECHOEL_PR736_RATE="$RATE" \
+            swift test --package-path EchoelStudio/Engine -c release --filter PR736ListeningLabTests.testRenderPR736MusicalAB 2>&1 | tee "$GITHUB_WORKSPACE/pr736-evidence/swift.log"
+          test -s "$GITHUB_WORKSPACE/pr736-evidence/renders-$RATE/COMPLETE.txt"
+      - name: Validate actual measurements and A/B coverage
+        env:
+          RATE: ${{ matrix.rate }}
+        run: |
+          set -euo pipefail
+          python3 scripts/pr736-lab/review_results.py "$GITHUB_WORKSPACE/pr736-evidence" --rates "$RATE"
+          cat "$GITHUB_WORKSPACE/pr736-evidence/validated-summary.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive diagnostic audio and measurements
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pr736-dsp-lab-${{ matrix.rate }}
+          path: pr736-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 1
