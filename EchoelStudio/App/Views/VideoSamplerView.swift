@@ -21,6 +21,8 @@ struct VideoSamplerView: View {
     @State private var picker: PickerRequest?
     @State private var message = ""
     @State private var limitToLoop = false
+    @State private var resumeHeld = false
+    @State private var layers: VideoPadLayerMix?
     @State private var expanded = false
 
     private enum PickerSource { case photos, files }
@@ -54,7 +56,7 @@ struct VideoSamplerView: View {
                         DisclosureGroup("Replace video or change slices", isExpanded: $expanded) {
                             sourceControls
                         }
-                        .disabled(performing || busy)
+                        .disabled(performing || busy || layers != nil)
                     } else {
                         sourceControls.disabled(performing || busy)
                     }
@@ -79,10 +81,12 @@ struct VideoSamplerView: View {
         .onChange(of: video.flatMap(store.project.mediaFile)) { _, file in
             if file == nil { video = nil; message = "" }
         }
-        .onChange(of: selected) { _, _ in followSelection() }
-        .onChange(of: sampler?.instrument.sample) { _, _ in followSelection() }
+        .onChange(of: selected) { _, _ in closeLayers(); followSelection() }
+        .onChange(of: sampler?.instrument.sample) { _, _ in closeLayers(); followSelection() }
         .onChange(of: store.documentGeneration) { _, _ in
             task?.cancel()
+            closeLayers()
+            resumeHeld = false
             picker = nil
             video = nil
             selected = nil
@@ -91,7 +95,7 @@ struct VideoSamplerView: View {
         }
         .onChange(of: performing) { _, active in if active { task?.cancel() } }
         .onChange(of: phase) { _, state in if state == .background { task?.cancel() } }
-        .onDisappear { task?.cancel() }
+        .onDisappear { task?.cancel(); closeLayers() }
         .sheet(item: $picker) { request in
             switch request.choice {
             case .photos:
@@ -116,6 +120,11 @@ struct VideoSamplerView: View {
         }
     }
 
+    private func closeLayers() {
+        if let layers { engine.endPadMix(layers.bus) }
+        layers = nil
+    }
+
     private func followSelection() {
         video = sampler.flatMap { VideoPadPlan.source(for: $0, in: store.project) }?.id
         expanded = false
@@ -131,7 +140,7 @@ struct VideoSamplerView: View {
             }
         }
         .pickerStyle(.menu)
-        .disabled(busy || recording.isRecording || recording.isCommitting)
+        .disabled(busy || layers != nil || recording.isRecording || recording.isCommitting)
         .frame(minHeight: Theme.Size.touch)
     }
 
@@ -181,15 +190,26 @@ struct VideoSamplerView: View {
 
     @ViewBuilder private func instrument(_ track: Track, audio: MediaFile, source: MediaFile) -> some View {
         if let url = documents.mediaURL(source) {
-            VideoPadMonitorView(track: track.id, audio: audio, url: url)
+            VideoPadMonitorView(track: track.id, audio: audio, url: url, layers: layers)
                 .id(audio.id).id(track.id).id(store.documentGeneration)
         } else {
             Text("The original movie is missing. Restore the source to see a picture.")
         }
         VideoPadControls(track: track).id(audio.id).id(track.id).id(store.documentGeneration)
+        VideoPadLayerView(track: track.id, mix: $layers, resumeHeld: resumeHeld, busy: busy)
+            .id(audio.id).id(track.id).id(store.documentGeneration)
+        VideoPadGrooveView(track: track.id)
+            .id(audio.id).id(track.id).id(store.documentGeneration)
+            .disabled(performing || busy || layers != nil)
+        VideoPadAnalysisView(track: track.id)
+            .id(track.id).id(store.documentGeneration)
+            .disabled(performing || busy || layers != nil)
+        VideoPadEffectsView(track: track.id)
+            .id(audio.id).id(track.id).id(store.documentGeneration)
+            .disabled(busy)
         DisclosureGroup("Trim, tune and reverse") {
             SliceSection(track: track, file: audio)
-        }.disabled(performing || busy)
+        }.disabled(performing || busy || layers != nil)
         DisclosureGroup("Granular Freeze") {
             grainPanel(track)
         }
@@ -198,16 +218,18 @@ struct VideoSamplerView: View {
         if engine.loopRegion != nil {
             Toggle("Only the arrangement loop", isOn: $limitToLoop)
         }
+        Toggle("Return to held pads", isOn: $resumeHeld)
+            .accessibilityHint("Resume the earlier pad at its running position after a shorter hit. Release tails remain audio only.")
         Button("Create Film from Pads", systemImage: "film.stack") { makeFilm(track.id) }
             .buttonStyle(ToolButtonStyle(isActive: true))
-            .disabled(performing || busy)
+            .disabled(performing || busy || layers != nil)
             .accessibilityIdentifier("studio.videoSampler.film")
         Text("Record a pad take, then stop. The latest hit cuts the picture. Gate ends on release. This adds an editable video track from arranged notes. Undo it before rebuilding after edits. Live picture effects stay off the recording.")
             .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
         NavigationLink("Music Clips") { MusicClipsView() }
-            .frame(minHeight: Theme.Size.touch).disabled(performing || busy || !hasPicture)
+            .frame(minHeight: Theme.Size.touch).disabled(performing || busy || !hasPicture || layers != nil)
         Button("Export Arrangement · Stereo or IAMF") { router.sheet = .exportVideo }
-            .buttonStyle(ToolButtonStyle()).disabled(performing || busy || !hasPicture)
+            .buttonStyle(ToolButtonStyle()).disabled(performing || busy || !hasPicture || layers != nil)
             .accessibilityHint("Export all arranged picture tracks and the song mix, including the Pad Film track if created.")
         NavigationLink("Light Show") { LightShowView() }
             .frame(minHeight: Theme.Size.touch)
@@ -272,17 +294,23 @@ struct VideoSamplerView: View {
         let original = store.project
         let generation = store.documentGeneration
         let range = limitToLoop ? engine.loopRegion : nil
+        let resume = resumeHeld
         task = Task { @MainActor in
             defer { task = nil }
             do {
-                let commands = try await Task.detached(priority: .userInitiated) {
-                    try VideoPadPerformance.commands(for: id, in: original, range: range)
-                }.value
+                let work = Task.detached(priority: .userInitiated) {
+                    try VideoPadPerformance.commands(for: id, in: original, range: range, resumeHeldPads: resume)
+                }
+                let commands = try await withTaskCancellationHandler {
+                    try await work.value
+                } onCancel: { work.cancel() }
                 try Task.checkCancellation()
                 guard original == store.project, store.documentGeneration == generation, !performing,
                       !documents.packageIsBusy else { throw FilmDirectorError.changed }
                 try store.perform(commands, title: "Create Film from Pads")
                 report("Added a Pad Film track to Arrange. Review the picture before export.")
+            } catch is CancellationError {
+                if generation == store.documentGeneration { report("Film cancelled.") }
             } catch {
                 if generation == store.documentGeneration { report(error.localizedDescription) }
             }

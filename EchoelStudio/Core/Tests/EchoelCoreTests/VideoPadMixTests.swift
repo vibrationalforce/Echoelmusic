@@ -1,0 +1,87 @@
+import Foundation
+import XCTest
+@testable import EchoelCore
+
+final class VideoPadMixTests: XCTestCase {
+    private func song(count: Int) -> Project {
+        var song = Project(tempo: 150)
+        for i in 0..<count {
+            let video = MediaFile(name: "Take \(i)", path: "Media/take\(i).mov", frameCount: 96_000,
+                                  sampleRate: 48_000, kind: .video)
+            let sample = MediaID()
+            let audio = MediaFile(id: sample, name: "Chops \(i)", path: VideoPadPlan.path(source: video.id, audio: sample),
+                                  frameCount: 96_000, sampleRate: 48_000)
+            let clip = Clip(name: "Hits", length: 3_840, notes: [Note(pitch: 36, start: 0, length: 3_840)])
+            var instrument = InstrumentSettings(device: .sampler, sample: sample)
+            instrument.slices = [SampleSlice(start: 0)]
+            song.media += [video, audio]
+            song.tracks.append(Track(name: "Pads \(i)", kind: .instrument, clips: [clip],
+                                     placements: [Placement(clip: clip.id, start: 0)], instrument: instrument))
+        }
+        return song
+    }
+
+    func testEveryLayerReachableAndBoundedWithOddCountsAndBadControls() throws {
+        for count in 2...8 {
+            for i in 0..<count {
+                let pose = VideoPadBlend.corner(i)
+                XCTAssertEqual(pose.weights(count: count)[i], 1)
+            }
+            for x in [0, 0.1, 0.5, 0.999, 1, -.infinity, .nan] as [Double] {
+                let pose = VideoPadBlend(x: x, y: 1 - x, z: x * 0.6)
+                let w = pose.weights(count: count)
+                XCTAssertTrue(w.allSatisfy { (0...1).contains($0) })
+                XCTAssertEqual(w.reduce(0,+), 1, accuracy: 1e-10)
+            }
+        }
+        XCTAssertEqual(VideoPadBlend().weights(count: 8), Array(repeating: 0.125, count: 8))
+        XCTAssertEqual(VideoPadBlend().weights(count: Int.max), [])
+    }
+
+    func testLayerTakeKeepsContactsAndBuildsANonDestructiveEdit() async throws {
+        let project = song(count: 2)
+        var take = try VideoPadMixTake(tracks: project.tracks.map(\.id), in: project)
+        XCTAssertTrue(take.add(.corner(0), at: 240))
+        XCTAssertTrue(take.add(.corner(0), at: 480))
+        XCTAssertTrue(take.add(.corner(1), at: 720))
+        XCTAssertTrue(take.add(.corner(1), at: 960))
+        XCTAssertFalse(take.add(.corner(0), at: 0))
+        let commands = try take.commands(in: project, film: true)
+        try await MainActor.run {
+            let store = ProjectStore(project: project)
+            try store.perform(commands, title: "Layer take")
+            XCTAssertEqual(store.undoStack.count, 1)
+            let result = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+            XCTAssertEqual(result.automation.count, 2)
+            let a = try XCTUnwrap(result.automation(for: .volume(project.tracks[0].id)))
+            XCTAssertEqual(a.value(atPosition: 0), project.tracks[0].mixer.volumeDB)
+            XCTAssertEqual(a.value(atPosition: 480), project.tracks[0].mixer.volumeDB)
+            XCTAssertEqual(try XCTUnwrap(a.value(atPosition: 600)), project.tracks[0].mixer.volumeDB - 6.0206, accuracy: 0.001)
+            XCTAssertEqual(a.value(atPosition: 720), MixerStrip.volumeRange.lowerBound)
+            XCTAssertEqual(a.value(atPosition: 1_040), project.tracks[0].mixer.volumeDB)
+            XCTAssertNil(VideoPlan.shot(in: result, atSeconds: 0.05))
+            XCTAssertEqual(VideoPlan.shot(in: result, atSeconds: 0.15)?.media, project.media[0].id)
+            XCTAssertEqual(VideoPlan.shot(in: result, atSeconds: 0.35)?.media, project.media[2].id)
+            XCTAssertNil(VideoPlan.shot(in: result, atSeconds: 0.45))
+            let film = try XCTUnwrap(result.tracks.first { $0.kind == .video })
+            XCTAssertEqual(film.regions.count, 2)
+            XCTAssertEqual(film.regions.last?.offset, 12_000)
+            store.undo()
+            XCTAssertEqual(store.project, project)
+        }
+    }
+
+    func testRejectsDuplicateSourcesAndExistingFaderMoves() throws {
+        var project = song(count: 2)
+        let a = project.tracks[0].id, b = project.tracks[1].id
+        XCTAssertThrowsError(try VideoPadMixTake(tracks: [a, a], in: project))
+        var take = try VideoPadMixTake(tracks: [a,b], in: project)
+        XCTAssertFalse(take.add(.init(), at: -1))
+        XCTAssertTrue(take.add(.corner(0), at: 0))
+        XCTAssertThrowsError(try take.commands(in: project, film: false))
+        XCTAssertTrue(take.add(.corner(1), at: 960))
+        try Command.setAutomation(.volume(a), points: [.init(tick: 0, value: -7)]).apply(to: &project)
+        XCTAssertThrowsError(try take.commands(in: project, film: false))
+        XCTAssertThrowsError(try VideoPadMixTake(tracks: [a,b], in: project))
+    }
+}

@@ -189,6 +189,30 @@ final class AudioEngine {
     /// The live body and controller values a song's modulation routes read (W2); the strap writes
     /// its pulse here. Only the live engine reads them — an export passes none.
     let modulation = ModulationInputs()
+    /// Only the open sampler can own a live blend. Compile routing once on start
+    /// and teardown, never on a drag, pressure message, or display frame.
+    @ObservationIgnored private var padBus: VideoPadMixBus?
+    @ObservationIgnored private var padSong = -1
+
+    func usePadMix(_ bus: VideoPadMixBus) -> Bool {
+        guard let project, padBus == nil, !streamReserved, bus.matches(project) else { return false }
+        padBus = bus
+        padSong = documentGeneration()
+        publish(project)
+        return true
+    }
+
+    func ownsPadMix(_ bus: VideoPadMixBus) -> Bool {
+        padBus === bus && padSong == documentGeneration()
+    }
+
+    func endPadMix(_ bus: VideoPadMixBus) {
+        bus.close()
+        guard padBus === bus else { return }
+        padBus = nil
+        if let project { publish(project) }
+    }
+
     /// The phone's tilt on one internal synth's cutoff, for this session only (`HandFilterBinding`).
     /// Never in the song, never in an export: only the live snapshot carries it.
     @ObservationIgnored private var handFilter: HandFilterBinding?
@@ -218,6 +242,7 @@ final class AudioEngine {
     @ObservationIgnored private var spectrumListeners = Set<ObjectIdentifier>()
 
     func setStreamTap(_ tap: MasterAudioTap?) {
+        if tap != nil, let padBus { endPadMix(padBus) }
         removeStreamTap()
         streamTap = tap
         preview.reserveForProgram(tap != nil)
@@ -1963,6 +1988,11 @@ final class AudioEngine {
         if !isPlaying { play() }
     }
 
+    func returnPadTrackToArrangement(_ track: TrackID) {
+        guard let core, let slot = slots.slots[track] else { return }
+        core.launch(slot: slot, .backToArrangement)
+    }
+
     func stopClip(on track: TrackID) {
         guard let core, let slot = slots.slots[track] else { return }
         core.launch(slot: slot, .stop)
@@ -2186,6 +2216,10 @@ final class AudioEngine {
     private func send(_ song: Project) {
         guard let core else { return }
         heard = song
+        if let padBus, padSong != documentGeneration() || !padBus.matches(song) {
+            padBus.close()
+            self.padBus = nil
+        }
         let project = playing(song)
         slots.update(for: project)
         session.retain(Set(slots.slots.keys))
@@ -2217,7 +2251,7 @@ final class AudioEngine {
                                       monitoring: monitoring(in: project), monitoringRight: monitoringRight(in: project),
                                       masterEffects: plugins.masterChain,
                                       modulation: modulation, warped: stretches(for: project),
-                                      wavetables: wavetables(for: project), handFilter: handFilter)
+                                      wavetables: wavetables(for: project), handFilter: handFilter, videoMix: padBus)
         meterIndices = core.meterIndices(for: snapshot)
         core.publish(snapshot)
         let soundEnd = Swift.max(plan.songEnd, snapshot.time.tick(atSample: snapshot.audioEnd))

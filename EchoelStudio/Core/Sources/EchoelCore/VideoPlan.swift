@@ -37,14 +37,23 @@ public enum VideoPlan {
         shot(in: project, atSeconds: seconds, map: project.tempoMap)
     }
 
+    // Tick, frame and audio clocks can encode the same boundary a few representable
+    // doubles apart (e.g. frame 288 at 30 fps vs tick 23,040 at 150 BPM).
+    // Resolve only rounding noise, keeping the start inclusive and the end exclusive.
+    private static func sameBoundary(_ a: Double, _ b: Double) -> Bool {
+        abs(a - b) <= 4 * max(a.ulp, b.ulp)
+    }
+
     private static func shot(in project: Project, atSeconds now: Double, map: TempoMap) -> Shot? {
-        guard now.isFinite else { return nil }
+        guard now.isFinite, now >= 0 else { return nil }
         for track in project.tracks where shows(track) {
             // Regions are kept sorted by start: the last one covering `now` started latest.
             for region in track.regions.reversed() {
                 guard let span = span(of: region, in: project, map: map) else { continue }
-                let elapsed = now - span.begin
-                guard elapsed >= 0, elapsed < span.duration else { continue }
+                let end = span.begin + span.duration
+                guard now < end, !sameBoundary(now, end) else { continue }
+                let elapsed = sameBoundary(now, span.begin) ? 0 : now - span.begin
+                guard elapsed >= 0 else { continue }
                 return Shot(track: track.id, region: region.id, media: region.media,
                             fileSeconds: span.fileStart + elapsed)
             }
@@ -138,7 +147,7 @@ public enum VideoPlan {
         }
         let sorted = points.sorted()
         var segments: [Segment] = []
-        for (from, to) in zip(sorted, sorted.dropFirst()) where to > from {
+        for (from, to) in zip(sorted, sorted.dropFirst()) where to > from && !sameBoundary(from, to) {
             try checkpoint()
             let middle = (from + to) / 2
             guard let shot = shot(in: project, atSeconds: middle, map: map) else { continue }

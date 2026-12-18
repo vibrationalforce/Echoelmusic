@@ -47,6 +47,16 @@ final class VideoPadVoices {
         cursor.store(0, ordering: .relaxed)
     }
 
+    /// Clip messages have no port. Only the second bank and its master belong to
+    /// that stream. Live pressure, slide and pre-strike bends survive a loop or launch.
+    func releaseScore(sampler: inout Sampler) {
+        for key in 16..<32 {
+            if let strike = strikes[key] { sampler.noteOff(strike.handle) }
+            strikes[key] = nil
+        }
+        controls[Self.score] = Controls()
+    }
+
     func disconnect(_ source: UInt8, sampler: inout Sampler) {
         let start = Int(source & 7) * 16
         (controls + start).update(repeating: Controls(), count: 16)

@@ -171,6 +171,12 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
         if sampler.slices.videoPads { pads.disconnect(source, sampler: &sampler) }
     }
 
+    public func releaseVideoPadScore() -> Bool {
+        guard sampler.slices.videoPads else { return false }
+        pads.releaseScore(sampler: &sampler)
+        return true
+    }
+
     public func videoPadPosition() -> (index: Int, frame: Int)? { pads.position() }
 
     public func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64) {
@@ -223,11 +229,21 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
         while done < frames {
             let n = Swift.min(frames - done, maximumFrames)
             mono.update(repeating: 0, count: n)
-            sampler.render(into: UnsafeMutableBufferPointer(start: mono, count: n))
-            for i in 0..<n {
-                let sample = mono[i].isFinite ? mono[i] * gain : 0
-                left[done + i] = sample
-                right[done + i] = sample
+            let first = UnsafeMutableBufferPointer(start: mono, count: n)
+            let second = UnsafeMutableBufferPointer(start: right + done, count: n)
+            if sampler.slices.videoPads { (right + done).update(repeating: 0, count: n) }
+            if sampler.slices.videoPads && sampler.renderVideoPair(left: first, right: second) {
+                for i in 0..<n {
+                    left[done + i] = mono[i].isFinite ? mono[i] * gain : 0
+                    second[i] = second[i].isFinite ? second[i] * gain : 0
+                }
+            } else {
+                sampler.render(into: first)
+                for i in 0..<n {
+                    let sample = mono[i].isFinite ? mono[i] * gain : 0
+                    left[done + i] = sample
+                    right[done + i] = sample
+                }
             }
             done += n
         }
