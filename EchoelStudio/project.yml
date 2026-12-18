@@ -49,6 +49,9 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: Web/WorldJam/WorldJamClient
+        type: folder
+        buildPhase: resources
       # The purchase id and name, shared with the extension by compiling the ONE file into both
       # targets; it is not in EchoelCore because the open packages do not know that anything is sold.
       - path: Plugins/Shared/PluginUnlock.swift
@@ -108,7 +111,7 @@ targets:
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Echoelmusic reads the heart rate of a Bluetooth chest strap when you turn the strap on as a body source."
         INFOPLIST_KEY_NSCameraUsageDescription: "Echoelmusic uses the rear camera to measure pulse when you choose Camera as a body source, and the front or rear camera when you open it to film a video take. Once access is given, the sky view can show the rear camera behind the drawn sky. Pulse and sky frames are discarded. A video take stays in your song unless you choose to export or share it."
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Echoelmusic saves a video you export to your photo library when you choose Save Video."
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Echoelmusic records your microphone or audio interface onto the audio track you arm."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Echoelmusic records your microphone or audio interface onto the audio track you arm. In World Jam, Share Microphone sends live audio to your chosen partner."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Echoelmusic turns the speech in a part you choose to transcribe into subtitles. Recognition runs on this device; the audio does not leave it."
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Echoelmusic uses your approximate location once to draw the sky above you in the Sky view. It stays on this device."
         INFOPLIST_KEY_NSMotionUsageDescription: "Echoelmusic uses this device's orientation to point the Sky view and, when Phone Motion is on, its tilt, turning and movement to modulate sound. If you choose Record Phone Motion in Song, those motion control values are saved with your song."
