@@ -174,6 +174,53 @@ import Foundation
         }
     }
 
+    /// Reopen real sampler slices in a project with no camera or picture tracks.
+    /// The local export must render its own Field, keep the mix spatial when selected,
+    /// ignore live breath and pass a full decode before accepting the staged movie.
+    static func layerReel(in root: URL) async throws {
+        let directory = root.appendingPathComponent("Layer Reel library", isDirectory: true)
+        let library = ProjectLibrary(directory: directory)
+        var song = Project(name: "Eight bars", tempo: 150)
+        let kit = try WorldRhythmRender(tone: -0.07, breakBeat: true)
+        let clip = WorldRhythm.breakBeat.clip(part: .phrase, seed: 155, strength: 0.65)
+        let commands = try kit.commands(clip: clip, at: 0, track: TrackID(), body: true,
+                                        spatial: true, expression: true)
+        for command in commands { try command.apply(to: &song) }
+        let package = library.newURL(for: song.name)
+        try library.write(song, to: package)
+        try kit.write(in: package)
+        let store = ProjectStore(project: Project())
+        let documents = DocumentController(store: store, directory: directory)
+        guard documents.open(package), store.project == song else { throw CocoaError(.fileReadCorruptFile) }
+        let cut = try LayerReelPlan.clip(in: song, playhead: 480, picture: .field)
+        let options = VideoExport.Options.reel(cut, picture: .field, headphones: true, framing: .fit, look: .prism)
+        let plugins = PluginHost()
+        guard cut.shots == 0, abs(cut.seconds - 12.8) < 1e-8,
+              let movie = await documents.exportVideo(plugins: plugins, options: options, approvedProject: song),
+              !documents.isExporting, store.project == song else {
+            throw NSError(domain: "MediaAcceptance.LayerReel", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "Eight-bar reel failed."])
+        }
+        defer { try? FileManager.default.removeItem(at: movie) }
+        try FileManager.default.copyItem(at: movie, to: root.appendingPathComponent("LayerReel.mp4"))
+        let id = try await VideoPadImport.resampleReel(movie, clip: cut, project: song,
+                                                        generation: store.documentGeneration, documents: documents)
+        let expected = (0..<8).map { $0 * 76_800 }
+        guard let pads = store.project.track(id),
+              pads.instrument.slices?.map(\.start) == expected,
+              VideoPadPlan.source(for: pads, in: store.project) != nil else {
+            throw NSError(domain: "MediaAcceptance.LayerReel", code: 3)
+        }
+        store.undo()
+        guard store.project == song else { throw NSError(domain: "MediaAcceptance.LayerReel", code: 4) }
+        var invalid = options
+        invalid.range = 0...3_840
+        guard await documents.exportVideo(plugins: plugins, options: invalid, approvedProject: song) == nil,
+              await documents.exportVideo(plugins: plugins, options: options) == nil else {
+            throw NSError(domain: "MediaAcceptance.LayerReel", code: 2)
+        }
+    }
+
     /// Import independent stereo recordings at song start, save, reopen, and export a dry
     /// mix and the four synchronized stems through the same actions as the iOS document.
     static func stems(in root: URL) async throws {

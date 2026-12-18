@@ -2627,11 +2627,24 @@ final class DocumentController {
         guard !isExporting, !Task.isCancelled else { return nil }
         let reviewing = approvedProject != nil
         let changed = "The song changed. Find clips again to review the current arrangement."
+        guard options.layerReel == nil || reviewing, !options.headphoneSpatial || options.layerReel != nil else {
+            lastError = changed
+            return nil
+        }
         if let approvedProject {
             guard approvedProject == store.project, let range = options.range,
                   range.lowerBound >= 0, range.upperBound <= MusicalTime.maximumTick,
                   range.upperBound > range.lowerBound, !options.immersive, options.codec == .h264,
                   MusicClipPlan.Brief.shapes.contains(options.shape) else { lastError = changed; return nil }
+            if options.layerReel != nil {
+                let meter = approvedProject.meterMap
+                guard options.shape == .vertical, options.fieldLayer.isVisible,
+                      meter.isBarLine(range.lowerBound), meter.isBarLine(range.upperBound),
+                      meter.bar(at: range.upperBound) - meter.bar(at: range.lowerBound) == 8 else {
+                    lastError = LayerReelPlan.Failure.range.localizedDescription
+                    return nil
+                }
+            }
             let span = VideoExportPlan.seconds(of: range, in: approvedProject)
             guard (0...MusicClipTiming.maximumSeconds).contains(span.to - span.from) else {
                 lastError = "Choose a clip up to two minutes long."
@@ -2639,7 +2652,7 @@ final class DocumentController {
             }
         }
         // Freeze the look before the first suspension and reject an unaccepted composite.
-        let look = FieldLookChoice.onThisDevice
+        let look = options.reelLook?.choice ?? FieldLookChoice.onThisDevice
         guard !options.fieldLayer.isVisible || look.allowsVideoOverlay else {
             lastError = "Colour Clouds is a standalone look. Choose another look or turn Field Layer off before exporting video."
             return nil
@@ -2679,7 +2692,8 @@ final class DocumentController {
             followRenamedSong()
         }
         let mixRender = await renderMix(plugins: plugins, loudness: reviewing ? .off : .exportDefault,
-                                        headphoneSpatial: false, approvedProject: approvedProject, forStereoMovie: true)
+                                        headphoneSpatial: options.headphoneSpatial, approvedProject: approvedProject,
+                                        forStereoMovie: true)
         guard let sound = filmMix(mixRender) else { return nil }
         let mix = sound.file
         defer { if let mix { try? FileManager.default.removeItem(at: mix) } }
@@ -2732,8 +2746,8 @@ final class DocumentController {
         let videoWork = Task.detached(priority: .userInitiated) { () async -> Result<MixLoudness.Report?, Error> in
             do {
                 try Task.checkCancellation()
-                let segments = try VideoExportPlan.program(of: project, from: span.from, to: span.to,
-                                                            checkpoint: Task.checkCancellation)
+                let segments = options.layerReel == .field ? [] : try VideoExportPlan.program(
+                    of: project, from: span.from, to: span.to, checkpoint: Task.checkCancellation)
                 let prepared = try mix.flatMap {
                     // The mix is analysed for partials only when the Field layer draws a look that listens.
                     try VideoExport.preparedMix($0, from: span.from, to: span.to, loudness: options.loudness,
@@ -3939,8 +3953,9 @@ extension DocumentController {
     /// Share the film import transaction, memory limits and undo semantics with
     /// the video sampler. No actor suspension between validation and publication.
     func addVideoPads(_ audio: AudioFileImport.Imported, commands: [Command], from staging: URL,
-                      in original: Project, generation: Int) throws {
-        try commitStagedMedia(commands: commands, title: "Make Video Pads", files: [audio.file],
+                      in original: Project, generation: Int, newMovie: MediaFile? = nil) throws {
+        let files = newMovie.map { [$0, audio.file] } ?? [audio.file]
+        try commitStagedMedia(commands: commands, title: "Make Video Pads", files: files,
                               importedAudio: [audio], from: staging, in: original, generation: generation)
     }
 

@@ -5,7 +5,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Excerpts from the current arrangement. A brief only populates the controls.
-/// Planning, rendering, playback and sending a file are separate user actions.
+/// Echoel Layer renders an eight-bar clip on one explicit tap. A brief never
+/// starts it. Playback and sending any file remain separate user actions.
 struct MusicClipsView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
@@ -19,6 +20,11 @@ struct MusicClipsView: View {
     @State private var fit = VideoExportPlan.Fit.fit
     @State private var field = false
     @State private var opening = false
+    @State private var arranged = false
+    @State private var headphones = false
+    @State private var reelFit = VideoExportPlan.Fit.fit
+    @State private var look: FieldLookPreset? = .prism
+    @State private var reelOptions: VideoExport.Options?
     @State private var plan: [MusicClipPlan.Clip] = []
     @State private var source: Project?
     @State private var generation = 0
@@ -46,24 +52,42 @@ struct MusicClipsView: View {
             if blocked {
                 Section { Text("Stop playback, recording or streaming to prepare and listen to clips.") }
             }
-            settings.disabled(busy)
+            layerReel.disabled(busy || blocked)
+            if reelOptions == nil { settings.disabled(busy) }
             if !plan.isEmpty {
                 if current {
                     proposals
                     if let selected, let url = movies[selected], let source,
                        let clip = plan.first(where: { $0.range.lowerBound == selected }), !blocked, work == nil {
-                        MusicClipReview(movie: url, clip: clip, project: source, shape: brief.frame)
+                        MusicClipReview(movie: url, clip: clip, project: source, shape: reelOptions?.shape ?? brief.frame)
                             .id(url)
+                        if reelOptions != nil && clip.seconds <= VideoPadPlan.maximumSeconds {
+                            Section {
+                                Button("Resample to 8 Video Pads") { resample(url, clip: clip, song: source) }
+                                    .frame(minHeight: Theme.Size.touch)
+                                    .disabled(busy || blocked || !source.canAddTrack(.instrument))
+                                    .accessibilityIdentifier("studio.clips.resampleReel")
+                            } footer: {
+                                Text("One pad per bar on a new sampler. This uses the rendered movie’s stereo audio. One Undo removes the edit.")
+                            }
+                        }
                     }
                 } else {
                     Section { Text("The song changed. Find clips again to review this arrangement.") }
                 }
             }
+            if reelOptions != nil { settings.disabled(busy) }
         }
         .navigationTitle("Music Clips")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             hits?.find(in: store.project) { documents.mediaURL($0) }
+        }
+        .onChange(of: store.documentGeneration) { _, _ in
+            work?.cancel()
+            arranged = false
+            headphones = false
+            reset()
         }
         .onChange(of: brief) { _, _ in reset() }
         .onChange(of: fit) { _, _ in reset() }
@@ -86,6 +110,37 @@ struct MusicClipsView: View {
             } catch {
                 if (error as? CocoaError)?.code != .userCancelled { message = error.localizedDescription }
             }
+        }
+    }
+
+    private var layerReel: some View {
+        Section {
+            Toggle("Include arranged video", isOn: $arranged)
+            if arranged {
+                Picker("Film framing", selection: $reelFit) {
+                    Text("Fit entire picture").tag(VideoExportPlan.Fit.fit)
+                    Text("Crop to fill").tag(VideoExportPlan.Fit.fill)
+                }
+            }
+            Picker("Field look", selection: $look) {
+                Text("Current Field").tag(FieldLookPreset?.none)
+                ForEach(FieldLookPreset.allCases.filter { $0.choice.allowsVideoOverlay }, id: \.self) { preset in
+                    Text(preset.title).tag(Optional(preset))
+                }
+            }
+            Toggle("Spatial headphone mix", isOn: $headphones)
+                .accessibilityHint("Render the headphone positions into two channels of audio.")
+            Button("Render 8-bar Reel", systemImage: "film.stack") { makeReel() }
+                .frame(minHeight: Theme.Size.touch)
+                .accessibilityHint("Start at the playhead’s bar. Create and check a local portrait MP4.")
+                .accessibilityIdentifier("studio.clips.layerReel")
+                .disabled(!MetalField.isAvailable)
+        } header: {
+            Text("Echoel Layer · 9:16")
+        } footer: {
+            Text(MetalField.isAvailable
+                 ? "Place the playhead in the first bar. Field draws the mix and highlights up to three arranged parts. The music keeps playing together. Saved automation can affect the result. Live sensor readings stay out. Review before sharing."
+                 : "This device cannot draw the Field into a movie.")
         }
     }
 
@@ -152,7 +207,13 @@ struct MusicClipsView: View {
         } header: {
             Text("Review the cuts")
         } footer: {
-            Text("Each MP4 keeps the stereo song mix with no loudness adjustment. Subtitles are available as separate files.")
+            if let reelOptions {
+                Text((reelOptions.layerReel == .field ? "Field only" : "Field and film")
+                     + (reelOptions.headphoneSpatial ? " · Spatial headphone mix in stereo" : " · Stereo song mix")
+                     + " · 1080 × 1920 · 30 fps")
+            } else {
+                Text("Each MP4 keeps the stereo song mix with no loudness adjustment. Subtitles are available as separate files.")
+            }
         }
         .disabled(busy || blocked)
     }
@@ -170,6 +231,7 @@ struct MusicClipsView: View {
     private func reset() {
         for url in movies.values { Self.discard(url) }
         movies = [:]
+        reelOptions = nil
         selected = nil
         plan = []
         source = nil
@@ -212,6 +274,68 @@ struct MusicClipsView: View {
                 } else {
                     message = "\(proposals.count) of \(request.variants) requested. Review the bars below before rendering."
                 }
+            } catch { message = Task.isCancelled ? "Cancelled." : error.localizedDescription }
+        }
+    }
+
+    private func resample(_ url: URL, clip: MusicClipPlan.Clip, song: Project) {
+        guard current, !busy, !blocked, phase == .active else { return }
+        let document = generation
+        message = "Preparing eight video pads…"
+        work = Task { @MainActor in
+            defer { work = nil }
+            do {
+                _ = try await VideoPadImport.resampleReel(url, clip: clip, project: song,
+                                                          generation: document, documents: documents)
+                reset()
+                message = "Added Layer Reel Video Pads. Play notes 36–43 in Video Sampler."
+            } catch { message = Task.isCancelled ? "Cancelled." : error.localizedDescription }
+        }
+    }
+
+    private func makeReel() {
+        guard !busy, !blocked, phase == .active, MetalField.isAvailable else { return }
+        guard engine.plugins.store(into: store) else {
+            message = "A plug-in could not save its current settings. Check the plug-in and try again."
+            return
+        }
+        let song = store.project, tick = engine.playheadTick(in: song)
+        let document = store.documentGeneration
+        let mode: LayerReelPlan.Picture = arranged ? .arranged : .field
+        let spatial = headphones, framing = reelFit, preset = look
+        message = "Checking eight bars…"
+        work = Task { @MainActor in
+            defer { work = nil }
+            let search = Task.detached(priority: .userInitiated) {
+                try LayerReelPlan.clip(in: song, playhead: tick, picture: mode)
+            }
+            do {
+                let clip = try await withTaskCancellationHandler { try await search.value } onCancel: { search.cancel() }
+                try Task.checkCancellation()
+                guard document == store.documentGeneration, song == store.project, phase == .active, !blocked
+                else { throw FilmDirectorError.changed }
+                let options = VideoExport.Options.reel(clip, picture: mode, headphones: spatial, framing: framing, look: preset)
+                message = "Rendering bars \(clip.firstBar)–\(clip.lastBar)…"
+                guard let url = await documents.exportVideo(plugins: engine.plugins, options: options, approvedProject: song)
+                else {
+                    message = Task.isCancelled ? "Cancelled." : documents.lastError ?? "Could not render the reel."
+                    return
+                }
+                guard !Task.isCancelled, document == store.documentGeneration, song == store.project,
+                      phase == .active, !blocked else {
+                    Self.discard(url)
+                    message = "Stopped."
+                    return
+                }
+                // Do not discard a previously verified clip if a new render fails.
+                reset()
+                source = song
+                generation = document
+                plan = [clip]
+                reelOptions = options
+                movies[clip.range.lowerBound] = url
+                selected = clip.range.lowerBound
+                message = "Reel ready. Picture and audio decoded. Play it below or share the MP4."
             } catch { message = Task.isCancelled ? "Cancelled." : error.localizedDescription }
         }
     }

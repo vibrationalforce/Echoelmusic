@@ -64,6 +64,12 @@ public struct WorldRhythm: Identifiable, Hashable, Sendable {
     /// Strength controls the answering hand and timing. Zero plays the written pattern straight.
     public func clip(part: Part = .groove, seed: UInt64 = 0, strength: Double = 0.5) -> Clip {
         let amount = strength.isFinite ? min(1, max(0, strength)) : 0
+        let isBreak = id == Self.breakBeat.id
+        // Delay alternating sixteenths together, keeping kick and hat aligned. At full
+        // feel the 24-tick shuffle plus two opposing 10-tick offsets uses 44 of the
+        // 48 ticks between gates. Repeated slaps stay separate across the loop seam.
+        let shuffle = isBreak ? Tick(24 * amount) : 0
+        let spread = Tick((isBreak ? 10.0 : 14.0) * amount)
         let form: [Part] = part == .phrase
             ? [.intro, .groove, .variation, .fill, .breakdown, .groove, .variation, .ending] : [part]
         var notes: [Note] = []
@@ -72,16 +78,15 @@ public struct WorldRhythm: Identifiable, Hashable, Sendable {
             var random = SplitMix64(seed: seed &+ UInt64(index))
             let turn = amount > 0 && section == .fill ? Int(random.next() % UInt64(Self.turns.count)) : 0
             for cell in lead.indices {
-                let beat = start + Tick(cell) * Self.step
+                let beat = start + Tick(cell) * Self.step + (cell.isMultiple(of: 2) ? 0 : shuffle)
                 let strong = accents.contains(cell)
                 let pair = strokes(at: cell, section: section, turn: turn, amount: amount, random: &random)
                 for (hand, stroke) in [pair.0, pair.1].enumerated() {
                     guard let pitch = Self.pads[stroke] else { continue }
                     let soft = stroke.isLowercase
                     let anchor = strong || !soft
-                    let spread = Tick(14 * amount)
                     let nudge = anchor ? 0 : random.offset(within: spread)
-                    let weight = soft ? 59 : 95
+                    let weight = isBreak && stroke == "s" ? 43 : (soft ? 59 : 95)
                     let accent = strong ? 12 : 0
                     let attack = weight + accent - hand * 14 + Int(random.offset(within: Tick(8 * amount)))
                     let velocity = section == .intro ? attack - 12 : attack
@@ -100,6 +105,7 @@ public struct WorldRhythm: Identifiable, Hashable, Sendable {
         let strong = accents.contains(cell)
         switch section {
         case .intro:
+            if id == Self.breakBeat.id { return (strong ? main : ".", counter) }
             if cell >= cadence { return (main, cell.isMultiple(of: 2) ? "R" : "r") }
             return (strong ? "F" : ".", counter)
         case .breakdown:
@@ -132,6 +138,10 @@ extension WorldRhythm {
     /// reference, not a claim that one arrangement defines a tradition. No third-party loops.
     public static let defaultRhythm = WorldRhythm("aksak-7", "Aksak", "Balkans", 8,
                                                  "D..h T.m. F..sT.", "B.r. R..r B.r.r.")
+    /// Two-step backbeat, displaced double kick and three ghost slaps. The same proposal
+    /// can drive a personal sliced sample or a new kit reinforced by the built-in drums.
+    public static let breakBeat = WorldRhythm("break-beat", "Break Beat", "Hamburg", 4,
+                                             "D..s S..D .sD. S.s.", "r.R. r.Rr ..R. r.Rr")
     public static let library: [WorldRhythm] = [
         defaultRhythm,
         .init("aksak-9", "Aksak", "Anatolia", 8, "D... T..s D.m. T.h.S.", "R.r. B.r. R..r B.r.r."),
@@ -169,6 +179,7 @@ extension WorldRhythm {
         .init("two-step", "2-Step", "London", 4, "D..h S.D. ..F. S..m", "r.Rr ..R. r.Rr ..Rr"),
         .init("dnb", "Jungle cut", "United Kingdom", 4, "D..h S..m ..D. S.hs", "R.r. ..Rr R..r ..Rr"),
         .init("techno", "Hypnotic pulse", "Berlin", 4, "D... D..s D.m. D..h", "..Rr ..R. ..Rr .bR."),
-        .init("seven", "Seven · night mix", "Hamburg", 8, "D..s H..m D.s.H.", "..R. B.r. ..R.Rr")
+        .init("seven", "Seven · night mix", "Hamburg", 8, "D..s H..m D.s.H.", "..R. B.r. ..R.Rr"),
+        breakBeat
     ]
 }

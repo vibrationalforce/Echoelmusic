@@ -11,6 +11,37 @@ final class WorldRhythmTests: XCTestCase {
         try XCTUnwrap(WorldRhythm.library.first { $0.id == id })
     }
 
+    func testBreakBeatKeepsBackbeatsAndGhostNotesOnAnEightBarClock() throws {
+        let item = try rhythm("break-beat")
+        XCTAssertEqual(item, WorldRhythm.breakBeat)
+        XCTAssertEqual(item.signature, .common)
+        let phrase = item.clip(part: .phrase, seed: 33)
+        let time = TimeConversion(bpm: 150, sampleRate: WorldKit.sampleRate)
+        XCTAssertEqual(time.sample(at: phrase.length), 614_400)
+        XCTAssertEqual(performance(phrase), performance(item.clip(part: .phrase, seed: 33)))
+        XCTAssertNotEqual(performance(phrase), performance(item.clip(part: .phrase, seed: 34)))
+        let straight = item.clip(strength: 0)
+        XCTAssertEqual(straight.notes.filter { $0.pitch == 64 }.map(\.start), [0, 1_680, 2_400])
+        XCTAssertTrue(straight.notes.allSatisfy { $0.start.isMultiple(of: 240) })
+        for seed in UInt64(0)..<16 {
+            let groove = item.clip(seed: seed, strength: 1)
+            let slap = groove.notes.filter { $0.pitch == 62 }
+            XCTAssertEqual(slap.filter { $0.velocity > 80 }.map(\.start), [960, 2_880])
+            XCTAssertEqual(slap.filter { $0.velocity < 70 }.count, 3)
+            let pickup = try XCTUnwrap(groove.notes.first { $0.pitch == 64 && $0.start > 0 })
+            XCTAssertEqual(pickup.start, 1_704)
+            for part in [WorldRhythm.Part.variation, .phrase] {
+                let clip = item.clip(part: part, seed: seed, strength: 1)
+                var ends = [Int: Tick]()
+                for note in clip.notes {
+                    XCTAssertGreaterThanOrEqual(note.start, ends[note.pitch] ?? 0)
+                    ends[note.pitch] = note.start + note.length
+                    XCTAssertLessThanOrEqual(note.start + note.length, clip.length)
+                }
+            }
+        }
+    }
+
     func testEveryPartFitsItsCycleAndUsesOnlyTheEightSamplerPads() throws {
         let rhythms = WorldRhythm.library
         XCTAssertEqual(Set(rhythms.map(\.id)).count, rhythms.count)

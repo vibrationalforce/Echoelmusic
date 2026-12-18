@@ -172,7 +172,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     }
 
     public func releaseVideoPadScore() -> Bool {
-        guard sampler.slices.videoPads else { return false }
+        guard sampler.slices.expressivePads else { return false }
         pads.releaseScore(sampler: &sampler)
         return true
     }

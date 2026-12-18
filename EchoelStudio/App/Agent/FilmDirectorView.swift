@@ -127,7 +127,7 @@ struct FilmDirectorView: View {
                         .accessibilityHint("Play movie slices as a sampler and cut the picture from your recorded notes.")
                         .accessibilityIdentifier("studio.film.videoSampler")
                     NavigationLink("Music Clips") { MusicClipsView() }
-                        .accessibilityHint("Find and preview short excerpts from the arranged video and song mix.")
+                        .accessibilityHint("Export eight bars with Echoel Layer or find clips in the arranged video and song mix.")
                         .accessibilityIdentifier("studio.film.musicClips")
                 }
                 Section {

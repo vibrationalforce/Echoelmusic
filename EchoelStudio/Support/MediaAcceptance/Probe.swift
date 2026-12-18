@@ -205,6 +205,8 @@ import SwiftUI
 
         receipt.metal = MTLCreateSystemDefaultDevice() != nil
         guard receipt.metal else { return }
+        do { try await DocumentExportAcceptance.layerReel(in: root) }
+        catch { receipt.errors["LayerReel"] = error.localizedDescription }
         guard let pass = FieldLayerPass.make() else { throw VideoExport.ExportError.noFieldLayer }
         let look = FieldLookChoice(primary: .rings)
         let layer = VideoExport.FieldOverPicture(pass: pass, project: song, fromSeconds: 0, peaks: prepared.peaks,

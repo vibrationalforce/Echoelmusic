@@ -9,6 +9,34 @@ import Foundation
 /// the sampler track. No movie reader or asset lookup runs in the audio engine.
 @MainActor
 enum VideoPadImport {
+    /// A reviewed, local movie becomes a new instrument. Neither the arrangement
+    /// nor its media bin sees a partial import if decoding or validation fails.
+    static func resampleReel(_ url: URL, clip: MusicClipPlan.Clip, project: Project, generation: Int,
+                             documents: DocumentController) async throws -> TrackID {
+        guard url.isFileURL, !documents.packageIsBusy, clip.seconds <= VideoPadPlan.maximumSeconds
+        else { throw VideoPadImportError.destination }
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let job = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let file = try await VideoFileImport.importFile(url, into: staging)
+            guard let copy = file.url(in: staging) else { throw VideoPadImportError.destination }
+            let source = MediaFile(id: file.id, name: "Layer Reel", path: file.path, frameCount: file.frameCount,
+                                   sampleRate: file.sampleRate, kind: .video)
+            let pcm = try await PadDecoder.prepare(source, at: copy, mode: .grid, channel: .both, in: staging)
+            let (id, commands) = try LayerReelPlan.resample(clip, in: project, generation: generation,
+                                                           movie: source, audio: pcm.audio.file)
+            return (source, pcm.audio, id, commands)
+        }
+        let (source, audio, id, commands) = try await withTaskCancellationHandler {
+            try await job.value
+        } onCancel: { job.cancel() }
+        try Task.checkCancellation()
+        try documents.addVideoPads(audio, commands: commands, from: staging, in: project,
+                                   generation: generation, newMovie: source)
+        return id
+    }
+
     static func install(source: MediaFile, track: TrackID?, mode: VideoPadPlan.Mode, count: Int,
                         channel: VideoPadPCM.Channel = .both, store: ProjectStore, documents: DocumentController) async throws -> TrackID {
         try Task.checkCancellation()

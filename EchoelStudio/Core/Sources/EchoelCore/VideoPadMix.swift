@@ -36,11 +36,35 @@ public struct VideoPadBlend: Equatable, Sendable {
     }
 }
 
+/// Shared by the selection UI, the mix snapshot and the offline edit. A percussion
+/// lane occupies its own XYZ corner without becoming a movie or changing film indices.
+public struct VideoPadMixSource: Equatable, Sendable {
+    public let track: TrackID
+    public let audio: MediaID
+    public let movie: MediaID?
+
+    public init?(_ track: Track, in project: Project) {
+        guard let sample = track.instrument.sample else { return nil }
+        let picture = VideoPadPlan.source(for: track, in: project)
+        guard picture != nil || WorldKit.isExpressive(track: track, in: project) else { return nil }
+        self.track = track.id
+        audio = sample
+        movie = picture?.id
+    }
+
+    public static func selection(_ ids: [TrackID], in project: Project) -> [Self]? {
+        guard (2...VideoPadBlend.limit).contains(ids.count), Set(ids).count == ids.count else { return nil }
+        let layers = ids.compactMap { id in project.track(id).flatMap { Self($0, in: project) } }
+        guard layers.count == ids.count, layers.contains(where: { $0.movie != nil }) else { return nil }
+        return layers
+    }
+}
+
 /// A take is transient until the performer keeps it. Only manual controls and
 /// played MIDI are captured. No camera, health or motion reading is an input.
 public struct VideoPadMixTake: Sendable {
     public enum Failure: String, LocalizedError {
-        case selection = "Choose two to eight different video sampler tracks."
+        case selection = "Choose two to eight video or percussion samplers, including at least one video."
         case protected = "A selected track has volume automation or a level mapping. Its mix is protected."
         case changed = "The sampler or its mix changed. Record a new layer pass."
         case duration = "Play forward while moving the layer controls."
@@ -54,17 +78,15 @@ public struct VideoPadMixTake: Sendable {
         let pose: VideoPadBlend
     }
     private let sources: [Track]
+    private let layers: [VideoPadMixSource]
     private var points: [Point] = []
     public var canKeep: Bool { points.count >= 2 }
 
     public init(tracks: [TrackID], in project: Project) throws {
-        guard (2...VideoPadBlend.limit).contains(tracks.count), Set(tracks).count == tracks.count else {
-            throw Failure.selection
-        }
+        guard let resolved = VideoPadMixSource.selection(tracks, in: project) else { throw Failure.selection }
+        layers = resolved
         sources = try tracks.map { id in
-            guard let track = project.track(id), VideoPadPlan.source(for: track, in: project) != nil else {
-                throw Failure.selection
-            }
+            guard let track = project.track(id) else { throw Failure.selection }
             guard project.automation(for: .volume(id)) == nil,
                   !project.modRoutes.contains(where: { $0.enabled && $0.target == .volume(id) })
             else { throw Failure.protected }
@@ -89,6 +111,7 @@ public struct VideoPadMixTake: Sendable {
     public func commands(in project: Project, film: Bool, resumeHeldPads: Bool = false) throws -> [Command] {
         guard canKeep, let first = points.first, let last = points.last else { throw Failure.duration }
         let now = try Self(tracks: sources.map(\.id), in: project)
+        guard layers == now.layers else { throw Failure.changed }
         for (old, current) in zip(sources, now.sources) {
             guard old.instrument.sample == current.instrument.sample, old.instrument.slices == current.instrument.slices,
                   old.mixer.volumeDB == current.mixer.volumeDB else { throw Failure.changed }
@@ -147,7 +170,7 @@ public struct VideoPadMixTake: Sendable {
         guard end > start, end - start <= 600 else { throw VideoPadPerformance.Failure.tooManyEvents }
         var plans: [(Int, VideoPadPerformance, MediaFile)] = []
         var boundaries: Set<Tick> = [window.lowerBound, window.upperBound]
-        for (index, track) in sources.enumerated() {
+        for (index, track) in sources.enumerated() where layers[index].movie != nil {
             try Task.checkCancellation()
             do {
                 let plan = try VideoPadPerformance(track: track.id, in: project, range: window, resumeHeldPads: resume)
@@ -196,7 +219,10 @@ public struct VideoPadMixTake: Sendable {
                                      z: a.pose.z + (b.pose.z - a.pose.z) * t)
             let seconds = map.seconds(at: tick), until = map.seconds(at: stop)
             var winner: Shot?
-            var best = 0.0
+            // The percussion corner controls sound only. Keep the first playing,
+            // unmuted picture when no sounding movie has a positive weight.
+            let percussion = layers.indices.contains { layers[$0].movie == nil && pose.weight($0, count: layers.count) > 0 }
+            var best = percussion ? -1.0 : 0.0
             for (index, plan, media) in plans {
                 while next[index] + 1 < plan.cuts.count, plan.cuts[next[index] + 1].start <= tick { next[index] += 1 }
                 let cut = plan.cuts[next[index]]

@@ -26,6 +26,8 @@ struct WorldRhythmView: View {
         var bend = true
         var playhead = true
 
+        var breakBeat: Bool { rhythm == .breakBeat }
+
         func clip() -> Clip {
             rhythm.clip(part: part, seed: UInt64(clamping: seed), strength: strength)
         }
@@ -97,6 +99,7 @@ struct WorldRhythmView: View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = WorldRhythm.library.filter { entry in
             query.isEmpty || "\(entry.name) \(entry.region) \(entry.meter)".localizedCaseInsensitiveContains(query)
+                || (entry == .breakBeat && "breakbeat".localizedCaseInsensitiveContains(query))
         }
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text(item.name).font(Theme.Font.title)
@@ -119,6 +122,19 @@ struct WorldRhythmView: View {
             }
             .disabled(matches.isEmpty)
             .accessibilityIdentifier("studio.rhythm.library")
+            Button("Break Beat · 8 bars", systemImage: "waveform") {
+                choices.rhythm = .breakBeat
+                choices.part = .phrase
+                search = ""
+            }
+            .buttonStyle(ToolButtonStyle())
+            .frame(minHeight: Theme.Size.touch)
+            .accessibilityIdentifier("studio.rhythm.breakBeat")
+            .accessibilityHint("Select eight four-four cycles at the song tempo. Preview or add them below.")
+            if choices.breakBeat {
+                Text("Two-step with ghost notes. A new kit layers snare on Slap, kick on Dum and hi-hat on Shaker. Feel adds swing. Eight 4/4 bars last 12.8 seconds at 150 BPM.")
+                    .font(Theme.Font.caption)
+            }
             Text("Original studies inspired by regional rhythms. Cycles keep their length across the song’s bar lines.")
                 .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
         }
@@ -169,7 +185,7 @@ struct WorldRhythmView: View {
                     .font(Theme.Font.caption)
             }
             Toggle("Start at the playhead’s bar", isOn: $choices.playhead)
-            Text("Preview hears the new kit at the starting tempo for up to 12 seconds. 3D uses the headphone mix. Add keeps the full clip and leaves the song tempo and meter intact.")
+            Text("Preview hears the new kit at the starting tempo for up to \(choices.breakBeat ? "12.8" : "12") seconds. 3D uses the headphone mix. Add keeps the full clip and leaves the song tempo and meter intact.")
                 .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
             Button("Preview new kit", systemImage: "speaker.wave.2") { prepare(add: false) }
                 .buttonStyle(ToolButtonStyle())
@@ -207,6 +223,15 @@ struct WorldRhythmView: View {
                 .font(Theme.Font.caption).foregroundStyle(Theme.Color.textSecondary)
             if let clip = track.clips.last {
                 ClipMIDIShareButton(clip: clip, project: store.project)
+                NavigationLink {
+                    MusicClipsView()
+                } label: {
+                    Label("Echoel Layer · Reel", systemImage: "film")
+                        .frame(minHeight: Theme.Size.touch)
+                }
+                .disabled(unavailable || work != nil || take != nil)
+                .accessibilityIdentifier("studio.rhythm.layerReel")
+                .accessibilityHint("Open Film Director to export a local reel from the arrangement.")
             }
             if selection != nil, let original = store.project.track(source), WorldKit.canAppend(to: original) {
                 Button("Return to " + original.name) { selection = nil }
@@ -257,7 +282,8 @@ struct WorldRhythmView: View {
                 if add {
                     let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                     defer { try? FileManager.default.removeItem(at: staging) }
-                    let kit = try await WorldRhythmRender.worker.prepare(tone: settings.tone, in: staging)
+                    let kit = try await WorldRhythmRender.worker.prepare(tone: settings.tone, in: staging,
+                                                                        breakBeat: settings.breakBeat)
                     try Task.checkCancellation()
                     guard token == request, !unavailable, choices == settings else { return }
                     let track = TrackID()
@@ -270,7 +296,8 @@ struct WorldRhythmView: View {
                 } else {
                     let bpm = original.tempoMap.bpm(at: start)
                     let audio = try await WorldRhythmRender.worker.listen(clip: clip, bpm: bpm, tone: settings.tone,
-                                                                          spatial: settings.spatial, expression: settings.bend)
+                                                                          spatial: settings.spatial, expression: settings.bend,
+                                                                          breakBeat: settings.breakBeat)
                     try Task.checkCancellation()
                     guard token == request, !unavailable, generation == store.documentGeneration,
                           choices == settings, original == store.project else { return }

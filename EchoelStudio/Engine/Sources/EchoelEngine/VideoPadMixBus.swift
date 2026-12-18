@@ -13,16 +13,10 @@ public final class VideoPadMixBus: Sendable {
         latched.store(coordinates.load(ordering: .acquiring), ordering: .relaxed)
     }
 
-    private let sources: [(TrackID, MediaID)]
+    public let sources: [VideoPadMixSource]
 
     public init?(tracks: [TrackID], project: Project, pose: VideoPadBlend) {
-        guard (2...VideoPadBlend.limit).contains(tracks.count), Set(tracks).count == tracks.count else { return nil }
-        let resolved = tracks.compactMap { id -> (TrackID, MediaID)? in
-            guard let track = project.track(id), let audio = track.instrument.sample,
-                  VideoPadPlan.source(for: track, in: project) != nil else { return nil }
-            return (id, audio)
-        }
-        guard resolved.count == tracks.count else { return nil }
+        guard let resolved = VideoPadMixSource.selection(tracks, in: project) else { return nil }
         sources = resolved
         move(pose)
         latch()
@@ -40,9 +34,9 @@ public final class VideoPadMixBus: Sendable {
     }
 
     public func matches(_ project: Project) -> Bool {
-        sources.allSatisfy { id, sample in
-            guard let track = project.track(id), track.instrument.sample == sample else { return false }
-            return VideoPadPlan.source(for: track, in: project) != nil
+        sources.allSatisfy { source in
+            guard let track = project.track(source.track) else { return false }
+            return VideoPadMixSource(track, in: project) == source
         }
     }
 
@@ -62,7 +56,7 @@ public final class VideoPadMixBus: Sendable {
     }
 
     func lane(for id: TrackID) -> Lane? {
-        guard let index = sources.firstIndex(where: { $0.0 == id }) else { return nil }
+        guard let index = sources.firstIndex(where: { $0.track == id }) else { return nil }
         return Lane(bus: self, index: index, count: sources.count)
     }
 }

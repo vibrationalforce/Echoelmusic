@@ -71,6 +71,68 @@ final class VideoPadMixTests: XCTestCase {
         }
     }
 
+    private func withPercussion(_ original: Project, breath: Bool = false) throws -> Project {
+        var project = original
+        let audio = MediaID()
+        let file = MediaFile(id: audio, name: "Break", path: WorldKit.path(audio: audio),
+                             frameCount: 48_000, sampleRate: WorldKit.sampleRate)
+        let slices = (0..<8).map { SampleSlice(start: $0 * 6_000) }
+        let pattern = Clip(name: "Break Beat", length: 3_840, notes: [Note(pitch: 64, start: 0, length: 240)])
+        for command in try WorldKit.commands(file: file, slices: slices, clip: pattern, at: 0,
+                                             track: TrackID(), body: breath, spatial: true, expression: true) {
+            try command.apply(to: &project)
+        }
+        return project
+    }
+
+    func testPercussionOnlyCornerKeepsMovingPictureAndSeparateSpatialAutomation() async throws {
+        let project = try withPercussion(song(count: 2))
+        let ids = [project.tracks[0].id, project.tracks[2].id, project.tracks[1].id]
+        var pass = try VideoPadMixTake(tracks: ids, in: project)
+        XCTAssertTrue(pass.add(.corner(1), at: 0))
+        XCTAssertTrue(pass.add(.corner(1), at: 1_920))
+        XCTAssertTrue(pass.add(.corner(2), at: 2_880))
+        XCTAssertTrue(pass.add(.corner(2), at: 3_840))
+        let commands = try pass.commands(in: project, film: true)
+        try await MainActor.run {
+            let store = ProjectStore(project: project)
+            try store.perform(commands, title: "Mixed pads")
+            let edited = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+            XCTAssertEqual(edited.automation.count, project.automation.count + 3)
+            for lane in project.automation { XCTAssertTrue(edited.automation.contains(lane)) }
+            let kit = try XCTUnwrap(edited.automation(for: .volume(ids[1])))
+            XCTAssertEqual(kit.value(atPosition: 960), project.tracks[2].mixer.volumeDB)
+            XCTAssertEqual(kit.value(atPosition: 3_600), MixerStrip.volumeRange.lowerBound)
+            XCTAssertEqual(VideoPlan.shot(in: edited, atSeconds: 0.6)?.media, project.media[0].id)
+            XCTAssertEqual(VideoPlan.shot(in: edited, atSeconds: 1.4)?.media, project.media[2].id)
+            for frame in 0..<48 {
+                XCTAssertNotNil(VideoPlan.shot(in: edited, atSeconds: Double(frame) / 30), "frame \(frame)")
+            }
+            store.undo()
+            XCTAssertEqual(store.project, project)
+        }
+    }
+
+    func testPercussionRequiresAPictureAndProtectsBreathRoutesAndMutedFootage() throws {
+        var song = try withPercussion(song(count: 1))
+        let twoKits = try withPercussion(song)
+        XCTAssertThrowsError(try VideoPadMixTake(tracks: twoKits.tracks.dropFirst().map(\.id), in: twoKits))
+        let mapped = try withPercussion(song, breath: true)
+        XCTAssertThrowsError(try VideoPadMixTake(tracks: mapped.tracks.map(\.id), in: mapped)) {
+            XCTAssertEqual($0 as? VideoPadMixTake.Failure, .protected)
+        }
+        song.tracks[0].mixer.isMuted = true
+        var pass = try VideoPadMixTake(tracks: song.tracks.map(\.id), in: song)
+        XCTAssertTrue(pass.add(.corner(1), at: 0))
+        XCTAssertTrue(pass.add(.corner(1), at: 960))
+        XCTAssertThrowsError(try pass.commands(in: song, film: true)) {
+            XCTAssertEqual($0 as? VideoPadMixTake.Failure, .silent)
+        }
+        XCTAssertEqual(try pass.commands(in: song, film: false).count, 2)
+        song.tracks[1].instrument.slices = [SampleSlice(start: 0)]
+        XCTAssertThrowsError(try VideoPadMixTake(tracks: song.tracks.map(\.id), in: song))
+    }
+
     func testRejectsDuplicateSourcesAndExistingFaderMoves() throws {
         var project = song(count: 2)
         let a = project.tracks[0].id, b = project.tracks[1].id

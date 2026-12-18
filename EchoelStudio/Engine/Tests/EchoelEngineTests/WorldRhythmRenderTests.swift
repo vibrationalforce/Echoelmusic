@@ -5,6 +5,32 @@ import Foundation
 import XCTest
 
 final class WorldRhythmRenderTests: XCTestCase {
+    func testBreakBeatBakesOnlyTheThreeDrumLayersAndPreviewsAllEightBars() throws {
+        let dry = try WorldRhythmRender(tone: 0)
+        let kit = try WorldRhythmRender(tone: 0, breakBeat: true)
+        let samples = kit.buffer.copyFrames()
+        let plain = dry.buffer.copyFrames()
+        XCTAssertEqual(dry.slices, kit.slices)
+        XCTAssertEqual(samples, try WorldRhythmRender(tone: 0, breakBeat: true).buffer.copyFrames())
+        XCTAssertTrue(samples.allSatisfy { $0.isFinite && abs($0) <= 1 })
+        let edges = kit.slices.map(\.start) + [samples.count]
+        for index in kit.slices.indices {
+            let range = edges[index]..<edges[index + 1]
+            XCTAssertEqual(samples[range] != plain[range], [2, 4, 5].contains(index))
+            XCTAssertEqual(samples[range].first, 0)
+            XCTAssertEqual(samples[range].last, 0)
+        }
+        let clip = WorldRhythm.breakBeat.clip(part: .phrase, seed: 155)
+        let take = try kit.audition(clip: clip, bpm: 150, spatial: true, expression: true)
+        XCTAssertEqual(take.frameCount, 614_400)
+        let frames = take.copyFrames()
+        XCTAssertTrue(frames.allSatisfy { $0.isFinite && abs($0) <= 0.851 })
+        for bar in 0..<8 {
+            let first = bar * 76_800 * 2
+            XCTAssertTrue(frames[first..<(first + 153_600)].contains { abs($0) > 0.01 })
+        }
+    }
+
     func testRealKitIsWrittenInPadOrderAndPlaysAgainAfterCodecRoundTrip() throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temp) }

@@ -1613,7 +1613,7 @@ public final class EngineCore: @unchecked Sendable {
     }
 
     /// On a loop, seek or Session switch the clip is replaced, but a performer may
-    /// already have moved a member wheel or be holding an overdub. Only video pads
+    /// already have moved a member wheel or be holding an overdub. Expressive pads
     /// have a separate bank. Arps and a shared MIDI output still need the full sweep.
     private func releasedPadScore(_ slot: Int) -> Bool {
         guard devices[slot] == .sampler, slot != noteOutHeard, !arps.isOn(slot),
