@@ -69,6 +69,41 @@ final class PitchTextureBakeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(size, first.frameCount * 2 * 4, "two channels of 32-bit float")
     }
 
+    func testSelectedNotePreviewFindsLaterEditOnOriginalSampleClock() throws {
+        let start = Int(11 * rate)
+        let end = start + Int(0.75 * rate)
+        let original = try XCTUnwrap(SampleBuffer(samples: tone(220, seconds: 13), sampleRate: rate))
+        let region = Int(rate)..<Int(13 * rate), note = start..<end
+        let move = RegionBaking.NoteMove(start: start, length: end - start, cents: 700)
+        let bake = RegionBaking(source: MediaID(), sourceOffset: region.lowerBound,
+                                 pitchCorrection: .init(strength: 0, notes: [move]))
+        let selected = try XCTUnwrap(PitchTextureBake.notePreviewRange(region: region, note: note, sampleRate: rate))
+        XCTAssertEqual(selected, (start - 12_000)..<(end + 12_000))
+        let result = try XCTUnwrap(PitchTextureBake.renderNotePreview(of: original, region: region, note: note,
+                                                                    bake: bake, context: MusicalContext()))
+        let target = 220 * pow(2, 700.0 / 1_200)
+        XCTAssertEqual(result.frameCount, selected.count)
+        XCTAssertEqual(hertz(result.left, from: 18_000, to: 42_000), target, accuracy: target * 0.004)
+        XCTAssertEqual(hertz(result.left, from: 1_000, to: 8_000), 220, accuracy: 1)
+        XCTAssertEqual(hertz(result.left, from: 50_000, to: 58_000), 220, accuracy: 1)
+        XCTAssertNil(PitchTextureBake.renderNotePreview(of: original, region: 0..<region.upperBound, note: note,
+                                                        bake: bake, context: MusicalContext()))
+        XCTAssertNil(PitchTextureBake.renderNotePreview(of: original, region: region, note: note,
+                                                        bake: bake, context: MusicalContext(), isCancelled: { true }))
+    }
+
+    func testSelectedNotePreviewClipsContextAndRejectsNoOverlap() {
+        let region = 100..<1_000
+        XCTAssertEqual(PitchTextureBake.notePreviewRange(region: region, note: 99..<101, sampleRate: rate), region)
+        XCTAssertEqual(PitchTextureBake.notePreviewRange(region: region, note: 999..<1001, sampleRate: rate), region)
+        XCTAssertNil(PitchTextureBake.notePreviewRange(region: region, note: 20..<100, sampleRate: rate))
+        XCTAssertNil(PitchTextureBake.notePreviewRange(region: region, note: 300..<301, sampleRate: .infinity))
+        let nearLimit = (Int.max - 500_000)..<Int.max
+        let cap = PitchTextureBake.notePreviewRange(region: nearLimit, note: nearLimit, sampleRate: rate)
+        XCTAssertEqual(cap?.count, 384_000)
+        XCTAssertEqual(cap?.lowerBound, nearLimit.lowerBound)
+    }
+
     /// The pitch editor's notes are frames of the original: the render, handed the stretch from
     /// the bake's first frame, moves each at its place in it, after the correction toward the key.
     /// At strength 0 only the moves sound, and the rest of the stretch keeps its pitch.

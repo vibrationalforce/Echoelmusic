@@ -13,6 +13,40 @@ public enum PitchTextureBake {
     /// The longest preview, in seconds: what the page plays before it bakes.
     public static let previewSeconds = 8.0
 
+    /// Bounded selected-note preview on the original file's sample clock. A short amount of
+    /// context makes notes easy to find even well after the ordinary first-eight-seconds preview.
+    /// This does not move notes in time or change the project's audio.
+    public static func notePreviewRange(region: Range<Int>, note: Range<Int>,
+                                        sampleRate: Double) -> Range<Int>? {
+        guard sampleRate.isFinite, (8_000...192_000).contains(sampleRate),
+              region.lowerBound >= 0, note.lowerBound >= 0 else { return nil }
+        let first = Swift.max(region.lowerBound, note.lowerBound)
+        let last = Swift.min(region.upperBound, note.upperBound)
+        guard first < last else { return nil }
+        let context = Int(sampleRate * 0.25)
+        let limit = Int(sampleRate * previewSeconds)
+        let start = first - Swift.min(first - region.lowerBound, context)
+        let end = last + Swift.min(region.upperBound - last, context)
+        return start..<(start + Swift.min(end - start, limit))
+    }
+
+    /// Build only an offline listen buffer surrounding the selected note. No source, mixer,
+    /// stream, export, or transport is changed. State begins inside this short preview; this
+    /// function does not promise full-bake equivalence for context-dependent effects.
+    public static func renderNotePreview(of original: SampleBuffer, region: Range<Int>, note: Range<Int>,
+                                         bake: RegionBaking, context: MusicalContext,
+                                         isCancelled: () -> Bool = { false }) -> OfflineBake.Audio? {
+        guard !isCancelled(), region.lowerBound == bake.sourceOffset,
+              region.upperBound <= original.frameCount,
+              let range = notePreviewRange(region: region, note: note, sampleRate: original.sampleRate),
+              let audio = excerpt(of: original, offset: range.lowerBound, length: range.count)
+        else { return nil }
+        var preview = bake
+        preview.sourceOffset = range.lowerBound
+        return render(audio, sampleRate: original.sampleRate, bake: preview, context: context,
+                      isCancelled: isCancelled)
+    }
+
     /// The pitch correction's targets: the song's key and scale in its tone system, at its concert
     /// pitch — the insert's own reading (`EffectKernel`'s pitch correction).
     public static func correctorSettings(for context: MusicalContext,
