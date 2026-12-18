@@ -1,0 +1,19 @@
+# Video Sampler · internal iPhone checks
+
+Begin in a copy of a song. Use **EchoelAI → Film Director → Video Sampler** to create a track, or **Sound → Sampler → Video Sampler** to replace the current sample. Open **Space and body** for mapping. Choose a clip from Photos, Files, the project, or **Record Video with Sound**. Filming temporarily pauses camera pulse.
+
+**Record**, play the pads, **Stop**, then **Create Film from Pads**. Review the new top picture track in Arrange. Use **Music Clips** to pick an excerpt or **Export Arrangement** for the mix. Recreate the film after changing the MIDI notes. Undo the previous film first if it should disappear. The full imported movie remains in the song package, including any unused footage.
+
+## What to compare
+
+- Use two distinct sounds with identifiable picture changes. The sample covers up to 30 seconds from movie time zero. Quarter notes at 150 BPM start 19,200 audio frames apart at 48 kHz. A sixteenth is 4,800 audio frames and three 30 fps movie frames. Check sixteen successive sixteenths for drift and out-of-slice flashes. Check variable-frame-rate phone video, vertical orientation, one muted channel, phase cancellation, silent movies, cancellation mid-import and insufficient memory.
+- Use two MPE member channels on notes 36 and 37. Bend each, change CC74 and pressure, switch tracks, unplug, reconnect, then replay at centre. Repeat with the one-shot setting, reverse, session launch, count-in and loop recording. Test the Silence button with a held finger and hardware notes. Check for hanging voices and inherited bends.
+- Clip notes retain member bends. Choose **Keep original MIDI performance** before recording to retain the hardware performance separately, including member pressure and slide. Touch pressure is live. Repeated notes at the same pitch use Studio's existing merged-key policy. Mono voices play through the spatial mixer. The original film is never modified.
+- Test headphone monitoring at a low level. Check the three position axes, one static object, a timed point and Undo. Compare stereo, ADM object movement and IAMF playback with a compatible decoder. Moving stereo pan and an authored spatial position are different controls.
+- Check no sensor is started by import. Map pulse, breath or phone movement to pan, lose the source, then reconnect. The local framing follows the route. No live bio framing should appear on the connected projector. Check that projecting requires a new action after disconnect, background or a song switch. Check Reduce Motion, Still, Dim Flashing Lights, Low Flicker, VoiceOver and large text.
+- The stage follows the latest sounding voice, including the release. The editable film uses the latest attack, returns to the underlying video after the gate, and samples reverse or pitch motion as 30 fps cuts. Live zoom, particles, freeze and stutter stay in the monitor. Each film operation accepts up to 960 edits. Use a smaller arrangement loop for a dense passage.
+- Run a 15-minute performance with a wired output. Record device, OS, sample rate, buffer, render load, missed callbacks, memory pressure and thermal state. Compare with the same song without live picture. Repeat on Bluetooth and external video. Verify that dropping a preview never stops the audio. Check an existing song and the separate sampler AU extension for ordinary playback.
+
+## Verification before a TestFlight candidate
+
+Run all three package suites, Studio integration checks and the unsigned simulator media probe at the same revision. The media probe exercises real MP4 import, refusal of silent input, audio and cursor checks, picture decoding, Undo, save and reopen, reordering and export. Verify the signed app and AU extension separately when building an internal candidate. Store device observations against the actual installed build. An unsigned probe does not establish hardware performance or distribution.

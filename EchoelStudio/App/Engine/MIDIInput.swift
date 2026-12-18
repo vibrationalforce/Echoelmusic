@@ -10,10 +10,35 @@ import os
 /// Where live MIDI goes: the engine core that is playing and the slot of the track that plays
 /// along. Read on the MIDI thread, written on the main thread.
 final class LiveRouter: Sendable {
+    /// An exact binding prevents a late expression from an old sample, or from a reused
+    /// engine slot, affecting the picture after a replacement.
+    struct VideoPads: Equatable, Sendable {
+        let track: TrackID
+        let sample: MediaID
+        let count: Int
+        let generation: Int
+
+        init?(track: Track?, in project: Project, generation: Int) {
+            guard let track, VideoPadPlan.source(for: track, in: project) != nil,
+                  let id = track.instrument.sample, let pads = track.instrument.slices else { return nil }
+            self.track = track.id
+            sample = id
+            count = pads.count
+            self.generation = generation
+        }
+    }
+
+    /// The frame loop copies a small value. No rendering, dispatch or decoding on a MIDI callback.
+    func videoPadSignal() -> VideoPadSignal? {
+        target.withLock { $0.videoMonitor?.signal }
+    }
+
     private struct Target: @unchecked Sendable {
         var core: EngineCore?
         var slot: Int?
         var directSynthSlots: Set<Int> = []
+        var videoPads: VideoPads?
+        var videoMonitor: VideoPadMonitor?
         /// The held keys, each with the slot and the pitch it sounds: a key released after the
         /// live track changed still ends the note it started.
         var keys = LiveKeys()
@@ -37,6 +62,7 @@ final class LiveRouter: Sendable {
         let data2: UInt8
         var owner: UInt64 = 0
         var noteControl: LoopRecording.NoteControl?
+        var source: UInt8 = 0
     }
 
     /// Nil while nothing records. The MIDI thread appends; never the render thread.
@@ -117,11 +143,15 @@ final class LiveRouter: Sendable {
 
     /// `lock` maps each key to the pitch it plays (`LiveKeys.lock(for:instrument:)`); nil plays every
     /// key as itself. A held key keeps the pitch it struck when the lock changes.
-    func set(core: EngineCore?, slot: Int?, lock: [UInt8]?, directSynthSlots: Set<Int>) {
+    func set(core: EngineCore?, slot: Int?, lock: [UInt8]?, directSynthSlots: Set<Int>, videoPads: VideoPads? = nil) {
         target.withLock { (state: inout Target) in
             // Another core has none of the old one's notes; the same core keeps them to release.
             if state.core !== core { state = Target() }
             state.core = core
+            if state.slot != slot || state.videoPads != videoPads {
+                state.videoPads = videoPads
+                state.videoMonitor = videoPads.map { VideoPadMonitor(count: $0.count) }
+            }
             state.slot = slot
             state.directSynthSlots = directSynthSlots
             state.keys.lock = lock
@@ -169,6 +199,9 @@ final class LiveRouter: Sendable {
             guard let core = state.core, let held = state.keys.held(source: source, channel: channel, key: key, owner: owner),
                   state.directSynthSlots.contains(held.slot) else { return false }
             core.applyLiveNoteExpression(expression, slot: held.slot, pitch: held.pitch, owner: owner)
+            if held.slot == state.slot {
+                state.videoMonitor?.express(expression, pitch: held.pitch, owner: owner)
+            }
             let control: LoopRecording.NoteControl
             switch expression {
             case .pitchBend(let value): control = .bend(value)
@@ -178,7 +211,7 @@ final class LiveRouter: Sendable {
             }
             capture.withLock { events in
                 events?.append(Captured(sample: core.positionSample, played: core.playedFrames, status: 0, data1: held.pitch,
-                                        data2: 0, owner: owner, noteControl: control))
+                                        data2: 0, owner: owner, noteControl: control, source: source))
             }
             return true
         }
@@ -204,7 +237,10 @@ final class LiveRouter: Sendable {
                 // A note plays as the held keys decide, and the take keeps what was heard.
                 for note in decided.notes {
                     core.playLive(slot: note.slot, status: note.status, note.pitch, note.velocity,
-                                  noteOwner: note.velocity > 0 ? noteOwner : 0)
+                                  noteOwner: note.velocity > 0 ? noteOwner : 0, source: source)
+                    if note.slot == state.slot {
+                        state.videoMonitor?.receive(source: source, status: note.status, note.pitch, note.velocity, owner: noteOwner)
+                    }
                 }
                 struck = decided.notes.contains { $0.velocity > 0 }
             } else if kind == 0xA0 {
@@ -212,19 +248,23 @@ final class LiveRouter: Sendable {
                 // latched, in the slot the press went to, whatever is live now. A key that is up
                 // presses on the live slot, at the pitch the key would sound. Takes keep no pressure.
                 if let held = state.keys.held(source: source, channel: status & 0x0F, key: data1, owner: noteOwner) {
-                    core.playLive(slot: held.slot, status: status, held.pitch, data2)
+                    core.playLive(slot: held.slot, status: status, held.pitch, data2, source: source)
+                    if held.slot == state.slot {
+                        state.videoMonitor?.receive(source: source, status: status, held.pitch, data2)
+                    }
                 } else if let slot = decided.slot {
-                    core.playLive(slot: slot, status: status, state.keys.pitch(forKey: data1), data2)
+                    core.playLive(slot: slot, status: status, state.keys.pitch(forKey: data1), data2, source: source)
                 }
                 return
             } else {
                 guard let slot = decided.slot else { return }
-                core.playLive(slot: slot, status: status, data1, data2)
+                core.playLive(slot: slot, status: status, data1, data2, source: source)
+                state.videoMonitor?.receive(source: source, status: status, data1, data2)
                 var others = decided.alsoReleased
                 while others != 0 {
                     let other = others.trailingZeroBitCount
                     others &= others - 1
-                    core.playLive(slot: other, status: status, data1, data2)
+                    core.playLive(slot: other, status: status, data1, data2, source: source)
                 }
                 guard kind == 0xB0 || kind == 0xE0 else { return }
             }
@@ -234,10 +274,10 @@ final class LiveRouter: Sendable {
                 guard events != nil else { return }
                 if isNote {
                     for note in decided.notes {
-                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner))
+                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner, source: source))
                     }
                 } else {
-                    events?.append(Captured(sample: sample, played: played, status: status, data1: data1, data2: data2))
+                    events?.append(Captured(sample: sample, played: played, status: status, data1: data1, data2: data2, source: source))
                 }
             }
         }
@@ -252,22 +292,37 @@ final class LiveRouter: Sendable {
     /// another keyboard still holds keeps sounding — and a take records the offs, as it would
     /// the keyboard's own (Codex handover S5).
     func releaseSource(_ source: UInt8) {
-        releaseKeys { $0.releaseNext(source: source) }
+        releaseKeys(disconnecting: source) { $0.releaseNext(source: source) }
     }
 
-    private func releaseKeys(_ next: (inout LiveKeys) -> LiveKeys.Output?) {
+    private func releaseKeys(disconnecting source: UInt8? = nil, _ next: (inout LiveKeys) -> LiveKeys.Output?) {
         target.withLock { (state: inout Target) in
             let core = state.core
             let sample = core?.positionSample ?? 0
             let played = core?.playedFrames ?? 0
             while let output = next(&state.keys) {
                 guard let core else { continue }
-                for note in output { core.playLive(slot: note.slot, status: note.status, note.pitch, note.velocity) }
+                for note in output {
+                    core.playLive(slot: note.slot, status: note.status, note.pitch, note.velocity, source: source ?? 0)
+                    if note.slot == state.slot {
+                        state.videoMonitor?.receive(source: source ?? 0, status: note.status, note.pitch, note.velocity)
+                    }
+                }
                 capture.withLock { events in
                     guard events != nil else { return }
                     for note in output {
-                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity))
+                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, source: source ?? 0))
                     }
+                }
+            }
+            if let source {
+                // A port can have left expression on several tracks. Order one reset after its
+                // releases and before any reconnect, even with no track in focus and no held key.
+                state.videoMonitor?.disconnect(source)
+                core?.resetVideoPadSource(source: source)
+                capture.withLock { events in
+                    events?.append(Captured(sample: sample, played: played, status: 0, data1: 0, data2: 0,
+                                            noteControl: .videoPadDisconnect, source: source))
                 }
             }
         }

@@ -298,6 +298,9 @@ public struct SampleSlices: Equatable, Sendable {
     public static let none = SampleSlices()
     public static let defaultFirstNote: UInt8 = 36
 
+    /// Only a sampler backed by a verified video link consumes MPE and publishes a cursor.
+    /// A conventional sliced break and a host-loaded AU sample keep their existing behaviour.
+    public var videoPads = false
     public private(set) var count = 0
     public private(set) var firstNote = SampleSlices.defaultFirstNote
     /// Frames of the sample, per slice: where it starts and where it stops (exclusive).
@@ -464,6 +467,30 @@ public struct Sampler: Sendable {
         return voice.isActive && voice.isHeld && voice.startOrder == handle.order
     }
 
+    /// Render thread, addressed by the generation of a voice. A stale release or expression
+    /// after a voice steal can never reach a note played on another member channel.
+    public mutating func expressVideoPad(_ handle: SamplerVoiceHandle, semitones: Float,
+                                         pressure: Float, slide: Float) {
+        guard slices.videoPads, isHolding(handle), semitones.isFinite, pressure.isFinite, slide.isFinite else { return }
+        voices[handle.index].express(semitones: Swift.min(50, Swift.max(-50, semitones)),
+                                     pressure: Swift.min(1, Swift.max(0, pressure)),
+                                     slide: Swift.min(1, Swift.max(-1, slide)))
+    }
+
+    /// Latest sounding pad wins. The source cursor includes tuning, MPE, reverse, release and
+    /// retriggers. A newly stolen voice still fading its predecessor has not started yet.
+    public var videoPadPosition: (index: Int, frame: Int)? {
+        guard slices.videoPads else { return nil }
+        var result: (index: Int, frame: Int)?
+        var newest: UInt64 = 0
+        for voice in voices where voice.startOrder >= newest {
+            guard let frame = voice.sourceFrame, let index = slices.slice(for: voice.pitch) else { continue }
+            newest = voice.startOrder
+            result = (index, frame)
+        }
+        return result
+    }
+
     /// Releases the one note `handle` started, and no other voice of the same pitch. A handle
     /// whose voice has moved on does nothing. A one-shot plays out, as with `noteOff(pitch:)`.
     public mutating func noteOff(_ handle: SamplerVoiceHandle) {
@@ -502,9 +529,10 @@ public struct Sampler: Sendable {
             step = (end - start) / Float(buffer.count)
             levelNow = end
         }
+        let glide = levelGlide
         voices.withUnsafeMutableBufferPointer { all in
             for i in all.indices where all[i].isActive {
-                all[i].render(into: buffer, sample: sample, level: start, step: step)
+                all[i].render(into: buffer, sample: sample, level: start, step: step, glide: glide)
             }
         }
     }
@@ -530,6 +558,44 @@ struct SamplerVoice: Sendable {
     var envelope: Envelope
     private var position: Double = 0
     private var increment: Double = 0
+    private var baseIncrement: Double = 0
+    private var bend: Float = 0
+    private var pressure: Float = 0, targetPressure: Float = 0
+    private var slide: Float = 0, targetSlide: Float = 0
+    private var low: Float = 0
+    private var coloured = false
+
+    var sourceFrame: Int? {
+        guard envelope.isActive, fadeLeft == 0, position <= Double(last) else { return nil }
+        return Int(mirror >= 0 ? Swift.max(0, mirror - position) : position)
+    }
+
+    mutating func express(semitones: Float, pressure: Float, slide: Float) {
+        if semitones != bend {
+            let shifted = baseIncrement * Double(exp2f(semitones / 12))
+            if shifted.isFinite, shifted > 0 { increment = shifted }
+            bend = semitones
+        }
+        targetPressure = pressure
+        targetSlide = slide
+        if pressure != 0 || slide != 0 { coloured = true }
+    }
+
+    /// Smoothed high-frequency attenuation below centre and emphasis above. At neutral this is a
+    /// bit-identical bypass. Pressure has the same +3 dB ceiling as the synth.
+    @inline(__always)
+    private mutating func colour(_ input: Float, glide: Float) -> Float {
+        pressure += (targetPressure - pressure) * glide
+        slide += (targetSlide - slide) * glide
+        low += (input - low) * 0.125
+        let amount = slide < 0 ? slide : 0.35 * slide
+        let result = (input + (input - low) * amount) * (1 + 0.41253754 * pressure)
+        if !low.isFinite || Swift.abs(low) < 1e-20 { low = 0 }
+        if targetPressure == 0, targetSlide == 0, pressure < 1e-6, Swift.abs(slide) < 1e-6 {
+            coloured = false
+        }
+        return result.isFinite ? result : 0
+    }
     private var gain: Float = 0
     /// A stolen voice first fades out what it was playing — its read position would jump, a
     /// click (ultra-audit A9) — and starts the new note when the fade has run: `fadeLeft` frames
@@ -538,6 +604,8 @@ struct SamplerVoice: Sendable {
     private var fadePosition: Double = 0
     private var fadeIncrement: Double = 0
     private var fadeGain: Float = 0
+    private var fadeTone: Float = 0
+    private var fadeLow: Float = 0
     /// The stretch of the sample the note plays — the whole sample, or one slice — as the last
     /// frame it may read, and the frame a backwards note mirrors its reads around (−1: forwards).
     /// The stolen note's own, while it fades.
@@ -567,7 +635,9 @@ struct SamplerVoice: Sendable {
             fadeLeft = Self.stealFadeFrames
             fadePosition = position
             fadeIncrement = self.increment
-            fadeGain = gain * envelope.level
+            fadeGain = gain * envelope.level * (1 + 0.41253754 * pressure)
+            fadeTone = coloured ? (slide < 0 ? slide : 0.35 * slide) : 0
+            fadeLow = low
             fadeLast = last
             fadeMirror = mirror
         }
@@ -578,6 +648,14 @@ struct SamplerVoice: Sendable {
         isHeld = true
         startOrder = order
         self.increment = increment.isFinite && increment > 0 ? increment : 1
+        baseIncrement = self.increment
+        bend = 0
+        pressure = 0
+        targetPressure = 0
+        slide = 0
+        targetSlide = 0
+        low = 0
+        coloured = false
         position = Double(start)
         let v = Float(Swift.min(velocity, 127)) / 127
         gain = v * v
@@ -609,7 +687,7 @@ struct SamplerVoice: Sendable {
 
     /// Frame `i` of `buffer` plays at `level + step × i`.
     @inline(__always)
-    mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, sample: SampleBuffer, level: Float, step: Float) {
+    mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, sample: SampleBuffer, level: Float, step: Float, glide: Float = 0.005) {
         let last = Swift.min(self.last, sample.frameCount - 1)
         var first = buffer.startIndex
         if fadeLeft > 0 {
@@ -622,7 +700,14 @@ struct SamplerVoice: Sendable {
                     fadeLeft = 0
                     break
                 }
-                let value = Self.read(sample, fadePosition, mirror: fadeMirror, last: fadeLast)
+                var value = Self.read(sample, fadePosition, mirror: fadeMirror, last: fadeLast)
+                // Keep the old note's CC74 shelf and filter history throughout its tail.
+                if fadeTone != 0 {
+                    fadeLow += (value - fadeLow) * 0.125
+                    value += (value - fadeLow) * fadeTone
+                    if !fadeLow.isFinite || Swift.abs(fadeLow) < 1e-20 { fadeLow = 0 }
+                    if !value.isFinite { value = 0 }
+                }
                 let ramp = Float(fadeLeft) / Float(Self.stealFadeFrames)
                     * Float(Swift.min(1, (Double(fadeLast) - fadePosition) * fadeEndScale))
                 buffer[first] += value * fadeGain * ramp * (level + step * Float(first - buffer.startIndex))
@@ -642,7 +727,8 @@ struct SamplerVoice: Sendable {
                 silence()
                 return
             }
-            let value = Self.read(sample, position, mirror: mirror, last: last)
+            var value = Self.read(sample, position, mirror: mirror, last: last)
+            if coloured { value = colour(value, glide: glide) }
             let toEnd = Float(Swift.min(1, (Double(last) - position) * endScale))
             buffer[i] += value * envelope.next() * gain * toEnd * (level + step * Float(i - buffer.startIndex))
             position += increment

@@ -265,7 +265,7 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr569",
-        "found": "entry=App/Views/SoundPanel.swift:234 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests",
+        "found": "entry=App/Views/SoundPanel.swift:240 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests",
         "remaining": ""
       },
       "dimensions": {
@@ -335,7 +335,7 @@
       "entry_pin": {
         "verdict": "PARTIAL",
         "tree": "pr601",
-        "found": "entry=App/Views/SoundPanel.swift:215 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test",
+        "found": "entry=App/Views/SoundPanel.swift:221 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test",
         "remaining": ""
       },
       "dimensions": {
@@ -6467,7 +6467,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:105, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
+        "found": "door=App/Views/SoundPanel.swift:111, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-131",
@@ -6682,7 +6682,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:302, App/Views/SoundPanel.swift:311",
+        "found": "door=App/Views/SoundPanel.swift:308, App/Views/SoundPanel.swift:317",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-135",
@@ -8129,7 +8129,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:169, App/Views/SoundPanel.swift:446",
+        "found": "door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:175, App/Views/SoundPanel.swift:452",
         "remaining": "SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone."
       },
       "id": "ST-164",

@@ -537,6 +537,7 @@ public struct EngineSnapshot: Sendable {
             if let buffer = lane.sample, let cut = track.instrument.slices, !cut.isEmpty {
                 lane.slices = SampleSlices(starts: cut.map(\.start), frameCount: buffer.frameCount,
                                            tunes: cut.map { Float($0.tune) }, reversed: cut.map(\.reverse))
+                lane.slices.videoPads = VideoPadPlan.source(for: track, in: project) != nil
             }
             // Whatever engine plays: switching to the wavetable mid-song finds its table there.
             if device == .synth { lane.wavetable = track.instrument.wavetable.flatMap { wavetables[$0] } }

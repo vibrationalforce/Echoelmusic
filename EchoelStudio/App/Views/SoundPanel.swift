@@ -52,6 +52,12 @@ struct SoundPanel: View {
                     namedChoice(.drumsTomModel)
                     deviceFields(.drums)
                 case .sampler:
+                    NavigationLink {
+                        VideoSamplerView(destination: track.id)
+                    } label: {
+                        Label("Video Sampler", systemImage: "film.stack").frame(minHeight: Theme.Size.touch)
+                    }
+                    .accessibilityIdentifier("studio.sound.videoSampler")
                     samplerControls
                 case .synth:
                     synthControls

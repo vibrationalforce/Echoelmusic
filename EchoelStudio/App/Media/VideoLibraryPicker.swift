@@ -46,7 +46,13 @@ struct VideoLibraryPicker: UIViewControllerRepresentable {
             // copied there, and the copy goes to the main actor once.
             provider.loadFileRepresentation(forTypeIdentifier: type) { @Sendable [weak self] url, _ in
                 let kept = url.flatMap(VideoLibraryPicker.keep)
-                Task { @MainActor [weak self] in self?.finish(kept) }
+                Task { @MainActor [weak self] in
+                    guard let self, !self.answered else {
+                        if let kept { try? FileManager.default.removeItem(at: kept) }
+                        return
+                    }
+                    self.finish(kept)
+                }
             }
         }
 

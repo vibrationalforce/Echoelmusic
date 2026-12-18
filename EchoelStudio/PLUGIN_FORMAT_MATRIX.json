@@ -3,7 +3,7 @@
   "audit_date": "2026-12-12",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "2344dc1938625f8b786e05470cade74434d6c8c5",
+    "feature_matrix_blob": "24ec3d2370caa60aae0ef988ee4e2de387453c69",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-12"
   },

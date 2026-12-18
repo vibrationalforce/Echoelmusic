@@ -2190,10 +2190,13 @@ final class AudioEngine {
         slots.update(for: project)
         session.retain(Set(slots.slots.keys))
         let directSynthSlots = project.tracks.compactMap { track -> Int? in
-            guard track.kind == .instrument, track.instrument.device == .synth, track.playingArpeggio == nil else { return nil }
+            guard track.kind == .instrument, track.playingArpeggio == nil,
+                  track.instrument.device == .synth || VideoPadPlan.source(for: track, in: project) != nil else { return nil }
             return slots.slots[track.id]
         }
-        live.set(core: core, slot: liveSlot(in: project), lock: liveLock(in: project), directSynthSlots: Set(directSynthSlots))
+        live.set(core: core, slot: liveSlot(in: project), lock: liveLock(in: project), directSynthSlots: Set(directSynthSlots),
+                 videoPads: LiveRouter.VideoPads(track: liveTrackID(in: project).flatMap(project.track),
+                                                 in: project, generation: documentGeneration()))
         mpe.setSlot(liveSlot(in: project))
         plugins.sync(project, sampleRate: core.sampleRate)
         generation += 1
@@ -2305,6 +2308,12 @@ final class AudioEngine {
     func liveTrackID(in project: Project) -> TrackID? {
         if let liveTrack, project.track(liveTrack)?.kind == .instrument { return liveTrack }
         return project.tracks.first { $0.kind == .instrument }?.id
+    }
+
+    /// Only read the current slot's published value. No video work enters the render callback.
+    func videoPadPosition(for track: TrackID) -> (index: Int, frame: Int)? {
+        guard let slot = slots.slots[track] else { return nil }
+        return core?.videoPadPosition(slot: slot)
     }
 
     private func liveSlot(in project: Project) -> Int? {
