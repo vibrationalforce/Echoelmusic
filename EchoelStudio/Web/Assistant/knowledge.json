@@ -50,17 +50,17 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "48b612242a7464c51974813b98054363a6e61554",
+    "revision": "20c13f8e391f4b9a83a8ad1ae627f93dcc5433c5",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "fd4d82d1b1029241725d7ecc5173d5ae7204c90fc21b706afbd2edb4dfab46ab",
+    "sha256": "473457684f104a1a74e74d777471b9b55d2861543dcaa5057e127845b6463c6b",
     "anchor": "NavigationLink(\"Video Sampler\")",
     "title": [
       "Film, Video Sampler and Music Clips",
       "Film, Video Sampler und Musikclips"
     ],
     "summary": [
-      "In builds with Video Sampler, open Film Director, choose a movie with sound and play its pads by touch or MPE. Record and stop, then use Create Film from Pads to add an editable picture track. Use Music Clips to check your bars and preview Reels before sharing. Subtitles are separate files.",
-      "In Versionen mit Video Sampler kannst du im Film Director ein Video mit Ton wählen und die Pads per Touch oder MPE spielen. Nimm die Folge auf, stoppe und erstelle mit „Create Film from Pads“ eine editierbare Bildspur. Prüfe in Music Clips die Takte und die Vorschau, bevor du deine Reels teilst. Untertitel bleiben separate Dateien."
+      "In builds with Video Sampler, play a movie with sound by touch or MPE. In Film Director, use Create Film from Pads to turn recorded notes into editable cuts. In builds with Echoel Layer, open Music Clips and tap Render 8-bar Reel to start at the playhead bar, even without footage. Preview locally and choose Share MP4 to keep a copy. Subtitles are separate files.",
+      "In Versionen mit Video Sampler kannst du einen Film mit Ton per Touch oder MPE spielen. Mit „Create Film from Pads“ im Film Director wird aus aufgenommenen Noten ein bearbeitbarer Schnitt. In Versionen mit Echoel Layer rendert „Render 8-bar Reel“ unter Music Clips acht Takte ab dem Takt des Abspielkopfs, auch ohne Videomaterial. Prüfe die Vorschau und speichere über „Share MP4“ eine Kopie. Untertitel bleiben separate Dateien."
     ]
   },
   {
