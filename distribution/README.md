@@ -42,9 +42,10 @@ store upload, published content, signing, migration, or deployment is part of th
   preconfigured one-time test price by ID from PRICE_IDS, a JSON object keyed by offer.
   Only sk_test credentials are accepted in STRIPE_KEY. Configure STRIPE_WEBHOOK_SECRET for
   /v1/stripe-events. Subscribe to checkout.session.completed, checkout.session.async_payment_succeeded,
-  charge.refunded and charge.dispute.created. Only verified paid single-item sessions qualify.
-  Full refunds and disputes revoke that payment. Resolve partial refunds and won disputes manually
-  in this test model. A return URL cannot issue a license. Keep the existing public shop closed.
+  charge.refunded, charge.dispute.created and charge.dispute.closed. Only verified paid
+  single-item sessions qualify. A full refund blocks that payment. An open or lost dispute
+  also blocks it. A win clears the matching open dispute only. Partial refunds are recorded
+  for manual review. A return URL cannot issue a license. Keep the existing public shop closed.
 - POST /v1/apple with {"transactionId":"…"} uses a private APPLE binding. Wire apple-adapter.mjs
   on a trusted Node service to Apple's official App Store Server Library, reviewed DER root
   certificates and sandbox API credentials. SDK calls are doubled in tests. No unverified JWS
@@ -58,6 +59,58 @@ store upload, published content, signing, migration, or deployment is part of th
   is a trial period for the cached assertion, not a subscription. Refunded cached proofs may
   remain valid offline until expiry. Refresh mobile evidence once a day to renew. Never check
   entitlements in a render callback. Never interrupt a running session on network failure.
+
+## Guest stereo test
+
+The guest service is independent of the authenticated software routes above. It is an
+unpublished test for a single stereo WAV, a fixed EUR total and a German billing address.
+No user account, health data, location permission, app install or external scripts are
+needed to collect a file. Stripe Checkout handles test billing details including address.
+Use synthetic data only. The worker keeps no billing address. This is not a tax service
+or a way of establishing residence. There is no live mode.
+
+1. Use a fresh private sandbox DB and set GUEST_ORIGIN to its dedicated HTTPS origin
+   without a trailing slash. Bind GUEST_SITE privately to the files in guest-site/
+   (root index.html, guest.js and guest.css). Expose only the worker. GET /guest/
+   serves the bilingual page, with no tracking, third-party scripts or URL secrets.
+2. Upload a test WAV to a private, immutable GUEST_AUDIO object store under the lowercase
+   SHA-256 digest of the bytes. Check the digest, stereo channels and playback on ingest.
+   Provide head(key) and get(key) with size and, for get, body. Preserve purchased revisions.
+   Set GUEST_OFFER to a JSON string containing title, filename (e.g. Studio.wav), price
+   (test Stripe price ID), currency (eur), country (DE), amount (gross cents), bytes
+   (up to 64 MiB), sha256 (the object key). No customer-set price or file path is accepted.
+3. POST /v1/guest/offer with {} returns the test snapshot and version. The browser
+   generates a 256-bit key, holds it in sessionStorage and offers a private text backup.
+   Verify the file was saved before leaving. The key is transferable. Anyone with a copy
+   can collect the file. Losing it without a connected account loses guest recovery.
+   Imported keys are for retrieval only in the UI. Never send keys in a URL, a log, an
+   analytics event or to Stripe. Suppress request header and body logging at every layer.
+4. POST /v1/guest/checkout with {"version":"…"} and Authorization: Guest <key> creates
+   one test session per key. A retry uses the same operation ID. The browser returns
+   to /guest/ with no session parameters. Poll /v1/guest/status with {} and the same
+   header. Only a signed webhook and independent session lookup can mark an order paid.
+   Unexpected billing country puts the payment into review and prevents a new attempt
+   under that key. Resolve it in the test provider. Unpaid orders expire after one hour.
+   A verified delayed payment may still settle. POST /v1/guest/file with {} to retrieve
+   the WAV. The page checks length and SHA-256 before saving. A hold prevents future
+   downloads. It cannot remove a downloaded file or alter a project.
+5. The optional trusted host can supply window.echoelIdentity.token() and IDENTITY.
+   POST /v1/guest/link with {"key":"…"} and a Bearer token only on explicit request.
+   The original guest key remains valid. /v1/guest/library with {} returns orders for
+   this account. Use /v1/guest/file or /v1/guest/unlink with {"order":"…"} and Bearer
+   to collect or disconnect. No automatic account creation or email matching.
+   The standalone test page contains no sign-in provider.
+
+For staged testing, exercise browser return before webhook, duplicate events, an incorrect
+country, refund, recovery in another tab, offline files and loss of the optional account.
+Before taking real orders, verify territorial permissions **before charging**. Review tax,
+consumer information, cancellation and consent, receipt delivery, reconciliation of
+mismatched or missing events, data retention and key-loss support. Rate-limit the service
+and restrict ingress before any public test. Never reuse this database for production.
+
+The independent [market inventory](MARKETS.md) keeps approval evidence scoped by product,
+territory and delivery route. It has no access to the order database or the release switch.
+Use synthetic samples in the repository. Keep real agreements and customer data outside it.
 
 ## Before commercial rollout
 

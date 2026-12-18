@@ -65,6 +65,8 @@ export async function entitled(db, account, now) {
   // Mobile requires a fresh provider lookup before renewal. Stripe has signed refund events.
   const rows = await db.prepare(`
     SELECT DISTINCT product FROM sandbox_rights WHERE account=? AND revoked=0
-    AND (store='stripe' OR checked_at>?) `).bind(account,now-86400).all()
+    AND (store='stripe' OR checked_at>?)
+    AND (store!='stripe' OR NOT EXISTS(
+      SELECT 1 FROM sandbox_holds h WHERE h.payment_hash=sandbox_rights.receipt_hash)) `).bind(account,now-86400).all()
   return rights(rows.results.map(row => row.product))
 }

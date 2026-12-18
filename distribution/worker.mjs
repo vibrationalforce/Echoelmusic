@@ -1,6 +1,7 @@
 import {storefront} from './catalog.mjs'
 import {uuid, entitled, googleAccount, nowSeconds, signPass} from './rights.mjs'
-import {checkout, webhook} from './stripe.mjs'
+import {guest} from './guest.mjs'
+import {checkout, webhook, createSession} from './stripe.mjs'
 import {restoreApple, restorePlay} from './stores.mjs'
 
 const reply = (status, data={}) => Response.json(data,{status,
@@ -26,7 +27,24 @@ export default {
   async fetch(request, env) {
     if (env.MODE !== 'sandbox') return reply(503,{error:'disabled'})
     const url = new URL(request.url)
-    if (url.protocol !== 'https:' || url.search || request.method !== 'POST' ||
+    if (url.protocol !== 'https:' || url.search) return reply(400)
+    if (request.method==='GET' && url.origin===env.GUEST_ORIGIN &&
+        ['/guest/','/guest/guest.css','/guest/guest.js'].includes(url.pathname)) {
+      if (!env.GUEST_SITE) return reply(404)
+      try {
+        const path=url.pathname.slice('/guest'.length)
+        // No forwarding headers, cookies, keys or referrer to the asset binding.
+        const file=await env.GUEST_SITE.fetch(new Request(url.origin+path,{redirect:'manual'}))
+        if (file.status!==200) return reply(404)
+        return new Response(file.body,{headers:{
+          'Content-Type':path==='/'?'text/html; charset=utf-8':path.endsWith('.css')?'text/css':'text/javascript',
+          'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+          'Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()',
+          'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        }})
+      } catch {return reply(503)}
+    }
+    if (request.method !== 'POST' ||
         request.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(400)
     const now = nowSeconds()
     try {
@@ -35,13 +53,16 @@ export default {
       if (url.pathname === '/v1/stripe-events') {
         return reply(await webhook(env,raw,request.headers.get('stripe-signature'),now) ? 200 : 400)
       }
+      let data
+      try { data = JSON.parse(raw) } catch { return reply(400) }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return reply(400)
+      if (url.pathname.startsWith('/v1/guest/')) {
+        return await guest(request,env,data,now,createSession,reply)
+      }
       const auth = request.headers.get('authorization')
       if (!/^Bearer [^\s]{16,4096}$/.test(auth || '')) return reply(401)
       const account = await env.IDENTITY.subject(auth.slice(7))
       if (!uuid(account)) return reply(401)
-      let data
-      try { data = JSON.parse(raw) } catch { return reply(400) }
-      if (!data || typeof data !== 'object' || Array.isArray(data)) return reply(400)
       const only = key => Object.keys(data).length === 1 && Object.hasOwn(data,key)
       if (url.pathname === '/v1/checkout') {
         if (!only('offer')) return reply(400)
