@@ -37,6 +37,7 @@ struct SoundPanel: View {
                 ArpeggiatorSection(track: track)
                 switch track.instrument.device {
                 case .drums:
+                    worldRhythms
                     // The kit map's one source, shared with the AUv3 drum page and pinned by a test.
                     Text(DrumNoteMap.line)
                         .font(Theme.Font.caption)
@@ -52,6 +53,7 @@ struct SoundPanel: View {
                     namedChoice(.drumsTomModel)
                     deviceFields(.drums)
                 case .sampler:
+                    worldRhythms
                     NavigationLink {
                         VideoSamplerView(destination: track.id)
                     } label: {
@@ -92,6 +94,17 @@ struct SoundPanel: View {
                 pendingSample = url
             }
         }
+    }
+
+    private var worldRhythms: some View {
+        NavigationLink {
+            WorldRhythmView(source: track.id)
+        } label: {
+            Label("World Rhythms", systemImage: "drum.fill")
+                .frame(minHeight: Theme.Size.touch)
+        }
+        .accessibilityIdentifier("studio.sound.worldRhythms")
+        .accessibilityHint("Hear a rhythm, make a new sampler or play the pattern with your own pads.")
     }
 
     private var devicePicker: some View {

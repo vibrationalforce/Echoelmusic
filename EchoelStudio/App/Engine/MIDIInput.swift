@@ -11,7 +11,8 @@ import os
 /// along. Read on the MIDI thread, written on the main thread.
 final class LiveRouter: Sendable {
     /// An exact binding prevents a late expression from an old sample, or from a reused
-    /// engine slot, affecting the picture after a replacement.
+    /// engine slot, affecting the picture or spatial gesture after a replacement.
+    /// A rhythm kit remembers the last gesture without publishing a video cursor.
     struct VideoPads: Equatable, Sendable {
         let track: TrackID
         let sample: MediaID
@@ -19,7 +20,8 @@ final class LiveRouter: Sendable {
         let generation: Int
 
         init?(track: Track?, in project: Project, generation: Int) {
-            guard let track, VideoPadPlan.source(for: track, in: project) != nil,
+            guard let track,
+                  VideoPadPlan.source(for: track, in: project) != nil || WorldKit.isExpressive(track: track, in: project),
                   let id = track.instrument.sample, let pads = track.instrument.slices else { return nil }
             self.track = track.id
             sample = id
