@@ -38,6 +38,26 @@ final class VideoPlanTests: XCTestCase {
         XCTAssertEqual(VideoPlan.shot(in: muted, at: 0)?.region, shotB, "a muted video track shows nothing")
     }
 
+    func testVideoPadLoopUsesTheNewSourceFrameAt150BPM() throws {
+        let earlier = AudioRegion(media: first.id, start: 21_120, offset: 115_200, length: 38_400)
+        let restart = AudioRegion(media: first.id, start: 23_040, length: 38_400)
+        let project = Project(tempo: 150, tracks: [
+            Track(name: "Layer Film", kind: .video, regions: [earlier, restart])
+        ], media: [first])
+        let frame = 288.0 / 30
+        let oneSample = 1.0 / 48_000
+        XCTAssertEqual(VideoPlan.shot(in: project, atSeconds: frame - oneSample)?.region, earlier.id)
+        let shot = try XCTUnwrap(VideoPlan.shot(in: project, atSeconds: frame))
+        XCTAssertEqual(shot.region, restart.id)
+        XCTAssertEqual(shot.fileSeconds, 0)
+        XCTAssertEqual(try XCTUnwrap(VideoPlan.shot(in: project, atSeconds: frame + oneSample)).fileSeconds,
+                       oneSample, accuracy: 1e-12)
+        XCTAssertNil(VideoPlan.shot(in: project, atSeconds: 312.0 / 30))
+        let program = VideoPlan.program(of: project)
+        XCTAssertEqual(program.map(\.region), [earlier.id, restart.id])
+        XCTAssertEqual(program.last?.fileSeconds, 0)
+    }
+
     func testWithinATrackThePartThatStartsLaterShows() throws {
         var project = try song()
         let late = RegionID()
