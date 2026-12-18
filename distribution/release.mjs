@@ -42,8 +42,10 @@ export function inspect(root) {
   const channels = {}
   for(const key of Object.keys(families)) {
     const row = key==='ios' ? config : catalog?.platforms?.[key]
-    if (key==='ios' && row.state==='invitation') channels[key]='beta'
-    else if (!catalog && !row) channels[key]='unconfigured'
+    // Main uses the exact informational object when there is no offer.
+    if (key==='ios' && row?.state==='informational' && Object.keys(row).length===1) channels[key]='closed'
+    else if (key==='ios' && row?.state==='invitation') channels[key]='beta'
+    else if (key!=='ios' && !catalog && !row) channels[key]='unconfigured'
     else if (row?.state==='closed') channels[key]='closed'
     else if (reviewed(row) && (key==='ios'||typeof row.listing_id==='string') && listing[key](row))
       channels[key]='listed'

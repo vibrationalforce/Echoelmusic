@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {inspect,windowReport} from '../release.mjs'
 import {fileURLToPath} from 'node:url'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 const now = Date.parse('2026-01-01T10:00:00Z')
 const commit = 'a'.repeat(40)
 const steps = ['ci','privacy','signed','installation','storeLive','apple','iphone','ipad','auv3',
@@ -31,5 +34,33 @@ test('unrelated commits, skipped runs, stale entries and beta invitations cannot
 test('real Apple purchase identifier and current checkout safe defaults',()=>{
   const result=inspect(fileURLToPath(new URL('../../',import.meta.url)))
   assert.equal(result.commerce,'sandbox only')
-  assert.equal(result.channels.ios,'beta')
+  const config=JSON.parse(readFileSync(new URL('../../scripts/storefront.json',import.meta.url),'utf8'))
+  assert.ok(['invitation','informational','closed'].includes(config.state))
+  assert.equal(result.channels.ios,config.state==='invitation'?'beta':'closed')
+  assert.equal(windowReport(result,plan,now).ios.salesEnabled,false)
+})
+
+test('current informational and legacy invitation storefronts stay unavailable, even with a complete plan', t=>{
+  const root=mkdtempSync(join(tmpdir(),'echoel-release-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  mkdirSync(join(root,'scripts'))
+  const dir='EchoelStudio/Plugins/Shared'
+  mkdirSync(join(root,dir),{recursive:true})
+  const src=new URL('../../'+dir+'/PluginUnlock.swift',import.meta.url)
+  cpSync(src,join(root,dir,'PluginUnlock.swift'))
+  const config=data=>writeFileSync(join(root,'scripts/storefront.json'),JSON.stringify(data))
+  for (const [state,expected] of [['informational','closed'],['invitation','beta']]) {
+    config({state})
+    const snapshot=inspect(root)
+    assert.equal(snapshot.channels.ios,expected)
+    const result=windowReport(snapshot,plan,now)
+    assert.deepEqual(result.ios.missing,['listing'])
+    assert.equal(result.ios.installationEvidenceComplete,false)
+    assert.ok(Object.values(result).every(row=>row.salesEnabled===false))
+  }
+  for(const row of [{state:'informational',checkout:'https://example.invalid'},
+                    null,{state:'unknown'},{state:'approved'}]) {
+    config(row)
+    assert.throws(()=>inspect(root),/invalid channel ios/)
+  }
 })
