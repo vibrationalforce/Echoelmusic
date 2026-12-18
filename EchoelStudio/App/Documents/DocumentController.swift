@@ -3886,6 +3886,27 @@ extension DocumentController {
         let importedAudio = (narration + sourceAudio).compactMap { $0 }
         let commands = try film.placement(in: original, at: start, media: media, subtitles: subtitles, score: score)
         let boundaries = try film.boundaries(in: original, startingAt: start)
+        let files = picture.filter { original.mediaFile($0.id) == nil } + importedAudio.map(\.file)
+        try commitStagedMedia(commands: commands, title: "Add Film Storyboard", files: files,
+                              importedAudio: importedAudio, from: staging, in: original, generation: generation)
+        return boundaries[0]...boundaries[boundaries.count - 1]
+    }
+
+    /// Share the film import transaction, memory limits and undo semantics with
+    /// the video sampler. No actor suspension between validation and publication.
+    func addVideoPads(_ audio: AudioFileImport.Imported, commands: [Command], from staging: URL,
+                      in original: Project, generation: Int) throws {
+        try commitStagedMedia(commands: commands, title: "Make Video Pads", files: [audio.file],
+                              importedAudio: [audio], from: staging, in: original, generation: generation)
+    }
+
+    private func commitStagedMedia(commands: [Command], title: String, files: [MediaFile],
+                                   importedAudio: [AudioFileImport.Imported], from staging: URL,
+                                   in original: Project, generation: Int) throws {
+        guard store.documentGeneration == generation, store.project == original, !packageIsBusy else {
+            throw FilmDirectorError.changed
+        }
+        try Task.checkCancellation()
         var candidate = original
         for command in commands { try command.apply(to: &candidate) }
         var channels = mediaChannels
@@ -3896,7 +3917,6 @@ extension DocumentController {
         starterKeepsItsOwnPackage()
         followMovedPackage()
         guard let package = currentURL else { throw FilmDirectorError.changed }
-        let files = picture.filter { original.mediaFile($0.id) == nil } + importedAudio.map(\.file)
         var moved: [URL] = []
         do {
             if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }
@@ -3908,7 +3928,7 @@ extension DocumentController {
                 try FileManager.default.moveItem(at: source, to: target)
                 moved.append(target)
             }
-            try store.perform(commands, title: "Add Film Storyboard")
+            try store.perform(commands, title: title)
         } catch {
             for url in moved { try? FileManager.default.removeItem(at: url) }
             throw error
@@ -3918,6 +3938,5 @@ extension DocumentController {
             mediaChannels[item.file.id] = item.channels
         }
         mediaRevision += 1
-        return boundaries[0]...boundaries[boundaries.count - 1]
     }
 }
