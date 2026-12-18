@@ -49,6 +49,7 @@ final class RoomMeasurementTests: XCTestCase {
         XCTAssertEqual(peak.hz, 160, accuracy: 1)
         XCTAssertTrue((-6.0 ..< -3.0).contains(peak.gainDB))
         XCTAssertEqual(RoomMeasurement.corrections([a]).first?.gainDB, -3)
+        XCTAssertEqual(RoomMeasurement.corrections([a, a]).first?.gainDB, -3)
         XCTAssertEqual(RoomMeasurement.corrections([unknown, unknown]).first?.gainDB, -3)
         XCTAssertTrue(RoomMeasurement.corrections([a, unknown]).isEmpty)
         XCTAssertTrue(RoomMeasurement.corrections([a, b, dip]).isEmpty)

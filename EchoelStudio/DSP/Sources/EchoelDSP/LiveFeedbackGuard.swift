@@ -49,7 +49,8 @@ public struct LiveFeedbackGuard: Sendable {
         guard wet > 0 else { return dry }
         wet = Swift.max(0, wet - attackStep)
         if wet == 0 { reset(); return dry }
-        return dry + wet * (filter.process(dry) - dry)
+        let blended = (1 - wet) * dry + wet * filter.process(dry)
+        return blended.isFinite ? blended : 0
     }
 
     public mutating func process(_ input: Float) -> Float {
@@ -81,7 +82,8 @@ public struct LiveFeedbackGuard: Sendable {
             wet = Swift.max(0, wet - releaseStep)
             if wet == 0 { reset(); return dry }
         }
-        return dry + wet * (filter.process(dry) - dry)
+        let blended = (1 - wet) * dry + wet * filter.process(dry)
+        return blended.isFinite ? blended : 0
     }
 
     private mutating func decide() {
@@ -94,7 +96,7 @@ public struct LiveFeedbackGuard: Sendable {
         if frequency > 0 {
             // Hold for two seconds after the tone disappears. Do not stack cuts or change
             // coefficients in flight. A continuing tone renews the hold.
-            hold = projected > 0.000016 ? 100 : Swift.max(0, hold - 1)
+            hold = projected > Swift.max(0.000016, 0.30 * power) ? 100 : Swift.max(0, hold - 1)
         } else {
             let stationary = candidate > 0 && abs(measured - candidate) <= Swift.max(1, candidate * 0.003)
             let growing = energy > 1.30 * before && energy < 16 * before

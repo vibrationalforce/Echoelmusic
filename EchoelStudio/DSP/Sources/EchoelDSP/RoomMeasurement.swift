@@ -126,10 +126,11 @@ public enum RoomMeasurement {
             $0.sampleRate == first.sampleRate && $0.microphoneDB == first.microphoneDB
         }) else { return [] }
         let ceiling = first.calibrated ? 500.0 : 300.0
-        let limit = first.calibrated && responses.count >= 2 ? 6.0 : 3.0
+        let repeated = responses.dropFirst().contains { $0.levelsDB != first.levelsDB }
+        let limit = first.calibrated && repeated ? 6.0 : 3.0
         let maxima = responses.map { $0.levelsDB.max() ?? 0 }
         var prominence = [Double](repeating: 0, count: frequencies.count)
-        for i in 7..<(frequencies.count - 7) where frequencies[i] <= ceiling {
+        for i in 7..<(frequencies.count - 7) where (63...ceiling).contains(frequencies[i]) {
             var common = Double.infinity
             for (position, response) in responses.enumerated() {
                 let db = response.levelsDB
@@ -192,6 +193,22 @@ public enum RoomMeasurement {
             let a = points[upper - 1], b = points[upper]
             let t = (log(frequency) - log(a.hz)) / (log(b.hz) - log(a.hz))
             return a.db + t * (b.db - a.db)
+        }
+    }
+}
+
+extension RoomMeasurement {
+    /// Compare a new acoustic pass through the proposed filters with the same mic at the
+    /// last dry position. Reject worse absolute error at any proposed centre and broad
+    /// changes indicating a moved mic or different routing. These are engineering limits.
+    public static func acceptsVerification(before: RoomResponse, after: RoomResponse, cuts: [RoomCut]) -> Bool {
+        guard !cuts.isEmpty, before.microphoneDB == after.microphoneDB,
+              before.sampleRate == after.sampleRate, before.frequencies == after.frequencies else { return false }
+        let shifts = zip(before.levelsDB, after.levelsDB).map { abs($0 - $1) }.sorted()
+        guard shifts[shifts.count / 2] < 2 else { return false }
+        return cuts.allSatisfy { cut in
+            guard let index = before.frequencies.firstIndex(of: cut.hz) else { return false }
+            return abs(before.levelsDB[index]) - abs(after.levelsDB[index]) >= 1
         }
     }
 }

@@ -56,6 +56,20 @@ final class LiveFeedbackMonitorTests: XCTestCase {
         _ = render(engine, start: 41 * 256)
         let (left, right) = render(engine, start: 42 * 256)
         XCTAssertEqual(left, right)
+        engine.setFeedbackInput(3)
+        for i in 0..<40 { _ = render(engine, start: i * 256) }
+        let (original, suppressed) = render(engine, start: 40 * 256)
+        XCTAssertEqual(engine.feedbackFrequency, 1_000, accuracy: 1)
+        let leftPeak = try XCTUnwrap(original.max())
+        XCTAssertGreaterThan(leftPeak, 0.14)
+        XCTAssertLessThan(try XCTUnwrap(suppressed.max()), 0.5 * leftPeak)
+
+        // Off and back on within one callback must forget the previous cut.
+        engine.setFeedbackInput(nil)
+        engine.setFeedbackInput(3)
+        XCTAssertEqual(engine.feedbackFrequency, 0)
+        let (afterLeft, afterRight) = render(engine, start: 41 * 256)
+        XCTAssertEqual(afterLeft, afterRight)
         engine.setFeedbackInput(Int.max)
         for i in 0..<40 { _ = render(engine, start: i * 256) }
         XCTAssertEqual(engine.feedbackFrequency, 0)
