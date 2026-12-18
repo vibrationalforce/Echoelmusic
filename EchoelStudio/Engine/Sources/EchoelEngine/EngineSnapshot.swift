@@ -548,6 +548,7 @@ public struct EngineSnapshot: Sendable {
                 lane.slices = SampleSlices(starts: cut.map(\.start), frameCount: buffer.frameCount,
                                            tunes: cut.map { Float($0.tune) }, reversed: cut.map(\.reverse))
                 lane.slices.videoPads = VideoPadPlan.source(for: track, in: project) != nil
+                lane.slices.rhythmPads = WorldKit.isExpressive(track: track, in: project)
             }
             // Whatever engine plays: switching to the wavetable mid-song finds its table there.
             if device == .synth { lane.wavetable = track.instrument.wavetable.flatMap { wavetables[$0] } }

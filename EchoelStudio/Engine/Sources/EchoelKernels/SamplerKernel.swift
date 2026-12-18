@@ -159,16 +159,16 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
 
     // MARK: - Render thread
 
-    /// Only the engine activates a verified video link. AUv3 keeps its ordinary per-key path.
+    /// Only the engine activates expressive pad sets. AUv3 keeps its ordinary per-key path.
     public func receiveVideoPad(source: UInt8, status: UInt8, _ first: UInt8, _ second: UInt8, owner: UInt64) -> Bool {
-        guard sampler.slices.videoPads else { return false }
+        guard sampler.slices.expressivePads else { return false }
         if status & 0xF0 == 0x90 { commitParameters() }
         pads.receive(source: source, status: status, first & 127, second & 127, owner: owner, sampler: &sampler)
         return true
     }
 
     public func resetVideoPadSource(_ source: UInt8) {
-        if sampler.slices.videoPads { pads.disconnect(source, sampler: &sampler) }
+        if sampler.slices.expressivePads { pads.disconnect(source, sampler: &sampler) }
     }
 
     public func releaseVideoPadScore() -> Bool {
@@ -180,7 +180,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     public func videoPadPosition() -> (index: Int, frame: Int)? { pads.position() }
 
     public func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64) {
-        guard sampler.slices.videoPads else { return receive(status: 0x90, pitch, velocity) }
+        guard sampler.slices.expressivePads else { return receive(status: 0x90, pitch, velocity) }
         commitParameters()
         pads.receive(source: nil, status: 0x90, pitch & 127, velocity & 127, owner: owner, sampler: &sampler)
     }
@@ -190,11 +190,11 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     }
 
     public func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64) {
-        if sampler.slices.videoPads { pads.express(expression, pitch: pitch, owner: owner, sampler: &sampler) }
+        if sampler.slices.expressivePads { pads.express(expression, pitch: pitch, owner: owner, sampler: &sampler) }
     }
 
     public func receive(status: UInt8, _ data1: UInt8, _ data2: UInt8) {
-        if sampler.slices.videoPads {
+        if sampler.slices.expressivePads {
             if status & 0xF0 == 0x90 { commitParameters() }
             pads.receive(source: nil, status: status, data1 & 127, data2 & 127, owner: 0, sampler: &sampler)
             return
@@ -264,7 +264,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     /// Render thread. All sound off (CC 120).
     public func reset() {
         sampler.reset()
-        if sampler.slices.videoPads { pads.clear() }
+        if sampler.slices.expressivePads { pads.clear() }
     }
 
     /// Render thread. The tuning the next notes start in (`EngineInstrumentKernel.retune`).
@@ -278,7 +278,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
     /// its own list of buffers and would not know about this one.
     public func assign(_ buffer: SampleBuffer?) {
         let identity = buffer.map { ObjectIdentifier($0) }
-        if identity != assignedBuffer, sampler.slices.videoPads { pads.clear() }
+        if identity != assignedBuffer, sampler.slices.expressivePads { pads.clear() }
         assignedBuffer = identity
         sampler.setSample(buffer)
     }
@@ -289,7 +289,8 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
         // An edited pad count could strand a gate whose note no longer maps to a slice.
         // Tuning and boundary changes at the same count leave ongoing strikes alone.
         let old = sampler.slices
-        if old.videoPads != slices.videoPads || (slices.videoPads && old.count != slices.count) {
+        if old.videoPads != slices.videoPads || old.rhythmPads != slices.rhythmPads
+            || (slices.expressivePads && old.count != slices.count) {
             sampler.reset()
             pads.clear()
         }

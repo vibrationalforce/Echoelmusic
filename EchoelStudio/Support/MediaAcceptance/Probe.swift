@@ -44,6 +44,8 @@ import SwiftUI
         catch { receipt.errors["document-recovery"] = error.localizedDescription }
         do { try await DocumentExportAcceptance.immersive(in: root) }
         catch { receipt.errors["ST14-export"] = error.localizedDescription }
+        do { try await DocumentExportAcceptance.stereoSnapshot(in: root) }
+        catch { receipt.errors["stereo-movie-snapshot"] = error.localizedDescription }
         do { try await DocumentExportAcceptance.stems(in: root) }
         catch { receipt.errors["MU10-export"] = error.localizedDescription }
         do { try await NoteAndImpulseAcceptance.tunedClip(in: root) }

@@ -27,6 +27,10 @@ final class DocumentController {
     private(set) var isExporting = false
     /// Which step of a running export is under way, for the status line; nil when it has only one.
     private(set) var exportProgress: String?
+#if ECHOEL_MEDIA_ACCEPTANCE
+    /// The disposable Simulator probe injects an edit precisely after the mix snapshot.
+    @ObservationIgnored var didCaptureStereoMixForAcceptance: (() -> Void)?
+#endif
     /// How loud the open song's last WAV export came out — and, brought to a loudness, how loud the
     /// mix was before — for the status line; nil before one.
     private(set) var lastExportLoudness: MixLoudness.Report?
@@ -1082,12 +1086,12 @@ final class DocumentController {
             followRenamedSong()
         }
         switch await renderMix(plugins: plugins, loudness: loudness, headphoneSpatial: headphoneSpatial, measuresSections: true) {
-        case .rendered(let file, let report, let without):
+        case .rendered(let file, let report, let without, _):
             lastExportLoudness = report
             lastExportIsNews = true
             lastError = without
             return file
-        case .silent(let why):
+        case .silent(let why, _):
             lastExportIsNews = false
             lastError = why
             return nil
@@ -1101,6 +1105,26 @@ final class DocumentController {
         }
     }
 
+    /// The song, package and decoded-media generation used to make the mix. In a movie the
+    /// tempo map, picture edits and Field must come from this same value, not the live editor.
+    private struct MixSnapshot {
+        let project: Project
+        let package: URL?
+        let identity: ProjectLibrary.PackageIdentity?
+        let mediaRevision: Int
+    }
+
+    /// The app keeps the package busy while exporting. Refuse known media changes, including a
+    /// package replaced at the same path in Files; a stable URL alone does not identify a song.
+    private func filmMediaMatches(_ snapshot: MixSnapshot) -> Bool {
+        guard currentURL == snapshot.package, mediaRevision == snapshot.mediaRevision,
+              store.project.media == snapshot.project.media else { return false }
+        if let package = snapshot.package, let identity = snapshot.identity {
+            return ProjectLibrary.identity(of: package) == identity
+        }
+        return true
+    }
+
     /// How the render of the mix ended — one value where `exportWAV` answered nil for every ending
     /// but one. The two movie exports render the mix first and read each nil as "the song has no
     /// sound": a render that failed went on to a film without sound, whose own success then cleared
@@ -1108,9 +1132,9 @@ final class DocumentController {
     private enum MixRender {
         /// The file, how loud it came out, and the line naming what it was rendered without (nil
         /// when it lacks nothing).
-        case rendered(file: URL, report: MixLoudness.Report, without: String?)
+        case rendered(file: URL, report: MixLoudness.Report, without: String?, snapshot: MixSnapshot)
         /// The arrangement renders no sound; `why` is the line that says what is missing.
-        case silent(why: String)
+        case silent(why: String, snapshot: MixSnapshot)
         /// The render failed and no file is left; `message` is the line for the musician.
         case failed(message: String)
         /// Another song was opened meanwhile; `exportStopped` has said so.
@@ -1124,7 +1148,8 @@ final class DocumentController {
     /// With `measuresSections` the finished file is read back once more for the loudness of each
     /// stretch between the song's markers; a failure there leaves the sections out and never the export.
     private func renderMix(plugins: PluginHost, loudness: ExportLoudness, headphoneSpatial: Bool,
-                           measuresSections: Bool = false, approvedProject: Project? = nil) async -> MixRender {
+                           measuresSections: Bool = false, approvedProject: Project? = nil,
+                           forStereoMovie: Bool = false) async -> MixRender {
         let rate = 48_000.0
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
@@ -1142,14 +1167,20 @@ final class DocumentController {
         }
         // The song and its audio are taken together, with no wait between them: a song opened
         // while the plugins load must not lend this one its buffers (review 2026-10-22).
-        let project = store.project
+        let snapshot = MixSnapshot(project: store.project, package: currentURL, identity: packageIdentity,
+                                   mediaRevision: mediaRevision)
+        let project = snapshot.project
         let buffers = samples
         let unread = Self.unreadMedia(in: project, buffers: buffers, notLoaded: unfitMedia)
+#if ECHOEL_MEDIA_ACCEPTANCE
+        if forStereoMovie { didCaptureStereoMixForAcceptance?() }
+#endif
         let offline = await plugins.offlineUnits(for: project, sampleRate: rate)
         let name = ProjectLibrary.safeFileName(for: headphoneSpatial ? "\(songName) (Headphone Spatial)" : songName)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        // Preview files must never replace a song mix waiting in a share sheet.
-        let url = folder.appendingPathComponent(approvedProject != nil ? UUID().uuidString : name).appendingPathExtension("wav")
+        // A movie's temporary mix must never replace a standalone WAV waiting in a share sheet.
+        let url = folder.appendingPathComponent(forStereoMovie || approvedProject != nil ? UUID().uuidString : name)
+            .appendingPathExtension("wav")
         // With a target, the render's own file sits beside the export until it is brought there.
         let renderFile = !loudness.changesMix ? url : folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
         let depth: WAVFile.BitDepth = !loudness.changesMix ? .twentyFour : .float32
@@ -1217,11 +1248,11 @@ final class DocumentController {
         switch result {
         case .success(let rendered) where rendered.frames == 0:
             try? FileManager.default.removeItem(at: url)
-            return .silent(why: Self.nothingToExport(audio: unread))
+            return .silent(why: Self.nothingToExport(audio: unread), snapshot: snapshot)
         case .success(let rendered):
             if rendered.sectionsFailed { log.error("section loudness could not be read from the exported file") }
             return .rendered(file: url, report: rendered.report,
-                             without: Self.exportedWithout(plugins: offline.missing, audio: unread))
+                             without: Self.exportedWithout(plugins: offline.missing, audio: unread), snapshot: snapshot)
         case .failure(let error):
             log.error("export failed — \(error.localizedDescription, privacy: .private)")
             // The float file a target renders to holds three hours where the 24-bit file holds four.
@@ -1240,12 +1271,12 @@ final class DocumentController {
     /// What a film export makes of its mix: the file — nil for a song without sound, whose film
     /// goes without — and the line naming what the mix was rendered without. Nil when there is no
     /// film to make: the render failed, which is said here, or another song was opened.
-    private func filmMix(_ mixed: MixRender) -> (file: URL?, without: String?)? {
+    private func filmMix(_ mixed: MixRender) -> (file: URL?, without: String?, snapshot: MixSnapshot)? {
         switch mixed {
-        case .rendered(let file, _, let without):
-            return (file: file, without: without)
-        case .silent:
-            return (file: nil, without: nil)
+        case .rendered(let file, _, let without, let snapshot):
+            return (file: file, without: without, snapshot: snapshot)
+        case .silent(_, let snapshot):
+            return (file: nil, without: nil, snapshot: snapshot)
         case .failed(let message):
             // The loudness of an earlier export must not stand under this failure as its result.
             lastExportIsNews = false
@@ -2648,7 +2679,7 @@ final class DocumentController {
             followRenamedSong()
         }
         let mixRender = await renderMix(plugins: plugins, loudness: reviewing ? .off : .exportDefault,
-                                        headphoneSpatial: false, approvedProject: approvedProject)
+                                        headphoneSpatial: false, approvedProject: approvedProject, forStereoMovie: true)
         guard let sound = filmMix(mixRender) else { return nil }
         let mix = sound.file
         defer { if let mix { try? FileManager.default.removeItem(at: mix) } }
@@ -2659,8 +2690,14 @@ final class DocumentController {
                 return nil
             }
         }
+        let mediaChanged = "The song’s media changed during export. Export the video again."
+        guard filmMediaMatches(sound.snapshot) else {
+            lastExportIsNews = false
+            lastError = mediaChanged
+            return nil
+        }
         exportProgress = "Writing the video…"
-        let project = store.project
+        let project = sound.snapshot.project
         let mixSeconds = mix.flatMap { try? AVAudioFile(forReading: $0) }.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
         let span: (from: Double, to: Double)
         if let range = options.range {
@@ -2673,8 +2710,10 @@ final class DocumentController {
             return nil
         }
         var files: [MediaID: URL] = [:]
-        for file in project.media where file.kind == .video {
-            if let url = mediaURL(file) { files[file.id] = url }
+        if let package = sound.snapshot.package {
+            for file in project.media where file.kind == .video {
+                if let url = file.url(in: package) { files[file.id] = url }
+            }
         }
         let sources = files
         // Each part's colour correction (COLOR), drawn as the video window shows it.
@@ -2725,6 +2764,11 @@ final class DocumentController {
         guard !Task.isCancelled else { return nil }
         guard exportedSong == songsOpened else { return exportStopped(songName) }
         if let approvedProject, store.project != approvedProject { lastError = changed; return nil }
+        guard filmMediaMatches(sound.snapshot) else {
+            lastExportIsNews = false
+            lastError = mediaChanged
+            return nil
+        }
         let result = rendered.flatMap { report in
             Result { () throws -> MixLoudness.Report? in
                 let manager = FileManager.default
@@ -3897,6 +3941,14 @@ extension DocumentController {
     func addVideoPads(_ audio: AudioFileImport.Imported, commands: [Command], from staging: URL,
                       in original: Project, generation: Int) throws {
         try commitStagedMedia(commands: commands, title: "Make Video Pads", files: [audio.file],
+                              importedAudio: [audio], from: staging, in: original, generation: generation)
+    }
+
+    /// Reuse the same bounded media transaction. An unsuccessful edit leaves no WAV behind.
+    func addWorldKit(_ kit: WorldRhythmRender, commands: [Command], from staging: URL,
+                     in original: Project, generation: Int) throws {
+        let audio = AudioFileImport.Imported(file: kit.file, buffer: kit.buffer, channels: 1)
+        try commitStagedMedia(commands: commands, title: "Add World Rhythm", files: [kit.file],
                               importedAudio: [audio], from: staging, in: original, generation: generation)
     }
 

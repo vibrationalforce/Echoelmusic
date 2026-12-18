@@ -298,9 +298,11 @@ public struct SampleSlices: Equatable, Sendable {
     public static let none = SampleSlices()
     public static let defaultFirstNote: UInt8 = 36
 
-    /// Only a sampler backed by a verified video link consumes MPE and publishes a cursor.
-    /// A conventional sliced break and a host-loaded AU sample keep their existing behaviour.
+    /// Only a verified video link publishes a picture cursor. A generated percussion
+    /// kit shares the per-voice expression path without any video monitoring.
     public var videoPads = false
+    public var rhythmPads = false
+    public var expressivePads: Bool { videoPads || rhythmPads }
     public private(set) var count = 0
     public private(set) var firstNote = SampleSlices.defaultFirstNote
     /// Frames of the sample, per slice: where it starts and where it stops (exclusive).
@@ -471,7 +473,7 @@ public struct Sampler: Sendable {
     /// after a voice steal can never reach a note played on another member channel.
     public mutating func expressVideoPad(_ handle: SamplerVoiceHandle, semitones: Float,
                                          pressure: Float, slide: Float) {
-        guard slices.videoPads, isHolding(handle), semitones.isFinite, pressure.isFinite, slide.isFinite else { return }
+        guard slices.expressivePads, isHolding(handle), semitones.isFinite, pressure.isFinite, slide.isFinite else { return }
         voices[handle.index].express(semitones: Swift.min(50, Swift.max(-50, semitones)),
                                      pressure: Swift.min(1, Swift.max(0, pressure)),
                                      slide: Swift.min(1, Swift.max(-1, slide)))
