@@ -3900,6 +3900,14 @@ extension DocumentController {
                               importedAudio: [audio], from: staging, in: original, generation: generation)
     }
 
+    /// Reuse the same bounded media transaction. An unsuccessful edit leaves no WAV behind.
+    func addWorldKit(_ kit: WorldRhythmRender, commands: [Command], from staging: URL,
+                     in original: Project, generation: Int) throws {
+        let audio = AudioFileImport.Imported(file: kit.file, buffer: kit.buffer, channels: 1)
+        try commitStagedMedia(commands: commands, title: "Add World Rhythm", files: [kit.file],
+                              importedAudio: [audio], from: staging, in: original, generation: generation)
+    }
+
     private func commitStagedMedia(commands: [Command], title: String, files: [MediaFile],
                                    importedAudio: [AudioFileImport.Imported], from staging: URL,
                                    in original: Project, generation: Int) throws {
