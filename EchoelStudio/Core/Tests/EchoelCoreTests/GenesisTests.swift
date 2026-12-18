@@ -103,6 +103,15 @@ final class GenesisTests: XCTestCase {
         XCTAssertTrue(Genesis.variants(of: GenesisDNA(seed: 1), context: MusicalContext(root: 0, scale: .chromatic), meter: fourFour).isEmpty)
     }
 
+    /// A meter that is not valid is refused before anything divides by it: no notes, and no stop.
+    func testAMeterThatIsNotValidGivesNoNotes() {
+        for meter in [TimeSignature(4, 0), TimeSignature(0, 4), TimeSignature(4, 3)] {
+            let score = compose(GenesisDNA(seed: 3), meter: meter)
+            XCTAssertTrue(score.isEmpty, "\(meter)")
+            XCTAssertEqual(score.length, 0, "\(meter)")
+        }
+    }
+
     func testEightDistinctVariantsTheFirstIsTheDNAWithoutItsMorph() {
         let dna = GenesisDNA(seed: 5, bars: 4)
         let variants = Genesis.variants(of: dna, context: cMajor, meter: fourFour)
@@ -209,6 +218,42 @@ final class GenesisTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(changed, 25, "evolving does change bars")
+    }
+
+    /// A part unlocked after the others evolved, or after they were randomized, takes up their
+    /// evolve count, so each later step still changes one bar of the whole result.
+    func testAfterALockEachEvolveStepStillChangesOneBarOfTheWholeResult() {
+        var changed = 0
+        for (seed, bars) in [(21, 8), (77, 16), (300, 4)] {
+            var lockEvolveUnlock = GenesisDNA(seed: UInt64(seed), bars: bars, density: .driving).locking(.bass, true)
+            for _ in 0..<3 { lockEvolveUnlock = lockEvolveUnlock.evolved() }
+            XCTAssertEqual(lockEvolveUnlock.parts[.bass]?.evolution, 0, "a locked part does not evolve")
+            lockEvolveUnlock = lockEvolveUnlock.locking(.bass, false)
+            XCTAssertEqual(lockEvolveUnlock.parts[.bass]?.evolution, 3, "seed \(seed): it takes up the others' count")
+
+            let evolveLockRandomizeUnlock = GenesisDNA(seed: UInt64(seed), bars: bars, density: .driving).evolved()
+                .locking(.melody, true).randomized(entropy: 99).locking(.melody, false)
+            XCTAssertEqual(evolveLockRandomizeUnlock.parts[.melody]?.evolution, 0, "seed \(seed): the others started over")
+
+            for start in [lockEvolveUnlock, evolveLockRandomizeUnlock] {
+                var dna = start
+                for step in 0..<6 {
+                    let next = dna.evolved()
+                    let a = compose(dna), b = compose(next)
+                    var union: Set<Int> = []
+                    for part in Genesis.Part.allCases { union.formUnion(changedBars(a, b, part, bars: bars)) }
+                    XCTAssertLessThanOrEqual(union.count, 1, "seed \(seed) step \(step): one bar for all parts")
+                    changed += union.count
+                    dna = next
+                }
+            }
+        }
+        XCTAssertGreaterThan(changed, 12, "evolving does change bars")
+
+        // With every part locked there is no shared count, and unlocking one keeps its own.
+        var all = GenesisDNA(seed: 5).evolved().evolved()
+        for part in Genesis.Part.allCases { all = all.locking(part, true) }
+        XCTAssertEqual(all.locking(.texture, false).parts[.texture]?.evolution, 2)
     }
 
     func testAMorphTakesAGrowingSetOfBarsFromItsTarget() {
@@ -335,6 +380,16 @@ final class GenesisTests: XCTestCase {
             parts["chords"] = ["seed": 1, "evolution": 0, "locked": true, "harmony": ["seed": 2, "evolution": 0]]
             o["parts"] = parts
         }, "the chords part is its own harmony")
+        XCTAssertFalse(decode { o in
+            var parts = o["parts"] as? [String: Any] ?? [:]
+            parts["melody"] = ["seed": 1, "evolution": 3, "locked": false]
+            o["parts"] = parts
+        }, "the free parts share one evolve count")
+        XCTAssertTrue(decode { o in
+            var parts = o["parts"] as? [String: Any] ?? [:]
+            parts["melody"] = ["seed": 1, "evolution": 1, "locked": false]
+            o["parts"] = parts
+        }, "a free part at the shared count reads")
     }
 
     func testAcceptingIsCommandsTheDoorTakesOnOneSharedBar() throws {
@@ -363,6 +418,25 @@ final class GenesisTests: XCTestCase {
         let starts = Set([keys, bass].flatMap { project.track($0)?.placements.map(\.start) ?? [] }.filter { $0 > 0 })
         XCTAssertEqual(starts, [4 * MusicalTime.ticksPerBar(project.timeSignature)], "both land on one bar line after the first")
         XCTAssertEqual(try XCTUnwrap(project.track(bass)).clips.map(\.name), ["Genesis Bass", "Genesis Bass 2"])
+    }
+
+    /// After a change of time signature the parts start on a bar line of the song's own meter, not
+    /// on the first meter's grid.
+    func testAcceptedPartsStartOnABarLineOfTheSongsMeter() throws {
+        var project = Project()
+        let bass = TrackID()
+        try Command.addTrack(id: bass, name: "Bass", kind: .instrument, index: nil).apply(to: &project)
+        let four = MusicalTime.ticksPerBar(TimeSignature(4, 4)), three = MusicalTime.ticksPerBar(TimeSignature(3, 4))
+        try Command.setTimeSignatureChange(at: four, TimeSignature(3, 4)).apply(to: &project)
+        let held = ClipID()
+        try Command.createClip(track: bass, id: held, name: "Held", length: four + three + 1).apply(to: &project)
+        try Command.placeClip(track: bass, id: PlacementID(), clip: held, start: 0).apply(to: &project)
+
+        let score = compose(GenesisDNA(seed: 4, bars: 2), meter: TimeSignature(3, 4))
+        for command in Genesis.commands(placing: score, on: [.bass: bass], in: project) { try command.apply(to: &project) }
+        let starts = try XCTUnwrap(project.track(bass)).placements.map(\.start).filter { $0 > 0 }
+        XCTAssertEqual(starts, [four + 2 * three], "the first 3/4 bar line after the held clip")
+        XCTAssertTrue(project.meterMap.isBarLine(four + 2 * three))
     }
 
     func testAcceptingThroughTheStoreIsOneUndoStep() async throws {

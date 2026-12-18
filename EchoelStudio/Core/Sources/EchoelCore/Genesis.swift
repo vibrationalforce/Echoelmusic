@@ -20,7 +20,8 @@ import Foundation
 ///   that bar and the notes over it change together and every other bar stays as it was.
 /// - **Lock** keeps a part's notes exactly. A locked part also keeps the chords it was written
 ///   against, so locking the bass and randomizing the chords leaves the bass untouched. A locked
-///   part never morphs: locking a part while a morph is on returns it to its own notes.
+///   part never morphs: locking a part while a morph is on returns it to its own notes. Unlocking
+///   gives the part the evolve count the free parts share, so evolve keeps moving one bar.
 /// - **Morph** blends towards a second DNA bar by bar: at 0 nothing comes from the target, at 1 every
 ///   bar of every unlocked part does, and the bars taken grow with the amount, never shrink. Only
 ///   the target's seeds and evolve steps count; its bars and density do not, the DNA's own do.
@@ -121,8 +122,10 @@ public enum Genesis {
 
     static func compose(_ dna: GenesisDNA, context: MusicalContext, meter: TimeSignature, cache: inout Cache) -> Score {
         let bars = min(max(dna.bars, 1), maximumBars)
+        // Checked before anything divides by the meter: a denominator of 0 would stop the app.
+        guard meter.isValid else { return Score(chords: [], parts: [:], length: 0, remarks: [.tooFewChords]) }
         let barTicks = MusicalTime.ticksPerBar(meter)
-        guard meter.isValid, barTicks > 0 else { return Score(chords: [], parts: [:], length: 0, remarks: [.tooFewChords]) }
+        guard barTicks > 0 else { return Score(chords: [], parts: [:], length: 0, remarks: [.tooFewChords]) }
         guard context.scale != .chromatic else { return Score(chords: [], parts: [:], length: 0, remarks: [.noKey]) }
         let ownHarmony = dna.harmony(for: .chords)
         let own = progression(ownHarmony, bars: bars, context: context, meter: meter, cache: &cache)
@@ -192,19 +195,27 @@ public enum Genesis {
 
     /// The commands that write `score` into the song: for each part that has a track, a new clip
     /// named after the part, placed on one shared bar line after everything those tracks' arrangements
-    /// hold, so the parts line up and cover nothing already in the song. Two parts sent to one track
-    /// sound there together. One undo step when sent through the door together. Empty for an empty
-    /// score; a part whose track is missing or not an instrument track is left out.
+    /// hold, so the parts line up and cover nothing already in the song. The bar line is the song's
+    /// own (`Project.meterMap`), also after a change of time signature; the notes stay counted in
+    /// the meter the score was made in, so make it in the meter that plays there. Two parts sent to
+    /// one track sound there together. One undo step when sent through the door together. Empty for
+    /// an empty score; a part whose track is missing or not an instrument track is left out.
     public static func commands(placing score: Score, on tracks: [Part: TrackID], in project: Project) -> [Command] {
         guard !score.isEmpty, score.length > 0 else { return [] }
-        let barTicks = MusicalTime.ticksPerBar(project.timeSignature)
         let targets = Part.allCases.compactMap { part -> (Part, Track)? in
             guard let id = tracks[part], let track = project.track(id), track.kind == .instrument,
                   !score.events(part).isEmpty else { return nil }
             return (part, track)
         }
         guard !targets.isEmpty else { return [] }
-        let start = targets.map { IdeaEngine.firstFreeBar(on: $0.1, barTicks: barTicks) }.max() ?? 0
+        var end: Tick = 0
+        for (_, track) in targets {
+            for placement in track.placements {
+                guard let clip = track.clips.first(where: { $0.id == placement.clip }) else { continue }
+                end = max(end, placement.start + clip.length)
+            }
+        }
+        let start = project.meterMap.nextBarLine(atOrAfter: end)
         var commands: [Command] = []
         var taken: [TrackID: [String]] = [:]
         for (part, track) in targets {
@@ -554,13 +565,22 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
     /// Locks or unlocks `part`. A locked part keeps its notes through randomize, evolve, variants
     /// and morph; it also keeps the chords it sounds against now. A locked part never morphs, so
     /// locking a part while a morph is on gives it back its own notes in the bars the morph took.
+    /// An unlocked part takes up the evolve count the other free parts share, as if it had evolved
+    /// with them, so the next evolve changes the same one bar in it as in them.
     public func locking(_ part: Genesis.Part, _ locked: Bool) -> GenesisDNA {
         var copy = self
         guard var state = copy.parts[part], state.locked != locked else { return copy }
         state.locked = locked
         state.harmony = locked && part != .chords ? harmony(for: .chords) : nil
+        if !locked, let shared = freeEvolution { state.evolution = shared }
         copy.parts[part] = state
         return copy
+    }
+
+    /// The evolve count every unlocked part shares: evolve, randomize and unlock keep it one number,
+    /// and a stored DNA where it is not is refused. Nil while every part is locked.
+    var freeEvolution: Int? {
+        Genesis.Part.allCases.compactMap({ parts[$0] }).first(where: { !$0.locked })?.evolution
     }
 
     /// Every unlocked part gets a new seed drawn from `entropy`, and its evolve steps start over.
@@ -574,7 +594,8 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
         return copy
     }
 
-    /// Every unlocked part changes one more bar.
+    /// Every unlocked part changes one more bar, the same bar in every one, because they share one
+    /// evolve count.
     public func evolved() -> GenesisDNA {
         var copy = self
         for part in Genesis.Part.allCases {
@@ -616,8 +637,9 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
         try c.encodeIfPresent(morph, forKey: .morph)
     }
 
-    /// Reads a stored DNA. A newer version, a missing part, a value out of range or a lock without
-    /// its chords is refused; a part this build does not know is skipped.
+    /// Reads a stored DNA. A newer version, a missing part, a value out of range, a lock without its
+    /// chords or free parts that differ in their evolve count is refused; a part this build does
+    /// not know is skipped.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let version = try c.decode(Int.self, forKey: .version)
@@ -633,6 +655,9 @@ public struct GenesisDNA: Codable, Equatable, Hashable, Sendable {
         }
         guard parts.allSatisfy({ $0.value.fits($0.key) }) else {
             throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "A locked Genesis part names the chords it keeps."))
+        }
+        guard Set(parts.values.filter({ !$0.locked }).map(\.evolution)).count <= 1 else {
+            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "The free Genesis parts share one evolve count."))
         }
     }
 
