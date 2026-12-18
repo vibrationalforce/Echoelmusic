@@ -142,11 +142,15 @@ public struct ProjectLibrary: Sendable {
         return try ProjectCodec.decode(Self.boundedContents(of: document))
     }
 
-    /// A document's bytes, refused before any is read when it is not a regular file, or when its size
-    /// on disk is larger than a song document can be (`ProjectCodec.maximumDocumentBytes`). A package
-    /// comes from outside: a named pipe in the document's place would hold a plain read forever, so
-    /// the kind of file is asked first and a pipe is never opened. A link is followed to what it
-    /// names. Opening a song, saving over one and listing the library's media all read through here.
+    /// A document's bytes, refused before any is read when it is not a regular file, or when its
+    /// length (`fileSize`) is larger than a song document can be (`ProjectCodec.maximumDocumentBytes`).
+    /// A package comes from outside, so the kind of file is asked first: a pipe, a device or a folder
+    /// in the document's place is refused by the library itself, whatever Foundation's plain read
+    /// would do with it (on Linux it refuses a pipe at once; Apple's platforms are not measured), and
+    /// is not opened when it is one at the time of the check. Kind and length are those of what a
+    /// link names; the read then opens the document again, so a file swapped in between is not
+    /// covered. A link is followed when reading; a save replaces it with the song's own document.
+    /// Opening a song, saving over one and listing the library's media all read through here.
     public static func boundedContents(of document: URL) throws -> Data {
         let values = try document.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values.isRegularFile == true else { throw LibraryError.notARegularFile(document) }
