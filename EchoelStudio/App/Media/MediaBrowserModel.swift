@@ -87,7 +87,7 @@ final class MediaBrowserModel {
                     for package in packages {
                         if Task.isCancelled { return (all, false) }
                         let document = package.url.appendingPathComponent(ProjectLibrary.documentName)
-                        guard let data = try? Data(contentsOf: document), let project = try? ProjectCodec.decode(data) else { continue }
+                        guard let data = try? ProjectLibrary.boundedContents(of: document), let project = try? ProjectCodec.decode(data) else { continue }
                         all += MediaBrowser.items(of: project, origin: .library(song: package.name), package: package.url)
                     }
                     var capped = false
