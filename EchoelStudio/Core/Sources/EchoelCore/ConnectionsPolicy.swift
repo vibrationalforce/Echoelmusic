@@ -74,7 +74,7 @@ public enum BioEgressPolicy {
         !tempoLeaves || consent.sharesBody
     }
 
-    /// Whether a pulse may be taken into the song now (Cycle Tones, Body): one gesture, not a
+    /// Whether a pulse may be taken into the song now (Pulse): one gesture, not a
     /// follow, but the tempo it writes is the pulse moved by whole octaves — between 60 and 119 the
     /// pulse itself — and the key is made from it. So it asks what following asks, and more: never
     /// a pulse read from the Health store (gate 1 — a song's tempo can leave later, whatever is on

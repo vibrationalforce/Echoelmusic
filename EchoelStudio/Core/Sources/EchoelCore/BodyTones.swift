@@ -1,6 +1,6 @@
 import Foundation
 
-/// The musician's own rhythm as a tone (Cycle Tones, Body; founder 2026-11-15: own rhythms, the
+/// The musician's own rhythm as a tone (Pulse; founder 2026-11-15: own rhythms, the
 /// heartbeat first). A pulse in beats per minute is a cycle like any other: one beat lasts 60 ÷ the
 /// pulse seconds, and `CycleTone` moves its frequency by whole octaves into octave 3. Nothing here
 /// measures: the pulse is the one the chosen body source shows, and the page takes it only when the
@@ -31,7 +31,7 @@ public enum BodyTones {
         + "reading for making music, not a diagnosis; they claim nothing about what a tone does to a listener."
 
     /// Whose method, and where the pulse comes from.
-    public static let credit = "Method after Hans Cousto, Die Kosmische Oktave (1984). The pulse comes from the heart "
+    public static let credit = "The pulse comes from the heart "
         + "rate strap or the rear camera, whichever is chosen in the Song menu, Body Source."
 
     /// What the page says while no pulse source is on.

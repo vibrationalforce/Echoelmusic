@@ -73,6 +73,11 @@ struct SongToolsView: View {
 
     @ViewBuilder private func input(_ field: Field) -> some View {
         switch field {
+        case .tuningRequest:
+            TextField(field.rawValue, text: binding(field))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Text(EchoelAIRequest.tuningExamples).font(.footnote)
         case .track:
             Picker(field.rawValue, selection: binding(field)) {
                 Text("Choose a track").tag("")

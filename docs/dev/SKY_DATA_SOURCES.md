@@ -1,3 +1,5 @@
+> Historical source credits for builds through 10103. The current Studio source no longer bundles this catalogue.
+
 # Sky data — sources, licences, how the table is built
 
 Echoel Studio's sky view (founder 2026-10-28/31, plan `scratchpads/PLAN_INSTRUMENT_FIELD_2026-10-28.md`,

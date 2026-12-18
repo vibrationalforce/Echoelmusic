@@ -189,7 +189,7 @@ final class FlowController {
         BioEgressPolicy.allowsFollowingThePulse(tempoLeaves: tempoLeaves, consent: engine?.bodyConsent ?? .off)
     }
 
-    /// Whether a pulse from `source` may be taken into the song now (Cycle Tones, Body): never one
+    /// Whether a pulse from `source` may be taken into the song now (Pulse): never one
     /// from Apple Health, and while the tempo leaves this device only with Share Body Data on
     /// (`BioEgressPolicy.allowsTakingThePulse`). Closed until the controller is attached.
     func mayTakeThePulse(from source: BodyChannel.Source) -> Bool {

@@ -281,7 +281,7 @@ Target: AUv3 audio/MIDI + visual UI; VST3/AU/other audio adapters for AV UI; OFX
 | ST-085 | HEVC with alpha compositing | `SOURCE_CANDIDATE` |
 | ST-086 | Spherical video metadata | `SOURCE_CANDIDATE` |
 | ST-087 | Visible-frame flash limiter | `SOURCE_CANDIDATE` |
-| ST-147 | Cycle Tones and Sky views | `SOURCE_CANDIDATE` |
+| ST-147 | Pulse tuning | `SOURCE_CANDIDATE` |
 | ST-165 | Camera video take | `SOURCE_CANDIDATE` |
 | ST-166 | Video import | `SOURCE_CANDIDATE` |
 | ST-167 | Video colour | `SOURCE_CANDIDATE` |

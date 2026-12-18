@@ -27,14 +27,16 @@ final class CameraArbitrationTests: XCTestCase {
 
     func testFailedPulseReleasesTheLensAndNeverResumesAfterATake() {
         var camera = CameraArbitration()
-        _ = camera.wantSky()
-        _ = camera.choosePulse()
+        XCTAssertEqual(camera.choosePulse(), [.openPulse])
         let retired = camera.generation
-        XCTAssertEqual(camera.dropPulse(), [.closePulse, .openSky])
-        XCTAssertEqual(camera.beginTake(), [.closeSky, .openTake])
-        XCTAssertEqual(camera.endTake(), [.closeTake, .openSky])
+        XCTAssertEqual(camera.dropPulse(), [.closePulse])
+        XCTAssertEqual(camera.holder, .none)
+        XCTAssertFalse(camera.pulseChosen)
+        XCTAssertEqual(camera.beginTake(), [.openTake])
+        XCTAssertEqual(camera.endTake(), [.closeTake])
+        XCTAssertEqual(camera.holder, .none)
         XCTAssertFalse(camera.isCurrent(retired))
-        XCTAssertEqual(camera.choosePulse(), [.closeSky, .openPulse])
+        XCTAssertEqual(camera.choosePulse(), [.openPulse])
         XCTAssertEqual(camera.pulseStart(permission: .denied), [.resume, .start(.camera, .denied)])
     }
 
@@ -113,54 +115,52 @@ final class CameraArbitrationTests: XCTestCase {
         XCTAssertFalse(camera.isCurrent(take), "and a new take has its own generation")
     }
 
-    /// Sky S2: the sky layer is the lowest claimant — it gets an idle camera, gives way to the
-    /// pulse and to a take, and gets the camera back when they let go.
-    func testTheSkyLayerGetsAnIdleCameraAndGivesWayToThePulse() {
+    func testCameraRemainsIdleUntilExplicitlyRequested() {
         var camera = CameraArbitration()
-        let step1 = camera.wantSky()
-        XCTAssertEqual(step1, [.openSky])
-        XCTAssertEqual(camera.holder, .sky)
-        let step2 = camera.wantSky()
-        XCTAssertEqual(step2, [], "already wanted")
-        let step3 = camera.choosePulse()
-        XCTAssertEqual(step3, [.closeSky, .openPulse], "the sky closes before the pulse opens")
-        XCTAssertEqual(camera.holder, .pulse)
-        let step4 = camera.dropPulse()
-        XCTAssertEqual(step4, [.closePulse, .openSky], "the sky takes the camera back")
-        let step5 = camera.dropSky()
-        XCTAssertEqual(step5, [.closeSky])
+        let idle = camera.generation
+        XCTAssertEqual(camera.endTake(), [])
+        XCTAssertEqual(camera.dropPulse(), [])
+        XCTAssertEqual(camera.pulseStart(permission: .granted), [])
         XCTAssertEqual(camera.holder, .none)
+        XCTAssertTrue(camera.isCurrent(idle))
+        XCTAssertEqual(camera.beginTake(), [.openTake])
+        XCTAssertFalse(camera.isCurrent(idle))
+        XCTAssertEqual(camera.endTake(), [.closeTake])
+        XCTAssertEqual(camera.holder, .none)
+        XCTAssertFalse(camera.pulseChosen)
     }
 
-    func testATakeClosesTheSkyAndReturnsTheCameraToThePulseBeforeTheSky() {
+    func testPulseChangesDuringTakeKeepTheTakeCurrentAndResumeOnlyTheLastSelection() {
         var camera = CameraArbitration()
-        _ = camera.wantSky()
-        let step6 = camera.beginTake()
-        XCTAssertEqual(step6, [.closeSky, .openTake])
-        let step7 = camera.choosePulse()
-        XCTAssertEqual(step7, [], "the take keeps the camera")
-        let step8 = camera.endTake()
-        XCTAssertEqual(step8, [.closeTake, .resumePulse], "the pulse comes before the sky")
-        let step9 = camera.dropPulse()
-        XCTAssertEqual(step9, [.closePulse, .openSky])
-        _ = camera.beginTake()
-        let step10 = camera.endTake()
-        XCTAssertEqual(step10, [.closeTake, .openSky])
-        XCTAssertEqual(camera.holder, .sky)
+        XCTAssertEqual(camera.choosePulse(), [.openPulse])
+        let originalPulse = camera.generation
+        XCTAssertEqual(camera.beginTake(), [.suspendPulse, .openTake])
+        let take = camera.generation
+        XCTAssertFalse(camera.isCurrent(originalPulse))
+        XCTAssertEqual(camera.dropPulse(), [])
+        XCTAssertEqual(camera.choosePulse(), [])
+        XCTAssertEqual(camera.pulseStart(permission: .granted), [.start(.camera, .granted), .suspend])
+        XCTAssertTrue(camera.isCurrent(take))
+        XCTAssertEqual(camera.holder, .take)
+        XCTAssertEqual(camera.endTake(), [.closeTake, .resumePulse])
+        XCTAssertFalse(camera.isCurrent(take))
+        XCTAssertFalse(camera.isCurrent(originalPulse))
+        XCTAssertEqual(camera.holder, .pulse)
+        XCTAssertEqual(camera.endTake(), [])
     }
 
-    func testASkyWaitingBehindThePulseLeavesQuietly() {
+    func testStoppingAResumedPulseClosesTheCameraExactlyOnce() {
         var camera = CameraArbitration()
         _ = camera.choosePulse()
-        let step11 = camera.wantSky()
-        XCTAssertEqual(step11, [], "the pulse keeps the camera")
-        let step12 = camera.dropSky()
-        XCTAssertEqual(step12, [], "nothing to close")
-        let step13 = camera.dropPulse()
-        XCTAssertEqual(step13, [.closePulse])
+        _ = camera.beginTake()
+        XCTAssertEqual(camera.endTake(), [.closeTake, .resumePulse])
+        let resumed = camera.generation
+        XCTAssertEqual(camera.dropPulse(), [.closePulse])
+        XCTAssertFalse(camera.isCurrent(resumed))
+        let idle = camera.generation
+        XCTAssertEqual(camera.dropPulse(), [])
+        XCTAssertEqual(camera.endTake(), [])
+        XCTAssertTrue(camera.isCurrent(idle))
         XCTAssertEqual(camera.holder, .none)
-        let before = camera.generation
-        _ = camera.wantSky()
-        XCTAssertNotEqual(camera.generation, before, "a new holder is a new generation")
     }
 }

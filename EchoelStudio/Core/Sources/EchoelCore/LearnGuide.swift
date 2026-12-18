@@ -14,7 +14,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     case songMenu, songSection, composeSection, exportSection, playAndSyncSection, connectSection, appSection
     case newSong, songSettings, browser, importMIDI, jam, learn
     // The bar of views at the bottom.
-    case instrument, tracks, arrange, session, mixer, field, cycleTones, sky
+    case instrument, tracks, arrange, session, mixer, field, pulseTuning
     // The transport and its switches.
     case play, record, loop, keys, click, more, midiLearn, writeAutomation, fieldWindow
     // Tracks.
@@ -85,8 +85,7 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .session: "Session"
         case .mixer: "Mixer"
         case .field: "Field"
-        case .cycleTones: "Cycle Tones"
-        case .sky: "Sky"
+        case .pulseTuning: "Pulse"
         case .play: "Play"
         case .record: "Record"
         case .loop: "Loop"

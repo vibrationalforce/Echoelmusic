@@ -8,6 +8,8 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
     case notes = "Write Notes", mix = "Mix Track", addEffect = "Add Effect", removeEffect = "Remove Effect"
     case repeatClip = "Repeat Clip", automate = "Draw Automation", key = "Set Key"
     case parameter = "Set Parameter", rhythm = "Set Euclidean Rhythm", chords = "Suggest Chords"
+    /// Only typed by the musician. Deliberately absent from the model's wire schema.
+    case tuning = "Tune by Request"
 
     public enum Field: String, Hashable, Sendable {
         case bpm = "BPM", track = "Track", name = "Name", kind = "Track type", sound = "Sound"
@@ -16,6 +18,7 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
         case effect = "Effect", times = "Repeats", parameter = "Parameter", endBar = "End bar"
         case from = "Start value", to = "End value", curve = "Curve", root = "Root", scale = "Scale"
         case value = "Value", hits = "Hits", steps = "Steps", rotation = "Rotation"
+        case tuningRequest = "Tuning request"
     }
 
     /// The form and language view must warn about the same removals and replacements.
@@ -42,6 +45,7 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
         case .parameter: [.track, .parameter, .value]
         case .rhythm: [.track, .drum, .hits, .steps, .rotation, .bar, .bars]
         case .chords: [.track, .bar]
+        case .tuning: [.tuningRequest]
         }
     }
 
@@ -108,6 +112,11 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
         let track = text(.track)
         let action: AgentAction
         switch self {
+        case .tuning:
+            guard let result = try EchoelAIRequest.localTuning(text(.tuningRequest), in: store) else {
+                throw AgentError.invalid(EchoelAIRequest.tuningExamples)
+            }
+            return result.preview
         case .tempo: action = try .setTempo(bpm: number(.bpm))
         case .addTrack: action = .addTrack(name: text(.name), kind: text(.kind), sound: text(.sound).isEmpty ? nil : text(.sound))
         case .renameTrack: action = .renameTrack(track: track, name: text(.name))

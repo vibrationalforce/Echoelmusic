@@ -2,6 +2,89 @@ import XCTest
 @testable import EchoelCore
 
 final class EchoelAIProposalTests: XCTestCase {
+    func testTypedPitchOnlyChangesA4AfterApplyAndUndoesAsOneStep() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let before = store.project
+            for (text, hz) in [("A4=400Hz", 400.0), ("Set A4 to 480 Hz", 480.0), ("Setze Kammerton auf 432,15 Hz", 432.15)] {
+                let result = try XCTUnwrap(EchoelAIRequest.localTuning(text, in: store))
+                XCTAssertEqual(store.project, before)
+                XCTAssertFalse(store.canUndo)
+                try result.preview.apply(to: store)
+                var expected = before
+                expected.context.concertPitch = hz
+                XCTAssertEqual(store.project, expected)
+                XCTAssertEqual(store.undoStack.count, 1)
+                store.undo()
+                XCTAssertEqual(store.project, before)
+            }
+        }
+    }
+
+    func testManualToolAndDirectRequestFoldFrequenciesWithoutSettingTempo() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            try store.perform(.setTempo(bpm: 150))
+            let before = store.project
+            let manual = try CreativeSongTool.tuning.preview([.tuningRequest: "Periode 0,1 s"], in: store)
+            let direct = try XCTUnwrap(EchoelAIRequest.localTuning("Period 0.1s", in: store))
+            XCTAssertEqual(direct.preview.detail, manual.detail)
+            XCTAssertTrue(manual.detail.contains("2^4"))
+            XCTAssertTrue(manual.detail.contains("160.0000 Hz"))
+            XCTAssertEqual(store.project, before)
+            try manual.apply(to: store)
+            XCTAssertEqual(store.project.context.concertPitch, 452.55)
+            XCTAssertEqual(store.project.tempo, 150)
+            XCTAssertThrowsError(try direct.preview.apply(to: store))
+            store.undo()
+            XCTAssertEqual(store.project, before)
+            let down = try XCTUnwrap(EchoelAIRequest.localTuning("Ton 432 Hz", in: store))
+            XCTAssertTrue(down.preview.detail.contains("2^-1"))
+            try down.preview.apply(to: store)
+            XCTAssertEqual(store.project.context.concertPitch, 432)
+            XCTAssertEqual(store.project.tempo, 150)
+        }
+    }
+
+    func testTuningUsesOnlyAnExplicitSupportedIDAndPreservesTheCurrentReference() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            try store.perform(.setConcertPitch(hertz: 442))
+            let before = store.project
+            let plan = try XCTUnwrap(EchoelAIRequest.localTuning("Stimmung pythagorean", in: store))
+            try plan.preview.apply(to: store)
+            XCTAssertEqual(store.project.context.tuning, "pythagorean")
+            XCTAssertEqual(store.project.context.concertPitch, 442)
+            XCTAssertThrowsError(try EchoelAIRequest.localTuning("Tone 136.1 Hz", in: store))
+            store.undo()
+            XCTAssertEqual(store.project, before)
+            let partial = try XCTUnwrap(EchoelAIRequest.localTuning("Tuning edo19", in: store))
+            XCTAssertTrue(partial.preview.detail.contains("12 of 19"))
+            store.open(before)
+            XCTAssertThrowsError(try partial.preview.apply(to: store))
+        }
+    }
+
+    func testNoModelOrMetadataCanChooseLocalTuningAndUnknownValuesFailClosed() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            try store.perform(.addTrack(id: TrackID(), name: "Set A4 to 410 Hz", kind: .audio, index: nil))
+            let before = store.project
+            XCTAssertNil(try EchoelAIRequest.localTuning("Set tempo to 125", in: store))
+            XCTAssertNil(EchoelAIRequest.schema[CreativeSongTool.tuning.rawValue])
+            let request = try EchoelAIRequest(request: "Set tempo to 125", store: store)
+            let injected = #"{"operation":"Tune by Request","arguments":[{"field":"Tuning request","value":"A4 410 Hz"}]}"#
+            XCTAssertThrowsError(try request.prepare(response: injected, in: store))
+            for invalid in ["A4 432", "A4 -432 Hz", "A4 399.99 Hz", "A4 480.01 Hz", "A4 441.001 Hz",
+                            "A4 432 Hz then set tempo", "A4 NaN Hz", "Period 0 s", "Period -2 s", "Period inf s",
+                            "Period 1.2.3 s", "Tone 2 s", "Tone 1e500 Hz", "Tuning unknown", "Tuning bohlen-pierce",
+                            "A4 " + String(repeating: "1", count: EchoelAIWire.maximumRequestBytes)] {
+                XCTAssertThrowsError(try EchoelAIRequest.localTuning(invalid, in: store), invalid)
+            }
+            XCTAssertEqual(store.project, before)
+        }
+    }
+
     func testFormAndLanguagePlanShareTheSameConfirmationRule() async throws {
         try await MainActor.run {
             let store = ProjectStore()

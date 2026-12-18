@@ -1,106 +1,6 @@
 import EchoelCore
 import SwiftUI
 
-/// Cycle Tones, the rightmost view of the studio (founder 2026-11-15, in place of the Sky): tones
-/// from natural cycles and measured lines, by category — the planets' cycles (as a list or as the
-/// sky itself, with each body's tone under the ring), the lines of hydrogen and everyday
-/// molecules, and the musician's own pulse (Body). The category and the look are remembered per window (`SceneStorage`): on an iPad with
-/// two windows, one window's switch never starts the other window's sky, its sensors or its camera.
-struct CycleTonesSurface: View {
-    /// What the tones come from.
-    enum Category: String, CaseIterable, Identifiable {
-        case planets, molecules, body
-
-        var id: Self { self }
-
-        var title: String {
-            switch self {
-            case .planets: "Planets"
-            case .molecules: "Molecules"
-            case .body: "Body"
-            }
-        }
-    }
-
-    /// How the planets' cycles are shown.
-    enum Look: String, CaseIterable, Identifiable {
-        case list, sky
-
-        var id: Self { self }
-
-        var title: String {
-            switch self {
-            case .list: "List"
-            case .sky: "Sky"
-            }
-        }
-    }
-
-    /// Where the switches are remembered, per window (a convenience, never part of a song).
-    /// StudioView reads the same keys to rest the Field window only while the sky shows.
-    static let categoryKey = "cycleTones.category"
-    static let lookKey = "cycleTones.look"
-    @SceneStorage(CycleTonesSurface.categoryKey) private var category: Category = .planets
-    @SceneStorage(CycleTonesSurface.lookKey) private var look: Look = .list
-    @Environment(StreamingController.self) private var streaming
-
-    /// Whether the sky fills the view for these two switches.
-    static func showsSky(category: Category, look: Look) -> Bool {
-        category == .planets && look == .sky
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            switches
-                // While streaming, the Live badge holds the top right corner: the switches sit below
-                // it. (`isOn` changes only at Go Live and Stop.)
-                .padding(.top, streaming.isOn ? Theme.Size.touch + Theme.Space.m : 0)
-            switch (category, look) {
-            case (.planets, .list): CycleTonesList()
-            case (.planets, .sky): SkySurface()
-            case (.molecules, _): SpectralTonesList()
-            case (.body, _): BodyTonesList()
-            }
-        }
-        .background(Theme.Color.background)
-    }
-
-    private var switches: some View {
-        VStack(spacing: Theme.Space.s) {
-            Picker("Category", selection: $category) {
-                ForEach(Category.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityHint("Chooses what the tones come from: the planets' cycles, the lines of hydrogen and everyday molecules, or your own pulse.")
-            if category == .planets {
-                Picker("Show As", selection: $look) {
-                    ForEach(Look.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityHint("Shows the cycles as a list of tones, or the sky with each body's tone under the ring.")
-            }
-        }
-        .padding(.horizontal, Theme.Space.m)
-        .padding(.vertical, Theme.Space.s)
-    }
-}
-
-/// The list of the planets' cycle tones (W6b): each cycle of the Earth, the Moon, the planets,
-/// minor planets and moons as a tone — one over its period, doubled by whole octaves into octave 3.
-struct CycleTonesList: View {
-    var body: some View {
-        CycleTonePage(method: CycleLibrary.method, credit: CycleLibrary.credit, sections: CycleToneText.cycleSections)
-    }
-}
-
-/// The list of spectral tones (Molecules): hydrogen's first lines and the vibrations of everyday
-/// molecules, each halved by whole octaves into octave 3 (`SpectralLibrary`).
-struct SpectralTonesList: View {
-    var body: some View {
-        CycleTonePage(method: SpectralLibrary.method, credit: SpectralLibrary.credit, sections: CycleToneText.spectralSections)
-    }
-}
-
 /// The musician's own pulse as a tone (Body, `BodyTones`). The pulse is taken, never followed: the
 /// row with the tuning fork shows the pulse as it was at Take Pulse, so its menu is never rebuilt
 /// under a finger, and the taken pulse lives only as long as this page — no file keeps it, and the
@@ -109,7 +9,7 @@ struct SpectralTonesList: View {
 /// Only where the pulse may leave (`FlowController.mayTakeThePulse`): never from Apple Health, and
 /// while the tempo leaves this device only with Share Body Data on. When that turns false, the taken
 /// row goes, so no choice can write the pulse into a tempo that leaves; the row above says why.
-struct BodyTonesList: View {
+struct PulseTuningView: View {
     @State private var taken: TakenPulse?
     @Environment(FlowController.self) private var flow
 
@@ -208,10 +108,8 @@ private struct TakePulseRow: View {
 /// One row's content, whatever the tone comes from.
 struct ToneItem: Identifiable {
     let id: String
-    /// "Jupiter · Orbit (sidereal)", "Water H₂O · Bend (ν₂)".
     let title: String
     let tone: CycleTone
-    /// "A = 436.62 Hz · Period 11.86 years, 36 octaves up".
     let derivation: String
     /// The whole row as VoiceOver reads it: plain words, no subscripts or symbols, units in words.
     let spoken: String
@@ -239,7 +137,7 @@ struct CycleTonePage<Header: View>: View {
     let credit: String
     let sections: [ToneSection]
     /// Asked at every choice before anything is written; the Body page closes it while the pulse
-    /// may not go into the song. Planets and Molecules always allow.
+    /// may not go into the song.
     let allowsTuning: () -> Bool
     let header: Header
     @Environment(ProjectStore.self) private var store
@@ -247,7 +145,7 @@ struct CycleTonePage<Header: View>: View {
     @Environment(JamSession.self) private var jam: JamSession?
     @Environment(FlowController.self) private var flow: FlowController?
 
-    init(method: String, credit: String, sections: [ToneSection], allowsTuning: @escaping () -> Bool = { true },
+    init(method: String, credit: String, sections: [ToneSection], allowsTuning: @escaping () -> Bool,
          @ViewBuilder header: () -> Header) {
         self.method = method
         self.credit = credit
@@ -311,12 +209,6 @@ struct CycleTonePage<Header: View>: View {
             guard ownTempo else { return }
             try? store.perform(tempo)
         }
-    }
-}
-
-extension CycleTonePage where Header == EmptyView {
-    init(method: String, credit: String, sections: [ToneSection]) {
-        self.init(method: method, credit: credit, sections: sections, header: { EmptyView() })
     }
 }
 
@@ -450,10 +342,6 @@ private struct CycleToneRow: View {
     }
 }
 
-/// The numbers the page and the sky's centre line show, formatted in one place. The page's
-/// paragraphs, section titles and the sky's one-word cycle names come from `CycleLibrary`, where a
-/// test reads them; the units and the menu words here are not read by a test.
-///
 /// Spelling: a pitch with its octave reads as the keys and the piano roll spell it ("G♯3"); the
 /// key alone as the song's Key menu names it ("A♭"), so the item names the key the menu will show.
 enum CycleToneText {
@@ -499,7 +387,7 @@ enum CycleToneText {
         MusicalContext.rootNames[((tone.pitch % 12) + 12) % 12]
     }
 
-    /// "C♯3 · 136.10 Hz · 63.8 BPM" — the pitch spelled as the keys and the piano roll spell it.
+    /// "D♯3 · 160.00 Hz · 75 BPM" — the pitch spelled as the keys and the piano roll spell it.
     static func numbers(_ tone: CycleTone) -> String {
         figures(tone).joined(separator: dot)
     }
@@ -507,19 +395,6 @@ enum CycleToneText {
     /// The pitch, the tone in hertz and the tempo, each on its own.
     static func figures(_ tone: CycleTone) -> [String] {
         [NoteEditing.name(of: tone.pitch), NumberText.string(tone.hertz, decimals: 2, unit: "Hz"), tempoText(tone)]
-    }
-
-    /// "A = 432.10 Hz · Period 365.24 days, 32 octaves up"
-    static func derivation(_ cycle: NaturalCycle, _ tone: CycleTone) -> String {
-        "A = " + NumberText.string(concertPitch(tone), decimals: 2, unit: "Hz")
-            + dot + "Period " + period(days: cycle.periodDays) + ", " + octaves(tone.octaves)
-    }
-
-    /// "A = 440.04 Hz · Wavenumber 15233 cm⁻¹, 456.67 THz, 41 octaves down"
-    static func derivation(_ line: SpectralLine, _ tone: CycleTone) -> String {
-        "A = " + NumberText.string(concertPitch(tone), decimals: 2, unit: "Hz")
-            + dot + "Wavenumber " + NumberText.string(line.wavenumber, decimalsUpTo: 2, unit: "cm\u{207B}\u{00B9}")
-            + ", " + NumberText.string(line.hertz / 1e12, decimals: 2, unit: "THz") + ", " + octaves(tone.octaves)
     }
 
     /// A row's calculation, step by step, with its own numbers: where the frequency comes from, the
@@ -556,7 +431,7 @@ enum CycleToneText {
     /// the arithmetic in words (no number on these rows carries a sign). "A = " goes before " = ".
     static func spokenNumbers(_ text: String) -> String {
         var spoken = text.replacingOccurrences(of: dot, with: ", ")
-        for (symbol, words) in [(" cm\u{207B}\u{00B9}", " per centimetre"), (" THz", " terahertz"), (" Hz", " hertz"),
+        for (symbol, words) in [(" Hz", " hertz"),
                                 (" BPM", " beats per minute"), ("A = ", "A at "), ("♯", " sharp "), ("×", "times"),
                                 ("÷", "divided by"), ("≈", "is about"), (" = ", " equals ")] {
             spoken = spoken.replacingOccurrences(of: symbol, with: words)
@@ -565,24 +440,6 @@ enum CycleToneText {
         // with an s is left alone.
         spoken = spoken.replacingOccurrences(of: "(?<![0-9.,])1 s\\b", with: "1 second", options: .regularExpression)
         return spoken.replacingOccurrences(of: "([0-9]) s\\b", with: "$1 seconds", options: .regularExpression)
-    }
-
-    /// The planets' rows by section. Built when the page is drawn, so every number on a row follows
-    /// the same, current number format.
-    static var cycleSections: [ToneSection] {
-        NaturalCycle.Group.allCases.map { (group: NaturalCycle.Group) -> ToneSection in
-            let items = CycleLibrary.all.filter { $0.group == group }.compactMap { (cycle: NaturalCycle) -> ToneItem? in
-                guard let tone = cycle.tone else { return nil }
-                let derived = derivation(cycle, tone)
-                return ToneItem(id: cycle.id, title: cycle.body + dot + cycle.cycle, tone: tone, derivation: derived,
-                                spoken: cycle.body + ", " + cycle.cycle + spokenBreak
-                                    + spokenNumbers(numbers(tone) + dot + derived),
-                                origin: "Period: " + period(days: cycle.periodDays) + " ("
-                                    + NumberText.string(tone.periodSeconds, decimals: 0, unit: "s")
-                                    + "); its frequency is one over it.")
-            }
-            return ToneSection(id: group.rawValue, title: group.title, items: items)
-        }
     }
 
     /// The taken pulse's row, built the same way; no section while no pulse is taken.
@@ -599,28 +456,6 @@ enum CycleToneText {
         return [ToneSection(id: "heartbeat", title: BodyTones.heartbeatTitle, items: [item])]
     }
 
-    /// The molecules' rows by section, built the same way.
-    static var spectralSections: [ToneSection] {
-        SpectralLine.Kind.allCases.map { (kind: SpectralLine.Kind) -> ToneSection in
-            let items = SpectralLibrary.all.filter { $0.kind == kind }.compactMap { (line: SpectralLine) -> ToneItem? in
-                guard let tone = line.tone else { return nil }
-                let derived = derivation(line, tone)
-                return ToneItem(id: line.id, title: line.substance + dot + line.line, tone: tone, derivation: derived,
-                                spoken: line.spokenSubstance + ", " + line.spokenLine + spokenBreak
-                                    + spokenNumbers(numbers(tone) + dot + derived),
-                                origin: "Wavenumber " + NumberText.string(line.wavenumber, decimalsUpTo: 2, unit: "cm\u{207B}\u{00B9}")
-                                    + " × speed of light = " + NumberText.string(line.hertz / 1e12, decimals: 2, unit: "THz") + ".")
-            }
-            return ToneSection(id: kind.rawValue, title: kind.title, items: items)
-        }
-    }
-
-    static func period(days: Double) -> String {
-        if days < 2 { return NumberText.string(days * 24, decimals: 2, unit: "hours") }
-        if days < 3_652.5 { return NumberText.string(days, decimals: 2, unit: "days") }
-        return NumberText.string(days / 365.25, decimals: 1, unit: "years")
-    }
-
     static func octaves(_ count: Int) -> String {
         switch count {
         case 0: "in octave 3 as it is"
@@ -629,31 +464,5 @@ enum CycleToneText {
         case let up where up > 0: "\(up) octaves up"
         default: "\(-count) octaves down"
         }
-    }
-
-    /// What the line under a body in the sky's ring says: the cycle it is known by, in one word,
-    /// and its tone.
-    static func skyItems(_ body: SkyBodies.Body) -> [String]? {
-        guard let cycle = CycleLibrary.primaryCycle(of: body), let tone = cycle.tone else { return nil }
-        return [CycleLibrary.word(of: body)] + figures(tone)
-    }
-
-    /// The line drawn under a body in the sky's ring, e.g. "Orbit  ·  F♯3  ·  183.58 Hz  ·  86.05 BPM",
-    /// glued as the line above it is. Built once per body: the sky draws it every frame, so a change
-    /// of the region's number format shows from the next launch.
-    static let skyLines: [SkyBodies.Body: String] = Dictionary(uniqueKeysWithValues: SkyBodies.Body.allCases.compactMap {
-        (body: SkyBodies.Body) -> (SkyBodies.Body, String)? in
-        skyItems(body).map { (body, $0.map(SkyFrame.glued).joined(separator: SkyFrame.dot)) }
-    })
-
-    /// The same lines as VoiceOver reads them, commas between the items, built once.
-    static let skySpoken: [SkyBodies.Body: String] = Dictionary(uniqueKeysWithValues: SkyBodies.Body.allCases.compactMap {
-        (body: SkyBodies.Body) -> (SkyBodies.Body, String)? in
-        skyItems(body).map { (body, $0.joined(separator: ", ")) }
-    })
-
-    /// A line as VoiceOver reads it, commas for the dots.
-    static func spoken(_ line: String) -> String {
-        line.replacingOccurrences(of: dot, with: ", ")
     }
 }

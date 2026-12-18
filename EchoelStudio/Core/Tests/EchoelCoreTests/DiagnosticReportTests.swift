@@ -424,7 +424,7 @@ final class DiagnosticReportTests: XCTestCase {
         XCTAssertEqual(report.latest.views, Dictionary(uniqueKeysWithValues: StudioPlace.views.map { ($0, 1) }))
         XCTAssertEqual(Set(StudioPlace.views.compactMap { $0.shownEvent?.description }).count, StudioPlace.views.count,
                        "one line per view")
-        XCTAssertEqual(StudioPlace.views.map(\.title), ["Instrument", "Tracks", "Arrange", "Session", "Mixer", "Field", "Cycle Tones"])
+        XCTAssertEqual(StudioPlace.views.map(\.title), ["Instrument", "Tracks", "Arrange", "Session", "Mixer", "Field", "Pulse"])
         XCTAssertNil(StudioPlace.play.shownEvent, "a button is no view")
         XCTAssertTrue(report.findings.isEmpty)
     }
