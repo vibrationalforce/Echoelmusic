@@ -59,7 +59,7 @@ Each A/B group uses one active-region target at or below -23 LUFS; lower the who
 ### Conservative candidates — not automatic preset changes
 
 A candidate is generated only when a raw stress render flags headroom:
-- For a new vocal chain with compressor, move the linked Level fader downward by up to 15 percentage points, using its own threshold/makeup mapping; keep the other stage settings. This changes compression too and must be heard.
+- For a new vocal chain with compressor, test a bounded shared grid of Level reductions of 15, 25, 35, 45, and 55 percentage points, clamped to zero, using its own threshold/makeup mapping; keep the other stage settings. Compare the same named variant at both rates and prefer the smallest reduction qualifying at both rates. This changes compression too and must be heard.
 - For a new single effect with an explicit decibel output parameter, trim that output in its defined range by the measured excess, capped at 6 dB. Rerender. No candidate for a missing output parameter.
 - Preserve Initial + Variation slots and IDs. Never alter Squish/Deepmaster's desktop factory programs or patch a recipe without evidence. Candidate settings, baseline and rerender evidence are written separately. Even an eligible candidate still requires human audition.
 - Mono risks require audition (and usually a smaller wet amount/side width), not blanket stereo narrowing. The lab flags them and leaves production settings intact.

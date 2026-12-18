@@ -243,7 +243,7 @@ final class PR736ListeningLabTests: XCTestCase {
 
     /// Objective candidate generation; the candidate is never applied to the production bank.
     /// A/B it at the same target, retain only if the stress rerender confirms an improvement.
-    private func candidate(_ stages: [Stage], stress: Report) -> [Stage]? {
+    private func candidate(_ stages: [Stage], stress: Report, levelReduction: Float) -> [Stage]? {
         guard stress.raw.truePeak > -1 || stress.stagePeak > -1 else { return nil }
         var proposed = stages
         if let i = stages.lastIndex(where: { $0.effect == .compressor }), stages.count > 1 {
@@ -251,7 +251,7 @@ final class PR736ListeningLabTests: XCTestCase {
             guard let row = rows.first(where: { $0.identifier == "threshold" }) else { return nil }
             let old = stages[i].values[row.address]
             let place = max(0, min(1, (-10 - old)/20))
-            let newPlace = max(0, place - 0.15)
+            let newPlace = max(0, place - levelReduction)
             guard newPlace < place else { return nil }
             for setting in VocalStrip.Control.level.settings(at: newPlace) {
                 proposed[i] = proposed[i].setting(setting.identifier, setting.value)
@@ -283,7 +283,7 @@ final class PR736ListeningLabTests: XCTestCase {
         // A stale COMPLETE must never mark a failed re-run complete.
         let complete = destination.appendingPathComponent("COMPLETE.txt")
         if FileManager.default.fileExists(atPath: complete.path) { try FileManager.default.removeItem(at: complete) }
-        var candidateCSV = ["group,preset,original_stress_dbtp,candidate_stress_dbtp,original_stage_peak,candidate_stage_peak,original_mono_loss,candidate_mono_loss,decision"]
+        var candidateCSV = ["group,preset,candidate_preset,original_stress_dbtp,candidate_stress_dbtp,original_stage_peak,candidate_stage_peak,original_mono_loss,candidate_mono_loss,decision"]
         var csv = ["group,preset,variant,fixture,rate,block,raw_integrated_lufs,active_lufs,raw_dbtp,sample_peak_dbfs,stage_peak_dbfs,output_samples_ge_unity,correlation,low_correlation,mono_loss_db,p99_fraction,max_fraction,declared_latency_s,declared_tail_s,last_second_rms_dbfs,follower_peak,aligned_dry_delta_rms_dbfs,listen_gain_db,target_active_lufs,actual_matched_active_lufs,estimated_matched_dbtp,wav,flags"]
         func group(_ id: String, fixture: String, entries: [(String, [Stage])]) throws {
             let input = try XCTUnwrap(fixtures[fixture])
@@ -298,8 +298,18 @@ final class PR736ListeningLabTests: XCTestCase {
                 let stressed = try render(name, stages: stages, input: hot, rate: rate, block: 128)
                 nominal.append((original, "original"))
                 stress.append((stressed, "stress"))
-                if entryIndex > 0, let recipe = candidate(stages, stress: stressed) {
-                    let newName = name + " (headroom candidate)"
+                // Search a bounded, shared grid of Level reductions on both sample rates.
+                // Keep all non-duplicate candidates for cross-rate qualification and human A/B;
+                // never promote a preset merely because it became quieter.
+                let reductions: [Float] = stages.count > 1 ? [0.15, 0.25, 0.35, 0.45, 0.55] : [0.15]
+                var previousValues: [[Float]]?
+                for reduction in reductions where entryIndex > 0 {
+                    guard let recipe = candidate(stages, stress: stressed, levelReduction: reduction) else { continue }
+                    let recipeValues = recipe.map(\.values)
+                    if let previousValues, previousValues == recipeValues { continue }
+                    previousValues = recipeValues
+                    let suffix = stages.count > 1 ? "Level minus \(Int((reduction * 100).rounded())) points" : "output trim"
+                    let newName = name + " (headroom candidate - " + suffix + ")"
                     let changed = try render(newName, stages: recipe, input: input, rate: rate)
                     let changedStress = try render(newName, stages: recipe, input: hot, rate: rate, block: 128)
                     let oldPeak = max(stressed.raw.truePeak, stressed.stagePeak)
@@ -307,7 +317,7 @@ final class PR736ListeningLabTests: XCTestCase {
                     let monoOK = (changedStress.raw.monoLoss ?? -100) >= (stressed.raw.monoLoss ?? -100) - 0.5
                     let decision = newPeak <= -1 && oldPeak - newPeak >= 0.5 && monoOK
                         ? "eligible_for_human_AB" : "not_qualified"
-                    let comparison = [quote(id), quote(name), number(stressed.raw.truePeak),
+                    let comparison = [quote(id), quote(name), quote(newName), number(stressed.raw.truePeak),
                                       number(changedStress.raw.truePeak), number(stressed.stagePeak),
                                       number(changedStress.stagePeak), number(stressed.raw.monoLoss),
                                       number(changedStress.raw.monoLoss), quote(decision)]

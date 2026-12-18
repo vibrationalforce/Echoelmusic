@@ -37,7 +37,7 @@ def review(root, rates=(48000, 44100)):
             candidates=list(csv.DictReader(f))
         messages.append(f'{rate} Hz headroom candidates: {len(candidates)}, eligible={sum(r["decision"]=="eligible_for_human_AB" for r in candidates)}')
         for r in candidates:
-            messages.append(f'{r["group"]}/{r["preset"]}: true peak {r["original_stress_dbtp"]} -> {r["candidate_stress_dbtp"]} dBTP; stage peak {r["original_stage_peak"]} -> {r["candidate_stage_peak"]} dBFS; {r["decision"]}')
+            messages.append(f'{r["group"]}/{r["preset"]} -> {r.get("candidate_preset",r["preset"])}: true peak {r["original_stress_dbtp"]} -> {r["candidate_stress_dbtp"]} dBTP; stage peak {r["original_stage_peak"]} -> {r["candidate_stage_peak"]} dBFS; {r["decision"]}')
         if rate==48000:
             rng=random.Random(736)
             # Map randomized IDs to original files (key kept separate). This allows the
