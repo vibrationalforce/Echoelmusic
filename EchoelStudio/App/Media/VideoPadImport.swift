@@ -16,7 +16,7 @@ enum VideoPadImport {
         guard !documents.packageIsBusy, (1...SampleSlice.maximumCount).contains(count),
               let pending = VideoPadPlan.Pending(source: source, track: track, in: store.project,
                                                  documentGeneration: generation),
-              let url = documents.mediaURL(source), url.isFileURL else { throw PadImportError.destination }
+              let url = documents.mediaURL(source), url.isFileURL else { throw VideoPadImportError.destination }
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: staging) }
         let job = Task.detached(priority: .userInitiated) {
@@ -35,20 +35,20 @@ enum VideoPadImport {
         guard let commands = pending.commands(in: store.project, documentGeneration: store.documentGeneration,
                                                audio: file, slices: slices),
               let current = documents.mediaURL(source),
-              (try? PadDecoder.Revision(current)) == prepared.revision else { throw PadImportError.destination }
+              (try? PadDecoder.Revision(current)) == prepared.revision else { throw VideoPadImportError.destination }
         do {
             try documents.addVideoPads(prepared.audio, commands: commands, from: staging,
                                        in: store.project, generation: generation)
         } catch FilmDirectorError.changed {
-            throw PadImportError.destination
+            throw VideoPadImportError.destination
         } catch FilmDirectorError.budget {
-            throw PadImportError.budget
+            throw VideoPadImportError.budget
         }
         return pending.trackID
     }
 }
 
-private enum PadImportError: String, LocalizedError {
+enum VideoPadImportError: String, LocalizedError {
     case destination = "The song, sampler or source changed, or the song is busy. Check the destination and try again."
     case budget = "There is not enough room for this sample within the song’s audio memory limit."
     case silent = "Choose a video with sound in its first 30 seconds."
@@ -67,7 +67,7 @@ private enum PadDecoder {
             let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
             guard let node = attributes[.systemFileNumber] as? NSNumber,
                   let bytes = attributes[.size] as? NSNumber,
-                  let modified = attributes[.modificationDate] as? Date else { throw PadImportError.destination }
+                  let modified = attributes[.modificationDate] as? Date else { throw VideoPadImportError.destination }
             inode = node.uint64Value
             size = bytes.uint64Value
             date = modified
@@ -85,17 +85,17 @@ private enum PadDecoder {
         try Task.checkCancellation()
         let revision = try Revision(url)
         let asset = AVURLAsset(url: url)
-        guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw PadImportError.picture }
-        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw PadImportError.silent }
+        guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw VideoPadImportError.picture }
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw VideoPadImportError.silent }
         let duration = try await asset.load(.duration)
         guard duration.isNumeric, abs(duration.seconds - source.duration) <= 1 / source.sampleRate,
               let frames = MediaFile.videoLength(seconds: min(source.duration, VideoPadPlan.maximumSeconds))
-        else { throw PadImportError.destination }
+        else { throw VideoPadImportError.destination }
         let fileID = MediaID()
         let file = MediaFile(id: fileID, name: Names.derived(source.name, suffix: "Pads"),
                              path: VideoPadPlan.path(source: source.id, audio: fileID),
                              frameCount: frames, sampleRate: VideoPadPCM.rate)
-        guard let target = file.url(in: staging) else { throw PadImportError.destination }
+        guard let target = file.url(in: staging) else { throw VideoPadImportError.destination }
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         let onsets = try writeSound(asset, track: track, frames: frames, at: target, findHits: mode == .hits)
         try Task.checkCancellation()
@@ -103,14 +103,14 @@ private enum PadDecoder {
         try Task.checkCancellation()
         let buffer = try AudioFileImport.decode(target, maximumSeconds: VideoPadPlan.maximumSeconds,
                                                  maximumFrames: VideoPadPCM.maximumFrames)
-        guard buffer.frameCount == frames, buffer.sampleRate == file.sampleRate else { throw PadImportError.audio }
+        guard buffer.frameCount == frames, buffer.sampleRate == file.sampleRate else { throw VideoPadImportError.audio }
         return Prepared(audio: AudioFileImport.Imported(file: file, buffer: buffer, channels: 2),
                         revision: revision, onsets: onsets, cuts: cuts)
     }
 
     /// The time range bounds both audio and picture. A cancelled job releases its reader
     /// between buffers and never competes with the next job for the same temporary file.
-    private static func read(_ asset: AVAsset, output: AVAssetReaderTrackOutput, frames: Int, failure: PadImportError,
+    private static func read(_ asset: AVAsset, output: AVAssetReaderTrackOutput, frames: Int, failure: VideoPadImportError,
                              consume: (CMSampleBuffer) throws -> Void) throws {
         try Task.checkCancellation()
         let reader = try AVAssetReader(asset: asset)
@@ -133,11 +133,11 @@ private enum PadDecoder {
     }
 
     /// Write Float PCM to preserve the sampler's original dynamics. Analyse the
-    /// two sides separately so a transposed or out-of-phase hit is still a hit.
+    /// two sides separately so an out-of-phase hit is still a hit.
     private static func writeSound(_ asset: AVAsset, track: AVAssetTrack, frames: Int, at target: URL,
                                    findHits: Bool) throws -> [Double] {
         let rate = VideoPadPCM.rate
-        guard var pcm = VideoPadPCM(seconds: Double(frames) / rate) else { throw PadImportError.audio }
+        guard var pcm = VideoPadPCM(seconds: Double(frames) / rate) else { throw VideoPadImportError.audio }
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2,
             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
@@ -148,22 +148,22 @@ private enum PadDecoder {
             let stamp = CMSampleBufferGetPresentationTimeStamp(sample)
             guard stamp.isNumeric, stamp.epoch == 0, count <= 1_048_576,
                   let block = CMSampleBufferGetDataBuffer(sample),
-                  CMBlockBufferGetDataLength(block) == count * 8 else { throw PadImportError.audio }
+                  CMBlockBufferGetDataLength(block) == count * 8 else { throw VideoPadImportError.audio }
             let time = CMTimeConvertScale(stamp, timescale: 48_000, method: .roundHalfAwayFromZero)
-            guard time.isNumeric, let start = Int(exactly: time.value) else { throw PadImportError.audio }
+            guard time.isNumeric, let start = Int(exactly: time.value) else { throw VideoPadImportError.audio }
             var interleaved = [Float](repeating: 0, count: 2 * count)
             let status = interleaved.withUnsafeMutableBytes { bytes -> OSStatus in
                 guard let pointer = bytes.baseAddress else { return kCMBlockBufferBadPointerParameterErr }
                 return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes.count, destination: pointer)
             }
-            guard status == kCMBlockBufferNoErr, pcm.append(interleaved, at: start) else { throw PadImportError.audio }
+            guard status == kCMBlockBufferNoErr, pcm.append(interleaved, at: start) else { throw VideoPadImportError.audio }
         }
-        guard pcm.hasSound else { throw PadImportError.silent }
+        guard pcm.hasSound else { throw VideoPadImportError.silent }
         let writer = try WAVWriter(url: target, sampleRate: rate, bitDepth: .float32, channels: 2)
         var a = OnsetDetector(sampleRate: rate), b = OnsetDetector(sampleRate: rate)
         try pcm.left.withUnsafeBufferPointer { left in
             try pcm.right.withUnsafeBufferPointer { right in
-                guard let l = left.baseAddress, let r = right.baseAddress else { throw PadImportError.audio }
+                guard let l = left.baseAddress, let r = right.baseAddress else { throw VideoPadImportError.audio }
                 for base in stride(from: 0, to: frames, by: 4_096) {
                     try Task.checkCancellation()
                     let count = min(4_096, frames - base)
@@ -189,11 +189,11 @@ private enum PadDecoder {
         try read(asset, output: output, frames: frames, failure: .picture) { sample in
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             guard time.isNumeric, time.epoch == 0, let image = CMSampleBufferGetImageBuffer(sample),
-                  VideoHitSearch.brightness(of: image, into: &cells) else { throw PadImportError.picture }
+                  VideoHitSearch.brightness(of: image, into: &cells) else { throw VideoPadImportError.picture }
             detector.add(cells, at: time.seconds)
             measured += 1
         }
-        guard measured > 0 else { throw PadImportError.picture }
+        guard measured > 0 else { throw VideoPadImportError.picture }
         return detector.cuts
     }
 }

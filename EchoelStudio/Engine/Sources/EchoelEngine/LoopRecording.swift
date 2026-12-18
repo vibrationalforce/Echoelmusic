@@ -218,14 +218,71 @@ public enum LoopRecording {
 
         public var owner: UInt64
         public var noteControl: NoteControl?
+        /// Transient port identity only. It never becomes a project field.
+        public var source: UInt8
 
-        public init(moment: Moment, status: UInt8, data1: UInt8, data2: UInt8, owner: UInt64 = 0, noteControl: NoteControl? = nil) {
+        public init(moment: Moment, status: UInt8, data1: UInt8, data2: UInt8, owner: UInt64 = 0,
+                    noteControl: NoteControl? = nil, source: UInt8 = 0) {
+            self.source = source
             self.owner = owner
             self.noteControl = noteControl
             self.moment = moment
             self.status = status
             self.data1 = data1
             self.data2 = data2
+        }
+    }
+
+    /// The editable clip has per-pitch bends and channel-less controllers. Keep a member's
+    /// bend with its own note, even when the bend precedes the strike. Never collapse a
+    /// member's CC74 onto every other note. The optional original MPE file retains that axis
+    /// and pressure. The port and temporary owner are discarded after the take.
+    private struct VideoPadTake {
+        struct Key {
+            let member: Int
+            let owner: UInt64
+        }
+        var held: [Int: Key] = [:]
+        var wheels: [Int: UInt32] = [:]
+
+        mutating func record(_ event: Event, in take: inout MIDITake, at tick: Tick) -> Bool {
+            let channel = Int(event.status & 15)
+            let member = Int(event.source) * 16 + channel
+            let pitch = Int(event.data1)
+            switch event.status & 0xF0 {
+            case 0x90 where event.data2 > 0:
+                let owner = event.owner != 0 ? event.owner : UInt64(member + 1)
+                held[pitch] = Key(member: member, owner: owner)
+                take.noteOn(pitch: pitch, velocity: Int(event.data2), at: tick, owner: owner)
+                if let value = wheels[member] {
+                    take.noteBend(pitch: pitch, owner: owner, value: value, at: tick)
+                }
+                return true
+            case 0x80, 0x90:
+                held[pitch] = nil
+            case 0xE0 where channel > 0:
+                let raw = UInt32(event.data1 & 127) | (UInt32(event.data2 & 127) << 7)
+                move(member, to: raw << 18, in: &take, at: tick)
+                return true
+            case 0xB0 where event.data1 == 74 && channel > 0:
+                return true
+            case 0xB0 where event.data1 == 121 && channel > 0:
+                move(member, to: 0x8000_0000, in: &take, at: tick)
+                return true
+            case 0xB0 where event.data1 == 120 || event.data1 == 123:
+                for key in held.keys { take.noteOff(pitch: key, at: tick) }
+                held.removeAll(keepingCapacity: true)
+                wheels.removeAll(keepingCapacity: true)
+            default: break
+            }
+            return false
+        }
+
+        mutating func move(_ member: Int, to value: UInt32, in take: inout MIDITake, at tick: Tick) {
+            wheels[member] = value
+            for (pitch, key) in held where key.member == member {
+                take.noteBend(pitch: pitch, owner: key.owner, value: value, at: tick)
+            }
         }
     }
 
@@ -243,16 +300,19 @@ public enum LoopRecording {
     /// always been. A pass shorter than a quarter bar is dropped.
     public static func midiPasses(_ events: [Event], from start: Moment, to end: Moment, wraps: [Int64],
                                   loop: Range<Tick>?, latency: Int64, time: TimeConversion,
-                                  meter: MeterMap) -> [MIDIPass] {
+                                  meter: MeterMap, videoPads: Bool = false) -> [MIDIPass] {
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
         let looped = recordsPasses(over: loop, meter: meter) && !later.isEmpty
         let passes = Passes(loop: span, wraps: looped ? later : [], time: time)
         func tick(_ sample: Int64) -> Tick { time.tick(atSample: Swift.max(0, sample)) }
         var takes: [Int: MIDITake] = [:]
+        var pads = VideoPadTake()
         for event in events {
             let (pass, sample) = passes.locate(event.moment, latency: latency)
             let at = tick(sample)
+            if videoPads && event.noteControl == nil,
+               pads.record(event, in: &takes[pass, default: MIDITake()], at: at) { continue }
             if let control = event.noteControl {
                 switch control {
                 case .bend(let value):

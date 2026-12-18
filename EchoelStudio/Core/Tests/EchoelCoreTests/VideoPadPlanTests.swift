@@ -40,14 +40,16 @@ final class VideoPadPlanTests: XCTestCase {
     }
 
     func testTinyMediaAndInvalidNumbersNeverProduceDuplicateOrOutOfRangeStarts() {
-        XCTAssertEqual(starts(.grid, count: .max, frames: 3), [0, 1, 2])
+        XCTAssertEqual(starts(.grid, count: .max, frames: 7), [0, 2, 4])
+        XCTAssertEqual(starts(.beat, frames: 19_201), [0], "no one-frame tail")
         XCTAssertEqual(starts(.grid, count: .max).count, SampleSlice.maximumCount)
         for mode in VideoPadPlan.Mode.allCases {
             XCTAssertTrue(starts(mode, count: .min).isEmpty)
             XCTAssertTrue(starts(mode, frames: .max).isEmpty)
             XCTAssertTrue(starts(mode, frames: 0).isEmpty)
             XCTAssertTrue(starts(mode, rate: .infinity).isEmpty)
-            XCTAssertEqual(starts(mode, frames: 1), [0])
+            XCTAssertEqual(starts(mode, frames: 2), [0])
+            XCTAssertTrue(starts(mode, frames: 1).isEmpty)
         }
     }
 
@@ -113,6 +115,8 @@ final class VideoPadPlanTests: XCTestCase {
         XCTAssertNil(pending.commands(in: project, documentGeneration: 8, audio: audio, slices: pads))
         XCTAssertNil(pending.commands(in: project, documentGeneration: 7, audio: audio, slices: []))
         XCTAssertNil(pending.commands(in: project, documentGeneration: 7, audio: audio, slices: pads + pads))
+        let tail = pads + [SampleSlice(start: audio.frameCount - 1)]
+        XCTAssertNil(pending.commands(in: project, documentGeneration: 7, audio: audio, slices: tail))
         var long = audio
         long.frameCount += 2
         XCTAssertNil(pending.commands(in: project, documentGeneration: 7, audio: long, slices: pads))

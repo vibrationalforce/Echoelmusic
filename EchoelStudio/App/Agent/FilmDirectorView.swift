@@ -123,6 +123,9 @@ struct FilmDirectorView: View {
         Form {
             Group {
                 Section {
+                    NavigationLink("Video Sampler") { VideoSamplerView(destination: nil) }
+                        .accessibilityHint("Play movie slices as a sampler and cut the picture from your recorded notes.")
+                        .accessibilityIdentifier("studio.film.videoSampler")
                     NavigationLink("Music Clips") { MusicClipsView() }
                         .accessibilityHint("Find and preview short excerpts from the arranged video and song mix.")
                         .accessibilityIdentifier("studio.film.musicClips")
@@ -374,7 +377,7 @@ struct FilmDirectorView: View {
         }
     }
 }
-private struct FilmMediaPicker: View {
+struct FilmMediaPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var choosing = false
     let accept: @MainActor (URL) async -> Void

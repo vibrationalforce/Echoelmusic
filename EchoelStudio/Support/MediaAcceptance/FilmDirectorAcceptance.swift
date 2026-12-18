@@ -1,4 +1,5 @@
 import EchoelCore
+import EchoelDSP
 import EchoelEngine
 import Foundation
 import UIKit
@@ -95,5 +96,63 @@ import UIKit
             throw CocoaError(.fileReadCorruptFile)
         }
         try fm.copyItem(at: sound, to: root.appendingPathComponent("film-location.m4a"))
+        try await checkVideoPads(take: take, silent: pictures[0], store: store, documents: documents, package: package)
+    }
+
+    /// The rendered two-second film carries its score. The still-only take
+    /// does not. Exercise the app's reader, sampler, undo and package reload.
+    private static func checkVideoPads(take: MediaFile, silent: MediaFile, store: ProjectStore,
+                                       documents: DocumentController, package: URL) async throws {
+        let before = store.project
+        do {
+            _ = try await VideoPadImport.install(source: silent, track: nil, mode: .grid, count: 4,
+                                                 store: store, documents: documents)
+            throw NSError(domain: "MediaAcceptance.VideoPads.Silent", code: 1)
+        } catch VideoPadImportError.silent {}
+        guard store.project == before else { throw NSError(domain: "MediaAcceptance.VideoPads.Silent", code: 2) }
+        let id = try await VideoPadImport.install(source: take, track: nil, mode: .beat, count: 4,
+                                                  store: store, documents: documents)
+        let installed = store.project
+        guard let track = installed.track(id), let audio = track.instrument.sample,
+              let pads = track.instrument.slices, pads.map(\.start) == [0, 24_000, 48_000, 72_000],
+              let pcm = documents.samples[audio], pcm.sampleRate == 48_000,
+              pcm.frameCount == take.frameCount, VideoPadPlan.source(for: track, in: installed) == take
+        else { throw NSError(domain: "MediaAcceptance.VideoPads.Install", code: 1) }
+
+        var sampler = EchoelDSP.Sampler()
+        sampler.setSample(pcm)
+        var slices = SampleSlices(starts: pads.map(\.start), frameCount: pcm.frameCount)
+        slices.videoPads = true
+        sampler.setSlices(slices)
+        sampler.noteOn(pitch: 36, velocity: 127)
+        var signal = [Float](repeating: 0, count: 24_000)
+        signal.withUnsafeMutableBufferPointer { sampler.render(into: $0) }
+        guard signal.allSatisfy({ $0.isFinite }), signal.contains(where: { abs($0) > 0.00001 }) else {
+            throw NSError(domain: "MediaAcceptance.VideoPads.Play", code: 1)
+        }
+        guard let voice = sampler.startNote(pitch: 38, velocity: 110) else {
+            throw NSError(domain: "MediaAcceptance.VideoPads.Voice", code: 1)
+        }
+        sampler.expressVideoPad(voice, semitones: 12, pressure: 0.6, slide: -0.5)
+        var bent = [Float](repeating: 0, count: 2_400)
+        bent.withUnsafeMutableBufferPointer { sampler.render(into: $0) }
+        guard let cursor = sampler.videoPadPosition, cursor.index == 2, cursor.frame == 52_800,
+              bent.allSatisfy({ $0.isFinite }) else {
+            throw NSError(domain: "MediaAcceptance.VideoPads.Cursor", code: 1)
+        }
+        store.undo()
+        guard store.project == before else { throw NSError(domain: "MediaAcceptance.VideoPads.Undo", code: 1) }
+        store.redo()
+        guard store.project == installed, documents.saveNow(), documents.open(package) else {
+            throw NSError(domain: "MediaAcceptance.VideoPads.Save", code: 1)
+        }
+        for _ in 0..<200 {
+            if !documents.packageIsBusy { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        guard store.project == installed, let reopened = store.project.track(id),
+              VideoPadPlan.source(for: reopened, in: store.project) == take,
+              documents.samples[audio]?.copyFrames() == pcm.copyFrames()
+        else { throw NSError(domain: "MediaAcceptance.VideoPads.Reopen", code: 1) }
     }
 }

@@ -30,11 +30,13 @@ final class ExternalFieldStage {
     /// The most recently attached scene owns the renderer. UIKit can deliver the old
     /// scene's disconnect after a new scene has already claimed the projector.
     private(set) var activeOutput: UUID?
+    var videoPads: VideoPadFeed?
     var isConnected: Bool { activeOutput != nil }
     /// The musician's switch in the Field menu; on until turned off, because connecting a display
     /// is already the musician's own act.
     var isEnabled: Bool {
         didSet {
+            if !isEnabled { videoPads = nil }
             UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
             DiagnosticLog.app.note("extfield: switch", [("on", isEnabled ? 1 : 0)])
         }
@@ -80,6 +82,7 @@ final class ExternalFieldStage {
         DiagnosticLog.app.note("extfield: connect", [("w", width), ("h", height)])
         outputs.removeAll { $0.id == id }
         outputs.append((id, applyPin))
+        videoPads = nil
         activeOutput = id
         applyPin()
     }
@@ -88,6 +91,7 @@ final class ExternalFieldStage {
         outputs.removeAll { $0.id == id }
         guard activeOutput == id else { return }
         DiagnosticLog.app.note("extfield: disconnect")
+        videoPads = nil
         activeOutput = outputs.last?.id
         outputs.last?.applyPin()
     }
@@ -97,17 +101,25 @@ final class ExternalFieldStage {
 /// while the musician has switched it off.
 struct ExternalFieldRoot: View {
     let output: UUID
+    private var display = DisplayFlickerPreference()
 
     var body: some View {
         let stage = ExternalFieldStage.shared
         ZStack {
             Theme.Color.background.ignoresSafeArea()
             if stage.activeOutput == output, stage.isEnabled, let store = stage.store, let engine = stage.engine, let strap = stage.strap {
-                FieldView(onStage: true)
+                if let feed = stage.videoPads {
+                    if !display.holdsPicture(external: true), feed.current {
+                        VideoPadPicture(feed: feed, external: true, lowFlicker: display.lowFlicker)
+                            .ignoresSafeArea()
+                    }
+                } else {
+                    FieldView(onStage: true)
                     .ignoresSafeArea()
                     .environment(store)
                     .environment(engine)
                     .environment(strap)
+                }
             }
         }
         .preferredColorScheme(.dark)

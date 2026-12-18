@@ -35,13 +35,23 @@ public enum VideoPadPlan {
         return audio.duration <= video.duration + 1 / audio.sampleRate
     }
 
+    /// The sampler needs two frames to interpolate. Reject an unplayable one-frame tail too.
+    private static func playable(_ pads: [SampleSlice], frames: Int) -> Bool {
+        guard !pads.isEmpty, (try? SampleSlice.validate(pads, frameCount: frames)) != nil else { return false }
+        var end = frames
+        for pad in pads.reversed() {
+            guard end - pad.start >= 2 else { return false }
+            end = pad.start
+        }
+        return true
+    }
+
     public static func source(for track: Track, in project: Project) -> MediaFile? {
         guard track.kind == .instrument, track.instrument.device == .sampler,
               let id = track.instrument.sample, let audio = project.mediaFile(id),
               let videoID = sourceID(for: audio), let video = project.mediaFile(videoID),
               matches(audio, video: video, sourceID: videoID),
-              let pads = track.instrument.slices, !pads.isEmpty,
-              (try? SampleSlice.validate(pads, frameCount: audio.frameCount)) != nil else { return nil }
+              let pads = track.instrument.slices, playable(pads, frames: audio.frameCount) else { return nil }
         return video
     }
 
@@ -50,10 +60,10 @@ public enum VideoPadPlan {
     /// the whole take when it is busy. With no usable boundary the pads divide the take equally.
     public static func slices(mode: Mode, count: Int, frameCount: Int, sampleRate: Double,
                               bpm: Double, onsets: [Double], cuts: [Double]) -> [SampleSlice] {
-        guard count > 0, frameCount > 0, frameCount <= MediaFile.maximumFrameCount,
+        guard count > 0, frameCount > 1, frameCount <= MediaFile.maximumFrameCount,
               sampleRate.isFinite, MediaFile.sampleRateRange.contains(sampleRate),
               Double(frameCount) <= sampleRate * maximumSeconds else { return [] }
-        let limit = min(count, SampleSlice.maximumCount, frameCount)
+        let limit = min(count, SampleSlice.maximumCount, frameCount / 2)
         func grid() -> [SampleSlice] {
             (0..<limit).map { SampleSlice(start: frameCount * $0 / limit) }
         }
@@ -66,7 +76,7 @@ public enum VideoPadPlan {
             var result: [SampleSlice] = []
             for index in 0..<limit {
                 let frame = Int((Double(index) * 60 * sampleRate / tempo).rounded())
-                guard frame < frameCount else { break }
+                guard frameCount - frame >= 2 else { break }
                 result.append(SampleSlice(start: frame))
             }
             return result
@@ -120,7 +130,7 @@ public enum VideoPadPlan {
                   VideoPadPlan.matches(audio, video: source, sourceID: VideoPadPlan.sourceID(for: audio)),
                   project.mediaFile(audio.id) == nil, (try? Names.validated(audio.name, parameter: "name")) != nil,
                   !project.media.contains(where: { $0.path == audio.path }),
-                  !slices.isEmpty, (try? SampleSlice.validate(slices, frameCount: audio.frameCount)) != nil
+                  VideoPadPlan.playable(slices, frames: audio.frameCount)
             else { return nil }
             var batch: [Command] = [.addMedia(audio)]
             if let previous {

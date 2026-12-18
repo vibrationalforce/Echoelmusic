@@ -97,10 +97,11 @@ public final class EngineCore: @unchecked Sendable {
     public typealias NoteExpression = SynthNoteExpression
 
     private enum LiveEvent: Sendable {
-        case midi(slot: Int, status: UInt8, pitch: UInt8, value: UInt8, owner: UInt64)
+        case midi(slot: Int, status: UInt8, pitch: UInt8, value: UInt8, owner: UInt64, source: UInt8)
+        case resetVideoSource(slot: Int, source: UInt8)
         case expression(slot: Int, pitch: UInt8, owner: UInt64, NoteExpression)
     }
-    private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0))
+    private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0, source: 0))
     /// Controller → render: a live event did not fit into `live` and was lost. It may have been
     /// a key's release, so the render thread then ends everything sounding (`playLiveEvents`).
     private let liveDropped = Atomic<Bool>(false)
@@ -967,8 +968,27 @@ public final class EngineCore: @unchecked Sendable {
     }
 
     public func playLive(slot: Int, status: UInt8, _ data1: UInt8, _ data2: UInt8, noteOwner: UInt64) {
+        playLive(slot: slot, status: status, data1, data2, noteOwner: noteOwner, source: 0)
+    }
+
+    /// The latest source cursor of a video pad, before hardware output latency.
+    /// The sampler targets were installed once in init. Only their atomic cursors are read.
+    public func videoPadPosition(slot: Int) -> (index: Int, frame: Int)? {
+        guard slot >= 0, slot < slotCapacity else { return nil }
+        return sampleTargets[slot]?.videoPadPosition()
+    }
+
+    /// The same serialized producer as playLive. Keep a reconnect from inheriting a bend.
+    public func resetVideoPadSource(slot: Int, source: UInt8) {
+        guard slot >= 0, slot < slotCapacity else { return }
+        if !live.push(.resetVideoSource(slot: slot, source: source)) {
+            liveDropped.store(true, ordering: .releasing)
+        }
+    }
+
+    public func playLive(slot: Int, status: UInt8, _ data1: UInt8, _ data2: UInt8, noteOwner: UInt64 = 0, source: UInt8) {
         guard slot >= 0, slot < slotCapacity, slot <= 0xFF else { return }
-        let event = LiveEvent.midi(slot: slot, status: status, pitch: data1 & 0x7F, value: data2 & 0x7F, owner: noteOwner)
+        let event = LiveEvent.midi(slot: slot, status: status, pitch: data1 & 0x7F, value: data2 & 0x7F, owner: noteOwner, source: source)
         if !live.push(event) { liveDropped.store(true, ordering: .releasing) }
     }
 
@@ -2157,7 +2177,11 @@ public final class EngineCore: @unchecked Sendable {
                 kernel(slot, deviceIndices[slot])?.applyLiveNoteExpression(expression, pitch: pitch, owner: owner)
                 continue
             }
-            guard case let .midi(slot, status, pitch, value, owner) = event else { continue }
+            if case let .resetVideoSource(slot, source) = event {
+                sampleTargets[slot]?.resetVideoPadSource(source)
+                continue
+            }
+            guard case let .midi(slot, status, pitch, value, owner, source) = event else { continue }
             let kind = status & 0xF0
             let released = kind == 0x80 || (kind == 0x90 && value == 0)
             // A key that reached the instrument itself before its track began to arpeggiate: its
@@ -2192,6 +2216,10 @@ public final class EngineCore: @unchecked Sendable {
             // Only a key that really reaches the instrument: an arpeggiated one went into the phrase.
             if kind == 0x90 && value > 0 { soundingNotes.liveDown(slot, pitch) }
             guard devices[slot] == .plugin else {
+                if devices[slot] == .sampler,
+                   sampleTargets[slot]?.receiveVideoPad(source: source, status: status, pitch, value, owner: owner) == true {
+                    continue
+                }
                 playLive(slot, kind: kind, pitch, value, owner: owner)
                 continue
             }

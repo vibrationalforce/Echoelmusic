@@ -26,7 +26,7 @@ jobs:
   # On the internal candidate the actual simulator film must decode before
   # the Studio workflow can pass the TestFlight gate. This job has no ASC key.
   media-export:
-    if: github.ref == 'refs/heads/codex/studio-internal-10103'
+    if: github.ref == 'refs/heads/codex/studio-internal-10103' || github.ref == 'refs/heads/codex/studio-video-pads'
     name: Apple media export and decoded reference (unsigned)
     runs-on: macos-26
     timeout-minutes: 60
