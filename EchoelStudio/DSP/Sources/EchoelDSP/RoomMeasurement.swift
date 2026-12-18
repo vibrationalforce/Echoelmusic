@@ -171,6 +171,8 @@ public enum RoomMeasurement {
 
     /// REW-style microphone RESPONSE, not inverse EQ. Ignore comments, sensitivity metadata
     /// and optional phase. Never extrapolate, assume an unknown sign or claim absolute SPL.
+    public static func validateCalibration(_ text: String) throws { _ = try microphoneResponse(text) }
+
     private static func microphoneResponse(_ text: String) throws -> [Double] {
         guard text.utf8.count <= 1_048_576 else { throw Failure.calibration }
         var points: [(hz: Double, db: Double)] = []

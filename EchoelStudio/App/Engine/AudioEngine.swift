@@ -11,7 +11,7 @@ import os
 /// `AVAudioEngine` or changes the session category. The sound itself comes from
 /// `EngineCore`, which this class feeds with snapshots of the project.
 ///
-/// The input is opened only while a track is armed: the session then records, and a sink node
+/// A track or an explicit room measurement may open the input: the session then records, and a sink node
 /// hears the interface. Every graph change writes its line BEFORE the step — to the diagnostic
 /// file the musician exports (`DiagnosticLog.app`), then to os_log — so a crash mid-step leaves
 /// the step it died in on record (the legacy app's input-node crash family).
@@ -100,6 +100,13 @@ final class AudioEngine {
     /// plays it (`heardMasterLevel()`). A few seconds at the rates the Field and the Connections poll.
     @ObservationIgnored private var heardMaster = HeardHistory<MeterBank.Level>(capacity: 512, forgetAfter: 0.5)
     @ObservationIgnored private var core: EngineCore?
+    private(set) var roomProbe: RoomProbe?
+    private(set) var roomProfile: RoomProfile?
+    private(set) var roomEnabled = false
+    private(set) var feedbackInput: Int?
+    private(set) var micsMuted = false
+    @ObservationIgnored private var roomMonitor: RoomMonitor?
+    @ObservationIgnored private var previousInput: AVAudioSessionPortDescription?
     @ObservationIgnored private var slots = SlotAssigner(capacity: Track.limit(for: .instrument))
     @ObservationIgnored private var generation: UInt64 = 0
     @ObservationIgnored private var revisions = EventRevisions()
@@ -215,6 +222,10 @@ final class AudioEngine {
     @ObservationIgnored private var spectrumListeners = Set<ObjectIdentifier>()
 
     func setStreamTap(_ tap: MasterAudioTap?) {
+        if tap != nil {
+            if roomProbe != nil { finishRoom() }
+            discardRoomProfile()
+        }
         removeStreamTap()
         streamTap = tap
         installStreamTap()
@@ -471,7 +482,7 @@ final class AudioEngine {
     /// 2026-10-23). The route change publishes the song again, so monitoring comes back with the
     /// headphones.
     private func monitoring(in project: Project) -> [TrackID: Int] {
-        guard isInputOpen, monitoringCannotHowl else { return [:] }
+        guard roomProbe == nil, !micsMuted, isInputOpen, monitoringCannotHowl else { return [:] }
         var result: [TrackID: Int] = [:]
         for track in project.tracks where track.kind == .audio {
             switch track.monitor {
@@ -544,6 +555,7 @@ final class AudioEngine {
                     self.mpe.stopLiveThru()
                     let wasPlaying = self.isPlaying
                     let wasRecording = self.take != nil || self.hasRecordingIntent?() == true
+                    self.invalidateRoomIO()
                     self.outputBreaks &+= 1
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
                     self.pauseFromOutside(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
@@ -567,7 +579,10 @@ final class AudioEngine {
             let lost = reason == .oldDeviceUnavailable
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if reason != .categoryChange { self.outputBreaks &+= 1 }
+                if reason != .categoryChange {
+                    self.outputBreaks &+= 1
+                    self.invalidateRoomIO()
+                }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
                 if lost { self.interrupted = InterruptionPlayback() }
                 if lost, self.isPlaying {
@@ -638,6 +653,8 @@ final class AudioEngine {
     /// onto it, early by the gap. The next `configure` builds the graph on the new engine, now or
     /// on the foreground return.
     private func replaceEngine() {
+        invalidateRoomIO()
+        roomProbe = nil
         outputBreaks &+= 1
         endTakeBeforeRebuild()
         step("engine: replace after media services reset")
@@ -945,6 +962,7 @@ final class AudioEngine {
 
     /// Suspend an idle graph and preserve its transport for the foreground return.
     func enterBackground() {
+        if roomProbe != nil { finishRoom() }
         isInBackground = true
         suspendIfIdleInBackground()
     }
@@ -1001,7 +1019,7 @@ final class AudioEngine {
     /// Opens the input for recording, asking for microphone permission first. False when it is
     /// denied or the interface cannot be used; playback keeps running either way.
     func openInput(while stillNeeded: () -> Bool) async -> Bool {
-        guard !isInBackground, stillNeeded() else { return false }
+        guard roomProbe == nil, !isInBackground, stillNeeded() else { return false }
         // Suspended in the background: the graph stays down, and iOS does not let an app start
         // recording from there. An input that was open comes back at the return (`wake`); a closed
         // one stays closed until it is asked for in front.
@@ -1014,7 +1032,7 @@ final class AudioEngine {
             return true
         }
         let permitted = await AVAudioApplication.requestRecordPermission()
-        guard !Task.isCancelled, !isInBackground, stillNeeded() else { return false }
+        guard roomProbe == nil, !Task.isCancelled, !isInBackground, stillNeeded() else { return false }
         guard permitted else {
             lastError = "Echoelmusic may not use the microphone. Allow it in Settings."
             microphoneDenied = true
@@ -1048,10 +1066,13 @@ final class AudioEngine {
 
     /// Builds the graph from scratch for playback, or playback plus input. A take recording until
     /// here ends first, with what it captured (`endTakeBeforeRebuild`).
-    private func configure(input requestedInput: Bool, preservingTransport: Bool = false) {
+    private func configure(input requestedInput: Bool, preservingTransport: Bool = false,
+                           measurement: RoomMic? = nil, restoring profile: RoomProfile? = nil) {
         guard !isInBackground || !recovery.waitingForForeground else { return }
         discardInputPositionFromAnotherSong()
         let input = requestedInput && !(isInBackground && idleInput.waiting)
+        invalidateRoomIO()
+        roomProbe = nil
         outputBreaks &+= 1
         retryTask?.cancel()
         retryTask = nil
@@ -1082,12 +1103,20 @@ final class AudioEngine {
         }
         do {
             let session = AVAudioSession.sharedInstance()
+            if measurement == nil, session.mode == .measurement, session.category == .playAndRecord {
+                try? session.setPreferredInput(previousInput)
+                previousInput = nil
+            }
             if input {
                 step("session: configure playAndRecord")
                 // AirPlay allowed too: without it, opening the input moved a song playing on an
                 // AirPlay speaker back to the device's own speaker (sixth night review, 2026-10-23).
-                try session.setCategory(.playAndRecord, mode: .default,
-                                        options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay])
+                if measurement != nil {
+                    try session.setCategory(.playAndRecord, mode: .measurement, options: [])
+                } else {
+                    try session.setCategory(.playAndRecord, mode: .default,
+                                            options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay])
+                }
             } else {
                 step("session: configure playback")
                 try session.setCategory(.playback, mode: .default, options: [])
@@ -1110,6 +1139,11 @@ final class AudioEngine {
             }
             step("session: activate")
             try session.setActive(true)
+            if let measurement {
+                guard let port = session.availableInputs?.first(where: { measurement.accepts($0.portType) })
+                else { throw EngineError.inputClosed }
+                if session.currentRoute.inputs.first?.uid != port.uid { try session.setPreferredInput(port) }
+            }
             // iOS turns the buffer's duration back into frames at the rate it granted: at another
             // rate the buffer is asked again, so it stays 512 frames (the earlier app's #961).
             if SessionPreference.asksAgain(asked: SessionPreference.sampleRate, granted: session.sampleRate) {
@@ -1186,7 +1220,18 @@ final class AudioEngine {
             }
 
             current.load.restart()
-            let node = Self.makeSourceNode(format: format, core: current)
+            if let measurement {
+                guard input, let connection = RoomConnection.current(for: measurement),
+                      connection.output.channels == channels, connection.output.rate == sampleRate,
+                      let probe = RoomProbe(sampleRate: sampleRate, channels: channels) else { throw EngineError.inputClosed }
+                roomProbe = probe
+            } else if let profile, profile.output == RoomOutput.current, streamTap == nil,
+                      !headphoneSpatial, profile.output.channels == channels, profile.output.rate == sampleRate,
+                      let bank = RoomMonitor(sampleRate: sampleRate, channels: channels, cuts: profile.cuts) {
+                roomMonitor = bank
+                roomProfile = profile
+            }
+            let node = Self.makeSourceNode(format: format, core: current, probe: roomProbe, room: roomMonitor)
             step("graph: attach source node", [("Hz", sampleRate), ("ch", Double(channels))])
             engine.attach(node)
             sourceNode = node
@@ -1216,7 +1261,9 @@ final class AudioEngine {
                 guard inputFormat.channelCount > 0, inputFormat.sampleRate == sampleRate else {
                     throw EngineError.inputUnusable(inputFormat.sampleRate, sampleRate)
                 }
-                let recorder = InputRecorder(core: current, sampleRate: sampleRate, inputChannels: Int(inputFormat.channelCount))
+                if roomProbe != nil, inputFormat.commonFormat != .pcmFormatFloat32 { throw EngineError.inputClosed }
+                let recorder = InputRecorder(core: current, sampleRate: sampleRate,
+                                             inputChannels: Int(inputFormat.channelCount), probe: roomProbe)
                 let sink = InputRecorder.makeSinkNode(recorder)
                 step("graph: attach sink node", [("ch", Double(inputFormat.channelCount))])
                 engine.attach(sink)
@@ -1317,7 +1364,7 @@ final class AudioEngine {
     func beginTake(url: URL, channel: Int, stereo: Bool, other: (url: URL, channel: Int)? = nil) throws {
         // Not while the last take is still being written out: a second writer would drain the same
         // ring, arming would reset the start that take still reads, and its drain task would be lost.
-        guard takeLife.canBegin, let recorder, let core else { throw EngineError.inputClosed }
+        guard roomProbe == nil, takeLife.canBegin, let recorder, let core else { throw EngineError.inputClosed }
         let pair = stereo && channel >= 0 && channel + 1 < inputChannels
         var second: (URL, PairedInputTake)?
         if let other {
@@ -1624,6 +1671,7 @@ final class AudioEngine {
     /// also ends a running take a moment later, so a take started now would end at once. The
     /// status line says why; the next press goes ahead (review 2026-10-21).
     func canPlay() -> Bool {
+        guard roomProbe == nil else { return false }
         let pauses = pausesFromOutside
         wake("play")
         return pauses == pausesFromOutside && core != nil && engine.isRunning
@@ -2055,6 +2103,7 @@ final class AudioEngine {
     }
 
     func setHeadphoneSpatial(_ on: Bool) {
+        if on { discardRoomProfile() }
         headphoneSpatial = on
         core?.setHeadphoneSpatial(on)
     }
@@ -2133,6 +2182,7 @@ final class AudioEngine {
         guard let core else { return }
         heard = song
         let project = playing(song)
+        if let feedbackInput, !micsMuted, !monitoredMics.contains(feedbackInput) { selectFeedback(nil) }
         slots.update(for: project)
         session.retain(Set(slots.slots.keys))
         let directSynthSlots = project.tracks.compactMap { track -> Int? in
@@ -2265,7 +2315,8 @@ final class AudioEngine {
     /// Built outside the main actor and with an explicitly `@Sendable` block: a closure formed
     /// inside a `@MainActor` method inherits that isolation, and the render thread would trap
     /// on the isolation check before the first sample (the legacy app's builds 2613/2618).
-    nonisolated private static func makeSourceNode(format: AVAudioFormat, core: EngineCore) -> AVAudioSourceNode {
+    nonisolated private static func makeSourceNode(format: AVAudioFormat, core: EngineCore,
+                                                    probe: RoomProbe?, room: RoomMonitor?) -> AVAudioSourceNode {
         let pointers = ChannelPointers()
         // Host ticks to seconds, read once: the callback measures itself with two clock reads.
         var timebase = mach_timebase_info_data_t()
@@ -2294,11 +2345,16 @@ final class AudioEngine {
             for c in count..<buffers.count {
                 if let data = buffers[c].mData { memset(data, 0, Int(buffers[c].mDataByteSize)) }
             }
+            if let probe {
+                probe.render(pointers.base, count: count, frames: frames)
+                return noErr
+            }
             if count == 2 {
                 core.render(frameCount: frames, left: pointers.base[0], right: pointers.base[1], hostTime: hostTime)
             } else {
                 core.render(frameCount: frames, channels: pointers.base, channelCount: count, hostTime: hostTime)
             }
+            room?.process(pointers.base, channels: count, frames: frames)
             // The compute and delivery clocks (`RenderLoad`): atomic counters only.
             let sampleTime = timestamp.pointee.mFlags.contains(.sampleTimeValid) ? timestamp.pointee.mSampleTime : nil
             core.load.record(seconds: Double(mach_absolute_time() &- started) * secondsPerTick, frames: frames,
@@ -2333,4 +2389,77 @@ private final class ChannelPointers: @unchecked Sendable {
     let base = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: capacity)
 
     deinit { base.deallocate() }
+}
+
+// MARK: - Local monitor tools
+
+extension AudioEngine {
+    var canMeasureRoom: Bool {
+        canOpenInputNow && roomProbe == nil && !isPlaying && !isInputOpen && !wantsInput &&
+            take == nil && hasRecordingIntent?() != true && streamTap == nil && !headphoneSpatial
+    }
+
+    /// Does not play a tone. The UI shows the actual route before the musician can arm a sweep.
+    func prepareRoom(_ mic: RoomMic) async -> RoomConnection? {
+        guard canMeasureRoom, await AVAudioApplication.requestRecordPermission(), !Task.isCancelled,
+              canMeasureRoom else { return nil }
+        previousInput = AVAudioSession.sharedInstance().preferredInput
+        configure(input: true, preservingTransport: true, measurement: mic)
+        guard isUp, isInputOpen, let probe = roomProbe, !probe.invalid,
+              let connection = RoomConnection.current(for: mic),
+              connection.output.rate == probe.sampleRate, connection.output.channels == probe.channels,
+              connection.channels <= inputChannels else {
+            finishRoom()
+            return nil
+        }
+        return connection
+    }
+
+    func finishRoom(keeping profile: RoomProfile? = nil) {
+        guard let probe = roomProbe else { return }
+        let keep = probe.invalid ? nil : profile
+        probe.cancel()
+        configure(input: false, preservingTransport: true, restoring: keep)
+        if roomProfile != nil { enableRoom(true) }
+    }
+
+    func enableRoom(_ on: Bool) {
+        guard let profile = roomProfile, profile.output == RoomOutput.current, streamTap == nil,
+              !headphoneSpatial, let roomMonitor else { discardRoomProfile(); return }
+        roomMonitor.enable(on)
+        roomEnabled = on
+    }
+
+    func discardRoomProfile() {
+        roomMonitor?.detach()
+        roomMonitor = nil
+        roomProfile = nil
+        roomEnabled = false
+    }
+
+    private func invalidateRoomIO() {
+        roomProbe?.cancel()
+        discardRoomProfile()
+        if feedbackInput != nil { selectFeedback(nil) }
+    }
+
+    var monitoredMics: [Int] {
+        guard let project, roomProbe == nil else { return [] }
+        let left = monitoring(in: project).values
+        let right = monitoringRight(in: project).values
+        return Set(left).union(right).filter { (0..<min(inputChannels, InputMonitor.channelLimit)).contains($0) }.sorted()
+    }
+
+    func muteMonitoredMics(_ muted: Bool) {
+        micsMuted = muted
+        if let project { publish(project) }
+    }
+
+    func selectFeedback(_ channel: Int?) {
+        let chosen = channel.flatMap { monitoredMics.contains($0) ? $0 : nil }
+        core?.setFeedbackInput(chosen)
+        feedbackInput = chosen
+    }
+
+    var feedbackHz: Double { core?.feedbackFrequency ?? 0 }
 }
