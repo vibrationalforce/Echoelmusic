@@ -168,10 +168,10 @@ struct StudioView: View {
         .environment(videoHits)
         .background(Theme.Color.background)
         .onAppear {
-            // A window that opens without a view of its own (a new one, or the first after the app
-            // was swiped away) keeps the device's last as its own, so a choice in another window
-            // never moves it (SIMP-11a).
-            if windowSurface == nil { windowSurface = lastSurface }
+            // A new window keeps the device's last choice unless opening the example.
+            if windowSurface == nil {
+                windowSurface = documents.sessionStart == nil ? lastSurface : .session
+            }
             // A stem export asked for by Siri or Shortcuts comes up in the share sheet (PRO-W1).
             StudioIntentBridge.shared.share = { [weak router = self.router] url in router?.share(url) }
             engine.setSamples(documents.samples)
@@ -194,7 +194,7 @@ struct StudioView: View {
             engine.mpe.stopOriginal()
             engine.mpe.stopLiveThru()
             engine.forgetCue()
-            // A drawn loop belongs to the song it was drawn on.
+            if documents.sessionStart != nil { windowSurface = .session }
             engine.setLoopRegion(nil)
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
@@ -1511,8 +1511,8 @@ struct SongMenu: View {
             Button("EchoelAI…", systemImage: "music.note.list") { router.sheet = .agent }
             Section(StudioPlace.songSection.title) {
                 Menu(StudioPlace.newSong.title, systemImage: "plus") {
+                    Button(BossaNovaSession.title, action: openBossaNova)
                     ForEach(StarterProject.allCases, id: \.self) { starter in
-                        // A take running in this song lands in it first.
                         Button(starter.title) {
                             Task {
                                 await recording.finishTakes()
@@ -2363,6 +2363,17 @@ private extension ScenePresence.Phase {
         case .inactive: self = .inactive
         case .background: self = .background
         @unknown default: self = .background
+        }
+    }
+}
+
+private extension SongMenu {
+    func openBossaNova() {
+        Task {
+            await recording.finishTakes()
+            guard documents.startBossaNova(writing: true) else { return }
+            engine.forgetCue()
+            engine.stop()
         }
     }
 }
