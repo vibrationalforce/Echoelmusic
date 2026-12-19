@@ -167,39 +167,53 @@ private struct VideoPadKey: View {
 
     private var pitch: UInt8 { UInt8(clamping: SampleSlice.firstNote + index) }
 
+    private var padFace: some View {
+        RoundedRectangle(cornerRadius: Theme.Radius.medium)
+            .fill(Theme.Color.surfaceRaised)
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.medium)
+                    .strokeBorder(held ? Theme.Color.accent : Theme.Color.borderStrong, lineWidth: held ? 3 : 1)
+                HStack(spacing: Theme.Space.xxs) {
+                    if reverse { Image(systemName: "backward.fill").font(Theme.Font.caption) }
+                    Text(stroke ?? String(index + 1)).font(Theme.Font.value).minimumScaleFactor(0.75)
+                }
+                .foregroundStyle(held ? Theme.Color.accent : Theme.Color.text)
+            }
+            .contentShape(Rectangle())
+    }
+
+    private func padGesture(height: Double) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($touching) { _, down, _ in down = true }
+            .onChanged { drag in updateTouch(drag, height: height) }
+            .onEnded { _ in release() }
+    }
+
+    private func updateTouch(_ drag: DragGesture.Value, height: Double) {
+        guard phase == .active, !interrupted else { return }
+        activation?.cancel()
+        activation = nil
+        if !held {
+            let velocity = TouchVelocity.velocity(offset: Double(drag.startLocation.y), length: height)
+            press(loudness ? velocity : TouchVelocity.unplaced)
+        }
+        let distance = -Double(drag.translation.height) / height
+        let amount = pressure && distance.isFinite ? min(1.0, max(0.0, distance)) : 0.0
+        let value = UInt8((127.0 * amount).rounded())
+        if value != lastPressure {
+            lastPressure = value
+            router.receive(status: 0xA0, pitch, value)
+        }
+    }
+
+    private var padLabel: String {
+        let name = stroke ?? "Pad \(index + 1)"
+        return name + ", MIDI \(Int(pitch))" + (reverse ? ", reverse" : "")
+    }
+
     var body: some View {
         GeometryReader { geo in
-            RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                .fill(Theme.Color.surfaceRaised)
-                .overlay {
-                    RoundedRectangle(cornerRadius: Theme.Radius.medium)
-                        .strokeBorder(held ? Theme.Color.accent : Theme.Color.borderStrong, lineWidth: held ? 3 : 1)
-                    HStack(spacing: Theme.Space.xxs) {
-                        if reverse { Image(systemName: "backward.fill").font(Theme.Font.caption) }
-                        Text(stroke ?? String(index + 1)).font(Theme.Font.value).minimumScaleFactor(0.75)
-                    }
-                    .foregroundStyle(held ? Theme.Color.accent : Theme.Color.text)
-                }
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .updating($touching) { _, down, _ in down = true }
-                    .onChanged { gesture in
-                        guard phase == .active, !interrupted else { return }
-                        activation?.cancel()
-                        activation = nil
-                        let height = max(1, Double(geo.size.height))
-                        if !held {
-                            let velocity = TouchVelocity.velocity(offset: Double(gesture.startLocation.y), length: height)
-                            press(loudness ? velocity : TouchVelocity.unplaced)
-                        }
-                        let distance = -Double(gesture.translation.height) / height
-                        let value = pressure && distance.isFinite ? UInt8((127 * min(1, max(0, distance))).rounded()) : 0
-                        if value != lastPressure {
-                            lastPressure = value
-                            router.receive(status: 0xA0, pitch, value)
-                        }
-                    }
-                    .onEnded { _ in release() })
+            padFace.gesture(padGesture(height: max(1.0, Double(geo.size.height))))
         }
         .frame(maxWidth: .infinity, minHeight: max(56, Theme.Size.touch))
         .onChange(of: touching) { _, down in
@@ -211,7 +225,7 @@ private struct VideoPadKey: View {
         .onChange(of: panic) { interrupted = touching; release() }
         .onDisappear { release() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((stroke ?? "Pad \(index + 1)") + ", MIDI \(Int(pitch))" + (reverse ? ", reverse" : ""))
+        .accessibilityLabel(padLabel)
         .accessibilityIdentifier((stroke == nil ? "studio.video.pad." : "studio.rhythm.pad.") + String(index + 1))
         .accessibilitySortPriority(Double(SampleSlice.maximumCount - index))
         .accessibilityAddTraits(.isButton)

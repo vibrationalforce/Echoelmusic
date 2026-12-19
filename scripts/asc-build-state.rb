@@ -17,7 +17,8 @@
 #
 # Exit codes: 0 = signed in / build VALID · 1 = refused (bad key, INVALID/FAILED build, a
 # number that is not ours) · 0 with a ::warning:: when processing outlasts the wait — the upload
-# itself already succeeded, and Apple's ingest time varies.
+# itself already succeeded, and Apple's ingest time varies. Verified internal builds
+# 10103 and 10104 must instead fail closed on unconfirmed processing.
 #
 # `jwt` is a dependency of the fastlane gem the workflow installs before this runs.
 # =============================================================================
@@ -104,7 +105,7 @@ when 'auth'
 
 when 'preflight-10102', 'preflight-internal'
   target = ARGV[0] == 'preflight-10102' ? '10102' : ARGV[1]
-  predecessor = { '10102' => '10101', '10103' => '10102' }[target]
+  predecessor = { '10102' => '10101', '10103' => '10102', '10104' => '10103' }[target]
   abort '::error title=ASC::Not a reserved internal build number' unless predecessor
   # Read-only. Never treat a failed or malformed response as an available number.
   query = "filter%5Bapp%5D=#{APP_ID}&filter%5BpreReleaseVersion.version%5D=1.0" \
@@ -138,7 +139,8 @@ when 'wait'
   end
   query = "filter%5Bapp%5D=#{APP_ID}&filter%5Bversion%5D=#{build}" \
           "&filter%5BpreReleaseVersion.version%5D=#{URI.encode_www_form_component(version)}&limit=1"
-  query += '&filter%5BpreReleaseVersion.platform%5D=IOS' if build == '10103'
+  verified_internal = %w[10103 10104].include?(build)
+  query += '&filter%5BpreReleaseVersion.platform%5D=IOS' if verified_internal
   last_state = nil
   40.times do |i|
     code, body = get("/v1/builds?#{query}")
@@ -171,7 +173,7 @@ when 'wait'
     puts "[attempt #{i + 1}/40] build #{build} #{last_state ? "still #{last_state}" : 'not visible yet'} (HTTP #{code}); next look in 45 s"
     sleep 45
   end
-  abort '::error title=ASC::10103 was submitted but remains unconfirmed. Check Apple before another attempt.' if build == '10103'
+  abort "::error title=ASC::#{build} was submitted but remains unconfirmed. Check Apple before another attempt." if verified_internal
   puts "::warning title=ASC slow::build #{build} was uploaded but is #{last_state || 'not visible'} after 30 min — check TestFlight"
   summary(["## App Store Connect: build #{build} uploaded, #{last_state || 'not visible'} after 30 min (non-fatal)"])
   exit 0

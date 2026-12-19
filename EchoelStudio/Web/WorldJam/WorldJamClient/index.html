@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="referrer" content="no-referrer">
+<title>World Jam — Echoelmusic</title>
+<link rel="stylesheet" href="jam.css">
+</head>
+<body><main>
+<header><span>Echoelmusic</span><a class="skip" href="#together">Edit a loop ↓</a><h1>World Jam</h1>
+<p>Play your pads locally. Choose when your partner hears them. For live instruments, you can share microphone audio at the link’s natural delay.</p></header>
+<a class="skip" href="#resonance">Echoel Resonance ↓</a>
+<section aria-labelledby="pair-title"><h2 id="pair-title">Connect two players</h2>
+<p>Both players open World Jam. Exchange the invitation and reply privately. These codes include connection details and may reveal your network address to your partner.</p>
+<fieldset id="setup"><label for="tempo">Host tempo (BPM, 4/4)</label><input id="tempo" type="number" min="40" max="240" value="150" step="1">
+<label for="mode">Partner’s pad timing</label><select id="mode">
+<option value="bar">One bar later · keep the groove</option><option value="live">Live · play on arrival</option></select>
+<details><summary>Network settings</summary>
+<label for="route">Connection method</label><select id="route"><option value="local">Local network · direct</option><option value="internet">Internet · Google STUN</option><option value="relay">Private TURN relay · relay only</option></select>
+
+<div id="relay-fields" hidden><label for="relay">TURN server URL</label><input id="relay" placeholder="turns:your-server.example:5349" spellcheck="false">
+<label for="user">TURN username</label><input id="user" autocomplete="off">
+<label for="pass">TURN credential</label><input id="pass" type="password" autocomplete="off"></div>
+</details><p id="network-note">Local by default. For distant players choose Internet or your TURN relay in Network settings on both devices.</p></fieldset>
+<label for="incoming">Code from your partner</label><textarea id="incoming" rows="2" spellcheck="false" autocapitalize="off"></textarea>
+<div class="actions"><button id="host">Create invitation</button><button id="accept">Use partner’s code</button></div>
+<div id="outbox" hidden><label for="outgoing" id="code-label">Your code</label>
+<textarea id="outgoing" rows="2" readonly spellcheck="false"></textarea><button id="copy">Copy code</button></div>
+<p id="status" role="status">Ready to play locally.</p>
+<button id="leave" hidden>End connection</button>
+</section>
+<section aria-labelledby="instrument"><h2 id="instrument">Play</h2>
+<div id="pads" aria-label="Instrument pads">
+<button data-key="0">C</button><button data-key="1">D</button><button data-key="2">E</button><button data-key="3">G</button>
+<button data-key="4">A</button><button data-key="5">C ↑</button><button data-key="6">D ↑</button><button data-key="7">E ↑</button>
+</div><div class="actions"><button id="click" aria-pressed="false" disabled>Metronome</button><button id="mic" aria-pressed="false" disabled>Share microphone</button></div>
+<p id="quality" role="status">Auto · ready when you share your microphone.</p>
+<p>Sharing uses compressed live audio, even over Wi-Fi. Link measurements stay here. World Jam adjusts the outgoing limit where supported and slows WAV transfers first. Local pads and original tracks keep their quality.</p>
+<audio id="partner-audio" autoplay playsinline></audio><button id="listen" hidden>Hear partner’s microphone</button>
+<p id="timing">Link timing appears after connection. Headphones are recommended for live audio.</p>
+<details id="link-diagnostics" hidden><summary>Check connection quality</summary>
+<p>Measured on this device only. These numbers do not measure delay from instrument to headphone.</p>
+<p id="link-local">Local audio timing appears here.</p>
+<p id="link-route">Connection path: waiting for measurements.</p>
+<p id="link-audio">Incoming microphone: waiting for measurements.</p>
+</details>
+</section>
+<section id="resonance" aria-labelledby="r-title"></section>
+<section id="together" aria-labelledby="score-title">
+  <header><span>4 bars · 2 tracks</span><h2 id="score-title">Studio Together</h2></header>
+  <p>Pick a pitch and tap a step. Tap the same note again to clear it. Play works offline. When linked, each listener starts on the shared four-bar grid.</p>
+  <div class="actions">
+    <button id="run-score" aria-pressed="false">Play loop</button>
+    <button id="undo-score" disabled>Undo my edit</button>
+    <button id="share-score" disabled>Merge &amp; share notes</button>
+  </div>
+  <p id="sync-mode">Private · connect above to share</p>
+  <p id="score-note" role="status">Both players must agree to merge both tracks. Audio needs separate approval.</p>
+  <div class="selectors">
+    <label>Track<select id="lane"><option value="0">Lead</option><option value="1">Bass</option></select></label>
+    <label>Bar<select id="bar"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+    <label>Pitch<select id="pitch"></select></label>
+  </div>
+  <div id="steps" role="group" aria-label="Sixteenth notes"></div>
+  <p id="review-count"></p>
+  <div id="conflict" hidden>
+    <h3 id="review-title">Review edits</h3>
+    <div id="versions"></div>
+  </div>
+  <div class="studio-panel">
+    <h3>Rendered sound</h3>
+    <p>Missing a plug-in? Load its WAV from bar 1 on the selected track. It replaces that track’s synth until the notes or tempo change. Short files leave silence. Use up to four bars of 16-bit or 24-bit PCM or 32-bit float.</p>
+    <label for="wav">Local WAV for this track</label><input id="wav" type="file" accept=".wav,audio/wav">
+    <p id="sound-note">Playing the local synth.</p>
+    <div class="actions"><button id="send-wav" disabled>Offer this WAV</button><button id="clear-wav" disabled>Use synth</button></div>
+    <div id="offer-panel" hidden>
+      <p id="offer-text" role="status"></p>
+      <div class="actions"><button id="accept-wav">Accept &amp; load</button><button id="decline-wav">Decline</button></div>
+    </div>
+  </div>
+  <h3>Keep a copy</h3>
+  <p>Save before closing. A revision keeps notes, conflicts and tempo. An Echoelmusic song includes the active renders and their editable notes. The ZIP keeps original PCM. Save the four-bar mix in 32-bit float with headroom, or make a peak-limited 16-bit listening copy. Neither mix includes live microphones or pads.</p>
+  <div class="actions"><button id="save-score">Save revision</button><button id="export-score">Export .echoel ZIP</button><button id="save-float">Save float WAV</button><button id="bounce">16-bit WAV</button></div>
+  <label for="load-score">Merge a saved revision offline</label>
+  <input id="load-score" type="file" accept=".json,application/json">
+</section>
+</main>
+<script src="score.js"></script>
+<script src="package.js"></script>
+<script src="sync.js"></script>
+<script src="together.js"></script>
+<script src="resonance.js"></script>
+<script src="quality.js"></script>
+<script src="jam.js"></script></body></html>

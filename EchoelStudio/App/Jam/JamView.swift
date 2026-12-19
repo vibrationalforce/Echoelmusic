@@ -17,7 +17,7 @@ struct JamView: View {
                     EchoelSection("Musical direction") { JamCueControls() }
                 }
                 EchoelSection {
-                    NoteText("Nearby devices share their names and the host's tempo, time signature, Play and Stop, and bar starts. Players can also send a musical direction. Jam messages contain no audio, songs or body readings. The encrypted Wi-Fi or Bluetooth connection works without a router or internet access.")
+                    NoteText("Nearby devices share their names and the host's tempo, time signature, Play and Stop, and bar starts. Players can also send a musical direction. Nearby Jam messages contain no audio, songs or body readings. The encrypted Wi-Fi or Bluetooth connection works without a router or internet access.")
                 }
             }
             .echoelList()
@@ -73,6 +73,13 @@ struct JamView: View {
             Button("Join a Jam") { jam.look() }
                 .buttonStyle(EchoelRowButtonStyle())
                 .accessibilityHint("Looks for a jam hosted nearby.")
+        }
+        EchoelSection("Two players") {
+            NavigationLink("World Jam") { WorldJamView() }
+                .frame(minHeight: Theme.Size.touch)
+                .accessibilityHint("Opens pads, a four-bar editor and optional live microphone sharing.")
+                .accessibilityIdentifier("studio.worldJam")
+            NoteText("Play locally or exchange codes with one partner over a network. Keep the codes private. Share your microphone only when you choose.")
         }
         problemSection
     }
