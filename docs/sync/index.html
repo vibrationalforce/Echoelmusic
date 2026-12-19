@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+    <meta name="referrer" content="no-referrer">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Echoel · Music for Picture — Echoelmusic</title>
+    <meta name="description" content="Listen to four electronic tracks by Echoel in Hamburg. Explore scene ideas, tempos and timings, and contact the artist directly about music for film, TV and advertising.">
+    <meta name="theme-color" content="#000000">
+    <meta name="color-scheme" content="dark">
+    <link rel="canonical" href="https://echoelmusic.com/sync/">
+    <meta property="og:url" content="https://echoelmusic.com/sync/">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Echoel · Music for Picture — Echoelmusic">
+    <meta property="og:description" content="Listen to four electronic tracks by Echoel in Hamburg. Explore scene ideas, tempos and timings, and contact the artist directly about music for film, TV and advertising.">
+    <meta property="og:site_name" content="Echoelmusic">
+    <meta property="og:image" content="https://echoelmusic.com/favicon-512.png">
+    <meta property="og:image:alt" content="Echoelmusic mark">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Echoel · Music for Picture — Echoelmusic">
+    <meta name="twitter:description" content="Listen to four electronic tracks by Echoel in Hamburg. Explore scene ideas, tempos and timings, and contact the artist directly about music for film, TV and advertising.">
+    <meta name="twitter:image" content="https://echoelmusic.com/favicon-512.png">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/favicon-512.png">
+    <link rel="preload" href="/fonts/atkinson-regular.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/shared.css?v=10.39.0">
+    <link rel="stylesheet" href="/site-menu.css">
+    <link rel="stylesheet" href="/studio.css">
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "MusicPlaylist",
+  "name": "Echoel · Music for Picture",
+  "url": "https://echoelmusic.com/sync/",
+  "numTracks": 4,
+  "creator": {
+    "@type": "Person",
+    "@id": "https://echoelmusic.com/artist.html#echoel",
+    "name": "Echoel"
+  },
+  "track": [
+    {
+      "@type": "MusicRecording",
+      "name": "Bell",
+      "url": "https://open.spotify.com/track/6MfIT9Ex5HriPbvRpI2xvL",
+      "byArtist": {
+        "@id": "https://echoelmusic.com/artist.html#echoel"
+      },
+      "duration": "PT2M13S"
+    },
+    {
+      "@type": "MusicRecording",
+      "name": "Flight Home",
+      "url": "https://open.spotify.com/track/2k1qkKbI7Tnlg6sW4VFiwf",
+      "byArtist": {
+        "@id": "https://echoelmusic.com/artist.html#echoel"
+      },
+      "duration": "PT2M37S"
+    },
+    {
+      "@type": "MusicRecording",
+      "name": "Slow Siren",
+      "url": "https://open.spotify.com/track/57uZ1vUZaDDI0xlfDNmQib",
+      "byArtist": {
+        "@id": "https://echoelmusic.com/artist.html#echoel"
+      },
+      "duration": "PT4M33S"
+    },
+    {
+      "@type": "MusicRecording",
+      "name": "Kugeln",
+      "url": "https://open.spotify.com/track/3IWF8joc6rSwV8UgWxGf9P",
+      "byArtist": {
+        "@id": "https://echoelmusic.com/artist.html#echoel"
+      },
+      "duration": "PT6M51S"
+    }
+  ]
+}
+    </script>
+    <style>
+        .score { width: min(89%, 900px); margin-inline: auto; padding: var(--space-top) 0 4rem; overflow-wrap: anywhere; }
+        .score h1 { margin: .45rem 0 1rem; font-size: clamp(2.5rem, 7.6vw, 5rem); line-height: 1.03; }
+        .score h2 { font-size: clamp(1.42rem, 3.2vw, 1.9rem); line-height: 1.2; margin-bottom: .65rem; }
+        .score .intro { max-width: 39em; font-size: clamp(1.08rem, 2.2vw, 1.32rem); }
+        .score p, .length, .number { color: var(--muted); }
+        .score a { min-height: 48px; display: inline-flex; align-items: center; max-width: 100%; }
+        .score .actions { margin-top: 1.15rem; }
+        .score section { margin-top: clamp(2rem, 6vw, 3.4rem); }
+        .cuts { list-style: none; margin-top: 1.1rem; border-top: 1px solid var(--rule); }
+        .cuts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem 1.3rem; align-items: center; padding: .8rem 0; border-bottom: 1px solid var(--rule); }
+        .cuts .record { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: .25rem .7rem; }
+        .record strong { font-size: 1.3rem; text-decoration: underline; text-underline-offset: .22em; }
+        .record:hover strong { text-decoration: none; }
+        .length, .number, .bar-label { font-variant-numeric: tabular-nums; }
+        .scene { grid-column: 2 / -1; color: var(--muted); }
+        .try { border-radius: var(--radius-l); padding: clamp(1rem, 4vw, 2rem); background: var(--surface); }
+        .try p, .enquiry p { max-width: 63ch; }
+        .bars { margin-top: 1.2rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); align-items: center; gap: .6rem 1rem; }
+        .bar-label { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 .45rem; }
+        .bar-label span { color: var(--muted); }
+        .beats { display: flex; gap: 3px; }
+        .beats i { flex: 1; background: var(--paper); height: .65rem; border-radius: 2px; }
+        .beats:last-child i { background: var(--muted); }
+        @media (max-width: 40rem) {
+            .cuts li, .bars { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+            .cuts .record { grid-template-columns: 1.5rem minmax(0, 1fr); gap: .2rem .4rem; }
+            .length { grid-column: 2; }
+            .cuts .text-link { justify-self: start; margin-left: 1.9rem; }
+            .beats { margin-bottom: .45rem; }
+        }
+        @media (forced-colors: active) { .beats i { border: 1px solid CanvasText; } }
+    </style>
+</head>
+<body>
+    <a href="#main" class="skip-link">Skip to main content</a>
+    <header class="nav">
+        <div class="nav-bar">
+            <a href="/" class="nav-logo" aria-label="Echoelmusic home">
+                <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><text x="50" y="46" text-anchor="middle" font-family="'Atkinson Hyperlegible',sans-serif" font-weight="700" font-size="52" fill="#e0e0e0">E</text><g stroke="#e0e0e0" fill="none" stroke-width="3" stroke-linecap="round"><path d="M24,60 C29,54 37,54 42,60 C47,66 53,66 58,60 C63,54 71,54 76,60" opacity="0.8"/><path d="M24,70 C29,64 37,64 42,70 C47,76 53,76 58,70 C63,64 71,64 76,70" opacity="0.4"/><path d="M24,80 C29,74 37,74 42,80 C47,86 53,86 58,80 C63,74 71,74 76,80" opacity="0.2"/></g></svg>
+                <span>Echoelmusic</span>
+            </a>
+            <nav class="nav-links" aria-label="Main">
+                <a href="/features.html">Features</a>
+                <a href="/artist.html">Artist</a>
+                <a href="/support.html">Support</a>
+            </nav>
+        </div>
+    </header>
+    <main id="main" class="score">
+        <p>Echoel &nbsp;·&nbsp; Hamburg, Germany</p>
+        <h1>Music for Picture</h1>
+        <p class="intro">Four electronic tracks for film, television and advertising. From a held close-up to a city in motion.</p>
+        <div class="actions">
+            <a class="button" href="mailto:echoel@tropicaldrones.com?subject=Sync%20enquiry%20%C2%B7%20Echoel&amp;body=Hi%20Echoel%2C%0D%0A%0D%0AI%20would%20like%20to%20ask%20about%20music%20for%20a%20project.%0D%0A%0D%0AScene%20and%20duration%3A%20%0D%0AMedia%3A%20%0D%0ATerritories%3A%20%0D%0ATerm%3A%20%0D%0ABudget%3A%20%0D%0ADeadline%3A%20%0D%0A">Ask about licensing</a>
+            <a class="text-link" href="#tracks">Listen on Spotify ↓</a>
+        </div>
+        <section id="tracks" aria-labelledby="listen">
+            <h2 id="listen">Listen by scene</h2>
+            <p>Each title opens Spotify. Tempos are approximate.</p>
+            <ol class="cuts" role="list">
+                <li>
+                    <a class="record" href="https://open.spotify.com/track/6MfIT9Ex5HriPbvRpI2xvL" rel="noreferrer">
+                        <span class="number" aria-hidden="true">01</span>
+                        <strong>Bell <span aria-hidden="true">↗</span></strong>
+                        <span class="length">75 BPM &nbsp;·&nbsp; 2:13</span>
+                        <span class="scene">Hold on a face as the light shifts.</span>
+                    </a>
+                    <a class="text-link" href="mailto:echoel@tropicaldrones.com?subject=Sync%20enquiry%20%C2%B7%20Echoel%20%C2%B7%20Bell&amp;body=Hi%20Echoel%2C%0D%0A%0D%0AI%20would%20like%20to%20ask%20about%20Bell%20for%20a%20project.%0D%0A%0D%0AScene%20and%20duration%3A%20%0D%0AMedia%3A%20%0D%0ATerritories%3A%20%0D%0ATerm%3A%20%0D%0ABudget%3A%20%0D%0ADeadline%3A%20%0D%0A" aria-label="Enquire about Bell">Enquire</a>
+                </li>
+                <li>
+                    <a class="record" href="https://open.spotify.com/track/2k1qkKbI7Tnlg6sW4VFiwf" rel="noreferrer">
+                        <span class="number" aria-hidden="true">02</span>
+                        <strong>Flight Home <span aria-hidden="true">↗</span></strong>
+                        <span class="length">150 BPM &nbsp;·&nbsp; 2:37</span>
+                        <span class="scene">Cut from the ferry window to the lights along the quay.</span>
+                    </a>
+                    <a class="text-link" href="mailto:echoel@tropicaldrones.com?subject=Sync%20enquiry%20%C2%B7%20Echoel%20%C2%B7%20Flight%20Home&amp;body=Hi%20Echoel%2C%0D%0A%0D%0AI%20would%20like%20to%20ask%20about%20Flight%20Home%20for%20a%20project.%0D%0A%0D%0AScene%20and%20duration%3A%20%0D%0AMedia%3A%20%0D%0ATerritories%3A%20%0D%0ATerm%3A%20%0D%0ABudget%3A%20%0D%0ADeadline%3A%20%0D%0A" aria-label="Enquire about Flight Home">Enquire</a>
+                </li>
+                <li>
+                    <a class="record" href="https://open.spotify.com/track/57uZ1vUZaDDI0xlfDNmQib" rel="noreferrer">
+                        <span class="number" aria-hidden="true">03</span>
+                        <strong>Slow Siren <span aria-hidden="true">↗</span></strong>
+                        <span class="length">100 BPM &nbsp;·&nbsp; 4:33</span>
+                        <span class="scene">Try it beneath a voice, then let it fill the pause.</span>
+                    </a>
+                    <a class="text-link" href="mailto:echoel@tropicaldrones.com?subject=Sync%20enquiry%20%C2%B7%20Echoel%20%C2%B7%20Slow%20Siren&amp;body=Hi%20Echoel%2C%0D%0A%0D%0AI%20would%20like%20to%20ask%20about%20Slow%20Siren%20for%20a%20project.%0D%0A%0D%0AScene%20and%20duration%3A%20%0D%0AMedia%3A%20%0D%0ATerritories%3A%20%0D%0ATerm%3A%20%0D%0ABudget%3A%20%0D%0ADeadline%3A%20%0D%0A" aria-label="Enquire about Slow Siren">Enquire</a>
+                </li>
+                <li>
+                    <a class="record" href="https://open.spotify.com/track/3IWF8joc6rSwV8UgWxGf9P" rel="noreferrer">
+                        <span class="number" aria-hidden="true">04</span>
+                        <strong>Kugeln <span aria-hidden="true">↗</span></strong>
+                        <span class="length">132 BPM &nbsp;·&nbsp; 6:51</span>
+                        <span class="scene">Follow a dancer through the room in one take.</span>
+                    </a>
+                    <a class="text-link" href="mailto:echoel@tropicaldrones.com?subject=Sync%20enquiry%20%C2%B7%20Echoel%20%C2%B7%20Kugeln&amp;body=Hi%20Echoel%2C%0D%0A%0D%0AI%20would%20like%20to%20ask%20about%20Kugeln%20for%20a%20project.%0D%0A%0D%0AScene%20and%20duration%3A%20%0D%0AMedia%3A%20%0D%0ATerritories%3A%20%0D%0ATerm%3A%20%0D%0ABudget%3A%20%0D%0ADeadline%3A%20%0D%0A" aria-label="Enquire about Kugeln">Enquire</a>
+                </li>
+            </ol>
+        </section>
+        <section class="try" aria-labelledby="cut">
+            <h2 id="cut">One shot, two tempos</h2>
+            <p>Take 12.8 seconds of a ferry crossing Hamburg harbor. Try the same shot with “Bell” at 75 BPM and “Flight Home” at 150 BPM. In 4/4, the shot lasts four bars of “Bell” or eight of “Flight Home”.</p>
+            <div class="bars">
+                <div class="bar-label">Bell <span>4 bars</span></div>
+                <div class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                <div class="bar-label">Flight Home <span>8 bars</span></div>
+                <div class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+        </section>
+        <section class="enquiry" aria-labelledby="sync">
+            <h2 id="sync">Tell me about your scene</h2>
+            <p>For a license or an original score, send the scene, length, media, territories, term, budget and deadline. Listening links are for reference. Each use needs separate approval for the music and the recording.</p>
+            <a class="text-link" href="mailto:echoel@tropicaldrones.com?subject=Sync%20enquiry%20%C2%B7%20Echoel&amp;body=Hi%20Echoel%2C%0D%0A%0D%0AI%20would%20like%20to%20ask%20about%20music%20for%20a%20project.%0D%0A%0D%0AScene%20and%20duration%3A%20%0D%0AMedia%3A%20%0D%0ATerritories%3A%20%0D%0ATerm%3A%20%0D%0ABudget%3A%20%0D%0ADeadline%3A%20%0D%0A">echoel@tropicaldrones.com</a>
+        </section>
+    </main>
+    <footer class="base">
+        <nav class="foot-row" aria-label="Site">
+            <small>© 2026 Echoelmusic</small>
+            <a href="/privacy.html">Privacy</a>
+            <a href="/terms.html">Terms</a>
+            <a href="/impressum.html">Legal notice</a>
+            <a href="/accessibility.html">Accessibility</a>
+        </nav>
+        <details class="directory">
+            <summary>More</summary>
+            <nav aria-label="More pages">
+                <a href="/beta.html">Beta &amp; devices</a>
+                <a href="/faq.html">FAQ</a>
+                <a href="/beta.html#stems">How to export stems</a>
+                <a href="/one-clock.html">One Clock</a>
+                <a href="/roadmap.html">Roadmap</a>
+                <a href="/press.html">Press</a>
+                <a href="/claims.html">What we do not claim</a>
+                <a href="/health.html">Health</a>
+                <a href="/security.html">Security</a>
+                <a href="/overview.html">Earlier app (10.79)</a>
+                <a href="/integrations.html">Integrations (10.79)</a>
+            </nav>
+        </details>
+    </footer>
+    <script src="/shared.js?v=10.39.0"></script>
+</body>
+</html>
