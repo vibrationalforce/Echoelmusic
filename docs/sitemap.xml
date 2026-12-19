@@ -46,6 +46,26 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://echoelmusic.com/sync/bell/</loc>
+    <lastmod>2026-12-19</lastmod>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://echoelmusic.com/sync/flight-home/</loc>
+    <lastmod>2026-12-19</lastmod>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://echoelmusic.com/sync/slow-siren/</loc>
+    <lastmod>2026-12-19</lastmod>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://echoelmusic.com/sync/kugeln/</loc>
+    <lastmod>2026-12-19</lastmod>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://echoelmusic.com/press.html</loc>
     <lastmod>2026-12-12</lastmod>
     <priority>0.6</priority>
