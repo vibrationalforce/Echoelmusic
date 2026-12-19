@@ -133,7 +133,8 @@ public enum FieldShader {
                   float dishK; float dishStrength; float dishHex;
                   float moireK1; float moireK2; float moirePhase; float rippleK; float filmPhase; float turns;
                   float auroraRays; float fold; float foldDark;
-                  float clouds[\(FieldColourClouds.count)]; };
+                  float clouds[\(FieldColourClouds.count)];
+                  float orbBass; float orbWind; float orbBreath; };
     // The weave (BarWeave.words): how far the newest row has come in, its light (flash-guarded on
     // the CPU), two spare words, then each row on screen, newest first, as its low and high 32
     // bits. All zero is an empty, dark weave.
@@ -531,8 +532,44 @@ public enum FieldShader {
         return total;
     }
 
+    // One cell per plane. A full drift cycle advances an integral number of rows.
+    float orbWrap(float x, float period) { return x - period * floor(x / period); }
+
+    float3 orbsColour(float2 uv, constant Uniforms& u, constant Look& l, float turns) {
+        float aspect = max(u.aspect, 0.0001);
+        float2 p = (uv - 0.5) * float2(aspect, 1.0) / min(aspect, 1.0);
+        float time = fract(turns / \(FieldLookMotion.driftPeriod));
+        float push = 0.31 * l.orbWind + 0.17 * (l.orbBreath - 0.5);
+        float3 energy = float3(0.0);
+        for (int layer = 0; layer < 3; ++layer) {
+            float z = float(layer);
+            float rows = layer == 0 ? 13.0 : (layer == 1 ? 17.0 : 23.0);
+            float scale = layer == 0 ? 10.0 : (layer == 1 ? 5.6 : 3.2);
+            float gx = p.x * scale - push - 0.11 * sin(6.2831853 * time * (z + 1.0) + z) + 0.41 * z;
+            float gy = p.y * scale + time * rows + 0.37 * z;
+            float key = orbWrap(floor(gx), 31.0) * 29.0 + orbWrap(floor(gy), rows) * 53.0 + z * 89.0 + 7.0;
+            float seed = orbWrap(key * (key + 17.0) + 19.0, 251.0) / 251.0;
+            float radius = (0.075 + 0.093 * seed) * (1.0 + 0.22 * l.orbBass);
+            float2 d = (fract(float2(gx, gy)) - 0.29 - 0.42 * fract(seed * float2(13.0, 37.0))) / radius;
+            float r = length(d);
+            if (r >= 1.36) continue;
+            float softness = layer == 0 ? 0.24 : (layer == 1 ? 0.12 : 0.18);
+            float body = 1.0 - smoothstep(1.0 - softness, 1.0 + softness, r);
+            float rim = smoothstep(0.54, 0.96, r) * body;
+            float glint = 1.0 - smoothstep(0.04, 0.34 + softness, length(d + float2(0.32, -0.42)));
+            float glow = 1.0 - smoothstep(0.58, 1.36, r);
+            float glass = 0.44 * body + 0.13 * rim + 0.12 * glow;
+            float weight = layer == 0 ? 0.047 : (layer == 1 ? 0.11 : 0.78);
+            energy += weight * (glass * float3(0.48, 0.87, 1.0) + 0.20 * glint);
+        }
+        float pulse = 0.02 * (1.0 - cos(6.2831853 * u.pulsePhase)) * clamp(u.hasPulse, 0.0, 1.0);
+        float gain = 0.79 + 0.17 * clamp(u.levelLight, 0.0, 1.0) + pulse;
+        return float3(0.004, 0.011, 0.020) + energy * gain;
+    }
+
     float3 lookColour(float look, VOut in, constant Uniforms& u, constant Chladni& c, constant Look& l,
                       constant Weave& w, float turns) {
+        if (abs(look - \(FieldPattern.orbs.shaderIndex)) < 0.5) return orbsColour(in.uv, u, l, turns);
         if (look < 0.5) return ringsColour(in, u, turns);
         if (look > 7.5 && look < 8.5) return filmColour(in, u, l);
         if (look < 1.5) return chladniColour(in, u, c);

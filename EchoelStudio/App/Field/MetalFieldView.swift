@@ -1,6 +1,7 @@
 #if canImport(MetalKit) && canImport(UIKit)
 import EchoelCore
 import EchoelDSP
+import EchoelEngine
 import Foundation
 import MetalKit
 import QuartzCore
@@ -234,7 +235,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     }
 
     /// The looks' numbers, read by the shader at buffer 2 — mirrored by BYTE LAYOUT in the MSL
-    /// `Look` struct (27 scalar `float` values): changed in both places in one commit. All zero draws the
+    /// `Look` struct (30 scalar `float` values): changed in both places in one commit. All zero draws the
     /// rings alone; the video layer binds the film's looks (`FieldExport.film`).
     private struct LookUniforms {
         var primary: Float = 0
@@ -265,6 +266,9 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
         var cloud9: Float = 0
         var cloud10: Float = 0
         var cloud11: Float = 0
+        var orbBass: Float = 0
+        var orbWind: Float = 0
+        var orbBreath: Float = 0.5
 
         init() {}
 
@@ -297,6 +301,9 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
             cloud9 = shown.clouds.weights[9]
             cloud10 = shown.clouds.weights[10]
             cloud11 = shown.clouds.weights[11]
+            orbBass = Float(shown.orbs.bass)
+            orbWind = Float(shown.orbs.wind)
+            orbBreath = Float(shown.orbs.breath)
         }
     }
 
@@ -315,6 +322,18 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     private var mixShare = 0.0
     private var foldSegments = 1
     private weak var listeningTo: AudioEngine?
+    private var orbWind = 0.0
+
+    /// Read the existing expressive pad snapshot once on the display side.
+    @MainActor
+    private func readOrbWind() {
+        guard pattern == .orbs || partner == .orbs, let pad = engine?.live.videoPadSignal(), pad.held else {
+            orbWind = 0
+            return
+        }
+        orbWind = pad.bend * (0.65 + 0.35 * pad.pressure) + 0.6 * (pad.slide - 0.5)
+    }
+
     private var look = LookUniforms()
     private var lastEncodedLook = LookUniforms()
     /// The weave's scroll and rows (`BarWeave.words`), bound at fragment index 3; empty while no
@@ -486,6 +505,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
                 frame = FieldFrame.current(store: store, engine: engine)
             }
             peaks = listeningTo?.fieldSpectrum.peaks ?? .silent
+            readOrbWind()
             sampleDevice(at: now)
             settleDrawable(of: view)
             readTouch(at: now)
@@ -571,7 +591,8 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
                                     after: seconds, still: still, patternScale: detail.patternScale,
                                     beat: frame.tuningBeat, bars: frame.bars, keyMask: frame.keyMask,
                                     fold: foldSegments,
-                                    cloudInput: .init(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes, count: peaks.count))
+                                    cloudInput: .init(frequencies: peaks.frequencies, amplitudes: peaks.amplitudes, count: peaks.count),
+                                    orbWind: orbWind, orbBreath: shown.breath)
         // What no shown look reads is set to rest, so an unshown moiré's drift does not redraw a
         // picture that has not changed.
         look = LookUniforms(looks.onScreen)
@@ -605,6 +626,7 @@ final class MetalFieldRenderer: NSObject, MTKViewDelegate {
         peaks = listeningTo?.fieldSpectrum.peaks ?? .silent
         uniforms.aspect = texture.height > 0 ? Float(texture.width) / Float(texture.height) : 1
         readTouch(at: now)
+        readOrbWind()
         step(seconds: seconds)
         guard let queue = commandQueue, let buffer = queue.makeCommandBuffer() else { return false }
         let pass = MTLRenderPassDescriptor()

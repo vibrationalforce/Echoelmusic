@@ -328,6 +328,8 @@ public enum FieldLook {
                            plate: ChladniMotion.Shown, turns: Double) -> Double {
         let ambient = FieldPulse.ambient
         switch pattern {
+        case .orbs:
+            return look.orbs.light(u: u, v: v, aspect: aspect, field: field, turns: turns)
         case .colourClouds:
             return FieldColourClouds.colour(u: u, v: v, aspect: aspect, shown: look.clouds).luminance
         case .chladni:
@@ -487,11 +489,11 @@ public struct FieldLookChoice: Hashable, Sendable {
     }
 }
 
-/// Nine original starting looks built from the existing Field renderers. They are choices,
+/// Ten original starting looks built from the existing Field renderers. They are choices,
 /// not another renderer, clock, song format or entitlement. All are available without sensors.
 /// A musician can edit every parameter afterwards and retain a custom look in the deck's A/B slot.
 public enum FieldLookPreset: String, CaseIterable, Sendable {
-    case pulse, colourClouds, liquid, aurora, resonance, prism, weave, deep, tuning
+    case pulse, colourClouds, liquid, aurora, resonance, prism, weave, deep, tuning, orbs
 
     public var title: String {
         switch self {
@@ -504,6 +506,7 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .weave: "Key Weave"
         case .deep: "Deep Water"
         case .tuning: "Tuning Lines"
+        case .orbs: "Water Orbs"
         }
     }
 
@@ -518,6 +521,7 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .weave: "Key and bar patterns with tuning lines"
         case .deep: "Depth and water lattice"
         case .tuning: "Musical interval interference"
+        case .orbs: "Falling glass, shaped by bass, breath and pad expression"
         }
     }
 
@@ -532,6 +536,7 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
         case .weave: FieldLookChoice(primary: .weave, partner: .moire, mix: 0.25)
         case .deep: FieldLookChoice(primary: .depth, partner: .dish, mix: 0.40)
         case .tuning: FieldLookChoice(primary: .moire)
+        case .orbs: FieldLookChoice(primary: .orbs)
         }
     }
 
@@ -551,7 +556,7 @@ public enum FieldLookPreset: String, CaseIterable, Sendable {
     public static func adjacent(to current: FieldLookChoice, forward: Bool = true) -> Self {
         let cases = allCases
         guard let match = matching(current), let index = cases.firstIndex(of: match) else {
-            return forward ? .pulse : .tuning
+            return forward ? .pulse : .orbs
         }
         let offset = forward ? 1 : cases.count - 1
         return cases[(index + offset) % cases.count]
@@ -619,6 +624,7 @@ public struct FieldLookMotion: Equatable, Sendable {
         public var turns = 0.0
         /// The standalone octave-colour scene, fed by the same measured partials as the plate.
         public var clouds = FieldColourClouds.Shown()
+        public var orbs = FieldOrbs()
 
         public init() {}
 
@@ -641,7 +647,8 @@ public struct FieldLookMotion: Equatable, Sendable {
             if !looks.contains(.film) { out.filmPhase = 0 }
             if !looks.contains(where: { $0 == .water || $0 == .film }) { out.rippleK = 0 }
             if !looks.contains(.aurora) { out.auroraRays = 0 }
-            if !looks.contains(where: { [.rings, .dish, .water, .aurora, .depth].contains($0) }) { out.turns = 0 }
+            if !looks.contains(where: { [.rings, .dish, .water, .aurora, .depth, .orbs].contains($0) }) { out.turns = 0 }
+            if !looks.contains(.orbs) { out.orbs = FieldOrbs() }
             if primary != .colourClouds { out.clouds = FieldColourClouds.Shown() }
             if !isBlending { out.partner = primary; out.mix = 0 }
             return out
@@ -705,7 +712,8 @@ public struct FieldLookMotion: Equatable, Sendable {
                               after seconds: Double, still: Bool, patternScale: Double,
                               beat: TuningBeat = .unison, bars: Double = 0, keyMask: UInt16 = 0,
                               fold requestedFold: Int = 1,
-                              cloudInput: FieldColourClouds.Input = .silence) -> Shown {
+                              cloudInput: FieldColourClouds.Input = .silence,
+                              orbWind: Double = 0, orbBreath: Double = 0.5) -> Shown {
         let choice = FieldLookChoice(primary: primary, partner: requestedPartner, mix: target, fold: requestedFold)
         let partner = choice.partner
         let foldRequest = choice.fold
@@ -840,6 +848,11 @@ public struct FieldLookMotion: Equatable, Sendable {
             shown.weavePosition += Swift.min(lead, rate * elapsed)
         }
         shown.weaveLight = weaveLight.next(towards: weaveGoal, after: elapsed)
+        if shown.primary == .orbs || (shown.isBlending && shown.partner == .orbs) {
+            shown.orbs.step(cloudInput, wind: orbWind, breath: orbBreath, after: elapsed, still: still)
+        } else {
+            shown.orbs = FieldOrbs()
+        }
         if shown.primary == .colourClouds {
             shown.clouds = cloudMotion.step(cloudInput, after: elapsed, still: still)
         } else {
@@ -858,7 +871,7 @@ public struct FieldLookMotion: Equatable, Sendable {
         step(primary: choice.primary, partner: choice.partner, mix: choice.mix, hertz: hertz, drive: drive,
              tonicHz: frame.tonicHz, fieldPhase: fieldPhase, after: seconds, still: still,
              patternScale: patternScale, beat: frame.tuningBeat, bars: frame.bars, keyMask: frame.keyMask,
-             fold: choice.fold, cloudInput: cloudInput)
+             fold: choice.fold, cloudInput: cloudInput, orbBreath: frame.breath ?? 0.5)
     }
 
     /// The weave's place for a song at `bars`: one row on, so the key's row is whole from the start.

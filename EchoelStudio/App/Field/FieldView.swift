@@ -154,6 +154,7 @@ private struct FieldSpokenValue: View {
 
     private var spoken: String {
         var parts = [engine.isPlaying ? "Playing" : "Stopped", FieldPattern(stored: patternName).title]
+        if FieldPattern(stored: patternName) == .orbs { parts.append("Falling glass follows the bass and held pad gestures") }
         if FieldPattern(stored: patternName) == .colourClouds { parts.append("Octave colours from measured master partials") }
         if let bpm = strap.beatsPerMinute { parts.append("pulse \(bpm) beats per minute") }
         // The Moiré look shows the tuning: say the third and its beat.

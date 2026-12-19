@@ -173,6 +173,19 @@ final class FieldExportTests: XCTestCase {
         XCTAssertEqual(FieldExport.Peaks(sampleRate: rate).hearingBefore, 0)
     }
 
+    func testOrbExportFollowsTheMixWithoutLivePadInput() {
+        let frames = FieldExport.frames(of: Project(tempo: 120), fromSeconds: 0, count: 120, levels: [])
+        let tone = Array(repeating: SpectralPeaks([(frequency: 55, amplitude: 0.5)]), count: 120)
+        let choice = FieldLookPreset.orbs.choice
+        let live = FieldExport.film(frames, look: choice, partials: tone)
+        let silent = FieldExport.film(frames, look: choice)
+        XCTAssertEqual(live.last?.look.primary, .orbs)
+        XCTAssertGreaterThan(live.last?.look.orbs.bass ?? 0, 0.95)
+        XCTAssertEqual(live.last?.look.orbs.wind, 0)
+        XCTAssertEqual(silent.last?.look.orbs.bass, 0)
+        XCTAssertEqual(live.last?.look.turns, silent.last?.look.turns)
+    }
+
     /// A look that listens hears the mix's partials in a film: the plate takes the figure they
     /// choose and lights, the dish's lattice shows, the aurora's pitch follows; without partials it
     /// is the silent look, and a film of the rings is the same with or without them.

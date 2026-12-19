@@ -202,8 +202,24 @@ final class FieldLookTests: XCTestCase {
         }
     }
 
+    func testRapidPadReversalsAtARestingOrbEdge() {
+        var field = FieldMotion.Shown()
+        field.levelLight = 1
+        let hit = FieldColourClouds.Input(frequencies: SIMD8(repeating: 55), amplitudes: SIMD8(repeating: 1), count: 1)
+        for period in 3...10 {
+            var orbs = FieldOrbs()
+            var series: [Double] = []
+            for frame in 0..<180 {
+                let up = (frame / period).isMultiple(of: 2)
+                orbs.step(up ? hit : .silence, wind: up ? 1 : -1, breath: up ? 1 : 0, after: 1.0 / 60, still: false)
+                series.append(orbs.light(u: 0.06875, v: 0.11875, aspect: 1, field: field, turns: 0))
+            }
+            assertAtMostThreeFlashesASecond([series], "Water Orbs pad reversals")
+        }
+    }
+
     func testNoLookFlashesMoreThanThreeTimesASecond() {
-        for look in [FieldPattern.dish, .water, .aurora, .depth, .moire, .weave, .film] {
+        for look in [FieldPattern.dish, .water, .aurora, .depth, .moire, .weave, .film, .orbs] {
             assertAtMostThreeFlashesASecond(lightSeries(primary: look, partner: nil, mixes: { _ in 0 }), look.title)
         }
     }
@@ -245,7 +261,7 @@ final class FieldLookTests: XCTestCase {
     /// (its phase jumped at each wrap); with the spacings rate-limited, 3 to 6.
     func testNoLookFlashesAtAnyPixelAtFullLevel() {
         let rate = 60.0
-        for pattern in [FieldPattern.dish, .water, .aurora, .depth, .film] {
+        for pattern in [FieldPattern.dish, .water, .aurora, .depth, .film, .orbs] {
             for aspect in [1.0, 16.0 / 9] {
                 var field = FieldMotion(), looks = FieldLookMotion()
                 var series = [[Double]](repeating: [], count: 100)
@@ -510,7 +526,7 @@ final class FieldLookTests: XCTestCase {
         let shown = field.step(frame, after: 1.0 / 60, still: false, patternScale: 1)
         let look = looks.step(primary: .dish, partner: nil, mix: 0, hertz: 330, drive: 0.9, tonicHz: 330,
                               fieldPhase: shown.fieldPhase, after: 1.0 / 60, still: false, patternScale: 1)
-        for pattern in [FieldPattern.rings, .dish, .water, .aurora, .depth] {
+        for pattern in [FieldPattern.rings, .dish, .water, .aurora, .depth, .orbs] {
             for (u, v) in [(0.5, 0.5), (0.2, 0.7), (0.81, 0.33), (0.4, 0.05)] {
                 let at = { (turns: Double) in
                     FieldLook.light(pattern, u: u, v: v, aspect: 1.4, field: shown, look: look,
@@ -826,7 +842,7 @@ final class FieldLookTests: XCTestCase {
         XCTAssertEqual(FieldPattern.blend(stored: "water"), .water)
         XCTAssertNil(FieldPattern.blend(stored: ""))
         XCTAssertNil(FieldPattern.blend(stored: nil))
-        XCTAssertEqual(FieldPattern.allCases.map(\.shaderIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+        XCTAssertEqual(FieldPattern.allCases.map(\.shaderIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     }
 
     /// The frames where the light has moved by `step` or more against the last extreme in the
