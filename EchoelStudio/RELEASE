@@ -1,17 +1,11 @@
-1.0 (10103) — Internal Studio · immersive video, session care and live privacy
+1.0 (10104) — Internal Studio · World Jam and Echoel Layer
 
-Internal TestFlight only. These are test instructions, not hardware acceptance claims.
+Internal TestFlight only. Use headphones and a copy of a song. Use synthetic input and a trusted partner. Do not send live invitations or personal recordings in feedback. Save the loop before leaving the view.
 
-- Use a copy of a song. Retained trimmed MIDI can require project format 8. Older builds may refuse that copy.
-- In Export Video choose Immersive · IAMF. Check a flat 30 fps film with a longer audio tail, rotation and a Field overlay. Confirm that the two-second reference cut ends with 33 black frames over the longer audio. Verify the stereo AAC option separately. Save locally. Some players cannot play the spatial track.
-- In About, explore Studio tools with VoiceOver and larger text. Opening an outside link must be deliberate. Nothing should post automatically.
-- In About and Go Live, review the optional Session care checklist. Leave the screen and verify it resets. No transmission or broadcast is needed for this test.
-- With a Body Voice, add Breath Texture without starting a sensor. Check Undo and verify existing modulation routes stay intact. Retest the sampler after replacing a sample.
-- Check external units at 44.1 and 48 kHz on a test project. The local sample preview is blocked during streaming. Verify only against an isolated receiver with synthetic audio.
-- In a scratch song with no pan lane, map a live camera or strap source to stereo pan. Play without a loop, record Bio Pan from Mapping Presets, stop, reopen with the sensor off, and verify editable playback and one Undo.
-- Verify a pre-existing pan lane cannot be replaced. Shared pan traces may reveal live signal changes. No raw sensor samples or Apple Health readings are stored by this tool.
-- In the Mixer, hold a fader still while camera guidance changes. Repeat with VoiceOver and larger text in portrait and landscape, then drag intentionally.
-- Enter 128.25 BPM, use + and −, then drag. Verify the fractional value after saving and reopening.
-- Play through an audio-route interruption and recovery. No claim that the separate Sunrizer draft, Watch acceptance or native XR changes are included.
+1. Can you open Song → Jam → World Jam on iPhone and iPad, play pads offline, then pair two devices and hear Live and One bar later at 150 BPM?
+2. When you select Share microphone and briefly restrict the link, does the send limit fall and then recover without a dropout in local audio? In Check connection quality, note the route, RTT, jitter and measured buffer separately. Recheck at 48 kHz and 256 frames and report any crackle, overload or missed callback.
+3. Do both players retain their notes and original WAV samples after agreeing to share, resolving a conflict, exporting the .echoel ZIP and saving the float WAV? Try the Share sheet and reopen the saved song. The live microphone is not recorded.
+4. Does the microphone stay off after interruption, backgrounding, screen capture, monitoring or starting a stream in a second window? Verify that the codes and private body signals stay off external displays and that local edits survive.
+5. Can you keep a Break Beat and Echoel Layer mix, undo the film cut and mix together, render the eight-bar reel and resample it into eight playable pads? Check MPE release, lost breath input, VoiceOver and picture sync.
 
-Device checks: EchoelStudio/docs/INTERNAL_BETA_BIO_AND_ADAPTIVE.md. Use the existing internal group only.
+The live stream can be lossy on every route. The send limit and requested receiver buffer are targets. Report the two device models, OS versions and connection method with each result. Keep distribution internal.
