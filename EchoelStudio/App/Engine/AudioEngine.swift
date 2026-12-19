@@ -41,6 +41,15 @@ final class AudioEngine {
     private(set) var outputChannels = 2
     /// Inputs the open input delivers; 0 while it is closed.
     private(set) var inputChannels = 0
+    let liveSet = LiveSetRecorder()
+    var liveSetInput: LiveInputTap? { isInputOpen ? recorder?.liveSetTap : nil }
+
+    func releaseLiveSetInputIfUnused() {
+        guard take == nil, armedTrack == nil, !liveSet.busy,
+              project?.tracks.contains(where: { $0.kind == .audio && $0.monitor == .input }) != true else { return }
+        closeInput()
+        suspendIfIdleInBackground()
+    }
     /// Stopped for the background (nothing to play, record or follow); the input it had, to reopen.
     @ObservationIgnored private var suspendedInput: Bool?
     /// An idle background suspension releases the microphone. A remote Play may wake playback first.
@@ -591,6 +600,7 @@ final class AudioEngine {
                 guard let self else { return }
                 switch type {
                 case .began:
+                    self.liveSet.stop(interruption: "Audio interrupted.")
                     self.mpe.stopLiveThru()
                     let wasPlaying = self.isPlaying
                     let wasRecording = self.take != nil || self.hasRecordingIntent?() == true
@@ -617,7 +627,10 @@ final class AudioEngine {
             let lost = reason == .oldDeviceUnavailable
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if reason != .categoryChange { self.outputBreaks &+= 1 }
+                if reason != .categoryChange {
+                    self.liveSet.stop(interruption: "Audio route changed.")
+                    self.outputBreaks &+= 1
+                }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
                 if lost { self.interrupted = InterruptionPlayback() }
                 if lost, self.isPlaying {
@@ -648,6 +661,7 @@ final class AudioEngine {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.liveSet.stop(interruption: "Audio services stopped.")
                 self.step("engine: media services lost")
                 if self.isPlaying { self.playingWhenServicesLost = true }
                 self.pauseForAudioChange(self.isPlaying ? "Paused: the audio system stopped. Press Play to go on once it is back." : nil)
@@ -784,6 +798,7 @@ final class AudioEngine {
     /// drains from the take's own ring (review 2026-10-28, 2.1). A take already ending from
     /// outside is disarmed again and announced no second time.
     private func endTakeBeforeRebuild() {
+        liveSet.stop(interruption: "The audio engine restarted.")
         guard let take else { return }
         take.recorder.disarm()
         guard takeLife.phase == .recording else { return }
@@ -821,7 +836,7 @@ final class AudioEngine {
     }
 
     private var needsBackgroundAudio: Bool {
-        AudioRecoveryPolicy.needsAudio(playing: isPlaying, recording: take != nil,
+        AudioRecoveryPolicy.needsAudio(playing: isPlaying, recording: take != nil || liveSet.busy,
                                       monitoring: project.map { !monitoring(in: $0).isEmpty } ?? false,
                                       following: followsExternalClock && (clockSourceConnected || clockSourceGone != nil))
     }
@@ -1099,6 +1114,7 @@ final class AudioEngine {
     }
 
     func closeInput() {
+        liveSet.stop(interruption: "Audio input closed.")
         idleInput = IdleInputRestoration()
         wantsInput = false
         // Suspended in the background: the return builds the graph without the input, instead of

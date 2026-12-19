@@ -1,15 +1,9 @@
 import Foundation
 
-/// The loudness an export is brought to (CUT, 2026-11-01): Off — the mix as it plays, as every
-/// export was before — or one of three integrated-loudness targets a finished file is commonly
-/// asked for: −14 LUFS (streaming and social platforms), −16 LUFS (podcasts) and −23 LUFS
-/// (broadcast, EBU R 128). Every target keeps the true peak at or under −1 dBTP, so a lossy
-/// encoding does not clip. The app renders, then brings the mix there offline
-/// (`LoudnessNormalizer` in EchoelDSP) and says what the mix measured before and the file after.
-///
-/// And a fifth, the default since 2026-11-04: Peak −1 dBTP — the mix as it plays, lowered by a
-/// plain gain only when its true peak lies above −1 dBTP, never raised, never limited. The Four
-/// Tracks starter exported at +0.15 dBTP under Off, a peak a converter or an encoder clips.
+/// Offline integrated-loudness targets for streaming, speech, broadcast and a loud club copy.
+/// A target is a request. Report the measured result when holding the true-peak ceiling
+/// precludes reaching it. No export choice raises the level of the live master.
+/// Peak is the default and only lowers a mix if it exceeds the ceiling.
 ///
 /// A device setting, never stored in the song (no format field). The raw values are what the device
 /// keeps between launches: keep them as they are.
@@ -19,6 +13,7 @@ public enum ExportLoudness: String, CaseIterable, Sendable {
     case minus16 = "-16"
     case minus23 = "-23"
     case peak = "peak"
+    case club = "-8"
 
     /// What an export does on a device where no one has chosen yet.
     public static let exportDefault = ExportLoudness.peak
@@ -36,6 +31,7 @@ public enum ExportLoudness: String, CaseIterable, Sendable {
         case .minus16: -16
         case .minus23: -23
         case .peak: nil
+        case .club: -8
         }
     }
 
@@ -66,6 +62,7 @@ public enum ExportLoudness: String, CaseIterable, Sendable {
         case .minus16: "−16 LUFS"
         case .minus23: "−23 LUFS"
         case .peak: "Peak −1 dBTP"
+        case .club: "Club −8 LUFS"
         }
     }
 
