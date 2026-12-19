@@ -73,7 +73,7 @@ jobs:
 
   world-jam:
     if: github.ref == 'refs/heads/codex/studio-internal-10104' || github.head_ref == 'codex/studio-internal-10104'
-    name: World Jam peers and shared projects (Chromium)
+    name: World Jam peers and shared projects (Chromium, WebKit and Firefox)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -90,7 +90,10 @@ jobs:
       - name: Exercise two WebRTC peers with a synthetic microphone
         run: runuser -u pwuser -- python EchoelStudio/Web/Tests/world_jam.py
       - name: Check shared editing, playback and lossless exports
-        run: runuser -u pwuser -- python EchoelStudio/Web/Tests/together.py --browser chromium
+        run: |
+          runuser -u pwuser -- python EchoelStudio/Web/Tests/together.py --browser chromium
+          runuser -u pwuser -- python EchoelStudio/Web/Tests/together.py --browser webkit
+          runuser -u pwuser -- python EchoelStudio/Web/Tests/together.py --browser firefox --offline-render-only
 
   core:
     name: Core + DSP

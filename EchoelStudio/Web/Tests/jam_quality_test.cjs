@@ -95,13 +95,24 @@ test("after a long receiver-report gap, nine prior clean reports cannot trigger 
   assert.equal(p.step(reading(79)).rate, 192000);
 });
 
+test("sparse RTCP feedback can recover after a cut without treating repeated reports as healthy", () => {
+  const p = Q.policy();
+  p.step(reading(0));
+  assert.equal(p.step(reading(1, {loss:.2})).rate, 48000);
+  for (let t = 2; t <= 22; t++) {
+    // Sender counters keep changing. A receiver report only arrives every seven seconds.
+    const stamp = 1 + 7*Math.floor((t-1)/7);
+    assert.equal(p.step(reading(t, {stamp})).rate, t < 22 ? 48000 : 80000);
+  }
+});
+
 test("sustained local queue growth can still lower the rate after feedback has stalled", () => {
   const p = Q.policy();
   p.step(reading(0));
   p.step(reading(1));
-  for (let t = 2; t < 8; ++t) assert.equal(p.step(reading(t, {stamp:1})).reason, "waiting");
-  assert.equal(p.step(reading(8, {stamp:1}), 25000).rate, 128000);
-  assert.equal(p.step(reading(9, {stamp:1}), 30000).rate, 80000);
+  for (let t = 2; t < 18; ++t) assert.equal(p.step(reading(t, {stamp:1})).reason, "waiting");
+  assert.equal(p.step(reading(18, {stamp:1}), 25000).rate, 128000);
+  assert.equal(p.step(reading(19, {stamp:1}), 30000).rate, 80000);
 });
 
 test("a path change, gap, restart or counter reset cannot transfer old path history", () => {

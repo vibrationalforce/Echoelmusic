@@ -28,7 +28,7 @@ const JamQuality = (() => {
   }
 
   function policy() {
-    let last, floor, feedbackAt, level = 2, good = 0, streak = 0, lastCut = -Infinity;
+    let last, floor, feedbackAt, goodSince, level = 2, good = 0, streak = 0, lastCut = -Infinity;
     function reset() {
       last = floor = feedbackAt = undefined;
       good = streak = 0;
@@ -54,7 +54,9 @@ const JamQuality = (() => {
       if (time === prev.time) return result("waiting");
       last = sample;
       const fresh = sent > prev.sent && valid(stamp) && valid(prev.stamp) && stamp > prev.stamp;
-      if (feedbackAt !== undefined && time - feedbackAt > 5000) {
+      // Chromium can space RTCP feedback 4–8 seconds apart even on a clean
+      // link. Distinguish that cadence from a stall in our own 1 s sampler.
+      if (feedbackAt !== undefined && time - feedbackAt > 15000) {
         good = streak = 0;
         feedbackAt = undefined;
       }
@@ -88,8 +90,11 @@ const JamQuality = (() => {
       const next = ceilings[level + 1];
       if (loss < 0.008 && jitter < 0.012 && rise < 0.012 && backlog < 8192 &&
           (!valid(capacity) || capacity >= next * 1.35) && time - lastCut >= 6000) {
+        if (good === 0) goodSince = time;
         good = Math.min(10, good + 1);
-        if (good === 10 && next) { level++; good = 0; }
+        // At least three distinct healthy reports spanning nine seconds.
+        // Fast feedback still needs ten one-second polling windows.
+        if (next && good >= 3 && time - goodSince >= 9000) { level++; good = 0; }
       } else good = 0;
       return result("steady");
     }
