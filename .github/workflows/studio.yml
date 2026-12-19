@@ -274,6 +274,37 @@ jobs:
           set -o pipefail
           swift test --package-path EchoelStudio/Engine 2>&1 | tee engine-test.log
 
+      # The same unchanged engine produced different tail loads on hosted runners.
+      # Repeat on one machine. Never combine debug and optimized timings or infer
+      # device callback loss from a host's offline deadlines.
+      - name: Repeat offline audio timing for the internal World Jam build
+        if: github.ref == 'refs/heads/codex/studio-internal-10104'
+        run: |
+          set -euo pipefail
+          for configuration in debug release; do
+            for pass in 1 2 3; do
+              log="rt2-$configuration-$pass.log"
+              echo "RT2_REPEAT configuration=$configuration pass=$pass"
+              swift test --package-path EchoelStudio/Engine -c "$configuration" \
+                --filter OfflineRenderTimingTests 2>&1 | tee "$log"
+              python3 - "$log" "$configuration" "$pass" <<'PY'
+          import os, re, sys
+          path, config, run = sys.argv[1:]
+          with open(path) as log:
+              rows = [dict(re.findall(r"([a-z0-9_]+)=(\d+)", line)) for line in log if "RT-2 rate_hz=" in line]
+          profiles = {(int(r['rate_hz']), int(r['frames']), int(r['channels'])) for r in rows}
+          if len(rows) != 30 or len(profiles) != 30:
+              raise SystemExit(f"Missing RT-2 results in {path}")
+          def pct(field):
+              return max(int(r[field]) * 100 / int(r['budget_ns']) for r in rows)
+          n = sum(int(r['blocks']) for r in rows)
+          late = sum(int(r['over_budget']) for r in rows)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print(f"- Offline {config} {run} · worst p99 {pct('p99_ns'):.2f}% · max {pct('max_ns'):.2f}% · {late}/{n} over budget", file=summary)
+          PY
+            done
+          done
+
       # One scheme per library product: `EchoelEngine` builds the engine and the kernels below it,
       # `EchoelHost` the Audio Unit side, which nothing in the package depends on (S-26 D1.3) — so
       # without its own build its iOS-only imports would be checked only by the app job.
