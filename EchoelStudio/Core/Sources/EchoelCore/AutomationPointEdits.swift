@@ -1,5 +1,27 @@
 import Foundation
 
+extension AutomationLane {
+    /// Record one movement. A forward pass replaces the points it crossed. A second event
+    /// on the same tick, a loop wrap or a seek edits only the destination, keeping its curve.
+    public func pointsRecording(_ value: Double, at tick: Tick, after last: Tick?,
+                                initialValue: Double) -> [AutomationPoint] {
+        var edited = points
+        if edited.isEmpty {
+            if tick > 0 { edited.append(AutomationPoint(tick: 0, value: initialValue)) }
+            if tick > 1 { edited.append(AutomationPoint(tick: tick - 1, value: initialValue)) }
+        } else if let last, last < tick {
+            edited.removeAll { $0.tick > last && $0.tick < tick }
+        }
+        let index = edited.firstIndex { $0.tick >= tick } ?? edited.endIndex
+        if index < edited.endIndex, edited[index].tick == tick {
+            edited[index].value = value
+        } else {
+            edited.insert(AutomationPoint(tick: tick, value: value), at: index)
+        }
+        return edited
+    }
+}
+
 /// The three edits a musician makes to one lane at the playhead without touching the screen —
 /// VoiceOver's Add Point, Delete Point and swipe up or down (audit 2026-11-19, UX #10). Each returns
 /// the lane's new points for one `setAutomation`, so it is one undo step, or nil when nothing changes.

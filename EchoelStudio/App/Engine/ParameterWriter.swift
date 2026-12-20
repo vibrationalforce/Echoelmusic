@@ -47,7 +47,11 @@ final class ParameterWriter {
     /// As `set(_:normalized:gesture:)`, by value.
     @discardableResult
     func set(_ address: ParameterAddress, to value: Double, coalescingKey: String?) -> Double? {
-        if isWriting, engine.isPlaying, address != .tempo, let passed = write(address, value) { return passed }
+        // Project controls have no automation lanes. For track and master controls, a refused
+        // write (for instance a full lane) must never change the underlying mix or plugin.
+        if isWriting, engine.isPlaying, address.owner != .project {
+            return write(address, value, continuous: coalescingKey != nil)
+        }
         // A plugin parameter's value lives in the unit, not the song.
         if address.key.pluginParameter != nil {
             engine.plugins.setPosition(address, to: value)
@@ -95,27 +99,24 @@ final class ParameterWriter {
     /// Writes one point at the playhead and returns its value, nil when nothing was written. A
     /// new lane first holds the parameter's set value up to where writing began, so nothing
     /// before it changes.
-    private func write(_ address: ParameterAddress, _ value: Double, group: String? = nil) -> Double? {
+    private func write(_ address: ParameterAddress, _ value: Double, group: String? = nil,
+                       continuous: Bool = true) -> Double? {
         let project = store.project
         guard let descriptor = project.descriptor(for: address),
               let current = project.value(of: address) ?? engine.plugins.position(of: address) else { return nil }
         let now = engine.playheadTick(in: project)
         let clamped = Swift.min(Swift.max(value, descriptor.range.lowerBound), descriptor.range.upperBound)
-        var points = project.automation(for: address)?.points ?? []
-        if points.isEmpty {
-            points.append(AutomationPoint(tick: 0, value: current))
-            if now > 1 { points.append(AutomationPoint(tick: now - 1, value: current)) }
-        }
-        let last = written[address] ?? now - 1
-        // Overwrite what the lane held between the previous point of this pass and now.
-        points.removeAll { $0.tick > last && $0.tick <= now }
-        let index = points.firstIndex { $0.tick > now } ?? points.count
-        points.insert(AutomationPoint(tick: now, value: clamped), at: index)
-        written[address] = now
+        let lane = project.automation(for: address) ?? AutomationLane(target: address, points: [])
+        // A typed value, reset or VoiceOver step never sweeps points between separate touches.
+        let points = lane.pointsRecording(clamped, at: now, after: continuous ? written[address] : nil,
+                                          initialValue: current)
+        let key = group ?? "automation.\(address)"
         do {
-            try store.perform(.setAutomation(address, points: points), coalescingKey: group ?? "automation.\(address)")
+            try store.perform(.setAutomation(address, points: points), coalescingKey: continuous ? key : nil)
+            written[address] = continuous ? now : nil
             return clamped
         } catch {
+            written[address] = nil
             return nil
         }
     }
