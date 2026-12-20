@@ -263,9 +263,9 @@ final class DocumentController {
         // once this launch is confirmed (`confirmLaunch`), so it can never be what a launch that
         // dies early was doing (review 2026-10-21).
         importLaunchWarning = earlierImportLaunchBegan()
-        let listing = try? library.list()
-        songs = listing ?? []
-        let emptyLibrary = listing?.isEmpty == true && pendingIncoming == nil
+        let listing = try? library.scan()
+        songs = listing?.songs ?? []
+        let emptyLibrary = listing?.hasSongPackages == false && pendingIncoming == nil && lastError == nil
         isRestored = true
         // Set last, since opening a song clears it. Short enough for the status line: about three
         // lines of caption on a phone in portrait.
@@ -323,6 +323,10 @@ final class DocumentController {
                 : "\(unopened.name) could not be opened. It stays in your songs."
         } else if let held {
             note = "\(held) was open when Echoelmusic stopped, so it does not open by itself. Choose it in your songs to open it."
+        } else if listing == nil {
+            note = "Could not read the song folder. Check it in Files and try again."
+        } else if songs.isEmpty && listing?.hasSongPackages == true {
+            note = "A song folder is missing its document or is still downloading. Check it in Files."
         }
     }
 
@@ -654,8 +658,6 @@ final class DocumentController {
             midi2Clips = MPEPerformance.savedClips(in: project, package: url, format: .midi2)
             if another { anotherSongOpened() }
             packageIdentity = ProjectLibrary.identity(of: url)
-            // A song read from the copy one save back is not what is on disk: nothing counts as
-            // written, so the next save puts it back over the damaged document.
             // Opening a fallback is not an edit. Leaving without changes must not rewrite
             // an unreadable primary. The first changed save preserves it in the package.
             savedProject = project
