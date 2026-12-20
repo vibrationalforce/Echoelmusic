@@ -1,4 +1,5 @@
 """No network or real orders. Run python3 scripts/tests/test_storefront.py."""
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -51,6 +52,61 @@ class StorefrontTests(unittest.TestCase):
                         dict(checkout='https://apps.apple.com/app/id123456789#test'), dict(checkout='javascript:test')]:
             with self.subTest(invalid), self.assertRaises(ValueError):
                 sf.render(HOME, dict(BASE, **invalid))
+
+    def test_two_product_paths_and_two_reachable_concepts(self):
+        class ProductLinks(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.choices, self.concepts = [], []
+                self.heading = self.concept_nav = False
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == 'h2':
+                    self.heading = True
+                elif tag == 'nav':
+                    self.concept_nav = attrs.get('aria-label') == 'Concepts in development'
+                elif tag == 'a' and self.heading:
+                    self.choices.append(attrs.get('href'))
+                elif tag == 'a' and self.concept_nav:
+                    self.concepts.append(attrs.get('href'))
+
+            def handle_endtag(self, tag):
+                if tag == 'h2':
+                    self.heading = False
+                elif tag == 'nav':
+                    self.concept_nav = False
+
+        overview = (sf.HOME.parent / 'products/index.html').read_text()
+        links = ProductLinks()
+        links.feed(overview)
+        links.close()
+        self.assertEqual(links.choices, ['/studio/', '/plugins/'])
+        self.assertEqual(links.concepts, ['/instrument/', '/bodyvibe/'])
+        if json.loads(sf.CONFIG.read_text())['state'] == 'informational':
+            self.assertIn('Nothing is on sale today.', overview)
+            for url in links.choices + links.concepts + ['/products/']:
+                page = (sf.HOME.parent / url.strip('/') / 'index.html').read_text()
+                self.assertNotRegex(page, r'buy[.]stripe|gumroad[.]com|apps[.]apple[.]com|<form\b')
+
+    def test_product_guides_are_local_and_lightweight(self):
+        docs = sf.HOME.parent
+        for slug in ('products', 'studio', 'plugins', 'instrument', 'bodyvibe'):
+            with self.subTest(slug=slug):
+                source = (docs / slug / 'index.html').read_text()
+                self.assertNotRegex(source, r'(?i)<(?:audio|video|iframe|form|script|embed|object)\b')
+                for attr in re.findall(r'(?:href|src)="([^"]+)"', source):
+                    target = urlsplit(attr)
+                    if target.scheme or target.netloc:
+                        self.assertEqual(attr, f'https://echoelmusic.com/{slug}/')
+        overview = (docs / 'products/index.html').read_text()
+        studio = (docs / 'studio/index.html').read_text()
+        for anchor in ('echoelai', 'social-video'):
+            self.assertIn(f'href="/studio/#{anchor}"', overview)
+            self.assertIn(f'id="{anchor}" tabindex="-1"', studio)
+        self.assertIn('href="/privacy.html#studio"', studio)
+        self.assertIn('href="/artist.html#echoel"', studio)
+        self.assertIn('without a sensor', (docs / 'bodyvibe/index.html').read_text())
 
     def test_no_service_offers_or_unreachable_pages(self):
         docs = sf.HOME.parent
