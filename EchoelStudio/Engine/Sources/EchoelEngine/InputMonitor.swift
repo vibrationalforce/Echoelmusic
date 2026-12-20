@@ -93,12 +93,27 @@ public final class InputMonitor: @unchecked Sendable {
     /// what all of them hold — so they stay lined up sample for sample; what has not arrived on
     /// every one is silence on all. Between two blocks the group is lined up first, from what each
     /// ring holds; inside a block a group that was lined up plays on, and one that never was stays
-    /// silent for this chunk. An input the interface never delivers keeps its whole group silent.
+    /// silent for this chunk. A wanted input the interface never delivers keeps the group silent.
     /// Groups read in one chunk must not share an input. Returns how many were real.
     @discardableResult
     public func read(group: UInt32, into destination: UnsafeMutablePointer<Float>, stride: Int, frames: Int) -> Int {
-        let group = group & (UInt32.max >> UInt32(32 - Self.channelLimit))
-        guard frames > 0, stride >= frames, group != 0 else { return 0 }
+        let requested = group & (UInt32.max >> UInt32(32 - Self.channelLimit))
+        guard frames > 0, stride >= frames, requested != 0 else { return 0 }
+
+        // publish updates the input callback before the render takes the new snapshot. A
+        // surviving mono track must not wait for a side that will receive no more samples.
+        // Narrow only on explicit removal, never on a late or partially written block.
+        // When the whole group stops, drain the previous snapshot as before.
+        let active = requested & wanted.load(ordering: .acquiring)
+        let group = active == 0 ? requested : active
+        var retired = requested & ~group
+        while retired != 0 {
+            let channel = retired.trailingZeroBitCount
+            (destination + channel * stride).update(repeating: 0, count: frames)
+            rings[channel].discardAvailable()
+            linedUp[channel] = 0
+            retired &= retired - 1
+        }
         guard group.nonzeroBitCount > 1 else {
             let channel = group.trailingZeroBitCount
             return read(channel: channel, into: destination + channel * stride, frames: frames)
