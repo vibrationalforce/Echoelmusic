@@ -1,7 +1,7 @@
 import unittest
 import uuid
 
-from watch_receipt import companion_seen, fresh_link, verify
+from watch_receipt import companion_seen, fresh_link, registration_stalled, verify
 
 
 class WatchReceiptTests(unittest.TestCase):
@@ -45,6 +45,38 @@ class WatchReceiptTests(unittest.TestCase):
         for stage in ("launch", "handshakeFailed", "replyFailed"):
             with self.assertRaises(ValueError):
                 verify(dict(self.watch, stage=stage), self.phone, self.run)
+
+    def test_only_a_fresh_silent_pair_can_restart_before_transport(self):
+        state = dict(self.phone, sample=16, watchAppInstalled=False, sessionReachable=False, messages=[])
+        self.assertTrue(registration_stalled(state, self.run, 1))
+        self.assertFalse(registration_stalled(state, self.run, 16))
+        self.assertFalse(registration_stalled(state, self.stop, 1))
+        for key in ("watchAppInstalled", "sessionReachable", "messages"):
+            self.assertFalse(registration_stalled({k: v for k, v in state.items() if k != key}, self.run, 1))
+        for changed in [dict(sessionActivated=False), dict(isPaired=False), dict(sample=True),
+                        dict(watchAppInstalled=True), dict(sessionReachable=True),
+                        dict(watchAppInstalled=0), dict(sessionReachable="false"),
+                        dict(messages=["received status"]), dict(messages=self.phone["messages"])]:
+            self.assertFalse(registration_stalled(dict(state, **changed), self.run, 1))
+
+    def test_no_status_reply_is_distinct_from_failed_transport(self):
+        watch = dict(self.watch, stage="handshakeFailed", passed=False)
+        with self.assertRaisesRegex(ValueError, "handshake.*no messages"):
+            verify(watch, dict(self.phone, messages=[]), self.run)
+        with self.assertRaisesRegex(ValueError, "handshake.*received"):
+            verify(watch, dict(self.phone, messages=["received status"]), self.run)
+
+    def test_expired_status_batch_never_confirms_transport(self):
+        expired = [f"status {uuid.uuid4()} refresh age={age}" for age in (102, 84, 66, 48, 30, 12)]
+        waiting = dict(self.watch, stage="handshakeFailed", passed=False, delayedStartup=True)
+        with self.assertRaisesRegex(ValueError, "only expired status requests, count=6"):
+            verify(waiting, dict(self.phone, messages=expired), self.run)
+        with self.assertRaises(ValueError):
+            verify(self.watch, dict(self.phone, messages=expired), self.run)
+        for age in ("0.1", "unknown"):
+            with self.assertRaisesRegex(ValueError, "iPhone received messages"):
+                verify(waiting, dict(self.phone, messages=[f"status {uuid.uuid4()} refresh age={age}"]), self.run)
+        verify(self.watch, dict(self.phone, messages=expired + self.phone["messages"]), self.run)
 
     def test_receipt_recovery_poll(self):
         verify(self.watch, self.phone, self.run)

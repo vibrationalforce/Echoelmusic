@@ -1,0 +1,212 @@
+import Foundation
+import XCTest
+import EchoelEngine
+
+/// Read the published files as an independent consumer. All input is synthetic and
+/// every test owns a new directory, including the deliberate write-failure case.
+final class LiveSetArchiveTests: XCTestCase {
+    private typealias Archive = LiveSetArchive
+    private typealias Layout = Archive.Layout
+
+    private func withFolder(_ body: (URL) throws -> Void) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try body(folder)
+    }
+
+    private func write(_ samples: [Float], to archive: Archive) throws {
+        try samples.withUnsafeBufferPointer { try archive.write($0) }
+    }
+
+    private func read<T: Decodable>(_ type: T.Type, _ folder: URL, _ name: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(contentsOf: folder.appendingPathComponent(name)))
+    }
+
+    private func exists(_ folder: URL, _ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path)
+    }
+
+    /// The fact and data sizes are unaligned. Read bytes rather than casting the address.
+    private func wave(_ file: URL, channels: Int, rate: Int, frames: Int) throws -> [Float] {
+        let data = try Data(contentsOf: file)
+        let bytes = frames * channels * 4
+        guard data.count == 58 + bytes else {
+            XCTFail("Unexpected file length \(data.count) for \(file.lastPathComponent)")
+            return []
+        }
+        func tag(_ offset: Int) -> String {
+            String(decoding: data[offset..<(offset + 4)], as: UTF8.self)
+        }
+        func word(_ offset: Int) -> Int { Int(data[offset]) | (Int(data[offset + 1]) << 8) }
+        func dword(_ offset: Int) -> Int { word(offset) | (word(offset + 2) << 16) }
+        XCTAssertEqual(tag(0), "RIFF")
+        XCTAssertEqual(dword(4), data.count - 8)
+        XCTAssertEqual(tag(8), "WAVE")
+        XCTAssertEqual(tag(12), "fmt ")
+        XCTAssertEqual(dword(16), 18)
+        XCTAssertEqual(word(20), 3)
+        XCTAssertEqual(word(22), channels)
+        XCTAssertEqual(dword(24), rate)
+        XCTAssertEqual(dword(28), rate * channels * 4)
+        XCTAssertEqual(word(32), channels * 4)
+        XCTAssertEqual(word(34), 32)
+        XCTAssertEqual(word(36), 0)
+        XCTAssertEqual(tag(38), "fact")
+        XCTAssertEqual(dword(42), 4)
+        XCTAssertEqual(dword(46), frames)
+        XCTAssertEqual(tag(50), "data")
+        XCTAssertEqual(dword(54), bytes)
+        return stride(from: 58, to: data.count, by: 4).map { Float(bitPattern: UInt32(dword($0))) }
+    }
+
+    func testReorderedPairsKeepEveryFrameAcrossStagingAndTwoFileBoundaries() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 11_025, inputs: [15, 16, 5, 6], stereo: true, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            XCTAssertEqual(try read(Layout.self, folder, "layout.json"), layout)
+            let frames = 2 * layout.partFrames + 23
+            var source = [Float]()
+            for i in 0..<frames {
+                let x = Float(i + 1) / 16_384
+                source.append(contentsOf: [x, -x, x + 2, x - 2])
+            }
+            try write(Array(source.prefix(12)), to: archive)
+            try write(Array(source.dropFirst(12)), to: archive)
+            XCTAssertEqual(archive.partCount, 2)
+            XCTAssertEqual(archive.sealedFrames, 22_050)
+            XCTAssertFalse(exists(folder, "end.json"))
+            try archive.finish(reason: "route lost")
+            let end = try read(Archive.End.self, folder, "end.json")
+            XCTAssertEqual(end.frames, Int64(frames))
+            XCTAssertEqual(end.parts, 3)
+            XCTAssertEqual(end.reason, "route lost")
+            let names = ["In-15-16.wav", "In-5-6.wav"]
+            for index in 0..<3 {
+                let dir = folder.appendingPathComponent("Part-00000\(index + 1)")
+                let part = try read(Archive.Part.self, dir, "part.json")
+                let start = layout.partFrames * index
+                let length = min(frames - start, layout.partFrames)
+                XCTAssertEqual(part.startFrame, Int64(start))
+                XCTAssertEqual(part.frames, length)
+                XCTAssertEqual(part.files, names)
+                for (pair, name) in names.enumerated() {
+                    let samples = try wave(dir.appendingPathComponent(name), channels: 2, rate: layout.rate, frames: length)
+                    guard samples.count == 2 * length else { return }
+                    for j in samples.indices {
+                        let k = 4 * (start + j / 2) + pair * 2 + j % 2
+                        if samples[j].bitPattern != source[k].bitPattern {
+                            XCTFail("Sample mismatch in \(name) at source offset \(k)")
+                            return
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testThirtyTwoIndependentMonoInputsAndActualDiskRate() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 48_000, inputs: Array(33...64), stereo: false)
+            XCTAssertEqual(layout.bytesPerSecond * 3_600, 22_118_400_000)
+            let archive = try Archive(folder: folder, layout: layout)
+            let first = (0..<32).map { Float($0) / 32 }
+            try write(first + Array(first.reversed()), to: archive)
+            try archive.finish(reason: "stop")
+            let dir = folder.appendingPathComponent("Part-000001")
+            let part = try read(Archive.Part.self, dir, "part.json")
+            XCTAssertEqual(part.files.count, 32)
+            for i in first.indices {
+                let url = dir.appendingPathComponent("In-\(i + 33).wav")
+                let audio = try wave(url, channels: 1, rate: 48_000, frames: 2)
+                XCTAssertEqual(audio, [first[i], first[31 - i]])
+            }
+        }
+    }
+
+    func testPassesSongLimitAndStopsExactlyOnBoundaryWithoutEmptyPart() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [1], stereo: false)
+            let archive = try Archive(folder: folder, layout: layout)
+            let block = [Float](repeating: 0.125, count: 8_000 * 10)
+            for _ in 0..<66 { try write(block, to: archive) }
+            try archive.finish(reason: "stop")
+            XCTAssertEqual(archive.sealedFrames, 5_280_000)
+            XCTAssertEqual(archive.partCount, 11)
+            XCTAssertFalse(exists(folder, "Part-000012"))
+            XCTAssertFalse(exists(folder, "Writing-12.partial"))
+            let dir = folder.appendingPathComponent("Part-000011")
+            let part = try read(Archive.Part.self, dir, "part.json")
+            XCTAssertEqual(part.startFrame, 4_800_000)
+            XCTAssertEqual(part.frames, 480_000)
+        }
+    }
+
+    func testMalformedLayoutAndIncompleteFrameNeverPublishAudio() throws {
+        for inputs in [[], [0], [65], [2, 2], Array(1...33)] {
+            XCTAssertThrowsError(try Layout(rate: 48_000, inputs: inputs, stereo: false))
+        }
+        XCTAssertThrowsError(try Layout(rate: 48_000, inputs: [1, 2, 3], stereo: true))
+        for rate in [7_999, 192_001] {
+            XCTAssertThrowsError(try Layout(rate: rate, inputs: [1], stereo: false))
+        }
+        for seconds in [0, 61] {
+            XCTAssertThrowsError(try Layout(rate: 48_000, inputs: [1], stereo: false, partSeconds: seconds))
+        }
+        try withFolder { folder in
+            let layout = try Layout(rate: 44_100, inputs: [1, 2], stereo: true)
+            let archive = try Archive(folder: folder, layout: layout)
+            XCTAssertThrowsError(try write([0], to: archive)) {
+                XCTAssertEqual($0 as? Archive.Failure, .invalidBlock)
+            }
+            try write([], to: archive)
+            try archive.finish(reason: "cancelled")
+            XCTAssertEqual(archive.partCount, 0)
+            XCTAssertFalse(exists(folder, "Writing-1.partial"))
+            XCTAssertThrowsError(try archive.finish(reason: "retry"))
+            XCTAssertThrowsError(try write([0, 0], to: archive))
+            XCTAssertEqual(try read(Archive.End.self, folder, "end.json").reason, "cancelled")
+        }
+    }
+
+    func testAbandonedPartDoesNotInvalidatePublishedFilesOrMasqueradeAsComplete() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [7], stereo: false, partSeconds: 1)
+            do {
+                let archive = try Archive(folder: folder, layout: layout)
+                try write([Float](repeating: -0.5, count: 8_001), to: archive)
+            }
+            XCTAssertTrue(exists(folder, "Writing-2.partial"))
+            XCTAssertFalse(exists(folder, "Part-000002"))
+            XCTAssertFalse(exists(folder, "end.json"))
+            XCTAssertThrowsError(try Archive(folder: folder, layout: layout))
+            let first = folder.appendingPathComponent("Part-000001/In-7.wav")
+            let audio = try wave(first, channels: 1, rate: 8_000, frames: 8_000)
+            XCTAssertEqual(audio.count, 8_000)
+            XCTAssertTrue(audio.allSatisfy { $0 == -0.5 })
+        }
+    }
+
+    func testPromotionCollisionCannotOverwriteEitherSealedOrUnrelatedFiles() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            let block = [Float](repeating: 0.25, count: 8_000)
+            try write(block, to: archive)
+            let first = folder.appendingPathComponent("Part-000001/In-1.wav")
+            let saved = try Data(contentsOf: first)
+            let collision = folder.appendingPathComponent("Part-000002")
+            let sentinel = Data("existing".utf8)
+            try sentinel.write(to: collision)
+            XCTAssertThrowsError(try write(block, to: archive))
+            XCTAssertThrowsError(try write([0], to: archive)) {
+                XCTAssertEqual($0 as? Archive.Failure, .closed)
+            }
+            XCTAssertThrowsError(try archive.finish(reason: "retry"))
+            XCTAssertEqual(archive.sealedFrames, 8_000)
+            XCTAssertEqual(archive.partCount, 1)
+            XCTAssertEqual(try Data(contentsOf: first), saved)
+            XCTAssertEqual(try Data(contentsOf: collision), sentinel)
+            XCTAssertFalse(exists(folder, "end.json"))
+        }
+    }
+}

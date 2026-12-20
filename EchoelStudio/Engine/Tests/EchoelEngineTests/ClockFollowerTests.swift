@@ -3,6 +3,58 @@ import XCTest
 @testable import EchoelEngine
 
 final class ClockFollowerTests: XCTestCase {
+    func testMPCPhaseAcrossTwoBossaLoopsAndContinue() throws {
+        let song = try BossaNovaSession.project()
+        XCTAssertEqual(song.timeSignature, TimeSignature(2, 4))
+        let songEnd = Swift.max(PlaybackPlan(compiling: song).songEnd, Arranging.placedEnd(of: song))
+        let loop = try XCTUnwrap(Arranging.songLoop(songEnd: songEnd, meter: song.meterMap))
+        let length = loop.upperBound - loop.lowerBound
+        let pulses = Int(length / ClockFollower.ticksPerPulse)
+        XCTAssertEqual(loop, 0..<61_440)
+        XCTAssertEqual(pulses, 1_536)
+        XCTAssertEqual(ClockFollower.phaseGap(clock: 61_439, heard: -1.5, loop: loop), 0.5)
+        for tempo in [120.0, 150.0] {
+            var follower = ClockFollower()
+            let spacing = 60.0 / (tempo * Double(ClockFollower.window))
+            _ = follower.receive(status: 0xFA, at: 0)
+            for pulse in 0...(2 * pulses) {
+                let time = Double(pulse) * spacing
+                _ = follower.receive(status: 0xF8, at: time)
+                guard pulse == pulses || pulse == 2 * pulses else { continue }
+                let clock = try XCTUnwrap(follower.position(at: time))
+                XCTAssertEqual(clock, Double(pulse) * Double(ClockFollower.ticksPerPulse))
+                XCTAssertEqual(ClockFollower.phaseGap(clock: clock, heard: 0, loop: loop), 0)
+                XCTAssertEqual(ClockFollower.phaseGap(clock: clock, heard: -0.5, loop: loop), 0.5)
+            }
+            let played = ClockFollower.played(song, tempo: follower.tempo)
+            XCTAssertEqual(played.tempo, tempo)
+            XCTAssertEqual(played.timeSignature, song.timeSignature)
+            XCTAssertEqual(song.tempo, 120)
+            let stop = Double(2 * pulses + 1) * spacing
+            XCTAssertEqual(follower.receive(status: 0xFC, at: stop), .stop)
+            XCTAssertEqual(follower.receive(status: 0xFB, at: stop + 2), .resume)
+            _ = follower.receive(status: 0xF8, at: stop + 2)
+            let clock = try XCTUnwrap(follower.position(at: stop + 2))
+            let next = Double(ClockFollower.ticksPerPulse)
+            XCTAssertEqual(ClockFollower.phaseGap(clock: clock, heard: next, loop: loop), 0)
+        }
+    }
+
+    func testSelectedLoopKeepsTheIntroLinearAndWrapsSongPositionAndPhase() {
+        let loop: Range<Tick> = 3_840..<5_760
+        XCTAssertEqual(ClockFollower.songTick(1_920, loop: loop), 1_920)
+        XCTAssertEqual(ClockFollower.songTick(5_760, loop: loop), 3_840)
+        XCTAssertEqual(ClockFollower.songTick(7_920, loop: loop), 4_080)
+        XCTAssertEqual(ClockFollower.songTick(7_920, loop: nil), 7_920)
+        XCTAssertEqual(ClockFollower.phaseGap(clock: 3_000, heard: 1_080, loop: loop), 1_920)
+        XCTAssertEqual(ClockFollower.phaseGap(clock: 3_840, heard: 1_920, loop: loop), 1_920)
+        XCTAssertEqual(ClockFollower.phaseGap(clock: 5_759, heard: 3_841, loop: loop), -2)
+        XCTAssertEqual(ClockFollower.phaseGap(clock: 5_761, heard: 5_759, loop: loop), 2)
+        XCTAssertEqual(ClockFollower.phaseGap(clock: 5_761, heard: 3_839, loop: loop), 2)
+        XCTAssertEqual(ClockFollower.phaseGap(clock: 5_760, heard: 3_840, loop: nil), 1_920)
+        XCTAssertEqual(ClockFollower.phaseGap(clock: 5_760, heard: 3_840, loop: 0..<0), 1_920)
+    }
+
     func testTheTempoComesFromAQuarterOfPulsesAndIgnoresJitterAndPauses() {
         var follower = ClockFollower()
         let spacing = 0.5 / 24                         // 120 BPM

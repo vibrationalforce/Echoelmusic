@@ -541,9 +541,11 @@ final class RecordController {
         seenGeneration = store.documentGeneration
     }
 
-    /// The musician explicitly releases the shared microphone input. A take must finish first.
+    /// A song take and any independent USB set must finish before the shared input can close.
+    var canCloseInput: Bool { !isRecording && !isCommitting && !engine.liveSet.busy }
+
     func closeInput() {
-        guard !isRecording, !isCommitting else { return }
+        guard canCloseInput else { return }
         inputRequests.closeInput()
         if let track = armedTrack, store.project.track(track)?.kind == .audio {
             armedTrack = nil

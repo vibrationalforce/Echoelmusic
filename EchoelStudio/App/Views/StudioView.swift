@@ -161,6 +161,7 @@ struct StudioView: View {
         .sheet(item: $router.sheet, onDismiss: { router.sheetClosed() }) { sheet in
             sheetContent(sheet)
         }
+        .background { LinkClockLifecycle() }
         .environment(router)
         .environment(streaming)
         .environment(jam)
@@ -294,6 +295,8 @@ struct StudioView: View {
         case .connections: ConnectionsView()
         case .lightShow: LightShowSheet()
         case .jam: JamView()
+        case .liveSet: LiveSetView()
+        case .linkClock: LinkClockSheet()
         case let .regionEdit(track, region): RegionEditView(trackID: track, regionID: region)
         case let .regionColor(track, region): RegionColorView(trackID: track, regionID: region)
         case let .convertToMIDI(track, region): ConvertToMIDIView(trackID: track, regionID: region)
@@ -819,6 +822,8 @@ struct TransportBar: View {
             // "Loop Record · take N" while a take is cut into passes; its own leaf.
             LoopRecordLine()
             // Hosting, following, or the host lost (W16); its own leaf too.
+            LiveSetLine()
+            MPCClockStatus()
             JamStatusLine()
             messages
         }
@@ -1582,6 +1587,7 @@ struct SongMenu: View {
                 Button(StudioPlace.lightShowMenu.title, systemImage: "light.max") { router.sheet = .lightShow }
                 Button(StudioPlace.connections.title, systemImage: "antenna.radiowaves.left.and.right") { router.sheet = .connections }
                 WatchRemoteMenu()
+                Button("Live Set…", systemImage: "waveform.badge.plus") { router.sheet = .liveSet }
                 midiMenu
                 Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
             }
@@ -1961,6 +1967,8 @@ struct SongMenu: View {
     /// timecode — each off until chosen, each with the condition it had.
     private var midiMenu: some View {
         Menu("MIDI", systemImage: "pianokeys") {
+            MPCSyncMenu()
+            Button("Ableton Link via MIDI…", systemImage: "link") { router.sheet = .linkClock }
             Menu("Send MIDI Clock", systemImage: "metronome") {
                 ForEach(engine.clock.destinations) { destination in
                     Button { engine.clock.toggle(destination) } label: {
@@ -1972,7 +1980,7 @@ struct SongMenu: View {
                     }
                 }
             }
-            .disabled(engine.clock.destinations.isEmpty)
+            .disabled(engine.clock.destinations.isEmpty || midi.isExternalTransportFollower)
             Menu("Clock Offset", systemImage: "timer") {
                 ForEach(MIDIClockOutput.offsetChoices, id: \.self) { choice in
                     Button { engine.clock.setOffset(milliseconds: choice) } label: {
@@ -2000,7 +2008,7 @@ struct SongMenu: View {
                 }
             }
             // One external clock at a time: while a jam's host sets the pace, this waits.
-            .disabled(jam?.followsJam == true)
+            .disabled(jam?.followsJam == true || midi.isExternalTransportFollower)
             mpeMenu
             mpeRecordingMenu
             midi2Menu

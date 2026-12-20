@@ -333,7 +333,7 @@ struct InputMenu: View {
             }
             if engine.isInputOpen {
                 Button("Close Audio Input") { recording.closeInput() }
-                    .disabled(recording.isRecording || recording.isCommitting)
+                    .disabled(!recording.canCloseInput)
             }
             Section("Monitor") {
                 ForEach(MonitorMode.allCases, id: \.self) { mode in

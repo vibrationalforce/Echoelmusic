@@ -11,6 +11,7 @@ import Synchronization
 /// by a `TakeWriter` that drains the ring. One recorder per built graph: a take keeps the one it
 /// began on until its file is written, and a rebuilt graph gets a new one (`TakeLifecycle`).
 final class InputRecorder: @unchecked Sendable {
+    let liveSetTap = LiveInputTap()
     let ring: AudioRing
     private let core: EngineCore
     private let armed = Atomic<Bool>(false)
@@ -74,8 +75,24 @@ final class InputRecorder: @unchecked Sendable {
     var startPlayed: Int64 { secondChannel.load(ordering: .acquiring) >= 0 ? simultaneous?.startPlayed ?? -1 : startPlayedFrames.load(ordering: .acquiring) }
 
     /// Render thread.
-    func receive(_ list: UnsafePointer<AudioBufferList>, frames: Int) {
+    func receive(_ list: UnsafePointer<AudioBufferList>, frames: Int, sampleTime: Int64? = nil) {
         guard frames > 0 else { return }
+        // A live set is independent of play, loop, count-in and incoming transport.
+        liveSetTap.append(frames: frames, sampleTime: sampleTime) { index in
+            let inputs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+            var lane = index
+            for b in 0..<min(inputs.count, Track.inputChannelLimit) {
+                let width = Int(inputs[b].mNumberChannels)
+                guard width > 0 else { return nil }
+                if lane < width {
+                    guard let s = source(inputs, .init(buffer: b, lane: lane), frames: frames),
+                          s.held >= frames else { return nil }
+                    return .init(first: UnsafePointer(s.data + s.lane), stride: s.stride, frames: s.held)
+                }
+                lane -= width
+            }
+            return nil
+        }
         monitor(list, frames: frames)
         if groupEnabled.load(ordering: .acquiring), let group = simultaneous, group.beginBlock() {
             defer { group.endBlock() }
@@ -207,8 +224,9 @@ final class InputRecorder: @unchecked Sendable {
     }
 
     nonisolated static func makeSinkNode(_ recorder: InputRecorder) -> AVAudioSinkNode {
-        AVAudioSinkNode { @Sendable _, frameCount, list in
-            recorder.receive(list, frames: Int(frameCount))
+        AVAudioSinkNode { @Sendable stamp, frameCount, list in
+            let time = stamp.pointee.mFlags.contains(.sampleTimeValid) ? Int64(exactly: stamp.pointee.mSampleTime) : nil
+            recorder.receive(list, frames: Int(frameCount), sampleTime: time)
             return noErr
         }
     }

@@ -462,6 +462,7 @@ final class ControlInbox: Sendable {
 /// with the host time it arrived. At most one hop to the main actor in flight.
 final class ClockInbox: Sendable {
     struct Message: Sendable {
+        var generation: UInt64 = 0
         var status: UInt8
         var data1: UInt8
         var data2: UInt8
@@ -470,6 +471,14 @@ final class ClockInbox: Sendable {
 
     /// The connection tag of the source to follow; 0 follows none.
     let followed = Atomic<Int>(0)
+    let generation = Atomic<UInt64>(0)
+
+    /// Reject old Start, Locate and Stop packets, even when they were already in the callback.
+    func select(_ tag: Int) {
+        followed.store(0, ordering: .releasing)
+        _ = generation.add(1, ordering: .acquiringAndReleasing)
+        followed.store(tag, ordering: .releasing)
+    }
     private let waiting = Mutex<[Message]>([])
     private let scheduled = Atomic<Bool>(false)
 
@@ -558,6 +567,84 @@ final class MIDIInput {
     private(set) var followedSource: MIDIUniqueID?
     /// The tempo the followed clock runs at, once known.
     private(set) var clockTempo: Double?
+    private(set) var isExternalTransportFollower = false
+    private(set) var usesLocalClock = false
+
+    /// A session-only bridge shares the transport without subscribing to any hardware endpoint.
+    /// The sentinel only marks the existing external tempo controls; inbox routing is closed.
+    func setLocalClock(_ enabled: Bool) {
+        guard usesLocalClock != enabled else { return }
+        if enabled {
+            guard !engine.isPlaying, engine.hasRecordingIntent?() != true,
+                  !engine.followsExternalClock, followedSource == nil else { return }
+            follow(MIDIUniqueID.min, exclusive: true, local: true)
+        } else {
+            follow(nil)
+        }
+    }
+
+    /// The bridge is responsible for filtering packets from its own session before delivery.
+    func receiveLocalClock(_ messages: [ClockInbox.Message]) {
+        guard usesLocalClock, !messages.isEmpty else { return }
+        let generation = clockInbox.generation.load(ordering: .acquiring)
+        for var message in messages {
+            message.generation = generation
+            if message.hostTime == 0 { message.hostTime = mach_absolute_time() }
+            _ = clockInbox.post(message)
+        }
+        drainClock()
+    }
+    private(set) var transportState: ExternalTransportWatch.State = .waiting
+    @ObservationIgnored private var transportWatch = ExternalTransportWatch()
+    @ObservationIgnored private var transportTimer: Task<Void, Never>?
+    private static let exclusiveKey = "midi.clockIn.exclusiveSource"
+
+    var transportSources: [Source] {
+        sources.filter { source in
+            !gridInbox.isGrid(Self.tag(source.id)) && originalSources.values.contains(UInt64(Self.tag(source.id)))
+        }
+    }
+
+    /// The cabling is up to the musician. Never guess which of a router's DIN ports carries clock.
+    func followExternalTransport(_ source: MIDIUniqueID) {
+        guard !usesLocalClock, !engine.isPlaying, engine.hasRecordingIntent?() != true,
+              !(engine.followsExternalClock && followedSource == nil),
+              transportSources.contains(where: { $0.id == source }) else { return }
+        follow(source, exclusive: true)
+    }
+
+    private func startTransportWatch() {
+        transportTimer?.cancel()
+        transportTimer = nil
+        guard isExternalTransportFollower else { return }
+        transportTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                guard let self, self.isExternalTransportFollower, !Task.isCancelled else { return }
+                if self.discardClockIfHeld() { continue }
+                let seconds = Double(mach_absolute_time()) * Double(self.timebase.numer) / Double(self.timebase.denom) / 1e9
+                self.expireClock(at: seconds)
+            }
+        }
+    }
+
+    private func resetClockTracking() {
+        follower = ClockFollower()
+        phase.reset()
+        needsLock = false
+        lastTempoWrite = 0
+        lastPhaseCheck = 0
+        clockTempo = nil
+    }
+
+    private func expireClock(at time: Double) {
+        if transportWatch.check(at: time) {
+            // Preserve the last playback tempo. The existing transport and independent audio
+            // capture keep running, with no jump across the unobserved gap.
+            resetClockTracking()
+            transportState = transportWatch.state
+        }
+    }
     private(set) var lastError: String?
     /// MIDI Learn: while on, the next control that moves is mapped to `learnTarget`.
     private(set) var isLearning = false
@@ -642,21 +729,38 @@ final class MIDIInput {
         midi2Enabled = UserDefaults.standard.bool(forKey: Self.midi2Key)
         if let stored = UserDefaults.standard.object(forKey: Self.followKey) as? Int {
             followedSource = MIDIUniqueID(truncatingIfNeeded: stored)
+            if let exclusive = UserDefaults.standard.object(forKey: Self.exclusiveKey) as? Int, stored == exclusive {
+                isExternalTransportFollower = true
+                engine.clock.suspendForExternalTransport(true)
+            }
         }
     }
 
     /// Follow this source's MIDI clock, or none.
     func follow(_ source: MIDIUniqueID?) {
+        follow(source, exclusive: false)
+    }
+
+    private func follow(_ source: MIDIUniqueID?, exclusive: Bool, local: Bool = false) {
+        clockInbox.select(0)
+        usesLocalClock = local
         followedSource = source
-        clockTempo = nil
-        follower = ClockFollower()
-        phase.reset()
+        isExternalTransportFollower = exclusive
+        engine.clock.suspendForExternalTransport(exclusive)
+        if let source, exclusive, !local {
+            UserDefaults.standard.set(Int(source), forKey: Self.exclusiveKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.exclusiveKey)
+        }
+        transportWatch = ExternalTransportWatch()
+        transportState = .waiting
+        startTransportWatch()
+        resetClockTracking()
         engine.externalTempo = nil
         engine.followsExternalClock = source != nil
-        if let source { UserDefaults.standard.set(Int(source), forKey: Self.followKey) } else {
+        if let source, !local { UserDefaults.standard.set(Int(source), forKey: Self.followKey) } else {
             UserDefaults.standard.removeObject(forKey: Self.followKey)
         }
-        clockInbox.followed.store(source.map(Self.tag) ?? 0, ordering: .relaxed)
         applyClockSource()
         store.endGesture()
     }
@@ -665,10 +769,26 @@ final class MIDIInput {
     /// sources change. The network session stays listed while it is on, with nobody connected; it
     /// counts only with a connection, so an empty session does not keep the engine up.
     private func applyClockSource() {
-        engine.clockSourceConnected = followedSource.map { id in
-            sources.contains { $0.id == id }
+        if usesLocalClock {
+            engine.clockSourceConnected = true
+            return
+        }
+        let connectedNow = followedSource.map { id in
+            transportSources.contains { $0.id == id }
                 && (id != Self.networkSourceID || !MIDINetworkSession.default().connections().isEmpty)
         } ?? false
+        let tag = connectedNow ? (followedSource.map(Self.tag) ?? 0) : 0
+        if clockInbox.followed.load(ordering: .acquiring) != tag { clockInbox.select(tag) }
+        engine.clockSourceConnected = connectedNow
+        if isExternalTransportFollower {
+            if connectedNow {
+                transportWatch.reconnected()
+            } else {
+                transportWatch.disconnected()
+                resetClockTracking()
+            }
+            if transportState != transportWatch.state { transportState = transportWatch.state }
+        }
     }
 
     /// The unique ID of the network session's source.
@@ -682,6 +802,7 @@ final class MIDIInput {
     /// The sources that are grid controllers; their messages go to `onGridPress` only.
     func setGridSources(_ ids: Set<MIDIUniqueID>) {
         gridInbox.setTags(Set(ids.map(Self.tag)))
+        applyClockSource()
         if let pair = engine.mpe.livePair, ids.contains(pair.input.id) { engine.mpe.stopLiveThru() }
     }
 
@@ -704,21 +825,31 @@ final class MIDIInput {
     /// A non-zero connection tag for a source.
     nonisolated private static func tag(_ id: MIDIUniqueID) -> Int { Int(UInt32(bitPattern: id)) | 1 << 40 }
 
+    /// Drop any pending Start or Song Position during an audio hold. A local Play
+    /// clears the hold but cannot supply the leader's missing position.
+    private func discardClockIfHeld() -> Bool {
+        guard engine.externalTransportHeld else { return false }
+        resetClockTracking()
+        if isExternalTransportFollower {
+            transportWatch.invalidateAnchor()
+            if transportState != transportWatch.state { transportState = transportWatch.state }
+        }
+        return true
+    }
+
     /// Main thread: the followed clock's messages since the last drain, through the follower.
     private func drainClock() {
         let messages = clockInbox.take()
-        guard !engine.externalTransportHeld else {
-            // Consume incoming messages, including a queued Start or Song Position.
-            // Never replay them or follow their phase after the audio route changed.
-            follower = ClockFollower()
-            phase.reset()
-            needsLock = false
-            return
-        }
-        for message in messages {
+        guard !discardClockIfHeld() else { return }
+        let generation = clockInbox.generation.load(ordering: .acquiring)
+        for message in messages where message.generation == generation {
             // An audio rebuild inside play() can itself raise the hold.
-            guard !engine.externalTransportHeld else { return }
+            guard !discardClockIfHeld() else { return }
             let time = Double(message.hostTime) * Double(timebase.numer) / Double(timebase.denom) / 1e9
+            if isExternalTransportFollower {
+                expireClock(at: time)
+                guard transportWatch.accepts(message.status, at: time) else { continue }
+            }
             guard let action = follower.receive(status: message.status, message.data1, message.data2, at: time) else {
                 continue
             }
@@ -736,10 +867,15 @@ final class MIDIInput {
                 store.endGesture()
             case .position(let sixteenths):
                 engine.clockWillMovePlayhead()
-                engine.seek(toTick: Tick(sixteenths) * MusicalTime.ticksPerQuarter / 4)
+                let tick = Tick(sixteenths) * MusicalTime.ticksPerQuarter / 4
+                engine.seek(toTick: ClockFollower.songTick(tick, loop: engine.activeLoop))
             }
         }
-        guard !engine.externalTransportHeld else { return }
+        guard !discardClockIfHeld() else { return }
+        if isExternalTransportFollower {
+            if follower.tempo != nil { transportWatch.measuredTempo() }
+            if transportState != transportWatch.state { transportState = transportWatch.state }
+        }
         applyClockTempo()
         keepInPhase()
     }
@@ -752,7 +888,7 @@ final class MIDIInput {
         guard now - lastPhaseCheck >= 0.25, let theirs = follower.position(at: now), let tempo = follower.tempo,
               let heard = engine.heardPosition(atHostTime: host) else { return }
         lastPhaseCheck = now
-        let gap = theirs - heard.tick
+        let gap = ClockFollower.phaseGap(clock: theirs, heard: heard.tick, loop: engine.activeLoop)
         let secondsPerTick = 60 / (tempo * Double(MusicalTime.ticksPerQuarter))
         if needsLock {
             needsLock = false
@@ -889,7 +1025,7 @@ final class MIDIInput {
         }
         guard status == noErr else { return fail("client", status) }
         guard makePort() else { return }
-        clockInbox.followed.store(followedSource.map(Self.tag) ?? 0, ordering: .relaxed)
+        startTransportWatch()
         engine.followsExternalClock = followedSource != nil
         networkObserver = NotificationCenter.default.addObserver(
             forName: NSNotification.Name(MIDINetworkNotificationSessionDidChange), object: nil, queue: .main
@@ -912,7 +1048,8 @@ final class MIDIInput {
         let midiProtocol: MIDIProtocolID = midi2Enabled ? ._2_0 : ._1_0
         let portStatus = MIDIInputPortCreateWithProtocol(client, "Echoelmusic In" as CFString, midiProtocol, &port) {
             @Sendable [weak self] list, tag in
-            let followed = clockInbox.followed.load(ordering: .relaxed)
+            let generation = clockInbox.generation.load(ordering: .acquiring)
+            let followed = clockInbox.followed.load(ordering: .acquiring)
             let fromFollowed = followed != 0 && Int(bitPattern: tag) == followed
             if gridInbox.isGrid(Int(bitPattern: tag)) {
                 guard Self.receiveGrid(list, inbox: gridInbox) else { return }
@@ -920,7 +1057,7 @@ final class MIDIInput {
                 return
             }
             let (controls, clock, unheardMoved) = Self.receive(list, router: router, inbox: inbox,
-                                                               clock: fromFollowed ? clockInbox : nil,
+                                                               clock: fromFollowed ? clockInbox : nil, generation: generation,
                                                                unheard: unheard, source: Self.liveSource(tag),
                                                                sceneButtons: sceneButtons, originalSource: UInt64(UInt(bitPattern: tag)))
             // One hop: two tasks would each send the captured `self` across actors.
@@ -1184,7 +1321,8 @@ final class MIDIInput {
     }
 
     nonisolated private static func receive(_ list: UnsafePointer<MIDIEventList>, router: LiveRouter,
-                                            inbox: ControlInbox, clock: ClockInbox?, unheard: UnheardInbox,
+                                            inbox: ControlInbox, clock: ClockInbox?, generation: UInt64,
+                                            unheard: UnheardInbox,
                                             source: UInt8, sceneButtons: SceneMIDIInbox,
                                             originalSource: UInt64) -> (Bool, Bool, Bool) {
         // Only stable CoreMIDI unique IDs can be restored after reopening the app.
@@ -1230,7 +1368,7 @@ final class MIDIInput {
                     let status = UInt8((word >> 16) & 0xFF)
                     if [0xF8, 0xFA, 0xFB, 0xFC, 0xF2].contains(status) {
                         let stamp = packet.pointee.timeStamp
-                        let message = ClockInbox.Message(status: status, data1: UInt8((word >> 8) & 0x7F),
+                        let message = ClockInbox.Message(generation: generation, status: status, data1: UInt8((word >> 8) & 0x7F),
                                                          data2: UInt8(word & 0x7F),
                                                          hostTime: stamp == 0 ? mach_absolute_time() : stamp)
                         if clock.post(message) { drainClock = true }
