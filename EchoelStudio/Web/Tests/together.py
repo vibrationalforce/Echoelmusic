@@ -49,6 +49,16 @@ async def render(page):
     await wait(page, '#sound-note', '48000 Hz')
 
 
+def inspect_revision(path):
+    # The rendered WAV can sound right even when the underlying editable notes moved.
+    revision = json.loads(path.read_text())
+    assert revision['bpm'] == 150
+    cells = revision['state']['cells']
+    assert set(cells) == {'0', '127'}, cells
+    for index, pitches in [('0', [60, 64]), ('127', [36])]:
+        assert [entry[2] for entry in cells[index]] == [pitches], cells[index]
+
+
 def inspect(path):
     with zipfile.ZipFile(path) as z:
         assert z.testzip() is None
@@ -57,8 +67,14 @@ def inspect(path):
         assert data['tempo']==150 and len(data['tracks'])==3 and 'bodyTakes' not in data
         lead, frozen, bass = data['tracks']
         assert lead['mixer']['isMuted'] and not frozen['mixer']['isMuted']
-        assert [n['pitch'] for n in lead['clips'][0]['notes']]==[60,64]
-        assert [n['start'] for n in bass['clips'][0]['notes']]==[15120],bass['clips'][0]['notes']
+        for track, expected in [(lead, [(60, 0, 216), (64, 0, 216)]), (bass, [(36, 15120, 216)])]:
+            clip, = track['clips']
+            placement, = track['placements']
+            assert placement['clip'] == clip['id'] and placement['start'] == 0
+            assert clip['length'] == 15360
+            actual = [(n['pitch'], n['start'], n['length']) for n in clip['notes']]
+            assert actual == expected, actual
+        assert frozen['regions'][0]['start'] == 0 and frozen['regions'][0]['offset'] == 0
         assert frozen['regions'][0]['media']==data['media'][0]['id']
         raw = z.read('Together.echoel/Media/Lead.wav')
         assert b'PRIVATE!' not in raw
@@ -166,6 +182,8 @@ async def paired(host, guest, directory, simulated=False, native=None):
     await guest.click('#accept-wav')
     await wait(host,'#score-note','verified')
     await wait(guest,'#sound-note','48000 Hz')
+    await save(guest,'#save-score',directory/'resolved.json')
+    inspect_revision(directory/'resolved.json')
     await save(guest,'#export-score',directory/'shared.zip')
     inspect(directory/'shared.zip')
     await save(guest,'#bounce',directory/'mix.wav')
