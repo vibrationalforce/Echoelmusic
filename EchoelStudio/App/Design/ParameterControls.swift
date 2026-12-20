@@ -73,6 +73,7 @@ struct Fader: View {
     /// follow; the strip's level readout shows it too.
     @Binding var passed: Double?
     var height: CGFloat = 180
+    @State private var moving = false
 
     private static let width: CGFloat = 44
     private static let thumbHeight: CGFloat = 12
@@ -97,20 +98,16 @@ struct Fader: View {
             }
             .frame(width: Self.width, height: height)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { drag in
-                        let n = 1 - (drag.location.y - Self.thumbHeight / 2) / (height - Self.thumbHeight)
-                        passed = writer.set(address, normalized: Double(n), gesture: true)
-                    }
-                    .onEnded { _ in
-                        passed = nil
-                        writer.endGesture()
-                    }
-            )
+            .mixerDrag(.level, changed: { y in
+                guard let n = DragPrecision.faderPosition(y: Double(y), height: Double(height),
+                                                          thumbHeight: Double(Self.thumbHeight)) else { return }
+                moving = true
+                passed = writer.set(address, normalized: n, gesture: true)
+            }, ended: finishDrag)
+            .onDisappear(perform: finishDrag)
             .onTapGesture(count: 2) { writer.reset(address) }
             .accessibilityElement()
-            .overlay(alignment: .top) { ParameterMarkBadges(address: address).offset(y: -2) }
+            .overlay(alignment: .top) { ParameterMarkBadges(address: address).offset(y: -2).allowsHitTesting(false) }
             .accessibilityLabel(descriptor.title)
             .accessibilityValue(ParameterFormat.spoken(value, unit: descriptor.unit) + ParameterMarks.spoken(address, in: store.project))
             .accessibilityAdjustableAction { direction in
@@ -124,13 +121,20 @@ struct Fader: View {
         }
     }
 
+    private func finishDrag() {
+        guard moving else { return }
+        moving = false
+        passed = nil
+        writer.endGesture()
+    }
+
     /// The level on Echoel's number pad, as the strip's readout opens it: one undo step.
     private func typeValue(_ descriptor: ParameterDescriptor, value: Double) {
         pad?.type(address, descriptor: descriptor, value: value, title: descriptor.title, owner: "\(address)", writer: writer)
     }
 }
 
-/// A horizontal pan control: drag left or right from where it is; double-tap centres it. VoiceOver
+/// A horizontal pan control: drag left or right, tap to type or double-tap to centre. VoiceOver
 /// as on the fader; the position is said in words ("20 percent left"), the screen keeps "L20".
 struct PanControl: View {
     @Environment(ProjectStore.self) private var store
@@ -166,22 +170,20 @@ struct PanControl: View {
             .frame(width: Self.width, height: Theme.Size.touch / 2)
             .frame(minHeight: Theme.Size.touch)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { drag in
-                        let origin = start ?? position
-                        start = origin
-                        passed = writer.set(address, normalized: origin + Double(drag.translation.width / (Self.width * 2)), gesture: true)
-                    }
-                    .onEnded { _ in
-                        start = nil
-                        passed = nil
-                        writer.endGesture()
-                    }
-            )
-            .onTapGesture(count: 2) { writer.reset(address) }
+            .mixerDrag(.pan, changed: { translation in
+                let origin = start ?? position
+                start = origin
+                passed = writer.set(address, normalized: origin + Double(translation / (Self.width * 2)), gesture: true)
+            }, ended: finishDrag)
+            .onDisappear(perform: finishDrag)
+            .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { tap in
+                switch tap {
+                case .first: writer.reset(address)
+                case .second: typeValue(descriptor, value: stored)
+                }
+            })
             .accessibilityElement()
-            .overlay(alignment: .topTrailing) { ParameterMarkBadges(address: address) }
+            .overlay(alignment: .topTrailing) { ParameterMarkBadges(address: address).allowsHitTesting(false) }
             .accessibilityLabel(descriptor.title)
             .accessibilityValue(Spoken.pan(value) + ParameterMarks.spoken(address, in: store.project))
             .accessibilityAdjustableAction { direction in
@@ -192,6 +194,13 @@ struct PanControl: View {
             .accessibilityAction(named: "Reset") { writer.reset(address) }
             .midiLearnable(address, title: descriptor.title)
         }
+    }
+
+    private func finishDrag() {
+        guard start != nil else { return }
+        start = nil
+        passed = nil
+        writer.endGesture()
     }
 
     /// The position on Echoel's number pad, in percent (minus is left): one undo step.

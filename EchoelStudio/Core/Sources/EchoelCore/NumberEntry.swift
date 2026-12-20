@@ -176,6 +176,18 @@ public enum DragPrecision {
         x.isFinite && y.isFinite && abs(x) >= 8 && abs(x) > 1.5 * abs(y)
     }
 
+    /// A mixer fader has the same diagonal dead zone as pan, with the axes exchanged.
+    public static func startsVerticalEdit(x: Double, y: Double) -> Bool {
+        startsHorizontalEdit(x: y, y: x)
+    }
+
+    /// Level under the finger, from the bottom to the top of the thumb's travel.
+    public static func faderPosition(y: Double, height: Double, thumbHeight: Double) -> Double? {
+        guard y.isFinite, height.isFinite, thumbHeight.isFinite, thumbHeight > 0, height > thumbHeight else { return nil }
+        let position = 1 - (y - thumbHeight / 2) / (height - thumbHeight)
+        return Swift.min(Swift.max(position, 0), 1)
+    }
+
     public static let fineSpeed: Double = 60
     public static let fullSpeed: Double = 320
     public static let fineScale: Double = 0.22

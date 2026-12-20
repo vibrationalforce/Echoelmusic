@@ -100,33 +100,57 @@ extension View {
 }
 
 #if os(iOS)
+enum MixerDrag: Equatable { case level, pan }
+
+extension View {
+    /// The fader follows the absolute local y coordinate. Pan follows horizontal translation.
+    func mixerDrag(_ control: MixerDrag, changed: @escaping (CGFloat) -> Void,
+                   ended: @escaping () -> Void) -> some View {
+        gesture(ParameterPan(enabled: true, changed: { value, _ in changed(value) },
+                             ended: { _ in ended() }, mixer: control))
+    }
+}
+
 private struct ParameterPan: UIGestureRecognizerRepresentable {
     let enabled: Bool
     let changed: (CGFloat, CGFloat) -> Void
     let ended: (Bool) -> Void
+    var mixer: MixerDrag? = nil
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.maximumNumberOfTouches = 1
+        context.coordinator.vertical = mixer == .level
         pan.delegate = context.coordinator
         pan.isEnabled = enabled
         return pan
     }
 
     func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.vertical = mixer == .level
         if pan.isEnabled != enabled { pan.isEnabled = enabled }
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-        let travel = pan.translation(in: nil).x
         switch pan.state {
         case .began:
-            context.coordinator.lastTranslation = 0
-            pan.setTranslation(.zero, in: nil)
+            if mixer == nil {
+                context.coordinator.lastTranslation = 0
+                pan.setTranslation(.zero, in: nil)
+                return
+            }
+            context.coordinator.lastTranslation = nil
+            fallthrough
         case .changed, .ended:
-            if travel != context.coordinator.lastTranslation {
+            // After lift there is no finger whose absolute location could set a level.
+            if mixer == .level, pan.state == .ended {
+                ended(true)
+                return
+            }
+            let travel = mixer == .level ? context.converter.localLocation.y : pan.translation(in: nil).x
+            if travel.isFinite, travel != context.coordinator.lastTranslation {
                 context.coordinator.lastTranslation = travel
                 changed(travel, pan.velocity(in: nil).x)
             }
@@ -139,11 +163,13 @@ private struct ParameterPan: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var lastTranslation: CGFloat = 0
+        var vertical = false
+        var lastTranslation: CGFloat?
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
             let travel = pan.translation(in: nil)
+            if vertical { return DragPrecision.startsVerticalEdit(x: Double(travel.x), y: Double(travel.y)) }
             return DragPrecision.startsHorizontalEdit(x: Double(travel.x), y: Double(travel.y))
         }
 
