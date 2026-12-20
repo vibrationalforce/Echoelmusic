@@ -19,10 +19,21 @@ def companion_seen(state, run_id, baseline=0):
                for key in ("watchAppInstalled", "sessionReachable"))
 
 
+def registration_stalled(state, run_id, baseline):
+    """Only before the probe, when the phone still sees neither signal nor any request."""
+    return (fresh_link(state, run_id, "isPaired", baseline)
+            and state.get("watchAppInstalled") is False
+            and state.get("sessionReachable") is False
+            and state.get("messages") == [])
+
+
 def verify(watch, phone, run_id):
     run = uuid.UUID(run_id)
     if uuid.UUID(watch["runID"]) != run or uuid.UUID(phone["runID"]) != run:
         raise ValueError("Mismatched simulator run")
+    if watch["stage"] == "handshakeFailed":
+        detail = "no messages on iPhone" if phone["messages"] == [] else "iPhone received messages"
+        raise ValueError(f"Watch handshake failed before Play and Stop ({detail})")
     if watch["stage"] != "completed" or watch["passed"] is not True:
         raise ValueError("Watch did not complete Play and Stop")
     if phone["sessionActivated"] is not True or phone["isPaired"] is not True:
@@ -47,8 +58,12 @@ if __name__ == "__main__":
     if sys.argv[1] == "--link":
         state = json.loads(Path(sys.argv[2]).read_text())
         run_id, field, baseline = sys.argv[3], sys.argv[4], int(sys.argv[5])
-        ready = (companion_seen(state, run_id, baseline) if field == "companion"
-                 else fresh_link(state, run_id, field, baseline))
+        if field == "stalled":
+            ready = registration_stalled(state, run_id, baseline)
+        elif field == "companion":
+            ready = companion_seen(state, run_id, baseline)
+        else:
+            ready = fresh_link(state, run_id, field, baseline)
         sys.exit(0 if ready else 1)
     verify(json.loads(Path(sys.argv[1]).read_text()), json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
     print("Both devices confirmed the same Play and Stop commands in order.")
