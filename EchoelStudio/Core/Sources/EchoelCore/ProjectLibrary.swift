@@ -75,8 +75,29 @@ public struct ProjectLibrary: Sendable {
     public func write(_ project: Project, to url: URL) throws {
         let data = try ProjectCodec.encode(project)
         let document = url.appendingPathComponent(Self.documentName)
-        if let old = try? Data(contentsOf: document), old != data, (try? ProjectCodec.decode(old)) != nil {
-            try? old.write(to: url.appendingPathComponent(Self.previousDocumentName), options: .atomic)
+        if FileManager.default.fileExists(atPath: document.path) {
+            // Another editor may have saved a newer song since this window opened.
+            // Read errors must not be interpreted as permission to replace it either.
+            let old = try Self.boundedContents(of: document)
+            if old != data {
+                do {
+                    _ = try ProjectCodec.decode(old)
+                    // A recovered document must retain its own save time. Giving it the
+                    // copy time hides the take recorded between the two saves.
+                    let spare = url.appendingPathComponent(Self.previousDocumentName)
+                    let date = try? document.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                    if (try? old.write(to: spare, options: .atomic)) != nil, let date {
+                        try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: spare.path)
+                    }
+                } catch {
+                    if (error as? ProjectCodec.DecodeError)?.isFromNewerBuild == true { throw error }
+                    // A decode failure does not prove corruption. Preserve the exact bytes
+                    // before replacing anything, even when repairing from the previous save.
+                    // Share Song builds a new package and never copies these local files.
+                    let original = url.appendingPathComponent("project.unreadable-\(UUID().uuidString).json")
+                    try old.write(to: original, options: .withoutOverwriting)
+                }
+            }
         }
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         try data.write(to: document, options: .atomic)

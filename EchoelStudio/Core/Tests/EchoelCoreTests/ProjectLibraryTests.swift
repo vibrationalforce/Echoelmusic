@@ -110,6 +110,54 @@ final class ProjectLibraryTests: XCTestCase {
         XCTAssertEqual(try ProjectCodec.decode(Data(contentsOf: previous)).tempo, 93)
     }
 
+    func testFallbackUsesTheOriginalSaveDateWhenLookingForUnclaimedTakes() throws {
+        let url = library.newURL(for: "Original")
+        let first = try song("Original")
+        try library.write(first, to: url)
+        let document = url.appendingPathComponent(ProjectLibrary.documentName)
+        let beforeTake = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: beforeTake], ofItemAtPath: document.path)
+        var edited = first
+        try Command.setTempo(bpm: 120).apply(to: &edited)
+        try library.write(edited, to: url)
+        try Data("{".utf8).write(to: document)
+        let recovered = try library.readRecovering(url)
+        let source = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let date = try source.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        XCTAssertEqual(date, beforeTake)
+        let older = MediaID(), newest = MediaID()
+        let files = [TakeRecovery.FolderFile(name: "\(older).caf", modified: beforeTake.addingTimeInterval(-2)),
+                     TakeRecovery.FolderFile(name: "\(newest).caf", modified: beforeTake.addingTimeInterval(2))]
+        let found = TakeRecovery.orphans(in: recovered.project, files: files, documentModified: date)
+        XCTAssertEqual(found.map(\.id), [newest])
+    }
+
+    func testRepairRetainsEveryUnreadableDocumentLocallyButDoesNotShareIt() throws {
+        let url = library.newURL(for: "Original")
+        let export = library.newURL(for: "Copy")
+        var project = try song("Original")
+        try library.write(project, to: url)
+        try Command.setTempo(bpm: 117).apply(to: &project)
+        try library.write(project, to: url)
+        let document = url.appendingPathComponent(ProjectLibrary.documentName)
+        let saved = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let previous = try Data(contentsOf: saved)
+        let broken = [Data([0x00, 0x7B, 0xFE]), Data("{\"formatVersion\":".utf8)]
+        for bytes in broken {
+            try bytes.write(to: document)
+            let recovered = try library.readRecovering(url)
+            XCTAssertTrue(recovered.fromPrevious)
+            try library.write(recovered.project, to: url)
+            XCTAssertEqual(try Data(contentsOf: saved), previous)
+        }
+        let files = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+        let local = files.filter { $0.lastPathComponent.hasPrefix("project.unreadable-") }
+        XCTAssertEqual(Set(try local.map { try Data(contentsOf: $0) }), Set(broken))
+        _ = try ProjectLibrary.shareableCopy(of: project, mediaIn: url, at: export)
+        let shared = try FileManager.default.contentsOfDirectory(atPath: export.path)
+        XCTAssertFalse(shared.contains { $0.hasPrefix("project.unreadable-") })
+    }
+
     /// A newer Echoel's song is not damaged, and the copy must not stand in for it: the next save
     /// would write the older song over the newer. Without a usable copy the document's own error
     /// comes back, so the caller still tells a newer song from a damaged one.
@@ -120,6 +168,8 @@ final class ProjectLibraryTests: XCTestCase {
         try Command.setTempo(bpm: 128).apply(to: &project)
         try library.write(project, to: url)
         let document = url.appendingPathComponent(ProjectLibrary.documentName)
+        let previous = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let spare = try Data(contentsOf: previous)
         let today = "\"formatVersion\" : \(Project.baselineFormatVersion)"
         let json = try XCTUnwrap(String(data: Data(contentsOf: document), encoding: .utf8))
         XCTAssertTrue(json.contains(today), "the encoder's spacing changed; the replacement would not land")
@@ -128,34 +178,40 @@ final class ProjectLibraryTests: XCTestCase {
             XCTAssertEqual($0 as? ProjectCodec.DecodeError, .newerFormat(found: 99, supported: Project.currentFormatVersion))
         }
 
+        let futureBytes = try Data(contentsOf: document)
+        XCTAssertThrowsError(try library.write(project, to: url)) {
+            XCTAssertEqual($0 as? ProjectCodec.DecodeError, .newerFormat(found: 99, supported: Project.currentFormatVersion))
+        }
+        XCTAssertEqual(try Data(contentsOf: document), futureBytes)
+
         try Data("not a song".utf8).write(to: document)
-        try Data("nor this".utf8).write(to: url.appendingPathComponent(ProjectLibrary.previousDocumentName))
+        XCTAssertEqual(try Data(contentsOf: previous), spare)
+        try Data("nor this".utf8).write(to: previous)
         XCTAssertThrowsError(try library.readRecovering(url)) {
             XCTAssertNotNil($0 as? DecodingError, "the document's own error, not the copy's")
         }
     }
 
-    /// A song that names something only a newer build knows (here a track kind) is not damaged
-    /// either: a newer build opens it. Until 18.12.2026 its copy one save back stood in for it, the
-    /// musician read that the song was damaged, and the next save wrote the older song over the newer.
-    func testASongThatNeedsANewerBuildIsNeverReplacedByItsCopy() throws {
-        let url = library.newURL(for: "Loop")
-        var project = try song("Loop")
-        try library.write(project, to: url)
-        try Command.setTempo(bpm: 128).apply(to: &project)
-        try library.write(project, to: url)
-        let previous = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
-        XCTAssertEqual(try ProjectCodec.decode(Data(contentsOf: previous)).tempo, 93, "a copy that opens is there")
+    func testNewerInstrumentCannotFallBackToASpareOrBeOverwrittenByAnOpenEditor() throws {
+        let url = library.newURL(for: "Future")
+        let editor = try song("Future")
+        try library.write(editor, to: url)
         let document = url.appendingPathComponent(ProjectLibrary.documentName)
-        let today = "\"kind\" : \"instrument\""
-        let json = try XCTUnwrap(String(data: Data(contentsOf: document), encoding: .utf8))
-        XCTAssertEqual(json.components(separatedBy: today).count, 2, "the encoder's spacing changed; the replacement would not land once")
-        let newer = Data(json.replacingOccurrences(of: today, with: "\"kind\" : \"hologram\"").utf8)
-        try newer.write(to: document)
-        XCTAssertThrowsError(try library.readRecovering(url)) {
-            XCTAssertEqual($0 as? ProjectCodec.DecodeError, .needsNewerBuild(field: "track kind", name: "hologram"))
-        }
-        XCTAssertEqual(try Data(contentsOf: document), newer, "the newer song is left as it was")
+        let previous = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let spare = try Data(contentsOf: document)
+        try spare.write(to: previous)
+        var future = editor
+        var synth = Track(name: "New instrument", kind: .instrument)
+        synth.instrument.values["synth.engine"] = 11
+        future.tracks.append(synth)
+        let bytes = try ProjectCodec.encode(future)
+        try bytes.write(to: document, options: .atomic)
+        let expected = ProjectCodec.DecodeError.needsNewerBuild(field: "synth.engine", name: "11")
+        XCTAssertThrowsError(try library.read(url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
+        XCTAssertThrowsError(try library.readRecovering(url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
+        XCTAssertThrowsError(try library.write(editor, to: url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
+        XCTAssertEqual(try Data(contentsOf: document), bytes)
+        XCTAssertEqual(try Data(contentsOf: previous), spare)
     }
 
     func testNamesAreMadeSafeForFiles() {
@@ -463,6 +519,55 @@ final class ProjectLibraryTests: XCTestCase {
         XCTAssertThrowsError(try library.adopt(broken))
         XCTAssertThrowsError(try library.adopt(outside.appendingPathComponent("notes.txt")))
         XCTAssertEqual(try library.list(), [], "nothing came in")
+    }
+
+    /// An earlier editor must leave a song with an unfamiliar track kind and its spare intact.
+    func testASongThatNeedsANewerBuildIsNeverReplacedByItsCopy() throws {
+        let url = library.newURL(for: "Loop")
+        var project = try song("Loop")
+        try library.write(project, to: url)
+        try Command.setTempo(bpm: 128).apply(to: &project)
+        try library.write(project, to: url)
+        let previous = url.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let spare = try Data(contentsOf: previous)
+        XCTAssertEqual(try ProjectCodec.decode(spare).tempo, 93, "a copy that opens is there")
+        let document = url.appendingPathComponent(ProjectLibrary.documentName)
+        let today = "\"kind\" : \"instrument\""
+        let json = try XCTUnwrap(String(data: Data(contentsOf: document), encoding: .utf8))
+        XCTAssertEqual(json.components(separatedBy: today).count, 2, "the encoder's spacing changed; the replacement would not land once")
+        let newer = Data(json.replacingOccurrences(of: today, with: "\"kind\" : \"hologram\"").utf8)
+        try newer.write(to: document)
+        XCTAssertThrowsError(try library.readRecovering(url)) {
+            XCTAssertEqual($0 as? ProjectCodec.DecodeError, .needsNewerBuild(field: "track kind", name: "hologram"))
+        }
+        XCTAssertThrowsError(try library.write(project, to: url)) {
+            XCTAssertEqual($0 as? ProjectCodec.DecodeError, .needsNewerBuild(field: "track kind", name: "hologram"))
+        }
+        XCTAssertEqual(try Data(contentsOf: document), newer, "the newer song is left as it was")
+        XCTAssertEqual(try Data(contentsOf: previous), spare)
+    }
+
+    func testNewerSongsStayUntouchedInFilesAndTheInboxEvenWithAReadableSpare() throws {
+        for folder in ["Files", "Inbox"] {
+            let origin = ProjectLibrary(directory: directory.appendingPathComponent(folder, isDirectory: true))
+            let source = origin.newURL(for: "Sent")
+            var project = try song("Sent")
+            try origin.write(project, to: source)
+            let document = source.appendingPathComponent(ProjectLibrary.documentName)
+            let previous = source.appendingPathComponent(ProjectLibrary.previousDocumentName)
+            let spare = try Data(contentsOf: document)
+            try spare.write(to: previous)
+            project.tracks[0].instrument.values["synth.engine"] = 11
+            let newer = try ProjectCodec.encode(project)
+            try newer.write(to: document, options: .atomic)
+
+            XCTAssertThrowsError(try library.adopt(source)) {
+                XCTAssertEqual($0 as? ProjectCodec.DecodeError, .needsNewerBuild(field: "synth.engine", name: "11"))
+            }
+            XCTAssertEqual(try Data(contentsOf: document), newer)
+            XCTAssertEqual(try Data(contentsOf: previous), spare)
+            XCTAssertEqual(try library.list(), [])
+        }
     }
 
     func testASongInTheInboxMovesInAndLeavesNoCopy() throws {
