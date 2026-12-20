@@ -75,7 +75,7 @@ final class LoudnessNormalizerTests: XCTestCase {
         let tone = sine(dBFS: -30)
         let quiet = mix(seconds: 3) { index in (tone(index), tone(index)) }
         let measured = measure(quiet)
-        for target in [-14.0, -16, -23] {
+        for target in [-14.0, -16, -23, -8] {
             let result = try normalize(quiet, to: target, measured: measured)
             XCTAssertNil(result.settings.limiterCeiling, "\(target) LUFS")
             XCTAssertEqual(result.after.integrated, target, accuracy: 0.5, "\(target) LUFS")

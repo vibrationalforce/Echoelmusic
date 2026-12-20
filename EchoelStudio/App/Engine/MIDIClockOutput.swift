@@ -21,6 +21,16 @@ final class MIDIClockOutput {
     private(set) var destinations: [Destination] = []
     /// Chosen outputs, by CoreMIDI unique id; kept on this device across songs.
     private(set) var chosen: Set<MIDIUniqueID>
+    private var suspendedForExternalTransport = false
+
+    /// A hardware leader must never be clocked back through a saved DAW or DIN route.
+    /// Keep the musician's selections, including absent destinations, until they leave this mode.
+    func suspendForExternalTransport(_ suspended: Bool) {
+        guard suspendedForExternalTransport != suspended else { return }
+        suspendedForExternalTransport = suspended
+        if suspended { pump.endStream() }
+        refresh()
+    }
     private(set) var lastError: String?
     /// Milliseconds the clock is sent late (+) or early (−) against the sound, for a device that
     /// reacts slower or faster than it should; kept on this device.
@@ -80,9 +90,10 @@ final class MIDIClockOutput {
     func isChosen(_ destination: Destination) -> Bool { chosen.contains(destination.id) }
 
     /// A clock leaves this device now: a chosen output is there.
-    var isSending: Bool { destinations.contains { chosen.contains($0.id) } }
+    var isSending: Bool { !suspendedForExternalTransport && destinations.contains { chosen.contains($0.id) } }
 
     func toggle(_ destination: Destination) {
+        guard !suspendedForExternalTransport else { return }
         if chosen.contains(destination.id) { chosen.remove(destination.id) } else { chosen.insert(destination.id) }
         UserDefaults.standard.set(chosen.map { Int($0) }, forKey: Self.defaultsKey)
         refresh()
@@ -101,7 +112,7 @@ final class MIDIClockOutput {
             let title = MIDIObjectGetStringProperty(endpoint, kMIDIPropertyDisplayName, &name) == noErr
                 ? (name?.takeRetainedValue() as String?) ?? "MIDI Out" : "MIDI Out"
             found.append(Destination(id: id, name: title))
-            if chosen.contains(id) { endpoints.append(endpoint) }
+            if !suspendedForExternalTransport, chosen.contains(id) { endpoints.append(endpoint) }
         }
         destinations = found
         pump.setEndpoints(endpoints)

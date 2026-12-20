@@ -29,6 +29,8 @@ enum StudioSheet: Identifiable, Hashable {
     case spatialObject(TrackID)
     /// The master's insert effects.
     case masterEffects
+    case liveSet
+    case linkClock
     /// Echoel's own Audio Units, to buy for other apps.
     case store
     /// Local MIDI phrase continuation, composition plans and song tools.

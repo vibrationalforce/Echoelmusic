@@ -135,6 +135,21 @@ struct EffectsView: View {
     @ViewBuilder private func masteringStyles(_ inserts: [Insert]) -> some View {
         let mastering = inserts.filter { StandardEffect(component: $0.plugin) == .deepmaster }
         let target = mastering.first { $0.id == selected } ?? mastering.first
+        Menu("Live Master") {
+            Section("No lookahead · sample ceiling") {
+                liveProfileButton(.clean)
+                liveProfileButton(.glue)
+            }
+            Section("Lookahead · adds latency") {
+                liveProfileButton(.truePeak)
+            }
+        }
+        .disabled(engine.isPlaying)
+        Text(engine.isPlaying
+             ? "Stop playback to change Live Master routing."
+             : "Sets Deepmaster last on the stereo master and bypasses other Deepmasters. Direct outputs bypass the master.")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Color.textSecondary)
         Menu("Mastering Style") {
             ForEach(MasteringStyle.allCases, id: \.self) { style in
                 Button(style.rawValue) {
@@ -148,6 +163,21 @@ struct EffectsView: View {
         }
         .disabled(target == nil && inserts.count >= Insert.maximumPerTrack)
         if let styleError { Text(styleError).font(Theme.Font.caption) }
+    }
+
+    private func liveProfileButton(_ profile: LiveMasterProfile) -> some View {
+        Button(profile.rawValue) {
+            guard !engine.isPlaying else { return }
+            // Commit the units' knob edits before a reversible profile switch.
+            guard engine.plugins.store(into: store, title: "Plugin Settings") else {
+                styleError = "Could not save the current settings. The profile was left unchanged."
+                return
+            }
+            do {
+                selected = try profile.apply(in: store)
+                styleError = nil
+            } catch { styleError = error.localizedDescription }
+        }
     }
 
     private var title: String {
