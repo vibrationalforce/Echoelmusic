@@ -1,0 +1,128 @@
+"""Offline ASC guard tests. With Ruby, exercise the actual CLI with in-memory replies.
+
+Run from the repository root with: python3 scripts/tests/test_studio_internal_build.py -v
+Use --source PATH for an alternate checkout. Use --require-ruby to reject skips.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from urllib.parse import parse_qs, urlsplit
+
+SOURCE = Path(__file__).resolve().parents[1] / "asc-build-state.rb"
+RUBY = shutil.which("ruby")
+# No caller credentials, Apple SDK, signing library, sockets or wall-clock sleeps.
+# Object.prepend takes precedence over the script's top-level get and sleep.
+DOUBLE = """
+require 'json'
+module ASCOffline
+  def get(path)
+    File.open('queries', 'a') { |io| io.puts path }
+    @replies ||= JSON.parse(File.read('replies'))
+    @replies.length > 1 ? @replies.shift : @replies.fetch(0)
+  end
+  def sleep(seconds)
+    raise 'Unexpected polling delay' unless seconds == 45
+    0
+  end
+end
+Object.prepend(ASCOffline)
+"""
+
+
+def response(*entries):
+    return [200, json.dumps({"data": list(entries)})]
+
+
+def build(number, state):
+    return {"id": "test", "attributes": {"version": number, "processingState": state}}
+
+
+PREVIOUS = response(build("10104", "VALID"))
+EMPTY = response()
+BAD = [[403, "{}"], [500, "{}"], [200, "{"], [200, "{}"], [200, '{"data":null}']]
+
+
+@unittest.skipUnless(RUBY, "Ruby runtime missing")
+class OfflineCLI(unittest.TestCase):
+    def invoke(self, args, replies, code, message, queries):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            (folder / "net").mkdir()
+            # Empty stand-ins make the real request and signing paths unusable.
+            for lib in ("jwt.rb", "openssl.rb", "net/http.rb"):
+                (folder / lib).touch()
+            (folder / "double.rb").write_text(DOUBLE)
+            (folder / "replies").write_text(json.dumps(replies))
+            trace = folder / "queries"
+            trace.touch()
+            env = dict(PATH=os.defpath, HOME=work, APP_ID="offline", ASC_ISSUER_ID="test",
+                       ASC_KEY_ID="test", ASC_KEY_CONTENT="BEGIN PRIVATE KEY fixture header only")
+            run = subprocess.run([RUBY, "-I", work, "-r", str(folder / "double.rb"), str(SOURCE.resolve()), *args],
+                                 cwd=work, env=env, capture_output=True, text=True, timeout=8)
+            log = run.stdout + run.stderr
+            self.assertEqual(run.returncode, code, log)
+            self.assertIn(message, log)
+            self.assertNotIn(env["ASC_KEY_CONTENT"], log)
+            paths = trace.read_text().splitlines()
+            self.assertEqual(len(paths), len(queries), log)
+            for path, query in zip(paths, queries):
+                self.assertEqual(urlsplit(path).path, "/v1/builds")
+                expected = {"filter[app]": ["offline"], "filter[preReleaseVersion.version]": ["1.0"],
+                            "filter[preReleaseVersion.platform]": ["IOS"], "limit": ["1"]}
+                expected.update({"sort": ["-uploadedDate"]} if query == "latest" else {"filter[version]": [query]})
+                self.assertEqual(parse_qs(urlsplit(path).query, keep_blank_values=True, strict_parsing=True), expected)
+
+    def test_only_valid_latest_predecessor_and_free_number(self):
+        args = ["preflight-internal", "10105"]
+        self.invoke(args, [PREVIOUS, EMPTY], 0, "no 10105 is visible", ["latest", "10105"])
+        for entry in [EMPTY, response(build("10103", "VALID")), response(build("10106", "VALID")),
+                      response({}), response(build("10104", "PROCESSING")), response(build("10104", "INVALID")),
+                      response(build("10104", "FAILED")), response(build("10104", "VALID"), {})]:
+            with self.subTest(entry=entry):
+                self.invoke(args, [entry, EMPTY], 1, "Expected 10104", ["latest"])
+
+    def test_occupied_number_even_when_not_valid(self):
+        for state in ("PROCESSING", "VALID", "INVALID", "FAILED"):
+            with self.subTest(state=state):
+                self.invoke(["preflight-internal", "10105"], [PREVIOUS, response(build("10105", state))],
+                            1, "already present", ["latest", "10105"])
+
+    def test_bad_responses_never_authorize(self):
+        for error in BAD:
+            with self.subTest(error=error):
+                args = ["preflight-internal", "10105"]
+                self.invoke(args, [error], 1, "Cannot verify", ["latest"])
+                self.invoke(args, [PREVIOUS, error], 1, "Cannot verify", ["latest", "10105"])
+
+    def test_unknown_numbers_rejected_before_query(self):
+        for number in ("", "10101", "10106", "10105 ", "10105x"):
+            with self.subTest(number=number):
+                self.invoke(["preflight-internal", number], [], 1, "Not a reserved", [])
+
+    def test_wait_must_confirm_valid(self):
+        args = ["wait", "10105", "1.0"]
+        self.invoke(args, [EMPTY, response(build("10105", "PROCESSING")), response(build("10105", "VALID"))],
+                    0, "state=VALID", ["10105"] * 3)
+        self.invoke(args, [response(build("10104", "VALID"))], 1, "Unconfirmed internal build number", ["10105"])
+        for state in ("FAILED", "INVALID"):
+            with self.subTest(state=state):
+                self.invoke(args, [response(build("10105", state))], 1, "is " + state, ["10105"])
+        for reply in (EMPTY, response(build("10105", "PROCESSING")), [503, "{}"]):
+            with self.subTest(reply=reply):
+                self.invoke(args, [reply], 1, "remains unconfirmed", ["10105"] * 40)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--source", type=Path, default=SOURCE)
+    parser.add_argument("--require-ruby", action="store_true")
+    options, other = parser.parse_known_args()
+    SOURCE = options.source
+    if options.require_ruby and not RUBY:
+        parser.error("--require-ruby needs a local Ruby executable")
+    unittest.main(argv=[__file__, *other])
