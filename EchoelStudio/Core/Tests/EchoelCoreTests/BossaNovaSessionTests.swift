@@ -3,6 +3,54 @@ import XCTest
 @testable import EchoelCore
 
 final class BossaNovaSessionTests: XCTestCase {
+    func testEditedSceneAndExactMixSurviveUndoSharingAndReopening() async throws {
+        let song = try BossaNovaSession.project()
+        let edited = try await MainActor.run {
+            let store = ProjectStore(project: song)
+            let keys = try XCTUnwrap(song.tracks.first)
+            let scene = try XCTUnwrap(song.scenes.last)
+            let slot = try XCTUnwrap(keys.slots.first { $0.scene == scene.id })
+            let pickup = Note(pitch: 84, velocity: 52, start: 120, length: 60)
+            try store.perform(.addNotes(slot.clip, [pickup]))
+            let withNote = store.project
+            let volume = ParameterAddress.volume(keys.id)
+            for value in [-3.0, -6.25, -7.375] {
+                try store.perform(XCTUnwrap(Command.setParameter(volume, to: value)), coalescingKey: "keys.volume")
+            }
+            store.endGesture()
+            XCTAssertEqual(store.undoStack.count, 2)
+            store.undo()
+            XCTAssertEqual(store.project, withNote)
+            store.redo()
+            try store.perform(XCTUnwrap(Command.setParameter(.pan(keys.id), to: -0.3125)))
+            return store.project
+        }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = ProjectLibrary(directory: root)
+        let original = library.newURL(for: song.name)
+        try library.write(song, to: original)
+        let incoming = root.appendingPathComponent("Inbox/Bossa Nova.echoel")
+        let missing = try ProjectLibrary.shareableCopy(of: edited, mediaIn: nil, at: incoming)
+        XCTAssertTrue(missing.isEmpty)
+        let copy = try library.adopt(incoming)
+        XCTAssertNotEqual(copy, original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: incoming.path))
+        XCTAssertEqual(try library.read(original), song)
+        let reopened = try library.read(copy)
+        XCTAssertEqual(reopened, edited)
+        let keys = try XCTUnwrap(reopened.tracks.first)
+        XCTAssertEqual(keys.mixer.volumeDB, -7.375)
+        XCTAssertEqual(keys.mixer.pan, -0.3125)
+        let last = try XCTUnwrap(reopened.scenes.last)
+        let slot = try XCTUnwrap(keys.slots.first { $0.scene == last.id })
+        let placement = try XCTUnwrap(keys.placements.max { $0.start < $1.start })
+        XCTAssertEqual(placement.clip, slot.clip)
+        let clip = try XCTUnwrap(keys.clips.first { $0.id == placement.clip })
+        XCTAssertTrue(clip.notes.contains { $0.pitch == 84 && $0.start == 120 && $0.length == 60 })
+    }
+
     func testSessionAndArrangementShareAllSixteenEditableClips() throws {
         let song = try BossaNovaSession.project()
         XCTAssertEqual(song.name, "Bossa Nova")
