@@ -54,6 +54,13 @@ struct VideoPadLayerView: View {
     @State private var z = 0.0
     @State private var lastBreak: UInt64 = 0
 
+    init(track: TrackID, mix: Binding<VideoPadLayerMix?>, resumeHeld: Bool, busy: Bool) {
+        self.track = track
+        self._mix = mix
+        self.resumeHeld = resumeHeld
+        self.busy = busy
+    }
+
     private var available: Bool {
         phase == .active && !engine.streamReserved && streaming?.isOn != true && engine.isRunning
     }
