@@ -66,6 +66,18 @@ class WatchReceiptTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "handshake.*received"):
             verify(watch, dict(self.phone, messages=["received status"]), self.run)
 
+    def test_expired_status_batch_never_confirms_transport(self):
+        expired = [f"status {uuid.uuid4()} refresh age={age}" for age in (102, 84, 66, 48, 30, 12)]
+        waiting = dict(self.watch, stage="handshakeFailed", passed=False, delayedStartup=True)
+        with self.assertRaisesRegex(ValueError, "only expired status requests, count=6"):
+            verify(waiting, dict(self.phone, messages=expired), self.run)
+        with self.assertRaises(ValueError):
+            verify(self.watch, dict(self.phone, messages=expired), self.run)
+        for age in ("0.1", "unknown"):
+            with self.assertRaisesRegex(ValueError, "iPhone received messages"):
+                verify(waiting, dict(self.phone, messages=[f"status {uuid.uuid4()} refresh age={age}"]), self.run)
+        verify(self.watch, dict(self.phone, messages=expired + self.phone["messages"]), self.run)
+
     def test_receipt_recovery_poll(self):
         verify(self.watch, self.phone, self.run)
 

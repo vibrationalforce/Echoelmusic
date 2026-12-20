@@ -33,6 +33,17 @@ def verify(watch, phone, run_id):
         raise ValueError("Mismatched simulator run")
     if watch["stage"] == "handshakeFailed":
         detail = "no messages on iPhone" if phone["messages"] == [] else "iPhone received messages"
+        entries = [line.split() for line in phone["messages"]]
+        def expired(parts):
+            if len(parts) != 4 or parts[0] != "status" or parts[2] != "refresh" or not parts[3].startswith("age="):
+                return False
+            try:
+                return float(parts[3][4:]) > 6
+            except ValueError:
+                return False
+
+        if entries and all(expired(parts) for parts in entries):
+            detail = f"iPhone received only expired status requests, count={len(entries)}"
         raise ValueError(f"Watch handshake failed before Play and Stop ({detail})")
     if watch["stage"] != "completed" or watch["passed"] is not True:
         raise ValueError("Watch did not complete Play and Stop")

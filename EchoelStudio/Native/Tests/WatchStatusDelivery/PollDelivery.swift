@@ -11,6 +11,22 @@ enum PollDelivery {
         wire.activationState = .notActivated
         remote.setActive(true)
         if mode == "registration" {
+            let ready = ["sceneActive": true, "sessionActivated": true,
+                         "companionAppInstalled": true, "sessionReachable": true]
+            let late = ["send status a", "timeout status a", "send status b", "timeout status b"]
+            precondition(WatchTransportProbe.canWaitForFreshStatus(connection: ready, messages: late))
+            for key in ready.keys {
+                var absent = ready
+                absent[key] = false
+                precondition(!WatchTransportProbe.canWaitForFreshStatus(connection: absent, messages: late))
+            }
+            let negatives: [[String]] = [
+                [], Array(late.prefix(2)), late + ["send play c"], late + ["send stop c"],
+                late + ["ready status c"], late + ["delivery-error-1 status c"]
+            ]
+            for denied in negatives {
+                precondition(!WatchTransportProbe.canWaitForFreshStatus(connection: ready, messages: denied))
+            }
             precondition(WatchTransportProbe.start(remote) == nil)
             remote.refresh()
             precondition(wire.activationState == .activated && wire.outgoing.isEmpty,
