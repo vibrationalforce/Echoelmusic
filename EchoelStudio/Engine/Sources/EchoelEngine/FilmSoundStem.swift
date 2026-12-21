@@ -13,7 +13,7 @@ public enum FilmSoundStem {
         public var errorDescription: String? { rawValue }
     }
 
-    public static func render(_ regions: [FilmSoundPlan.Region], song: Project,
+    public static func writeOfflineWAV(_ regions: [FilmSoundPlan.Region], song: Project,
                               samples: [MediaID: SampleBuffer], spatial: Bool, to url: URL) throws {
         try Task.checkCancellation()
         var stem = Project(tempo: song.tempo, tempoChanges: song.tempoChanges, timeSignature: song.timeSignature)

@@ -96,6 +96,8 @@ struct AgentView: View {
                 Text("The phrase model learns from the notes in your selected MIDI clip. It runs on this device.")
             }
             Section("Film") {
+                NavigationLink("Film Sound") { FilmSoundView() }
+                    .accessibilityIdentifier("studio.echoelAI.filmSound")
                 NavigationLink("Film Director") { FilmDirectorView() }
             }
             Section("Rule-Based Tools") {

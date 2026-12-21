@@ -16,9 +16,9 @@ final class FilmSoundStemTests: XCTestCase {
         let plan = try FilmSoundPlan.arrange([event], in: project, targetDB: -15, protectCaptions: true, beatGrid: false)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
         defer { try? FileManager.default.removeItem(at: url) }
-        XCTAssertThrowsError(try FilmSoundStem.render(plan, song: project, samples: [:], spatial: false, to: url))
+        XCTAssertThrowsError(try FilmSoundStem.writeOfflineWAV(plan, song: project, samples: [:], spatial: false, to: url))
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
-        try FilmSoundStem.render(plan, song: project, samples: [file.id: buffer], spatial: false, to: url)
+        try FilmSoundStem.writeOfflineWAV(plan, song: project, samples: [file.id: buffer], spatial: false, to: url)
         let data = try Data(contentsOf: url)
         let pcm = try XCTUnwrap(data.range(of: Data("data".utf8))?.upperBound) + 4
         let cue = try XCTUnwrap(data.range(of: Data("cue ".utf8))?.lowerBound)
@@ -32,7 +32,7 @@ final class FilmSoundStemTests: XCTestCase {
         XCTAssertGreaterThan(peak, 10_000)
         XCTAssertLessThan(abs(position - 19_536), 3)
         XCTAssertTrue(data[pcm..<(pcm + 18_000 * 6)].allSatisfy { $0 == 0 })
-        XCTAssertThrowsError(try FilmSoundStem.render(plan, song: project, samples: [file.id: buffer], spatial: false, to: url))
+        XCTAssertThrowsError(try FilmSoundStem.writeOfflineWAV(plan, song: project, samples: [file.id: buffer], spatial: false, to: url))
         XCTAssertEqual(try Data(contentsOf: url), data)
     }
 }

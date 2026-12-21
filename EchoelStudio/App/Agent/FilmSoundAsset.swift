@@ -49,7 +49,11 @@ struct FilmSoundAsset: Identifiable, Sendable {
         return try prepared(sample, name: "SFX \(kind.rawValue) \(seed)", credit: nil)
     }
 
-    private static func prepared(_ sample: SampleBuffer, name: String, credit: String?) throws -> Self {
+    private static func prepared(_ source: SampleBuffer, name: String, credit: String?) throws -> Self {
+        // The studio transport softens the first 64 output frames. A short silent
+        // leader keeps an immediate attack clear of that fade without shifting the
+        // measured cue. Do not copy song assets or change existing regions.
+        let sample = try withLeader(source)
         let clean = name.components(separatedBy: CharacterSet.controlCharacters.union(.newlines)).joined(separator: " ")
         let id = MediaID()
         let file = MediaFile(id: id, name: Names.derived(clean, suffix: ""),
@@ -57,6 +61,23 @@ struct FilmSoundAsset: Identifiable, Sendable {
                              sampleRate: sample.sampleRate)
         guard let asset = Self(file: file, buffer: sample, isNew: true, credit: credit) else { throw Failure.material }
         return asset
+    }
+
+    private static func withLeader(_ source: SampleBuffer) throws -> SampleBuffer {
+        let rate = source.sampleRate
+        guard (8_000...192_000).contains(rate), source.frameCount > 0 else { throw Failure.material }
+        let count = Int(ceil(rate * 0.003))
+        let frames = source.frameCount + count
+        guard frames <= maximumFrames, Double(frames) <= maximumSeconds * rate else { return source }
+        let channels = source.channelCount
+        guard let padded = try SampleBuffer(capacity: frames, channels: channels, sampleRate: rate, fill: { output in
+            for index in 0..<(count * channels) { output[index] = 0 }
+            source.withFrames { values in
+                for index in values.indices { output[count * channels + index] = values[index] }
+            }
+            return frames
+        }) else { throw Failure.material }
+        return padded
     }
 
     private init?(file: MediaFile, buffer: SampleBuffer, isNew: Bool, credit: String?) {

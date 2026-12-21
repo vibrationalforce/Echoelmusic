@@ -69,13 +69,14 @@ public enum FilmSoundPlan {
             let floorTick = map.tick(atSeconds: ideal)
             let next = floorTick + 1
             let upper = map.seconds(at: next)
-            let start = upper <= target || upper - ideal < ideal - map.seconds(at: floorTick) ? next : floorTick
+            let lower = map.seconds(at: floorTick)
+            let roundUp = upper <= target || upper - ideal < ideal - lower
+            let start = ideal - lower < 0.5 / file.sampleRate ? floorTick : (roundUp ? next : floorTick)
             let begin = map.seconds(at: start)
             let anchorFrame = Int((event.anchor * file.sampleRate).rounded())
             guard start >= 0, start < MusicalTime.maximumTick, anchorFrame < file.frameCount else { throw Failure.bounds }
-            let skipped = max(0, Int(((begin - ideal) * file.sampleRate).rounded()))
-            let trim = target < event.anchor ? Int(((event.anchor - target) * file.sampleRate).rounded()) : skipped
-            let offset = min(anchorFrame, trim)
+            let trim = Int(((begin + event.anchor - target) * file.sampleRate).rounded())
+            let offset = min(anchorFrame, max(0, trim))
             let length = file.frameCount - offset
             let stop = begin + Double(length) / file.sampleRate
             guard length > 0, stop <= end else { throw Failure.bounds }
@@ -90,7 +91,7 @@ public enum FilmSoundPlan {
         }
         // Conservative bound on the sum of simultaneous effects. Existing music and
         // all of its master processing stay untouched.
-        return result.map { region in
+        return try result.map { region in
             let from = map.seconds(at: region.start)
             let to = from + Double(region.length) / region.file.sampleRate
             let count = result.filter { other in
@@ -98,6 +99,7 @@ public enum FilmSoundPlan {
                 return time < to && time + Double(other.length) / other.file.sampleRate > from
             }.count
             let attenuation = max(0, targetDB + 20 * log10(Double(max(1, count))) + 3)
+            guard AudioRegion.gainRange.contains(region.gainDB - attenuation) else { throw Failure.peak }
             return Region(cue: region.cue, file: region.file, start: region.start, offset: region.offset,
                           gainDB: region.gainDB - attenuation, fadeIn: region.fadeIn, fadeOut: region.fadeOut,
                           underCaption: region.underCaption)
