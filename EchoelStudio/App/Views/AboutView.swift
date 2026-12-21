@@ -34,7 +34,7 @@ struct AboutView: View {
                 EchoelSection("Your Data") {
                     ParagraphText("No account, no ads, no tracking, no server of ours. Songs are files on this device, in an open, documented format.")
                     ParagraphText("Echoelmusic uses the network for the App Store (at launch, to check whether you bought Echoelmusic Plugins, and when you open the store: prices, buying, Restore Purchases), for Network MIDI when you turn it on, for each connection you turn on in Connections, to the address you type, and for a live stream, from Go Live to Stop, to the servers you enter. A Jam uses the local network between the devices in it, while you host or join one.")
-                    ParagraphText("Openverse search in Film Sound is off by default. Searching opens openverse.org in your browser with a separate query and filters. Opening a source visits Freesound. These services receive your IP address. Film Sound sends no song, prompt, media or body data.")
+                    ParagraphText("Openverse search in Film Sound is off by default. Searching sends your separate query and filters to api.openverse.org. Opening a source visits Freesound. Downloading its MP3 preview contacts cdn.freesound.org. These services receive your IP address. Film Sound sends no song, prompt, media or body data.")
                     ParagraphText("A diagnostics log stays on this device: what the audio and the app did, and how earlier runs ended as iOS reports it — numbers only, never a name you typed. It leaves only when you share it.")
                     // The share comes up once this page has closed: the one sheet slot waits for it.
                     Button("Share Diagnostics") {

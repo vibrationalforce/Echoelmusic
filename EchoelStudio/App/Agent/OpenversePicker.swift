@@ -1,94 +1,109 @@
 import EchoelCore
 import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// Browser handoff for a build without in-app network permission. An Openverse
-/// audio search export can also be inspected entirely offline. Import only
-/// a user-selected file, never a URL from a JSON document.
+/// A separate query and confirmation per source. Never feed an assistant prompt
+/// into the network field. Switching off removes results and cancels in-flight work.
 struct OpenversePicker: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.isEnabled) private var isEnabled
     let accept: @MainActor (FilmSoundAsset) throws -> Void
-    @State private var term = ""
-    @State private var records: [OpenverseRecording] = []
+    @State private var query = ""
+    @State private var results: [OpenverseRecording] = []
     @State private var selectedID: String?
     @State private var checkedSource = false
-    @State private var picker = false
-    @State private var metadata = true
-    @State private var status = ""
     @State private var work: Task<Void, Never>?
-    private var selected: OpenverseRecording? { records.first { $0.id == selectedID } }
-    private var search: URL? {
-        guard let query = OpenverseRecording.searchURL(for: term)?.query,
-              var components = URLComponents(string: "https://openverse.org/search/audio/") else { return nil }
-        components.percentEncodedQuery = query
-        return components.url
-    }
+    @State private var status = ""
+
+    private var selected: OpenverseRecording? { results.first { $0.id == selectedID } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            TextField("Separate web search", text: $term)
-            if let search {
-                Link("Search Openverse in Browser", destination: search)
-            }
-            Text("Save a verified CC0 sound and choose it from Files. If you have an Openverse audio results JSON, load it here first to keep its source record.")
-                .font(.footnote)
-            Button("Read Openverse Results from Files") { metadata = true; picker = true }
-            if !records.isEmpty {
+            TextField("Separate web search", text: $query)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(work != nil)
+                .onChange(of: query) { _, _ in clear() }
+            Button("Search Openverse · CC0", systemImage: "magnifyingglass") { search() }
+                .disabled(work != nil || OpenverseRecording.searchURL(for: query) == nil)
+                .accessibilityIdentifier("studio.filmSound.search")
+            if work != nil {
+                ProgressView(status)
+                Button("Cancel Request") { work?.cancel() }
+            } else if !status.isEmpty { Text(status).font(.footnote) }
+            if !results.isEmpty {
                 Picker("Results", selection: $selectedID) {
-                    Text("Choose a record").tag(String?.none)
-                    ForEach(records) { item in Text(item.title).tag(Optional(item.id)) }
-                }.onChange(of: selectedID) { _, _ in checkedSource = false }
+                    Text("Choose a recording").tag(String?.none)
+                    ForEach(results) { item in
+                        Text("\(item.title) · \(item.creator)").tag(Optional(item.id))
+                    }
+                }
+                .disabled(work != nil)
+                .onChange(of: selectedID) { _, _ in checkedSource = false }
             }
             if let item = selected {
-                Link("Check \(item.creator)’s source on Freesound", destination: item.sourceURL)
-                Text("Choose the matching MP3 preview named \(item.downloadURL.lastPathComponent).")
+                details(item).disabled(work != nil)
             }
-            Toggle("I checked the source and CC0 license", isOn: $checkedSource)
-            Button("Choose Verified Sound") { metadata = false; picker = true }.disabled(!checkedSource)
-            if !status.isEmpty { Text(status).font(.footnote) }
         }
         .buttonStyle(.borderless)
-        .disabled(work != nil)
+        .onChange(of: phase) { _, value in if value != .active { work?.cancel() } }
+        .onChange(of: isEnabled) { _, value in if !value { work?.cancel() } }
         .onDisappear { work?.cancel() }
-        .fileImporter(isPresented: $picker, allowedContentTypes: metadata ? [.json] : [.audio]) { result in
-            guard case .success(let url) = result else { return }
-            work = Task { @MainActor in
-                defer { work = nil }
-                do {
-                    if metadata {
-                        let found = try await Self.load(url)
-                        try Task.checkCancellation()
-                        records = found
-                        selectedID = found.first?.id
-                        status = "\(found.count) CC0 previews."
-                    } else if checkedSource {
-                        let asset = try await Self.audio(url, record: selected)
-                        try Task.checkCancellation()
-                        try accept(asset)
-                        status = "Added to the sound tray."
-                    }
-                    checkedSource = false
-                } catch { status = error.localizedDescription }
-            }
+    }
+
+    @ViewBuilder private func details(_ item: OpenverseRecording) -> some View {
+        Text("\(item.title) · \(item.creator)").font(.headline)
+        Link("Check CC0 on Freesound", destination: item.sourceURL)
+        Text("Check the original license and permitted use. Only the MP3 preview is available here, up to 2 MiB and 8 seconds.")
+            .font(.footnote)
+        Toggle("I checked this source and its rights", isOn: $checkedSource)
+        Button("Download Preview to Tray", systemImage: "arrow.down.circle") { download(item) }
+            .disabled(!checkedSource)
+            .accessibilityIdentifier("studio.filmSound.download")
+    }
+
+    private func clear() {
+        results = []
+        selectedID = nil
+        checkedSource = false
+        status = ""
+    }
+
+    private func search() {
+        guard work == nil, isEnabled else { return }
+        clear()
+        let term = query
+        status = "Searching Openverse…"
+        work = Task { @MainActor in
+            defer { work = nil }
+            do {
+                let found = try await OpenverseAudio.search(term)
+                try Task.checkCancellation()
+                guard isEnabled, phase == .active, query == term else { throw CancellationError() }
+                results = found
+                status = found.isEmpty ? "No matching CC0 previews. Try another term." : "\(found.count) CC0 previews."
+            } catch { status = Task.isCancelled ? "Cancelled." : error.localizedDescription }
         }
     }
 
-    nonisolated private static func load(_ url: URL) async throws -> [OpenverseRecording] {
-        guard url.isFileURL else { throw OpenverseRecording.Failure.response }
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        let data = try handle.read(upToCount: OpenverseRecording.searchLimit + 1) ?? Data()
-        return try OpenverseRecording.results(from: data)
+    private func download(_ item: OpenverseRecording) {
+        guard work == nil, isEnabled, checkedSource, selected == item else { return }
+        status = "Loading Freesound preview…"
+        work = Task { @MainActor in
+            defer { work = nil }
+            do {
+                let sound = try await Self.prepare(item)
+                try Task.checkCancellation()
+                guard isEnabled, phase == .active, checkedSource, selected == item else { throw CancellationError() }
+                try accept(sound)
+                checkedSource = false
+                status = "Added to the tray. Prepare cue sheets to share the source record."
+            } catch { status = Task.isCancelled ? "Cancelled." : error.localizedDescription }
+        }
     }
 
-    nonisolated private static func audio(_ url: URL, record: OpenverseRecording?) async throws -> FilmSoundAsset {
-        guard let record else { return try await FilmSoundSession.localSound(url) }
-        guard url.lastPathComponent == record.downloadURL.lastPathComponent else { throw OpenverseRecording.Failure.response }
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let name = "CC0 Freesound \(record.sourceURL.lastPathComponent) · \(record.title) · \(record.creator)"
-        return try FilmSoundAsset.read(url: url, name: name, credit: record.attribution)
+    nonisolated private static func prepare(_ item: OpenverseRecording) async throws -> FilmSoundAsset {
+        let url = try await OpenverseAudio.download(item)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let name = "CC0 Freesound \(item.sourceURL.lastPathComponent) · \(item.title) · \(item.creator)"
+        return try FilmSoundAsset.read(url: url, name: name, credit: item.attribution)
     }
 }

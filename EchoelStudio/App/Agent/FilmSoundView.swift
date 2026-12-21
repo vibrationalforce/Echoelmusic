@@ -208,7 +208,7 @@ struct FilmSoundView: View {
         } header: {
             Text("Optional online sounds")
         } footer: {
-            Text("Off when you open this screen. Search opens Openverse in your browser with the separate query and filters. External sites receive your IP address.")
+            Text("Off when you open this screen. Search sends the separate query and filters to Openverse. Download requests one Freesound MP3 preview. Both services receive your IP address.")
         }
     }
 
