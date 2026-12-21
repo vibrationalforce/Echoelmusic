@@ -257,7 +257,7 @@
       "baseline_evidence": "S",
       "independent_acceptance": "Render reference vectors and play by MIDI and touch. For World Rhythms, verify eight 7/8 cycles span seven 4/4 bars and compare the exported MIDI timing with a separate reader.",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "Independently replay the original #569 instrument action. On iPhone, compare a 7/8 phrase over 4/4 before and after reopening. Check breath loss, per-note bends on an MPE controller, headphone motion, Undo and sample recovery. The World Rhythms sampler path needs its own build and device evidence.",
+      "open_gap": "Independently replay the original #569 instrument action. On iPhone, compare a 7/8 phrase over 4/4 before and after reopening. Check breath loss, per-note bends on an MPE controller, headphone motion, Undo and sample recovery. The World Rhythms sampler path needs its own build and device evidence. The twelfth engine, Echoel Zeta, is a separate draft. Check the Seaboard, body signals, display and spatial mix on iPhone using Support/ZetaAcceptance.md. Earlier results exclude Zeta.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -6682,7 +6682,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/SoundPanel.swift:321, App/Views/SoundPanel.swift:330",
+        "found": "door=App/Views/SoundPanel.swift:329, App/Views/SoundPanel.swift:338",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-135",
@@ -8129,7 +8129,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:188, App/Views/SoundPanel.swift:465",
+        "found": "door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:188, App/Views/SoundPanel.swift:473",
         "remaining": "SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone."
       },
       "id": "ST-164",
