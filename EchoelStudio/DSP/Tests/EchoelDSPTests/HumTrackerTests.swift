@@ -8,7 +8,7 @@ final class HumTrackerTests: XCTestCase {
     private func tone(_ hertz: Double, _ seconds: Double, at sampleRate: Double = 48_000,
                       level: Double = 0.4, vibrato: Double = 0) -> [Float] {
         var phase = 0.0
-        var output = [Float](repeating: 0, count: Int(seconds * sampleRate))
+        var output = [Float](repeating: 0, count: Int((seconds * sampleRate).rounded()))
         for index in output.indices {
             let time = Double(index) / sampleRate
             let cents = vibrato * Foundation.sin(10 * Double.pi * time)
@@ -21,7 +21,7 @@ final class HumTrackerTests: XCTestCase {
     }
 
     private func silence(_ seconds: Double) -> [Float] {
-        [Float](repeating: 0, count: Int(seconds * rate))
+        [Float](repeating: 0, count: Int((seconds * rate).rounded()))
     }
 
     func testLiveAttackReleaseAndFlushAreSeparateFromTheUIClock() throws {
