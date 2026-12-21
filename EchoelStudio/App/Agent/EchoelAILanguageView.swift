@@ -43,6 +43,12 @@ struct EchoelAILanguageView: View {
             } footer: {
                 Text("Review up to \(EchoelAIWire.maximumSteps) steps in order. Applying the plan creates one undo step. Song metadata stays on this device.")
             }
+            Section("Sound effects") {
+                NavigationLink("Open in Film Sound") { FilmSoundView(prompt: request) }
+                    .disabled(work != nil)
+                    .accessibilityHint("Use these words to find sounds on this iPhone. The separate web search stays empty.")
+                    .accessibilityIdentifier("studio.echoelAI.describeSound")
+            }
             if let prepared {
                 Section("Preview") {
                     Text(prepared.preview.detail)

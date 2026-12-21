@@ -17,6 +17,10 @@ struct ConnectionsView: View {
                 ForEach(ConnectionsController.Kind.allCases) { kind in
                     ConnectionSection(kind: kind)
                 }
+                EchoelSection("Film sounds") {
+                    NavigationLink("Openverse in Film Sound…") { FilmSoundView() }
+                    NoteText("Optional search for CC0 sound previews. Off until you turn it on in Film Sound.")
+                }
                 EchoelSection("Stage monitor") {
                     NavigationLink("Apple TV…") { StageMonitorSenderView() }
                 }

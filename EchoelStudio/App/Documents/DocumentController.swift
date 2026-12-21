@@ -3987,6 +3987,26 @@ extension DocumentController {
                               importedAudio: [audio], from: staging, in: original, generation: generation)
     }
 
+    /// Recheck the reviewed package immediately before the single atomic Arrange edit.
+    func addFilmSounds(_ regions: [FilmSoundPlan.Region], audio: [AudioFileImport.Imported],
+                       spatial: Bool, from staging: URL, in song: Project, generation: Int,
+                       revision: Int, package: URL?) throws {
+        guard currentURL == package, mediaRevision == revision, store.documentGeneration == generation,
+              store.project == song, !packageIsBusy else { throw FilmSoundPlan.Failure.changed }
+        let required = Set(regions.filter { song.mediaFile($0.file.id) == nil }.map(\.file.id))
+        guard required.count == audio.count, required == Set(audio.map(\.file.id)),
+              audio.allSatisfy({ item in regions.contains { $0.file == item.file } }) else {
+            throw FilmSoundPlan.Failure.material
+        }
+        for region in regions where !required.contains(region.file.id) {
+            guard samples[region.file.id] != nil, let url = mediaURL(region.file),
+                  FileManager.default.fileExists(atPath: url.path) else { throw FilmSoundPlan.Failure.changed }
+        }
+        let commands = try FilmSoundPlan.commands(regions, in: song, spatial: spatial)
+        try commitStagedMedia(commands: commands, title: "Add Film Sound Effects", files: audio.map(\.file),
+                              importedAudio: audio, from: staging, in: song, generation: generation)
+    }
+
     private func commitStagedMedia(commands: [Command], title: String, files: [MediaFile],
                                    importedAudio: [AudioFileImport.Imported], from staging: URL,
                                    in original: Project, generation: Int) throws {

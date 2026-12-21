@@ -58,6 +58,7 @@ struct AgentView: View {
                 case .watch: AssistantMonitorView()
                 case .rehearsal: CreatorRehearsalView()
                 case .film: FilmDirectorView()
+                case .filmSound: FilmSoundView()
                 case .stage, .collab, .purchase: EmptyView()
                 }
             }
@@ -70,7 +71,7 @@ struct AgentView: View {
         case .stage: router.sheet = .streaming
         case .collab: router.sheet = .jam
         case .purchase: router.sheet = .store
-        case .music, .watch, .rehearsal, .film: destination = task
+        case .music, .watch, .rehearsal, .film, .filmSound: destination = task
         }
     }
 
@@ -96,6 +97,8 @@ struct AgentView: View {
                 Text("The phrase model learns from the notes in your selected MIDI clip. It runs on this device.")
             }
             Section("Film") {
+                NavigationLink("Film Sound") { FilmSoundView() }
+                    .accessibilityIdentifier("studio.echoelAI.filmSound")
                 NavigationLink("Film Director") { FilmDirectorView() }
             }
             Section("Rule-Based Tools") {

@@ -50,9 +50,9 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "20c13f8e391f4b9a83a8ad1ae627f93dcc5433c5",
+    "revision": "933035fe8b6524b34cd4e63b5171ef437fce0e14",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "473457684f104a1a74e74d777471b9b55d2861543dcaa5057e127845b6463c6b",
+    "sha256": "316e928ad4b432b4785d0ec4c4a299d34adc6b2280a24ff178c24bfd652572e4",
     "anchor": "NavigationLink(\"Video Sampler\")",
     "title": [
       "Film, Video Sampler and Music Clips",
@@ -77,6 +77,22 @@
     "summary": [
       "The native video path has a flash limiter. The browser sketch offers a still image with reduced motion.",
       "Der native Videopfad hat einen Blitzbegrenzer. Bei reduzierter Bewegung zeigt die Webskizze ein Standbild."
+    ]
+  },
+  {
+    "id": "filmSound",
+    "repo": "vibrationalforce/Echoelmusic",
+    "revision": "933035fe8b6524b34cd4e63b5171ef437fce0e14",
+    "path": "EchoelStudio/App/Agent/FilmSoundSession.swift",
+    "sha256": "287a0a9151e741ada0f2e03bb6883e280564e3db149b7a8467d2c50d1cffb76d",
+    "anchor": "func scanning(from start: Double)",
+    "title": [
+      "Film Sound · Sound effects and cues",
+      "Film Sound · Geräusche und Soundeffekte"
+    ],
+    "summary": [
+      "In iPhone builds with Film Sound, scan the video in Arrange for cuts and motion or load an Earshot or Real SFX cue sheet. Audition short sounds, choose a take for each cue and keep the result as editable tracks. Openverse is optional. Check the original license before use.",
+      "Bei iPhone-Versionen mit Film Sound kannst du Videos in Arrange auf Schnitte und Bewegungen prüfen oder eine Cue-Liste von Earshot oder Real SFX laden. Höre kurze Sounds vor und wähle für jede Stelle einen Klang. Du kannst alle Effekte als bearbeitbare Spuren übernehmen. Openverse ist optional. Prüfe vorab die Lizenz der Originalquelle."
     ]
   }
 ]

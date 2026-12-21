@@ -123,6 +123,9 @@ struct FilmDirectorView: View {
         Form {
             Group {
                 Section {
+                    NavigationLink("Film Sound") { FilmSoundView() }
+                        .accessibilityHint("Scan the arrangement, hear sound effects and review them before adding tracks.")
+                        .accessibilityIdentifier("studio.film.sound")
                     NavigationLink("Video Sampler") { VideoSamplerView(destination: nil) }
                         .accessibilityHint("Play movie slices as a sampler and cut the picture from your recorded notes.")
                         .accessibilityIdentifier("studio.film.videoSampler")

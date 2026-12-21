@@ -97,6 +97,61 @@ import UIKit
         }
         try fm.copyItem(at: sound, to: root.appendingPathComponent("film-location.m4a"))
         try await checkVideoPads(root: root, take: take, silent: pictures[0], store: store, documents: documents, package: package)
+        try await checkFilmSound(root: root, store: store, documents: documents, package: package)
+    }
+
+    /// Exercise the shipping picture reader, staging, audio transaction and disk reload.
+    /// Leave the original film and video-pad reference renders independent of this mix.
+    private static func checkFilmSound(root: URL, store: ProjectStore, documents: DocumentController,
+                                       package: URL) async throws {
+        let before = store.project
+        let session = FilmSoundSession(song: before, generation: store.documentGeneration,
+                                       revision: documents.mediaRevision, package: documents.currentURL)
+        var scanned = try await session.scanning(from: 0)
+        guard let edit = scanned.cues.first(where: { $0.kind == .hit && abs($0.time - 1) < 0.001 }) else {
+            throw NSError(domain: "MediaAcceptance.FilmSound.PictureCut", code: 1)
+        }
+        scanned.cues = [edit]
+        try scanned.propose([FilmPictureCue(seconds: 0.25, kind: .click, strength: 1)])
+        let ready = try await scanned.generatingMissing()
+        let regions = try ready.regions()
+        guard regions.count == 2, regions.first?.underCaption == true, store.project == before else {
+            throw NSError(domain: "MediaAcceptance.FilmSound.Draft", code: 1)
+        }
+        let preview = root.appendingPathComponent("film-effects.wav")
+        try await ready.render(regions, to: preview)
+        let decoded = try await FilmSoundSession.localSound(preview)
+        guard decoded.file.sampleRate == 48_000, decoded.buffer.channelCount == 2, decoded.peak > 0 else {
+            throw NSError(domain: "MediaAcceptance.FilmSound.Preview", code: 1)
+        }
+        let staging = root.appendingPathComponent("FilmSoundStaging", isDirectory: true)
+        let audio = try await ready.stage(regions, in: staging)
+        func install() throws {
+            try documents.addFilmSounds(regions, audio: audio, spatial: true, from: staging, in: before,
+                generation: ready.generation, revision: ready.revision, package: ready.package)
+        }
+        try install()
+        let installed = store.project
+        guard installed.tracks.count == before.tracks.count + 2, audio.count == 2 else {
+            throw NSError(domain: "MediaAcceptance.FilmSound.Tracks", code: 1)
+        }
+        do {
+            try install()
+            throw NSError(domain: "MediaAcceptance.FilmSound.StaleReview", code: 1)
+        } catch FilmSoundPlan.Failure.changed {}
+        store.undo()
+        guard store.project == before else { throw NSError(domain: "MediaAcceptance.FilmSound.Undo", code: 1) }
+        store.redo()
+        guard store.project == installed, documents.saveNow(), documents.open(package) else {
+            throw NSError(domain: "MediaAcceptance.FilmSound.Save", code: 1)
+        }
+        for _ in 0..<200 {
+            if !documents.packageIsBusy { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        guard store.project == installed, audio.allSatisfy({ item in
+            documents.samples[item.file.id]?.copyFrames() == item.buffer.copyFrames()
+        }) else { throw NSError(domain: "MediaAcceptance.FilmSound.Reopen", code: 1) }
     }
 
     /// One inaccessible layer between two tracks sharing a movie must not slide
