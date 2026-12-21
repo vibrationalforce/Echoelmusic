@@ -73,6 +73,37 @@ final class HeadphoneSpatialTests: XCTestCase {
         }
     }
 
+    func testZetaCharacterAutomationReopensInStereoAndOnTheHeadphoneStage() throws {
+        var project = try song(pan: 0)
+        let id = try XCTUnwrap(project.tracks.first?.id)
+        try Command.loadInstrumentPreset(id, name: InstrumentPreset.zeta.name).apply(to: &project)
+        let pose = SpatialPosition(azimuth: 70, elevation: 25, distance: 0.8)
+        try Command.setSpatialPosition(track: id, position: pose).apply(to: &project)
+        let frames = 18_432
+        let still = export(project, spatial: false, frames: frames)
+        let character = ParameterAddress(.track(id), SynthParameter.character.key)
+        try Command.setAutomation(character, points: [
+            AutomationPoint(tick: 0, value: 1), AutomationPoint(tick: 120, value: 1),
+            AutomationPoint(tick: 480, value: 0)
+        ]).apply(to: &project)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(project))
+        let stereo = export(reopened, spatial: false, frames: frames)
+        XCTAssertEqual(stereo.frameCount, frames)
+        XCTAssertGreaterThan(peakDifference(stereo.left, stereo.right), 0.001)
+        XCTAssertTrue(stereo.left.prefix(2_000).elementsEqual(still.left.prefix(2_000)))
+        XCTAssertGreaterThan(peakDifference(stereo.left, still.left, from: 6_000), 0.001)
+        let headphones = export(reopened, spatial: true, frames: frames)
+        XCTAssertGreaterThan(peakDifference(headphones.right, stereo.right, from: 1_024), 0.001)
+        for (spatial, mix) in [(false, stereo), (true, headphones)] {
+            let monitor = live(reopened, frames: frames, block: 137, spatial: spatial)
+            XCTAssertTrue(mix.left.allSatisfy(\.isFinite) && mix.right.allSatisfy(\.isFinite))
+            XCTAssertGreaterThan(mix.peak, 0.001)
+            XCTAssertLessThan(mix.peak, 1)
+            XCTAssertLessThan(peakDifference(monitor.left, mix.left), 0.000002)
+            XCTAssertLessThan(peakDifference(monitor.right, mix.right), 0.000002)
+        }
+    }
+
     func testWithTheSwitchOffTheExportIsTheStereoMix() throws {
         let project = try song(pan: 1)
         let frames = 48_000

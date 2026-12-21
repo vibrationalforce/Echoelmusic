@@ -34,6 +34,47 @@ final class InstrumentTests: XCTestCase {
         }
     }
 
+    func testZetaLoadsWithItsOwnColourAndUndoesAsOneEdit() async throws {
+        let (initial, keys, _) = try project()
+        try await MainActor.run {
+            let store = ProjectStore(project: initial)
+            let mood = try XCTUnwrap(InstrumentMood.all.first)
+            try store.perform(mood.commands(for: keys), title: mood.name)
+            let baseline = store.project
+            let track = try XCTUnwrap(baseline.track(keys))
+            for preset in [InstrumentPreset.zeta, .zetaVeil] {
+                try store.perform(InstrumentSound.choosing(preset: preset.name, on: track), title: preset.name)
+                let picked = try XCTUnwrap(store.project.track(keys)?.instrument)
+                XCTAssertEqual(picked.value(.engine), 11)
+                XCTAssertTrue(picked.isZeta)
+                XCTAssertEqual(picked.value(.character), preset == .zeta ? 1 : 0.62)
+                XCTAssertFalse(picked.isEditedFromPreset)
+                let restored = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+                XCTAssertEqual(restored, store.project)
+                store.undo()
+                XCTAssertEqual(store.project, baseline)
+            }
+        }
+    }
+
+    func testZetaFollowsTheDeviceAndEngineEvenWithAnUnrelatedPresetName() throws {
+        var (song, keys, _) = try project()
+        let key = SynthParameter.engine.key.rawValue
+        try Command.setInstrumentParameter(keys, key: key, value: 11).apply(to: &song)
+        let picked = try XCTUnwrap(song.track(keys)?.instrument)
+        XCTAssertEqual(picked.preset, InstrumentPreset.initial.name)
+        XCTAssertTrue(picked.isZeta)
+        try Command.setInstrumentDevice(keys, .drums).apply(to: &song)
+        XCTAssertFalse(try XCTUnwrap(song.track(keys)?.instrument).isZeta)
+        try Command.setInstrumentDevice(keys, .synth).apply(to: &song)
+        XCTAssertTrue(try XCTUnwrap(song.track(keys)?.instrument).isZeta)
+        let baseline = song
+        for invalid: Double in [10.5, 11.1, 12, .nan, .infinity] {
+            XCTAssertThrowsError(try Command.setInstrumentParameter(keys, key: key, value: invalid).apply(to: &song))
+            XCTAssertEqual(song, baseline)
+        }
+    }
+
     /// A preset is the synth's sound. Loading one replaced the whole dictionary, which dropped
     /// another device's values and the ones a later build wrote, though the format keeps them.
     func testAPresetReplacesTheSynthsValuesAndKeepsEveryOtherOne() throws {

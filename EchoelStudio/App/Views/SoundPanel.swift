@@ -275,7 +275,12 @@ struct SoundPanel: View {
         if engineIndex == SynthParameter.ddspEngineIndex {
             choicePicker(.ddspProfile, style: .menu)
         }
-        choicePicker(.waveform)
+        if track.instrument.isZeta {
+            ZetaControls(track: track)
+                .id(track.id)
+        } else {
+            choicePicker(.waveform)
+        }
         choicePicker(.filter)
 
         LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
@@ -290,7 +295,10 @@ struct SoundPanel: View {
     /// texture engine plays, since no other engine hears them.
     private func synthFields(texture: Bool) -> [SynthParameter] {
         let textureKeys = Set(SynthParameter.textureRows.map(\.key))
-        return SynthParameter.all.filter { $0.unit != .choice && (texture || !textureKeys.contains($0.key)) }
+        return SynthParameter.all.filter {
+            $0.unit != .choice && (texture || !textureKeys.contains($0.key))
+                && (!track.instrument.isZeta || $0.key != SynthParameter.character.key)
+        }
     }
 
     /// The file the Wavetable engine is cut from: its name, a new file, one of the song's, or the

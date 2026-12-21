@@ -84,6 +84,10 @@ extension InstrumentKernel {
 public protocol EngineInstrumentKernel: InstrumentKernel {
     /// A live note from a named MIDI 2.0 source. Zero is the ordinary unaddressed path.
     func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64)
+    /// Release only the named, independently voiced member of a lower zone.
+    func liveNoteOff(pitch: UInt8, owner: UInt64, lift: UInt8)
+    /// CC120 scoped to a single member or all members for manager channel zero.
+    func silenceZetaMember(channel: UInt8)
     func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool)
     func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64)
 
@@ -109,6 +113,10 @@ extension EngineInstrumentKernel {
     public func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64) {
         receive(status: 0x90, pitch, velocity)
     }
+
+    /// A device swapped in after a press never owned the old member's voice.
+    public func liveNoteOff(pitch: UInt8, owner: UInt64, lift: UInt8) {}
+    public func silenceZetaMember(channel: UInt8) {}
 
     /// An instrument without independent voice pitch ignores this message.
     public func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool) {}

@@ -178,7 +178,11 @@ or a count outside the range refuses the song). How a file becomes cycles (a pit
 zero crossings, band limits) is the player's and is not stored; the count is, so a position
 finds the same cycle in every build. `synth.engine` stores the index of the synth's engine:
 0 Classic, 1 Supersaw, 2 FM, 3 Sub, 4 Morph, 5 Mallet, 6 DDSP, 7 Choir, 8 Pluck, 9 Wavetable,
-10 Texture — a new engine goes at the end; a build that predates an engine reads its index as out of
+10 Texture, 11 Echoel Zeta. Zeta reuses `synth.character` for the continuous transition from the
+harmonic series (0) to 29 ratios derived from the first positive zeta zeros (1). The selected
+controller port and live gestures are session state. The song can keep the editable notes and
+the original hardware performance through the existing separate recording option.
+A new engine goes at the end. A build that predates an engine reads its index as out of
 range and refuses the song, as for any value outside a parameter's range. The Texture engine (added
 inside format 4, 2026-11-04) reads four values of its own, each absent plays its default: `synth.textureRule` the index of an elementary
 cellular-automaton rule, by Wolfram's number 0 `90`, 1 `30`, 2 `110`, 3 `150`, 4 `184`, 5 `45`, 6 `73`,

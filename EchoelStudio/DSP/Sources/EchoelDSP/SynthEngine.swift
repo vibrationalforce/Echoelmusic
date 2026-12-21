@@ -5,7 +5,8 @@ import Foundation
 /// an octave below, a morph through eight shapes (A7), a struck object — six decaying modes
 /// (A5) — the harmonic-plus-noise model of the earlier app's `EchoelDDSP` (W5,
 /// `DDSPSource`), a small choir singing a vowel (VOX, `ChoirSource`), a plucked string (A6,
-/// `PluckSource`), a wavetable, or a texture a cellular automaton shapes (A10, `TextureSource`).
+/// `PluckSource`), a wavetable, a texture a cellular automaton shapes (A10, `TextureSource`)
+/// or 29 independent partials tuned by the Riemann zeta zeros (`ZetaSource`).
 /// `character` (0 … 1) is
 /// each engine's one control — the supersaw's detune, the FM index, the sub's level, the morph's
 /// position, the mallet's material from wood to metal, the DDSP's brightness, harmonicity and
@@ -25,6 +26,8 @@ public enum SynthEngine: String, CaseIterable, Codable, Sendable {
     /// their tilt from dark to bright, the patch's rule, density, rate and seed the rest
     /// (`TextureSource`).
     case texture
+    /// From the harmonic series to 29 ratios from the zeta zeros.
+    case zeta
 
     /// A gain inside the voice, so the same patch sounds about as loud on every engine. Without it
     /// a preset jumped by up to 16 LU when only its engine changed ("Sub Bass": FM −26.4, Sub
@@ -58,6 +61,7 @@ public enum SynthEngine: String, CaseIterable, Codable, Sendable {
         // Measured like the held engines, with the patch's texture defaults (−20.1 LUFS before,
         // 2026-11-04): a row is rarely all alive, so it sits below a full sine.
         case .texture: 1.429   // +3.1 dB
+        case .zeta: 0.47       // −6.6 dB
         }
     }
 }
@@ -209,6 +213,9 @@ struct EngineSource: Sendable {
     private var tablePhase: Float = 0
     /// The texture's automaton and its sixteen partials; their lanes are allocated here, once.
     private var texture = TextureSource()
+    private var zeta = ZetaSource()
+    /// Valid after `next(.zeta, …)`. The return value of `next` is the matching mid.
+    var zetaSide: Float { zeta.side }
 
     init(sampleRate: Float) {
         pluck = PluckSource(sampleRate: sampleRate)
@@ -228,6 +235,7 @@ struct EngineSource: Sendable {
         pluck.reset()
         tablePhase = 0
         texture.reset()
+        zeta.reset()
     }
 
     /// How long the plucked string rings, from the patch's Decay and Sustain. Before each render.
@@ -269,7 +277,10 @@ struct EngineSource: Sendable {
     @inline(__always)
     mutating func next(_ engine: SynthEngine, character: Float, main: inout Oscillator, dt: Float,
                        table: WavetableView) -> Float {
-        guard dt.isFinite, dt > 0, dt < 0.5 else { return 0 }
+        guard dt.isFinite, dt > 0, dt < 0.5 else {
+            zeta.side = 0
+            return 0
+        }
         let c = character.isFinite ? Swift.min(Swift.max(character, 0), 1) : 0.5
         switch engine {
         case .classic:
@@ -329,6 +340,8 @@ struct EngineSource: Sendable {
             return out
         case .texture:
             return texture.next(character: c, dt: dt)
+        case .zeta:
+            return zeta.next(character: c, dt: dt)
         }
     }
 }

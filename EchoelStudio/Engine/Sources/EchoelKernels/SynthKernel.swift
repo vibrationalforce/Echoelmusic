@@ -36,6 +36,23 @@ public final class SynthKernel: @unchecked Sendable {
     private var appliedVersion: UInt64 = .max
     private var synth: PolySynth
     private let mono: UnsafeMutablePointer<Float>
+    // The pair is one observation. The UI never reads the render-owned voices.
+    private let zetaWord = Atomic<UInt64>(0)
+
+    public var zetaReading: (frequency: Float, morph: Float)? {
+        let bits = zetaWord.load(ordering: .relaxed)
+        guard bits != 0 else { return nil }
+        return (Float(bitPattern: UInt32(bits >> 32)), Float(bitPattern: UInt32(truncatingIfNeeded: bits)))
+    }
+
+    private func publishZeta() {
+        guard let reading = synth.zetaReading, reading.frequency.isFinite, reading.morph.isFinite else {
+            zetaWord.store(0, ordering: .relaxed)
+            return
+        }
+        let word = UInt64(reading.frequency.bitPattern) << 32 | UInt64(reading.morph.bitPattern)
+        zetaWord.store(word, ordering: .relaxed)
+    }
     public let maximumFrames: Int
     /// The patch field each value sets, looked up once: the render thread never touches a lazily
     /// initialised global or an array it could retain.
@@ -190,7 +207,9 @@ public final class SynthKernel: @unchecked Sendable {
         case 0x90:
             liveNoteOn(pitch: data1 & 0x7F, velocity: data2 & 0x7F, owner: 0)
         case 0x80: synth.noteOff(pitch: data1 & 0x7F)
-        case 0xB0: synth.controller(data1 & 0x7F, data2 & 0x7F)
+        case 0xB0:
+            synth.controller(data1 & 0x7F, data2 & 0x7F)
+            if data1 == 120 { zetaWord.store(0, ordering: .relaxed) }
         case 0xE0: synth.pitchBend(Int(data1 & 0x7F) | Int(data2 & 0x7F) << 7)
         default: break
         }
@@ -200,6 +219,15 @@ public final class SynthKernel: @unchecked Sendable {
         // A value a host set at the note's own offset reaches the note, not the next render.
         commitParameters()
         synth.noteOn(pitch: pitch, velocity: velocity, owner: owner)
+    }
+
+    public func silenceZetaMember(channel: UInt8) {
+        synth.silenceZetaMember(channel: channel)
+        publishZeta()
+    }
+
+    public func liveNoteOff(pitch: UInt8, owner: UInt64, lift: UInt8) {
+        synth.noteOff(pitch: pitch, owner: owner, lift: lift)
     }
 
     public func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64) {
@@ -224,11 +252,27 @@ public final class SynthKernel: @unchecked Sendable {
                 commitParameters()
             }
             mono.update(repeating: 0, count: n)
-            synth.render(into: UnsafeMutableBufferPointer(start: mono, count: n))
-            for i in 0..<n {
-                let sample = mono[i].isFinite ? mono[i] * gain : 0
-                left[done + i] = sample
-                right[done + i] = sample
+            let mid = UnsafeMutableBufferPointer(start: mono, count: n)
+            if synth.patch.engine == .zeta {
+                // Both destinations are overwritten. Borrow the right output for the difference
+                // signal, then decode in place. A mono host gets the exact centre signal.
+                let difference = UnsafeMutableBufferPointer(start: right + done, count: n)
+                difference.update(repeating: 0)
+                synth.render(into: mid, side: difference)
+                for i in 0..<n {
+                    let centre = mono[i].isFinite ? mono[i] * gain : 0
+                    let width = left != right && difference[i].isFinite ? difference[i] * gain : 0
+                    left[done + i] = centre - width
+                    right[done + i] = centre + width
+                }
+                publishZeta()
+            } else {
+                synth.render(into: mid)
+                for i in 0..<n {
+                    let sample = mono[i].isFinite ? mono[i] * gain : 0
+                    left[done + i] = sample
+                    right[done + i] = sample
+                }
             }
             done += n
         }
@@ -243,7 +287,10 @@ public final class SynthKernel: @unchecked Sendable {
         guard playingMoved else { return }
         playingMoved = false
         let next = patch()
-        if next != synth.patch { synth.setPatch(next) }
+        if next != synth.patch {
+            if synth.patch.engine == .zeta && next.engine != .zeta { zetaWord.store(0, ordering: .relaxed) }
+            synth.setPatch(next)
+        }
     }
 
     /// Render thread: takes every set that arrived since the last call into `playing`.
@@ -286,6 +333,7 @@ public final class SynthKernel: @unchecked Sendable {
         activeRamps = 0
         synth.reset()
         synth.resetControllers()
+        zetaWord.store(0, ordering: .relaxed)
     }
 
     /// The patch for the current values, through the same `PatchField` mapping a song's track
@@ -298,3 +346,11 @@ public final class SynthKernel: @unchecked Sendable {
         return patch
     }
 }
+
+
+/// Read by the screen from the immutable synth slot, never a render-thread downcast.
+public protocol ZetaReadingSource: AnyObject, Sendable {
+    var zetaReading: (frequency: Float, morph: Float)? { get }
+}
+
+extension SynthKernel: ZetaReadingSource {}

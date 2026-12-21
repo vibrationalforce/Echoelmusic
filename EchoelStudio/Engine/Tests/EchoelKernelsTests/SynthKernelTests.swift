@@ -76,9 +76,12 @@ final class SynthKernelTests: XCTestCase {
         var choir = SynthPatch()
         PatchField.engine.apply(7, to: &choir)
         XCTAssertEqual(choir.engine, .choir)
-        var later = SynthPatch()
-        PatchField.engine.apply(99, to: &later)
-        XCTAssertEqual(later.engine, .classic)
+        for unknown: Double in [12, 99, .infinity, .nan, .greatestFiniteMagnitude] {
+            var later = SynthPatch()
+            later.engine = .zeta
+            PatchField.engine.apply(unknown, to: &later)
+            XCTAssertEqual(later.engine, .classic)
+        }
     }
 
     func testTheKernelSoundsExactlyLikeASongTrackWithTheSameValues() {
@@ -89,6 +92,8 @@ final class SynthKernelTests: XCTestCase {
             settings.values[parameter.key.rawValue] = parameter.taper == .stepped
                 ? parameter.range.upperBound : parameter.range.lowerBound + span * 0.37
         }
+        // This is the original mono parity check. Zeta has a dedicated stereo check below.
+        settings.values[SynthParameter.engine.key.rawValue] = Double(SynthParameter.textureEngineIndex)
         settings.values[SynthParameter.level.key.rawValue] = 0.5
         let kernel = SynthKernel(sampleRate: 48_000)
         for (i, parameter) in SynthParameter.all.enumerated() {
@@ -112,6 +117,74 @@ final class SynthKernelTests: XCTestCase {
         }
         XCTAssertGreaterThan(peak(fromTrack), 0.001)
         XCTAssertEqual(fromKernel, fromTrack)
+    }
+
+    /// The host and the song play both Zeta presets, including the stereo partials, across
+    /// uneven buffer boundaries. The wheel exercises the synth's time-varying pitch path.
+    func testZetaPresetsPlayTheSongPatchInStereoAcrossKernelBlocks() throws {
+        for preset in [InstrumentPreset.zeta, .zetaVeil] {
+            let settings = InstrumentSettings(preset: preset.name, values: preset.values)
+            let patch = SynthPatch(settings)
+            XCTAssertEqual(patch.engine, .zeta)
+            XCTAssertEqual(patch.character, Float(settings.value(.character)))
+            let kernel = SynthKernel(sampleRate: 48_000, maximumFrames: 127)
+            for (i, parameter) in SynthParameter.all.enumerated() {
+                kernel.setParameter(i, Float(settings.value(parameter)))
+            }
+            var track = PolySynth(sampleRate: 48_000)
+            track.setPatch(patch)
+            track.noteOn(pitch: 45, velocity: 110)
+            kernel.receive(status: 0x90, 45, 110)
+            track.pitchBend(10_240)
+            kernel.receive(status: 0xE0, 0, 80)
+            var mid = [Float](repeating: 0, count: 6_137)
+            var side = [Float](repeating: 0, count: mid.count)
+            mid.withUnsafeMutableBufferPointer { m in
+                side.withUnsafeMutableBufferPointer { s in track.render(into: m, side: s) }
+            }
+            let (left, right) = render(kernel, frames: mid.count)
+            XCTAssertGreaterThan(peak(mid), 0.001)
+            XCTAssertGreaterThan(peak(side), 0.00001)
+            for i in mid.indices {
+                guard left[i] == mid[i] - side[i], right[i] == mid[i] + side[i] else {
+                    return XCTFail("\(preset.name) differs from its song patch at frame \(i)")
+                }
+            }
+            let reading = try XCTUnwrap(kernel.zetaReading)
+            XCTAssertGreaterThan(reading.frequency, 110)
+            XCTAssertLessThan(reading.frequency, 114)
+            XCTAssertEqual(reading.morph, patch.character, accuracy: 1e-6)
+            kernel.reset()
+            XCTAssertNil(kernel.zetaReading)
+            let stopped = render(kernel, frames: 129)
+            XCTAssertEqual(peak(stopped.0), 0)
+            XCTAssertEqual(peak(stopped.1), 0)
+        }
+    }
+
+    func testZetaMonoDestinationFoldsDownOnceAndSwitchingEnginesClearsTheReading() throws {
+        let engine = try XCTUnwrap(SynthParameter.all.firstIndex(of: .engine))
+        let kernel = SynthKernel(sampleRate: 48_000, maximumFrames: 128)
+        kernel.setParameter(engine, Float(SynthParameter.zetaEngineIndex))
+        kernel.receive(status: 0x90, 45, 110)
+        let (left, right) = render(kernel, frames: 1_003)
+        XCTAssertNotNil(kernel.zetaReading)
+        kernel.receive(status: 0xB0, 120, 0)
+        XCTAssertNil(kernel.zetaReading)
+        kernel.receive(status: 0x90, 45, 110)
+        var mono = [Float](repeating: .nan, count: left.count)
+        mono.withUnsafeMutableBufferPointer { output in
+            guard let base = output.baseAddress else { return }
+            kernel.render(frames: output.count, left: base, right: base)
+        }
+        XCTAssertGreaterThan(peak(mono), 0.001)
+        for i in mono.indices {
+            XCTAssertEqual(mono[i], 0.5 * (left[i] + right[i]), accuracy: 0.000001)
+        }
+        XCTAssertNotNil(kernel.zetaReading)
+        kernel.setParameter(engine, 0)
+        _ = render(kernel, frames: 1)
+        XCTAssertNil(kernel.zetaReading)
     }
 
     /// The frequency of every whole cycle, from one rising zero crossing to the next.

@@ -211,7 +211,7 @@ final class StoredNamesTests: XCTestCase {
         XCTAssertEqual(SynthParameter.waveform.choices, ["Sine", "Saw", "Square", "Triangle"],
                        "a lane stores the waveform's index")
         XCTAssertEqual(SynthParameter.engine.choices, ["Classic", "Supersaw", "FM", "Sub", "Morph", "Mallet", "DDSP", "Choir",
-                                                       "Pluck", "Wavetable", "Texture"],
+                                                       "Pluck", "Wavetable", "Texture", "Echoel Zeta"],
                        "a lane stores the engine's index; a new engine goes at the end")
         XCTAssertEqual(SynthParameter.filter.choices, ["Clean", "Ladder"], "a lane stores the filter's index")
         XCTAssertEqual(SynthParameter.textureRule.choices, ["90", "30", "110", "150", "184", "45", "73", "105"],
@@ -265,14 +265,15 @@ final class StoredNamesTests: XCTestCase {
 
     /// A track stores the name of the preset it was loaded from, and the Sound page shows it. Only
     /// the name is stored, never a position, and the song keeps its own values, so the order is
-    /// free and a value may be retuned — only the "edited" mark reads the values back through the
+    /// free within a song. Host sessions store the flat index, so the list only grows at the end.
+    /// A value may be retuned. Only the "edited" mark reads the values back through the
     /// name, and a song that loaded the old value then reads as edited from today's preset, which
     /// it is. A renamed preset would leave every earlier song showing a sound the menu no longer
     /// offers, so a name stays.
     func testEveryStoredPresetNameStillNamesAPreset() {
         let names = ["Init", "Pluck", "Warm Pad", "Sub Bass", "Square Lead", "Soft Keys", "Choir Ah", "Choir Oo", "Low Chant",
-                     "Reese Bass", "808 Glide", "Cell Texture", "Pocket Pulse"]
-        XCTAssertEqual(Set(InstrumentPreset.all.map(\.name)), Set(names), "never rename a preset; add a new one here")
+                     "Reese Bass", "808 Glide", "Cell Texture", "Pocket Pulse", "Echoel Zeta", "Zeta Veil"]
+        XCTAssertEqual(InstrumentPreset.all.map(\.name), names, "a host stores each preset by its index")
         XCTAssertEqual(InstrumentSettings().preset, InstrumentPreset.initial.name)
     }
 

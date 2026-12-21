@@ -52,6 +52,7 @@ final class SceneMIDIInbox: Sendable {
         }
     }
 
+    var isLearning: Bool { state.withLock { $0.buttons.learning != nil } }
     var bindings: [SceneMIDIButtons.Binding] { state.withLock { $0.buttons.bindings } }
 
     func followParameterLearn(_ button: SceneMIDIButtons.Button, normalized value: Double) {
