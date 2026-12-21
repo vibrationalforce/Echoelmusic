@@ -1,0 +1,220 @@
+import EchoelCore
+import EchoelDSP
+import Foundation
+import Observation
+
+/// Keep the pitch window and its mutable DSP state on one serial executor.
+private actor VoicePitchWorker {
+    private let tracker: HumTracker
+
+    init(rate: Double, reference: Double) {
+        tracker = HumTracker(sampleRate: rate, concertA: reference)
+    }
+
+    func append(_ samples: [Float]) -> Int? {
+        tracker.append(samples)
+        return tracker.currentPitch
+    }
+
+    func finish() -> [VoiceTone] {
+        tracker.finish().map {
+            VoiceTone(pitch: $0.pitch, velocity: $0.velocity, start: $0.startSeconds, duration: $0.durationSeconds)
+        }
+    }
+}
+
+/// Exactly one explicit listening gesture. A cancelled permission prompt, previous recognizer or
+/// in-flight pitch estimate cannot take over the next gesture. No microphone audio is saved.
+@MainActor
+@Observable
+final class VoiceSession {
+    enum Phase { case idle, opening, speaking, humming, finishing }
+    private(set) var phase: Phase = .idle
+    private(set) var spokenRevision = 0
+    private(set) var partial = ""
+    private(set) var pitch: Int?
+    private(set) var seconds = 0
+    private(set) var monitoring = false
+    private(set) var tones: [VoiceTone] = []
+    var request = ""
+    var message: String?
+    var busy: Bool { phase != .idle }
+
+    @ObservationIgnored private let speech = StudioSpeech()
+    @ObservationIgnored private var token = UUID()
+    @ObservationIgnored private var capture: Task<Void, Never>?
+    @ObservationIgnored private weak var input: AudioEngine?
+    @ObservationIgnored private var inputID: UInt64?
+    @ObservationIgnored private var ending = false
+
+    func clearMelody() {
+        guard !busy else { return }
+        tones = []
+        message = nil
+    }
+
+    func begin(engine: AudioEngine, store: ProjectStore, locale: Locale?, monitor: TrackID?,
+               available: @escaping @MainActor () -> Bool) {
+        guard !busy, available() else { return }
+        guard let owner = engine.reserveVoiceInput() else {
+            message = "Input is in use. Finish the other recording or USB check first."
+            return
+        }
+        input = engine
+        inputID = owner
+        let current = UUID()
+        token = current
+        let document = store.documentGeneration
+        let reference = store.project.context.concertPitch
+        phase = .opening
+        ending = false
+        seconds = 0
+        message = nil
+        capture = Task { @MainActor [weak self] in
+            guard let self else {
+                if engine.voiceInputID == owner { engine.stopVoiceInput() }
+                return
+            }
+            guard token == current else { return }
+            guard !Task.isCancelled, engine.voiceInputID == owner,
+                  store.documentGeneration == document, available() else {
+                cancel("The input or song changed. Please try again.")
+                return
+            }
+            if locale != nil {
+                let allowed = await speech.authorize()
+                guard token == current else { return }
+                guard allowed else {
+                    cancel("Allow speech recognition in Settings or type a request. Humming needs only the microphone.")
+                    return
+                }
+            }
+            guard token == current else { return }
+            guard engine.voiceInputID == owner, store.documentGeneration == document, available() else {
+                cancel("The input or song changed. Please try again.")
+                return
+            }
+            let opened = await engine.startVoiceInput(id: owner, while: {
+                self.token == current && store.documentGeneration == document && available()
+            })
+            guard token == current else { return }
+            guard opened, engine.voiceInputID == owner else {
+                cancel(engine.microphoneDenied ? "Allow microphone access in Settings or type a request." :
+                       "Input 1 is unavailable. Check the audio route and stop any recording.")
+                return
+            }
+            let rate = engine.voiceSampleRate
+            guard (8_000...384_000).contains(rate) else { cancel("Unsupported input sample rate."); return }
+            let worker: VoicePitchWorker?
+            if let locale {
+                worker = nil
+                phase = .speaking
+                do {
+                    try speech.start(sampleRate: rate, locale: locale, onText: { [weak self] text, final in
+                        guard let self, self.token == current else { return }
+                        guard available(), store.documentGeneration == document,
+                              self.phase == .finishing || (engine.voiceInputID == owner && engine.voiceIsCurrent) else {
+                            self.cancel("The input or song changed. Please speak again.")
+                            return
+                        }
+                        if final {
+                            self.cancel()
+                            self.request = text
+                            self.spokenRevision &+= 1
+                        } else { self.partial = text }
+                    }, onError: { [weak self] reason in
+                        guard self?.token == current else { return }
+                        self?.cancel(reason)
+                    })
+                } catch { cancel(error.localizedDescription); return }
+            } else {
+                worker = VoicePitchWorker(rate: rate, reference: reference)
+                phase = .humming
+            }
+            let limit = locale == nil ? HumTracker.maximumSeconds : 30
+            let started = ContinuousClock.now
+            var received = 0
+            var lastFrame = started
+            while token == current && !Task.isCancelled {
+                guard available(), store.documentGeneration == document,
+                      store.project.context.concertPitch == reference,
+                      engine.voiceInputID == owner, let samples = engine.readVoiceInput() else {
+                    cancel("Input changed or fell behind. Nothing was added. Try again.")
+                    return
+                }
+                let now = ContinuousClock.now
+                if !samples.isEmpty {
+                    lastFrame = now
+                    received += samples.count
+                    let elapsed = Int(Double(received) / rate)
+                    if seconds != elapsed { seconds = elapsed }
+                    if let worker {
+                        let note = await worker.append(samples)
+                        guard token == current else { return }
+                        guard engine.voiceInputID == owner, engine.voiceIsCurrent, available(),
+                              store.documentGeneration == document, store.project.context.concertPitch == reference else {
+                            cancel("The input or song changed. Please hum again.")
+                            return
+                        }
+                        if pitch != note || (monitor != nil && monitoring != engine.canMonitorHum) {
+                            pitch = note
+                            monitoring = monitor != nil && engine.canMonitorHum
+                            if let note, let monitor, monitoring { engine.monitorHum(track: monitor, pitch: note) }
+                            else { engine.stopAudition() }
+                        }
+                    } else {
+                        speech.append(samples)
+                        guard token == current else { return }
+                    }
+                }
+                if now - lastFrame > .seconds(2) { cancel("No input frames. Check the microphone or USB route."); return }
+                if ending || Double(received) >= rate * limit || now - started >= .seconds(limit) {
+                    phase = .finishing
+                    releaseInput()
+                    if let worker {
+                        let notes = await worker.finish()
+                        guard token == current else { return }
+                        guard available(), store.documentGeneration == document,
+                              store.project.context.concertPitch == reference else {
+                            cancel("The song changed. Please hum again.")
+                            return
+                        }
+                        cancel()
+                        if notes.isEmpty {
+                            message = "No clear melody. Hum one note at a time near the microphone."
+                        } else {
+                            tones = notes
+                            message = "\(notes.count) MIDI notes ready. Review the timing before applying."
+                        }
+                    } else { speech.finish() }
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+            }
+        }
+    }
+
+    func finish() {
+        guard phase == .speaking || phase == .humming else { return }
+        ending = true
+    }
+
+    private func releaseInput() {
+        if let inputID, input?.voiceInputID == inputID { input?.stopVoiceInput() }
+        inputID = nil
+        input = nil
+        monitoring = false
+        pitch = nil
+    }
+
+    func cancel(_ reason: String? = nil) {
+        token = UUID()
+        capture?.cancel()
+        capture = nil
+        speech.cancel()
+        releaseInput()
+        partial = ""
+        phase = .idle
+        message = reason
+    }
+}

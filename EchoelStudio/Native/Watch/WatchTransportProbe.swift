@@ -40,6 +40,24 @@ enum WatchTransportProbe {
 
     @discardableResult
     static func start(_ remote: WatchTransportRemote, directory: URL, arguments: [String]) -> Task<Void, Never>? {
+        // This launch has its own nonce and file. It cannot consume the acceptance request
+        // or produce a command receipt. The regular scene owns polling and reply freshness.
+        if let index = arguments.firstIndex(of: "--warm-watch-transport") {
+            guard arguments.indices.contains(index + 1), let nonce = UUID(uuidString: arguments[index + 1]),
+                  !arguments.contains("--verify-watch-transport") else { return nil }
+            return Task {
+                let deadline = ContinuousClock.now + .seconds(180)
+                while !Task.isCancelled, ContinuousClock.now < deadline {
+                    if remote.warmReplies == 2, remote.playing == false, remote.pending == nil {
+                        let file = directory.appendingPathComponent("watch-transport-warm.txt")
+                        do { try Data(nonce.uuidString.utf8).write(to: file, options: .atomic) }
+                        catch { FileHandle.standardError.write(Data("Could not write Watch warm-up marker.\n".utf8)) }
+                        return
+                    }
+                    do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                }
+            }
+        }
         var report = Report(directory: directory)
         let request = directory.appendingPathComponent("watch-transport-request.txt")
         let text = try? String(contentsOf: request, encoding: .utf8)
@@ -55,12 +73,33 @@ enum WatchTransportProbe {
         return Task { await exercise(remote, report: report) }
     }
 
+    /// Simulator startup only. In job 156233041661 the iPhone received six expired status
+    /// requests together, the first 102 seconds old. Let a connected watch make fresh polls
+    /// after the queue clears. Never widen the age of a reply or retry a transport action.
+    static func canWaitForFreshStatus(connection: [String: Bool], messages: [String]) -> Bool {
+        guard connection["sceneActive"] == true, connection["sessionActivated"] == true,
+              connection["companionAppInstalled"] == true, connection["sessionReachable"] == true,
+              messages.allSatisfy({ $0.hasPrefix("send status ") || $0.hasPrefix("timeout status ") })
+        else { return false }
+        return messages.filter { $0.hasPrefix("timeout status ") }.count >= 2
+    }
+
     private static func exercise(_ remote: WatchTransportRemote, report initial: Report) async {
         var report = initial
         let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(100)
+        let initialDeadline = clock.now + .seconds(100)
+        let finalDeadline = initialDeadline + WatchTransportRemote.abandonLimit + WatchTransportRemote.abandonLimit
+        var waitingForFreshStatus = false
         var nextUpdate = clock.now
-        while (remote.playing == nil || remote.pending != nil) && clock.now < deadline {
+        while remote.playing == nil || remote.pending != nil {
+            if clock.now >= finalDeadline { break }
+            if clock.now >= initialDeadline, !waitingForFreshStatus {
+                guard remote.playing == nil,
+                      canWaitForFreshStatus(connection: remote.probeConnection, messages: remote.probeMessages)
+                else { break }
+                waitingForFreshStatus = true
+                report.values["delayedStartup"] = true
+            }
             if clock.now >= nextUpdate {
                 report.write("waitingForPhone", remote: remote)
                 nextUpdate = clock.now + .seconds(3)
@@ -70,7 +109,7 @@ enum WatchTransportProbe {
                 return
             }
         }
-        guard remote.playing == false else {
+        guard remote.playing == false, remote.pending == nil else {
             report.values["error"] = "Expected a connected, stopped iPhone."
             report.write("handshakeFailed", remote: remote, terminal: true)
             return

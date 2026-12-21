@@ -16,6 +16,48 @@ final class AutomationPointEditsTests: XCTestCase {
     }
     private func ticks(_ points: [AutomationPoint]?) -> [Tick] { points?.map(\.tick) ?? [] }
 
+    func testRecordingAtZeroAndReturningToAnEarlierTickReplaceOnlyThatPoint() throws {
+        let first = lane([]).pointsRecording(-6, at: 0, after: nil, initialValue: -3)
+        XCTAssertEqual(first, [AutomationPoint(tick: 0, value: -6)])
+        var existing = lane([(0, -6), (60, -8), (100, -12), (200, -4)])
+        existing.points[1].curve = 0.4
+        let wrapped = existing.pointsRecording(-10, at: 60, after: 200, initialValue: -3)
+        var expected = existing.points
+        expected[1].value = -10
+        XCTAssertEqual(wrapped, expected)
+        let forward = existing.pointsRecording(-9, at: 150, after: 60, initialValue: -3)
+        XCTAssertEqual(ticks(forward), [0, 60, 150, 200])
+        XCTAssertEqual(forward[1], existing.points[1])
+        try AutomationLane.validate(forward, range: level.range)
+    }
+
+    func testTwoFaderEventsInOneTickKeepTheLastValueAndUndoTogether() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let original = store.project
+            let target = ParameterAddress.masterVolume
+            for value in [-12.0, -8.375] {
+                let existing = store.project.automation(for: target)
+                let lane = existing ?? AutomationLane(target: target, points: [])
+                let points = lane.pointsRecording(value, at: 240, after: existing?.points.last?.tick,
+                                                  initialValue: original.master.volumeDB)
+                try store.perform(.setAutomation(target, points: points), coalescingKey: "test.fader")
+            }
+            store.endGesture()
+            let edited = store.project
+            XCTAssertEqual(edited.master.volumeDB, original.master.volumeDB)
+            let points = try XCTUnwrap(edited.automation(for: target)?.points)
+            XCTAssertEqual(points.map(\.tick), [0, 239, 240])
+            XCTAssertEqual(points.map(\.value), [original.master.volumeDB, original.master.volumeDB, -8.375])
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(edited)), edited)
+            XCTAssertEqual(store.undoStack.count, 1)
+            store.undo()
+            XCTAssertEqual(store.project, original)
+            store.redo()
+            XCTAssertEqual(store.project, edited)
+        }
+    }
+
     func testAnAddedPointKeepsWhatTheLanePlaysThereAndTakesThePlaceOfOneOnTheSameTick() {
         let ramp = lane([(0, -40), (2 * quarter, -20)])
         let added = ramp.pointsAdding(at: quarter, fallback: -6)

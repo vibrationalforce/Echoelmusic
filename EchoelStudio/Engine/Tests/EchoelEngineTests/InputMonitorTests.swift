@@ -164,6 +164,97 @@ final class InputMonitorTests: XCTestCase {
         return (Array(both[..<frames]), Array(both[frames...]))
     }
 
+    /// Publishing changes the requested inputs before the render thread takes the new
+    /// snapshot. Its old pair must not discard the input still serving a mono strip.
+    func testOldPairKeepsEverySampleOfEitherRemainingInput() {
+        let frames = 127
+        let silence = [Float](repeating: 0, count: frames)
+        for keep in [0, 1] {
+            let monitor = InputMonitor()
+            monitor.want([0, 1])
+            monitor.writeBlock { ramp(monitor, [0, 1], from: 1, count: frames) }
+            let first = readPair(monitor, frames: frames)
+            XCTAssertEqual(first.left.last, Float(frames))
+            XCTAssertEqual(first.right, first.left)
+            monitor.want([keep])
+            for block in 1...3 {
+                let start = 1 + block * frames
+                monitor.writeBlock { ramp(monitor, [0, 1], from: start, count: frames) }
+                let heard = readPair(monitor, frames: frames)
+                let expected = (0..<frames).map { Float(start + $0) }
+                XCTAssertEqual(heard.left, keep == 0 ? expected : silence)
+                XCTAssertEqual(heard.right, keep == 1 ? expected : silence)
+            }
+            monitor.want([0, 1])
+            let start = 1 + 4 * frames
+            monitor.writeBlock { ramp(monitor, [0, 1], from: start, count: frames) }
+            let resumed = readPair(monitor, frames: frames)
+            XCTAssertEqual(resumed.left, (0..<frames).map { Float(start + $0) })
+            XCTAssertEqual(resumed.right, resumed.left)
+        }
+    }
+
+    func testRemovingASideBetweenChannelWritesSilencesEvenAPreviouslyQueuedSide() {
+        let frames = 64
+        let silence = [Float](repeating: 0, count: frames)
+        for keep in [0, 1] {
+            let monitor = InputMonitor()
+            monitor.want([0, 1])
+            monitor.writeBlock {
+                ramp(monitor, [0], from: 1, count: frames)
+                monitor.want([keep])
+                ramp(monitor, [1], from: 101, count: frames)
+                let inside = readPair(monitor, frames: frames)
+                XCTAssertEqual(inside.left, keep == 0 ? (1...frames).map { Float($0) } : silence)
+                XCTAssertEqual(inside.right, keep == 1 ? (1...frames).map { Float(100 + $0) } : silence)
+            }
+            monitor.writeBlock { ramp(monitor, [keep], from: 1 + frames + keep * 100, count: frames) }
+            let next = readPair(monitor, frames: frames)
+            let expected = (1...frames).map { Float(frames + keep * 100 + $0) }
+            XCTAssertEqual(next.left, keep == 0 ? expected : silence)
+            XCTAssertEqual(next.right, keep == 1 ? expected : silence)
+
+            // Rejoining before a fresh partner arrives must not play an old, buffered side.
+            monitor.want([0, 1])
+            monitor.writeBlock { ramp(monitor, [keep], from: 500, count: frames) }
+            let waiting = readPair(monitor, frames: frames)
+            XCTAssertEqual(waiting.left, silence)
+            XCTAssertEqual(waiting.right, silence)
+        }
+    }
+
+    func testMissingInputOfAStillWantedPairDoesNotTurnItIntoMono() {
+        let monitor = InputMonitor()
+        monitor.want([0, 1])
+        monitor.writeBlock { ramp(monitor, [0], from: 1, count: 64) }
+        let pair = readPair(monitor, frames: 64)
+        XCTAssertEqual(pair.left, [Float](repeating: 0, count: 64))
+        XCTAssertEqual(pair.right, pair.left)
+    }
+
+    func testSharedMonoStillReachesTheMixBeforeTheNewSnapshotArrives() throws {
+        var song = Project()
+        let stereo = TrackID(), mono = TrackID()
+        try Command.addTrack(id: stereo, name: "Stereo", kind: .audio, index: nil).apply(to: &song)
+        try Command.addTrack(id: mono, name: "Mono", kind: .audio, index: nil).apply(to: &song)
+        // Isolate input 1 on the stereo strip. Only the mono strip sends input 0 to the mix.
+        try Command.setPan(.track(stereo), pan: 1).apply(to: &song)
+        let core = EngineCore(sampleRate: rate)
+        core.setClickEnabled(false)
+        let snapshot = EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: [:],
+                                      sampleRate: rate, generation: 1, monitoring: [stereo: 0, mono: 0],
+                                      monitoringRight: [stereo: 1])
+        XCTAssertEqual(snapshot.inputGroups, [0b11])
+        core.publish(snapshot)
+        for _ in 0..<4 { _ = passPair(core, [0: 0.25, 1: 0.125], frames: 256) }
+        // Reproduce the first step of publish while render still owns the previous snapshot.
+        core.inputs.want([0])
+        let heard = passPair(core, [0: 0.25, 1: 0.125], frames: 256)
+        let expected = 0.25 * centre
+        XCTAssertTrue(heard.left.allSatisfy { abs($0 - expected) < 1e-4 })
+        XCTAssertTrue(heard.right.allSatisfy { abs($0 - expected) < 1e-4 })
+    }
+
     func testAPairLinesUpOnItsNewestSamplesWhateverOneSideHeldBefore() {
         let monitor = InputMonitor()
         monitor.want([1])

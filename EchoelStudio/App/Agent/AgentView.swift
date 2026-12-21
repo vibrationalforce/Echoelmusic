@@ -91,6 +91,9 @@ struct AgentView: View {
                 Text("Review song changes before applying. Composition Plan and Song Tools below work without the language model.")
             }
             Section {
+                NavigationLink("Voice & Melody") { VoiceStudioView() }
+                    .accessibilityIdentifier("studio.echoelAI.voice")
+                    .accessibilityHint("Speak a direction or hum a melody. Review the notes before applying.")
                 NavigationLink("Continue a MIDI Phrase") { PhraseContinuationView() }
             } footer: {
                 Text("The phrase model learns from the notes in your selected MIDI clip. It runs on this device.")

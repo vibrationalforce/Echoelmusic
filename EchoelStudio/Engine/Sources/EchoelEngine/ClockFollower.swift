@@ -95,6 +95,26 @@ public struct ClockFollower: Sendable {
         return base + along * Double(Self.ticksPerPulse)
     }
 
+    /// Song Position Pointer is absolute. Keep an intro before a selected loop, then
+    /// seek to the same offset in the loop even when the sender is many passes ahead.
+    public static func songTick(_ tick: Tick, loop: Range<Tick>?) -> Tick {
+        guard let loop, !loop.isEmpty, loop.lowerBound >= 0, tick >= loop.upperBound else { return tick }
+        let length = loop.upperBound - loop.lowerBound
+        return loop.lowerBound + (tick - loop.lowerBound) % length
+    }
+
+    /// The sender counts pulses continuously. The rendered song wraps. Compare phase
+    /// across the seam without mistaking another pass for a seek of an entire loop.
+    public static func phaseGap(clock: Double, heard: Double, loop: Range<Tick>?) -> Double {
+        let gap = clock - heard
+        guard let loop, !loop.isEmpty, loop.lowerBound >= 0, gap.isFinite else { return gap }
+        let start = Double(loop.lowerBound)
+        // A selected loop can have a linear intro. A whole-song loop has none:
+        // output latency can put the heard tick below zero on either side of a wrap.
+        guard clock >= start, start == 0 || heard >= start || clock >= Double(loop.upperBound) else { return gap }
+        return gap.remainder(dividingBy: Double(loop.upperBound - loop.lowerBound))
+    }
+
     private mutating func pulse(at time: Double) {
         defer { lastPulse = time }
         guard let last = lastPulse, time.isFinite else { return }

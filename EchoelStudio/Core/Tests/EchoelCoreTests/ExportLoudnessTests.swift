@@ -2,25 +2,28 @@ import XCTest
 @testable import EchoelCore
 
 final class ExportLoudnessTests: XCTestCase {
-    /// Off first — the mix as it plays — then the three targets, each under the same −1 dBTP
-    /// ceiling, and the peak guard with no loudness target.
-    func testTheChoicesAreOffThreeTargetsAndThePeakUnderOneCeiling() {
-        XCTAssertEqual(ExportLoudness.allCases, [.off, .minus14, .minus16, .minus23, .peak])
-        XCTAssertEqual(ExportLoudness.allCases.map(\.target), [nil, -14, -16, -23, nil])
-        XCTAssertEqual(ExportLoudness.allCases.map(\.title), ["Off", "−14 LUFS", "−16 LUFS", "−23 LUFS", "Peak −1 dBTP"])
-        XCTAssertEqual(ExportLoudness.allCases.map(\.changesMix), [false, true, true, true, true])
+    /// Off first — the mix as it plays — then the original three targets, each under the same −1 dBTP
+    /// ceiling, then the peak guard and the optional club export.
+    func testExistingChoicesStayInOrderWithAnOptInClubCopy() {
+        XCTAssertEqual(ExportLoudness.allCases, [.off, .minus14, .minus16, .minus23, .peak, .club])
+        XCTAssertEqual(ExportLoudness.allCases.map(\.target), [nil, -14, -16, -23, nil, -8])
+        XCTAssertEqual(ExportLoudness.allCases.map(\.title),
+                       ["Off", "−14 LUFS", "−16 LUFS", "−23 LUFS", "Peak −1 dBTP", "Club −8 LUFS"])
+        XCTAssertEqual(ExportLoudness.allCases.map(\.changesMix), [false, true, true, true, true, true])
         XCTAssertEqual(ExportLoudness.truePeakCeiling, -1)
     }
 
     /// The device keeps the choice by these names between launches.
     func testTheKeptNamesStayAsTheyAre() {
-        XCTAssertEqual(ExportLoudness.allCases.map(\.rawValue), ["off", "-14", "-16", "-23", "peak"])
+        XCTAssertEqual(ExportLoudness.allCases.map(\.rawValue), ["off", "-14", "-16", "-23", "peak", "-8"])
         XCTAssertEqual(ExportLoudness(rawValue: "-16"), .minus16)
         XCTAssertNil(ExportLoudness(rawValue: "-18"), "a name this build does not know is not guessed")
     }
 
     /// Within half an LU a file is on its target; silence never is, and Off has nothing to reach.
     func testAFileIsOnItsTargetWithinHalfAnLU() {
+        XCTAssertTrue(ExportLoudness.club.isReached(by: -8.4))
+        XCTAssertFalse(ExportLoudness.club.isReached(by: -9.0))
         XCTAssertTrue(ExportLoudness.minus14.isReached(by: -14.4))
         XCTAssertTrue(ExportLoudness.minus14.isReached(by: -13.5))
         XCTAssertFalse(ExportLoudness.minus14.isReached(by: -14.6))

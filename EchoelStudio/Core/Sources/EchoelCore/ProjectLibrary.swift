@@ -39,11 +39,25 @@ public struct ProjectLibrary: Sendable {
 
     /// Every song in the directory, newest first. Folders that are not songs are skipped.
     public func list() throws -> [Entry] {
+        try scan().songs
+    }
+
+    /// A package can arrive before its document. Launch may offer a demo only when
+    /// there are no packages at all. Decide from the same directory read as the list.
+    public func scan() throws -> (songs: [Entry], hasSongPackages: Bool) {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: directory.path) else { return [] }
-        let urls = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey],
-                                              options: [.skipsHiddenFiles])
-        return urls
+        let urls: [URL]
+        var isDirectory: ObjCBool = false
+        if fm.fileExists(atPath: directory.path, isDirectory: &isDirectory), !isDirectory.boolValue {
+            throw CocoaError(.fileReadUnknown)
+        }
+        do {
+            urls = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey],
+                                               options: [.skipsHiddenFiles])
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return ([], false)
+        }
+        let songs = urls
             .filter { $0.pathExtension == Self.fileExtension }
             .compactMap { url -> Entry? in
                 let document = url.appendingPathComponent(Self.documentName)
@@ -52,6 +66,7 @@ public struct ProjectLibrary: Sendable {
                 return Entry(url: url, name: url.deletingPathExtension().lastPathComponent, modified: modified)
             }
             .sorted { $0.modified != $1.modified ? $0.modified > $1.modified : $0.name < $1.name }
+        return (songs, urls.contains { $0.pathExtension.lowercased() == Self.fileExtension })
     }
 
     /// A package URL for a new song called `name` that does not exist yet: "Song", then

@@ -105,9 +105,19 @@ trap report_pair_failure EXIT
 phone_reports() {
   [[ -s "$phone_state" ]] && python3 EchoelStudio/Native/Tests/CI/watch_receipt.py --link "$phone_state" "$run_id" "$1" "${2:-0}"
 }
+phone_sample() {
+  python3 - "$phone_state" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as f:
+    sample = json.load(f)["sample"]
+if type(sample) is not int or sample <= 0:
+    raise ValueError("Missing simulator sample")
+print(sample)
+PYTHON
+}
 start_phone() {
   local phone_output i
-  # First activation and the single recovery launch both need a fresh report.
+  # Never read the preceding launch's registration after a restart.
   rm -f "$phone_state"
   phone_output=$(xcrun simctl launch --terminate-running-process "$phone" "$phone_bundle" \
     -studio.watch.remote.enabled YES --watch-transport-run "$run_id")
@@ -138,33 +148,65 @@ wait_for_companion() {
 register_watch() {
   xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" --register-watch-transport
 }
+# On cold simulators registration can remain one-sided even after wcd begins receiving
+# packets (job 156916338060). Exercise the actual data path before rebooting either peer.
+# The separate launch only asks for status. Its marker is never a transport receipt.
+warm_watch() {
+  local nonce marker output pid i
+  nonce=$(uuidgen | tr '[:lower:]' '[:upper:]') || return 1
+  marker="$container/Documents/watch-transport-warm.txt"
+  output=$(xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" \
+    --warm-watch-transport "$nonce") || return 1
+  pid=${output##*: }
+  echo "Waiting for two fresh stopped replies on the same connection."
+  for ((i=0; i<180; i++)); do
+    if ! kill -0 "$phone_pid" 2>/dev/null || ! kill -0 "$pid" 2>/dev/null; then return 1; fi
+    if [[ -s "$marker" && "$(cat "$marker")" == "$nonce" ]]; then
+      echo "Watch status round trips confirmed. A new launch must still verify Play and Stop."
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
 start_phone
 if ! phone_reports companion; then
   register_watch
-  if ! wait_for_companion 0 30; then
+  if ! wait_for_companion 0 30 && ! warm_watch; then
     echo "No companion registration. Restarting the dedicated Watch simulator once before transport."
     cat "$phone_state" || true
     xcrun simctl shutdown "$watch"
     xcrun simctl bootstatus "$watch" -b
     # A reboot has killed the registration process. Restore it before testing the phone link.
     register_watch
-    baseline=$(python3 - "$phone_state" <<'PYTHON'
-import json, sys
-try:
-    with open(sys.argv[1]) as f:
-        sample = json.load(f).get("sample", 0)
-    print(sample if type(sample) is int else 0)
-except (OSError, ValueError):
-    print(0)
-PYTHON
-    )
+    baseline=$(phone_sample)
     if ! wait_for_companion "$baseline" 20; then
-      # Preserve working connections even if the installation flag lags. A phone with
-      # neither signal gets exactly one fresh activation while the Watch is in front.
+      # Stop the old sampler before removing its report so it cannot race the relaunch.
       echo "No fresh registration after Watch restart. Reactivating Studio once."
+      xcrun simctl terminate "$phone" "$phone_bundle"
       start_phone
+      baseline=$(phone_sample)
       if ! wait_for_companion 0 15; then
-        echo "::warning::Companion still unreported. Both transport receipts remain mandatory."
+        # In run 50517342614 the phone's wcd lost its XPC connection. Relaunching
+        # Studio does not restart that service. Only cycle the dedicated simulator
+        # once, before the first probe and only on a fresh, silent, one-sided pair.
+        if kill -0 "$phone_pid" 2>/dev/null && phone_reports stalled "$baseline"; then
+          echo "No companion after reactivation. Restarting the dedicated iPhone simulator once."
+          cat "$phone_state"; echo
+          xcrun simctl shutdown "$phone"
+          xcrun simctl bootstatus "$phone" -b
+          if [[ "$(xcrun simctl get_app_container "$phone" "$phone_bundle" data)" != "$phone_container" ]]; then
+            echo "::error::iPhone app data container changed after simulator restart."
+            exit 1
+          fi
+          start_phone
+          register_watch
+          wait_for_companion 0 15 || echo "::warning::No registration signal after iPhone restart."
+        fi
+        if ! phone_reports companion && ! warm_watch; then
+          echo "::error::No fresh status exchange after simulator recovery."
+          exit 1
+        fi
       fi
     fi
   fi

@@ -71,6 +71,37 @@ final class ProjectLibraryTests: XCTestCase {
         XCTAssertEqual(try library.list().map(\.name), ["B", "A"])
     }
 
+    func testLaunchDoesNotMistakeAnIncompleteSongForAnEmptyLibrary() throws {
+        let files = FileManager.default
+        try files.createDirectory(at: directory.appendingPathComponent("Exports"), withIntermediateDirectories: true)
+        XCTAssertFalse(try library.scan().hasSongPackages)
+        let package = library.newURL(for: "Bossa Nova")
+        try files.createDirectory(at: package, withIntermediateDirectories: false)
+        let spare = package.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let original = try ProjectCodec.encode(song("Work in progress"))
+        try original.write(to: spare)
+
+        let listing = try library.scan()
+        XCTAssertTrue(listing.hasSongPackages)
+        XCTAssertTrue(listing.songs.isEmpty)
+        XCTAssertTrue(try library.list().isEmpty)
+        XCTAssertNotEqual(library.newURL(for: "Bossa Nova"), package)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: package.path), [ProjectLibrary.previousDocumentName])
+        XCTAssertEqual(try Data(contentsOf: spare), original)
+
+        let document = package.appendingPathComponent(ProjectLibrary.documentName)
+        try original.write(to: document)
+        let complete = try library.scan()
+        XCTAssertTrue(complete.hasSongPackages)
+        XCTAssertEqual(complete.songs.map(\.name), ["Bossa Nova"])
+        XCTAssertEqual(complete.songs, try library.list())
+    }
+
+    func testAnUnreadableDirectoryDoesNotSignalAnEmptyLibrary() throws {
+        try Data([0]).write(to: directory)
+        XCTAssertThrowsError(try library.scan())
+    }
+
     func testOverwritingKeepsOnePackage() throws {
         let url = library.newURL(for: "Loop")
         var project = try song("Loop")

@@ -155,6 +155,33 @@ final class NumberEntryTests: XCTestCase {
         XCTAssertTrue(DragPrecision.startsHorizontalEdit(x: -16, y: 8))
     }
 
+    func testScrollAndMixerEditsHaveDistinctStarts() {
+        for (x, y) in [(0.0, -8.0), (6, 14), (3, -120)] {
+            XCTAssertTrue(DragPrecision.startsVerticalEdit(x: x, y: y))
+            XCTAssertFalse(DragPrecision.startsHorizontalEdit(x: x, y: y))
+            XCTAssertFalse(DragPrecision.startsVerticalEdit(x: y, y: x))
+            XCTAssertTrue(DragPrecision.startsHorizontalEdit(x: y, y: x))
+        }
+        for (x, y) in [(0.0, 7.9), (8, 12), (-12, -12), (0, .nan), (.infinity, 30)] {
+            XCTAssertFalse(DragPrecision.startsVerticalEdit(x: x, y: y))
+            XCTAssertFalse(DragPrecision.startsHorizontalEdit(x: x, y: y))
+        }
+    }
+
+    func testLevelPositionUsesTheThumbCentreAcrossMixerHeights() throws {
+        let level = try XCTUnwrap(Project().descriptor(for: .masterVolume))
+        for height in [160.0, 180, 420] {
+            XCTAssertEqual(DragPrecision.faderPosition(y: -5, height: height, thumbHeight: 12), 1)
+            XCTAssertEqual(DragPrecision.faderPosition(y: height + 5, height: height, thumbHeight: 12), 0)
+            XCTAssertEqual(DragPrecision.faderPosition(y: height / 2, height: height, thumbHeight: 12), 0.5)
+            let unityY = 6 + (1 - level.normalized(0)) * (height - 12)
+            let position = try XCTUnwrap(DragPrecision.faderPosition(y: unityY, height: height, thumbHeight: 12))
+            XCTAssertEqual(level.movedValue(forNormalized: position), 0)
+        }
+        XCTAssertNil(DragPrecision.faderPosition(y: .nan, height: 160, thumbHeight: 12))
+        XCTAssertNil(DragPrecision.faderPosition(y: 8, height: 12, thumbHeight: 12))
+    }
+
     func testADragTicksAtTheEndsAndAtTheDefaultButNotWhenLeavingIt() {
         let range = -24.0...24.0
         XCTAssertTrue(DragPrecision.reachesDetent(from: 23, to: 24, standard: 0, range: range))

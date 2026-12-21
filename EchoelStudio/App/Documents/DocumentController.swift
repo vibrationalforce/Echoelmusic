@@ -147,6 +147,8 @@ final class DocumentController {
     /// report its loudness as that song's, and a sheet opened for one song closes when another
     /// opens.
     private(set) var songsOpened = 0
+    /// Only a new example requests the Session grid. Never infer this from a saved song's name.
+    private(set) var sessionStart: Int?
     @ObservationIgnored private var mediaLoad: Task<Void, Never>?
     /// The open song's audio files are being decoded from its package.
     private var isLoadingMedia = false
@@ -261,7 +263,9 @@ final class DocumentController {
         // once this launch is confirmed (`confirmLaunch`), so it can never be what a launch that
         // dies early was doing (review 2026-10-21).
         importLaunchWarning = earlierImportLaunchBegan()
-        refresh()
+        let listing = try? library.scan()
+        songs = listing?.songs ?? []
+        let emptyLibrary = listing?.hasSongPackages == false && pendingIncoming == nil && lastError == nil
         isRestored = true
         // Set last, since opening a song clears it. Short enough for the status line: about three
         // lines of caption on a phone in portrait.
@@ -306,16 +310,23 @@ final class DocumentController {
                 }
             }
         }
-        // A first install has no song at all: it opens Four Tracks (keys, bass, lead, drums on
-        // sounds), so the first touch plays something. When songs exist but none opens, the
-        // empty starter stands in, as after a launch that did not finish.
-        if currentURL == nil { startSong(writing: false, from: songs.isEmpty ? .fourTracks : .empty) }
+        // The example stays in memory until edited. Recovery and unreadable libraries
+        // keep the silent fallback, even when no file could be listed.
+        if currentURL == nil {
+            if !emptyLibrary || !startBossaNova(writing: false) {
+                startSong(writing: false)
+            }
+        }
         if let unopened {
             note = unopened.newer
                 ? "\(unopened.name) was saved by a newer Echoelmusic. It stays in your songs; update the app to open it."
                 : "\(unopened.name) could not be opened. It stays in your songs."
         } else if let held {
             note = "\(held) was open when Echoelmusic stopped, so it does not open by itself. Choose it in your songs to open it."
+        } else if listing == nil {
+            note = "Could not read the song folder. Check it in Files and try again."
+        } else if songs.isEmpty && listing?.hasSongPackages == true {
+            note = "A song folder is missing its document or is still downloading. Check it in Files."
         }
     }
 
@@ -536,7 +547,17 @@ final class DocumentController {
     }
 
     func newSong(_ starter: StarterProject) {
-        startSong(writing: true, from: starter)
+        startSong(writing: true, project: .starter(starter))
+    }
+
+    func startBossaNova(writing: Bool) -> Bool {
+        guard let example = try? BossaNovaSession.project() else {
+            lastError = "Could not prepare Bossa Nova."
+            return false
+        }
+        guard startSong(writing: writing, project: example) else { return false }
+        sessionStart = songsOpened
+        return true
     }
 
     /// Save a reviewed portable take as a separate song before switching documents. A refusal
@@ -550,12 +571,11 @@ final class DocumentController {
 
     /// A new song from a starter. `writing: false` keeps it off the disk until its first edit:
     /// the starter the launch opens in place of a song must not become the newest song over the
-    /// user's — after a false alarm the next healthy launch would open it instead (R8). A first
-    /// install opens Four Tracks; every other launch that finds no song to open, the empty one.
-    private func startSong(writing: Bool, from starter: StarterProject = .empty) {
-        guard mayLeaveSong(for: nil) else { return }
+    /// user's — after a false alarm the next healthy launch would open it instead (R8).
+    @discardableResult
+    private func startSong(writing: Bool, project: Project = .starter()) -> Bool {
+        guard mayLeaveSong(for: nil) else { return false }
         noteOpening(nil)
-        let project = Project.starter(starter)
         store.open(project)
         fileName.opened(named: project.name)
         moveSettled()
@@ -577,6 +597,7 @@ final class DocumentController {
         }
         logOpenedSong(project)
         loadMedia(of: project)
+        return true
     }
 
     /// A song opened: its length in the bars Arrange counts goes to the diagnostics log — a
@@ -637,8 +658,6 @@ final class DocumentController {
             midi2Clips = MPEPerformance.savedClips(in: project, package: url, format: .midi2)
             if another { anotherSongOpened() }
             packageIdentity = ProjectLibrary.identity(of: url)
-            // A song read from the copy one save back is not what is on disk: nothing counts as
-            // written, so the next save puts it back over the damaged document.
             // Opening a fallback is not an edit. Leaving without changes must not rewrite
             // an unreadable primary. The first changed save preserves it in the package.
             savedProject = project
@@ -1923,6 +1942,7 @@ final class DocumentController {
     /// Another song is open: the loudness line and the launch note spoke of the one before it.
     private func anotherSongOpened() {
         songsOpened &+= 1
+        sessionStart = nil
         packageIdentity = nil
         nameTakenFrom = nil
         formerIdentity = nil

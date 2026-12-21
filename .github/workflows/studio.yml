@@ -26,7 +26,7 @@ jobs:
   # On the internal candidate the actual simulator film must decode before
   # the Studio workflow can pass the TestFlight gate. This job has no ASC key.
   media-export:
-    if: github.ref == 'refs/heads/codex/studio-internal-10104' || github.ref == 'refs/heads/codex/studio-internal-10103' || github.ref == 'refs/heads/codex/studio-video-pads' || github.ref == 'refs/heads/codex/video-pad-performance'
+    if: github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.ref == 'refs/heads/codex/studio-internal-10103' || github.ref == 'refs/heads/codex/studio-video-pads' || github.ref == 'refs/heads/codex/video-pad-performance'
     name: Apple media export and decoded reference (unsigned)
     runs-on: macos-26
     timeout-minutes: 60
@@ -67,12 +67,15 @@ jobs:
           # Device evidence and the assistant cite specific historical sources.
           fetch-depth: 0
           persist-credentials: false
+      - name: Exercise internal build checks with offline App Store responses
+        if: github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105'
+        run: python3 scripts/tests/test_studio_internal_build.py --require-ruby -v
       - name: Test World Jam quality, diagnostics and local audio
         run: node --test EchoelStudio/Web/Tests/jam_*_test.cjs EchoelStudio/Web/Tests/score_test.cjs
       - run: bash EchoelStudio/Support/CI/release_checks.sh
 
   world-jam:
-    if: github.ref == 'refs/heads/codex/studio-internal-10104' || github.head_ref == 'codex/studio-internal-10104'
+    if: github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104' || github.head_ref == 'codex/studio-internal-10104'
     name: World Jam peers and shared projects (Chromium, WebKit and Firefox)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -278,7 +281,7 @@ jobs:
       # Repeat on one machine. Never combine debug and optimized timings or infer
       # device callback loss from a host's offline deadlines.
       - name: Repeat offline audio timing for the internal World Jam build
-        if: github.ref == 'refs/heads/codex/studio-internal-10104'
+        if: github.ref == 'refs/heads/codex/studio-internal-10105' || github.head_ref == 'codex/studio-internal-10105' || github.ref == 'refs/heads/codex/studio-internal-10104'
         run: |
           set -euo pipefail
           for configuration in debug release; do
