@@ -2370,7 +2370,11 @@ final class AudioEngine {
                     || WorldKit.isExpressive(track: track, in: project) else { return nil }
             return slots.slots[track.id]
         }
+        let directZeta = liveTrackID(in: project).flatMap(project.track).flatMap { track -> TrackID? in
+            track.instrument.isZeta && track.playingArpeggio == nil ? track.id : nil
+        }
         live.set(core: core, slot: liveSlot(in: project), lock: liveLock(in: project), directSynthSlots: Set(directSynthSlots),
+                 zetaTrack: directZeta, document: documentGeneration(),
                  videoPads: LiveRouter.VideoPads(track: liveTrackID(in: project).flatMap(project.track),
                                                  in: project, generation: documentGeneration()))
         mpe.setSlot(liveSlot(in: project))
@@ -2484,6 +2488,11 @@ final class AudioEngine {
     func liveTrackID(in project: Project) -> TrackID? {
         if let liveTrack, project.track(liveTrack)?.kind == .instrument { return liveTrack }
         return project.tracks.first { $0.kind == .instrument }?.id
+    }
+
+    func zetaReading(for track: TrackID) -> (frequency: Float, morph: Float)? {
+        guard let slot = slots.slots[track] else { return nil }
+        return core?.zetaReading(slot: slot)
     }
 
     /// Only read the current slot's published value. No video work enters the render callback.

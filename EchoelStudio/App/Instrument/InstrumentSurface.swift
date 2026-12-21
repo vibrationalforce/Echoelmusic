@@ -274,6 +274,10 @@ struct InstrumentSurface: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if track.instrument.device == .synth {
                     soundMenu(track)
+                    if track.instrument.isZeta {
+                        ZetaControls(track: track)
+                            .id(track.id)
+                    }
                     moodMenu(track)
                     NoteText("Sound and Mood change \(track.name), the track the keys play.")
                 } else {
@@ -290,6 +294,7 @@ struct InstrumentSurface: View {
         let engines = SynthParameter.engine.choices
         let chosen = Int(track.instrument.value(.engine).rounded())
         let engineName = engines.indices.contains(chosen) ? engines[chosen] : "–"
+        let preset = track.instrument.preset
         return Menu {
             SynthPresetSections(selected: track.instrument.preset) { name in
                 apply(InstrumentSound.choosing(preset: name, on: track), title: "Choose Sound")
@@ -304,10 +309,10 @@ struct InstrumentSurface: View {
                 }
             }
         } label: {
-            pickLabel("Sound", value: track.instrument.preset + " · " + engineName)
+            pickLabel("Sound", value: preset == engineName ? preset : preset + " · " + engineName)
         }
         .accessibilityLabel("Sound")
-        .accessibilityValue(track.instrument.preset + ", " + engineName)
+        .accessibilityValue(preset == engineName ? preset : preset + ", " + engineName)
     }
 
     private func moodMenu(_ track: Track) -> some View {

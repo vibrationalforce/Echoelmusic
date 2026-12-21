@@ -39,13 +39,25 @@ final class LiveRouter: Sendable {
         var core: EngineCore?
         var slot: Int?
         var directSynthSlots: Set<Int> = []
+        var zeta = ZetaMPEInput()
+        var zetaSource: UInt64?
+        var zetaTrack: TrackID?
+        var document = 0
         var videoPads: VideoPads?
         var videoMonitor: VideoPadMonitor?
         /// The held keys, each with the slot and the pitch it sounds: a key released after the
         /// live track changed still ends the note it started.
         var keys = LiveKeys()
-        /// Slots that last heard the sustain pedal down: lifting it releases them all.
-        var pedalDown: UInt64 = 0
+        /// Ordinary sustain is shared by the voices in a slot. Keep the full
+        /// wire identity here, even when two keyboards share a LiveKeys index.
+        var pedalDown: [UInt64?: UInt64] = [:]
+
+        /// A slot stays pedalled until its last source lifts or disconnects.
+        mutating func liftPedal(_ source: UInt64?, fallback: UInt64 = 0) -> UInt64 {
+            var slots = pedalDown.removeValue(forKey: source) ?? fallback
+            for held in pedalDown.values { slots &= ~held }
+            return slots
+        }
     }
 
     /// Also what keeps the engine's live ring single-producer (`EngineCore.playLive`): the MIDI
@@ -131,6 +143,16 @@ final class LiveRouter: Sendable {
     }
 
     func endOriginalSource(_ source: UInt64) {
+        target.withLock { state in
+            var lifted = state.liftPedal(source)
+            while lifted != 0 {
+                state.core?.playLive(slot: lifted.trailingZeroBitCount, status: 0xB0, 64, 0)
+                lifted &= lifted - 1
+            }
+            guard state.zetaSource == source else { return }
+            releaseZeta(&state)
+            state.zetaSource = nil
+        }
         releaseKeys { $0.releaseNext(nativeSource: source) }
         performance.withLock { take in
             guard let frame = take?.frame(at: mach_absolute_time()) else { return }
@@ -143,12 +165,61 @@ final class LiveRouter: Sendable {
     /// (`receive`).
     private let playedFirstNote = Atomic<Bool>(false)
 
+    /// Only the selected physical endpoint on a direct Zeta track uses a lower
+    /// zone. Selection, input and cleanup share the live ring's one producer.
+    func setZetaSource(_ source: UInt64?) {
+        target.withLock { state in
+            guard state.zetaSource != source else { return }
+            releaseZeta(&state)
+            state.zetaSource = source
+        }
+    }
+
+    /// Consume only this port's member Slide. Checking the binding and writing
+    /// the event together prevents a track switch from redirecting the gesture.
+    func playZetaSlide(source: UInt64, channel: UInt8, value: UInt8) -> Bool {
+        guard channel > 0, channel < 16 else { return false }
+        return target.withLock { state in
+            guard state.zetaSource == source, state.zetaTrack != nil,
+                  let core = state.core, let slot = state.slot else { return false }
+            let message = MPEZone.Message(0xB0 | channel, MPEZone.slideController, value)
+            return state.zeta.receive(message, mappedPitch: 0) { self.playZeta($0, core: core, slot: slot) }
+        }
+    }
+
+    private func releaseZeta(_ state: inout Target) {
+        guard let core = state.core, let slot = state.slot, state.zetaTrack != nil else { return }
+        state.zeta.reset { self.playZeta($0, core: core, slot: slot) }
+    }
+
+    private func playZeta(_ event: ZetaMPEInput.Event, core: EngineCore, slot: Int) {
+        event.send(to: core, slot: slot)
+        // The editable take holds notes. Keep the 48-semitone gestures in the
+        // original performance only. A score bend would play back at ±2.
+        guard case let .note(channel, pitch, velocity, record, _) = event, record else { return }
+        let status: UInt8 = velocity == 0 ? 0x80 : 0x90
+        capture.withLock { events in
+            events?.append(Captured(sample: core.positionSample, played: core.playedFrames, status: status | channel,
+                                    data1: pitch, data2: velocity))
+        }
+    }
+
     /// `lock` maps each key to the pitch it plays (`LiveKeys.lock(for:instrument:)`); nil plays every
     /// key as itself. A held key keeps the pitch it struck when the lock changes.
-    func set(core: EngineCore?, slot: Int?, lock: [UInt8]?, directSynthSlots: Set<Int>, videoPads: VideoPads? = nil) {
+    func set(core: EngineCore?, slot: Int?, lock: [UInt8]?, directSynthSlots: Set<Int>,
+             zetaTrack: TrackID? = nil, document: Int = 0, videoPads: VideoPads? = nil) {
         target.withLock { (state: inout Target) in
             // Another core has none of the old one's notes; the same core keeps them to release.
-            if state.core !== core { state = Target() }
+            if state.core !== core || state.slot != slot || state.zetaTrack != zetaTrack || state.document != document {
+                releaseZeta(&state)
+            }
+            if state.core !== core {
+                let selected = state.zetaSource
+                state = Target()
+                state.zetaSource = selected
+            }
+            state.zetaTrack = zetaTrack
+            state.document = document
             state.core = core
             if state.slot != slot || state.videoPads != videoPads {
                 state.videoPads = videoPads
@@ -173,9 +244,12 @@ final class LiveRouter: Sendable {
 
     /// Main thread: notes played from now on are kept for the take.
     func startCapture(keepingMPE: Bool) {
-        target.withLock { _ in
+        target.withLock { state in
             capture.withLock { $0 = [] }
-            performance.withLock { $0 = keepingMPE ? OriginalTake(preferredSource: originalThru.source) : nil }
+            // A second keyboard or a separate thru destination must not claim
+            // the raw file by striking before the selected Seaboard.
+            let chosen = state.zetaTrack == nil ? nil : state.zetaSource
+            performance.withLock { $0 = keepingMPE ? OriginalTake(preferredSource: chosen ?? originalThru.source) : nil }
         }
     }
 
@@ -228,11 +302,29 @@ final class LiveRouter: Sendable {
     /// `source` tells two keyboards apart (`LiveKeys`, Codex handover S5): two holding one key end
     /// its note only when both let go. The take keeps what was HEARD — the merged notes the engine
     /// got, a second press as an off and an on — never one voice per keyboard.
-    func receive(source: UInt8 = LiveKeys.defaultSource, status: UInt8, _ data1: UInt8, _ data2: UInt8, noteOwner: UInt64 = 0) {
+    func receive(source: UInt8 = LiveKeys.defaultSource, status: UInt8, _ data1: UInt8, _ data2: UInt8,
+                 noteOwner: UInt64 = 0, wireSource: UInt64? = nil) {
         var struck = false
         target.withLock { (state: inout Target) in
             guard let core = state.core else { return }
-            let decided = Self.decide(&state, source: source, status: status, data1, data2, owner: noteOwner)
+            if let slot = state.slot, state.zetaTrack != nil {
+                if let wireSource, wireSource == state.zetaSource {
+                    let mapped = state.keys.pitch(forKey: data1)
+                    let used = state.zeta.receive(MPEZone.Message(status, data1, data2), mappedPitch: mapped) { event in
+                        self.playZeta(event, core: core, slot: slot)
+                    }
+                    // A pedal depressed before arming the zone must still
+                    // release the ordinary voices it held on any previous track.
+                    let lift = status == 0xB0 && data1 == 64 && data2 < 64 && state.pedalDown[wireSource] != nil
+                    if used && !lift {
+                        struck = status & 0xF0 == 0x90 && data2 > 0
+                        return
+                    }
+                }
+                if status & 0xF0 == 0xB0 && (data1 == 120 || data1 == 123) { releaseZeta(&state) }
+            }
+            let decided = Self.decide(&state, source: source, status: status, data1, data2,
+                                      owner: noteOwner, wireSource: wireSource)
             let kind = status & 0xF0
             let isNote = kind == 0x80 || kind == 0x90
             if isNote {
@@ -332,7 +424,8 @@ final class LiveRouter: Sendable {
 
     /// What a message does to the held keys: the notes to play, the slot it goes to, and the
     /// slots a lifted pedal releases besides.
-    private static func decide(_ state: inout Target, source: UInt8, status: UInt8, _ data1: UInt8, _ data2: UInt8, owner: UInt64)
+    private static func decide(_ state: inout Target, source: UInt8, status: UInt8, _ data1: UInt8, _ data2: UInt8,
+                               owner: UInt64, wireSource: UInt64?)
         -> (slot: Int?, alsoReleased: UInt64, notes: LiveKeys.Output) {
         let kind = status & 0xF0
         let channel = status & 0x0F
@@ -342,8 +435,14 @@ final class LiveRouter: Sendable {
         if kind == 0x80 || (kind == 0x90 && data2 == 0) {
             return (state.slot, 0, state.keys.release(source: source, channel: channel, key: data1, owner: owner))
         }
+        let bit: UInt64 = state.slot.map { $0 < 64 ? 1 << UInt64($0) : 0 } ?? 0
+        if kind == 0xB0, data1 == 64, data2 < 64 {
+            let lifted = state.liftPedal(wireSource, fallback: bit)
+            guard lifted != 0 else { return (nil, 0, LiveKeys.Output()) }
+            let first = lifted.trailingZeroBitCount
+            return (first, lifted & (lifted - 1), LiveKeys.Output())
+        }
         guard let slot = state.slot else { return (nil, 0, LiveKeys.Output()) }
-        let bit: UInt64 = slot < 64 ? 1 << UInt64(slot) : 0
         switch kind {
         case 0x90:
             return (slot, 0, state.keys.press(source: source, channel: channel, key: data1, velocity: data2, slot: slot, owner: owner))
@@ -351,13 +450,7 @@ final class LiveRouter: Sendable {
             // All sound off and all notes off end the slot's notes without their releases.
             state.keys.reset(slot: slot)
         case 0xB0 where data1 == 64:
-            if data2 >= 64 {
-                state.pedalDown |= bit
-            } else {
-                let others = state.pedalDown & ~bit
-                state.pedalDown = 0
-                return (slot, others, LiveKeys.Output())
-            }
+            state.pedalDown[wireSource, default: 0] |= bit
         default:
             break
         }
@@ -563,6 +656,19 @@ final class MIDIInput {
     private(set) var sourceNames: [String] = []
     private(set) var sources: [Source] = []
     private(set) var mpeInputs: [MPEHardwareEndpoint] = []
+    /// Session-only opt-in. A reconnect always needs another explicit selection.
+    private(set) var zetaInput: MPEHardwareEndpoint?
+
+    func selectZetaInput(_ input: MPEHardwareEndpoint?) {
+        if let input {
+            guard canMonitor(input), let source = originalSources[input.endpoint] else { return }
+            router.setZetaSource(source)
+        } else {
+            router.setZetaSource(nil)
+        }
+        zetaInput = input
+    }
+
     /// The source whose MIDI clock drives tempo and transport; kept on this device.
     private(set) var followedSource: MIDIUniqueID?
     /// The tempo the followed clock runs at, once known.
@@ -803,6 +909,7 @@ final class MIDIInput {
     func setGridSources(_ ids: Set<MIDIUniqueID>) {
         gridInbox.setTags(Set(ids.map(Self.tag)))
         applyClockSource()
+        if let zetaInput, ids.contains(zetaInput.id) { selectZetaInput(nil) }
         if let pair = engine.mpe.livePair, ids.contains(pair.input.id) { engine.mpe.stopLiveThru() }
     }
 
@@ -1079,6 +1186,7 @@ final class MIDIInput {
     /// every source reconnected. The keys held on the old port end first, so nothing hangs.
     func setMIDI2(_ on: Bool) {
         guard on != midi2Enabled else { return }
+        selectZetaInput(nil)
         engine.mpe.stopLiveThru()
         midi2Enabled = on
         UserDefaults.standard.set(on, forKey: Self.midi2Key)
@@ -1281,6 +1389,7 @@ final class MIDIInput {
         for source in sources where !present.contains(source.id) { sceneInbox.disconnect(source.id) }
         sourceNames = names
         sources = found
+        if let zetaInput, !hardware.contains(zetaInput) { selectZetaInput(nil) }
         mpeInputs = hardware
         if let pair = engine.mpe.livePair, !hardware.contains(pair.input) { engine.mpe.stopLiveThru() }
         applyClockSource()
@@ -1332,10 +1441,16 @@ final class MIDIInput {
         var drainUnheard = false
         /// One MIDI 1.0 channel message into the controls or the live instrument; `normalized` is
         /// a controller's value at its full resolution.
-        func play(_ status: UInt8, _ data1: UInt8, _ data2: UInt8, normalized: Double, owner: UInt64 = 0) {
+        func play(_ status: UInt8, _ data1: UInt8, _ data2: UInt8, normalized: Double, owner: UInt64 = 0,
+                  wireSource: UInt64? = nil) {
             // All Sound Off, Reset All Controllers and All Notes Off are never learned.
             if status & 0xF0 == 0xB0, data1 != 120, data1 != 121, data1 != 123 {
                 let control = MIDIControl(channel: status & 0x0F, number: data1)
+                // A vertical glide is expression, even if a different device
+                // mapped this channel and CC. Explicit Learn modes take priority.
+                if data1 == MPEZone.slideController, let wireSource,
+                   !inbox.learningParameters, !sceneButtons.isLearning,
+                   router.playZetaSlide(source: wireSource, channel: status & 15, value: data2) { return }
                 if let endpoint {
                     let button = SceneMIDIButtons.Button(source: endpoint, control: control)
                     if inbox.learningParameters {
@@ -1352,9 +1467,11 @@ final class MIDIInput {
                 // A controller the song does not map plays the live instrument — the mod
                 // wheel, expression, a filter knob — and a take records it. The sustain
                 // pedal always plays: it holds the live instrument's notes (S-16b).
-                if inbox.playsLive(control, value: data2) { router.receive(source: source, status: status, data1, data2) }
+                if inbox.playsLive(control, value: data2) {
+                    router.receive(source: source, status: status, data1, data2, wireSource: wireSource)
+                }
             } else if inbox.playsLive(status: status, data1, data2) {
-                router.receive(source: source, status: status, data1, data2, noteOwner: owner)
+                router.receive(source: source, status: status, data1, data2, noteOwner: owner, wireSource: wireSource)
             }
         }
         for packet in list.unsafeSequence() {
@@ -1377,7 +1494,9 @@ final class MIDIInput {
                     let status = UInt8((word >> 16) & 0xFF), data1 = UInt8((word >> 8) & 0x7F), data2 = UInt8(word & 0x7F)
                     router.recordOriginal(source: originalSource, time: packet.pointee.timeStamp,
                                           group: UInt8((word >> 24) & 15), status: status, data1, data2)
-                    play(status, data1, data2, normalized: Double(data2) / 127)
+                    let group = (word >> 24) & 15
+                    play(status, data1, data2, normalized: Double(data2) / 127,
+                         wireSource: group == 0 ? originalSource : nil)
                 } else if type == 0x4, i + 1 < words.count, let message = UMP.Message(word, words[i + 1]) {
                     router.recordOriginalMIDI2(source: originalSource, time: packet.pointee.timeStamp,
                                                first: word, second: words[i + 1])

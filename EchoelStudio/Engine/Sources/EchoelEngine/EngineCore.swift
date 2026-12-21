@@ -99,6 +99,7 @@ public final class EngineCore: @unchecked Sendable {
     private enum LiveEvent: Sendable {
         case midi(slot: Int, status: UInt8, pitch: UInt8, value: UInt8, owner: UInt64, source: UInt8)
         case resetVideoSource(source: UInt8)
+        case silenceZetaMember(slot: Int, channel: UInt8)
         case expression(slot: Int, pitch: UInt8, owner: UInt64, NoteExpression)
     }
     private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0, source: 0))
@@ -971,6 +972,12 @@ public final class EngineCore: @unchecked Sendable {
         playLive(slot: slot, status: status, data1, data2, noteOwner: noteOwner, source: 0)
     }
 
+    /// UI only. Targets are installed once and the synth publishes one atomic word.
+    public func zetaReading(slot: Int) -> (frequency: Float, morph: Float)? {
+        guard slot >= 0, slot < slotCapacity else { return nil }
+        return (tableTargets[slot] as? any ZetaReadingSource)?.zetaReading
+    }
+
     /// The latest source cursor of a video pad, before hardware output latency.
     /// The sampler targets were installed once in init. Only their atomic cursors are read.
     public func videoPadPosition(slot: Int) -> (index: Int, frame: Int)? {
@@ -990,6 +997,15 @@ public final class EngineCore: @unchecked Sendable {
         guard slot >= 0, slot < slotCapacity, slot <= 0xFF else { return }
         let event = LiveEvent.midi(slot: slot, status: status, pitch: data1 & 0x7F, value: data2 & 0x7F, owner: noteOwner, source: source)
         if !live.push(event) { liveDropped.store(true, ordering: .releasing) }
+    }
+
+    /// All Sound Off reaches release tails even when the controller has no
+    /// held key. It never uses the instrument-wide panic or affects score notes.
+    func silenceZetaMember(slot: Int, channel: UInt8) {
+        guard slot >= 0, slot < slotCapacity, channel < 16 else { return }
+        if !live.push(.silenceZetaMember(slot: slot, channel: channel)) {
+            liveDropped.store(true, ordering: .releasing)
+        }
     }
 
     /// Same serialized producer as `playLive`. Dropping a bend does not strand a note.
@@ -2187,6 +2203,12 @@ public final class EngineCore: @unchecked Sendable {
                 kernel(slot, deviceIndices[slot])?.applyLiveNoteExpression(expression, pitch: pitch, owner: owner)
                 continue
             }
+            if case let .silenceZetaMember(slot, channel) = event {
+                if devices[slot] == .synth {
+                    kernel(slot, deviceIndices[slot])?.silenceZetaMember(channel: channel)
+                }
+                continue
+            }
             if case let .resetVideoSource(source) = event {
                 for slot in 0..<slotCapacity where devices[slot] == .sampler {
                     sampleTargets[slot]?.resetVideoPadSource(source)
@@ -2196,6 +2218,21 @@ public final class EngineCore: @unchecked Sendable {
             guard case let .midi(slot, status, pitch, value, owner, source) = event else { continue }
             let kind = status & 0xF0
             let released = kind == 0x80 || (kind == 0x90 && value == 0)
+            // A member is already addressed. Never collapse a unison into the shared
+            // key mask, send it through the output allocator or release a replacement
+            // plug-in. A route change may leave one last release in flight.
+            if ZetaMember.isOwner(owner) {
+                guard devices[slot] == .synth, let synth = kernel(slot, deviceIndices[slot]) else { continue }
+                if released {
+                    soundingNotes.setMember(slot, channel: status & 15, down: false)
+                    synth.liveNoteOff(pitch: pitch, owner: owner, lift: value)
+                } else if kind == 0x90 && !arps.isOn(slot) {
+                    if stoppedAt != nil { liveSinceStop[slot] = true }
+                    soundingNotes.setMember(slot, channel: status & 15, down: true)
+                    synth.liveNoteOn(pitch: pitch, velocity: value, owner: owner)
+                }
+                continue
+            }
             // A key that reached the instrument itself before its track began to arpeggiate: its
             // release goes to the instrument and the note out too, or that note sounds on.
             let reachedDirectly = released && soundingNotes.isLive(slot, pitch)

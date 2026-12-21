@@ -230,11 +230,11 @@ final class ProjectLibraryTests: XCTestCase {
         try spare.write(to: previous)
         var future = editor
         var synth = Track(name: "New instrument", kind: .instrument)
-        synth.instrument.values["synth.engine"] = 11
+        synth.instrument.values["synth.engine"] = 12
         future.tracks.append(synth)
         let bytes = try ProjectCodec.encode(future)
         try bytes.write(to: document, options: .atomic)
-        let expected = ProjectCodec.DecodeError.needsNewerBuild(field: "synth.engine", name: "11")
+        let expected = ProjectCodec.DecodeError.needsNewerBuild(field: "synth.engine", name: "12")
         XCTAssertThrowsError(try library.read(url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
         XCTAssertThrowsError(try library.readRecovering(url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }
         XCTAssertThrowsError(try library.write(editor, to: url)) { XCTAssertEqual($0 as? ProjectCodec.DecodeError, expected) }

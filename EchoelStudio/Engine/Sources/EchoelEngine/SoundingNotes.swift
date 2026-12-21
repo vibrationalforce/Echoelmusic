@@ -11,6 +11,8 @@ final class SoundingNotes {
         /// Pitches a live note-on put into the instrument and no live note-off has ended.
         var liveLow: UInt64 = 0
         var liveHigh: UInt64 = 0
+        /// Independent lower-zone members can hold the same pitch as another key.
+        var liveMembers: UInt16 = 0
         /// Pitches the sequencer started and has not ended: what it still owes a note-off for.
         var owedLow: UInt64 = 0
         var owedHigh: UInt64 = 0
@@ -62,11 +64,18 @@ final class SoundingNotes {
         return note < 64 ? slots[slot].liveLow & bit != 0 : slots[slot].liveHigh & bit != 0
     }
 
+    func setMember(_ slot: Int, channel: UInt8, down: Bool) {
+        guard slot >= 0, slot < count, channel > 0, channel < 16 else { return }
+        let bit = UInt16(1) << channel
+        if down { slots[slot].liveMembers |= bit } else { slots[slot].liveMembers &= ~bit }
+    }
+
     /// A live all notes off (123) or all sound off (120): no live key holds anything there.
     func liveCleared(_ slot: Int) {
         guard slot >= 0, slot < count else { return }
         slots[slot].liveLow = 0
         slots[slot].liveHigh = 0
+        slots[slot].liveMembers = 0
     }
 
     /// The live sustain pedal went down or up. Up lets every parked note go, so nothing is parked.
@@ -135,7 +144,7 @@ final class SoundingNotes {
     func keepsLiveNotes(_ slot: Int) -> Bool {
         guard slot >= 0, slot < count else { return false }
         let state = slots[slot]
-        let held = state.liveLow != 0 || state.liveHigh != 0
+        let held = state.liveLow != 0 || state.liveHigh != 0 || state.liveMembers != 0
         let owes = state.owedLow != 0 || state.owedHigh != 0
         return held && !state.sequencerMoved && !(state.livePedal && (owes || state.parkedUnderPedal))
     }

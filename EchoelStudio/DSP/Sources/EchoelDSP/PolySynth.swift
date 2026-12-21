@@ -91,6 +91,14 @@ public struct SynthVoice: Sendable {
     var source: EngineSource
     var filter: SVFilter
     var ladder: LadderFilter
+    // The Zeta difference signal passes through the same filter and envelope as the centre.
+    // Keeping separate states lets every other engine retain its original mono signal path.
+    private var sideFilter: SVFilter
+    private var sideLadder: LadderFilter
+    private var sideOnsetLow: Float = 0
+    private var releaseScale: Float = 1
+    fileprivate var zetaHz: Float = 0
+    fileprivate var zetaMorph: Float { character }
     var ampEnvelope: Envelope
     var filterEnvelope: Envelope
     private var increment: Float = 0
@@ -165,6 +173,8 @@ public struct SynthVoice: Sendable {
         characterPole = Self.pole(Self.characterGlide, sampleRate)
         filter = SVFilter(mode: patch.filterMode, cutoff: patch.cutoff, resonance: patch.resonance, sampleRate: sampleRate)
         ladder = LadderFilter(cutoff: patch.cutoff, resonance: patch.resonance, sampleRate: sampleRate)
+        sideFilter = filter
+        sideLadder = ladder
         ampEnvelope = Envelope(settings: patch.ampEnvelope, sampleRate: sampleRate)
         filterEnvelope = Envelope(settings: patch.filterEnvelope, sampleRate: sampleRate)
         oscillator.waveform = patch.waveform
@@ -189,6 +199,10 @@ public struct SynthVoice: Sendable {
     mutating func start(pitch: UInt8, velocity: UInt8, order: UInt64, sampleRate: Float, patch: SynthPatch,
                         temperament: Temperament = .standard) {
         let wasSilent = !ampEnvelope.isActive
+        if releaseScale != 1 {
+            releaseScale = 1
+            ampEnvelope.update(patch.ampEnvelope)
+        }
         onsetMix = Self.clampedLevel(patch.onsetSoftness ?? 0)
         onsetStep = onsetMix * onsetFadePerSample
         onsetLow = wasSilent ? 0 : lastEnvelopeSample
@@ -206,6 +220,9 @@ public struct SynthVoice: Sendable {
             source.reset()
             filter.reset()
             ladder.reset()
+            sideFilter.reset()
+            sideLadder.reset()
+            sideOnsetLow = 0
             // A fresh note starts where the patch is; only a sounding note glides.
             cutoffOctaves = Self.octaves(patch.cutoff)
             resonance = Self.clampedResonance(patch.resonance)
@@ -270,6 +287,18 @@ public struct SynthVoice: Sendable {
         isPedalled = true
     }
 
+    /// Faster Lift shortens only this finger's release, down to a quarter of the
+    /// patch time. Keep that ratio through automation and restore it on retrigger.
+    fileprivate mutating func release(lift: UInt8, patch: SynthPatch) {
+        if lift > 0, patch.engine == .zeta {
+            releaseScale = exp2f(-2 * Float(Swift.min(lift, 127)) / 127)
+            var settings = patch.ampEnvelope
+            settings.release *= releaseScale
+            ampEnvelope.update(settings)
+        }
+        release()
+    }
+
     mutating func release() {
         isHeld = false
         isPedalled = false
@@ -287,7 +316,15 @@ public struct SynthVoice: Sendable {
     mutating func apply(_ patch: SynthPatch) {
         oscillator.waveform = patch.waveform
         filter.mode = patch.filterMode
-        ampEnvelope.update(patch.ampEnvelope)
+        sideFilter.mode = patch.filterMode
+        if patch.engine != .zeta {
+            sideFilter.reset()
+            sideLadder.reset()
+            sideOnsetLow = 0
+        }
+        var amp = patch.ampEnvelope
+        amp.release *= releaseScale
+        ampEnvelope.update(amp)
         filterEnvelope.update(patch.filterEnvelope)
         controlCountdown = 0
     }
@@ -297,7 +334,8 @@ public struct SynthVoice: Sendable {
     /// `ratio`.
     @inline(__always)
     mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, patch: SynthPatch, table: WavetableView,
-                         pitch: [Float]? = nil, ratio: Float = 1) {
+                         pitch: [Float]? = nil, ratio: Float = 1,
+                         side: UnsafeMutableBufferPointer<Float>? = nil) {
         guard ampEnvelope.isActive else { return }
         let first = buffer.startIndex
         var amount = patch.filterEnvelopeAmount.isFinite ? Swift.min(Swift.max(patch.filterEnvelopeAmount, 0), 8) : 0
@@ -305,7 +343,12 @@ public struct SynthVoice: Sendable {
         let targetOctaves = Self.octaves(patch.cutoff) + noteBrightnessOctaves
         let targetResonance = Self.clampedResonance(patch.resonance)
         let targetLevel = Self.voiceLevel(patch) * notePressureGain
-        let targetCharacter = Self.clampedCharacter(patch.character)
+        let zeta = patch.engine == .zeta
+        // CC74 is centred at 64. Use each half of the travel to reach the corresponding
+        // endpoint from the current patch + body value. A finger never rewrites the song.
+        let base = Self.clampedCharacter(patch.character)
+        let slide = zeta && ZetaMember.isOwner(noteOwner) ? noteBrightnessOctaves * 0.5 : 0
+        let targetCharacter = base + slide * (slide < 0 ? base : 1 - base)
         let usesLadder = patch.filterModel == .ladder
         if patch.engine == .pluck { source.setPluckRing(decaySeconds: patch.ampEnvelope.decay, sustain: patch.ampEnvelope.sustain,
                                                              sampleRate: sampleRate) }
@@ -327,6 +370,15 @@ public struct SynthVoice: Sendable {
                     filter.setResonance(resonance)
                     filter.setCutoff(hz)
                 }
+                if zeta, side != nil {
+                    if usesLadder {
+                        sideLadder.setResonance(resonance)
+                        sideLadder.setCutoff(hz)
+                    } else {
+                        sideFilter.setResonance(resonance)
+                        sideFilter.setCutoff(hz)
+                    }
+                }
                 controlCountdown = Self.controlInterval
             }
             controlCountdown -= 1
@@ -345,7 +397,20 @@ public struct SynthVoice: Sendable {
             let bend = (pitch?[i - first] ?? ratio) * noteBend
             let tone = source.next(patch.engine, character: character, main: &oscillator, dt: increment * bend, table: table)
             let shaped = usesLadder ? ladder.process(tone) : filter.process(tone)
-            var sample = shaped * ampEnvelope.next()
+            let amplitude = ampEnvelope.next()
+            var sample = shaped * amplitude
+            if zeta {
+                zetaHz = increment * bend * sampleRate
+                if let side {
+                    let difference = source.zetaSide
+                    var wide = (usesLadder ? sideLadder.process(difference) : sideFilter.process(difference)) * amplitude
+                    if onsetMix > 0 {
+                        sideOnsetLow += onsetCoefficient * (wide - sideOnsetLow)
+                        wide += onsetMix * (sideOnsetLow - wide)
+                    }
+                    side[i] += wide * gain * level
+                }
+            }
             if onsetMix > 0 {
                 onsetLow += onsetCoefficient * (sample - onsetLow)
                 sample += onsetMix * (onsetLow - sample)
@@ -469,8 +534,8 @@ public struct PolySynth: Sendable {
 
     public mutating func noteOn(pitch: UInt8, velocity: UInt8, owner: UInt64) {
         guard pitch <= 127 else { return }
-        guard velocity > 0 else { noteOff(pitch: pitch); return }
-        if let held = slideVoice(for: pitch) {
+        guard velocity > 0 else { noteOff(pitch: pitch, owner: owner); return }
+        if !ZetaMember.isOwner(owner), let held = slideVoice(for: pitch) {
             voices[held].assignNoteOwner(owner)
             voices[held].slide(to: pitch, velocity: velocity, order: nextOrder, sampleRate: sampleRate, patch: patch,
                                temperament: temperament)
@@ -478,7 +543,7 @@ public struct PolySynth: Sendable {
             lastStartClock = clock
             return
         }
-        let index = voiceIndex(for: pitch)
+        let index = voiceIndex(for: pitch, owner: owner)
         if activeVoiceCount == 0 {
             // Nothing sounds, and the engine renders nothing then: a wheel moved since the last
             // note is where this one starts, not a scoop or a fading vibrato over its first
@@ -503,6 +568,7 @@ public struct PolySynth: Sendable {
         guard patch.slide.isFinite, patch.slide > 0, lastStartClock != clock else { return nil }
         var newest: (index: Int, order: UInt64)?
         for (i, voice) in voices.enumerated() where voice.isActive && voice.isHeld {
+            if ZetaMember.isOwner(voice.noteOwner) { continue }
             if voice.pitch == pitch { return nil }
             if newest.map({ voice.startOrder > $0.order }) ?? true { newest = (i, voice.startOrder) }
         }
@@ -510,8 +576,30 @@ public struct PolySynth: Sendable {
     }
 
     public mutating func noteOff(pitch: UInt8) {
+        noteOff(pitch: pitch, owner: 0)
+    }
+
+    /// The lower zone owns its pedal and key lifetimes. An overlapping score note must
+    /// release independently even when key locking gives two fingers the same pitch.
+    public mutating func noteOff(pitch: UInt8, owner: UInt64, lift: UInt8 = 0) {
+        let member = ZetaMember.isOwner(owner)
         for i in voices.indices where voices[i].isHeld && voices[i].pitch == pitch {
+            if member {
+                if voices[i].noteOwner == owner { voices[i].release(lift: lift, patch: patch) }
+                continue
+            }
+            if ZetaMember.isOwner(voices[i].noteOwner) { continue }
             if isSustaining { voices[i].pedal() } else { voices[i].release() }
+        }
+    }
+
+    /// Lower-zone All Sound Off includes release tails and never touches score notes.
+    public mutating func silenceZetaMember(channel: UInt8) {
+        guard channel < 16 else { return }
+        let selected = ZetaMember.owner(channel: channel)
+        for i in voices.indices {
+            let owner = voices[i].noteOwner
+            if ZetaMember.isOwner(owner), channel == 0 || owner == selected { voices[i].silence() }
         }
     }
 
@@ -529,7 +617,8 @@ public struct PolySynth: Sendable {
             switch expression {
             case .pitchBend(let value):
                 let centered = Float(Int64(value) - 0x8000_0000) / 2_147_483_648
-                voices[i].noteBendTarget = exp2f(centered * Self.bendRange / 12)
+                voices[i].noteBendTarget = ZetaMember.isOwner(owner)
+                    ? ZetaMember.bendRatio(value) : exp2f(centered * Self.bendRange / 12)
             case .pressure(let value):
                 voices[i].notePressureGain = 1 + 0.41253754 * (Float(value) / Float(UInt32.max))
             case .brightness(let value):
@@ -609,9 +698,32 @@ public struct PolySynth: Sendable {
         vibratoPhase = 0
     }
 
-    /// Adds every sounding voice into `buffer`; the caller clears it first.
+    /// Render-thread observation only. The kernel publishes a single atomic copy to the UI.
+    public var zetaReading: (frequency: Float, morph: Float)? {
+        guard patch.engine == .zeta else { return nil }
+        var best: Int?
+        for i in voices.indices where voices[i].isActive {
+            if let previous = best {
+                if voices[previous].isHeld != voices[i].isHeld {
+                    if voices[previous].isHeld { continue }
+                } else if voices[i].startOrder < voices[previous].startOrder { continue }
+            }
+            best = i
+        }
+        guard let i = best, voices[i].zetaHz > 0 else { return nil }
+        return (voices[i].zetaHz, voices[i].zetaMorph)
+    }
+
+    /// Preserve the original mono entry point, including protocol witnesses.
     public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>) {
+        render(into: buffer, side: nil)
+    }
+
+    /// Add to caller-cleared mid and optional side. A short side destination falls back to mono.
+    public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>,
+                                side destination: UnsafeMutableBufferPointer<Float>?) {
         guard !buffer.isEmpty else { return }
+        let side = patch.engine == .zeta && (destination?.count ?? 0) >= buffer.count ? destination : nil
         clock &+= UInt64(buffer.count)
         let patch = self.patch
         let table = self.table
@@ -620,7 +732,7 @@ public struct PolySynth: Sendable {
             let ratio = bend
             voices.withUnsafeMutableBufferPointer { all in
                 for i in all.indices where all[i].isActive {
-                    all[i].render(into: buffer, patch: patch, table: table, ratio: ratio)
+                    all[i].render(into: buffer, patch: patch, table: table, ratio: ratio, side: side)
                 }
             }
             return
@@ -636,9 +748,15 @@ public struct PolySynth: Sendable {
             let curve = pitchCurve
             let offset = buffer.startIndex + done
             let piece = UnsafeMutableBufferPointer(rebasing: buffer[offset..<(offset + n)])
+            let width: UnsafeMutableBufferPointer<Float>?
+            if let side {
+                width = UnsafeMutableBufferPointer(rebasing: side[offset..<(offset + n)])
+            } else {
+                width = nil
+            }
             voices.withUnsafeMutableBufferPointer { all in
                 for i in all.indices where all[i].isActive {
-                    all[i].render(into: piece, patch: patch, table: table, pitch: curve)
+                    all[i].render(into: piece, patch: patch, table: table, pitch: curve, side: width)
                 }
             }
             done += n
@@ -678,12 +796,15 @@ public struct PolySynth: Sendable {
         return Swift.max(vibratoTarget, own)
     }
 
-    private func voiceIndex(for pitch: UInt8) -> Int {
+    private func voiceIndex(for pitch: UInt8, owner: UInt64) -> Int {
         var free: Int?
         var oldestReleased: (index: Int, order: UInt64)?
         var oldestHeld: (index: Int, order: UInt64)?
         for (i, voice) in voices.enumerated() {
-            if voice.isActive, voice.pitch == pitch { return i }
+            if voice.isActive, voice.pitch == pitch,
+               voice.noteOwner == owner || (!ZetaMember.isOwner(owner) && !ZetaMember.isOwner(voice.noteOwner)) {
+                return i
+            }
             if !voice.isActive {
                 if free == nil { free = i }
             } else if !voice.isHeld {

@@ -75,7 +75,7 @@ struct VideoPadControls: View {
                 }
             }
             DisclosureGroup("Space and body") {
-                VideoPadSpace(track: track, rhythm: rhythm)
+                InstrumentSpace(track: track, source: rhythm ? .rhythm : .video)
                     .id(track.id)
             }
         }
@@ -255,12 +255,16 @@ private struct VideoPadKey: View {
     }
 }
 
-private struct VideoPadSpace: View {
+/// One track object editor for the sampler pads and the Zeta spectrum.
+struct InstrumentSpace: View {
+    enum Source { case video, rhythm, zeta }
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
     @Environment(RecordController.self) private var recording
     let track: Track
-    let rhythm: Bool
+    let source: Source
+    private var rhythm: Bool { source == .rhythm }
+    private var zeta: Bool { source == .zeta }
     @State private var position = SpatialPosition.from(pan: 0)
     @State private var status: String?
 
@@ -273,13 +277,13 @@ private struct VideoPadSpace: View {
                 Text("Stereo pan")
                 PanControl(address: .pan(track.id))
             }
-            BodyMappingMenu(target: .pan(track.id), prompt: rhythm ? "Map body to stereo pan" : "Map body to pan and picture")
+            BodyMappingMenu(target: .pan(track.id), prompt: (rhythm || zeta) ? "Map body to stereo pan" : "Map body to pan and picture")
             if rhythm {
                 BodyMappingMenu(target: .volume(track.id), prompt: "Map body to percussion level")
             }
             ModulateMenu(owner: .track(track.id))
                 .frame(minHeight: Theme.Size.touch)
-            Text(rhythm
+            Text((rhythm || zeta)
                  ? "Connect a sensor in Body Source. Missing signals leave the original level and pan in place."
                  : "Choose Body Source to connect a sensor. An enabled pan mapping moves the local picture with the sound. Lost signals add no movement.")
                 .font(Theme.Font.caption)
@@ -291,9 +295,11 @@ private struct VideoPadSpace: View {
                 axis("Elevation", $position.elevation, -90...90, 1)
                 axis("Distance", $position.distance, 0...1, 0.01)
                 Button("Read position at playhead") { read() }
-                Button("Use last pad gesture") { gesture() }
-                    .disabled(engine.liveTrackID(in: store.project) != track.id)
-                    .accessibilityHint("Bend places the object left or right, slide sets height and pressure brings it closer.")
+                if !zeta {
+                    Button("Use last pad gesture") { gesture() }
+                        .disabled(engine.liveTrackID(in: store.project) != track.id)
+                        .accessibilityHint("Bend places the object left or right, slide sets height and pressure brings it closer.")
+                }
                 Button("Set static 3D position") { write(timed: false) }
                     .disabled(recording.isRecording)
                 Button("Write 3D point at playhead") { write(timed: true) }
@@ -302,10 +308,13 @@ private struct VideoPadSpace: View {
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.textSecondary)
                 if let status { Text(status).font(Theme.Font.caption) }
+            } else if zeta {
+                NoteText("Route the track directly to Master to place it as a 3D object.")
             }
         }
         .buttonStyle(ToolButtonStyle())
         .onAppear { read() }
+        .onChange(of: store.documentGeneration) { read() }
     }
 
     private func axis(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double) -> some View {
@@ -333,9 +342,14 @@ private struct VideoPadSpace: View {
 
     private func write(timed: Bool) {
         let project = store.project
-        guard let current = project.track(track.id), current.instrument.sample == track.instrument.sample,
-              VideoPadPlan.source(for: current, in: project) != nil
-                || WorldKit.isExpressive(track: current, in: project) else { return }
+        guard let current = project.track(track.id), current.output == nil, !recording.isRecording else { return }
+        if zeta {
+            guard current.instrument.isZeta else { return }
+        } else {
+            guard current.instrument.sample == track.instrument.sample,
+                  VideoPadPlan.source(for: current, in: project) != nil
+                    || WorldKit.isExpressive(track: current, in: project) else { return }
+        }
         let tick = timed ? engine.playheadTick(in: project) : nil
         let commands = project.spatialCommands(track: track.id, position: position, at: tick)
         do {

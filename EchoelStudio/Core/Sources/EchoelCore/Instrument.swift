@@ -75,6 +75,12 @@ public struct InstrumentSettings: Codable, Equatable, Sendable {
         if let slices, !slices.isEmpty { try c.encode(slices, forKey: .slices) }
     }
 
+    /// The selected sound, independent of which starting preset the player last used.
+    /// A synth's settings persist while a track plays another device.
+    public var isZeta: Bool {
+        device == .synth && value(.engine) == Double(SynthParameter.zetaEngineIndex)
+    }
+
     /// The wavetable's file while the synth plays its wavetable engine: what is heard. Nil otherwise.
     public var heardWavetable: MediaID? {
         guard device == .synth, let wavetable,
@@ -201,9 +207,9 @@ public struct SynthParameter: Sendable, Equatable {
             case .release: SynthParameter("synth.release", "Release", .seconds, 0.001...10, 0.25, .exponential)
             case .level: SynthParameter("synth.level", "Level", .amount, 0...1, 0.25, .linear)
             // The engine stores the index of its choice: a new engine goes at the end.
-            case .engine: SynthParameter("synth.engine", "Engine", .choice, 0...10, 0, .stepped,
+            case .engine: SynthParameter("synth.engine", "Engine", .choice, 0...11, 0, .stepped,
                                          choices: ["Classic", "Supersaw", "FM", "Sub", "Morph", "Mallet", "DDSP", "Choir",
-                                                   "Pluck", "Wavetable", "Texture"])
+                                                   "Pluck", "Wavetable", "Texture", "Echoel Zeta"])
             case .character: SynthParameter("synth.character", "Character", .amount, 0...1, 0.5, .linear)
             case .filter: SynthParameter("synth.filter", "Filter", .choice, 0...1, 0, .stepped, choices: ["Clean", "Ladder"])
             // The vibrato with the modulation wheel at rest (W12): what a route moves with the pulse.
@@ -265,6 +271,8 @@ public struct SynthParameter: Sendable, Equatable {
     public static let textureRows: [SynthParameter] = [textureRule, textureDensity, textureRate, textureSeed]
     /// The `synth.engine` index of the texture engine.
     public static let textureEngineIndex = 10
+    /// The stored engine index for Echoel Zeta. Character sweeps from harmonic to zeta ratios.
+    public static let zetaEngineIndex = 11
     /// The `synth.engine` index of the DDSP engine, the only one that hears `ddspProfile`.
     public static let ddspEngineIndex = 6
 
@@ -436,6 +444,20 @@ public struct InstrumentPreset: Sendable, Equatable {
 
     public static let initial = InstrumentPreset("Init")
 
+    /// A defined strike with a sustained tail for pressure and slide on held notes.
+    public static let zeta = InstrumentPreset("Echoel Zeta", family: .keys, [
+        .engine: Double(SynthParameter.zetaEngineIndex), .character: 1,
+        .cutoff: 5_200, .resonance: 0.09, .filterAmount: 1.4, .filterDecay: 0.18,
+        .attack: 0.004, .decay: 0.82, .sustain: 0.32, .release: 0.58, .level: 0.24
+    ])
+
+    /// A slower swell with room for modulation in either direction.
+    public static let zetaVeil = InstrumentPreset("Zeta Veil", family: .pads, [
+        .engine: Double(SynthParameter.zetaEngineIndex), .character: 0.62,
+        .cutoff: 2_800, .resonance: 0.14, .filterAmount: 0.65, .filterDecay: 1.15,
+        .attack: 0.26, .decay: 1.3, .sustain: 0.76, .release: 1.45, .level: 0.19
+    ])
+
     public static let all: [InstrumentPreset] = [
         initial,
         InstrumentPreset("Pluck", family: .keys, [.waveform: 1, .cutoff: 400, .resonance: 0.35, .filterAmount: 4.5, .filterDecay: 0.2,
@@ -480,6 +502,7 @@ public struct InstrumentPreset: Sendable, Equatable {
                                           .filterAmount: 3.2, .filterDecay: 0.045, .attack: 0.001, .decay: 0.075,
                                           .sustain: 0.08, .release: 0.018, .level: 0.34, .accent: 0.3,
                                           .onsetSoftness: 0.7]),
+        zeta, zetaVeil,
     ]
 
     public static func named(_ name: String) -> InstrumentPreset? {

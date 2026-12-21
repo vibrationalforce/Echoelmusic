@@ -49,7 +49,7 @@ extension SynthParameter.Name {
             patch.filterEnvelope.release = v
         case .level: patch.level = v
         case .engine:
-            switch Int(value.rounded()) {
+            switch value.rounded() {
             case 1: patch.engine = .supersaw
             case 2: patch.engine = .fm
             case 3: patch.engine = .sub
@@ -60,6 +60,7 @@ extension SynthParameter.Name {
             case 8: patch.engine = .pluck
             case 9: patch.engine = .wavetable
             case 10: patch.engine = .texture
+            case 11: patch.engine = .zeta
             default: patch.engine = .classic
             }
         case .character: patch.character = v
