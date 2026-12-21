@@ -85,7 +85,7 @@ final class AudioEngine {
     @ObservationIgnored private var wantsAudio = false
     /// The input was asked for (an armed audio track, a track monitoring its input) and not
     /// closed since. Every rebuild opens it again, so a recovery never drops it without a word.
-    @ObservationIgnored private var wantsInput = false
+    private var wantsInput = false
     @ObservationIgnored private var isInBackground = false
     @ObservationIgnored private var recovery = AudioRecoveryPolicy()
     @ObservationIgnored private var retryTask: Task<Void, Never>?
@@ -655,6 +655,7 @@ final class AudioEngine {
                     self.step("engine: interruption ended", [("buffers", self.renderedBuffers)])
                     if restart { self.play() }
                     else if options.contains(.shouldResume) { self.resume(after: "interruption ended") }
+                    self.closeTemporaryInput()
                 default: break
                 }
             }
@@ -1189,7 +1190,7 @@ final class AudioEngine {
     func startVoiceInput(id: UInt64, while stillNeeded: () -> Bool) async -> Bool {
         let document = documentGeneration()
         let breaks = outputBreaks
-        func valid() -> Bool {
+        @MainActor func valid() -> Bool {
             inputLease.holds(.voice, id: id) && !Task.isCancelled && voiceCapture == nil &&
                 documentGeneration() == document && !streamReserved && take == nil &&
                 hasRecordingIntent?() != true && stillNeeded()

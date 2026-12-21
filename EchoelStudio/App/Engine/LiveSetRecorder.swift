@@ -115,13 +115,14 @@ final class LiveSetRecorder {
                     try LiveSetDisk.prepare(layout: layout, root: root, requireTwoHours: requireTwoHours)
                 }.value
                 guard !self.stopping, let engine, engine.liveInputReserved, engine.liveSetInput === source,
-                      engine.canOpenInputNow, Self.usbInput?.uid == id else {
+                      engine.hasRecordingIntent?() != true, engine.canOpenInputNow, Self.usbInput?.uid == id else {
                     throw LiveSetDisk.Issue.inputChanged
                 }
                 let result = await LiveSetDisk.capture(layout: layout, folder: url, buffer: buffer,
+                    checkArchive: requireTwoHours,
                     begin: { [weak self, weak engine] in
                         guard let self, let engine, !self.stopping, engine.liveInputReserved,
-                              engine.liveSetInput === source,
+                              engine.hasRecordingIntent?() != true, engine.liveSetInput === source,
                               engine.canOpenInputNow, Self.usbInput?.uid == id,
                               source.start(buffer) else { return false }
                         self.ring = buffer
@@ -204,6 +205,7 @@ private enum LiveSetDisk {
     }
 
     static func capture(layout: LiveSetArchive.Layout, folder: URL, buffer: LiveInputRing,
+                        checkArchive: Bool,
                         begin: @MainActor @Sendable () -> Bool,
                         reason: @MainActor @Sendable () -> String?) async -> Result {
         var complete: Int64 = 0
@@ -253,8 +255,18 @@ private enum LiveSetDisk {
             complete = archive.sealedFrames
             if complete == 0 { return Result(frames: 0, message: "\(note) No audio saved.", failed: true) }
             let duration = complete / Int64(layout.rate)
-            return Result(frames: complete, message: "\(note) Saved \(duration) s in \(archive.partCount) parts.",
-                          failed: issue != nil)
+            var summary = "\(note) Saved \(duration) s in \(archive.partCount) parts."
+            if checkArchive {
+                do {
+                    try archive.verifyClosedFiles(expectedReason: note)
+                    summary += " File lengths, headers and part offsets checked."
+                } catch {
+                    return Result(frames: complete,
+                                  message: "\(note) Archive check failed. Keep the files and inspect the parts.",
+                                  failed: true)
+                }
+            }
+            return Result(frames: complete, message: summary, failed: issue != nil)
         } catch {
             buffer.stop()
             return Result(frames: complete,

@@ -11,6 +11,7 @@ struct LiveSetView: View {
     @State private var selected = Set<Int>()
     @State private var stereo = true
     @State private var requireTwoHours = false
+    @State private var inspection: Task<Void, Never>?
 
     private var set: LiveSetRecorder { engine.liveSet }
     private var width: Int { stereo ? 2 : 1 }
@@ -31,8 +32,11 @@ struct LiveSetView: View {
                     if !set.busy {
                         Button(set.opening ? "Opening…" : "Check USB inputs") {
                             selected.removeAll()
-                            Task {
+                            inspection?.cancel()
+                            inspection = Task { @MainActor in
+                                guard !Task.isCancelled else { return }
                                 await set.inspect(engine)
+                                guard !Task.isCancelled else { return }
                                 if set.available == 1 { stereo = false }
                             }
                         }
@@ -70,7 +74,11 @@ struct LiveSetView: View {
             .navigationTitle("Live Set")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onDisappear { set.leave(engine) }
+            .onDisappear {
+                inspection?.cancel()
+                inspection = nil
+                set.leave(engine)
+            }
         }
         .preferredColorScheme(.dark)
     }

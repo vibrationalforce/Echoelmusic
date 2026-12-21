@@ -116,6 +116,60 @@ public final class LiveSetArchive {
         }
     }
 
+    /// Reopen only this writer's own files on its worker after closing. The writer's
+    /// counts, layout and generated names are authoritative, never paths from JSON.
+    /// No PCM is loaded. A valid header alone cannot establish sound or clock quality.
+    public func verifyClosedFiles(expectedReason: String) throws {
+        guard closed, current == nil, partCount > 0 else { throw Failure.closed }
+        let manager = FileManager.default
+        let decoder = JSONDecoder()
+        func read<T: Decodable>(_ type: T.Type, at file: URL) throws -> T {
+            let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard info.isRegularFile == true, info.isSymbolicLink != true else { throw Failure.invalidBlock }
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            guard let bytes = try handle.read(upToCount: 65_537), bytes.count <= 65_536,
+                  try handle.seekToEnd() == UInt64(bytes.count) else { throw Failure.invalidBlock }
+            return try decoder.decode(type, from: bytes)
+        }
+        let stored = try read(Layout.self, at: folder.appendingPathComponent("layout.json"))
+        let end = try read(End.self, at: folder.appendingPathComponent("end.json"))
+        guard stored == layout, end.frames == sealedFrames, end.parts == partCount,
+              end.reason == expectedReason else { throw Failure.invalidBlock }
+        let entries = try manager.contentsOfDirectory(atPath: folder.path)
+        guard !entries.contains(where: { $0.hasSuffix(".partial") }),
+              entries.filter({ $0.hasPrefix("Part-") }).count == partCount else { throw Failure.invalidBlock }
+        let files = stride(from: 0, to: layout.inputs.count, by: layout.width).map { trackName(at: $0) }
+        var position: Int64 = 0
+        for number in 1...partCount {
+            let dir = folder.appendingPathComponent(String(format: "Part-%06d", number), isDirectory: true)
+            let info = try dir.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard info.isDirectory == true, info.isSymbolicLink != true else { throw Failure.invalidBlock }
+            let part = try read(Part.self, at: dir.appendingPathComponent("part.json"))
+            let frames = Int(min(Int64(layout.partFrames), sealedFrames - position))
+            guard frames > 0, part.startFrame == position, part.frames == frames,
+                  part.files == files else { throw Failure.invalidBlock }
+            let prefix = header(frames: frames)
+            let size = UInt64(prefix.count + frames * layout.width * 4)
+            for name in files {
+                let url = dir.appendingPathComponent(name)
+                let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard attributes.isRegularFile == true, attributes.isSymbolicLink != true else { throw Failure.invalidBlock }
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                guard try handle.read(upToCount: prefix.count) == prefix,
+                      try handle.seekToEnd() == size else { throw Failure.invalidBlock }
+            }
+            position += Int64(frames)
+        }
+        guard position == sealedFrames else { throw Failure.invalidBlock }
+    }
+
+    private func trackName(at offset: Int) -> String {
+        let suffix = layout.stereo ? "-\(layout.inputs[offset + 1])" : ""
+        return "In-\(layout.inputs[offset])\(suffix).wav"
+    }
+
     private func abandon() {
         for track in tracks { try? track.close() }
         tracks.removeAll()
@@ -127,8 +181,7 @@ public final class LiveSetArchive {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         current = url
         for offset in stride(from: 0, to: layout.inputs.count, by: layout.width) {
-            let suffix = layout.stereo ? "-\(layout.inputs[offset + 1])" : ""
-            let name = "In-\(layout.inputs[offset])\(suffix).wav"
+            let name = trackName(at: offset)
             let path = url.appendingPathComponent(name)
             try header(frames: 0).write(to: path, options: .withoutOverwriting)
             let track = try FileHandle(forWritingTo: path)

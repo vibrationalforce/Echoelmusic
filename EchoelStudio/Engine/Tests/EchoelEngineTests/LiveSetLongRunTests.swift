@@ -34,6 +34,7 @@ final class LiveSetLongRunTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("end.json").path))
         try archive.finish(reason: "Stopped")
 
+        try archive.verifyClosedFiles(expectedReason: "Stopped")
         var cursor: Int64 = 0
         for number in 1...parts {
             let dir = folder.appendingPathComponent(String(format: "Part-%06d", number))
@@ -137,5 +138,39 @@ final class LiveSetLongRunTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testOnDeviceVerificationRejectsBrokenFilesAndWrongPartOffsets() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let layout = try Archive.Layout(rate: 48_000, inputs: [3, 4, 9, 10, 11, 12], stereo: true)
+        let archive = try Archive(folder: folder, layout: layout)
+        let block = [Float](repeating: 0.125, count: 6 * 512)
+        try block.withUnsafeBufferPointer { try archive.write($0) }
+        XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
+        try archive.finish(reason: "Stopped")
+        try archive.verifyClosedFiles(expectedReason: "Stopped")
+        XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Interrupted"))
+        let dir = folder.appendingPathComponent("Part-000001")
+        let path = dir.appendingPathComponent("In-11-12.wav")
+        let good = try Data(contentsOf: path)
+        var damaged = good
+        damaged[0] = 0
+        try damaged.write(to: path)
+        XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
+        try Data(good.dropLast()).write(to: path)
+        XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
+        try good.write(to: path)
+        try archive.verifyClosedFiles(expectedReason: "Stopped")
+        let manifest = dir.appendingPathComponent("part.json")
+        let prior = try Data(contentsOf: manifest)
+        var values = try XCTUnwrap(JSONSerialization.jsonObject(with: prior) as? [String: Any])
+        values["startFrame"] = 1
+        try JSONSerialization.data(withJSONObject: values).write(to: manifest)
+        XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
+        try prior.write(to: manifest)
+        try archive.verifyClosedFiles(expectedReason: "Stopped")
+        try FileManager.default.removeItem(at: path)
+        XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
     }
 }

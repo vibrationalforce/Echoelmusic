@@ -71,7 +71,16 @@ final class VoiceSession {
         seconds = 0
         message = nil
         capture = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self else {
+                if engine.voiceInputID == owner { engine.stopVoiceInput() }
+                return
+            }
+            guard token == current else { return }
+            guard !Task.isCancelled, engine.voiceInputID == owner,
+                  store.documentGeneration == document, available() else {
+                cancel("The input or song changed. Please try again.")
+                return
+            }
             if locale != nil {
                 let allowed = await speech.authorize()
                 guard token == current else { return }
