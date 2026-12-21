@@ -62,6 +62,21 @@ final class OpenverseRecordingTests: XCTestCase {
         }
     }
 
+    func testDurationUsesMillisecondsAndRejectsLongTakesBeforeDownloading() throws {
+        func row(_ value: String) -> String {
+            record.replacingOccurrences(of: "\"mature\":false", with: "\"mature\":false,\"duration\":\(value)")
+        }
+        for invalid in ["0", "-1", "8001", "14117", "\"299\""] {
+            XCTAssertTrue(try decode([row(invalid)]).isEmpty)
+        }
+        let short = try decode([row("14117"), row("299")])
+        XCTAssertEqual(short.first?.durationMS, 299)
+        let boundary = try decode([row("8000")])
+        XCTAssertEqual(boundary.first?.durationMS, 8000)
+        let missing = try XCTUnwrap(decode([row("null")]).first)
+        XCTAssertNil(missing.durationMS)
+    }
+
     func testBrokenAndOversizedPagesAreNotEmptySearches() {
         XCTAssertThrowsError(try OpenverseRecording.results(from: Data("{}".utf8)))
         let data = Data(repeating: 32, count: OpenverseRecording.searchLimit) + Data("{\"results\":[]}".utf8)

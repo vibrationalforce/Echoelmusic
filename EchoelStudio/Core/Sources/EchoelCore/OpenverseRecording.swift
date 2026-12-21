@@ -8,6 +8,8 @@ public struct OpenverseRecording: Identifiable, Hashable, Sendable {
     public let creator: String
     public let sourceURL: URL
     public let downloadURL: URL
+    /// Openverse returns milliseconds. The decoder independently enforces the limit.
+    public let durationMS: Int?
     private static let deed = "https://creativecommons.org/publicdomain/zero/1.0/"
 
     public var attribution: String {
@@ -67,9 +69,13 @@ public struct OpenverseRecording: Identifiable, Hashable, Sendable {
         let title, creator, source, license, license_version, license_url: String
         let foreign_landing_url, url: String
         let mature: Bool
+        let duration: Int?
     }
 
     private init?(_ row: Row) {
+        // Skip known overlong results before contacting the preview host. Older
+        // exported result sets may omit this field or report null.
+        if let duration = row.duration, !(1...8_000).contains(duration) { return nil }
         guard row.source == "freesound", !row.mature,
               row.license == "cc0", row.license_version == "1.0", row.license_url == Self.deed,
               let name = Self.label(row.title), let author = Self.label(row.creator),
@@ -89,6 +95,7 @@ public struct OpenverseRecording: Identifiable, Hashable, Sendable {
         creator = author
         sourceURL = page
         downloadURL = media
+        durationMS = row.duration
     }
 
     private static func label(_ value: String) -> String? {

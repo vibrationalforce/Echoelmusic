@@ -51,6 +51,9 @@ struct OpenversePicker: View {
 
     @ViewBuilder private func details(_ item: OpenverseRecording) -> some View {
         Text("\(item.title) · \(item.creator)").font(.headline)
+        if let duration = item.durationMS {
+            Text("Duration · \(duration) ms").font(.footnote).monospacedDigit()
+        }
         Link("Check CC0 on Freesound", destination: item.sourceURL)
         Text("Check the original license and permitted use. Only the MP3 preview is available here, up to 2 MiB and 8 seconds.")
             .font(.footnote)
