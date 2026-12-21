@@ -53,6 +53,45 @@ enum PollDelivery {
             wire.outgoing[index].reply(WatchTransportWire.encode(response))
         }
         precondition(first.action == .status)
+        if mode == "warm" {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let marker = directory.appendingPathComponent("watch-transport-warm.txt")
+            let arguments = CommandLine.arguments
+            precondition(WatchTransportProbe.start(remote, directory: directory,
+                                                   arguments: arguments + ["--verify-watch-transport"]) == nil)
+            guard let task = WatchTransportProbe.start(remote, directory: directory, arguments: arguments)
+            else { preconditionFailure("Missing status-only launch") }
+            defer { task.cancel() }
+            reply(to: 0)
+            try await waitFor { remote.pending == nil }
+            precondition(remote.warmReplies == 1 && remote.command(.play) == nil)
+            remote.refresh()
+            reply(to: 0)
+            try await waitFor { remote.probeMessages.filter { $0.hasPrefix("callback status") }.count == 2 }
+            precondition(remote.warmReplies == 1 && remote.pending == request(1).id)
+            let other = WatchTransportReply(id: request(1).id, result: .ready, lease: UUID(), playing: false)
+            wire.outgoing[1].reply(WatchTransportWire.encode(other))
+            try await waitFor { remote.pending == nil }
+            precondition(remote.warmReplies == 1)
+            remote.setActive(false)
+            precondition(remote.warmReplies == 0)
+            remote.setActive(true)
+            reply(to: 2)
+            try await waitFor { remote.pending == nil }
+            precondition(remote.warmReplies == 1 && !FileManager.default.fileExists(atPath: marker.path))
+            remote.refresh()
+            reply(to: 3)
+            try await waitFor { FileManager.default.fileExists(atPath: marker.path) }
+            let written = try String(contentsOf: marker, encoding: .utf8)
+            let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            precondition(written == arguments[3] && files == [marker.lastPathComponent])
+            precondition(remote.command(.play) == nil && remote.command(.stop) == nil)
+            precondition(wire.outgoing.count == 4 && (0..<4).allSatisfy { request($0).action == .status })
+            print("Passed Watch status-only warm-up, stale callback, lease change and disconnect")
+            return
+        }
         if mode.hasPrefix("command-") {
             var phone = WatchTransportGate()
             func status(_ index: Int, playing: Bool) -> WatchTransportReply {

@@ -27,6 +27,10 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
 
     #if WATCH_TRANSPORT_ACCEPTANCE
     @ObservationIgnored private let registrationOnly = ProcessInfo.processInfo.arguments.contains("--register-watch-transport")
+    // A simulator can report reachability before its peer can deliver any messages.
+    // In this separate launch the view may poll, but it can never issue Play or Stop.
+    @ObservationIgnored private let statusOnly = ProcessInfo.processInfo.arguments.contains("--warm-watch-transport")
+    @ObservationIgnored private(set) var warmReplies = 0
     @ObservationIgnored private(set) var probeMessages: [String] = []
     private func trace(_ event: String, _ request: WatchTransportRequest) {
         if probeMessages.count == 24 { probeMessages.removeFirst() }
@@ -71,6 +75,9 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
 
     @discardableResult
     func command(_ action: WatchTransportAction) -> UUID? {
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        guard !statusOnly, !registrationOnly else { return nil }
+        #endif
         guard action != .status, active, pending == nil, lease != nil, let playing,
               playing != (action == .play), let session, session.activationState == .activated,
               session.isReachable else { return nil }
@@ -172,6 +179,12 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
                 clearConnection("The iPhone did not confirm this command.")
                 return
             }
+            #if WATCH_TRANSPORT_ACCEPTANCE
+            // Only count timely, decoded replies to distinct outstanding polls on one lease.
+            if statusOnly && request.action == .status {
+                warmReplies = playing ? 0 : (self.lease == lease ? min(warmReplies + 1, 2) : 1)
+            }
+            #endif
             self.lease = lease
             self.playing = playing
             status = playing ? "Playing on iPhone" : "Stopped on iPhone"
@@ -208,6 +221,9 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     }
 
     private func clearConnection(_ message: String, keepingStatusDelivery: Bool = false) {
+        #if WATCH_TRANSPORT_ACCEPTANCE
+        warmReplies = 0
+        #endif
         if !keepingStatusDelivery { statusDelivery = nil }
         timeout?.cancel()
         timeout = nil
