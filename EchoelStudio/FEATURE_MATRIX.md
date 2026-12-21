@@ -191,7 +191,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-001 | **Eleven synth engines, drums, sampler** — Instrument öffnen, einen der Synths wählen, Drums oder Sampler spielen und Ton hören | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
+| ST-001 | **Synth engines including the Echoel Zeta draft, drums, sampler** — Instrument öffnen, einen der Synths wählen, Drums oder Sampler spielen und Ton hören | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 | ST-002 | **Bass design and articulation** — Auf Bass-Spur Artikulation und Klang einstellen, speichern und erneut abrufen | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LINUX_CI_PASS_ON_CANDIDATE` | `NONE` | `NEVER_TESTED_ON_RECORD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 
 ### bio (3)

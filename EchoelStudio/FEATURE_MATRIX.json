@@ -249,7 +249,7 @@
     {
       "id": "ST-001",
       "domain": "audio",
-      "feature": "Eleven synth engines, drums, sampler",
+      "feature": "Synth engines including the Echoel Zeta draft, drums, sampler",
       "musician_action": "Instrument öffnen, einen der Synths wählen, Drums oder Sampler spielen und Ton hören",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",

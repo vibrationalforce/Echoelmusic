@@ -1,5 +1,6 @@
 import EchoelCore
 import EchoelDSP
+import EchoelEngine
 import SwiftUI
 
 /// A slow, illustrative projection of the two channels, not an FFT. The last active
@@ -10,6 +11,11 @@ struct ZetaField: View {
     private var display = DisplayFlickerPreference()
     let track: TrackID
     let base: Float
+
+    init(track: TrackID, base: Float) {
+        self.track = track
+        self.base = base
+    }
 
     var body: some View {
         if display.holdsPicture() {
