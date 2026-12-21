@@ -1,0 +1,10 @@
+{
+  "duration": 6,
+  "cues": [
+    { "t": 0.125, "pick": { "role": "click" } },
+    { "t": 0.75, "pick": { "role": "hit" } },
+    { "t": 1.5, "pick": { "role": "whoosh" } },
+    { "t": 3, "pick": { "role": "riser" } },
+    { "t": 4, "pick": { "role": "chime" } }
+  ]
+}

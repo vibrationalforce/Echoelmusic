@@ -91,7 +91,7 @@ def main():
         inside.locator("#start").click();expect(inside.locator("#message")).to_contain_text("Rehearsing locally")
         inside.locator("#end").click()
         assert not outside, outside
-        # Same local entry resource, with the six whitelisted navigation requests observed at the boundary.
+        # Same local entry resource, with the whitelisted navigation requests observed at the boundary.
         native = ctx.new_page()
         native.add_init_script("window.routes=[];Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{echoelAction:{postMessage:id=>window.routes.push(id)}}}});")
         native.goto(origin)
@@ -118,8 +118,14 @@ def main():
             hit.locator("summary").click()
             hit.get_by_role("button", name="Film Director öffnen").click()
             assert native.evaluate("window.routes.at(-1)") == "film"
+        for prompt in ("Earshot", "Real SFX", "Openverse", "Geräusche", "sound effects"):
+            native.locator("#request").fill(prompt)
+            hit = native.locator("#knowledge-hits details").filter(has_text="Film Sound")
+            hit.locator("summary").click()
+            hit.get_by_role("button", name="Film Sound öffnen").click()
+            assert native.evaluate("window.routes.at(-1)") == "filmSound"
         assert not outside, outside
-        print(args.browser,"hosted & portable tools, bilingual search, draft, purchase gate, local rehearsal, collaboration and seven native route requests passed")
+        print(args.browser,"hosted & portable tools, bilingual search, draft, purchase gate, local rehearsal, collaboration and eight native route requests passed")
         browser.close()
 
 if __name__=="__main__":

@@ -447,6 +447,8 @@ public final class WAVWriter {
     public enum WriteError: Error, Equatable {
         /// The song is longer than one WAV file can hold (`WAVFile.maximumFrames`).
         case tooLong
+        /// A source note must be a single bounded, NUL-free UTF-8 string.
+        case invalidSourceNote
     }
 
     private let handle: FileHandle
@@ -503,10 +505,31 @@ public final class WAVWriter {
     /// Writes `cues` after the samples (the song's markers, `WAVFile.cues(for:sampleRate:)`), the
     /// sizes into the header, and closes the file.
     public func finish(cues: [WAVCue] = []) throws {
-        let tail = WAVFile.cueChunks(cues, frames: frameCount)
+        try finish(cues: cues, sourceNote: nil)
+    }
+
+    /// Keep a reviewed source with its PCM without changing the song document.
+    /// A RIFF INFO comment is independent of the timeline's cue labels.
+    public func finish(cues: [WAVCue] = [], sourceNote: String?) throws {
+        var tail = WAVFile.cueChunks(cues, frames: frameCount)
+        if let sourceNote, !sourceNote.isEmpty {
+            guard sourceNote.utf8.count <= 4_096, !sourceNote.utf8.contains(0) else {
+                throw WriteError.invalidSourceNote
+            }
+            let size = sourceNote.utf8.count + 1
+            tail.append(contentsOf: "LIST".utf8)
+            WAVFile.append(UInt32(12 + size + size % 2), to: &tail)
+            tail.append(contentsOf: "INFOICMT".utf8)
+            WAVFile.append(UInt32(size), to: &tail)
+            tail.append(contentsOf: sourceNote.utf8)
+            tail.append(0)
+            if size % 2 == 1 { tail.append(0) }
+        }
         let dataSize = frameCount * channels * (bitDepth.rawValue / 8)
         var trailing = 0
         if !tail.isEmpty {
+            guard WAVFile.headerLength(bitDepth) - 8 + dataSize + dataSize % 2 + tail.count <= Int(UInt32.max)
+            else { throw WriteError.tooLong }
             try handle.seekToEnd()
             // A chunk starts on an even byte: an odd sample block is padded first.
             if dataSize % 2 == 1 { try handle.write(contentsOf: Data([0])) }

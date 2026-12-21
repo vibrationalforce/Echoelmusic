@@ -132,7 +132,7 @@ struct FilmSoundAsset: Identifiable, Sendable {
                     }
                 }
             }
-            try writer.finish()
+            try writer.finish(sourceNote: credit)
             try Task.checkCancellation()
             return AudioFileImport.Imported(file: file, buffer: buffer, channels: buffer.channelCount)
         } catch {
