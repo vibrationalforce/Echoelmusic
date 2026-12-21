@@ -1,11 +1,15 @@
-1.0 (10104) — Internal Studio · World Jam and Echoel Layer
+1.0 (10105) — Internal Studio · Bossa Nova and USB Live Set
 
-Internal TestFlight only. Use headphones and a copy of a song. Use synthetic input and a trusted partner. Do not send live invitations or personal recordings in feedback. Save the loop before leaving the view.
+Internal TestFlight only. Use headphones at low level and copies of songs. Keep originals and recovery files. Use an empty test library only for first launch. Do not send private audio, credentials or body data.
 
-1. Can you open Song → Jam → World Jam on iPhone and iPad, play pads offline, then pair two devices and hear Live and One bar later at 150 BPM?
-2. When you select Share microphone and briefly restrict the link, does the send limit fall and then recover without a dropout in local audio? In Check connection quality, note the route, RTT, jitter and measured buffer separately. Recheck at 48 kHz and 256 frames and report any crackle, overload or missed callback.
-3. Do both players retain their notes and original WAV samples after agreeing to share, resolving a conflict, exporting the .echoel ZIP and saving the float WAV? Try the Share sheet and reopen the saved song. The live microphone is not recorded.
-4. Does the microphone stay off after interruption, backgrounding, screen capture, monitoring or starting a stream in a second window? Verify that the codes and private body signals stay off external displays and that local edits survive.
-5. Can you keep a Break Beat and Echoel Layer mix, undo the film cut and mix together, render the eight-bar reel and resample it into eight playable pads? Check MPE release, lost breath input, VoiceOver and picture sync.
+1. Does Bossa Nova open stopped at 120 BPM in 2/4 with four tracks and 16 clips? Do existing songs take priority? Loop bars 5–8, edit a fader and pan, try VoiceOver, undo, save, reopen and check a WAV, stems and MIDI.
 
-The live stream can be lossy on every route. The send limit and requested receiver buffer are targets. Report the two device models, OS versions and connection method with each result. Keep distribution internal.
+2. With the MPC Live II as the sole clock via mioXL, do Start, Stop and Continue work without stopping the Live Set recording? Keep Jam and Link off. Compare the app and MPC pulses at 120 and 150 BPM. For each tempo, check eight matching pulses twice, 30 minutes apart. Target at most 5 ms drift per interval and no missing or doubled beats.
+
+3. Can you isolate all three stereo pairs in a short take at 48 kHz? Xone:96 3/4 is MPC, 9/10 is SEND 1 before the H90, 11/12 is MST including the return. Keep the return send and input monitoring off. Level-match Clean, Gentle glue and True peak against bypass while stopped. Does one Undo restore the app chain and does MPC direct stay clean?
+
+4. On separate disposable takes, do Voice & Melody and humming stay locked out through USB recording and file closing, even after a delayed permission response? Try the reverse order too. After an interruption or USB loss, do completed parts remain readable with no microphone fallback or automatic restart? Check the interface again before a new take.
+
+5. With at least 12 GB free for these six channels, enable Require space for 2 hours and make one uninterrupted recording. Lock the screen for at least 10 minutes. After 7,200 seconds or more, choose Stop Live Set and wait for verification. Are there at least 345,600,000 saved frames per channel, all aligned across minute boundaries, with no gaps, dropouts, lost frames or unfinished parts?
+
+Report build, iPhone, iOS, interface, actual buffer, free space, thermal state, render peak, over100 and gaps every 15 minutes. Note the first problem and exact time. Keep distribution internal.
