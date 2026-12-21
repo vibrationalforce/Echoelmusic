@@ -61,8 +61,8 @@ final class AudioEngine {
         })
     }
 
-    func releaseLiveInput(id: UInt64) {
-        guard inputLease.release(.liveSet, id: id) else { return }
+    func releaseLiveInput(id: UInt64, deferClose: Bool) {
+        guard inputLease.release(.liveSet, id: id), !deferClose else { return }
         suspendIfIdleInBackground()
         closeTemporaryInput()
     }
@@ -643,7 +643,7 @@ final class AudioEngine {
                 case .began:
                     let wasPlaying = self.isPlaying
                     let wasRecording = self.liveSet.busy || self.take != nil || self.hasRecordingIntent?() == true
-                    self.liveSet.stop(interruption: "Audio interrupted.")
+                    self.liveSet.handle(.interruption, on: self, reason: "Audio interrupted.")
                     self.mpe.stopLiveThru()
                     self.outputBreaks &+= 1
                     self.invalidateVoiceReader()
@@ -670,16 +670,19 @@ final class AudioEngine {
             let lost = reason == .oldDeviceUnavailable
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if reason != .categoryChange {
-                    self.liveSet.stop(interruption: "Audio route changed.")
-                    self.outputBreaks &+= 1
-                    self.stopVoiceInput()
-                }
+                // Losing the interface must silence the song before releasing an idle
+                // USB/voice input can restart the graph on the phone speaker.
+                if lost, self.liveSet.busy { self.liveSet.stop(interruption: "Audio route changed.") }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
                 if lost { self.interrupted = InterruptionPlayback() }
                 if lost, self.isPlaying {
                     self.step("route: output device gone while playing, pausing")
                     self.pauseForAudioChange("Paused: the headphones or the audio interface were disconnected.")
+                }
+                self.liveSet.routeChanged(on: self, categoryOnly: reason == .categoryChange)
+                if reason != .categoryChange {
+                    self.outputBreaks &+= 1
+                    self.stopVoiceInput()
                 }
                 self.hintWirelessOutput()
                 self.reattachOutputLatency()
@@ -705,7 +708,7 @@ final class AudioEngine {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.liveSet.stop(interruption: "Audio services stopped.")
+                self.liveSet.handle(.servicesUnavailable, on: self, reason: "Audio services stopped.")
                 self.invalidateVoiceReader()
                 self.step("engine: media services lost")
                 if self.isPlaying { self.playingWhenServicesLost = true }
@@ -747,6 +750,7 @@ final class AudioEngine {
     /// onto it, early by the gap. The next `configure` builds the graph on the new engine, now or
     /// on the foreground return.
     private func replaceEngine() {
+        liveSet.handle(.servicesUnavailable, on: self, reason: "Audio services restarted.")
         invalidateVoiceReader()
         outputBreaks &+= 1
         endTakeBeforeRebuild()
@@ -844,7 +848,7 @@ final class AudioEngine {
     /// drains from the take's own ring (review 2026-10-28, 2.1). A take already ending from
     /// outside is disarmed again and announced no second time.
     private func endTakeBeforeRebuild() {
-        liveSet.stop(interruption: "The audio engine restarted.")
+        liveSet.handle(.rebuild, on: self, reason: "The audio engine restarted.")
         guard let take else { return }
         take.recorder.disarm()
         guard takeLife.phase == .recording else { return }
@@ -1073,6 +1077,7 @@ final class AudioEngine {
         if needsBackgroundAudio { stopVoiceInput() }
         else { invalidateVoiceReader() }
         isInBackground = true
+        liveSet.handle(.background, on: self, reason: "App moved to the background.")
         suspendIfIdleInBackground()
     }
 

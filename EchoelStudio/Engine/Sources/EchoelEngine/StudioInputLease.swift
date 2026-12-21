@@ -28,6 +28,37 @@ public struct StudioInputLease: Sendable {
     }
 }
 
+/// Control-side response to session notifications. A USB inspection may open its
+/// own input graph. Only an explicit disruption should cancel that pending request.
+public enum LiveInputChange: Sendable {
+    case route, category(usbID: String?), interruption, servicesUnavailable, rebuild, background
+
+    public enum Action: Equatable, Sendable {
+        case keep, discardCheck, stopAndDrain
+    }
+
+    public func action(checkedID: String?, busy: Bool) -> Action {
+        switch self {
+        case .category(let current) where checkedID == nil || current == checkedID:
+            return .keep
+        case .rebuild where checkedID == nil && !busy:
+            return .keep
+        case .background where busy:
+            return .keep
+        default:
+            return busy ? .stopAndDrain : .discardCheck
+        }
+    }
+
+    /// The caller already owns teardown or must defer it until iOS restores audio.
+    public var deferInputClose: Bool {
+        switch self {
+        case .interruption, .servicesUnavailable, .rebuild: true
+        case .background, .route, .category: false
+        }
+    }
+}
+
 public extension LiveSetArchive.Layout {
     var twoHourBytes: Int64 { bytesPerSecond * 7_200 }
 

@@ -75,12 +75,34 @@ final class LiveSetRecorder {
         releaseIfOwned(engine)
     }
 
-    private func releaseIfOwned(_ engine: AudioEngine) {
+    func routeChanged(on engine: AudioEngine, categoryOnly: Bool) {
+        guard reservation != nil else { return }
+        handle(categoryOnly ? .category(usbID: Self.usbInput?.uid) : .route,
+               on: engine, reason: "Audio route changed.")
+    }
+
+    func handle(_ change: LiveInputChange, on engine: AudioEngine, reason: String) {
+        guard reservation != nil else { return }
+        switch change.action(checkedID: inputID, busy: busy) {
+        case .keep: return
+        case .stopAndDrain:
+            // No new consumer can enter before the final file closes.
+            stop(interruption: reason)
+        case .discardCheck:
+            // Retire the permission continuation before handing the input to anyone else.
+            generation &+= 1
+            opening = false
+            releaseIfOwned(engine, deferClose: change.deferInputClose)
+            fail(reason + " Check USB inputs again.")
+        }
+    }
+
+    private func releaseIfOwned(_ engine: AudioEngine, deferClose: Bool = false) {
         guard let id = reservation else { return }
         reservation = nil
         available = 0
         inputID = nil
-        engine.releaseLiveInput(id: id)
+        engine.releaseLiveInput(id: id, deferClose: deferClose)
     }
 
     func start(on engine: AudioEngine, inputs: [Int], stereo: Bool, requireTwoHours: Bool = false) {
@@ -88,10 +110,11 @@ final class LiveSetRecorder {
         guard reservation != nil, engine.liveInputReserved, engine.hasRecordingIntent?() != true,
               let id = inputID, Self.usbInput?.uid == id, engine.canOpenInputNow,
               let source = engine.liveSetInput, engine.sampleRate == Double(rate),
-              engine.inputChannels >= (inputs.max() ?? 1),
+              min(engine.inputChannels, 64) == available, available >= (inputs.max() ?? 1),
               let layout = try? LiveSetArchive.Layout(rate: rate, inputs: inputs, stereo: stereo),
               let parent = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         else {
+            leave(engine)
             fail("Input changed or unavailable. Check the USB interface and choose the inputs again.")
             return
         }
@@ -208,9 +231,12 @@ private enum LiveSetDisk {
                         checkArchive: Bool,
                         begin: @MainActor @Sendable () -> Bool,
                         reason: @MainActor @Sendable () -> String?) async -> Result {
-        var complete: Int64 = 0
+        // finish() can publish the final WAVs before the end manifest fails.
+        // Query the writer itself, even when a write crosses a part boundary and throws.
+        var writer: LiveSetArchive?
         do {
             let archive = try LiveSetArchive(folder: folder, layout: layout)
+            writer = archive
             var scratch = Array(repeating: Float.zero, count: 8_192 * buffer.channelCount)
             guard await begin() else {
                 try archive.finish(reason: "Cancelled before first frame")
@@ -239,7 +265,6 @@ private enum LiveSetDisk {
                         let slice = block.prefix(frames * buffer.channelCount)
                         try archive.write(UnsafeBufferPointer(rebasing: slice))
                     }
-                    complete = archive.sealedFrames
                 } else {
                     if now - lastInput > .seconds(3), !buffer.isStopped {
                         issue = "USB input stopped delivering audio."
@@ -252,7 +277,7 @@ private enum LiveSetDisk {
             let stopped = await reason()
             let note = issue ?? stopped ?? "Stopped"
             try archive.finish(reason: note)
-            complete = archive.sealedFrames
+            let complete = archive.sealedFrames
             if complete == 0 { return Result(frames: 0, message: "\(note) No audio saved.", failed: true) }
             let duration = complete / Int64(layout.rate)
             var summary = "\(note) Saved \(duration) s in \(archive.partCount) parts."
@@ -269,7 +294,7 @@ private enum LiveSetDisk {
             return Result(frames: complete, message: summary, failed: issue != nil)
         } catch {
             buffer.stop()
-            return Result(frames: complete,
+            return Result(frames: writer?.sealedFrames ?? 0,
                           message: "Recording ended. \(error.localizedDescription) Check completed parts in Files.",
                           failed: true)
         }
