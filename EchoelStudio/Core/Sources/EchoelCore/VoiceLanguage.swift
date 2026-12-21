@@ -90,16 +90,17 @@ extension VoiceCue {
     /// No auto-execution. Preview names every interpreted action before Apply.
     public static func parse(_ request: String, hasHum: Bool) throws -> VoiceCue {
         guard request.utf8.count <= EchoelAIWire.maximumRequestBytes else { throw EchoelAIWire.Failure.requestSize }
-        let clean = request.replacingOccurrences(of: #"(?<=\d),(?=\d)"#, with: ".", options: .regularExpression)
+        let clean = request.replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: #"(?<=\d),(?=\d)"#, with: ".", options: .regularExpression)
             .replacingOccurrences(of: #"(?<!\d)\.|\.(?!\d)"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: "°", with: " grad ")
             .replacingOccurrences(of: #"(?i)(\d)(bpm|bars|takte)\b"#, with: "$1 $2", options: .regularExpression)
-        let raw = clean.components(separatedBy: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ",:;!?/|→")))
+        let raw = clean.components(separatedBy: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ",:;!?|→")))
             .filter { !$0.isEmpty }
         let words = raw.map { $0.lowercased() }
         func has(_ tokens: String...) -> Bool { tokens.contains { words.contains($0) } }
         let invalid = AgentError.invalid("Check the cue. Try “4 bars disco chords, bass, 122 BPM” or use Ask EchoelAI.")
-        guard !has("no", "not", "don't", "stop", "without", "off", "remove", "delete", "undo", "mute",
+        guard !clean.contains("/"), !has("no", "not", "don't", "stop", "without", "off", "remove", "delete", "undo", "mute",
                    "kein", "keine", "keinen", "nicht", "aus", "ohne", "lösche", "entferne", "rückgängig",
                    "leiser", "lauter", "stumm", "pan", "volume", "faster", "slower") else { throw invalid }
         let numbers = ["one":1, "ein":1, "einen":1, "two":2, "zwei":2, "three":3, "drei":3, "four":4, "vier":4,
@@ -159,18 +160,26 @@ extension VoiceCue {
                 else if w == "höhe" || w == "elevation" { cue.scene.elevation = n }
                 else { cue.scene.azimuth = n }
                 i += 1
+                if ["degrees", "grad"].contains(word(i + 1)) { i += 1 }
             } else if w == "spur" || w == "track" {
                 guard let n = integer(i + 1), cue.trackNumber == nil else { throw invalid }
                 cue.trackNumber = n
                 i += 1
             } else {
                 // A spoken quality can occupy several words. Never interpret the article "a" as A major.
-                let qualities = ["moll","dur","major","minor","maj","min","sharp","flat","seven","sieben","7"]
+                let qualities = ["moll","dur","major","minor","maj","min","sharp","flat","seven","seventh","sieben","7",
+                                 "dominant","diminished","augmented"]
                 var end = i
                 while end < i + 3 && qualities.contains(word(end + 1)) { end += 1 }
-                let article = ["a", "as", "es", "am"].contains(w) && raw[i].first?.isLowercase == true
-                let context = !article || end != i || (!cue.music.chords.isEmpty && w == "a")
-                guard context, let chord = VoiceComposition.chordSymbol(raw[i...end].joined(separator: " ")) else { continue }
+                let afterMarker = ["chord", "chords", "akkorde", "akkordfolge", "into", "dann"].contains(word(i - 1))
+                if ["a", "as", "es", "am"].contains(w), end == i, !afterMarker, cue.music.chords.isEmpty,
+                   !(words.count == 1 || raw[i] == "Am" || (raw.indices.contains(i + 1) &&
+                     VoiceComposition.chordSymbol(raw[i + 1]) != nil)) { continue }
+                guard let chord = VoiceComposition.chordSymbol(raw[i...end].joined(separator: " ")) else {
+                    if w.range(of: #"^[a-h](?:[#b♯♭]|is|es)?(?:m|maj|min|sus|dim|aug)?[0-9]"#,
+                               options: .regularExpression) != nil { throw invalid }
+                    continue
+                }
                 i = end
                 var count = 1
                 if let length = integer(i + 1), ["bars","bar","takte","takt"].contains(word(i + 2)) {

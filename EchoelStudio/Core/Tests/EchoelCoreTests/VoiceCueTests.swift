@@ -108,4 +108,26 @@ final class VoiceCueTests: XCTestCase {
             XCTAssertEqual(notes.map(\.length), [960, 960])
         }
     }
+    func testSpokenAccidentalsArticlesAndAxisUnits() throws {
+        XCTAssertEqual(try VoiceCue.parse("A drum beat", hasHum: false).music.parts, [.drums])
+        XCTAssertEqual(try VoiceCue.parse("Chords Am F G", hasHum: false).music.chords, ["Am", "F", "G"])
+        XCTAssertEqual(try VoiceCue.parse("D minor seventh", hasHum: false).music.chords, ["Dm7"])
+        let position = try VoiceCue.parse("Azimuth 35° elevation 20 degrees", hasHum: false)
+        XCTAssertEqual(position.scene.azimuth, 35)
+        XCTAssertEqual(position.scene.elevation, 20)
+        for text in ["don’t add drums", "Chords Dm9", "Dm7/F"] {
+            XCTAssertThrowsError(try VoiceCue.parse(text, hasHum: false))
+        }
+    }
+
+    func testUnsnappedFirstNoteAtBarSixteenIsNotOneTickEarly() async throws {
+        try await MainActor.run {
+            let store = ProjectStore(project: Project(tempo: 150))
+            let line = [VoiceTone(pitch: 68, velocity: 72, start: 0, duration: 0.4)]
+            let plan = try VoiceCue().preview(in: store, selected: nil, bar: 16, tones: line, snap: false)
+            try plan.edit.apply(to: store)
+            XCTAssertEqual(store.project.tracks.first?.clips.first?.notes.first?.start, 0)
+            XCTAssertEqual(store.project.tracks.first?.placements.first?.start, 57_600)
+        }
+    }
 }

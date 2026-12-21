@@ -105,9 +105,12 @@ public struct VoiceCue: Equatable, Sendable {
         let later = song.tempoChanges.filter { $0.tick > start }.map {
             TempoChange(tick: $0.tick - start, bpm: $0.bpm, curve: $0.curve)
         }
+        let meters = song.timeSignatureChanges.filter { $0.tick > start }.map {
+            TimeSignatureChange(tick: $0.tick - start, signature: $0.signature)
+        }
         return Project(name: "Voice Preview", tempo: song.tempoMap.bpm(at: start), tempoChanges: later,
                        timeSignature: song.meterMap.signature(at: start), tracks: parts,
-                       master: MixerStrip(volumeDB: -6), context: song.context)
+                       master: MixerStrip(volumeDB: -6), context: song.context, timeSignatureChanges: meters)
     }
 
     private func melody(_ tones: [VoiceTone], in song: Project, start: Tick, snap: Bool) throws
@@ -119,7 +122,7 @@ public struct VoiceCue: Equatable, Sendable {
         let origin = map.seconds(at: start)
         let grid = MusicalTime.ticksPerQuarter / 4
         func offset(_ seconds: Double) -> Tick {
-            let raw = map.tick(atSeconds: origin + seconds) - start
+            let raw = MusicalTime.integer(map.position(atSeconds: origin + seconds).rounded()) - start
             return snap ? ((raw + grid / 2) / grid) * grid : raw
         }
         var notes: [Note] = []

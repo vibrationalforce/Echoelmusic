@@ -11,7 +11,7 @@ import os
 /// `AVAudioEngine` or changes the session category. The sound itself comes from
 /// `EngineCore`, which this class feeds with snapshots of the project.
 ///
-/// The input is opened only while a track is armed: the session then records, and a sink node
+/// A track or an explicit voice request opens the shared input. One sink node
 /// hears the interface. Every graph change writes its line BEFORE the step — to the diagnostic
 /// file the musician exports (`DiagnosticLog.app`), then to os_log — so a crash mid-step leaves
 /// the step it died in on record (the legacy app's input-node crash family).
@@ -81,6 +81,9 @@ final class AudioEngine {
     @ObservationIgnored private var sinkNode: AVAudioSinkNode?
     /// The graph's recorder: a new one every time the graph is built, never a take's (`configure`).
     @ObservationIgnored private var recorder: InputRecorder?
+    /// A temporary voice request never sets wantsInput. A route rebuild cannot restart it.
+    @ObservationIgnored private var voiceRequest: UInt64 = 0
+    @ObservationIgnored private var voiceCapture: (buffer: VoiceInputBuffer, document: Int, breaks: UInt64, rate: Double)?
     /// The take owns its recorder, its rate and the tempo map its first frame was stamped against:
     /// a rebuild of the graph under it ends it with what it captured (`endTakeBeforeRebuild`), and
     /// its file drains from its own ring.
@@ -274,6 +277,20 @@ final class AudioEngine {
             do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
             self?.stopAudition()
         }
+    }
+
+    /// The pitch detector can play a held note through the same safe routes as input monitoring.
+    var canMonitorHum: Bool { voiceIsCurrent && monitoringCannotHowl }
+
+    func monitorHum(track: TrackID, pitch: Int) {
+        guard canMonitorHum, Note.pitchRange.contains(pitch),
+              project?.track(track)?.kind == .instrument, let slot = slots.slots[track] else {
+            stopAudition()
+            return
+        }
+        previewRelease?.cancel()
+        previewRelease = nil
+        live.preview(slot: slot, pitch: UInt8(pitch), velocity: 72)
     }
 
     func stopAudition() {
@@ -471,7 +488,8 @@ final class AudioEngine {
     /// 2026-10-23). The route change publishes the song again, so monitoring comes back with the
     /// headphones.
     private func monitoring(in project: Project) -> [TrackID: Int] {
-        guard isInputOpen, monitoringCannotHowl else { return [:] }
+        // A temporary voice gesture cannot silently re-enable a closed track monitor.
+        guard isTrackInputOpen, monitoringCannotHowl else { return [:] }
         var result: [TrackID: Int] = [:]
         for track in project.tracks where track.kind == .audio {
             switch track.monitor {
@@ -545,6 +563,7 @@ final class AudioEngine {
                     let wasPlaying = self.isPlaying
                     let wasRecording = self.take != nil || self.hasRecordingIntent?() == true
                     self.outputBreaks &+= 1
+                    self.invalidateVoiceReader()
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
                     self.pauseFromOutside(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
                     self.interrupted.began(playing: wasPlaying, recording: wasRecording)
@@ -567,7 +586,10 @@ final class AudioEngine {
             let lost = reason == .oldDeviceUnavailable
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if reason != .categoryChange { self.outputBreaks &+= 1 }
+                if reason != .categoryChange {
+                    self.outputBreaks &+= 1
+                    if self.voiceCapture != nil { self.stopAudition() }
+                }
                 self.step("route: change", [("reason", Double(raw ?? 0)), ("buffers", self.renderedBuffers)])
                 if lost { self.interrupted = InterruptionPlayback() }
                 if lost, self.isPlaying {
@@ -598,6 +620,7 @@ final class AudioEngine {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.invalidateVoiceReader()
                 self.step("engine: media services lost")
                 if self.isPlaying { self.playingWhenServicesLost = true }
                 self.pauseFromOutside(self.isPlaying ? "Paused: the audio system stopped. Press Play to go on once it is back." : nil)
@@ -638,6 +661,7 @@ final class AudioEngine {
     /// onto it, early by the gap. The next `configure` builds the graph on the new engine, now or
     /// on the foreground return.
     private func replaceEngine() {
+        invalidateVoiceReader()
         outputBreaks &+= 1
         endTakeBeforeRebuild()
         step("engine: replace after media services reset")
@@ -945,6 +969,8 @@ final class AudioEngine {
 
     /// Suspend an idle graph and preserve its transport for the foreground return.
     func enterBackground() {
+        if needsBackgroundAudio { stopVoiceInput() }
+        else { invalidateVoiceReader() }
         isInBackground = true
         suspendIfIdleInBackground()
     }
@@ -998,19 +1024,26 @@ final class AudioEngine {
     /// app start recording from the background, so the foreground return opens it (`onAudioBack`).
     var canOpenInputNow: Bool { isUp && !isInBackground }
 
+    /// The current song must still claim a microphone opened solely for voice.
+    var isTrackInputOpen: Bool { isInputOpen && wantsInput }
+
     /// Opens the input for recording, asking for microphone permission first. False when it is
     /// denied or the interface cannot be used; playback keeps running either way.
     func openInput(while stillNeeded: () -> Bool) async -> Bool {
+        await requestInput(forTrack: true, while: stillNeeded)
+    }
+
+    private func requestInput(forTrack: Bool, while stillNeeded: () -> Bool) async -> Bool {
         guard !isInBackground, stillNeeded() else { return false }
         // Suspended in the background: the graph stays down, and iOS does not let an app start
         // recording from there. An input that was open comes back at the return (`wake`); a closed
         // one stays closed until it is asked for in front.
         if let suspended = suspendedInput {
-            if suspended { wantsInput = true }
-            return suspended
+            if suspended && forTrack { wantsInput = true }
+            return suspended && forTrack
         }
         if isInputOpen {
-            wantsInput = true
+            if forTrack { claimTrackInput() }
             return true
         }
         let permitted = await AVAudioApplication.requestRecordPermission()
@@ -1022,17 +1055,81 @@ final class AudioEngine {
         }
         microphoneDenied = false
         // A permission sheet may have outlived a route, a call or another request that opened the input.
-        if isInputOpen { return true }
+        if isInputOpen {
+            if forTrack { claimTrackInput() }
+            return true
+        }
         guard canOpenInputNow else { return false }
-        wantsInput = true
+        if forTrack { wantsInput = true }
         configure(input: true, preservingTransport: true)
         if let project { publish(project) }
         // Refused now: nothing is armed, so nothing asks for it again.
-        wantsInput = isInputOpen
+        if forTrack { wantsInput = isInputOpen }
         return isInputOpen
     }
 
+    /// The musician asked a track to use a graph opened just for voice. It now owns the input.
+    private func claimTrackInput() {
+        guard !wantsInput else { return }
+        wantsInput = true
+        if let project { publish(project) }
+    }
+
+    /// Read microphone/interface channel 1 without a second session, recorder or graph tap.
+    /// A stale permission response can never restart an abandoned voice gesture.
+    func startVoiceInput(while stillNeeded: () -> Bool) async -> Bool {
+        guard canOpenInputNow, voiceCapture == nil, !Task.isCancelled,
+              take == nil, hasRecordingIntent?() != true, stillNeeded() else { return false }
+        voiceRequest &+= 1
+        let request = voiceRequest
+        let document = documentGeneration()
+        let opened = await requestInput(forTrack: false, while: {
+            self.voiceRequest == request && self.documentGeneration() == document &&
+                self.take == nil && self.hasRecordingIntent?() != true && stillNeeded()
+        })
+        guard opened, voiceRequest == request else { return false }
+        guard !Task.isCancelled, stillNeeded(), canOpenInputNow, documentGeneration() == document,
+              let recorder, recorder.hasFloatInput, let rate = sampleRate,
+              rate.isFinite, rate > 0, recorder.voice.start() else {
+            if !wantsInput && take == nil { closeInput() }
+            return false
+        }
+        voiceCapture = (recorder.voice, document, outputBreaks, rate)
+        return true
+    }
+
+    var voiceSampleRate: Double { voiceCapture?.rate ?? 0 }
+
+    var voiceInputID: UInt64? { voiceCapture == nil ? nil : voiceRequest }
+
+    var voiceIsCurrent: Bool {
+        guard let voiceCapture else { return false }
+        return voiceCapture.buffer === recorder?.voice && voiceCapture.document == documentGeneration()
+            && voiceCapture.breaks == outputBreaks && canOpenInputNow && isInputOpen
+    }
+
+    /// Poll from the main actor. Empty means the next input block is pending, nil ends the request.
+    func readVoiceInput() -> [Float]? {
+        guard voiceIsCurrent else { return nil }
+        return voiceCapture?.buffer.drain()
+    }
+
+    private func invalidateVoiceReader() {
+        voiceRequest &+= 1
+        guard let voiceCapture else { return }
+        voiceCapture.buffer.stop()
+        self.voiceCapture = nil
+        stopAudition()
+    }
+
+    func stopVoiceInput() {
+        invalidateVoiceReader()
+        // A track may have claimed this input after the voice request started.
+        if isInputOpen && !wantsInput && take == nil && isUp { closeInput() }
+    }
+
     func closeInput() {
+        invalidateVoiceReader()
         idleInput = IdleInputRestoration()
         wantsInput = false
         // Suspended in the background: the return builds the graph without the input, instead of
@@ -1050,6 +1147,7 @@ final class AudioEngine {
     /// here ends first, with what it captured (`endTakeBeforeRebuild`).
     private func configure(input requestedInput: Bool, preservingTransport: Bool = false) {
         guard !isInBackground || !recovery.waitingForForeground else { return }
+        if voiceCapture != nil { invalidateVoiceReader() }
         discardInputPositionFromAnotherSong()
         let input = requestedInput && !(isInBackground && idleInput.waiting)
         outputBreaks &+= 1
@@ -1216,7 +1314,9 @@ final class AudioEngine {
                 guard inputFormat.channelCount > 0, inputFormat.sampleRate == sampleRate else {
                     throw EngineError.inputUnusable(inputFormat.sampleRate, sampleRate)
                 }
-                let recorder = InputRecorder(core: current, sampleRate: sampleRate, inputChannels: Int(inputFormat.channelCount))
+                let recorder = InputRecorder(core: current, sampleRate: sampleRate,
+                                             inputChannels: Int(inputFormat.channelCount),
+                                             hasFloatInput: inputFormat.commonFormat == .pcmFormatFloat32)
                 let sink = InputRecorder.makeSinkNode(recorder)
                 step("graph: attach sink node", [("ch", Double(inputFormat.channelCount))])
                 engine.attach(sink)
