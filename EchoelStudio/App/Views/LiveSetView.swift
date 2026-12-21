@@ -1,3 +1,4 @@
+import EchoelEngine
 import Foundation
 import SwiftUI
 
@@ -9,6 +10,7 @@ struct LiveSetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected = Set<Int>()
     @State private var stereo = true
+    @State private var requireTwoHours = false
 
     private var set: LiveSetRecorder { engine.liveSet }
     private var width: Int { stereo ? 2 : 1 }
@@ -34,8 +36,10 @@ struct LiveSetView: View {
                                 if set.available == 1 { stereo = false }
                             }
                         }
-                        .disabled(set.opening || recording.isRecording || recording.isCommitting)
-                        if !set.opening && set.available == 0 {
+                        .disabled(set.opening || recording.isRecording || recording.isCommitting || engine.voiceInputReserved)
+                        if engine.voiceInputReserved {
+                            NoteText("Finish or cancel Voice & Melody before checking USB inputs.")
+                        } else if !set.opening && set.available == 0 {
                             NoteText("Connect the interface and allow audio input. Stop any song take first.")
                         }
                     }
@@ -51,7 +55,12 @@ struct LiveSetView: View {
                 }
                 if set.available > 0 && !set.busy { routing }
                 EchoelSection("Files · On My iPhone · Echoelmusic · Live Sets") {
-                    if !set.folderName.isEmpty { Text(set.folderName).textSelection(.enabled) }
+                    if !set.folderName.isEmpty {
+                        Text(set.folderName).textSelection(.enabled)
+                        if !set.busy && set.savedFrames > 0 {
+                            LabeledContent("Saved frames per channel", value: String(set.savedFrames))
+                        }
+                    }
                     NoteText("Each minute closes a folder of aligned 32-bit float WAVs. The last part closes on Stop. Keep the interface connected until all tracks close.")
                     NoteText("These are the selected hardware inputs before app effects. Monitor at the mixer. Keep the mix return out of its own send.")
                     NoteText("MIDI Start and Stop control the song only. Stop Live Set here to finish the recording.")
@@ -87,15 +96,19 @@ struct LiveSetView: View {
                 selected = Set(choices.prefix(32 / width))
             }
             Button("Clear selection") { selected.removeAll() }.disabled(selected.isEmpty)
-            if !selected.isEmpty {
-                let hourly = Int64(inputs.count) * Int64(set.rate) * 4 * 3_600
-                let estimate = ByteCountFormatter.string(fromByteCount: hourly, countStyle: .decimal)
-                LabeledContent("\(inputs.count) inputs", value: "≈ \(estimate) / h")
+            Toggle("Require space for 2 hours", isOn: $requireTwoHours)
+            if let layout = try? LiveSetArchive.Layout(rate: set.rate, inputs: inputs, stereo: stereo) {
+                let estimate = ByteCountFormatter.string(fromByteCount: layout.twoHourBytes, countStyle: .decimal)
+                LabeledContent("\(inputs.count) inputs · 2 h", value: "≈ \(estimate)")
+                if requireTwoHours {
+                    LabeledContent("Minimum free at start", value: "\(layout.twoHourMinimum / 1_000_000_000) GB")
+                    NoteText("Includes a reserve. Space is checked again during recording. Stop Live Set ends the take.")
+                }
             }
             Button("Record Live Set", systemImage: "record.circle") {
-                set.start(on: engine, inputs: inputs, stereo: stereo)
+                set.start(on: engine, inputs: inputs, stereo: stereo, requireTwoHours: requireTwoHours)
             }
-            .disabled(selected.isEmpty || inputs.count > 32 || set.opening ||
+            .disabled(selected.isEmpty || inputs.count > 32 || set.opening || engine.voiceInputReserved ||
                       recording.isRecording || recording.isCommitting)
         }
         EchoelSection("Hardware inputs") {

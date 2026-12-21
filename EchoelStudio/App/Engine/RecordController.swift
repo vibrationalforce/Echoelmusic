@@ -176,8 +176,8 @@ final class RecordController {
         guard !isCommitting else { return false }
         guard let armedTrack else { return engine.liveTrackID(in: store.project) != nil }
         guard let track = store.project.track(armedTrack) else { return false }
-        if let secondAudioTrack { return engine.isInputOpen && availableTogether(secondAudioTrack) }
-        return track.kind == .instrument || engine.isInputOpen
+        if let secondAudioTrack { return engine.isTrackInputOpen && availableTogether(secondAudioTrack) }
+        return track.kind == .instrument || engine.isTrackInputOpen
     }
 
     /// Some audio track hears its input whether armed or not, so the input stays open.
@@ -200,6 +200,8 @@ final class RecordController {
 
     func record() {
         guard case .none = takePhase else { return }
+        // End a foreground voice gesture before taking a clock stamp, never during the take.
+        engine.stopVoiceInput()
         if armedTrack == nil, let live = engine.liveTrackID(in: store.project) {
             // Nothing armed: Record arms the track the keys play, as arming it would, so the take
             // goes to the track that is heard (review of the first five minutes, 2026-10-25).
@@ -508,7 +510,7 @@ final class RecordController {
         guard !openingForSong, !isRecording, monitorsAlways,
               store.documentGeneration != seenGeneration, engine.canOpenInputNow else { return }
         let generation = store.documentGeneration
-        var opened = engine.isInputOpen
+        var opened = engine.isTrackInputOpen
         if !opened {
             openingForSong = true
             let request = inputRequests.monitoring(document: generation)
@@ -542,7 +544,7 @@ final class RecordController {
     }
 
     /// A song take and any independent USB set must finish before the shared input can close.
-    var canCloseInput: Bool { !isRecording && !isCommitting && !engine.liveSet.busy }
+    var canCloseInput: Bool { !isRecording && !isCommitting && !engine.liveInputReserved && !engine.voiceInputReserved }
 
     func closeInput() {
         guard canCloseInput else { return }

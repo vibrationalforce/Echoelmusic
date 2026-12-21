@@ -18,7 +18,8 @@ final class LiveSetRecorder {
     private(set) var problem = false
     private(set) var folderName = ""
     private(set) var numberOfInputs = 0
-    @ObservationIgnored private var openedHere = false
+    private(set) var savedFrames: Int64 = 0
+    @ObservationIgnored private var reservation: UInt64?
     @ObservationIgnored private var inputID: String?
     @ObservationIgnored private var tap: LiveInputTap?
     @ObservationIgnored private var ring: LiveInputRing?
@@ -29,20 +30,26 @@ final class LiveSetRecorder {
 
     func inspect(_ engine: AudioEngine) async {
         guard !busy, !opening else { return }
+        guard let id = reservation ?? engine.reserveLiveInput() else {
+            fail("Finish voice input or the song take before checking USB inputs.")
+            return
+        }
+        reservation = id
+        available = 0
+        inputID = nil
         generation &+= 1
         let request = generation
         opening = true
         status = ""
         problem = false
-        let wasOpen = engine.isInputOpen
-        let success = await engine.openInput(while: { self.generation == request })
+        let success = await engine.openLiveInput(id: id, while: { self.generation == request })
         guard request == generation else { return }
         opening = false
-        guard success else {
+        guard success, engine.canOpenInputNow, !Task.isCancelled else {
+            releaseIfOwned(engine)
             fail("Could not open the audio input. Check permission and connect your USB interface.")
             return
         }
-        if !wasOpen { openedHere = true }
         guard let port = Self.usbInput, let hz = engine.sampleRate, let integral = Int(exactly: hz),
               (8_000...192_000).contains(integral), engine.inputChannels > 0 else {
             releaseIfOwned(engine)
@@ -69,16 +76,17 @@ final class LiveSetRecorder {
     }
 
     private func releaseIfOwned(_ engine: AudioEngine) {
-        let close = openedHere
-        openedHere = false
+        guard let id = reservation else { return }
+        reservation = nil
         available = 0
         inputID = nil
-        engine.releaseLiveSetInputIfUnused(openedHere: close)
+        engine.releaseLiveInput(id: id)
     }
 
-    func start(on engine: AudioEngine, inputs: [Int], stereo: Bool) {
+    func start(on engine: AudioEngine, inputs: [Int], stereo: Bool, requireTwoHours: Bool = false) {
         guard !busy, !opening else { return }
-        guard let id = inputID, Self.usbInput?.uid == id, engine.canOpenInputNow,
+        guard reservation != nil, engine.liveInputReserved, engine.hasRecordingIntent?() != true,
+              let id = inputID, Self.usbInput?.uid == id, engine.canOpenInputNow,
               let source = engine.liveSetInput, engine.sampleRate == Double(rate),
               engine.inputChannels >= (inputs.max() ?? 1),
               let layout = try? LiveSetArchive.Layout(rate: rate, inputs: inputs, stereo: stereo),
@@ -97,21 +105,23 @@ final class LiveSetRecorder {
         endReason = nil
         status = "Preparing files…"
         folderName = ""
+        savedFrames = 0
         numberOfInputs = inputs.count
         // New owner for this graph only. The worker reserves memory, checks the disk
         // and creates the layout BEFORE the first frame can enter the ring.
         Task { [weak engine] in
             do {
                 let buffer = try await Task.detached(priority: .userInitiated) {
-                    try LiveSetDisk.prepare(layout: layout, root: root)
+                    try LiveSetDisk.prepare(layout: layout, root: root, requireTwoHours: requireTwoHours)
                 }.value
-                guard !self.stopping, let engine, engine.liveSetInput === source,
+                guard !self.stopping, let engine, engine.liveInputReserved, engine.liveSetInput === source,
                       engine.canOpenInputNow, Self.usbInput?.uid == id else {
                     throw LiveSetDisk.Issue.inputChanged
                 }
                 let result = await LiveSetDisk.capture(layout: layout, folder: url, buffer: buffer,
                     begin: { [weak self, weak engine] in
-                        guard let self, let engine, !self.stopping, engine.liveSetInput === source,
+                        guard let self, let engine, !self.stopping, engine.liveInputReserved,
+                              engine.liveSetInput === source,
                               engine.canOpenInputNow, Self.usbInput?.uid == id,
                               source.start(buffer) else { return false }
                         self.ring = buffer
@@ -145,6 +155,7 @@ final class LiveSetRecorder {
         busy = false
         stopping = false
         problem = problem || result.failed
+        savedFrames = result.frames
         status = result.message
         if let engine { releaseIfOwned(engine) }
     }
@@ -165,9 +176,10 @@ private enum LiveSetDisk {
     }
 
     enum Issue: LocalizedError {
-        case noSpace, inputChanged, noBuffer
+        case noSpace, inputChanged, noBuffer, shortForTwoHours
         var errorDescription: String? {
             switch self {
+            case .shortForTwoHours: "Not enough space for two hours and the reserve. Free space or select fewer inputs."
             case .noSpace: "Insufficient local space for a safe recording. Free some space and try again."
             case .inputChanged: "USB input changed before recording started."
             case .noBuffer: "Select fewer channels or reduce the interface sample rate."
@@ -175,18 +187,20 @@ private enum LiveSetDisk {
         }
     }
 
-    static func prepare(layout: LiveSetArchive.Layout, root: URL) throws -> LiveInputRing {
+    static func prepare(layout: LiveSetArchive.Layout, root: URL, requireTwoHours: Bool) throws -> LiveInputRing {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try checkSpace(root, layout: layout)
+        try checkSpace(root, layout: layout, requireTwoHours: requireTwoHours)
         guard let buffer = LiveInputRing(channels: layout.inputs.map { $0 - 1 },
                                         capacityFrames: layout.rate * 2) else { throw Issue.noBuffer }
         return buffer
     }
 
-    private static func checkSpace(_ url: URL, layout: LiveSetArchive.Layout) throws {
+    private static func checkSpace(_ url: URL, layout: LiveSetArchive.Layout, requireTwoHours: Bool = false) throws {
         let values = try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        guard let bytes = values.volumeAvailableCapacityForImportantUsage,
-              bytes > 256 * 1_024 * 1_024 + 10 * layout.bytesPerSecond else { throw Issue.noSpace }
+        guard let bytes = values.volumeAvailableCapacityForImportantUsage else { throw Issue.noSpace }
+        guard layout.canStart(free: bytes, requireTwoHours: requireTwoHours) else {
+            throw requireTwoHours ? Issue.shortForTwoHours : Issue.noSpace
+        }
     }
 
     static func capture(layout: LiveSetArchive.Layout, folder: URL, buffer: LiveInputRing,

@@ -13,6 +13,8 @@ import Synchronization
 final class InputRecorder: @unchecked Sendable {
     let liveSetTap = LiveInputTap()
     let ring: AudioRing
+    /// Independent, opt-in input one. No reader ever takes samples from the disk writer.
+    let voice: VoiceInputBuffer
     private let core: EngineCore
     private let armed = Atomic<Bool>(false)
     private let start = Atomic<Int64>(-1)
@@ -33,6 +35,7 @@ final class InputRecorder: @unchecked Sendable {
     init(core: EngineCore, sampleRate: Double, inputChannels: Int) {
         simultaneous = inputChannels >= 4 ? PairedInputTake(capacityFrames: Int(sampleRate * 2)) : nil
         self.core = core
+        voice = VoiceInputBuffer(capacity: Int(sampleRate / 2))
         ring = AudioRing(capacity: Int(Swift.max(sampleRate, 8_000) * 10) * 2)
         scratch = .allocate(capacity: Self.scratchFrames)
         scratch.initialize(repeating: 0, count: Self.scratchFrames)
@@ -94,6 +97,14 @@ final class InputRecorder: @unchecked Sendable {
             return nil
         }
         monitor(list, frames: frames)
+        voice.receive(frames: frames) {
+            let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+            guard let first = buffers.first, let data = first.mData?.assumingMemoryBound(to: Float.self) else {
+                return nil
+            }
+            let samples = Int(first.mDataByteSize) / MemoryLayout<Float>.size
+            return (UnsafeBufferPointer(start: data, count: samples), Int(first.mNumberChannels))
+        }
         if groupEnabled.load(ordering: .acquiring), let group = simultaneous, group.beginBlock() {
             defer { group.endBlock() }
             guard core.acceptsRecordedInput else { return }
