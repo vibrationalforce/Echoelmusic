@@ -43,10 +43,11 @@ enum WatchTransportProbe {
         // This launch has its own nonce and file. It cannot consume the acceptance request
         // or produce a command receipt. The regular scene owns polling and reply freshness.
         if let index = arguments.firstIndex(of: "--warm-watch-transport") {
-            guard arguments.indices.contains(index + 1), let nonce = UUID(uuidString: arguments[index + 1]),
+            guard arguments.indices.contains(index + 2), let nonce = UUID(uuidString: arguments[index + 1]),
+                  let budget = Int(arguments[index + 2]), budget == 180 || budget == 360,
                   !arguments.contains("--verify-watch-transport") else { return nil }
             return Task {
-                let deadline = ContinuousClock.now + .seconds(180)
+                let deadline = ContinuousClock.now + .seconds(budget)
                 while !Task.isCancelled, ContinuousClock.now < deadline {
                     if remote.warmReplies == 2, remote.playing == false, remote.pending == nil {
                         let file = directory.appendingPathComponent("watch-transport-warm.txt")

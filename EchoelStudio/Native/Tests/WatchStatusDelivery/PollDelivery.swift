@@ -59,6 +59,10 @@ enum PollDelivery {
             defer { try? FileManager.default.removeItem(at: directory) }
             let marker = directory.appendingPathComponent("watch-transport-warm.txt")
             let arguments = CommandLine.arguments
+            for invalid in [[], ["0"], ["181"], ["361"], ["unbounded"]] {
+                precondition(WatchTransportProbe.start(remote, directory: directory,
+                             arguments: Array(arguments.dropLast()) + invalid) == nil)
+            }
             precondition(WatchTransportProbe.start(remote, directory: directory,
                                                    arguments: arguments + ["--verify-watch-transport"]) == nil)
             guard let task = WatchTransportProbe.start(remote, directory: directory, arguments: arguments)
