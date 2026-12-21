@@ -32,7 +32,7 @@ public struct FilmCueDetection: Sendable {
     /// Supply the same normalized brightness cells and timestamps given to CutDetector.
     /// Reject bad input before advancing either detector.
     public mutating func add(_ cells: [Float], at seconds: Double) -> Bool {
-        guard frames.count < Self.frameLimit, seconds >= 0, seconds < 30,
+        guard frames.count < Self.frameLimit, (0..<30).contains(seconds),
               seconds > (frames.last?.seconds ?? -1),
               (1...1_024).contains(cells.count), previous.isEmpty || previous.count == cells.count,
               cells.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }) else { return false }
