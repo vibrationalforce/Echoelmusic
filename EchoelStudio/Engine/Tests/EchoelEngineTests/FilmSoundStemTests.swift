@@ -5,6 +5,38 @@ import Foundation
 import XCTest
 
 final class FilmSoundStemTests: XCTestCase {
+    func testSourceNotePersistsBesideCuesWithoutChangingAudio() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        for note in ["CC0 · Tür", "CC0 · Tür!"] {
+            let writer = try WAVWriter(url: url, sampleRate: 48_000, bitDepth: .twentyFour, channels: 1)
+            var sample: Float = 0.25
+            try withUnsafePointer(to: &sample) { p in
+                try writer.append(left: p, right: p, count: 1)
+            }
+            XCTAssertThrowsError(try writer.finish(sourceNote: "bad\0note"))
+            XCTAssertThrowsError(try writer.finish(sourceNote: String(repeating: "a", count: 4_097)))
+            try writer.finish(cues: [WAVCue(frame: 0, name: "cut")], sourceNote: note)
+            let data = try Data(contentsOf: url)
+            func size(at i: Int) -> Int {
+                var value = 0
+                for byte in 0..<4 { value |= Int(data[i + byte]) << (8 * byte) }
+                return value
+            }
+            let tag = try XCTUnwrap(data.range(of: Data("INFOICMT".utf8))?.lowerBound)
+            let bytes = note.utf8.count + 1
+            XCTAssertEqual(size(at: 4), data.count - 8)
+            XCTAssertEqual(size(at: 40), 3)
+            XCTAssertEqual(Array(data[44..<48]), [0, 0, 32, 0])
+            XCTAssertNotNil(data.range(of: Data("cue ".utf8)))
+            XCTAssertEqual(size(at: tag - 4), 12 + bytes + bytes % 2)
+            XCTAssertEqual(size(at: tag + 8), bytes)
+            XCTAssertEqual(data[(tag + 12)..<(tag + 11 + bytes)], Data(note.utf8))
+            XCTAssertEqual(data.last, 0)
+            XCTAssertTrue(data.count.isMultiple(of: 2))
+        }
+    }
+
     func testRealStereoWAVPlacesPeakAndKeepsSourceGap() throws {
         let project = Project(tempo: 150)
         var samples = [Float](repeating: 0, count: 4_800)
