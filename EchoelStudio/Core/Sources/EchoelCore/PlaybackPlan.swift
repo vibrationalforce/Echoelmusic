@@ -163,9 +163,13 @@ public struct PlaybackPlan: Equatable, Sendable {
         }
     }
 
-    public init(compiling project: Project) {
+    /// The nonzero origin is only for an isolated, rebased arrangement audition.
+    /// A session clip always swings from its own zero; normal song compilation keeps zero.
+    public init(compiling project: Project, arrangementSwingOrigin: Tick = 0) {
         tempoMap = project.tempoMap
         let swing = Swing(project.context.swing)
+        let pair = Swing.pairTicks
+        let phase = ((arrangementSwingOrigin % pair) + pair) % pair
         var end: Tick = 0
         tracks = project.tracks.compactMap { track in
             guard track.kind == .instrument else { return nil }
@@ -174,9 +178,10 @@ public struct PlaybackPlan: Equatable, Sendable {
             // The arpeggiator plays the held notes one after another (EDIT-2); the export compiles
             // this same plan, so it plays the same steps.
             if let arp { intervals = Self.arpeggiate(intervals, arp, meter: project.meterMap) }
-            end = intervals.reduce(end) { Swift.max($0, swing.lastTick(of: $1.end)) }
+            end = intervals.reduce(end) { Swift.max($0, swing.lastTick(of: $1.end, originPhase: phase)) }
             return TrackEvents(track: track.id,
-                               events: swing.apply(to: Self.events(from: intervals, controls: Self.controls(of: track))),
+                               events: swing.apply(to: Self.events(from: intervals, controls: Self.controls(of: track)),
+                                                    originPhase: phase),
                                clips: track.clips.map { clip in
                                    Self.loop(clip, swing: swing, arpeggio: arp, meter: arp == nil ? nil : project.clipMeter(clip.id))
                                })
@@ -489,8 +494,9 @@ public struct Swing: Equatable, Sendable {
     }
 
     /// The whole tick and the fraction an event at `tick` sounds on.
-    func split(_ tick: Tick) -> (tick: Tick, nudge: Double) {
-        let position = position(of: tick)
+    func split(_ tick: Tick, originPhase: Tick = 0) -> (tick: Tick, nudge: Double) {
+        // The compiler supplies a phase in 0..<pairTicks; valid song ticks are bounded.
+        let position = position(of: tick + originPhase) - Double(originPhase)
         let whole = position.rounded(.down)
         let fraction = position - whole
         // A product that should be whole (320 at full swing) is not left a hair short of it.
@@ -499,17 +505,17 @@ public struct Swing: Equatable, Sendable {
     }
 
     /// The first whole tick at or after where `tick` sounds: a song's end.
-    func lastTick(of tick: Tick) -> Tick {
-        let (whole, nudge) = split(tick)
+    func lastTick(of tick: Tick, originPhase: Tick = 0) -> Tick {
+        let (whole, nudge) = split(tick, originPhase: originPhase)
         return nudge > 0 ? whole + 1 : whole
     }
 
     /// Sorted events, swung. The map never reverses two events, so they stay sorted.
-    func apply(to events: [PlaybackPlan.NoteEvent]) -> [PlaybackPlan.NoteEvent] {
+    func apply(to events: [PlaybackPlan.NoteEvent], originPhase: Tick = 0) -> [PlaybackPlan.NoteEvent] {
         guard amount > 0 else { return events }
         return events.map { event in
             var swung = event
-            (swung.tick, swung.nudge) = split(event.tick)
+            (swung.tick, swung.nudge) = split(event.tick, originPhase: originPhase)
             return swung
         }
     }
