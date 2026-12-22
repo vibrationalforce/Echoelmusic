@@ -100,7 +100,7 @@ class OfflineCLI(unittest.TestCase):
                 self.invoke(args, [PREVIOUS, error], 1, "Cannot verify", ["latest", "10105"])
 
     def test_unknown_numbers_rejected_before_query(self):
-        for number in ("", "10101", "10107", "10105 ", "10105x", "10106 ", "10106x"):
+        for number in ("", "10101", "10108", "10107 ", "10107x", "10105 ", "10105x", "10106 ", "10106x"):
             with self.subTest(number=number):
                 self.invoke(["preflight-internal", number], [], 1, "Not a reserved", [])
 
@@ -130,6 +130,33 @@ class OfflineCLI(unittest.TestCase):
         for state in ("FAILED", "INVALID"):
             self.invoke(args, [response(build("10106", state))], 1, "is " + state, ["10106"])
         self.invoke(args, [EMPTY], 1, "remains unconfirmed", ["10106"] * 40)
+
+    def test_10107_needs_valid_10106_and_an_explicitly_empty_slot(self):
+        args = ["preflight-internal", "10107"]
+        previous = response(build("10106", "VALID"))
+        queries = ["latest", "10107"]
+        self.invoke(args, [previous, EMPTY], 0, "no 10107 is visible", queries)
+        for entry in (PREVIOUS, EMPTY, response(build("10105", "VALID")), response(build("10106", "PROCESSING")),
+                      response(build("10106", "INVALID")), response(build("10107", "VALID"))):
+            with self.subTest(entry=entry):
+                self.invoke(args, [entry], 1, "Expected 10106", ["latest"])
+        for state in ("PROCESSING", "VALID", "INVALID", "FAILED"):
+            with self.subTest(state=state):
+                self.invoke(args, [previous, response(build("10107", state))], 1, "already present", queries)
+        for error in BAD:
+            with self.subTest(error=error):
+                self.invoke(args, [previous, error], 1, "Cannot verify", queries)
+
+    def test_10107_wait_needs_one_matching_valid_ios_build(self):
+        args = ["wait", "10107", "1.0"]
+        current = build("10107", "VALID")
+        self.invoke(args, [EMPTY, response(build("10107", "PROCESSING")), response(current)],
+                    0, "state=VALID", ["10107"] * 3)
+        for reply in (response(build("10106", "VALID")), response(current, current)):
+            self.invoke(args, [reply], 1, "Unconfirmed internal build number", ["10107"])
+        for state in ("FAILED", "INVALID"):
+            self.invoke(args, [response(build("10107", state))], 1, "is " + state, ["10107"])
+        self.invoke(args, [EMPTY], 1, "remains unconfirmed", ["10107"] * 40)
 
     def test_wait_must_confirm_valid(self):
         args = ["wait", "10105", "1.0"]
