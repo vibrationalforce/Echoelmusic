@@ -182,3 +182,52 @@ final class ClockFollowerTests: XCTestCase {
                        TimeSignature(3, 4), "one no song can have is not played")
     }
 }
+
+extension ClockFollowerTests {
+    func testStopBeforeFirstQuarterDoesNotMeasureThePauseAsTempo() {
+        var clock = ClockFollower()
+        _ = clock.receive(status: 0xFA, at: 0)
+        for pulse in 0..<24 { _ = clock.receive(status: 0xF8, at: Double(pulse) / 48) }
+        XCTAssertNil(clock.tempo)
+        XCTAssertEqual(clock.receive(status: 0xFC, at: 0.5), .stop)
+        // The interface starts sending clock again in Stop, before Continue.
+        _ = clock.receive(status: 0xF8, at: 10)
+        XCTAssertNil(clock.tempo)
+        for pulse in 1..<24 { _ = clock.receive(status: 0xF8, at: 10 + Double(pulse) / 60) }
+        XCTAssertNil(clock.tempo)
+        _ = clock.receive(status: 0xF8, at: 10.4)
+        XCTAssertEqual(clock.tempo, 150)
+        XCTAssertFalse(clock.isRunning)
+        XCTAssertNil(clock.position(at: 10.4))
+        XCTAssertEqual(clock.receive(status: 0xFB, at: 11), .resume)
+        _ = clock.receive(status: 0xF8, at: 11)
+        XCTAssertEqual(clock.position(at: 11), Double(MusicalTime.ticksPerQuarter))
+        XCTAssertEqual(clock.tempo, 150)
+    }
+
+    func testStartAndContinueNeedFreshIntervalsWhenTheTempoIsNotYetKnown() {
+        for command: UInt8 in [0xFA, 0xFB] {
+            var clock = ClockFollower()
+            for pulse in 0..<24 { _ = clock.receive(status: 0xF8, at: Double(pulse) / 48) }
+            _ = clock.receive(status: command, at: 2)
+            for pulse in 0..<24 { _ = clock.receive(status: 0xF8, at: 2 + Double(pulse) / 60) }
+            XCTAssertNil(clock.tempo)
+            _ = clock.receive(status: 0xF8, at: 2.4)
+            XCTAssertEqual(clock.tempo, 150)
+        }
+    }
+
+    func testSeparatePausesCannotCombineIntoASlowdown() {
+        var clock = ClockFollower()
+        _ = clock.receive(status: 0xFA, at: 0)
+        for pulse in 0...24 { _ = clock.receive(status: 0xF8, at: Double(pulse) / 60) }
+        XCTAssertEqual(clock.tempo, 150)
+        for beat in 1...3 {
+            let time = Double(beat) * 0.1 + 0.4
+            _ = clock.receive(status: 0xFC, at: time - 0.08)
+            _ = clock.receive(status: 0xF8, at: time)
+            XCTAssertEqual(clock.tempo, 150)
+            XCTAssertFalse(clock.isRunning)
+        }
+    }
+}

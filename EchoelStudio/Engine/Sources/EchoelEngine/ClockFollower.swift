@@ -52,16 +52,17 @@ public struct ClockFollower: Sendable {
             }
             return nil
         case 0xFA:
-            lastPulse = nil
+            resetPulseTiming()
             reanchor(at: 0)
             isRunning = true
             return .start
         case 0xFB:
-            lastPulse = nil
+            resetPulseTiming()
             reanchor(at: nextPulsePosition)
             isRunning = true
             return .resume
         case 0xFC:
+            resetPulseTiming()
             reanchor(at: nextPulsePosition)
             isRunning = false
             return .stop
@@ -72,6 +73,15 @@ public struct ClockFollower: Sendable {
         default:
             return nil
         }
+    }
+
+    /// A device may clock while stopped, or go silent and resume clocking
+    /// before Continue. Never count the gap as a beat or join two partial
+    /// measurements. Keep a confirmed tempo available for immediate playback.
+    private mutating func resetPulseTiming() {
+        lastPulse = nil
+        longIntervals.removeAll(keepingCapacity: true)
+        if tempo == nil { intervals.removeAll(keepingCapacity: true) }
     }
 
     /// The tick the sender's next pulse stands for.
