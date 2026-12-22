@@ -3,7 +3,7 @@
 <html lang="en-US">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
@@ -35,7 +35,7 @@
     <link rel="preload" href="fonts/atkinson-bold.woff2" as="font" type="font/woff2" crossorigin>
 
     <link rel="stylesheet" href="shared.css?v=10.39.0">
-    <script defer src="features.js"></script>
+    <script defer src="features.js" integrity="sha384-m5+yL9P14DCd2lgy8yomi0EiAv9CcW0JN0NM8V5xuJq4ekGdakmb5mlDHsqqxQzx"></script>
     <link rel="stylesheet" href="site-menu.css">
     <link rel="stylesheet" href="studio.css">
 </head>
@@ -327,6 +327,6 @@
         </details>
     </footer>
 
-    <script src="shared.js?v=10.39.0"></script>
+    <script src="shared.js?v=10.39.0" integrity="sha384-26Gu9vKYEgVKqGrQ6XsEU/IPyu1KRiEFTjbatizpL04vrB8oxeRxuE1tCZbUNStn"></script>
 </body>
 </html>

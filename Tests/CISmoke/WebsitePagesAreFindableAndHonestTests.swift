@@ -74,9 +74,17 @@ final class WebsitePagesAreFindableAndHonestTests: XCTestCase {
     }
 
     /// `404.html` is served on error and must not be indexed; `og-image.html` is a template
-    /// used to render the social preview, not a page anyone visits. Both are excluded from
-    /// every assertion below, and this is the ONE place that decision is written down.
-    private static let notPages: Set<String> = ["404.html", "og-image.html"]
+    /// used to render the social preview. The retired service URL is a redirect only.
+    private static let notPages: Set<String> = ["404.html", "og-image.html", "consulting.html"]
+
+    func testRetiredServiceURLOnlyRedirectsHome() throws {
+        let docs = try repoRoot().appendingPathComponent("docs")
+        let page = try String(contentsOf: docs.appendingPathComponent("consulting.html"), encoding: .utf8)
+        XCTAssertEqual(page, try String(contentsOf: docs.appendingPathComponent("beratung/index.html"), encoding: .utf8))
+        XCTAssertTrue(page.contains(#"<meta http-equiv="refresh" content="0; url=/">"#))
+        XCTAssertFalse(page.contains("<script"))
+        XCTAssertFalse(page.lowercased().contains("consulting"))
+    }
 
     private func pages() throws -> [(name: String, html: String)] {
         let docs = try repoRoot().appendingPathComponent("docs")

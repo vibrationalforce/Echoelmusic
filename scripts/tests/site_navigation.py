@@ -145,7 +145,7 @@ def main():
     parser.add_argument("--executable")
     args=parser.parse_args()
     docs=Path(__file__).resolve().parents[2]/"docs"
-    pages=sorted(p.name for p in docs.glob("*.html") if p.name not in {"og-image.html"})
+    pages=sorted(p.name for p in docs.glob("*.html") if p.name not in {"og-image.html", "consulting.html"})
     assert "/sketch.js" not in (docs/"sw.js").read_text()
     with sync_playwright() as pw:
         browser=getattr(pw,args.browser).launch(executable_path=args.executable)
@@ -156,6 +156,10 @@ def main():
             page=ctx.new_page()
             errors=[]
             page.on("pageerror",lambda e: errors.append(str(e)))
+            # The retired service URL can only redirect home, including without JS.
+            page.goto(ORIGIN + "/consulting.html")
+            expect(page).to_have_url(ORIGIN + "/")
+            expect(page.locator("h1")).to_have_text("Create from Within")
             if scripts:
                 for name in pages:
                     try:
