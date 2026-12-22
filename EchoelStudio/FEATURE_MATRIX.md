@@ -620,7 +620,7 @@ Counts: DOOR_ONLY 52, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1768, App/Views/StudioView.swift:1772 path from this door to store.perform and its tests not traced
 - ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1532, App/Views/StudioView.swift:1540 path from this door to store.perform and its tests not traced
 - ST-177 `DOOR_ONLY` — door=App/Connections/LightShowView.swift:179, App/Connections/LightShowView.swift:186 path from this door to store.perform and its tests not traced
-- ST-178 `DOOR_ONLY` — door=App/Intents/StudioIntents.swift:192, App/Intents/StudioIntents.swift:218 path from this door to store.perform and its tests not traced
+- ST-178 `DOOR_ONLY` — door=App/Intents/StudioIntents.swift:189, App/Intents/StudioIntents.swift:215 path from this door to store.perform and its tests not traced
 - ST-179 `DOOR_ONLY` — door=App/Views/ReportView.swift:71, App/Views/ReportView.swift:93 path from this door to store.perform and its tests not traced
 - ST-180 `DOOR_ONLY` — door=App/Views/StudioView.swift:1642 path and LearnGuideTests not traced to this door
 - ST-181 `DOOR_ONLY` — door=App/Views/StudioView.swift:160 path from this door to store.perform and its tests not traced
