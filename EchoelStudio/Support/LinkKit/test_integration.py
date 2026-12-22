@@ -31,7 +31,7 @@ class Integration(unittest.TestCase):
 
     def stage(self, variants):
         archive = self.root / "fixture.zip"
-        xc = "LinkKit/LinkKit.xcframework/"
+        xc = "./dist/LinkKit/LinkKit.xcframework/"
         libs = []
         with zipfile.ZipFile(archive, "w") as z:
             for name in variants:
@@ -43,7 +43,7 @@ class Integration(unittest.TestCase):
                 for header in ("ABLLink.h", "ABLLinkSettingsViewController.h"):
                     z.writestr(xc + name + "/Headers/" + header, b"fixture")
             z.writestr(xc + "Info.plist", plistlib.dumps(dict(AvailableLibraries=libs)))
-            z.writestr("LinkKit/LinkKitResources.bundle/de.lproj/Localizable.strings", b"fixture")
+            z.writestr("./dist/LinkKit/LinkKitResources.bundle/de.lproj/Localizable.strings", b"fixture")
             z.writestr("LinkKit/examples/example", b"ignored")
         with patch.object(prepare, "verify") as verify:
             result = prepare.stage(archive, self.root)

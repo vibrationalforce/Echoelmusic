@@ -24,13 +24,27 @@ def verify(path):
 
 def stage(path, output):
     verify(path)
-    with zipfile.ZipFile(path) as archive:
-        for item in archive.infolist():
-            if item.filename.startswith(("LinkKit/LinkKit.xcframework/",
-                                         "LinkKit/LinkKitResources.bundle/",
-                                         "LinkKit/LICENSE.md")):
-                archive.extract(item, output)
     sdk = output / "LinkKit"
+    with zipfile.ZipFile(path) as archive:
+        suffix = "LinkKit.xcframework/Info.plist"
+        roots = [name[:-len(suffix)] for name in archive.namelist()
+                 if name.endswith(suffix) and "__MACOSX" not in name]
+        if len(roots) != 1:
+            raise ValueError(f"Expected a single LinkKit SDK directory, found {roots}")
+        prefix, = roots
+        print("SDK root:", repr(prefix))
+        for item in archive.infolist():
+            if item.is_dir() or not item.filename.startswith(prefix):
+                continue
+            name = item.filename[len(prefix):]
+            if name != "LICENSE.md" and not name.startswith(("LinkKit.xcframework/", "LinkKitResources.bundle/")):
+                continue
+            if ".." in Path(name).parts:
+                raise ValueError("Invalid archive path")
+            target = sdk / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(item) as source, target.open("xb") as dest:
+                shutil.copyfileobj(source, dest)
     framework = sdk / "LinkKit.xcframework"
     if not any((sdk / "LinkKitResources.bundle").rglob("*.strings")):
         raise ValueError("LinkKit localizations missing")
