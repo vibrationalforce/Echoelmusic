@@ -46,11 +46,18 @@ final class NoteTranscriberTests: XCTestCase {
         XCTAssertGreaterThan(heard.voicedShare, 0.8)
     }
 
-    func testSilenceHasNoNotes() throws {
-        XCTAssertEqual(try XCTUnwrap(NoteTranscriber.transcribe(silence(1), sampleRate: rate)).notes, [])
-        XCTAssertEqual(try XCTUnwrap(NoteTranscriber.transcribe([], sampleRate: rate)).notes, [])
-        let quiet = tone(440, seconds: 1, level: 0.0005)
-        XCTAssertEqual(try XCTUnwrap(NoteTranscriber.transcribe(quiet, sampleRate: rate)).notes, [], "below −60 dBFS is silence")
+    func testSilenceHasNoNotesOrVoicedCoverage() throws {
+        for input in [[], [Float(0.5)], silence(1), tone(440, seconds: 1, level: 0.0005)] {
+            let heard = try XCTUnwrap(NoteTranscriber.transcribe(input, sampleRate: rate))
+            XCTAssertTrue(heard.notes.isEmpty)
+            XCTAssertEqual(heard.voicedShare, 0)
+        }
+    }
+
+    func testBelowSupportedPitchHasNoNoteOrVoicedCoverage() throws {
+        let heard = try XCTUnwrap(NoteTranscriber.transcribe(tone(55, seconds: 0.6), sampleRate: rate))
+        XCTAssertTrue(heard.notes.isEmpty)
+        XCTAssertEqual(heard.voicedShare, 0)
     }
 
     func testVibratoStaysOneNote() throws {
