@@ -36,8 +36,10 @@ def visit_guides(page, origin, width):
     for slug, label in (("studio", "Echoelmusic Studio"), ("instrument", "Echoelmusic Instrument"),
                         ("plugins", "Echoelmusic Plug-in Suite"), ("bodyvibe", "Echoelmusic Body Wave")):
         link = page.get_by_role("link", name=label)
-        box = link.bounding_box()
-        assert box and box["height"] >= 48 and 0 <= box["x"] <= width - box["width"] + 1
+        # Firefox can round top and bottom independently in the automation protocol.
+        # Read DOMRect.height directly and retain the full 48 CSS pixel minimum.
+        box = link.evaluate("a => a.getBoundingClientRect().toJSON()")
+        assert box["height"] >= 48 and 0 <= box["x"] <= width - box["width"] + 1, box
         link.press("Enter")
         page.wait_for_url(origin + f"/{slug}/")
         assert page.get_by_role("heading", level=1, name=label).is_visible()

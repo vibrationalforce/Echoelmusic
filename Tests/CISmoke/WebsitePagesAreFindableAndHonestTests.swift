@@ -74,9 +74,8 @@ final class WebsitePagesAreFindableAndHonestTests: XCTestCase {
     }
 
     /// `404.html` is served on error and must not be indexed; `og-image.html` is a template
-    /// used to render the social preview, not a page anyone visits. Both are excluded from
-    /// every assertion below, and this is the ONE place that decision is written down.
-    private static let notPages: Set<String> = ["404.html", "og-image.html"]
+    /// used to render the social preview. The retired service URL is a redirect only.
+    private static let notPages: Set<String> = ["404.html", "og-image.html", "consulting.html"]
 
     private func pages() throws -> [(name: String, html: String)] {
         let docs = try repoRoot().appendingPathComponent("docs")
@@ -1949,5 +1948,17 @@ final class WebsitePagesAreFindableAndHonestTests: XCTestCase {
 
             That contradicts the binary's own purpose string. Deny the thing that is actually             never done — background tracking, a movement history, stored coordinates, a Wi-Fi             network list, IP logging — and link it to the paragraph that describes the one             optional city-level fix. Deleting the bullet entirely is also worse: a reader             deserves to know there is no continuous tracking.
             """)
+    }
+
+    func testRetiredServiceURLOnlyRedirectsHome() throws {
+        let docs = try repoRoot().appendingPathComponent("docs")
+        let page = try String(contentsOf: docs.appendingPathComponent("consulting.html"), encoding: .utf8)
+        let alias = docs.appendingPathComponent("beratung/index.html")
+        XCTAssertEqual(page, try String(contentsOf: alias, encoding: .utf8))
+        XCTAssertTrue(page.contains(#"<link rel="canonical" href="https://echoelmusic.com/">"#))
+        XCTAssertTrue(page.contains("default-src 'none'; base-uri 'none'; form-action 'none'"))
+        XCTAssertTrue(page.contains(#"<meta http-equiv="refresh" content="0; url=/">"#))
+        XCTAssertFalse(page.contains("<script"))
+        XCTAssertFalse(page.lowercased().contains("consulting"))
     }
 }

@@ -3,9 +3,8 @@
 # =============================================================================
 # GitHub Pages ignores this file (measured 2026-12-03): echoelmusic.com answers with
 # `server: GitHub.com` and none of the headers below. They apply only to the Cloudflare
-# Pages copy (*.pages.dev, builds paused; the *.workers.dev Worker is deleted). On the domain the CSP (minus frame-ancestors) and
-# the referrer policy are <meta> tags in every public page; keep both copies identical except for
-# frame-ancestors, which a <meta> tag cannot carry.
+# Pages copy (*.pages.dev, builds paused; the *.workers.dev Worker is deleted). Each HTML document has a stricter, page-specific
+# policy. Keep both inline script hashes here in sync. Only real HTTP headers can set frame-ancestors.
 
 # All pages - security headers
 /*
@@ -17,7 +16,7 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), serial=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
   X-DNS-Prefetch-Control: on
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha384-O/R2Rc2t2OhGDp5zLiowQbIplcC5IJcbtDFvgUYjTU6ZZdVSJjQTuF0W6N54cigi' 'sha384-UHAp9kRScHCW284iOhhDhxxYl/m+LkQ5qfLyn/w9Irt7OoCUSIqprk5Q3+QJCNql'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin
   X-Robots-Tag: index, follow
