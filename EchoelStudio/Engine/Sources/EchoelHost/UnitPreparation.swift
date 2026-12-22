@@ -66,6 +66,17 @@ public enum UnitPreparation {
             }
             do {
                 try unit.allocateRenderResources()
+                // An AU can renegotiate its buses during allocation. The render wrappers work
+                // directly in the engine's frame domain; publishing a mismatched unit can shift
+                // pitch or make its buffer layout incompatible. Validate the final formats.
+                if layout.inputChannels > 0 {
+                    guard unit.inputBusses.count > 0,
+                          matches(unit.inputBusses[0].format, channels: layout.inputChannels, sampleRate: sampleRate)
+                    else { throw Failure.formatRefused(isInput: true) }
+                }
+                guard unit.outputBusses.count > 0,
+                      matches(unit.outputBusses[0].format, channels: layout.outputChannels, sampleRate: sampleRate)
+                else { throw Failure.formatRefused(isInput: false) }
                 return layout
             } catch {
                 refusal = error
@@ -95,15 +106,18 @@ public enum UnitPreparation {
     /// A bus already in that layout at that rate is left as it is — a unit with a fixed format
     /// may refuse even a change to the format it has.
     private static func set(_ bus: AUAudioUnitBus, channels: Int, sampleRate: Double, isInput: Bool) throws {
-        let current = bus.format
-        let fits = channels == 2 ? UnitFormat.accepts(current)
-            : current.commonFormat == .pcmFormatFloat32 && current.channelCount == 1
-        if current.sampleRate == sampleRate, fits { return }
+        if matches(bus.format, channels: channels, sampleRate: sampleRate) { return }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate,
                                          channels: AVAudioChannelCount(channels)),
               (try? bus.setFormat(format)) != nil else {
             throw Failure.formatRefused(isInput: isInput)
         }
+    }
+
+    private static func matches(_ format: AVAudioFormat, channels: Int, sampleRate: Double) -> Bool {
+        guard format.sampleRate == sampleRate else { return false }
+        return channels == 2 ? UnitFormat.accepts(format)
+            : format.commonFormat == .pcmFormatFloat32 && format.channelCount == 1
     }
 
     /// The settings a song stores for a unit, read back; nil when they are not a dictionary.
