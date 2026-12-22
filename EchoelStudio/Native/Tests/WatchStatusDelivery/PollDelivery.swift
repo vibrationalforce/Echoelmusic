@@ -59,6 +59,10 @@ enum PollDelivery {
             defer { try? FileManager.default.removeItem(at: directory) }
             let marker = directory.appendingPathComponent("watch-transport-warm.txt")
             let arguments = CommandLine.arguments
+            for invalid in [[], ["0"], ["181"], ["361"], ["unbounded"]] {
+                precondition(WatchTransportProbe.start(remote, directory: directory,
+                             arguments: Array(arguments.dropLast()) + invalid) == nil)
+            }
             precondition(WatchTransportProbe.start(remote, directory: directory,
                                                    arguments: arguments + ["--verify-watch-transport"]) == nil)
             guard let task = WatchTransportProbe.start(remote, directory: directory, arguments: arguments)
@@ -89,7 +93,7 @@ enum PollDelivery {
             precondition(written == arguments[3] && files == [marker.lastPathComponent])
             precondition(remote.command(.play) == nil && remote.command(.stop) == nil)
             precondition(wire.outgoing.count == 4 && (0..<4).allSatisfy { request($0).action == .status })
-            print("Passed Watch status-only warm-up, stale callback, lease change and disconnect")
+            FileHandle.standardOutput.write(Data("Passed Watch status-only warm-up, stale callback, lease change and disconnect\n".utf8))
             return
         }
         if mode.hasPrefix("command-") {

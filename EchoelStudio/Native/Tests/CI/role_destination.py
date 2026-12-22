@@ -54,11 +54,27 @@ def choose(project, platform, scheme, tests):
                if d.get("isAvailable") and d["name"].startswith(prefix)
                and UDID.fullmatch(d.get("udid", ""))]
 
+    def ids(target, timeout=90):
+        listing = run("xcodebuild", "-project", project, "-scheme", target,
+                      "-showdestinations", timeout=timeout)
+        return eligible(listing, platform)
+
+    # On a cold visionOS simulator even the first listing *after* bootstatus
+    # can time out. Allow one fresh pair per invocation. Never reuse half a
+    # pair, ignore a scheme error or retry an actual build, launch or test.
+    retried = False
+
     def destinations():
-        def ids(target):
-            listing = run("xcodebuild", "-project", project, "-scheme", target, "-showdestinations")
-            return eligible(listing, platform)
-        return ids(scheme) & ids(tests)
+        nonlocal retried
+        try:
+            return ids(scheme) & ids(tests)
+        except subprocess.TimeoutExpired as exc:
+            if retried:
+                raise
+            retried = True
+            print(f"Retrying both simulator listings once: {exc}", file=sys.stderr)
+            time.sleep(3)
+            return ids(scheme, 180) & ids(tests, 180)
 
     def ready(uid):
         try:
