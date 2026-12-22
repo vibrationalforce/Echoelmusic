@@ -397,6 +397,13 @@ public final class Whirltool: @unchecked Sendable {
         }
     }
 
+    /// The last applied filter frequency, not the knob's base cutoff. Read by the same
+    /// render producer that just processed this instance; cross-thread readers use the AU snapshot.
+    public var currentCutoffHz: Float? {
+        guard cutoff.isFinite else { return nil }
+        return Float(Self.clamp(cutoff, 20, 0.43 * sampleRate))
+    }
+
     /// One stereo sample, in double precision: the desktop engine's `tick`, with `key` the level
     /// the envelope follows and `tempo` already within 20 … 500.
     func tick(_ inLeft: Double, _ inRight: Double, key: Double, tempo: Double, running: Bool)
