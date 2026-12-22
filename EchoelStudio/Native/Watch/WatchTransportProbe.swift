@@ -122,8 +122,11 @@ enum WatchTransportProbe {
                 return
             }
             report.write("sent-" + action.rawValue, remote: remote)
-            let until = clock.now + .seconds(10)
-            while remote.lastCommand?.id != id && clock.now < until {
+            // Cover the direct reply, the receipt poll, and exactly one bounded
+            // recovery. The remote still enforces the original per-message expiry.
+            let until = clock.now + WatchTransportClock.replyLimit * 2
+                + WatchTransportRemote.receiptRecoveryWindow + .seconds(1)
+            while (remote.lastCommand?.id != id || remote.pending != nil) && clock.now < until {
                 do { try await Task.sleep(for: .milliseconds(50)) } catch {
                     report.write("cancelled", remote: remote, terminal: true)
                     return

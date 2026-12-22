@@ -21,7 +21,8 @@ for budget in 180 360; do
 done
 pids=()
 for scenario in late-reply error reconnect lost command-error command-timeout command-missing \
-                command-disconnect command-lease command-state command-ok; do
+                command-disconnect command-lease command-state command-ok \
+                command-stalled command-stalled-revoked; do
   ./check "$scenario" &
   pids+=("$!")
 done

@@ -22,8 +22,10 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
     @ObservationIgnored private var statusDelivery: (id: UUID, abandonAt: ContinuousClock.Instant)?
     /// Three reply windows after sending, an unanswered poll no longer blocks the next one.
     static let abandonLimit = WatchTransportClock.replyLimit * 3
-    /// A lost acknowledgement can be queried for one more reply window without resending the action.
-    @ObservationIgnored private var confirmation: (command: WatchTransportRequest, until: ContinuousClock.Instant)?
+    /// A queued command can delay its receipt query as well. Allow one fresh, read-only
+    /// query after that delivery drains. Every individual reply still expires after six seconds.
+    static let receiptRecoveryWindow = WatchTransportClock.replyLimit * 2
+    @ObservationIgnored private var confirmation: (command: WatchTransportRequest, until: ContinuousClock.Instant, retried: Bool)?
 
     #if WATCH_TRANSPORT_ACCEPTANCE
     @ObservationIgnored private let registrationOnly = ProcessInfo.processInfo.arguments.contains("--register-watch-transport")
@@ -107,7 +109,9 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             self.trace("timeout", request)
             #endif
             if request.action == .status {
-                self.clearConnection("No reply from the iPhone.", keepingStatusDelivery: true)
+                if !self.recoverTimedOutReceipt(request) {
+                    self.clearConnection("No reply from the iPhone.", keepingStatusDelivery: true)
+                }
             } else {
                 self.checkReceipt(for: request)
             }
@@ -145,17 +149,42 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
         timeout?.cancel()
         pending = nil
         playing = nil
-        confirmation = (command, .now + WatchTransportClock.replyLimit)
+        confirmation = (command, .now + WatchTransportClock.replyLimit, false)
         status = "Checking the command with the iPhone…"
         refresh()
     }
 
+    /// Keep the command identity only. Never accept the expired status or enqueue a second
+    /// poll behind it. A disconnect, another client or a changed lease cancels recovery.
+    private func recoverTimedOutReceipt(_ poll: WatchTransportRequest) -> Bool {
+        guard active, pending == poll.id, poll.action == .status, let confirmation, !confirmation.retried,
+              confirmation.command.id == poll.confirmationID, confirmation.command.client == client,
+              poll.client == client, let lease, lease == poll.lease, lease == confirmation.command.lease
+        else { return false }
+        let deadline = confirmation.until + Self.receiptRecoveryWindow
+        guard ContinuousClock.now < deadline else { return false }
+        pending = nil
+        playing = nil
+        self.confirmation = (confirmation.command, deadline, true)
+        // The callback may have drained before the timeout task ran. Otherwise
+        // statusDelivery deliberately blocks refresh until the callback or abandonment.
+        refresh()
+        return true
+    }
+
     private func received(_ data: Data, for request: WatchTransportRequest, sent: ContinuousClock.Instant) {
-        if statusDelivery?.id == request.id { statusDelivery = nil }
+        let drained = statusDelivery?.id == request.id
+        if drained { statusDelivery = nil }
         let received = ContinuousClock.now
         #if WATCH_TRANSPORT_ACCEPTANCE
         trace("callback", request)
         #endif
+        if drained, active, pending == nil, let confirmation, confirmation.retried,
+           request.confirmationID == confirmation.command.id {
+            // A late callback releases the wire, never the command. Verify a new nonce.
+            refresh()
+            return
+        }
         guard active, pending == request.id, sent.duration(to: received) < WatchTransportClock.replyLimit else { return }
         guard let reply = WatchTransportWire.decode(WatchTransportReply.self, data), reply.id == request.id else {
             clearConnection("Unreadable reply from the iPhone.")
@@ -191,11 +220,10 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             if request.action != .status {
                 lastCommand = reply
             } else if let confirmation {
-                if lease != confirmation.command.lease || received >= confirmation.until {
-                    self.confirmation = nil
-                } else if let verified = reply.commandReceipt?.verified(for: confirmation.command, poll: request, response: reply) {
+                self.confirmation = nil
+                if lease == confirmation.command.lease, received < confirmation.until,
+                   let verified = reply.commandReceipt?.verified(for: confirmation.command, poll: request, response: reply) {
                     lastCommand = verified
-                    self.confirmation = nil
                     #if WATCH_TRANSPORT_ACCEPTANCE
                     trace("confirmed", confirmation.command)
                     #endif
@@ -209,7 +237,7 @@ final class WatchTransportRemote: NSObject, WCSessionDelegate {
             phoneClock = clock
         case .busy:
             // The phone may still be finishing the original Stop. The regular poll can ask again.
-            if request.action == .status, let confirmation, received < confirmation.until {
+            if request.action == .status, let confirmation, !confirmation.retried, received < confirmation.until {
                 playing = nil
                 status = "The iPhone transport is busy."
             } else {
