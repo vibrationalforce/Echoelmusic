@@ -19,22 +19,26 @@ public struct ReelTextTrack: Hashable, Sendable {
     init(cues: [SubtitleCue], hook: String, closing: String, in project: Project, range: ClosedRange<Tick>) throws {
         let map = project.tempoMap
         let meter = project.meterMap
-        let origin = map.seconds(at: range.lowerBound)
-        let duration = map.seconds(at: range.upperBound) - origin
+        // The picture edit and trimmed mix round absolute endpoints independently.
+        // Subtracting two Doubles in seconds can put a boundary a few ulps after
+        // an exact frame, so a word would arrive one entire picture too late.
+        let rate = MediaFile.videoTimeBase
+        let firstSample = (map.seconds(at: range.lowerBound) * rate).rounded()
+        func sample(_ tick: Tick) -> Double { (map.seconds(at: tick) * rate).rounded() - firstSample }
+        let duration = sample(range.upperBound) / rate
         let first = meter.bar(at: range.lowerBound)
         let last = meter.bar(at: range.upperBound) - 1
-        let hookEnd = min(3, map.seconds(at: meter.tick(ofBar: first + 1)) - origin)
-        let closingStart = max(duration - 3, map.seconds(at: meter.tick(ofBar: last)) - origin)
+        let hookEnd = min(3, sample(meter.tick(ofBar: first + 1)) / rate)
+        let closingStart = max(duration - 3, sample(meter.tick(ofBar: last)) / rate)
         self.hook = try Self.title(hook, role: .hook, start: 0, end: hookEnd)
         self.closing = try Self.title(closing, role: .closing, start: closingStart, end: duration)
         lyrics = try cues.map { cue in
             try Task.checkCancellation()
             guard cue.text.utf16.count <= 340, Subtitles.isValidText(cue.text) else { throw ReelCampaign.Failure.lyrics }
-            let start = map.seconds(at: cue.start) - origin
-            let end = map.seconds(at: cue.end) - origin
-            // A word between two frame boundaries would disappear from the burned movie.
-            guard ceil(start * 30) / 30 < end else { throw ReelCampaign.Failure.shortCue }
-            return Line(text: cue.text, role: .lyric, start: start, end: end)
+            let a = sample(cue.start), b = sample(cue.end)
+            let step = rate / 30
+            guard ceil(a / step) * step < b else { throw ReelCampaign.Failure.shortCue }
+            return Line(text: cue.text, role: .lyric, start: a / rate, end: b / rate)
         }
     }
 

@@ -239,7 +239,7 @@ struct ReelStudioView: View {
                 plan = nil
                 message = ""
             }
-                .frame(minHeight: Theme.Size.touch)
+            .frame(minHeight: Theme.Size.touch)
         } header: {
             Text("Review before rendering")
         } footer: {
@@ -319,7 +319,7 @@ struct ReelStudioView: View {
             defer { work = nil }
             do {
                 try await documents.exportBeatReels(batch, generation: generation, plugins: engine.plugins) { i, url in
-                    guard ready, !Task.isCancelled else { MusicClipsView.discard(url); return }
+                    guard ready, !Task.isCancelled else { throw CancellationError() }
                     if i == 0 {
                         clearMovies()
                         previous = batch
@@ -331,7 +331,8 @@ struct ReelStudioView: View {
                 plan = nil
                 message = "Picture, sound and loop transition checked. Play each preview before sharing."
             } catch {
-                message = Task.isCancelled ? "Cancelled. Completed versions remain available." : error.localizedDescription
+                message = error is CancellationError || Task.isCancelled
+                    ? "Stopped. Completed versions remain available." : error.localizedDescription
             }
         }
     }

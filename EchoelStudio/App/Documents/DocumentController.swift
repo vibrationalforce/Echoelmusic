@@ -2642,7 +2642,7 @@ final class DocumentController {
     /// One export lease and one plug-in render per campaign. Versions can be compared even
     /// when a synthesizer has random modulation. Deliver each file only after independent decoding.
     func exportBeatReels(_ campaign: ReelCampaign, generation: Int, plugins: PluginHost,
-                         accept: (Int, URL) -> Void) async throws {
+                         accept: (Int, URL) throws -> Void) async throws {
         let project = campaign.source
         let opened = songsOpened
         func checkSong() throws {
@@ -2684,7 +2684,7 @@ final class DocumentController {
             do {
                 try checkSong()
                 guard filmMediaMatches(sound.snapshot) else { throw BeatReelRenderer.Failure.changed }
-                accept(index, url)
+                try accept(index, url)
             } catch {
                 try? FileManager.default.removeItem(at: url)
                 throw error

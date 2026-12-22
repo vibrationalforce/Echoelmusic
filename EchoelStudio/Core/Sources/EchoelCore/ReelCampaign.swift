@@ -57,7 +57,8 @@ public struct ReelCampaign: Sendable {
         let start = meter.tick(ofBar: first), end = meter.tick(ofBar: after)
         guard start < end, end <= MusicalTime.maximumTick, meter.bar(at: end) == after,
               meter.isBarLine(end) else { throw BeatMontage.Failure.range }
-        let seconds = map.seconds(at: end) - map.seconds(at: start)
+        let rate = MediaFile.videoTimeBase
+        let seconds = ((map.seconds(at: end) * rate).rounded() - (map.seconds(at: start) * rate).rounded()) / rate
         guard seconds >= 1.0 / 3, seconds <= MusicClipTiming.maximumSeconds else { throw BeatMontage.Failure.range }
         let available = try LayerReelPlan.musicEnd(in: project, before: end)
         guard available + 1.0 / 48_000 >= map.seconds(at: end) else { throw Failure.mix }

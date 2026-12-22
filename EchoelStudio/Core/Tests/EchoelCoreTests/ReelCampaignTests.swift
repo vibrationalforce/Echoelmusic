@@ -114,6 +114,29 @@ final class ReelCampaignTests: XCTestCase {
         XCTAssertThrowsError(try ReelCampaign(in: p, playhead: bar, settings: settings))
     }
 
+    func testLyricsSwitchOnTheSameFrameAsTheCutAtEveryBarOffset() throws {
+        let p = song(bars: 64)
+        var s = ReelCampaign.Settings()
+        s.useVideo = true
+        s.hooks = ["Start"]
+        s.closing = "End"
+        s.lyrics = .bars("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight")
+        for start: Tick in 0..<32 {
+            let cut = try ReelCampaign(in: p, playhead: start * bar, settings: s)
+            let a = try XCTUnwrap(cut.versions.first)
+            XCTAssertEqual(a.shots.count, 8)
+            for (i, line) in a.lettering.lyrics.enumerated() {
+                let frame = Double(48 * i) / 30
+                XCTAssertEqual(a.shots[i].songSeconds, frame)
+                XCTAssertEqual(a.lettering.text(at: frame), line)
+                XCTAssertNotEqual(a.lettering.text(at: frame - 1.0 / 30), line)
+            }
+            XCTAssertNil(a.lettering.banner(at: 48.0 / 30))
+            XCTAssertEqual(a.lettering.banner(at: 336.0 / 30)?.role, .closing)
+            XCTAssertNil(a.lettering.banner(at: cut.clip.seconds))
+        }
+    }
+
     func testGuardrailsForInputAndMeaningfulComparisons() {
         let p = song()
         var s = ReelCampaign.Settings()
