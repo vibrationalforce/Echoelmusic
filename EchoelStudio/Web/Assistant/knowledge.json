@@ -50,17 +50,17 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "20c13f8e391f4b9a83a8ad1ae627f93dcc5433c5",
+    "revision": "e6d318c4088685bc8070df2b4ef74695e396781a",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "473457684f104a1a74e74d777471b9b55d2861543dcaa5057e127845b6463c6b",
-    "anchor": "NavigationLink(\"Video Sampler\")",
+    "sha256": "5fba0f09abcdfa5fc5a416e2477bcfbd9524cb2dbbb3f2a485fabbf72f98712b",
+    "anchor": "NavigationLink(\"Beat Reels\")",
     "title": [
-      "Film, Video Sampler and Music Clips",
-      "Film, Video Sampler und Musikclips"
+      "Film Director, Beat Reels and Music Clips",
+      "Film Director, Beat Reels und Musikclips"
     ],
     "summary": [
-      "In Film Director, play Video Sampler pads by touch or MPE and use Create Film from Pads for editable cuts. In builds with Echoel Layer, blend a video sampler with Break Beat from World Rhythms. For Reels, open Music Clips and tap Render 8-bar Reel. It starts at the playhead bar and also works without footage. Preview locally and save with Share MP4. Subtitles are separate files.",
-      "Spiele die Pads im Video Sampler des Film Director per Touch oder MPE. Mit „Create Film from Pads“ kannst du den Schnitt bearbeiten. In Versionen mit Echoel Layer mischst du das Video mit „Break Beat“ aus World Rhythms. Für Reels wähle in Music Clips „Render 8-bar Reel“. Der Clip beginnt im Takt des Abspielkopfs und funktioniert auch ohne Video. Prüfe die Vorschau und speichere über „Share MP4“. Untertitel bleiben separate Dateien."
+      "In builds with Beat Reels, open Film Director → Beat Reels. Choose 4, 8 or 16 bars. Enable Cut video from Arrange for a montage or keep Field alone. Choose timed subtitles or paste one line per bar. Review up to three versions and share selected MP4s yourself. Music Clips still offers Render 8-bar Reel. Use Video Sampler to play pads and edit a performance.",
+      "In Versionen mit Beat Reels öffne Film Director → Beat Reels. Wähle 4, 8 oder 16 Takte und für eine Montage „Cut video from Arrange“. Sonst siehst du nur Field. Übernimm zeitgenaue Untertitel oder füge pro Takt eine Textzeile ein. Prüfe bis zu drei Varianten und teile die gewünschten MP4s selbst. In Music Clips gibt es weiter „Render 8-bar Reel“. Im Video Sampler kannst du Pads spielen und die Performance schneiden."
     ]
   },
   {
