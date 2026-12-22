@@ -27,7 +27,7 @@ final class FieldLayerFilm: @unchecked Sendable {
     /// without one), the Field of that frame over it. Returns once the GPU has written the frame —
     /// so the export never runs ahead of it; false when the frame could not be drawn.
     func draw(_ source: CVPixelBuffer?, placement: FieldLayerPlacement?, at seconds: Double,
-              into output: CVPixelBuffer) -> Bool {
+              gain: Double = 1, into output: CVPixelBuffer) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         // The shader writes sRGB; the encoder is told Rec. 709, as for the live stream.
@@ -38,9 +38,10 @@ final class FieldLayerFilm: @unchecked Sendable {
               let buffer = pass.queue.makeCommandBuffer() else { return false }
         let picture = source.flatMap { pass.texture($0) }
         let pictureTexture = picture.flatMap { CVMetalTextureGetTexture($0) }
+        guard source == nil || pictureTexture != nil else { return false }
         let shown = film.isEmpty ? FieldExport.Shown() : film[FieldExport.index(at: seconds, count: film.count)]
         guard pass.encode(field: shown.field, look: shown.look, plate: shown.plate, over: pictureTexture,
-                          placement: placement, layer: layer, into: targetTexture, on: buffer) else { return false }
+                          placement: placement, layer: layer, gain: gain, into: targetTexture, on: buffer) else { return false }
         buffer.commit()
         // The textures stay alive until the GPU has used them.
         withExtendedLifetime((target, picture)) {
@@ -120,11 +121,17 @@ final class FieldLayerCompositor: NSObject, AVVideoCompositing {
         }
         var source = instruction.track.flatMap { request.sourceFrame(byTrackID: $0) }
         let gain = instruction.flash?.gain(at: request.compositionTime.seconds) ?? 1
-        if let frame = source, instruction.grade != nil || gain < 1 {
-            source = ColorGradeRenderer.shared.graded(frame, by: instruction.grade ?? .neutral, gain: gain) ?? frame
+        // A failed grade is not permission to write the unprocessed footage. The same GPU
+        // coefficients as the preview apply the measured flash gain in linear light.
+        if let frame = source, let grade = instruction.grade, !grade.held.isNeutral {
+            guard let corrected = ColorGradeRenderer.shared.graded(frame, by: grade) else {
+                request.finish(with: Self.failure)
+                return
+            }
+            source = corrected
         }
         guard instruction.film.draw(source, placement: instruction.placement, at: request.compositionTime.seconds,
-                                    into: output) else {
+                                    gain: gain, into: output) else {
             request.finish(with: Self.failure)
             return
         }
