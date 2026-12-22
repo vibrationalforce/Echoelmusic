@@ -89,7 +89,10 @@ public struct EffectKernelPreset: Sendable, Equatable {
             Float(s.airBand.shape), Float(s.airBand.drive), Float(s.airBand.knee), Float(s.airBand.mix / 100),
             Float(s.airBand.threshold), s.airBand.solo ? 1 : 0, Float(s.limiterStyle), Float(s.lookahead / 1000),
             Float(s.limiterRelease / 1000), Float(s.ceiling), Float(s.output), Float(s.push), s.vinyl ? 1 : 0,
-            Float(s.discSideHighPass), Float(s.discTrim), Float(s.discHighLimit)
+            Float(s.discSideHighPass), Float(s.discTrim), Float(s.discHighLimit),
+            s.linkedLoudness?.isEnabled == true ? 1 : 0,
+            Float(s.linkedLoudness?.target ?? -8), Float(s.linkedLoudness?.reference ?? -70),
+            Float(s.linkedLoudness?.referenceGain ?? 0), Float(s.linkedLoudness?.response ?? 1)
         ]
     }
 }

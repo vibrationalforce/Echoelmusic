@@ -36,6 +36,11 @@ struct StandardEffectPanel: View {
                 KeyInputField(track: track, insert: insert)
             }
             if effect == .pitchCorrection || effect == .harmonizer { songKeyButton }
+            if effect == .deepmaster || effect == .deepmasterLive {
+                Text("Target Link uses a measured output LUFS-I and the gain used in that measurement. Remeasure the same full passage after changes. Live limits sample peaks; the digital version uses true peak.")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
             if effect == .harmonizer, let style = shownParameters.first, style.identifier == "style" {
                 HarmonyStyleNote(address: insertAddress(of: style), parameter: style, insert: insert)
             }
@@ -78,6 +83,9 @@ extension StandardEffectPanel {
     /// harmonizer's Style, stored last (VOX), comes first — it decides what the voices sing.
     var shownParameters: [EffectParameter] {
         let all = EffectKernel.parameters(for: effect)
+        if effect == .deepmaster || effect == .deepmasterLive {
+            return all.filter { $0.identifier.hasPrefix("linked") } + all.filter { !$0.identifier.hasPrefix("linked") }
+        }
         guard effect == .harmonizer, let style = all.first(where: { $0.identifier == "style" }) else { return all }
         return [style] + all.filter { $0.identifier != "style" }
     }
@@ -734,7 +742,7 @@ private struct EffectParameterField: View {
         case .decibels: NumberEntryFormat(scale: 1, decimals: 1, unit: "dB")
         case .ratio: NumberEntryFormat(scale: 1, decimals: parameter.identifier == "ratio" ? 1 : 2,
                                        unit: parameter.identifier == "ratio" ? ": 1" : "")
-        case .amount: NumberEntryFormat(scale: 1, decimals: 2, unit: "")
+        case .amount: NumberEntryFormat(scale: 1, decimals: 2, unit: parameter.isLoudnessValue ? "LUFS" : "")
         case .boolean, .choice: nil
         }
     }
@@ -782,7 +790,7 @@ private struct EffectParameterField: View {
         // Exact (2026-11-27), like every value field: what the song holds, every digit of it.
         case .decibels: (value > 0 ? "+" : "") + ParameterFormat.text(value, unit: .decibel)
         case .ratio: ParameterFormat.text(value, unit: .amount) + (parameter.identifier == "ratio" ? " : 1" : "")
-        case .amount: ParameterFormat.text(value, unit: .amount)
+        case .amount: ParameterFormat.text(value, unit: .amount) + (parameter.isLoudnessValue ? " LUFS" : "")
         case .boolean: value >= 0.5 ? "On" : "Off"
         case .choice: parameter.choice(at: Float(value)) ?? ""
         }
