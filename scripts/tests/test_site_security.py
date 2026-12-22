@@ -3,8 +3,12 @@ import base64
 import hashlib
 from html.parser import HTMLParser
 from pathlib import Path
+import sys
 import unittest
 from urllib.parse import urljoin, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from check_site_transport import describe
 
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 ORIGIN = "https://echoelmusic.com"
@@ -45,6 +49,14 @@ class Document(HTMLParser):
 
 
 class SiteSecurity(unittest.TestCase):
+    def test_hybrid_transport_requires_evidence(self):
+        session = "* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519MLKEM768 / EC"
+        issuer = "\n*  issuer: CN=Fixture CA"
+        self.assertEqual(describe(session + issuer)[1], 0)
+        for incomplete in ("", session, issuer, session + issuer + " Proxy",
+                           session.replace("X25519MLKEM768", "X25519") + issuer):
+            self.assertEqual(describe(incomplete)[1], 2)
+
     def test_published_html(self):
         headers = (DOCS / "_headers").read_text()
         pages = [p for p in DOCS.rglob("*.html")

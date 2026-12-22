@@ -80,7 +80,10 @@ final class WebsitePagesAreFindableAndHonestTests: XCTestCase {
     func testRetiredServiceURLOnlyRedirectsHome() throws {
         let docs = try repoRoot().appendingPathComponent("docs")
         let page = try String(contentsOf: docs.appendingPathComponent("consulting.html"), encoding: .utf8)
-        XCTAssertEqual(page, try String(contentsOf: docs.appendingPathComponent("beratung/index.html"), encoding: .utf8))
+        let alias = docs.appendingPathComponent("beratung/index.html")
+        XCTAssertEqual(page, try String(contentsOf: alias, encoding: .utf8))
+        XCTAssertTrue(page.contains(#"<link rel="canonical" href="https://echoelmusic.com/">"#))
+        XCTAssertTrue(page.contains("default-src 'none'; base-uri 'none'; form-action 'none'"))
         XCTAssertTrue(page.contains(#"<meta http-equiv="refresh" content="0; url=/">"#))
         XCTAssertFalse(page.contains("<script"))
         XCTAssertFalse(page.lowercased().contains("consulting"))
