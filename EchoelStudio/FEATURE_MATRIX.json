@@ -9677,6 +9677,7 @@
   "narrative": {
     "preamble": [
       "**22 December 2026 · iPhone.** [10105 is VALID for internal testing](https://github.com/vibrationalforce/Echoelmusic/actions/runs/50901720433/job/157204572168). The [next candidate](https://github.com/vibrationalforce/Echoelmusic/commit/52ff560d54f730ad86f61bb0c9eba4fad01f982e) adds per-clip position, Arrange Only, direct track creation and loop selection. ST-014 and ST-019 have new package checks. Test on a phone with VoiceOver, Reduce Motion and external audio before reporting a performance result. The remaining rows retain their historical evidence.",
+      "**Repeat the offline loop rehearsal.** Run `bash EchoelStudio/Support/CI/loop-rehearsal.sh` on Linux with Swift 6.2.4. At 48 kHz and 256 frames per block, two hours of Bossa Nova exercise the Session source, cancellation and return over 899 wraps. Every block must contain finite samples, some signal and a peak below full scale. Measure iPhone deadlines, listening quality and USB recording separately.",
       "**[Product vision and release decisions](PRODUCT_VISION.md)** · Draft #637. The latest bar-loop, live mapping and camera recovery policies passed local Core tests at `2de4dbde5`. The app controls and physical signal path still need Apple verification. Earlier candidate results below keep their original scope.",
       "**Baseline 2026-12-12.** An evidence register for musicians and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
       "[Product and release audit](PRODUCT_RELEASE_AUDIT_2026-12-12.md) covers the native code at `9d4bc335` and the [public site](https://echoelmusic.com/) at `5a33237f`. Historical device and source states below retain their original scope.",
@@ -9749,7 +9750,7 @@
     },
     "distribution": {
       "OWNER_PATH_IN_UPLOADED_BUILD": "The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed); for a DOOR_FOUND row every door line also stood there. A file is not proof the feature was in it.",
-      "NOT_IN_UPLOADED_BUILD": "The owner file did not exist in the source of the newest VALID build, or for a DOOR_FOUND row a door line was not in it.",
+      "NOT_IN_UPLOADED_BUILD": "The owner file or a required DOOR_FOUND entry was absent from the source of historical build 10101. Later builds need a new comparison.",
       "NOT_DISTRIBUTED": "Proposed, research, deferred or unmapped: not in any build.",
       "TESTFLIGHT_GROUP_OFFER": "Apple reports an eligible tester group for each checked device category of this iOS build.",
       "FIX_NOT_IN_BUILD": "The named uploaded build predates the change for this action."
