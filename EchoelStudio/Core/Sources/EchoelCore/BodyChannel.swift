@@ -93,6 +93,9 @@ public struct BodyChannel: Equatable, Sendable {
     private var enabled = false
     private var permission: Permission = .unknown
     private var suspended = false
+    /// First capture of the current uninterrupted run. A consumer that polls more slowly
+    /// than the sensor needs to notice a dropout even if the next sample is already valid.
+    private(set) var uninterruptedSince: Int64?
     private var captured: Int64?
     private var sequence: Int64 = -1
     private var lastCaptured: Int64 = -1
@@ -186,6 +189,8 @@ public struct BodyChannel: Equatable, Sendable {
             clear(as: .stale)
             return .stale
         }
+        // Check the previous capture before replacing it. No expiry tick is required.
+        if freshValue(at: now) == nil { uninterruptedSince = capture }
         value = reading
         captured = capture
         state = .valid
@@ -198,11 +203,13 @@ public struct BodyChannel: Equatable, Sendable {
         lastCaptured = -1
         value = nil
         captured = nil
+        uninterruptedSince = nil
     }
 
     private mutating func clear(as newState: State) {
         value = nil
         captured = nil
+        uninterruptedSince = nil
         state = newState
     }
 }

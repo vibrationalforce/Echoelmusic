@@ -390,8 +390,7 @@ struct ParameterField: View {
         .accessibilityValue((rhythm(of: value, descriptor)?.mainSpoken ?? ParameterFormat.spoken(value, descriptor: descriptor))
                             + spokenCompanions(of: value, descriptor) + ParameterMarks.spoken(address, in: store.project))
         .accessibilityAdjustableAction { direction in
-            let step = Self.step(descriptor)
-            writer.set(address, normalized: position + (direction == .increment ? step : -step), gesture: false)
+            adjust(descriptor, value: value, increment: direction == .increment)
         }
         // A tap and a double-tap hang side by side here: VoiceOver's double-tap is the tap's action,
         // typing, and never the touch double-tap that resets (W18, the double-tap trap).
@@ -411,6 +410,19 @@ struct ParameterField: View {
     private func spokenTitle(_ descriptor: ParameterDescriptor) -> String {
         if let target = address.key.sendTarget, let track = store.project.track(target) { return "Send to \(track.name)" }
         return title(descriptor)
+    }
+
+    /// A note-value swipe uses the same musical grid as a drag. Write the exact value as a
+    /// separate edit so the ordinary four-digit movement grid cannot round a triplet.
+    private func adjust(_ descriptor: ParameterDescriptor, value: Double, increment: Bool) {
+        if descriptor.isRhythmic, TimeReadingSetting.reading(timeReading) == .noteValue,
+           let next = ParameterText.noteStep(from: value, increment: increment, unit: descriptor.unit,
+                                             range: descriptor.range, bpm: bpm) {
+            if next != value { writer.set(address, to: next, coalescingKey: nil) }
+            return
+        }
+        let step = Self.step(descriptor)
+        writer.set(address, normalized: descriptor.normalized(value) + (increment ? step : -step), gesture: false)
     }
 
     /// One VoiceOver swipe: one whole step of a stepped value (a semitone of the root key), else

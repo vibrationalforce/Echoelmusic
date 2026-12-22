@@ -61,6 +61,62 @@ final class FlowTempoTests: XCTestCase {
         }
     }
 
+    func testLiveTempoReacquiresAfterAnUnobservedGapInTheSameSensorRun() throws {
+        for source in [BodyChannel.Source.ble, .camera] {
+            var sensor = try channel(source)
+            var flow = FlowTempo()
+            flow.open(at: 120)
+            for tick in 0...24 {
+                flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, tick))
+            }
+            XCTAssertTrue(flow.isFollowing)
+            let epoch = sensor.epoch
+            // The last capture at 6 s is valid through 9 s. Every poll still sees a value.
+            for tick in 25...36 {
+                let reading = try XCTUnwrap(FlowTempo.LivePulse(from: sensor, at: Int64(tick) * 250))
+                flow.advanceLive(seconds: 0.25, reading: reading)
+                XCTAssertTrue(flow.isFollowing)
+            }
+            // No expiry tick or nil poll. A new measurement at 9.25 s cannot bridge the gap.
+            for tick in 37...56 {
+                flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, tick))
+                flow.bar()
+                XCTAssertFalse(flow.isFollowing)
+                XCTAssertEqual(flow.target, 120)
+            }
+            XCTAssertEqual(sensor.epoch, epoch)
+            flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, 57))
+            flow.bar()
+            XCTAssertTrue(flow.isFollowing)
+            XCTAssertEqual(flow.target, 122)
+        }
+    }
+
+    func testLiveTempoNoticesQualityLossAndRespectsTheExactFreshnessBoundary() throws {
+        var sensor = try channel()
+        var flow = FlowTempo()
+        flow.open(at: 120)
+        for tick in 0...24 {
+            flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, tick))
+        }
+        // A replacement exactly at the deadline keeps the existing trust.
+        for tick in 25...35 {
+            flow.advanceLive(seconds: 0.25, reading: FlowTempo.LivePulse(from: sensor, at: Int64(tick) * 250))
+        }
+        flow.advanceLive(seconds: 0.25, reading: try measure(&sensor, 36))
+        XCTAssertTrue(flow.isFollowing)
+        // The channel loses quality and recovers before the next poll.
+        let bad = BodyChannel.Sample(source: .ble, epoch: sensor.epoch, sequence: 37,
+                                     capturedMilliseconds: 9_250, value: 0.5, quality: 0)
+        let step = try sensor.step(.sample(bad), at: 9_250)
+        XCTAssertEqual(step.state, .invalid)
+        flow.advanceLive(seconds: 0.5, reading: try measure(&sensor, 38))
+        flow.bar()
+        XCTAssertFalse(flow.isFollowing)
+        XCTAssertNil(flow.pulse)
+        XCTAssertEqual(flow.target, 120)
+    }
+
     func testLiveTempoRejectsExpiredReadingBetweenTicksAndUnrelatedSources() throws {
         var sensor = try channel()
         var flow = FlowTempo()

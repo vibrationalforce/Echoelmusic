@@ -61,7 +61,7 @@ def choose(project, platform, scheme, tests):
 
     # On a cold visionOS simulator even the first listing *after* bootstatus
     # can time out. Allow one fresh pair per invocation. Never reuse half a
-    # pair, ignore a scheme error or retry an actual build, launch or test.
+    # pair, ignore a scheme error or retry an actual build or test.
     retried = False
 
     def destinations():
@@ -118,6 +118,34 @@ def choose(project, platform, scheme, tests):
             run("xcrun", "simctl", "delete", uid)
 
 
+def launch(platform, device, bundle):
+    """Retry only a pre-launch FrontBoard registration denial on visionOS."""
+    command = ["xcrun", "simctl", "launch", device, bundle]
+    denial = f'NotFound ("Application "{bundle}" is unknown to FrontBoard")'
+    for attempt in range(2):
+        result = subprocess.run(command, capture_output=True, text=True, timeout=90)
+        if result.stderr:
+            print(result.stderr, file=sys.stderr, end="")
+        if result.returncode == 0:
+            match = re.fullmatch(re.escape(bundle) + r":\s*([1-9][0-9]*)", result.stdout.strip())
+            if not match:
+                raise RuntimeError(f"No valid launch PID for {bundle}")
+            return match.group(1)
+        if (attempt or platform != "visionOS" or result.returncode != 1 or result.stdout.strip()
+                or "domain=FBSOpenApplicationServiceErrorDomain, code=1)" not in result.stderr
+                or denial not in result.stderr):
+            result.check_returncode()
+        # Verify the original installation before waiting for FrontBoard. Never reinstall.
+        path = run("xcrun", "simctl", "get_app_container", device, bundle, "app", timeout=30)
+        if not path.endswith(".app"):
+            raise RuntimeError(f"Missing installed app for {bundle}")
+        print(f"Waiting for FrontBoard registration of {bundle} on {device}", file=sys.stderr)
+        time.sleep(5)
+
+
 if __name__ == "__main__":
-    device, created = choose(*sys.argv[1:])
-    print(device, "created" if created else "existing")
+    if sys.argv[1:2] == ["--launch"]:
+        print(launch(*sys.argv[2:]))
+    else:
+        device, created = choose(*sys.argv[1:])
+        print(device, "created" if created else "existing")

@@ -65,6 +65,11 @@ struct LiveSetView: View {
                             LabeledContent("Saved frames per channel", value: String(set.savedFrames))
                         }
                     }
+                    if !set.busy, let receipt = set.lastReceipt {
+                        Text(receipt.report).textSelection(.enabled)
+                        ShareLink("Share USB check results", item: receipt.report)
+                        NoteText("Only the measurements above are shared. Save a copy before recording again.")
+                    }
                     NoteText("Each minute closes a folder of aligned 32-bit float WAVs. The last part closes on Stop. Keep the interface connected until all tracks close.")
                     NoteText("These are the selected hardware inputs before app effects. Monitor at the mixer. Keep the mix return out of its own send.")
                     NoteText("MIDI Start and Stop control the song only. Stop Live Set here to finish the recording.")
@@ -111,6 +116,7 @@ struct LiveSetView: View {
                 if requireTwoHours {
                     LabeledContent("Minimum free at start", value: "\(layout.twoHourMinimum / 1_000_000_000) GB")
                     NoteText("Includes a reserve. Space is checked again during recording. Stop Live Set ends the take.")
+                    NoteText("For a 2 h check, record until the counter reaches 02:00:00, then tap Stop Live Set. Wait for the file check before sharing the results.")
                 }
             }
             Button("Record Live Set", systemImage: "record.circle") {

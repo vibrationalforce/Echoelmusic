@@ -1,5 +1,6 @@
 import EchoelCore
 import EchoelEngine
+import Foundation
 
 /// Render two hours of music offline. Exercise the app's real report consumer together
 /// with the engine. This measures neither hardware deadlines nor USB recording.
@@ -96,7 +97,8 @@ struct LoopRehearsal {
         precondition(core.wrapCount == Int64(cycles * 3 - 1))
         precondition(starts == cycles * lanes.count * 2)
         precondition(returns == cycles * lanes.count && cancellations == returns)
-        print("Offline frames", cycles * cycle * block, "peak", peak, "wraps", core.wrapCount,
-              "starts", starts, "cancellations", cancellations, "returns", returns)
+        let report = "Offline frames \(cycles * cycle * block) peak \(peak) wraps \(core.wrapCount) " +
+                     "starts \(starts) cancellations \(cancellations) returns \(returns)\n"
+        FileHandle.standardOutput.write(Data(report.utf8))
     }
 }

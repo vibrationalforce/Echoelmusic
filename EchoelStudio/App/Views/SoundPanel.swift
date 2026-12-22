@@ -451,7 +451,7 @@ private struct SamplerFileChoice: View {
                     let item = MediaBrowser.Item(id: "pending", name: url.lastPathComponent,
                                                  kind: .audio, origin: .imported, location: url)
                     model.message = "Preparing preview…"
-                    model.listen(item, url: url, loaded: nil, player: engine.preview)
+                    model.listen(item, url: url, loaded: nil, player: engine.preview, mayPlayAfterDecode: previewCheck)
                 }
                 Text(streaming.isOn ? "Preview is off while streaming." : "Listen before importing")
                     .font(Theme.Font.caption)
@@ -475,6 +475,13 @@ private struct SamplerFileChoice: View {
         .onChange(of: streaming.isOn) { _, on in if on { stop() } }
         .onChange(of: phase) { _, next in if next != .active { stop() } }
         .onDisappear { stop() }
+    }
+
+    /// Recheck the exact destination when decoding finishes, without retaining the picker.
+    private var previewCheck: @MainActor () -> Bool {
+        { [target, store, streaming, engine] in
+            engine.isUp && !streaming.isOn && target.matches(store.project, generation: store.documentGeneration)
+        }
     }
 
     private func stop() {

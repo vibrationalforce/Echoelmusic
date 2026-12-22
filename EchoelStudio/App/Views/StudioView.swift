@@ -1997,7 +1997,7 @@ struct SongMenu: View {
                 Button { midi.follow(nil) } label: {
                     if midi.followedSource == nil { Label("Off", systemImage: "checkmark") } else { Text("Off") }
                 }
-                ForEach(midi.sources) { source in
+                ForEach(midi.transportSources) { source in
                     Button { midi.follow(source.id) } label: {
                         if midi.followedSource == source.id {
                             Label(source.name, systemImage: "checkmark")

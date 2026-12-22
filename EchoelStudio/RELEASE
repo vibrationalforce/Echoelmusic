@@ -1,15 +1,15 @@
-1.0 (10105) — Internal Studio · Bossa Nova and USB Live Set
+1.0 (10107) — Internal Studio · iPhone feature trials and USB Live Set
 
-Internal TestFlight only. Use headphones at low level and copies of songs. Keep originals and recovery files. Use an empty test library only for first launch. Do not send private audio, credentials or body data.
+Internal TestFlight only. Use copies of songs and headphones at low level. Keep originals and recovery files. Do not send private audio or body readings.
 
-1. Does Bossa Nova open stopped at 120 BPM in 2/4 with four tracks and 16 clips? Do existing songs take priority? Loop bars 5–8, edit a fader and pan, try VoiceOver, undo, save, reopen and check a WAV, stems and MIDI.
+1. Open Learn → Feature Matrix. Find ST-019 by ID, set a personal result and confirm it persists after reopening. Clear the result. Check that reference entries cannot receive phone results and that a shared report contains only the displayed measurements and IDs.
 
-2. With the MPC Live II as the sole clock via mioXL, do Start, Stop and Continue work without stopping the Live Set recording? Keep Jam and Link off. Compare the app and MPC pulses at 120 and 150 BPM. For each tempo, check eight matching pulses twice, 30 minutes apart. Target at most 5 ms drift per interval and no missing or doubled beats.
+2. With Bossa Nova stopped, loop bars 5 to 8. Try large text and VoiceOver. Put one clip in two scenes, remove it from only one slot, undo and reopen. At 120 BPM with note values on, swipe Delay from a quarter note in both directions. Check undo, automation and scroll past the controls.
 
-3. Can you isolate all three stereo pairs in a short take at 48 kHz? Xone:96 3/4 is MPC, 9/10 is SEND 1 before the H90, 11/12 is MST including the return. Keep the return send and input monitoring off. Level-match Clean, Gentle glue and True peak against bypass while stopped. Does one Undo restore the app chain and does MPC direct stay clean?
+3. Audition two files in the sampler and cancel. Check that the existing sample and slices remain intact. Try Use Sample, undo and reopen. If using Flow, interrupt the pulse input and make sure the song waits for steady input before following again.
 
-4. On separate disposable takes, do Voice & Melody and humming stay locked out through USB recording and file closing, even after a delayed permission response? Try the reverse order too. After an interruption or USB loss, do completed parts remain readable with no microphone fallback or automatic restart? Check the interface again before a new take.
+4. With one MIDI clock master, check Start, Stop and Continue. Leave Link off. Probe three USB stereo pairs at 48 kHz first. Confirm the inputs separately, avoid feedback and stop Live Set manually. Do a separate short disconnect test. Keep recovered files.
 
-5. With at least 12 GB free for these six channels, enable Require space for 2 hours and make one uninterrupted recording. Lock the screen for at least 10 minutes. After 7,200 seconds or more, choose Stop Live Set and wait for verification. Are there at least 345,600,000 saved frames per channel, all aligned across minute boundaries, with no gaps, dropouts, lost frames or unfinished parts?
+5. Enable Require space for 2 hours and record continuously. After at least 02:00:00 choose Stop Live Set and wait for closure. Check 345600000 or more frames per channel at 48 kHz, matching captured and saved totals, and verified parts. Save the check report separately. Listen across part boundaries and check device heat, gaps and sync independently.
 
-Report build, iPhone, iOS, interface, actual buffer, free space, thermal state, render peak, over100 and gaps every 15 minutes. Note the first problem and exact time. Keep distribution internal.
+6. Export a short Film Director reel with beat cuts and lyrics. Check the first and last frame, audio sync and lettering on iPhone.

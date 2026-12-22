@@ -242,3 +242,65 @@ public final class LiveSetArchive {
         return data
     }
 }
+
+extension LiveSetArchive {
+    /// Immutable measurements from a drained take. No file names, hardware identifiers,
+    /// input labels, error descriptions or audio can enter the shared text.
+    public struct Receipt: Sendable {
+        public enum Stop: String, Sendable {
+            case user = "User Stop"
+            case interruption = "Interrupted"
+            case storage = "Storage check failed"
+            case stalled = "Input stalled"
+            case inputFault = "Input fault"
+            case unknown = "Unconfirmed stop"
+        }
+
+        let rate: Int
+        let channels: Int
+        let stereo: Bool
+        let partFrames: Int
+        let parts: Int
+        let captured: Int64
+        let saved: Int64
+        let stop: Stop
+        public let verified: Bool
+
+        public var framesMatch: Bool { saved > 0 && captured == saved }
+
+        public var passed: Bool {
+            verified && stop == .user && framesMatch && saved >= Int64(rate) * 7_200 &&
+                Int64(parts) == (saved - 1) / Int64(partFrames) + 1
+        }
+
+        public var report: String {
+            let seconds = saved / Int64(rate)
+            let duration = String(format: "%02lld:%02lld:%02lld", seconds / 3_600, seconds / 60 % 60, seconds % 60)
+            return """
+            Echoelmusic · USB Live Set
+            2 h capture and closure check · \(passed ? "Passed" : "Not passed")
+            Saved duration · \(duration) (whole seconds)
+            \(rate) Hz · \(channels) inputs · \(stereo ? "Stereo pairs" : "Mono")
+            Frames per channel · \(captured) captured · \(saved) saved
+            \(parts) parts · \(stop.rawValue)
+            Manifests, WAV headers, sizes and offsets · \(verified ? "Verified" : "Failed")
+            Audio content and hardware clock accuracy were not checked.
+            """
+        }
+    }
+
+    /// Call on the disk worker after finish and the final input drain. A failed
+    /// inspection still produces a diagnostic without claiming a completed test.
+    public func receipt(capturedFrames: Int64, stop: Receipt.Stop, expectedReason: String) -> Receipt {
+        let verified: Bool
+        do {
+            try verifyClosedFiles(expectedReason: expectedReason)
+            verified = true
+        } catch {
+            verified = false
+        }
+        return Receipt(rate: layout.rate, channels: layout.inputs.count, stereo: layout.stereo,
+                       partFrames: layout.partFrames, parts: partCount, captured: capturedFrames,
+                       saved: sealedFrames, stop: stop, verified: verified)
+    }
+}

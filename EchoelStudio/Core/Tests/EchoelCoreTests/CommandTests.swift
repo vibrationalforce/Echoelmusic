@@ -189,6 +189,21 @@ final class CommandTests: XCTestCase {
         XCTAssertTrue(t.slots.isEmpty)
     }
 
+    func testRemovingOnlyOneSessionSlotKeepsTheSharedClipAndArrangementAfterReopen() throws {
+        var (project, track, clip) = try projectWithInstrument()
+        let intro = SceneID(), outro = SceneID()
+        try Command.addScene(id: intro, name: "Intro", index: nil).apply(to: &project)
+        try Command.addScene(id: outro, name: "Outro", index: nil).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: bar).apply(to: &project)
+        try Command.setSlot(track: track, scene: intro, clip: clip).apply(to: &project)
+        let expected = project
+        try Command.setSlot(track: track, scene: outro, clip: clip).apply(to: &project)
+
+        try Command.setSlot(track: track, scene: outro, clip: nil).apply(to: &project)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(project))
+        XCTAssertEqual(reopened, expected)
+    }
+
     func testPlacementsStayInTimelineOrder() throws {
         var (project, track, clip) = try projectWithInstrument()
         let first = PlacementID(), second = PlacementID()

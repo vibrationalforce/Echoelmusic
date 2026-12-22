@@ -153,5 +153,56 @@ class NativeRoleSelectionTests(unittest.TestCase):
                 role.choose("Native.xcodeproj", "visionOS", "Role", "RoleTests")
 
 
+class NativeRoleLaunchTests(unittest.TestCase):
+    bundle = "com.echoelmusic.app"
+    denied = ('(domain=FBSOpenApplicationServiceErrorDomain, code=1):\n'
+              'NotFound ("Application "com.echoelmusic.app" is unknown to FrontBoard")\n')
+
+    def test_registration_lag_keeps_original_vision_installation(self):
+        failed = subprocess.CompletedProcess("launch", 1, "", self.denied)
+        ok = subprocess.CompletedProcess("launch", 0, self.bundle + ": 491\n", "")
+        with patch.object(subprocess, "run", side_effect=[failed, ok]) as launch, \
+                patch.object(role, "run", return_value="/Apps/Echoelmusic.app") as installed, \
+                patch.object(role.time, "sleep") as wait:
+            self.assertEqual(role.launch("visionOS", A, self.bundle), "491")
+            installed.assert_called_once_with("xcrun", "simctl", "get_app_container",
+                                              A, self.bundle, "app", timeout=30)
+            wait.assert_called_once_with(5)
+            self.assertEqual(launch.call_count, 2)
+            for call in launch.call_args_list:
+                self.assertEqual(call.args[0], ["xcrun", "simctl", "launch", A, self.bundle])
+
+    def test_no_retry_for_another_role_bundle_or_launch_failure(self):
+        for platform, error in [("tvOS", self.denied), ("visionOS", "Launch failed"),
+                                ("visionOS", self.denied.replace(self.bundle, "other.app"))]:
+            failure = subprocess.CompletedProcess("launch", 1, "", error)
+            with patch.object(subprocess, "run", return_value=failure) as launch, \
+                    self.assertRaises(subprocess.CalledProcessError):
+                role.launch(platform, A, self.bundle)
+            self.assertEqual(launch.call_count, 1)
+
+    def test_persistent_denial_and_malformed_pid_fail(self):
+        failure = subprocess.CompletedProcess("launch", 1, "", self.denied)
+        with patch.object(subprocess, "run", return_value=failure) as launch, \
+                patch.object(role, "run", return_value="/Apps/Echoelmusic.app"), \
+                patch.object(role.time, "sleep"), self.assertRaises(subprocess.CalledProcessError):
+            role.launch("visionOS", A, self.bundle)
+        self.assertEqual(launch.call_count, 2)
+        bad = subprocess.CompletedProcess("launch", 0, self.bundle + ": 0", "")
+        with patch.object(subprocess, "run", return_value=bad), self.assertRaises(RuntimeError):
+            role.launch("visionOS", A, self.bundle)
+
+    def test_unknown_install_and_timeout_never_retry_launch(self):
+        failure = subprocess.CompletedProcess("launch", 1, "", self.denied)
+        with patch.object(subprocess, "run", return_value=failure) as launch, \
+                patch.object(role, "run", return_value=""), self.assertRaises(RuntimeError):
+            role.launch("visionOS", A, self.bundle)
+        self.assertEqual(launch.call_count, 1)
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("launch", 90)) as launch, \
+                self.assertRaises(subprocess.TimeoutExpired):
+            role.launch("visionOS", A, self.bundle)
+        self.assertEqual(launch.call_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

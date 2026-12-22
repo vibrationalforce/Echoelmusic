@@ -28,16 +28,33 @@ struct SongLoopEditor: View {
         TimelineGeometry.mayLocate(recording: recording.isRecording, exporting: documents.isExporting)
     }
 
+    /// Keep a full-width readout when the bar number and the stepper cannot share a row.
+    /// The native stepper stays the only accessible control in either layout.
+    private func barStepper(_ title: String, value: Binding<Int64>, in bounds: ClosedRange<Int64>) -> some View {
+        let reading = "\(title): \(value.wrappedValue)"
+        let control = Stepper(reading, value: value, in: bounds)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text("\(value.wrappedValue)"))
+        return ViewThatFits(in: .horizontal) {
+            control
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Text(reading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+                control.labelsHidden()
+            }
+        }
+        .frame(minHeight: 48)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Stepper("First bar: \(selection.start)", value: Binding(
+                    barStepper("First bar", value: Binding(
                         get: { selection.start }, set: { selection.setStart($0) }), in: 1...selection.limit)
-                        .frame(minHeight: 48)
-                    Stepper("Last bar: \(selection.end)", value: Binding(
+                    barStepper("Last bar", value: Binding(
                         get: { selection.end }, set: { selection.setEnd($0) }), in: selection.start...selection.limit)
-                        .frame(minHeight: 48)
                     Menu {
                         ForEach([1, 2, 4, 8, 16, 32], id: \.self) { bars in
                             Button(ArrangeView.barsLabel(bars)) { selection.setLength(Int64(bars)) }

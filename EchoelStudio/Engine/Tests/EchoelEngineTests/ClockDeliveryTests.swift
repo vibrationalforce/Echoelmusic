@@ -69,4 +69,46 @@ final class ClockDeliveryTests: XCTestCase {
         XCTAssertEqual(sink.packets.map(\.time), [200, 200, 200, 200, 200])
         XCTAssertEqual(sink.packets.map(\.word), [0x10FA0000, 0x10FC0000, 0x10F20F00, 0x10FB0000, 0x10FC0000])
     }
+
+    func testRejectedStopIsRetriedOnlyForThatOutputBeforeRestart() {
+        var route = ClockDelivery()
+        let sink = Sink()
+        route.select([4, 8], now: 1, send: sink.send)
+        route.deliver(word: 0x10FA0000, at: 40, now: 2, send: sink.send)
+        sink.packets.removeAll()
+        var attempts: [Packet] = []
+        route.deliver(word: 0x10FC0000, at: 10, now: 3) { endpoint, word, time in
+            attempts.append(Packet(endpoint, word, time))
+            guard attempts.count > 1 else { return false }
+            return sink.send(endpoint, word, time)
+        }
+        let first = Packet(4, 0x10FC0000, 40)
+        let second = Packet(8, 0x10FC0000, 40)
+        XCTAssertEqual(attempts, [first, first, second])
+        route.deliver(word: 0x10FB0000, at: 20, now: 4, send: sink.send)
+        XCTAssertEqual(sink.packets, [first, second, Packet(4, 0x10FB0000, 40), Packet(8, 0x10FB0000, 40)])
+    }
+
+    func testFailedStreamCloseIsBoundedAndKeepsOwnershipOnlyWhileSelected() {
+        var route = ClockDelivery()
+        let sink = Sink()
+        route.select([4, 8], now: 1, send: sink.send)
+        route.deliver(word: 0x10FB0000, at: 60, now: 2, send: sink.send)
+        sink.packets.removeAll()
+        var failures: [Packet] = []
+        route.endStream(now: 3) { endpoint, word, time in
+            failures.append(Packet(endpoint, word, time))
+            return false
+        }
+        let first = Packet(4, 0x10FC0000, 60)
+        let second = Packet(8, 0x10FC0000, 60)
+        XCTAssertEqual(failures, [first, first, second, second])
+        sink.failing = 4
+        route.select([8], now: 4, send: sink.send)
+        sink.failing = nil
+        route.select([4, 8], now: 5, send: sink.send)
+        route.endStream(now: 6, send: sink.send)
+        route.endStream(now: 7, send: sink.send)
+        XCTAssertEqual(sink.packets, [second])
+    }
 }

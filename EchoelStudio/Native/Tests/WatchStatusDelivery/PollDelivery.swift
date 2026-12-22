@@ -140,19 +140,51 @@ enum PollDelivery {
                         continue
                     }
                 }
-                if mode != "command-timeout" {
+                let stalled = mode.hasPrefix("command-stalled")
+                if mode != "command-timeout" && !stalled {
                     wire.outgoing[index].error(NSError(domain: "WatchTransportAcceptance", code: 2))
                 }
                 try await waitFor(WatchTransportClock.replyLimit + .seconds(2)) {
                     wire.outgoing.count > index + 1 || remote.pending == nil
                 }
                 precondition(wire.outgoing.count == index + 2, "Lost command reply must trigger one receipt query")
-                if mode != "command-timeout" {
+                if mode != "command-timeout" && !stalled {
                     precondition(remote.probeMessages.contains("delivery-error-2 " + action.rawValue + " " + id.uuidString))
                 }
                 let poll = request(index + 1)
                 precondition(poll.confirmationID == id && poll.client == command.client && poll.lease == command.lease)
                 precondition(remote.playing == nil && remote.lastCommand == nil && remote.command(action) == nil)
+                if stalled {
+                    // Job 157664356734: the phone applied Play, then the command and its
+                    // receipt query both came back late. Neither stale packet is authority.
+                    let direct = WatchTransportReply(id: id, result: .ready, lease: command.lease, playing: playing)
+                    wire.outgoing[index].reply(WatchTransportWire.encode(direct))
+                    try await waitFor { remote.probeMessages.contains("callback " + action.rawValue + " " + id.uuidString) }
+                    precondition(remote.pending == poll.id && remote.lastCommand == nil)
+                    try await waitFor(WatchTransportClock.replyLimit + .seconds(2)) { remote.pending == nil }
+                    remote.refresh()
+                    precondition(wire.outgoing.count == index + 2 && remote.playing == nil)
+                    guard case .reply(let expired) = phone.begin(poll, enabled: true, available: true,
+                                                                 playing: playing, now: poll.sentAt + 9.68),
+                          expired.result == .refresh else { preconditionFailure("Expired poll accepted") }
+                    wire.outgoing[index + 1].reply(WatchTransportWire.encode(expired))
+                    try await waitFor { wire.outgoing.count == index + 3 }
+                    let fresh = request(index + 2)
+                    precondition(fresh.id != poll.id && fresh.confirmationID == id && fresh.sequence > poll.sequence)
+                    precondition(fresh.client == command.client && fresh.lease == command.lease)
+                    precondition(remote.pending == fresh.id && remote.lastCommand == nil && remote.command(action) == nil)
+                    if mode == "command-stalled-revoked" { phone.invalidate() }
+                    let checked = status(index + 2, playing: playing)
+                    wire.outgoing[index + 2].reply(WatchTransportWire.encode(checked))
+                    try await waitFor { remote.pending == nil }
+                    precondition(wire.outgoing.count == index + 3)
+                    if mode == "command-stalled-revoked" {
+                        precondition(remote.lastCommand == nil, "A new lease confirmed an expired command")
+                        break
+                    }
+                    precondition(remote.lastCommand?.id == id && remote.playing == playing)
+                    continue
+                }
                 let response = status(index + 1, playing: playing)
                 if mode == "command-disconnect" { remote.setActive(false) }
                 wire.outgoing[index + 1].reply(WatchTransportWire.encode(response))

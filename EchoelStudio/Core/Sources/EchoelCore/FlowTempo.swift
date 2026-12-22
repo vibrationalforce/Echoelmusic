@@ -80,19 +80,23 @@ public struct FlowTempo: Sendable, Equatable {
     private var recent: [Reading] = []
     private var liveSource: BodyChannel.Source?
     private var liveEpoch: UInt64?
+    private var liveRunStart: Int64?
 
     /// Ask the channel at the instant of use, even between its producer's expiry ticks.
     /// Both camera and strap normalize the rate on the same 40…200 scale.
     public struct LivePulse: Sendable {
         fileprivate let source: BodyChannel.Source
         fileprivate let epoch: UInt64
+        fileprivate let runStart: Int64
         fileprivate let rate: Double
 
         public init?(from channel: BodyChannel, at milliseconds: Int64) {
             guard let source = channel.source, source == .camera || source == .ble,
+                  let start = channel.uninterruptedSince,
                   let value = channel.freshValue(at: milliseconds) else { return nil }
             self.source = source
             epoch = channel.epoch
+            runStart = start
             let range = PulseScale.plausibleBeats
             rate = range.lowerBound + value * (range.upperBound - range.lowerBound)
         }
@@ -152,11 +156,13 @@ public struct FlowTempo: Sendable, Equatable {
             forget()
             return
         }
-        if seconds > 1 || reading == nil || reading?.source != liveSource || reading?.epoch != liveEpoch {
+        if seconds > 1 || reading == nil || reading?.source != liveSource
+            || reading?.epoch != liveEpoch || reading?.runStart != liveRunStart {
             forget()
         }
         liveSource = reading?.source
         liveEpoch = reading?.epoch
+        liveRunStart = reading?.runStart
         advance(seconds: Swift.min(1, seconds), pulse: reading?.rate)
     }
 
@@ -254,6 +260,7 @@ public struct FlowTempo: Sendable, Equatable {
     private mutating func forget() {
         liveSource = nil
         liveEpoch = nil
+        liveRunStart = nil
         runStart = nil
         recent.removeAll()
         wanted = nil

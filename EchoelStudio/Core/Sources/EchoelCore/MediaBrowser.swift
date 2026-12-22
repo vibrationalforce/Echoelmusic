@@ -420,12 +420,15 @@ extension MediaBrowser {
         public let track: TrackID
         private let generation: Int
         private let sample: MediaID?
+        // Replacing a file clears its slices. A late import must not erase edits to those pads.
+        private let slices: [SampleSlice]?
 
         public init?(track: Track, generation: Int) {
             guard track.kind == .instrument, track.instrument.device == .sampler else { return nil }
             self.track = track.id
             self.generation = generation
             sample = track.instrument.sample
+            slices = track.instrument.slices
         }
 
         public func matches(_ project: Project, generation: Int) -> Bool {
