@@ -71,19 +71,31 @@ public enum TakeRecovery {
     /// a region on it, back to back from the song's start. Takes without a usable length are left
     /// out; nil when none is left. Performed as one step, one Undo takes them all back.
     public static func commands(for project: Project, takes: [Take], track: TrackID = TrackID()) -> [Command]? {
-        let usable = takes.filter {
-            MediaFile(id: $0.id, name: takeName, path: $0.path, frameCount: $0.frameCount, sampleRate: $0.sampleRate).hasUsableFormat
-                && project.mediaFile($0.id) == nil
+        // A background scan may finish after another import. Recheck both
+        // identities against the live song before making the single undo group.
+        let existing = Set(project.media.map(\.id))
+        var paths = Set(project.media.map(\.path))
+        var ids = existing
+        var usable: [MediaFile] = []
+        for take in takes {
+            var file = MediaFile(id: take.id, name: takeName, path: take.path,
+                                 frameCount: take.frameCount, sampleRate: take.sampleRate)
+            guard file.hasUsableFormat, MediaFile.isSafePath(file.path),
+                  !existing.contains(file.id), paths.insert(file.path).inserted else { continue }
+            // On case-sensitive storage two distinct filenames may encode the
+            // same UUID. Keep both paths intact and give the second its own ID.
+            while !ids.insert(file.id).inserted { file.id = MediaID() }
+            usable.append(file)
         }
         guard !usable.isEmpty else { return nil }
         let map = project.tempoMap
         var commands: [Command] = [.addTrack(id: track, name: project.uniqueTrackName(trackName), kind: .audio, index: nil)]
         var seconds = 0.0
         for (number, take) in usable.enumerated() {
-            let name = usable.count == 1 ? takeName : "\(takeName) \(number + 1)"
-            let file = MediaFile(id: take.id, name: name, path: take.path, frameCount: take.frameCount, sampleRate: take.sampleRate)
+            var file = take
+            if usable.count > 1 { file.name = "\(takeName) \(number + 1)" }
             commands.append(.addMedia(file))
-            commands.append(.placeAudio(track: track, id: RegionID(), media: take.id, start: map.tick(atSeconds: seconds)))
+            commands.append(.placeAudio(track: track, id: RegionID(), media: file.id, start: map.tick(atSeconds: seconds)))
             seconds += file.duration
         }
         return commands

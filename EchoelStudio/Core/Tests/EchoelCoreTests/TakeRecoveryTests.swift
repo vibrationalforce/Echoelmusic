@@ -78,3 +78,39 @@ final class TakeRecoveryTests: XCTestCase {
         XCTAssertEqual(project.track(track)?.name, "Recovered Takes 2")
     }
 }
+
+extension TakeRecoveryTests {
+    func testCaseDistinctFilesWithOneUUIDDoNotBlockTheRestOfRecovery() throws {
+        let uuid = "AB12AB12-AB12-4B12-8B12-AB12AB12AB12"
+        let names = [uuid, uuid.lowercased(), MediaID().description]
+        let listed = names.enumerated().map {
+            TakeRecovery.FolderFile(name: "\($0.element).caf", modified: later(Double($0.offset + 1)))
+        }
+        var project = Project()
+        let takes = TakeRecovery.orphans(in: project, files: listed, documentModified: saved).map {
+            TakeRecovery.Take(id: $0.id, path: $0.path, frameCount: 48_000, sampleRate: 48_000)
+        }
+        XCTAssertEqual(takes.count, 3)
+        let commands = try XCTUnwrap(TakeRecovery.commands(for: project, takes: takes))
+        for command in commands { try command.apply(to: &project) }
+        XCTAssertEqual(project.media.map(\.path), names.map { "Media/\($0).caf" })
+        XCTAssertEqual(Set(project.media.map(\.id)).count, 3)
+        XCTAssertEqual(project.media.first?.id, takes.first?.id)
+        XCTAssertEqual(project.tracks.first?.regions.map(\.media), project.media.map(\.id))
+        XCTAssertNil(TakeRecovery.commands(for: project, takes: takes))
+    }
+
+    func testRechecksPathsAfterScanAndOnlyRecoversEachFileOnce() throws {
+        let first = TakeRecovery.Take(id: MediaID(), path: "Media/a.caf", frameCount: 48_000, sampleRate: 48_000)
+        let second = TakeRecovery.Take(id: MediaID(), path: "Media/b.caf", frameCount: 48_000, sampleRate: 48_000)
+        var project = Project()
+        try Command.addMedia(MediaFile(id: MediaID(), name: "Imported", path: first.path,
+                                       frameCount: 48_000, sampleRate: 48_000)).apply(to: &project)
+        let commands = try XCTUnwrap(TakeRecovery.commands(for: project, takes: [first, second, second]))
+        for command in commands { try command.apply(to: &project) }
+        XCTAssertEqual(project.media.map(\.path), [first.path, second.path])
+        XCTAssertEqual(project.tracks.first?.regions.map(\.media), [second.id])
+        XCTAssertEqual(project.media.last?.name, TakeRecovery.takeName)
+        XCTAssertNil(TakeRecovery.commands(for: project, takes: [first]))
+    }
+}

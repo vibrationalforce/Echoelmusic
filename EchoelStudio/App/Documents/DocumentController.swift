@@ -714,14 +714,15 @@ final class DocumentController {
             }.value
             guard let self, self.songsOpened == song, self.takesInFlight.isEmpty, !takes.isEmpty,
                   let commands = TakeRecovery.commands(for: self.store.project, takes: takes) else { return }
-            self.log.error("found \(takes.count, privacy: .public) take(s) the song did not name — recovering")
-            DiagnosticLog.app.note("document: recovered takes", [("takes", Double(takes.count))])
             let standing = self.lastError
-            self.perform(commands, title: "Recover Takes")
-            guard self.lastError == nil else { return }
-            let line = takes.count == 1
+            let previousCount = self.store.project.media.count
+            guard self.perform(commands, title: "Recover Takes") else { return }
+            let recovered = self.store.project.media.count - previousCount
+            self.log.info("recovered \(recovered, privacy: .public) take(s)")
+            DiagnosticLog.app.note("document: recovered takes", [("takes", Double(recovered))])
+            let line = recovered == 1
                 ? "A take that was not saved in the song was found and put on the track \(TakeRecovery.trackName)."
-                : "\(takes.count) takes that were not saved in the song were found and put on the track \(TakeRecovery.trackName)."
+                : "\(recovered) takes that were not saved in the song were found and put on the track \(TakeRecovery.trackName)."
             self.lastError = standing.map { "\($0) \(line)" } ?? line
             self.loadMedia(of: self.store.project)
         }
