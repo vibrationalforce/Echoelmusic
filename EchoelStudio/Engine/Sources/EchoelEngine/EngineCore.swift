@@ -1614,7 +1614,10 @@ public final class EngineCore: @unchecked Sendable {
         case let .pitchBend(value):
             soundingNotes.clearHostedWheel(lane.slot)
             unit.control(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), offset: offset)
-        case let .control(number, value): unit.control(status: 0xB0, number, value, offset: offset)
+        case let .control(number, value):
+            // A sequenced pedal now owns this channel, even while held down.
+            if number == 64 || number == 121 { soundingNotes.setLivePedal(lane.slot, down: false) }
+            unit.control(status: 0xB0, number, value, offset: offset)
         }
     }
 
@@ -2238,10 +2241,14 @@ public final class EngineCore: @unchecked Sendable {
             if case let .resetSource(source, disconnected) = event {
                 if disconnected, let snapshot = current?.snapshot {
                     for lane in snapshot.lanes where lane.device == .plugin {
-                        guard let unit = lane.unit,
-                              soundingNotes.releaseHostedWheel(lane.slot, source: source,
-                                                               unit: ObjectIdentifier(unit)) else { continue }
-                        unit.control(status: 0xE0, 0, 64, offset: 0)
+                        guard let unit = lane.unit else { continue }
+                        let identity = ObjectIdentifier(unit)
+                        if soundingNotes.releaseHostedPedal(lane.slot, source: source, unit: identity) {
+                            unit.control(status: 0xB0, 64, 0, offset: 0)
+                        }
+                        if soundingNotes.releaseHostedWheel(lane.slot, source: source, unit: identity) {
+                            unit.control(status: 0xE0, 0, 64, offset: 0)
+                        }
                     }
                 }
                 for slot in 0..<slotCapacity where devices[slot] == .sampler {
@@ -2308,7 +2315,10 @@ public final class EngineCore: @unchecked Sendable {
                 } else {
                     soundingNotes.setHostedWheel(slot, source: source, unit: ObjectIdentifier(unit))
                 }
+            } else if kind == 0xB0, pitch == 64, value >= 64 {
+                soundingNotes.setHostedPedal(slot, source: source, unit: ObjectIdentifier(unit))
             } else if allOff || (kind == 0xB0 && pitch == 121) {
+                soundingNotes.setLivePedal(slot, down: false)
                 soundingNotes.clearHostedWheel(slot)
             }
             if allOff { unit.allNotesOff(offset: 0) } else if passed { unit.control(status: status, pitch, value, offset: 0) }

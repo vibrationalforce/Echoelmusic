@@ -102,6 +102,63 @@ final class LiveChannelMessagesReachAHostedInstrumentTests: XCTestCase {
         XCTAssertEqual(unit.heard.filter { $0.status & 0xF0 == 0xE0 }.map { $0.data1 }, [0, 1, 0, 0])
     }
 
+    func testPortLossLiftsOnlyItsOwnHostedPedalBeforeAnotherKey() throws {
+        let (project, track) = try pluginSong()
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0x92, 60, 90, source: 5)
+        core.playLive(slot: 0, status: 0xB2, 64, 127, source: 5)
+        render(core, frames: 512)
+        let start = unit.heard.count
+        core.playLive(slot: 0, status: 0x82, 60, 0, source: 5)
+        core.disconnectLiveSource(source: 5)
+        core.disconnectLiveSource(source: 5)
+        core.playLive(slot: 0, status: 0x90, 67, 100, source: 6)
+        render(core, frames: 512)
+        let events = unit.heard.dropFirst(start)
+        XCTAssertEqual(events.map { $0.status }, [0x80, 0xB0, 0x90])
+        XCTAssertEqual(events.map { $0.data1 }, [60, 64, 67])
+        XCTAssertEqual(events.map { $0.data2 }, [0, 0, 100])
+    }
+
+    func testWheelAndPedalCanBelongToDifferentPortsOnOneUnit() throws {
+        let (project, track) = try pluginSong()
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xE0, 0, 32, source: 5)
+        core.playLive(slot: 0, status: 0xB0, 64, 127, source: 5)
+        core.playLive(slot: 0, status: 0xB0, 64, 80, source: 6)
+        render(core, frames: 512)
+        let start = unit.heard.count
+        core.disconnectLiveSource(source: 5)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.dropFirst(start).map { $0.status }, [0xE0])
+        core.disconnectLiveSource(source: 6)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.dropFirst(start).map { $0.data1 }, [0, 64])
+    }
+
+    func testPortLossRespectsSequencedSustainAndAnAlreadyLiftedPedal() throws {
+        var (project, track) = try pluginSong()
+        let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)
+        let sustain = ControlChange(kind: .controller(number: 64), start: 60, value: 127)
+        try Command.setControls(clip, [sustain]).apply(to: &project)
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.play()
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xB0, 64, 90, source: 5)
+        for _ in 0..<3 { render(core, frames: 512) }
+        core.disconnectLiveSource(source: 5)
+        core.playLive(slot: 0, status: 0xB0, 64, 100, source: 6)
+        core.playLive(slot: 0, status: 0xB0, 64, 0, source: 6)
+        core.disconnectLiveSource(source: 6)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.filter { $0.status == 0xB0 && $0.data1 == 64 }.map { $0.data2 }, [90, 127, 100, 0])
+    }
+
     func testPortLossCannotUndoANewerSequencedBend() throws {
         var (project, track) = try pluginSong()
         let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)
@@ -115,6 +172,44 @@ final class LiveChannelMessagesReachAHostedInstrumentTests: XCTestCase {
         core.disconnectLiveSource(source: 5)
         render(core, frames: 512)
         XCTAssertEqual(unit.heard.filter { $0.status & 0xF0 == 0xE0 }.map { $0.data2 }, [0, 96])
+    }
+
+    func testControllerResetDoesNotLeaveASecondPedalReleaseQueued() throws {
+        for controller: UInt8 in [120, 121, 123] {
+            let (project, track) = try pluginSong()
+            let unit = ListeningInstrument(sampleRate: rate)
+            let core = engine(project, track: track, unit: unit)
+            render(core, frames: 512)
+            core.playLive(slot: 0, status: 0xB0, 64, 127, source: 5)
+            core.playLive(slot: 0, status: 0xB0, controller, 0, source: 5)
+            render(core, frames: 512)
+            let start = unit.heard.count
+            core.disconnectLiveSource(source: 5)
+            render(core, frames: 512)
+            XCTAssertTrue(unit.heard.dropFirst(start).isEmpty)
+        }
+    }
+
+    func testPortLossDoesNotLiftAPedalOnAReplacementUnit() throws {
+        let (project, track) = try pluginSong()
+        let original = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: original)
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xB0, 64, 127, source: 5)
+        render(core, frames: 512)
+        XCTAssertTrue(original.heard.contains { $0.status == 0xB0 && $0.data1 == 64 })
+
+        let replacement = ListeningInstrument(sampleRate: rate)
+        var slots = SlotAssigner(capacity: core.slotCapacity)
+        slots.update(for: project)
+        core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
+                                    sampleRate: rate, generation: 2, units: [track: replacement], effects: [track: []]))
+        render(core, frames: 512)
+        core.disconnectLiveSource(source: 5)
+        core.playLive(slot: 0, status: 0x90, 69, 100, source: 2)
+        render(core, frames: 512)
+        XCTAssertFalse(replacement.heard.contains { $0.status == 0xB0 && $0.data1 == 64 })
+        XCTAssertTrue(replacement.heard.contains { $0.status == 0x90 && $0.data1 == 69 })
     }
 
     func testPortLossDoesNotBendAReplacementUnitOnTheSameTrack() throws {
