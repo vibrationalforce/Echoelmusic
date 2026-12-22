@@ -1,7 +1,7 @@
 import unittest
 import uuid
 
-from watch_receipt import companion_seen, fresh_link, registration_stalled, verify
+from watch_receipt import companion_seen, fresh_link, registration_stalled, verify, warming_sample
 
 
 class WatchReceiptTests(unittest.TestCase):
@@ -58,6 +58,20 @@ class WatchReceiptTests(unittest.TestCase):
                         dict(watchAppInstalled=0), dict(sessionReachable="false"),
                         dict(messages=["received status"]), dict(messages=self.phone["messages"])]:
             self.assertFalse(registration_stalled(dict(state, **changed), self.run, 1))
+
+    def test_extension_needs_a_live_pair_and_is_not_a_command_receipt(self):
+        state = dict(self.phone, sample=294, watchAppInstalled=False, sessionReachable=False, messages=[])
+        self.assertEqual(warming_sample(state, self.run, 270), 294)
+        self.assertIsNone(warming_sample(state, self.run, 294))
+        self.assertIsNone(warming_sample(state, self.stop, 270))
+        for changed in [dict(sessionActivated=False), dict(isPaired=False), dict(sample=True),
+                        dict(messages=None), dict(messages=[False]), dict(messages=["undecodable"]),
+                        dict(messages=[f"received play {self.play}"]), dict(messages=self.phone["messages"])]:
+            self.assertIsNone(warming_sample(dict(state, **changed), self.run, 270))
+        state.update(sample=295, messages=[f"status {self.play} refresh age=102"])
+        self.assertEqual(warming_sample(state, self.run, 294), 295)
+        with self.assertRaises(ValueError):
+            verify(self.watch, state, self.run)
 
     def test_no_status_reply_is_distinct_from_failed_transport(self):
         watch = dict(self.watch, stage="handshakeFailed", passed=False)

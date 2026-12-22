@@ -140,6 +140,46 @@ final class LiveSetLongRunTests: XCTestCase {
         }
     }
 
+    func testEndManifestFailureStillCountsPublishedTail() throws {
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: folder) }
+        let layout = try Archive.Layout(rate: 8_000, inputs: [3], stereo: false, partSeconds: 1)
+        let archive = try Archive(folder: folder, layout: layout)
+        let block = [Float](repeating: 0.125, count: 8_123)
+        try block.withUnsafeBufferPointer { try archive.write($0) }
+        XCTAssertEqual(archive.sealedFrames, 8_000)
+        // Force a real filesystem error only after the final part has been promoted.
+        let end = folder.appendingPathComponent("end.json", isDirectory: true)
+        try manager.createDirectory(at: end, withIntermediateDirectories: false)
+        try Data([1]).write(to: end.appendingPathComponent("keep"))
+        XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+        XCTAssertEqual(archive.sealedFrames, 8_123)
+        XCTAssertEqual(archive.partCount, 2)
+        let dir = folder.appendingPathComponent("Part-000002")
+        let part = try read(Archive.Part.self, dir, "part.json")
+        XCTAssertEqual(part.startFrame, 8_000)
+        XCTAssertEqual(part.frames, 123)
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("In-3.wav")).count, 58 + 123 * 4)
+        XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
+    }
+
+    func testNextPartCreationFailurePreservesPrefixFromSameWrite() throws {
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: folder) }
+        let layout = try Archive.Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
+        let archive = try Archive(folder: folder, layout: layout)
+        try Data([1]).write(to: folder.appendingPathComponent("Writing-2.partial"))
+        let block = [Float](repeating: 0.25, count: 8_192)
+        XCTAssertThrowsError(try block.withUnsafeBufferPointer { try archive.write($0) })
+        XCTAssertEqual(archive.sealedFrames, 8_000)
+        XCTAssertEqual(archive.partCount, 1)
+        let part = try read(Archive.Part.self, folder.appendingPathComponent("Part-000001"), "part.json")
+        XCTAssertEqual(part.frames, 8_000)
+        XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+    }
+
     func testOnDeviceVerificationRejectsBrokenFilesAndWrongPartOffsets() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

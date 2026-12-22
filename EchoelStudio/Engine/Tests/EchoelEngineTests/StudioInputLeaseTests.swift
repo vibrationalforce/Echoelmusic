@@ -30,6 +30,51 @@ final class StudioInputLeaseTests: XCTestCase {
         XCTAssertTrue(input.holds(.liveSet, id: live))
     }
 
+    func testInterruptedCheckFreesTheLeaseAndRejectsLatePermission() throws {
+        for event: LiveInputChange in [.route, .interruption, .servicesUnavailable, .background] {
+            for id: String? in [nil, "Xone"] {
+                var input = StudioInputLease()
+                let stale = try XCTUnwrap(input.acquire(.liveSet))
+                guard event.action(checkedID: id, busy: false) == .discardCheck else {
+                    return XCTFail("An interrupted USB check must release the input")
+                }
+                XCTAssertTrue(input.release(.liveSet, id: stale))
+                let voice = try XCTUnwrap(input.acquire(.voice))
+                XCTAssertFalse(input.holds(.liveSet, id: stale))
+                XCTAssertFalse(input.release(.liveSet, id: stale))
+                XCTAssertTrue(input.release(.voice, id: voice))
+                let fresh = try XCTUnwrap(input.acquire(.liveSet))
+                XCTAssertFalse(input.release(.liveSet, id: stale))
+                XCTAssertTrue(input.holds(.liveSet, id: fresh))
+            }
+        }
+    }
+
+    func testOwnInputOpenAndSameRouteCategoryChangesKeepTheCheck() {
+        XCTAssertEqual(LiveInputChange.rebuild.action(checkedID: nil, busy: false), .keep)
+        XCTAssertEqual(LiveInputChange.rebuild.action(checkedID: "Xone", busy: false), .discardCheck)
+        XCTAssertEqual(LiveInputChange.category(usbID: nil).action(checkedID: nil, busy: false), .keep)
+        for busy in [true, false] {
+            let category = LiveInputChange.category(usbID: "Xone")
+            XCTAssertEqual(category.action(checkedID: "Xone", busy: busy), .keep)
+            for other: String? in [nil, "Replacement"] {
+                let changed = LiveInputChange.category(usbID: other)
+                XCTAssertEqual(changed.action(checkedID: "Xone", busy: busy), busy ? .stopAndDrain : .discardCheck)
+            }
+        }
+    }
+
+    func testDisruptionDrainsAnActiveSetButBackgroundAloneKeepsRecording() {
+        for event: LiveInputChange in [.route, .interruption, .servicesUnavailable, .rebuild] {
+            XCTAssertEqual(event.action(checkedID: "Xone", busy: true), .stopAndDrain)
+        }
+        XCTAssertEqual(LiveInputChange.background.action(checkedID: "Xone", busy: true), .keep)
+        XCTAssertTrue(LiveInputChange.rebuild.deferInputClose)
+        XCTAssertTrue(LiveInputChange.servicesUnavailable.deferInputClose)
+        XCTAssertTrue(LiveInputChange.interruption.deferInputClose)
+        XCTAssertFalse(LiveInputChange.route.deferInputClose)
+    }
+
     func testTwoHourBudgetIncludesReserveAndRechecksAtStart() throws {
         let xone = try LiveSetArchive.Layout(rate: 48_000, inputs: [3, 4, 9, 10, 11, 12], stereo: true)
         XCTAssertEqual(xone.twoHourBytes, 8_294_400_000)
