@@ -1,6 +1,6 @@
 @font-face{font-family:Atkinson;src:url('../../docs/fonts/atkinson-regular.woff2') format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:Atkinson;src:url('../../docs/fonts/atkinson-bold.woff2') format('woff2');font-weight:700;font-display:swap}
-:root{color-scheme:dark;--ground:#09090b;--panel:#111115;--line:#303036;--quiet:#adadb6;--text:#eeeeef;font:17px/1.45 Atkinson,"Atkinson Hyperlegible",system-ui,sans-serif}
+:root{color-scheme:dark;--ground:#09090b;--panel:#111115;--line:#303036;--quiet:#adadb6;--text:#eeeeef;font:106.25%/1.45 Atkinson,"Atkinson Hyperlegible",system-ui,sans-serif}
 *{box-sizing:border-box}
 body{margin:0;background:var(--ground);color:var(--text)}
 header{padding:1.2rem max(5vw,1.2rem);background:#0e0e12;border-bottom:1px solid var(--line)}
@@ -11,14 +11,21 @@ header{padding:1.2rem max(5vw,1.2rem);background:#0e0e12;border-bottom:1px solid
 main{max-width:1060px;margin:0 auto;padding:2.8rem max(3vw,1.1rem)}
 .session{display:flex;justify-content:space-between;align-items:start;gap:1rem;border-bottom:1px solid var(--line);padding-bottom:1.7rem}
 h1,h2,p{margin:0}h1{font-size:clamp(1.9rem,5vw,3.1rem);line-height:1.05;overflow-wrap:anywhere}h2{font-size:1.38rem}.session p{margin-top:.65rem}
-button,input{font:inherit;color:var(--text);border-radius:.35rem}button{cursor:pointer;white-space:nowrap;background:#222229;border:1px solid #55555d;min-height:44px;padding:.5rem .85rem}
+button,input{font:inherit;color:var(--text);border-radius:.35rem}button{cursor:pointer;white-space:nowrap;background:#222229;border:1px solid #55555d;min-height:48px;padding:.5rem .85rem}
 button:hover{background:#323238}button:focus-visible,input:focus-visible{outline:3px solid #c2d8ff;outline-offset:2px}
 button:disabled{cursor:default;opacity:.45}.primary{background:#e9eaed;color:#131317;border-color:#e9eaed}.primary:hover{background:#fff}
 .workspace{display:grid;grid-template-columns:minmax(205px,.8fr) minmax(280px,1.75fr);gap:2rem;padding:2rem 0}.settings{background:var(--panel);border:1px solid var(--line);padding:1.2rem;align-self:start;border-radius:.55rem}
 label{display:block;font-weight:700;margin:1.15rem 0 .3rem}label span{font-weight:400}
-input:not([type=file]):not([type=checkbox]){width:100%;min-height:43px;background:#19191e;border:1px solid #51515a;padding:.45rem .65rem}
+input:not([type=file]):not([type=checkbox]){width:100%;min-height:48px;background:#19191e;border:1px solid #51515a;padding:.45rem .65rem}
 .detail,#status,.track-meta,#count{font-size:.91rem}.detail{margin-top:1rem}.tracks-head{justify-content:space-between;padding:.1rem 0 .65rem}
 .track{display:grid;grid-template-columns:minmax(0,1fr) 6rem;gap:.9rem;padding:.6rem 0 .8rem;border-top:1px solid var(--line)}.track label{font-size:.84rem;margin:.05rem 0 .22rem}
 .track-meta{margin-top:.15rem}.save{justify-content:flex-end;border-top:1px solid var(--line);padding:1rem 0}#status{margin-top:.7rem;min-height:1.5em;overflow-wrap:anywhere}#status[data-error=true]{color:#ffb9a4}
-.track-toggles{display:flex;flex-wrap:wrap;gap:.8rem}.track-toggles label{display:inline-flex;align-items:center;gap:.4rem;min-height:44px;cursor:pointer}.track-toggles input{width:1.1rem;height:1.1rem;margin:0}.track input+label{margin-top:.6rem}
+.track-toggles{display:flex;flex-wrap:wrap;gap:.8rem}.track-toggles label{display:inline-flex;align-items:center;gap:.4rem;min-height:48px;cursor:pointer}.track-toggles input{width:1.1rem;height:1.1rem;margin:0}.track input+label{margin-top:.6rem}
 @media(max-width:710px){main{padding-top:1.7rem}.session{display:grid}.workspace{grid-template-columns:1fr;gap:1.3rem}.settings{padding:1rem}.actions{flex-wrap:wrap}.track{grid-template-columns:minmax(0,1fr) 5rem}.product{font-size:.9rem}}
+
+/* Let the controls wrap before larger type pushes a touch target off screen. */
+.brand,.save,.actions{flex-wrap:wrap}
+.session>*{min-width:0}
+#tracks{container-type:inline-size}
+@container (max-width:14rem){.track{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:710px){.workspace,.session{grid-template-columns:minmax(0,1fr)}}
