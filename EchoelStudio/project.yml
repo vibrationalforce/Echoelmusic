@@ -49,6 +49,9 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: Support/LinkKit/Vendor/LinkKitResources.bundle
+        type: file
+        buildPhase: resources
       - path: Web/WorldJam/WorldJamClient
         type: folder
         buildPhase: resources
@@ -90,10 +93,17 @@ targets:
         product: RTMPHaishinKit
       # Our own Audio Units ship inside the app (PlugIns/); they are sold as in-app purchases.
       - target: EchoelPlugins
+      - framework: Support/LinkKit/Vendor/LinkKit.xcframework
+        embed: false
+        link: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app
         PRODUCT_NAME: Echoel
+        SWIFT_OBJC_BRIDGING_HEADER: Support/LinkKit/EchoelLinkKit.h
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ECHOEL_LINKKIT"
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Support/LinkKit/Vendor/Headers"
+        OTHER_LDFLAGS: "$(inherited) -lc++"
         # Set when SRT was linked (its libsrt xcframework had no Intel simulator slice); kept after
         # SRT left on 2026-11-04 so this slice changes no build setting. Simulator builds stay Apple
         # silicon only (every CI runner and current Mac). Devices: arm64 as ever.
@@ -133,7 +143,7 @@ targets:
         # it comes from the small Info.plist below and the two are merged. So do the song type
         # (com.echoelmusic.song, a package: Files shows a song as one file) and the document type
         # that opens a tapped song in the app (E4).
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Echoelmusic sends and receives MIDI over your local network when you turn on Network MIDI, sends OSC, ADM-OSC, Art-Net or sACN to the devices you enter when you switch a connection on, and shares tempo and transport when you host or join a nearby Jam. World Jam can connect to a player on your network for pads, shared loops and optional audio. When you connect an Apple TV stage monitor, it receives the song title and transport status. You can also send it a movie you select."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "When you enable Ableton Link, Echoelmusic joins nearby peers for tempo and optional playback sync. Echoelmusic sends and receives MIDI over your local network when you turn on Network MIDI, sends OSC, ADM-OSC, Art-Net or sACN to the devices you enter when you switch a connection on, and shares tempo and transport when you host or join a nearby Jam. World Jam can connect to a player on your network for pads, shared loops and optional audio. When you connect an Apple TV stage monitor, it receives the song title and transport status. You can also send it a movie you select."
         INFOPLIST_FILE: Support/Info.plist
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES

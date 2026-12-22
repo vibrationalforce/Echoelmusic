@@ -46,6 +46,9 @@ struct LinkClockSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                #if ECHOEL_LINKKIT
+                NativeLinkControls(canStart: canStart)
+                #endif
                 Section {
                     if bridge.listening {
                         LabeledContent("Clock", value: midi.transportDescription)
@@ -55,7 +58,7 @@ struct LinkClockSheet: View {
                         Button("Close Clock In") { bridge.close() }
                     } else {
                         Button("Open Echoelmusic Clock In") { bridge.open(midi) }
-                            .disabled(!canStart)
+                            .disabled(!canStart || midi.usesLocalClock)
                         if let issue = bridge.issue { Text(issue) }
                         if !canStart {
                             Text("Stop playback and recording. Turn off other clock sources and timecode chase.")
@@ -66,16 +69,17 @@ struct LinkClockSheet: View {
                 } footer: {
                     Text("While open, a local app can control tempo, position and playback. Use a single sender. Clock output is paused.")
                 }
-                Section("Connect a Link session") {
+                Section("Optional MIDI routing via AUM") {
                     Text("Enable Ableton Link in AUM and on the MPC on the same local network. For shared playback, enable Start/Stop Sync on both.")
                     Text("In AUM, send MIDI Clock to Echoelmusic Clock In. Start from the top and check the tempo here.")
                     Text("AUM handles Link. This input receives MIDI only. It cannot verify peers or start recording.")
                 }
-                #if ECHOEL_LINKKIT
-                NativeLinkControls(canStart: canStart)
-                #endif
             }
+            #if ECHOEL_LINKKIT
+            .navigationTitle("Ableton Link")
+            #else
             .navigationTitle("Link via MIDI")
+            #endif
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

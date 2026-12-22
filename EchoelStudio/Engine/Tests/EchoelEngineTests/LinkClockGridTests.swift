@@ -61,4 +61,32 @@ final class LinkClockGridTests: XCTestCase {
             XCTAssertFalse(follower.isRunning)
         }
     }
+
+    func testStopBeforeDownbeatCancelsQueuedStart() {
+        var grid = LinkClockGrid()
+        _ = grid.edges(beat: 3.75, playing: false)
+        _ = grid.edges(beat: 3.8, playing: true)
+        let edges = grid.edges(beat: 3.99, playing: false) + grid.edges(beat: 4.1, playing: false)
+        XCTAssertFalse(edges.isEmpty)
+        XCTAssertTrue(edges.allSatisfy { $0.status == 0xF8 })
+    }
+
+    func testRejoinDoesNotReplayStartAcrossZeroOrOnSyncEnable() {
+        var grid = LinkClockGrid()
+        XCTAssertTrue(grid.edges(beat: -0.1, playing: nil).isEmpty)
+        XCTAssertEqual(grid.edges(beat: 0, playing: true, startedAt: 0).map(\.status), [0xF8, 0xF8, 0xF8])
+        _ = grid.edges(beat: 20, playing: false)
+        XCTAssertTrue(grid.hasGap)
+        XCTAssertTrue(grid.edges(beat: 20.1, playing: true, startedAt: 20).isEmpty)
+        XCTAssertTrue(grid.edges(beat: 20.25, playing: true).allSatisfy { $0.status == 0xF8 })
+    }
+
+    func testNewStartAcrossNegativeBeatOrigin() {
+        var grid = LinkClockGrid()
+        _ = grid.edges(beat: -0.18, playing: false)
+        _ = grid.edges(beat: -0.1, playing: true)
+        let edges = grid.edges(beat: 0, playing: true)
+        XCTAssertEqual(edges.suffix(2).map(\.status), [0xFA, 0xF8])
+        XCTAssertEqual(edges.last?.beat, 0)
+    }
 }

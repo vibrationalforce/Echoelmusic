@@ -26,9 +26,9 @@ DECLARATION = re.compile(
 # cannot look, so importing one counts as reaching the network.
 NETWORK_MODULES = {"Network", "StoreKit", "MultipeerConnectivity", "CloudKit", "WebKit", "SafariServices",
                    "CFNetwork", "GroupActivities", "AuthenticationServices", "WeatherKit", "MapKit",
-                   "HaishinKit", "RTMPHaishinKit", "SRTHaishinKit", "WatchConnectivity"}
+                   "HaishinKit", "RTMPHaishinKit", "SRTHaishinKit", "WatchConnectivity", "LinkKit"}
 NETWORK_API = re.compile(
-    r"\b(?:URLSession|URLRequest|NWConnection|NWListener|NWBrowser|MIDINetworkSession|NSURLConnection"
+    r"\b(?:ABLLink\w*|EchoelLinkSettings|URLSession|URLRequest|NWConnection|NWListener|NWBrowser|MIDINetworkSession|NSURLConnection"
     r"|CFSocket\w*|CFStream\w*|getaddrinfo|WCSession)\b|\b(?:socket|sendto)\s*\(")
 
 
@@ -161,6 +161,10 @@ def selftest():
         ('let s = "URLSession"', False),
         ("let task = URLSession.shared", True),
         ("import Network", True),
+        ("import LinkKit", True),
+        ("let state = ABLLinkCaptureAppSessionState(link)", True),
+        ("let vc = EchoelLinkSettings(link)", True),
+        ('let label = "ABLLinkNew(120)"', False),
         ("import RTMPHaishinKit", True),
         ("@preconcurrency import WatchConnectivity", True),
         ("let session = WCSession.default", True),

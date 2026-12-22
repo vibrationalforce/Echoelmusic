@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>com.apple.developer.networking.multicast</key>
+	<true/>
 	<!-- Inter-App Audio (F44, 2026-11-26): no Studio build has listed another maker's Audio Unit on
 	     the founder's iPhone, although PluginHost asks both ways Apple offers (the component manager
 	     and AudioComponentFindNext). ANNAHME: iOS lists them to a host only with this capability; the
