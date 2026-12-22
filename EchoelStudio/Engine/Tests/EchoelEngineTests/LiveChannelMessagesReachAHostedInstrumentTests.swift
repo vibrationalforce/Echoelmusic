@@ -65,6 +65,80 @@ final class LiveChannelMessagesReachAHostedInstrumentTests: XCTestCase {
         XCTAssertEqual(frames, [512, 512, 512], "at the start of the block after they were played")
     }
 
+    func testDisconnectedWheelReturnsToCentreBeforeTheNextKeyWithoutPanic() throws {
+        let (project, track) = try pluginSong()
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xE2, 0, 0, source: 7)
+        render(core, frames: 512)
+        let start = unit.heard.count
+        core.disconnectLiveSource(source: 7)
+        core.disconnectLiveSource(source: 7)
+        core.playLive(slot: 0, status: 0x90, 69, 100, source: 2)
+        render(core, frames: 512)
+        let events = unit.heard.dropFirst(start)
+        XCTAssertEqual(events.map { $0.status }, [0xE0, 0x90])
+        XCTAssertEqual(events.map { $0.data1 }, [0, 69])
+        XCTAssertEqual(events.map { $0.data2 }, [64, 100])
+        XCTAssertEqual(events.map { $0.frame }, [1024, 1024])
+    }
+
+    func testOnlyTheLastWheelOwnsTheHostedChannel() throws {
+        let (project, track) = try pluginSong()
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xE0, 0, 0, source: 5)
+        core.playLive(slot: 0, status: 0xE1, 1, 64, source: 6)
+        core.disconnectLiveSource(source: 5)
+        core.resetVideoPadSource(source: 6)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.filter { $0.status & 0xF0 == 0xE0 }.map { $0.data1 }, [0, 1])
+        core.disconnectLiveSource(source: 6)
+        core.playLive(slot: 0, status: 0xE0, 0, 64, source: 7)
+        core.disconnectLiveSource(source: 7)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.filter { $0.status & 0xF0 == 0xE0 }.map { $0.data1 }, [0, 1, 0, 0])
+    }
+
+    func testPortLossCannotUndoANewerSequencedBend() throws {
+        var (project, track) = try pluginSong()
+        let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)
+        try Command.setControls(clip, [ControlChange(kind: .pitchBend, start: 60, value: 12_288)]).apply(to: &project)
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.play()
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xE0, 0, 0, source: 5)
+        for _ in 0..<3 { render(core, frames: 512) }
+        core.disconnectLiveSource(source: 5)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.filter { $0.status & 0xF0 == 0xE0 }.map { $0.data2 }, [0, 96])
+    }
+
+    func testPortLossDoesNotBendAReplacementUnitOnTheSameTrack() throws {
+        let (project, track) = try pluginSong()
+        let original = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: original)
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xE0, 0, 0, source: 5)
+        render(core, frames: 512)
+        XCTAssertTrue(original.heard.contains { $0.status == 0xE0 })
+
+        let replacement = ListeningInstrument(sampleRate: rate)
+        var slots = SlotAssigner(capacity: core.slotCapacity)
+        slots.update(for: project)
+        core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
+                                    sampleRate: rate, generation: 2, units: [track: replacement], effects: [track: []]))
+        render(core, frames: 512)
+        core.disconnectLiveSource(source: 5)
+        core.playLive(slot: 0, status: 0x90, 69, 100, source: 2)
+        render(core, frames: 512)
+        XCTAssertFalse(replacement.heard.contains { $0.status == 0xE0 })
+        XCTAssertTrue(replacement.heard.contains { $0.status == 0x90 && $0.data1 == 69 })
+    }
+
     /// A plugin track with one note, one beat in for half a beat; it does not play here.
     private func pluginSong() throws -> (Project, TrackID) {
         var project = Project(tempo: 120)

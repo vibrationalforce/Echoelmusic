@@ -98,7 +98,7 @@ public final class EngineCore: @unchecked Sendable {
 
     private enum LiveEvent: Sendable {
         case midi(slot: Int, status: UInt8, pitch: UInt8, value: UInt8, owner: UInt64, source: UInt8)
-        case resetVideoSource(source: UInt8)
+        case resetSource(source: UInt8, disconnected: Bool)
         case expression(slot: Int, pitch: UInt8, owner: UInt64, NoteExpression)
     }
     private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0, source: 0))
@@ -981,7 +981,17 @@ public final class EngineCore: @unchecked Sendable {
     /// One ordered event for the whole port. A previously focused sampler can remember
     /// expression even if it has no held notes and the new live track is a different device.
     public func resetVideoPadSource(source: UInt8) {
-        if !live.push(.resetVideoSource(source: source)) {
+        resetSource(source, disconnected: false)
+    }
+
+    /// Enqueue after this port's note releases and before any reconnect. Other
+    /// ports can still be playing through the same hosted instrument.
+    public func disconnectLiveSource(source: UInt8) {
+        resetSource(source, disconnected: true)
+    }
+
+    private func resetSource(_ source: UInt8, disconnected: Bool) {
+        if !live.push(.resetSource(source: source, disconnected: disconnected)) {
             liveDropped.store(true, ordering: .releasing)
         }
     }
@@ -1601,7 +1611,9 @@ public final class EngineCore: @unchecked Sendable {
         case .notePitchBend: break
         case .noteOn(let velocity): unit.noteOn(pitch: event.pitch, velocity: velocity, offset: offset)
         case .noteOff: unit.noteOff(pitch: event.pitch, offset: offset)
-        case let .pitchBend(value): unit.control(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), offset: offset)
+        case let .pitchBend(value):
+            soundingNotes.clearHostedWheel(lane.slot)
+            unit.control(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), offset: offset)
         case let .control(number, value): unit.control(status: 0xB0, number, value, offset: offset)
         }
     }
@@ -2223,7 +2235,15 @@ public final class EngineCore: @unchecked Sendable {
                 kernel(slot, deviceIndices[slot])?.applyLiveNoteExpression(expression, pitch: pitch, owner: owner)
                 continue
             }
-            if case let .resetVideoSource(source) = event {
+            if case let .resetSource(source, disconnected) = event {
+                if disconnected, let snapshot = current?.snapshot {
+                    for lane in snapshot.lanes where lane.device == .plugin {
+                        guard let unit = lane.unit,
+                              soundingNotes.releaseHostedWheel(lane.slot, source: source,
+                                                               unit: ObjectIdentifier(unit)) else { continue }
+                        unit.control(status: 0xE0, 0, 64, offset: 0)
+                    }
+                }
                 for slot in 0..<slotCapacity where devices[slot] == .sampler {
                     sampleTargets[slot]?.resetVideoPadSource(source)
                 }
@@ -2282,6 +2302,15 @@ public final class EngineCore: @unchecked Sendable {
             // as a host passes them (S-16b), and so do channel pressure, poly pressure and a
             // program change (AUH-5d): `control` sends the two-byte ones with one data byte.
             let passed = kind == 0xE0 || kind == 0xB0 || kind == 0xD0 || kind == 0xC0 || kind == 0xA0
+            if kind == 0xE0 {
+                if pitch == 0 && value == 64 {
+                    soundingNotes.clearHostedWheel(slot)
+                } else {
+                    soundingNotes.setHostedWheel(slot, source: source, unit: ObjectIdentifier(unit))
+                }
+            } else if allOff || (kind == 0xB0 && pitch == 121) {
+                soundingNotes.clearHostedWheel(slot)
+            }
             if allOff { unit.allNotesOff(offset: 0) } else if passed { unit.control(status: status, pitch, value, offset: 0) }
         }
     }

@@ -19,6 +19,9 @@ final class SoundingNotes {
         var sequencerMoved = false
         /// The last live sustain pedal (controller 64) was down.
         var livePedal = false
+        /// A hosted unit receives all channels on a single wheel. Keep only the
+        /// most recent writer, without retaining the unit on the render thread.
+        var hostedWheel: (source: UInt8, unit: ObjectIdentifier)?
         /// A sequenced note ended while the live pedal was down: the instrument still holds it,
         /// parked under the pedal, although it is no longer owed.
         var parkedUnderPedal = false
@@ -67,6 +70,23 @@ final class SoundingNotes {
         guard slot >= 0, slot < count else { return }
         slots[slot].liveLow = 0
         slots[slot].liveHigh = 0
+    }
+
+    func setHostedWheel(_ slot: Int, source: UInt8, unit: ObjectIdentifier) {
+        guard slot >= 0, slot < count else { return }
+        slots[slot].hostedWheel = (source, unit)
+    }
+
+    func clearHostedWheel(_ slot: Int) {
+        guard slot >= 0, slot < count else { return }
+        slots[slot].hostedWheel = nil
+    }
+
+    func releaseHostedWheel(_ slot: Int, source: UInt8, unit: ObjectIdentifier) -> Bool {
+        guard slot >= 0, slot < count, let wheel = slots[slot].hostedWheel,
+              wheel.source == source else { return false }
+        slots[slot].hostedWheel = nil
+        return wheel.unit == unit
     }
 
     /// The live sustain pedal went down or up. Up lets every parked note go, so nothing is parked.

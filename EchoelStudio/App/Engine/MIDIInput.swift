@@ -321,7 +321,7 @@ final class LiveRouter: Sendable {
                 // A port can have left expression on several tracks. Order one reset after its
                 // releases and before any reconnect, even with no track in focus and no held key.
                 state.videoMonitor?.disconnect(source)
-                core?.resetVideoPadSource(source: source)
+                core?.disconnectLiveSource(source: source)
                 capture.withLock { events in
                     events?.append(Captured(sample: sample, played: played, status: 0, data1: 0, data2: 0,
                                             noteControl: .videoPadDisconnect, source: source))
