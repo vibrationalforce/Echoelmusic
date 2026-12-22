@@ -60,3 +60,24 @@ extension SketchAuditionTests {
         XCTAssertEqual(try XCTUnwrap(SketchAudition.listenable(quiet)).copyFrames()[0], 0.1, accuracy: 1e-7)
     }
 }
+
+extension SketchAuditionTests {
+    /// Genesis previews hold one to five built-in tracks without inserts; each renders and is bounded.
+    func testAGenesisPreviewOfOneToFiveTracksRenders() async throws {
+        for parts in [Set([Genesis.Part.bass]), Set(Genesis.Part.allCases)] {
+            let song = try await MainActor.run {
+                var project = Project()
+                project.context = MusicalContext(root: 7, scale: .major)
+                return try Genesis.preview(in: ProjectStore(project: project), dna: GenesisDNA(seed: 9, bars: 2),
+                                           parts: parts).isolatedSong
+            }
+            XCTAssertEqual(song.tracks.count, parts.count)
+            let sample = try XCTUnwrap(SketchAudition.render(song), "\(parts.count) parts")
+            XCTAssertLessThanOrEqual(sample.frameCount, SketchAudition.maximumFrames)
+            let values = sample.copyFrames()
+            XCTAssertTrue(values.allSatisfy(\.isFinite))
+            XCTAssertTrue(values.contains { abs($0) > 0.0001 }, "it sounds")
+            XCTAssertLessThanOrEqual(values.map(abs).max() ?? 1, 0.850001)
+        }
+    }
+}

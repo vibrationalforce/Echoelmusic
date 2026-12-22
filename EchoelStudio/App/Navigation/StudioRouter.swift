@@ -44,6 +44,8 @@ enum StudioSheet: Identifiable, Hashable {
     case keyFinder
     /// A chord sketch for the song's key, proposed and added only on the musician's word (TH-7).
     case idea
+    /// Chords, bass, melody, arpeggio and texture from seeds, added only on the musician's word.
+    case genesis
     /// A new name for the open song, which its package takes too.
     case renameSong
     /// A new name for a track, a clip or a scene.
