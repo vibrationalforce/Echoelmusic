@@ -12,7 +12,9 @@ public struct ClockDelivery: Sendable {
     /// another port can be using it for notes. A time of zero means immediate.
     public mutating func select(_ endpoints: [UInt32], now: UInt64, send: Send) {
         for endpoint in destinations where !endpoints.contains(endpoint) && running.contains(endpoint) {
-            close(endpoint, now: now, send: send)
+            stop(endpoint, at: time(for: 0, now: now), send: send)
+            // A removed endpoint may later be reused by an unrelated device.
+            running.remove(endpoint)
         }
         destinations = endpoints
     }
@@ -20,12 +22,18 @@ public struct ClockDelivery: Sendable {
     /// The old engine will no longer render a Stop after an interface rate change.
     public mutating func endStream(now: UInt64, send: Send) {
         for endpoint in destinations where running.contains(endpoint) {
-            close(endpoint, now: now, send: send)
+            stop(endpoint, at: time(for: 0, now: now), send: send)
         }
     }
 
-    private mutating func close(_ endpoint: UInt32, now: UInt64, send: Send) {
-        _ = send(endpoint, 0x10FC0000, time(for: 0, now: now))
+    /// Once the pump pops a Stop, the ring cannot retry it. Give a rejected Stop
+    /// one more attempt at the same time, only for a stream we opened. Keep ownership
+    /// on failure so a later endStream can still silence a selected destination.
+    private mutating func stop(_ endpoint: UInt32, word: UInt32 = 0x10FC0000, at stamp: UInt64, send: Send) {
+        guard send(endpoint, word, stamp) || (running.contains(endpoint) && send(endpoint, word, stamp)) else {
+            return
+        }
+        lastTime = max(lastTime, stamp)
         running.remove(endpoint)
     }
 
@@ -38,12 +46,12 @@ public struct ClockDelivery: Sendable {
     public mutating func deliver(word: UInt32, at proposed: UInt64, now: UInt64, send: Send) {
         let stamp = time(for: proposed, now: now)
         let status = (word >> 16) & 0xFF
-        for endpoint in destinations where send(endpoint, word, stamp) {
-            lastTime = max(lastTime, stamp)
-            switch status {
-            case 0xFA, 0xFB: running.insert(endpoint)
-            case 0xFC: running.remove(endpoint)
-            default: break
+        for endpoint in destinations {
+            if status == 0xFC {
+                stop(endpoint, word: word, at: stamp, send: send)
+            } else if send(endpoint, word, stamp) {
+                lastTime = max(lastTime, stamp)
+                if status == 0xFA || status == 0xFB { running.insert(endpoint) }
             }
         }
     }
