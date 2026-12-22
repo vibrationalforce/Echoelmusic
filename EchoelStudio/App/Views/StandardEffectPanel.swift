@@ -50,6 +50,11 @@ struct StandardEffectPanel: View {
             } label: { Label("Randomize", systemImage: "dice") }
             .disabled(!engine.plugins.isLoaded(.insert(insert)))
             if let randomizeError { Text(randomizeError).font(Theme.Font.caption) }
+            if effect == .liveEQ {
+                Text("Focus works in Stereo placement. Negative favours Mid, positive favours Side, and zero treats both alike.")
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.textSecondary)
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: Theme.Space.s)],
                       alignment: .leading, spacing: Theme.Space.s) {
                 ForEach(shownParameters, id: \.address) { parameter in
@@ -78,6 +83,15 @@ extension StandardEffectPanel {
     /// harmonizer's Style, stored last (VOX), comes first — it decides what the voices sing.
     var shownParameters: [EffectParameter] {
         let all = EffectKernel.parameters(for: effect)
+        if effect == .liveEQ {
+            let focusByBand = Dictionary(uniqueKeysWithValues: all.filter { $0.identifier.hasSuffix("MidSideFocus") }
+                .map { (String($0.identifier.dropLast("MidSideFocus".count)), $0) })
+            return all.filter { !$0.identifier.hasSuffix("MidSideFocus") }.flatMap { parameter in
+                guard parameter.identifier.hasSuffix("Place"),
+                      let focus = focusByBand[String(parameter.identifier.dropLast("Place".count))] else { return [parameter] }
+                return [parameter, focus]
+            }
+        }
         guard effect == .harmonizer, let style = all.first(where: { $0.identifier == "style" }) else { return all }
         return [style] + all.filter { $0.identifier != "style" }
     }
