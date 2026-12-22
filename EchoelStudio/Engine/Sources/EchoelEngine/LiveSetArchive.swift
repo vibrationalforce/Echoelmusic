@@ -149,20 +149,26 @@ public final class LiveSetArchive {
             let frames = Int(min(Int64(layout.partFrames), sealedFrames - position))
             guard frames > 0, part.startFrame == position, part.frames == frames,
                   part.files == files else { throw Failure.invalidBlock }
-            let prefix = header(frames: frames)
-            let size = UInt64(prefix.count + frames * layout.width * 4)
-            for name in files {
-                let url = dir.appendingPathComponent(name)
-                let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-                guard attributes.isRegularFile == true, attributes.isSymbolicLink != true else { throw Failure.invalidBlock }
-                let handle = try FileHandle(forReadingFrom: url)
-                defer { try? handle.close() }
-                guard try handle.read(upToCount: prefix.count) == prefix,
-                      try handle.seekToEnd() == size else { throw Failure.invalidBlock }
-            }
+            try verifyTracks(in: dir, files: files, frames: frames)
             position += Int64(frames)
         }
         guard position == sealedFrames else { throw Failure.invalidBlock }
+    }
+
+    /// Reopen the named tracks on the disk worker. The original handles can still
+    /// accept writes after a track has disappeared or been replaced in Files.
+    private func verifyTracks(in dir: URL, files: [String], frames: Int) throws {
+        let prefix = header(frames: frames)
+        let size = UInt64(prefix.count + frames * layout.width * 4)
+        for name in files {
+            let url = dir.appendingPathComponent(name)
+            let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard attributes.isRegularFile == true, attributes.isSymbolicLink != true else { throw Failure.invalidBlock }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            guard try handle.read(upToCount: prefix.count) == prefix,
+                  try handle.seekToEnd() == size else { throw Failure.invalidBlock }
+        }
     }
 
     private func trackName(at offset: Int) -> String {
@@ -202,6 +208,9 @@ public final class LiveSetArchive {
             try track.synchronize()
             try track.close()
         }
+        // Validate before the rename and counter update, also for short recordings
+        // that do not request the final two-hour archive inspection.
+        try verifyTracks(in: current, files: names, frames: frameCount)
         let part = Part(startFrame: sealedFrames, frames: frameCount, files: names)
         try JSONEncoder().encode(part).write(to: current.appendingPathComponent("part.json"), options: .atomic)
         let final = folder.appendingPathComponent(String(format: "Part-%06d", partCount + 1), isDirectory: true)

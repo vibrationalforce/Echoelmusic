@@ -186,6 +186,51 @@ final class LiveSetArchiveTests: XCTestCase {
         }
     }
 
+    func testDamagedLastPairStaysPartialAndPreviousPartRemainsIntact() throws {
+        for missing in [false, true] {
+            try withFolder { folder in
+                let layout = try Layout(rate: 8_000, inputs: [3, 4, 9, 10], stereo: true, partSeconds: 1)
+                let archive = try Archive(folder: folder, layout: layout)
+                try write([Float](repeating: 0.125, count: 8_004 * 4), to: archive)
+                let prior = folder.appendingPathComponent("Part-000001/In-9-10.wav")
+                let original = try Data(contentsOf: prior)
+                let partial = folder.appendingPathComponent("Writing-2.partial/In-9-10.wav")
+                if missing {
+                    try FileManager.default.removeItem(at: partial)
+                } else {
+                    let file = try FileHandle(forWritingTo: partial)
+                    let length = try file.seekToEnd()
+                    try file.truncate(atOffset: length - 1)
+                    try file.close()
+                }
+                XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+                XCTAssertEqual(archive.partCount, 1)
+                XCTAssertEqual(archive.sealedFrames, 8_000)
+                XCTAssertTrue(exists(folder, "Writing-2.partial/In-3-4.wav"))
+                XCTAssertFalse(exists(folder, "Part-000002"))
+                XCTAssertFalse(exists(folder, "end.json"))
+                XCTAssertEqual(try Data(contentsOf: prior), original)
+                XCTAssertThrowsError(try archive.finish(reason: "Retry"))
+            }
+        }
+    }
+
+    func testReplacedTrackAtAutomaticBoundaryIsNeverPublished() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [3], stereo: false, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write([Float](repeating: 0.5, count: 7_999), to: archive)
+            let track = folder.appendingPathComponent("Writing-1.partial/In-3.wav")
+            let replacement = Data(repeating: 0, count: 58 + 8_000 * 4)
+            try replacement.write(to: track, options: .atomic)
+            XCTAssertThrowsError(try write([0], to: archive))
+            XCTAssertEqual(archive.sealedFrames, 0)
+            XCTAssertEqual(archive.partCount, 0)
+            XCTAssertFalse(exists(folder, "Part-000001"))
+            XCTAssertEqual(try? Data(contentsOf: track), replacement)
+        }
+    }
+
     func testPromotionCollisionCannotOverwriteEitherSealedOrUnrelatedFiles() throws {
         try withFolder { folder in
             let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
