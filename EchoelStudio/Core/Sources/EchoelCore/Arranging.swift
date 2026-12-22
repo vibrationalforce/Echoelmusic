@@ -63,6 +63,34 @@ public enum Arranging {
         return start..<end
     }
 
+    /// Resolve a held block by identity when the menu action fires. A moved or trimmed
+    /// block uses its current bounds. A deleted one must leave the existing loop alone.
+    public enum LoopBlock: Sendable {
+        case placement(PlacementID)
+        case region(RegionID)
+
+        public func bars(on trackID: TrackID, in project: Project) -> Range<Tick>? {
+            guard let track = project.track(trackID) else { return nil }
+            let start: Tick
+            let stop: Tick
+            switch self {
+            case .placement(let id):
+                guard let placement = track.placements.first(where: { $0.id == id }),
+                      let end = Arranging.end(of: placement, in: track) else { return nil }
+                start = placement.start
+                stop = end
+            case .region(let id):
+                guard let region = track.regions.first(where: { $0.id == id }),
+                      let end = Arranging.end(of: region, in: project) else { return nil }
+                start = region.start
+                stop = end
+            }
+            guard start >= 0, start < MusicalTime.maximumTick, stop >= start else { return nil }
+            // A region shorter than one tick still occupies its first bar.
+            return Arranging.loopRegion(from: start, to: stop, meter: project.meterMap)
+        }
+    }
+
     /// Where inside clip `clip` the song stands at `songTick`, in ticks from the clip's start: under
     /// the placement of it that covers that tick (the latest-starting one where several overlap),
     /// nil where no placement of it plays there, or for a tick that is no number. What the note
@@ -174,6 +202,37 @@ public enum Arranging {
         let start = barStart(tick, meter: meter)
         guard start <= MusicalTime.maximumTick else { return nil }
         return .placeClip(track: track.id, id: PlacementID(), clip: clip.id, start: start)
+    }
+
+    /// Append to this lane, even when another lane is longer. Nil creates an independent
+    /// four-bar phrase. An explicit clip ID links only that clip. Both leave scene slots alone.
+    public static func appendClip(_ existing: ClipID?, to trackID: TrackID, in project: Project)
+        -> (clip: ClipID, start: Tick, commands: [Command])? {
+        guard let track = project.track(trackID), track.kind == .instrument else { return nil }
+        let meter = project.meterMap
+        // A linked clip can have many placements. Look up each length once per clip.
+        var lengths: [ClipID: Tick] = [:]
+        for clip in track.clips { lengths[clip.id] = clip.length }
+        var last: Tick = 0
+        for placement in track.placements {
+            guard let duration = lengths[placement.clip], duration > 0,
+                  placement.start >= 0, placement.start <= MusicalTime.maximumTick - duration else { return nil }
+            last = Swift.max(last, placement.start + duration)
+        }
+        let start = meter.nextBarLine(atOrAfter: last)
+        guard start >= 0, start < MusicalTime.maximumTick else { return nil }
+        let clip = existing ?? ClipID()
+        var commands: [Command] = []
+        if let existing {
+            guard let source = track.clips.first(where: { $0.id == existing }), source.audio == nil,
+                  source.length <= MusicalTime.maximumTick - start else { return nil }
+        } else {
+            let length = ticks(movingBars: 4, from: start, meter: meter)
+            guard length > 0, length <= MusicalTime.maximumTick - start else { return nil }
+            commands.append(.createClip(track: trackID, id: clip, name: track.nextClipName(), length: length))
+        }
+        commands.append(.placeClip(track: trackID, id: PlacementID(), clip: clip, start: start))
+        return (clip, start, commands)
     }
 
     /// The command for a placement dragged by `delta` ticks, snapped to the nearest bar.

@@ -1,6 +1,6 @@
 {
   "schema": "echoelmusic-studio-feature-evidence-v2",
-  "snapshot_date": "2026-12-12",
+  "snapshot_date": "2026-12-22",
   "metadata": {
     "purpose": "Trace known functionality and concepts for Claude Code without treating drafts as shipped. This is a finite audit snapshot, not an exhaustive proof of all future requirements.",
     "primary_repo": "vibrationalforce/Echoelmusic",
@@ -12,14 +12,14 @@
     "baseline_matrix_sha": "cafe4d036cda6a9e46760e1ad483c0a3e239ab9e",
     "private_governance_repo": "vibrationalforce/echoelmusic-intern",
     "private_governance_condition": "DEFAULT_BRANCH_README_ONLY; private PR #3 on separate head; must authorize and inspect, never copy its contents",
-    "release_note": "Apple processed 11.0.0 (10098) and 1.0 (10101) as VALID iOS builds. Commit 6487b81db introduced version 1.0 and is on main. On 2026-12-10, the [read-only Apple group check](https://github.com/vibrationalforce/Echoelmusic/actions/runs/48526866147) returned verdict 0 for 1.0 (10101). It found a group offering the iOS build in each checked device category: iPhone/iPad, Apple silicon Mac and Apple Vision Pro. The report measures an offer to a group. Installation and native Mac or visionOS binaries require separate evidence.",
+    "release_note": "Apple processed 1.0 (10105) for internal testing on 22 December 2026 (CET). [Processing log](https://github.com/vibrationalforce/Echoelmusic/actions/runs/50901720433/job/157204572168). No device result follows from processing. Apple processed 11.0.0 (10098) and 1.0 (10101) as VALID iOS builds. Commit 6487b81db introduced version 1.0 and is on main. On 2026-12-10, the [read-only Apple group check](https://github.com/vibrationalforce/Echoelmusic/actions/runs/48526866147) returned verdict 0 for 1.0 (10101). It found a group offering the iOS build in each checked device category: iPhone/iPad, Apple silicon Mac and Apple Vision Pro. The report measures an offer to a group. Installation and native Mac or visionOS binaries require separate evidence.",
     "format_note": "Base source from #561 referred to format 5; integration #569 browser work supports format 1–7. Validate exact schema and tests on each candidate SHA.",
     "no_side_effects": "The ledger records source and tests independently of deployment, signing, account access and distribution.",
     "owner_path_audit": "Exact path existence checked against complete Git trees of #569, #574 and #575 on 2026-12-08. A present path does not prove a feature or normal UI route. UNMAPPED indicates no proven file owner.",
     "cross_branch_path_limit": "PR #574 and #575 are siblings, not present in the #569 candidate. Ownership existence on each does not imply integration.",
     "provenance_correction": "2026-12-08: corrected convolution historical status; MLX ref now pinned to standalone legacy experiment PR468; IAMF includes separate reference probe PR476; Link peer diagnostic ref now PR572. External inspirations explicitly originate in user requests, not a feature claim from Git.",
     "entry_pin_note": "2026-12-09: the 37 rows that asked for an exact entry point were read on the #569 tree (8d95307b6557). entry_pin.verdict PINNED means a reachable UI entry and behaviour tests exist; it is not a replay, not CI on that tree and not a device result. Statuses are unchanged by this pass.",
-    "newest_valid_build": 10101,
+    "newest_valid_build": 10105,
     "working_product_revision": "9d4bc335be517f20f06c566a76f8af04e3d45b42",
     "working_website_revision": "5a33237f29d06789751f585a857cbbe526d96bba",
     "local_test_observation": {
@@ -154,7 +154,9 @@
     "releaseIntegration": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
     "pr641Website": "5a33237f29d06789751f585a857cbbe526d96bba",
     "performanceControls": "2de4dbde55972929ca82ca4fbe806dffbf052adc",
-    "directBodyMapping": "741ce46bc1f2b085989fd39526435bfc3a1590a2"
+    "directBodyMapping": "741ce46bc1f2b085989fd39526435bfc3a1590a2",
+    "build10105": "8034dd803fb4eefdecd4ac3d868644546104704a",
+    "loopCandidate": "52ff560d54f730ad86f61bb0c9eba4fad01f982e"
   },
   "merge_graph": [
     "main@071d3f86 → #558 candidate@8451887b",
@@ -924,12 +926,12 @@
       "id": "ST-014",
       "domain": "arrangement",
       "feature": "Arrangement, Session, clips, scenes",
-      "musician_action": "Arrange und Session öffnen, Clips/Szenen bearbeiten, speichern, schließen und wieder öffnen",
+      "musician_action": "In Arrange Spuren anlegen und Clips platzieren, in Session die Position jedes Loops lesen und zur Timeline zurückkehren",
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr563",
       "code_owner": "EchoelStudio/App/Views/StudioView.swift",
-      "baseline_evidence": "S",
-      "independent_acceptance": "four-track edit, save, reopen, launch",
+      "baseline_evidence": "Studio 10106 candidate. Hold Arrange for Arrange Only. Hold a track to add or link a clip. A Session cell reports local bar and beat from the renderer. The switch of view keeps playback ownership until an explicit return.",
+      "independent_acceptance": "Record a held chord while cancelling a queued launch. Compare 2/4 and 4/4 clip positions at four wraps, seek, relaunch and return. Save, reopen and undo a linked placement. Check VoiceOver and Reduce Motion. Cancel a replacement and delete another while queued. Both must leave the original clip playing.",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
       "open_gap": "Check scrolling and clip selection at large text sizes while editing a loop. Opening a song clears the session loop. Saved clip loop points must round-trip independently.",
       "trace": "NOT_FULLY_CORRELATED",
@@ -941,13 +943,17 @@
           "state": "OWNER_PATH_ON_MAIN"
         },
         "integration": {
-          "state": "NOT_TRACED",
-          "tree": null
+          "state": "ENTRY_PARTIAL",
+          "tree": "loopCandidate"
         },
         "automated_tests": {
-          "state": "NOT_TRACED",
-          "ci_ref": null,
-          "classes": []
+          "state": "LOCAL_PACKAGE_PASS",
+          "ci_ref": "loopCandidate",
+          "classes": [
+            "ArrangingTests",
+            "SessionLoopPositionTests",
+            "SessionQuarterQuantumTests"
+          ]
         },
         "independent_validation": {
           "state": "NONE"
@@ -970,6 +976,12 @@
           "state": "OWNER_PATH_IN_UPLOADED_BUILD",
           "build": "10101"
         }
+      },
+      "entry_pin": {
+        "verdict": "PARTIAL",
+        "tree": "loopCandidate",
+        "found": "App/Views/ArrangeView.swift:344 Link Clip at End → Arranging.appendClip → DocumentController.attempt. App/Views/SessionView.swift:265 Read Loop Position → SessionLoopPosition using LaunchReport.tick and heardTick.",
+        "remaining": "Physical play, return, save and reopen."
       }
     },
     {
@@ -1187,10 +1199,10 @@
       "status": "SOURCE_CANDIDATE",
       "evidence_ref": "pr561",
       "code_owner": "EchoelStudio/Engine/Sources/EchoelEngine/LoopRecording.swift",
-      "baseline_evidence": "C #526 #528 #558 | Arrange > Loop > First bar 5 > Last bar 8 > Loop Selected Bars. ArrangementLoopBars resolves each boundary in the meter map. Clip loops have separate tests.",
-      "independent_acceptance": "Record four wraps and inspect the first and last sample at each boundary, including a meter change. Check clip tempo following separately.",
+      "baseline_evidence": "C #526 #528 #558 | Arrange > Loop > First bar 5 > Last bar 8 > Loop Selected Bars. ArrangementLoopBars resolves each boundary in the meter map. Clip loops have separate tests. Loop These Bars uses Arranging.LoopBlock and selectArrangementLoop. A launch or stop on the excluded loop end runs at the next entry.",
+      "independent_acceptance": "Choose Loop These Bars on a clip and an audio region. Check the first and last samples over four wraps across a meter change. Queue MIDI and audio on the last beat and confirm a single launch or stop at loop entry. Test tempo following separately.",
       "device_status": "EARLIER_BUILD_RESULT_RECORDED",
-      "open_gap": "Verify the 48 pt strip, tap inside and outside, reverse drag, VoiceOver steppers, cancel, document change, external timecode, recording and export locks on iPhone. The song loop is session-only.",
+      "open_gap": "Test Loop These Bars, record and export locks, VoiceOver and a pending launch on external clock on iPhone. Verify saved clip points separately from the temporary arrangement range.",
       "trace": "NOT_FULLY_CORRELATED",
       "provenance": "PR #561 Studio feature matrix (candidate #563 snapshot), reclassified; not a current release claim",
       "ownership_check": "PR569_TREE",
@@ -1198,7 +1210,7 @@
       "entry_pin": {
         "verdict": "PINNED",
         "tree": "pr569",
-        "found": "entry=App/Views/SessionView.swift:230 Loop Points -> LoopPointsView.swift:143 path=documents.attempt \"Change Loop Points\" tests=LoopPointsTests, ClipWarpTests, AudioClipLoopPointsTests, ClipWarpPlaybackTests",
+        "found": "entry=App/Views/SessionView.swift:243 Loop Points -> LoopPointsView.swift:143 path=documents.attempt \"Change Loop Points\" tests=LoopPointsTests, ClipWarpTests, AudioClipLoopPointsTests, ClipWarpPlaybackTests",
         "remaining": ""
       },
       "dimensions": {
@@ -1211,8 +1223,11 @@
         },
         "automated_tests": {
           "state": "LOCAL_PACKAGE_PASS",
-          "ci_ref": "performanceControls",
+          "ci_ref": "loopCandidate",
           "classes": [
+            "ArrangingTests",
+            "SessionQuarterQuantumTests",
+            "AudioClipLoopPointsTests",
             "PerformanceControlTests"
           ]
         },
@@ -7835,7 +7850,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:331",
+        "found": "door=App/Views/ArrangeView.swift:358",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-158",
@@ -7884,7 +7899,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:809, App/Views/ArrangeView.swift:882",
+        "found": "door=App/Views/ArrangeView.swift:916, App/Views/ArrangeView.swift:989",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-159",
@@ -7933,7 +7948,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:268",
+        "found": "door=App/Views/ArrangeView.swift:269",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-160",
@@ -7982,7 +7997,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1385, App/Views/ArrangeView.swift:1389",
+        "found": "door=App/Views/ArrangeView.swift:1495, App/Views/ArrangeView.swift:1499",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-161",
@@ -8031,7 +8046,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/ArrangeView.swift:1772",
+        "found": "door=App/Views/ArrangeView.swift:1883",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-162",
@@ -9661,8 +9676,10 @@
   ],
   "narrative": {
     "preamble": [
+      "**22 December 2026 · iPhone.** [10105 is VALID for internal testing](https://github.com/vibrationalforce/Echoelmusic/actions/runs/50901720433/job/157204572168). The [next candidate](https://github.com/vibrationalforce/Echoelmusic/commit/52ff560d54f730ad86f61bb0c9eba4fad01f982e) adds per-clip position, Arrange Only, direct track creation and loop selection. ST-014 and ST-019 have new package checks. Test on a phone with VoiceOver, Reduce Motion and external audio before reporting a performance result. The remaining rows retain their historical evidence.",
+      "**Repeat the offline loop rehearsal.** Run `bash EchoelStudio/Support/CI/loop-rehearsal.sh` on Linux with Swift 6.2.4. At 48 kHz and 256 frames per block, two hours of Bossa Nova exercise the Session source, cancellation and return over 899 wraps. Every block must contain finite samples, some signal and a peak below full scale. Measure iPhone deadlines, listening quality and USB recording separately.",
       "**[Product vision and release decisions](PRODUCT_VISION.md)** · Draft #637. The latest bar-loop, live mapping and camera recovery policies passed local Core tests at `2de4dbde5`. The app controls and physical signal path still need Apple verification. Earlier candidate results below keep their original scope.",
-      "**Snapshot 2026-12-12.** An evidence register for musicians and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
+      "**Baseline 2026-12-12.** An evidence register for musicians and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.",
       "[Product and release audit](PRODUCT_RELEASE_AUDIT_2026-12-12.md) covers the native code at `9d4bc335` and the [public site](https://echoelmusic.com/) at `5a33237f`. Historical device and source states below retain their original scope.",
       "The release candidate starts at `main@8adc6e4b`. The [combined source](https://github.com/vibrationalforce/Echoelmusic/commit/acb2fb9bc21abaa2029485c94a1aae71ce22157e) includes #631 with Genesis, EchoelAI and touch controls, #612, #614, #622, #625–626, #628, #632–636. The feature rows retain their original evidence. The Field controls below were located again after integration. The website and product require separate distribution checks.",
       "**Not a completion percentage.** Each action carries six separate dimensions. A step in one dimension never implies another: a file is not a feature, a green test is not a device result, and a VALID upload is not an installed app.",
@@ -9733,7 +9750,7 @@
     },
     "distribution": {
       "OWNER_PATH_IN_UPLOADED_BUILD": "The owner file existed in the source of VALID build 10101 (iOS, internal group, installation unconfirmed); for a DOOR_FOUND row every door line also stood there. A file is not proof the feature was in it.",
-      "NOT_IN_UPLOADED_BUILD": "The owner file did not exist in the source of the newest VALID build, or for a DOOR_FOUND row a door line was not in it.",
+      "NOT_IN_UPLOADED_BUILD": "The owner file or a required DOOR_FOUND entry was absent from the source of historical build 10101. Later builds need a new comparison.",
       "NOT_DISTRIBUTED": "Proposed, research, deferred or unmapped: not in any build.",
       "TESTFLIGHT_GROUP_OFFER": "Apple reports an eligible tester group for each checked device category of this iOS build.",
       "FIX_NOT_IN_BUILD": "The named uploaded build predates the change for this action."

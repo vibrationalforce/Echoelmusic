@@ -12,6 +12,8 @@ final class SessionState {
     private(set) var queued: [TrackID: ClipID] = [:]
     /// The tick each queued clip launches on, as the render thread fixed it when queueing.
     private(set) var launchTicks: [TrackID: Tick] = [:]
+    /// Keep a sounding clip's origin even when its replacement is already queued.
+    private(set) var playingSince: [TrackID: Tick] = [:]
     /// Tracks the session took over; their arrangement is silent until Back to Arrangement.
     private(set) var detached: Set<TrackID> = []
     /// How long a launch waits: nil one bar, 0 none, otherwise ticks.
@@ -24,19 +26,29 @@ final class SessionState {
                 queued[track] = clip
                 launchTicks[track] = report.tick
             }
+        case .cancelled:
+            if queued[track] == report.clip {
+                queued[track] = nil
+                launchTicks[track] = nil
+            }
         case .playing:
             queued[track] = nil
             launchTicks[track] = nil
             playing[track] = report.clip
+            playingSince[track] = report.clip == nil ? nil : report.tick
             detached.insert(track)
         case .stopped:
-            if playing[track] == report.clip || report.clip == nil { playing[track] = nil }
+            if playing[track] == report.clip || report.clip == nil {
+                playing[track] = nil
+                playingSince[track] = nil
+            }
             if queued[track] == report.clip {
                 queued[track] = nil
                 launchTicks[track] = nil
             }
         case .arrangement:
             playing[track] = nil
+            playingSince[track] = nil
             queued[track] = nil
             launchTicks[track] = nil
             detached.remove(track)
@@ -49,7 +61,10 @@ final class SessionState {
     /// (audit 2026-10-23). Writes only what changes: this runs with every snapshot.
     func retain(_ tracks: Set<TrackID>) {
         let keptPlaying = playing.filter { tracks.contains($0.key) }
-        if keptPlaying.count != playing.count { playing = keptPlaying }
+        if keptPlaying.count != playing.count {
+            playing = keptPlaying
+            playingSince = playingSince.filter { tracks.contains($0.key) }
+        }
         let keptQueued = queued.filter { tracks.contains($0.key) }
         if keptQueued.count != queued.count { queued = keptQueued }
         let keptTicks = launchTicks.filter { tracks.contains($0.key) }
@@ -60,6 +75,7 @@ final class SessionState {
     /// A new engine core starts with nothing launched.
     func reset() {
         playing = [:]
+        playingSince = [:]
         queued = [:]
         launchTicks = [:]
         detached = []

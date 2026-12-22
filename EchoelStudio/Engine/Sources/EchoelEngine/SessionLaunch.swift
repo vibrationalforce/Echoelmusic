@@ -5,6 +5,8 @@ public enum LaunchAction: Sendable, Equatable {
     /// Play this clip of the track as a loop, from the next launch boundary. The track's
     /// arrangement stays silent until `backToArrangement`.
     case launch(ClipID)
+    /// Withdraw this pending start only. Ignore a stale action after a launch or a new boundary.
+    case cancelLaunch(ClipID, at: Tick)
     /// Stop the track's clip at the next launch boundary.
     case stop
     /// Let the arrangement play the track again, at once.
@@ -21,6 +23,7 @@ public struct LaunchReport: Sendable, Equatable {
     public enum State: Sendable, Equatable {
         /// Waiting for its boundary.
         case queued
+        case cancelled
         case playing
         case stopped
         /// The arrangement plays the track again.
@@ -31,8 +34,8 @@ public struct LaunchReport: Sendable, Equatable {
     /// The clip the state is about; nil for a stop or the arrangement.
     public let clip: ClipID?
     public let state: State
-    /// For `queued`, the tick the render thread will launch it on, fixed when it was queued (the
-    /// boundary of the quantum then); 0 for every other state.
+    /// Queued reports give the intended boundary. Playing reports carry the actual origin,
+    /// which can be the loop entry after a wrap. Other states use zero.
     public var tick: Tick = 0
 }
 

@@ -2139,6 +2139,11 @@ final class AudioEngine {
         core.launch(slot: slot, .backToArrangement)
     }
 
+    func cancelLaunch(_ clip: ClipID, on track: TrackID, at boundary: Tick) {
+        guard let core, let slot = slots.slots[track] else { return }
+        core.launch(slot: slot, .cancelLaunch(clip, at: boundary))
+    }
+
     func stopClip(on track: TrackID) {
         guard let core, let slot = slots.slots[track] else { return }
         core.launch(slot: slot, .stop)
@@ -2170,7 +2175,10 @@ final class AudioEngine {
     /// Every track the session took over plays its arrangement again.
     func backToArrangement() {
         guard let core else { return }
-        for track in session.detached { if let slot = slots.slots[track] { core.launch(slot: slot, .backToArrangement) } }
+        drainLaunchReports()
+        for track in session.detached.union(session.queued.keys) {
+            if let slot = slots.slots[track] { core.launch(slot: slot, .backToArrangement) }
+        }
     }
 
     /// Bar, beat, or none: how long a launch waits.

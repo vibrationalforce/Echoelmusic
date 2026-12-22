@@ -152,15 +152,30 @@ register_watch() {
 # packets (job 156916338060). Exercise the actual data path before rebooting either peer.
 # The separate launch only asks for status. Its marker is never a transport receipt.
 warm_watch() {
-  local nonce marker output pid i
+  # In job 157123689769, 180 sleeps consumed 203 s while the Watch stopped
+  # checking after 180 s. Share one explicit elapsed budget with the app.
+  local nonce marker output pid started limit=180 next_sample=160 previous=0
+  if [[ "${1:-}" == recovered ]]; then limit=360; fi
   nonce=$(uuidgen | tr '[:lower:]' '[:upper:]') || return 1
   marker="$container/Documents/watch-transport-warm.txt"
+  started=$SECONDS
   output=$(xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" \
-    --warm-watch-transport "$nonce") || return 1
+    --warm-watch-transport "$nonce" "$limit") || return 1
   pid=${output##*: }
   echo "Waiting for two fresh stopped replies on the same connection."
-  for ((i=0; i<180; i++)); do
+  while (( SECONDS - started < limit )); do
     if ! kill -0 "$phone_pid" 2>/dev/null || ! kill -0 "$pid" 2>/dev/null; then return 1; fi
+    # Only the last cold launch may continue past 180 s. Keep the same session.
+    # Require a fresh heartbeat every 20 s and no transport attempt on the phone.
+    if (( limit > 180 && SECONDS - started >= next_sample )); then
+      previous=$(python3 EchoelStudio/Native/Tests/CI/watch_receipt.py --warming \
+        "$phone_state" "$run_id" "$previous") || {
+        echo "::error::Inactive, stale or non-status iPhone session during Watch warm-up."
+        return 1
+      }
+      echo "Status-only phone sample $previous at $((SECONDS - started)) s."
+      next_sample=$((SECONDS - started + 20))
+    fi
     if [[ -s "$marker" && "$(cat "$marker")" == "$nonce" ]]; then
       echo "Watch status round trips confirmed. A new launch must still verify Play and Stop."
       return 0
@@ -203,7 +218,7 @@ if ! phone_reports companion; then
           register_watch
           wait_for_companion 0 15 || echo "::warning::No registration signal after iPhone restart."
         fi
-        if ! phone_reports companion && ! warm_watch; then
+        if ! phone_reports companion && ! warm_watch recovered; then
           echo "::error::No fresh status exchange after simulator recovery."
           exit 1
         fi

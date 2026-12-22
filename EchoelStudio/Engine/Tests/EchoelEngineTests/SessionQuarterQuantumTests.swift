@@ -228,6 +228,7 @@ final class SessionQuarterQuantumTests: XCTestCase {
         let launched = reports(core)
         XCTAssertEqual(launched.map(\.state), [.queued, .playing])
         XCTAssertEqual(launched.first?.tick, 2 * quarter, "queued for the tick of beat 3")
+        XCTAssertEqual(launched.last?.tick, 2 * quarter, "played from that tick, even if the UI reads it late")
     }
 
     func testAStopOnTheQuarterQuantumEndsTheClipOnTheNextQuarter() throws {
@@ -247,5 +248,78 @@ final class SessionQuarterQuantumTests: XCTestCase {
         XCTAssertEqual(reports(core).map(\.state), [.stopped], "and takes effect on it, not on bar 2 at 96 000")
         // Launched at 24 000, the one-bar clip would begin again at 120 000.
         XCTAssertNil(firstSound(render(core, frames: 72_000)), "no second pass after the stop")
+    }
+
+    func testBarLaunchAndStopAtExcludedLoopEndReachTheNextPassExactlyOnce() throws {
+        let s = try song()
+        let core = engine(for: s.project)
+        core.setLoop(bar..<(2 * bar))
+        core.seek(toSample: 96_000)
+        core.play()
+        _ = render(core, frames: 257)
+        core.launch(slot: 0, .launch(s.clip))
+        let sound = render(core, frames: 96_000)
+        XCTAssertEqual(reports(core).map(\.tick), [2 * bar, bar])
+        let first = try XCTUnwrap(firstSound(sound))
+        XCTAssertTrue((95_743...95_745).contains(first))
+        core.launch(slot: 0, .stop)
+        _ = render(core, frames: 96_000)
+        XCTAssertEqual(reports(core).map(\.state), [.stopped])
+        XCTAssertNil(firstSound(render(core, frames: 96_000)))
+        XCTAssertEqual(core.wrapCount, 3)
+    }
+
+    func testReturningBeforeLaunchDoesNotReleaseHeldArrangementNotes() throws {
+        let s = try song()
+        var project = s.project
+        let track = try XCTUnwrap(project.tracks.first?.id)
+        try Command.addNotes(s.clip, [Note(pitch: 67, start: 0, length: bar - 1)]).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: s.clip, start: 0).apply(to: &project)
+        let core = engine(for: project)
+        core.setNoteOut(slot: 0)
+        core.play()
+        _ = render(core, frames: 512)
+        core.launch(slot: 0, .launch(s.clip))
+        _ = render(core, frames: 512)
+        while core.noteOut.pop() != nil {}
+        core.launch(slot: 0, .backToArrangement)
+        _ = render(core, frames: 4_096)
+        XCTAssertNil(core.noteOut.pop(), "No CC 123 and no new attacks in the held chord")
+        _ = render(core, frames: 96_000)
+        XCTAssertEqual(reports(core).map(\.state), [.queued, .arrangement])
+    }
+
+    func testCancellingTheReplacementOrRelaunchLeavesOriginalPlaying() throws {
+        for same in [false, true] {
+            let s = try song()
+            let core = engine(for: s.project)
+            let next = same ? s.clip : ClipID()
+            core.launch(slot: 0, .launch(s.clip))
+            core.play()
+            _ = render(core, frames: 500)
+            _ = reports(core)
+            core.launch(slot: 0, .launch(next))
+            _ = render(core, frames: 500)
+            core.launch(slot: 0, .cancelLaunch(next, at: bar + 1))
+            core.launch(slot: 0, .cancelLaunch(ClipID(), at: bar))
+            _ = render(core, frames: 500)
+            XCTAssertEqual(reports(core).map(\.state), [.queued])
+            core.launch(slot: 0, .cancelLaunch(next, at: bar))
+            _ = render(core, frames: 96_000 - 1_500)
+            XCTAssertNotNil(firstSound(render(core, frames: 1_024)))
+            XCTAssertEqual(reports(core).map(\.state), [.cancelled])
+        }
+    }
+
+    func testUnavailableReplacementLeavesOriginalAtItsNextDownbeat() throws {
+        let s = try song()
+        let core = engine(for: s.project)
+        core.launch(slot: 0, .launch(s.clip))
+        core.play()
+        _ = render(core, frames: 500)
+        core.launch(slot: 0, .launch(ClipID()))
+        _ = render(core, frames: 96_000 - 500)
+        XCTAssertNotNil(firstSound(render(core, frames: 1_024)))
+        XCTAssertEqual(reports(core).map(\.state), [.queued, .playing, .queued, .stopped])
     }
 }

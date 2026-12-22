@@ -30,8 +30,8 @@ struct StudioView: View {
     /// The view last chosen in any window of this device (`lastSurfaceKey`): where a window without
     /// a view of its own opens. Tracks until one is chosen.
     @AppStorage(StudioView.lastSurfaceKey) private var lastSurface: Surface = .tracks
-    /// The chosen view: the window's own, else the device's last (simplify audit 2026-11-27,
-    /// SIMP-11a; before, every launch opened Tracks). Neither is part of a song. Choosing one sets
+    @SceneStorage("studio.arrangeOnly") private var arrangeOnly = false
+    /// The chosen surface and Arrange Only belong to the window, never to the song. A tap sets
     /// both, so a window reopens on the view it was left on, and the app, after a quit, on the last
     /// one chosen. A window takes the device's last as its own when it appears (`onAppear`), so on
     /// an iPad one window's choice never moves another's.
@@ -171,7 +171,7 @@ struct StudioView: View {
         .onAppear {
             // A new window keeps the device's last choice unless opening the example.
             if windowSurface == nil {
-                windowSurface = documents.sessionStart == nil ? lastSurface : .session
+                windowSurface = arrangeOnly ? .arrange : documents.sessionStart == nil ? lastSurface : .session
             }
             // A stem export asked for by Siri or Shortcuts comes up in the share sheet (PRO-W1).
             StudioIntentBridge.shared.share = { [weak router = self.router] url in router?.share(url) }
@@ -195,7 +195,7 @@ struct StudioView: View {
             engine.mpe.stopOriginal()
             engine.mpe.stopLiveThru()
             engine.forgetCue()
-            if documents.sessionStart != nil { windowSurface = .session }
+            if documents.sessionStart != nil && !arrangeOnly { windowSurface = .session }
             engine.setLoopRegion(nil)
         }
         .onChange(of: documents.mediaRevision) { engine.setSamples(documents.samples) }
@@ -229,7 +229,7 @@ struct StudioView: View {
                 surfaceView
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(surface.title)
-                if showsVideoWindow, hasVideo, !fieldFullscreen {
+                if !arrangeOnly, showsVideoWindow, hasVideo, !fieldFullscreen {
                     VideoWindow(close: { showsVideoWindow = false })
                         .padding(Theme.Space.m)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -237,7 +237,7 @@ struct StudioView: View {
                 }
                 // One picture at a time: the window rests while the Field, the Instrument (which
                 // shows it) or the sky of Cycle Tones is the view, or the Field fills the screen.
-                if showsFieldWindow, surface != .field, surface != .instrument,
+                if !arrangeOnly, showsFieldWindow, surface != .field, surface != .instrument,
                    !(surface == .cycles && CycleTonesSurface.showsSky(category: cycleCategory, look: cycleLook)),
                    !fieldFullscreen {
                     // The video window holds the bottom leading corner while it shows.
@@ -262,7 +262,7 @@ struct StudioView: View {
             }
             // The earlier instrument's chip bar at the bottom: one chip per view, in thumb reach.
             // A choice goes through `surface`, which keeps it for the window and the device.
-            SurfaceBar(selection: Binding(get: { surface }, set: { surface = $0 }))
+            SurfaceBar(selection: Binding(get: { surface }, set: { surface = $0 }), arrangeOnly: $arrangeOnly)
         }
         // A typed value (the tempo, a mixer strip) opens Echoel's number pad at the bottom
         // edge — a layer, not a presentation, so the sheet slot stays one (Law 7).
@@ -2203,14 +2203,41 @@ struct SongMenu: View {
 /// long press shows the whole word in the large-content viewer, as on a system tab bar.
 private struct SurfaceBar: View {
     @Binding var selection: StudioView.Surface
+    @Binding var arrangeOnly: Bool
 
     private static var items: [StudioView.Surface] { [.instrument, .tracks, .arrange, .session, .mixer, .field, .cycles] }
 
     var body: some View {
+        if arrangeOnly {
+            Button("Show All Views", systemImage: "square.grid.2x2") { arrangeOnly = false }
+                .buttonStyle(ToolButtonStyle())
+                .accessibilityHint("Shows the view bar and restores preview windows. Playback continues.")
+                .frame(maxWidth: .infinity)
+                .background(Theme.Color.surface)
+        } else {
+            tabs
+        }
+    }
+
+    private func focusArrangement() {
+        selection = .arrange
+        arrangeOnly = true
+    }
+
+    private var tabs: some View {
         HStack(spacing: Theme.Space.xxs) {
             ForEach(Array(Self.items.enumerated()), id: \.element) { index, surface in
-                cell(surface)
-                    .shortcut(.view(index))
+                if surface == .arrange {
+                    cell(surface)
+                        .shortcut(.view(index))
+                        .contextMenu {
+                            Button("Arrange Only", systemImage: "rectangle.expand.vertical") { focusArrangement() }
+                        }
+                        .accessibilityHint("Hold to hide the other views and preview windows.")
+                        .accessibilityAction(named: "Arrange Only") { focusArrangement() }
+                } else {
+                    cell(surface).shortcut(.view(index))
+                }
             }
         }
         .padding(.horizontal, Theme.Space.xs)

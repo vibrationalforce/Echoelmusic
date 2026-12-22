@@ -66,8 +66,9 @@ def titles():
 NAMES = titles()
 # Optional instructions belong only to the reviewed draft. None imply availability.
 NOTES = {
+    'ST-014':'In the draft, hold Arrange and choose Arrange Only. Add a track and tap an empty bar. In Session, a playing clip shows its bar and beat. VoiceOver offers Read Loop Position. Changing views keeps the current source. Choose Back to Arrangement to return the tracks.',
     'ST-015':'Monitor a take, then play it back. Check the input and the recorded track separately.',
-    'ST-019':'In the draft, open Arrange → Loop. First bar 5 and last bar 8 repeat four full bars. Opening a song clears this selection.',
+    'ST-019':'In the draft, open Arrange → Loop. First bar 5 and last bar 8 repeat four full bars. Or hold a clip or region and choose Loop These Bars. Opening a song clears this selection.',
     'ST-021':'Choose WAV for a mix, stems for separate audio tracks or MIDI for editable notes.',
     'ST-026':'In the draft, choose Map Body in Sound or Mixer. Pick a signal and a destination. Open Your mappings in Modulate to adjust it with Type Depth or remove it.',
     'ST-034':'Optional camera input for music. The draft checks for fresh frames after an interruption. Recovery still needs testing on a phone.',

@@ -27,6 +27,15 @@ def registration_stalled(state, run_id, baseline):
             and state.get("messages") == [])
 
 
+def warming_sample(state, run_id, baseline):
+    """Allow more startup time only for a live, command-free paired session."""
+    messages = state.get("messages")
+    if (not fresh_link(state, run_id, "isPaired", baseline) or not isinstance(messages, list)
+            or not all(isinstance(m, str) and m.startswith("status ") for m in messages)):
+        return None
+    return state["sample"]
+
+
 def verify(watch, phone, run_id):
     run = uuid.UUID(run_id)
     if uuid.UUID(watch["runID"]) != run or uuid.UUID(phone["runID"]) != run:
@@ -66,6 +75,12 @@ def verify(watch, phone, run_id):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--warming":
+        sample = warming_sample(json.loads(Path(sys.argv[2]).read_text()), sys.argv[3], int(sys.argv[4]))
+        if sample is None:
+            sys.exit(1)
+        print(sample)
+        sys.exit(0)
     if sys.argv[1] == "--link":
         state = json.loads(Path(sys.argv[2]).read_text())
         run_id, field, baseline = sys.argv[3], sys.argv[4], int(sys.argv[5])
