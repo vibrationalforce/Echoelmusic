@@ -122,7 +122,8 @@ private struct HostedParameterField: View {
             .accessibilityLabel(row.name)
             .accessibilityValue(position == nil ? "Not loaded" : text(shown))
             .accessibilityAdjustableAction { direction in
-                let moved = Swift.min(Swift.max(place + (direction == .increment ? 0.02 : -0.02), 0), 1)
+                guard let moved = row.adjustedPosition(from: position, increment: direction == .increment),
+                      moved != place else { return }
                 writer.set(address, normalized: moved, gesture: false)
             }
             // VoiceOver's double-tap is the tap's own action: type the value.

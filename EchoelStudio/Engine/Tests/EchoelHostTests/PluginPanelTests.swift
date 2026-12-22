@@ -135,6 +135,34 @@ final class PluginPanelTests: XCTestCase {
         XCTAssertNil(rows[2].position(ofChoice: 3))
     }
 
+    func testUnnamedIndexedParameterMovesOneIndexPerVoiceOverSwipe() throws {
+        let parameter = AUParameterTree.createParameter(withIdentifier: "bank", name: "Bank", address: 17,
+                                                        min: 1, max: 4, unit: .indexed, unitName: nil,
+                                                        flags: [.flag_IsReadable, .flag_IsWritable],
+                                                        valueStrings: nil, dependentParameters: nil)
+        let row = try XCTUnwrap(HostedParameters.row(parameter))
+        XCTAssertTrue(row.choices.isEmpty)
+        let start = try XCTUnwrap(row.position(of: 2))
+        let up = try XCTUnwrap(row.adjustedPosition(from: start, increment: true))
+        let down = try XCTUnwrap(row.adjustedPosition(from: start, increment: false))
+        XCTAssertEqual(row.value(atPosition: up), 3)
+        XCTAssertEqual(row.value(atPosition: down), 1)
+    }
+
+    func testIndexedSwipesRespectBoundsAndContinuousRowsKeepTheirFineStep() throws {
+        let row = HostedParameters.Row(address: 7, name: "Slot", unitName: "", range: 0...127,
+                                       choices: [], isIndexed: true)
+        XCTAssertEqual(row.adjustedPosition(from: 0, increment: false), 0)
+        XCTAssertEqual(row.adjustedPosition(from: 1, increment: true), 1)
+        XCTAssertNil(row.adjustedPosition(from: nil, increment: false))
+        XCTAssertNil(row.adjustedPosition(from: .nan, increment: true))
+        let next = try XCTUnwrap(row.adjustedPosition(from: row.position(of: 64), increment: true))
+        XCTAssertEqual(row.value(atPosition: next), 65)
+        let drive = HostedParameters.Row(address: 8, name: "Drive", unitName: "dB", range: -12...24, choices: [])
+        XCTAssertEqual(drive.adjustedPosition(from: 0.5, increment: true), 0.52)
+        XCTAssertEqual(drive.adjustedPosition(from: 0.5, increment: false), 0.48)
+    }
+
     /// Moving a row sets the value clamped to its range; a NaN — as a value or as a position —
     /// changes nothing.
     func testMovingARowSetsAClampedNaNSafeValue() throws {

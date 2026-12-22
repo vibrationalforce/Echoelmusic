@@ -18,13 +18,17 @@ public enum HostedParameters {
         /// The value names of a stepped parameter, the first for the range's lower end; empty for a
         /// continuous one.
         public let choices: [String]
+        /// Indexed units can omit their names and appear as a numeric field.
+        public let isIndexed: Bool
 
-        public init(address: UInt64, name: String, unitName: String, range: ClosedRange<Float>, choices: [String]) {
+        public init(address: UInt64, name: String, unitName: String, range: ClosedRange<Float>, choices: [String],
+                    isIndexed: Bool = false) {
             self.address = address
             self.name = name
             self.unitName = unitName
             self.range = range
             self.choices = choices
+            self.isIndexed = isIndexed
         }
 
         public var id: UInt64 { address }
@@ -47,6 +51,19 @@ public enum HostedParameters {
         public func position(of value: Float) -> Double? {
             guard let inside = clamped(value) else { return nil }
             return Double((inside - range.lowerBound) / (range.upperBound - range.lowerBound))
+        }
+
+        /// One VoiceOver swipe advances a single index, even when two percent
+        /// of the travel would round back to the current index or skip several.
+        public func adjustedPosition(from position: Double?, increment: Bool) -> Double? {
+            guard let position, position.isFinite else { return nil }
+            let place = Swift.min(Swift.max(position, 0), 1)
+            let direction = increment ? 1.0 : -1.0
+            guard isIndexed else { return Swift.min(Swift.max(place + direction * 0.02, 0), 1) }
+            let span = Double(range.upperBound) - Double(range.lowerBound)
+            guard span.isFinite, span >= 1, span.rounded() == span else { return nil }
+            let index = (place * span).rounded() + direction
+            return Swift.min(Swift.max(index, 0), span) / span
         }
 
         /// The name of the choice `value` falls on, nil for a continuous parameter.
@@ -73,7 +90,7 @@ public enum HostedParameters {
         let low = parameter.minValue, high = parameter.maxValue
         guard parameter.flags.contains(.flag_IsWritable), low.isFinite, high.isFinite, high > low else { return nil }
         return Row(address: parameter.address, name: parameter.displayName, unitName: unitName(of: parameter),
-                   range: low...high, choices: choices(of: parameter))
+                   range: low...high, choices: choices(of: parameter), isIndexed: parameter.unit == .indexed)
     }
 
     /// The parameter's own unit name, else the short name of its standard unit.
