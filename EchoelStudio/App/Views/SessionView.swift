@@ -249,14 +249,14 @@ struct SessionCell: View {
                 }
             }
             Button("Remove from Slot", systemImage: "minus.circle") {
-                documents.attempt(.setSlot(track: track.id, scene: scene.id, clip: nil))
+                removeFromSlot(clip.id)
             }
             // The clip itself: out of every slot and every place in the arrangement (undoable).
             Button("Delete Clip Everywhere", systemImage: "trash", role: .destructive) {
                 documents.attempt(.deleteClip(clip.id))
             }
         }
-        .accessibilityLabel("\(clip.name) on \(track.name)")
+        .accessibilityLabel("\(clip.name) on \(track.name), \(scene.name)")
         .accessibilityValue(isPlaying ? (isQueued ? "Playing, restart queued" : "Playing") : isQueued ? "Queued" : "Stopped")
         .accessibilityHint("Launches the clip.")
         .accessibilityAction { engine.launch(clip.id, on: track.id) }
@@ -276,8 +276,15 @@ struct SessionCell: View {
                 Button("Loop Points") { router.sheet = .loopPoints(clip.id) }
             }
             Button("Rename Clip") { router.sheet = .rename(.clip(clip.id)) }
-            Button("Delete Clip Everywhere") { documents.attempt(.deleteClip(clip.id)) }
+            Button("Remove from Slot") { removeFromSlot(clip.id) }
+            Button("Delete Clip Everywhere", role: .destructive) { documents.attempt(.deleteClip(clip.id)) }
         }
+    }
+
+    /// A menu may still be open when the slot is reassigned. Never unlink the replacement.
+    private func removeFromSlot(_ clip: ClipID) {
+        guard store.project.track(track.id)?.clipInSlot(scene.id) == clip else { return }
+        documents.attempt(.setSlot(track: track.id, scene: scene.id, clip: nil))
     }
 
     private func readPosition(_ clip: Clip) {
@@ -459,7 +466,19 @@ struct SessionFooter: View {
                 HStack(spacing: Theme.Space.s) { buttons }
                 quantization
             }
+            // Even the pair can outgrow a portrait phone. Keep both touch targets and
+            // the launch setting visible, with full spoken labels for the two icons.
+            HStack(spacing: Theme.Space.s) {
+                buttons.labelStyle(.iconOnly)
+                Spacer(minLength: Theme.Space.s)
+                quantization
+            }
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                HStack(spacing: Theme.Space.s) { buttons.labelStyle(.iconOnly) }
+                quantization
+            }
         }
+        .dynamicTypeSize(...Theme.Accessibility.denseStripLimit)
         .padding(.horizontal, Theme.Space.m)
         .padding(.vertical, Theme.Space.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -470,9 +489,11 @@ struct SessionFooter: View {
         Group {
             Button("Stop All", systemImage: "stop.fill") { engine.stopAllClips() }
                 .buttonStyle(ToolButtonStyle())
+                .accessibilityLabel("Stop All")
                 .disabled(engine.session.playing.isEmpty && engine.session.queued.isEmpty)
             Button("Back to Arrangement", systemImage: "arrow.uturn.backward.circle") { engine.backToArrangement() }
                 .buttonStyle(ToolButtonStyle(isActive: !engine.session.detached.isEmpty))
+                .accessibilityLabel("Back to Arrangement")
                 .disabled(engine.session.detached.isEmpty && engine.session.queued.isEmpty)
                 .accessibilityHint("Cancels queued clips and returns Session tracks to the timeline without stopping playback.")
         }
