@@ -66,6 +66,22 @@ final class StereoRoundTripTests: XCTestCase {
         return largest
     }
 
+    func testBoundedPreviewSeeksToExactSourceFramesAndKeepsStereo() throws {
+        let left = tone(440, 0.5), right = tone(660, 0.3)
+        let url = try file([left, right])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let reader = try SampleFile.Reader(url, maximumSeconds: 2)
+        XCTAssertThrowsError(try reader.seek(to: -1))
+        XCTAssertThrowsError(try reader.seek(to: frames))
+        try reader.seek(to: 12_345)
+        var four = [Float](repeating: 0, count: 8)
+        XCTAssertEqual(try four.withUnsafeMutableBufferPointer { try reader.read(sidesInto: $0) }, 4)
+        for offset in 0..<4 {
+            XCTAssertEqual(four[2 * offset], left[12_345 + offset], accuracy: 1e-6)
+            XCTAssertEqual(four[2 * offset + 1], right[12_345 + offset], accuracy: 1e-6)
+        }
+    }
+
     func testAStereoFileComesOutOfTheExportWithItsSidesApart() throws {
         let left = tone(440, 0.5), right = tone(660, 0.3)
         let url = try file([left, right])

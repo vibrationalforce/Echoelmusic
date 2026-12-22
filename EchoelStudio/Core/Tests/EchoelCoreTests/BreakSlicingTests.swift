@@ -181,6 +181,59 @@ final class BreakSlicingTests: XCTestCase {
         XCTAssertNil(project.track(track)?.instrument.slices)
     }
 
+    func testProposalIsReadOnlyAndCommitsOneEditableUndoBatch() async throws {
+        let (project, track, file) = try song()
+        try await MainActor.run {
+            let store = ProjectStore(project: project)
+            let instrumentTrack = try XCTUnwrap(project.track(track))
+            let draft = try XCTUnwrap(BreakSlicing.Draft(track: instrumentTrack, file: file,
+                                                        starts: [0, 12_000, 48_000], bpm: 120))
+            XCTAssertEqual(draft.frames(forPad: 0), 0..<12_000)
+            XCTAssertEqual(draft.frames(forPad: 2), 48_000..<96_000)
+            XCTAssertNil(draft.frames(forPad: -1))
+            XCTAssertNil(draft.frames(forPad: 3))
+            XCTAssertEqual(store.project, project)
+            let clipStart = 4 * MusicalTime.ticksPerQuarter
+            let commands = try XCTUnwrap(draft.commands(in: store.project, writePattern: true, at: clipStart))
+            try store.perform(commands, title: "Slice to Pads")
+            XCTAssertEqual(store.project.track(track)?.clips.first?.notes.map(\.pitch), [36, 37, 38])
+            XCTAssertEqual(store.project.track(track)?.placements.first?.start, clipStart)
+            XCTAssertNil(draft.commands(in: store.project, writePattern: true, at: 0), "old preview can't overwrite pads")
+            store.undo()
+            XCTAssertEqual(store.project, project)
+        }
+    }
+
+    func testDraftRejectsStaleFileAndPadChangesButAllowsUnrelatedEdits() throws {
+        var (project, track, file) = try song()
+        let current = try XCTUnwrap(project.track(track))
+        for bad in [[], [1, 2], [0, 0], [0, file.frameCount]] {
+            XCTAssertNil(BreakSlicing.Draft(track: current, file: file, starts: bad, bpm: nil))
+        }
+        let draft = try XCTUnwrap(BreakSlicing.Draft(track: current, file: file, starts: [0, 2], bpm: nil))
+        let untouched = project
+        try Command.addTrack(id: TrackID(), name: "Unrelated", kind: .instrument, index: nil).apply(to: &project)
+        XCTAssertTrue(draft.matches(project))
+        try Command.setSamplerSlices(track, [SampleSlice(start: 0), SampleSlice(start: 3)]).apply(to: &project)
+        XCTAssertFalse(draft.matches(project))
+        project = untouched
+        let other = MediaFile(name: "Other", path: "Media/other.wav", frameCount: file.frameCount, sampleRate: rate)
+        try Command.addMedia(other).apply(to: &project)
+        try Command.setInstrumentSample(track, other.id).apply(to: &project)
+        XCTAssertNil(draft.commands(in: project, writePattern: true, at: 0))
+    }
+
+    func testUntrustedNumericInputsNeverOverflowFrameOrTickConversion() {
+        let normal = BreakSlicing.starts(onsets: [0.25, 0.5], frameCount: 96_000, sampleRate: rate)
+        XCTAssertEqual(BreakSlicing.starts(onsets: [-.greatestFiniteMagnitude, 0.25, 0.5, .greatestFiniteMagnitude],
+                                           frameCount: 96_000, sampleRate: rate), normal)
+        XCTAssertEqual(BreakSlicing.starts(onsets: [], frameCount: Int.max, sampleRate: rate).count, 8)
+        XCTAssertEqual(BreakSlicing.beats(forSeconds: 1e17, bpm: 120), 256)
+        let atTail = BreakSlicing.pattern(starts: [0, Int.max - 1], frameCount: Int.max, sampleRate: rate, bpm: 120)
+        XCTAssertEqual(atTail.notes.count, 1)
+        XCTAssertEqual(atTail.notes.first?.length, atTail.length)
+    }
+
     /// The slices are stored inside format 4: written only when there are some, tune and reverse
     /// only when set; a song without them reads none; a list that cannot cut its file refuses the song.
     func testTheSlicesRoundTripAndAreValidatedWhenASongOpens() throws {
