@@ -178,8 +178,17 @@ struct FieldSurface: View {
 /// the bar still fits a phone held upright. Leaving the full screen ends every note the grid holds.
 struct FieldFullscreen: View {
     let close: () -> Void
+    @State private var showFractalLab = false
 
     var body: some View {
+        if showFractalLab {
+            FieldFractalLab(close: { showFractalLab = false })
+        } else {
+            liveField
+        }
+    }
+
+    private var liveField: some View {
         ZStack(alignment: .topTrailing) {
             Theme.Color.background.ignoresSafeArea()
             FieldView().ignoresSafeArea()
@@ -193,6 +202,11 @@ struct FieldFullscreen: View {
                         .accessibilityLabel("Leave Full Screen")
                 }
                 FieldGridControls()
+                Button { showFractalLab = true } label: {
+                    Label("Fractal Lab", systemImage: "cube")
+                        .frame(minHeight: 44)
+                }.buttonStyle(ToolButtonStyle())
+                .accessibilityHint("Open experimental static 3D preview")
             }
             .padding(Theme.Space.m)
             FieldBlendMix()
