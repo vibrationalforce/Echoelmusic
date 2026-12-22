@@ -26,6 +26,11 @@ final class SessionState {
                 queued[track] = clip
                 launchTicks[track] = report.tick
             }
+        case .cancelled:
+            if queued[track] == report.clip {
+                queued[track] = nil
+                launchTicks[track] = nil
+            }
         case .playing:
             queued[track] = nil
             launchTicks[track] = nil

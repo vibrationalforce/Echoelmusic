@@ -2139,6 +2139,11 @@ final class AudioEngine {
         core.launch(slot: slot, .backToArrangement)
     }
 
+    func cancelLaunch(_ clip: ClipID, on track: TrackID, at boundary: Tick) {
+        guard let core, let slot = slots.slots[track] else { return }
+        core.launch(slot: slot, .cancelLaunch(clip, at: boundary))
+    }
+
     func stopClip(on track: TrackID) {
         guard let core, let slot = slots.slots[track] else { return }
         core.launch(slot: slot, .stop)

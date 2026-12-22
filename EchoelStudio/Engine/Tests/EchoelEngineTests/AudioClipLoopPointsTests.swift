@@ -145,4 +145,19 @@ final class AudioClipLoopPointsTests: XCTestCase {
         XCTAssertEqual(reports.map(\.tick), [2 * quarter, quarter])
         XCTAssertEqual(audio[beat - 333 + 3_000], heard(3_000), accuracy: 1e-4)
     }
+
+    func testMissingAndCancelledAudioReplacementsKeepTheOriginalSamples() throws {
+        let s = try stage(offset: 0, frames: beat)
+        _ = render(s.engine, frames: 2_000)
+        s.engine.launch(slot: s.slot, .launch(ClipID()))
+        let kept = render(s.engine, frames: 2_000)
+        XCTAssertEqual(kept[1_000], heard(3_000), accuracy: 1e-4)
+        s.engine.setLaunchQuantum(MusicalTime.ticksPerQuarter)
+        s.engine.launch(slot: s.slot, .launch(s.clip))
+        s.engine.launch(slot: s.slot, .cancelLaunch(s.clip, at: MusicalTime.ticksPerQuarter))
+        let pass = render(s.engine, frames: beat)
+        XCTAssertEqual(pass[beat - 2_000], heard(2_000), accuracy: 1e-4)
+        let events = Array(sequence(state: s.engine) { $0.launchReports.pop() })
+        XCTAssertEqual(events.map(\.state), [.queued, .playing, .queued, .stopped, .queued, .cancelled])
+    }
 }

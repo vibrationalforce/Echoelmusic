@@ -5,6 +5,8 @@ public enum LaunchAction: Sendable, Equatable {
     /// Play this clip of the track as a loop, from the next launch boundary. The track's
     /// arrangement stays silent until `backToArrangement`.
     case launch(ClipID)
+    /// Withdraw this pending start only. Ignore a stale action after a launch or a new boundary.
+    case cancelLaunch(ClipID, at: Tick)
     /// Stop the track's clip at the next launch boundary.
     case stop
     /// Let the arrangement play the track again, at once.
@@ -21,6 +23,7 @@ public struct LaunchReport: Sendable, Equatable {
     public enum State: Sendable, Equatable {
         /// Waiting for its boundary.
         case queued
+        case cancelled
         case playing
         case stopped
         /// The arrangement plays the track again.

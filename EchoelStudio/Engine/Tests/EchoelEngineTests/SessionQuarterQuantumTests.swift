@@ -288,4 +288,38 @@ final class SessionQuarterQuantumTests: XCTestCase {
         _ = render(core, frames: 96_000)
         XCTAssertEqual(reports(core).map(\.state), [.queued, .arrangement])
     }
+
+    func testCancellingTheReplacementOrRelaunchLeavesOriginalPlaying() throws {
+        for same in [false, true] {
+            let s = try song()
+            let core = engine(for: s.project)
+            let next = same ? s.clip : ClipID()
+            core.launch(slot: 0, .launch(s.clip))
+            core.play()
+            _ = render(core, frames: 500)
+            _ = reports(core)
+            core.launch(slot: 0, .launch(next))
+            _ = render(core, frames: 500)
+            core.launch(slot: 0, .cancelLaunch(next, at: bar + 1))
+            core.launch(slot: 0, .cancelLaunch(ClipID(), at: bar))
+            _ = render(core, frames: 500)
+            XCTAssertEqual(reports(core).map(\.state), [.queued])
+            core.launch(slot: 0, .cancelLaunch(next, at: bar))
+            _ = render(core, frames: 96_000 - 1_500)
+            XCTAssertNotNil(firstSound(render(core, frames: 1_024)))
+            XCTAssertEqual(reports(core).map(\.state), [.cancelled])
+        }
+    }
+
+    func testUnavailableReplacementLeavesOriginalAtItsNextDownbeat() throws {
+        let s = try song()
+        let core = engine(for: s.project)
+        core.launch(slot: 0, .launch(s.clip))
+        core.play()
+        _ = render(core, frames: 500)
+        core.launch(slot: 0, .launch(ClipID()))
+        _ = render(core, frames: 96_000 - 500)
+        XCTAssertNotNil(firstSound(render(core, frames: 1_024)))
+        XCTAssertEqual(reports(core).map(\.state), [.queued, .playing, .queued, .stopped])
+    }
 }

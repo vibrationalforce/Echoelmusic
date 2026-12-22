@@ -1,4 +1,5 @@
 import EchoelCore
+import Observation
 import SwiftUI
 
 /// The session: instrument and audio tracks as columns, scenes as rows. Tap a clip to launch it
@@ -9,6 +10,7 @@ struct SessionView: View {
     @Environment(ProjectStore.self) private var store
     @Environment(DocumentController.self) private var documents
     @Environment(AudioEngine.self) private var engine
+    @State private var displayClock = SessionDisplayClock()
     var canvas = EditorCanvasZoom(.session)
     /// Opens a clip in the editor.
     let open: (TrackID, ClipID) -> Void
@@ -50,6 +52,8 @@ struct SessionView: View {
             .background { canvas.observer(gutter: Theme.Space.s, header: Theme.Space.s + Theme.Size.touch) }
             .environment(\.sessionZoom, canvas.scale)
             .environment(canvas.contacts)
+            .environment(displayClock)
+            .background { SessionClockDriver(clock: displayClock) }
             Divider().overlay(Theme.Color.border)
             SessionFooter()
         }
@@ -213,7 +217,7 @@ struct SessionCell: View {
                         .minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
                     if isQueued, let launch = engine.session.launchTicks[track.id] {
-                        LaunchCountdownLabel(launch: launch)
+                        LaunchCountdownLabel(launch: launch, meter: engine.playedMeterMap(of: store.project))
                     }
                 }
                 if isPlaying, let origin = engine.session.playingSince[track.id] {
@@ -239,6 +243,11 @@ struct SessionCell: View {
                 Button("Loop Points…", systemImage: "arrow.left.and.right") { router.sheet = .loopPoints(clip.id) }
             }
             Button("Rename Clip…", systemImage: "pencil") { router.sheet = .rename(.clip(clip.id)) }
+            if isQueued, let boundary = engine.session.launchTicks[track.id] {
+                Button("Cancel Launch", systemImage: "xmark.circle") {
+                    engine.cancelLaunch(clip.id, on: track.id, at: boundary)
+                }
+            }
             Button("Remove from Slot", systemImage: "minus.circle") {
                 documents.attempt(.setSlot(track: track.id, scene: scene.id, clip: nil))
             }
@@ -255,8 +264,11 @@ struct SessionCell: View {
             if isPlaying {
                 Button("Read Loop Position") { readPosition(clip) }
             }
-            if isPlaying || isQueued {
-                Button(isPlaying ? "Stop Clip" : "Cancel Launch") { engine.stopClip(on: track.id) }
+            if isQueued, let boundary = engine.session.launchTicks[track.id] {
+                Button("Cancel Launch") { engine.cancelLaunch(clip.id, on: track.id, at: boundary) }
+            }
+            if isPlaying {
+                Button("Stop Clip") { engine.stopClip(on: track.id) }
             }
             if clip.audio == nil {
                 Button("Edit Notes") { open(track.id, clip.id) }
@@ -330,42 +342,69 @@ struct SessionCell: View {
     }
 }
 
-/// Only an active clip polls the latency-corrected clock. No timers in the grid, no
-/// document writes and no automatic speech on each beat. The button owns VoiceOver.
-private struct SessionLoopStrip: View {
+/// One clock per visible grid. Only the two leaves below observe the tick. Its first
+/// sample comes from the current engine anchor even after a long time in another view.
+@MainActor
+@Observable
+private final class SessionDisplayClock {
+    var tick: Double?
+}
+
+private struct SessionClockDriver: View {
     @Environment(ProjectStore.self) private var store
     @Environment(AudioEngine.self) private var engine
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let clock: SessionDisplayClock
+
+    var body: some View {
+        let active = phase == .active && engine.isPlaying &&
+            (!engine.session.playing.isEmpty || !engine.session.queued.isEmpty)
+        let interval = active ? (reduceMotion ? 250 : 42) : 0
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task(id: interval) { @MainActor in
+                guard interval > 0 else { clock.tick = nil; return }
+                while !Task.isCancelled {
+                    clock.tick = engine.heardTick(in: store.project)
+                    do { try await Task.sleep(for: .milliseconds(interval)) } catch { return }
+                }
+            }
+    }
+}
+
+private struct SessionLoopStrip: View {
+    @Environment(SessionDisplayClock.self) private var clock
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let origin: Tick
     let length: Tick
     let meter: MeterMap
 
     var body: some View {
-        if engine.isPlaying {
-            ForegroundTimeline(.periodic(from: .now, by: reduceMotion ? 0.25 : 1.0 / 24)) { _ in
-                if let point = SessionLoopPosition(heard: engine.heardTick(in: store.project), origin: origin,
-                                                   length: length, meter: meter) {
-                    HStack(spacing: Theme.Space.xs) {
-                        Text("\(point.bar).\(point.beat)")
-                            .font(Theme.Font.caption.monospacedDigit())
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        if reduceMotion {
-                            Text(point.bars == 1 ? "of 1 bar" : "of \(point.bars) bars").font(Theme.Font.caption).lineLimit(1)
-                        } else {
-                            GeometryReader { area in
-                                Capsule().fill(Theme.Color.text.opacity(0.28))
-                                    .overlay(alignment: .leading) {
-                                        Capsule().fill(Theme.Color.text)
-                                            .frame(width: area.size.width * CGFloat(point.fraction))
-                                    }
+        if let heard = clock.tick,
+           let point = SessionLoopPosition(heard: heard, origin: origin, length: length, meter: meter) {
+            HStack(spacing: Theme.Space.xs) {
+                Text("\(point.bar).\(point.beat)")
+                    .font(Theme.Font.caption.monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .layoutPriority(1)
+                if reduceMotion {
+                    Text(point.bars == 1 ? "of 1 bar" : "of \(point.bars) bars")
+                        .font(Theme.Font.caption).lineLimit(1).minimumScaleFactor(0.7)
+                } else {
+                    GeometryReader { area in
+                        Capsule().fill(Theme.Color.text.opacity(0.28))
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(Theme.Color.text)
+                                    .frame(width: area.size.width * CGFloat(point.fraction))
                             }
-                            .frame(height: 4)
-                        }
                     }
-                    .foregroundStyle(Theme.Color.text)
+                    .frame(height: 4)
                 }
             }
+            .foregroundStyle(Theme.Color.text)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
             .transaction { $0.animation = nil }
@@ -373,35 +412,23 @@ private struct SessionLoopStrip: View {
     }
 }
 
-/// "3 beats" on a queued clip: what is left until the tick the render thread fixed for its launch,
-/// from where the song is heard — bars while more than one is left, then beats. Its own leaf
-/// (Law 6): it polls the playhead ten times a second while the clip waits, and only then. The
-/// number steps down once a beat in the same colour and size; nothing blinks.
+/// Keep pending launch time separate from the position of a clip already playing.
 private struct LaunchCountdownLabel: View {
+    @Environment(SessionDisplayClock.self) private var clock
     let launch: Tick
-    @Environment(ProjectStore.self) private var store
-    @Environment(AudioEngine.self) private var engine
+    let meter: MeterMap
 
     var body: some View {
-        // Read outside the timeline: a stop redraws it.
-        let playing = engine.isPlaying
-        ForegroundTimeline(.periodic(from: .now, by: 0.1)) { _ in
-            if playing, let text = countdown() {
-                Text(text)
-                    .font(Theme.Font.caption.monospacedDigit())
-                    .foregroundStyle(Theme.Color.accent)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .accessibilityLabel("Starts in \(text)")
-            }
+        if let heard = clock.tick,
+           let text = LaunchCountdown.text(LaunchCountdown.remaining(until: launch, from: heard, meter: meter)) {
+            Text(text)
+                .font(Theme.Font.caption.monospacedDigit())
+                .foregroundStyle(Theme.Color.accent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .layoutPriority(1)
+                .accessibilityLabel("Starts in \(text)")
         }
-    }
-
-    private func countdown() -> String? {
-        let project = store.project
-        let heard = engine.heardTick(in: project)
-        let meter = engine.playedMeterMap(of: project)
-        return LaunchCountdown.text(LaunchCountdown.remaining(until: launch, from: heard, meter: meter))
     }
 }
 

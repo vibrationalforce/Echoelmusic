@@ -1674,6 +1674,9 @@ public final class EngineCore: @unchecked Sendable {
             }
             let tick = snapshot.time.tick(atSample: playhead)
             switch request.action {
+            case .cancelLaunch(let clip, let at):
+                cancelLaunch(clip, at: at, slot: lane.slot)
+                continue
             case .backToArrangement:
                 if !releasedPadScore(lane.slot) { silence(lane, offset: 0) }
                 sessions[lane.slot] = SessionSlot()
@@ -1707,6 +1710,9 @@ public final class EngineCore: @unchecked Sendable {
         guard slot >= 0, slot < slotCapacity else { return }
         let tick = snapshot.time.tick(atSample: playhead)
         switch action {
+        case .cancelLaunch(let clip, let at):
+            cancelLaunch(clip, at: at, slot: slot)
+            return
         case .backToArrangement:
             // At once, but through `renderAudio`, so what played fades into the regions.
             sessions[slot].pending = .arrangement
@@ -1728,6 +1734,13 @@ public final class EngineCore: @unchecked Sendable {
         if !playing { fireAudio(lane) }
     }
 
+    private func cancelLaunch(_ clip: ClipID, at boundary: Tick, slot: Int) {
+        guard case .launch(let pending) = sessions[slot].pending, pending == clip,
+              sessions[slot].pendingTick == boundary else { return }
+        sessions[slot].pending = .none
+        report(slot, clip, .cancelled)
+    }
+
     /// An audio slot's pending launch or stop takes effect. A clip the lane does not have
     /// (its file is missing) reports stopped.
     private func fireAudio(_ lane: EngineSnapshot.AudioLane) {
@@ -1738,15 +1751,15 @@ public final class EngineCore: @unchecked Sendable {
         case .none:
             return
         case .launch(let clip):
+            guard lane.loops.contains(where: { $0.clip == clip }) else {
+                sessions[slot].pending = .none
+                report(slot, clip, .stopped)
+                return
+            }
             session.overrides = true
             session.launchTick = session.pendingTick
-            if lane.loops.contains(where: { $0.clip == clip }) {
-                session.clip = clip
-                report(slot, clip, .playing, at: session.launchTick)
-            } else {
-                session.clip = nil
-                report(slot, clip, .stopped)
-            }
+            session.clip = clip
+            report(slot, clip, .playing, at: session.launchTick)
         case .stop:
             report(slot, session.clip, .stopped)
             session.clip = nil
@@ -1783,16 +1796,20 @@ public final class EngineCore: @unchecked Sendable {
         case .none:
             return
         case .launch(let clip):
+            let index = clipIndex(clip, in: lane)
+            guard index >= 0 else {
+                sessions[lane.slot].pending = .none
+                report(lane.slot, clip, .stopped)
+                return
+            }
             if !releasedPadScore(lane.slot) { silence(lane, offset: offset) }
             session.overrides = true
             session.clip = clip
-            session.index = clipIndex(clip, in: lane)
+            session.index = index
             session.launchTick = session.pendingTick
             session.base = session.pendingTick
             session.cursor = 0
-            if session.index < 0 { session.clip = nil }
-            report(lane.slot, session.clip ?? clip, session.index < 0 ? .stopped : .playing,
-                   at: session.index < 0 ? 0 : session.launchTick)
+            report(lane.slot, clip, .playing, at: session.launchTick)
         case .stop:
             if !releasedPadScore(lane.slot) { silence(lane, offset: offset) }
             report(lane.slot, session.clip, .stopped)
