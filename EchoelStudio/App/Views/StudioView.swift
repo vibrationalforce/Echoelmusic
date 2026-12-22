@@ -1968,11 +1968,7 @@ struct SongMenu: View {
     private var midiMenu: some View {
         Menu("MIDI", systemImage: "pianokeys") {
             MPCSyncMenu()
-            #if ECHOEL_LINKKIT
             Button("Ableton Link…", systemImage: "link") { router.sheet = .linkClock }
-            #else
-            Button("Ableton Link via MIDI…", systemImage: "link") { router.sheet = .linkClock }
-            #endif
             Menu("Send MIDI Clock", systemImage: "metronome") {
                 ForEach(engine.clock.destinations) { destination in
                     Button { engine.clock.toggle(destination) } label: {
