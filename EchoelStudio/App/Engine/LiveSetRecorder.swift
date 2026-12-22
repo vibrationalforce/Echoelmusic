@@ -19,11 +19,12 @@ final class LiveSetRecorder {
     private(set) var folderName = ""
     private(set) var numberOfInputs = 0
     private(set) var savedFrames: Int64 = 0
+    private(set) var lastReceipt: LiveSetArchive.Receipt?
     @ObservationIgnored private var reservation: UInt64?
     @ObservationIgnored private var inputID: String?
     @ObservationIgnored private var tap: LiveInputTap?
     @ObservationIgnored private var ring: LiveInputRing?
-    @ObservationIgnored private var endReason: String?
+    @ObservationIgnored private var endReason: LiveSetStop?
     @ObservationIgnored private var generation = 0
 
     var seconds: Int { (ring?.totalFrames ?? 0) / max(1, rate) }
@@ -129,6 +130,7 @@ final class LiveSetRecorder {
         status = "Preparing files…"
         folderName = ""
         savedFrames = 0
+        lastReceipt = nil
         numberOfInputs = inputs.count
         // New owner for this graph only. The worker reserves memory, checks the disk
         // and creates the layout BEFORE the first frame can enter the ring.
@@ -156,7 +158,7 @@ final class LiveSetRecorder {
                     }, reason: { [weak self] in self?.endReason })
                 self.finish(result, engine: engine)
             } catch {
-                self.finish(.init(frames: 0, message: self.endReason ?? error.localizedDescription,
+                self.finish(.init(frames: 0, message: self.endReason?.note ?? error.localizedDescription,
                                   failed: self.endReason == nil || self.problem), engine: engine)
             }
         }
@@ -167,7 +169,8 @@ final class LiveSetRecorder {
         guard busy, !stopping else { return }
         stopping = true
         problem = interruption != nil
-        endReason = interruption ?? "Stopped"
+        endReason = LiveSetStop(kind: interruption == nil ? .user : .interruption,
+                                note: interruption ?? "Stopped")
         status = "Closing all tracks…"
         tap?.stop()
     }
@@ -180,6 +183,7 @@ final class LiveSetRecorder {
         stopping = false
         problem = problem || result.failed
         savedFrames = result.frames
+        lastReceipt = result.receipt
         status = result.message
         if let engine { releaseIfOwned(engine) }
     }
@@ -190,6 +194,12 @@ final class LiveSetRecorder {
     }
 }
 
+/// Keep the local explanation separate from the shareable, typed stop cause.
+private struct LiveSetStop: Sendable {
+    let kind: LiveSetArchive.Receipt.Stop
+    let note: String
+}
+
 /// All file work runs off the main actor and outside the input callback. The single
 /// worker drains as fast as needed; it sleeps only when there are no pending frames.
 private enum LiveSetDisk {
@@ -197,6 +207,7 @@ private enum LiveSetDisk {
         let frames: Int64
         let message: String
         let failed: Bool
+        var receipt: LiveSetArchive.Receipt? = nil
     }
 
     enum Issue: LocalizedError {
@@ -230,7 +241,7 @@ private enum LiveSetDisk {
     static func capture(layout: LiveSetArchive.Layout, folder: URL, buffer: LiveInputRing,
                         checkArchive: Bool,
                         begin: @MainActor @Sendable () -> Bool,
-                        reason: @MainActor @Sendable () -> String?) async -> Result {
+                        reason: @MainActor @Sendable () -> LiveSetStop?) async -> Result {
         // finish() can publish the final WAVs before the end manifest fails.
         // Query the writer itself, even when a write crosses a part boundary and throws.
         var writer: LiveSetArchive?
@@ -242,7 +253,7 @@ private enum LiveSetDisk {
                 try archive.finish(reason: "Cancelled before first frame")
                 throw Issue.inputChanged
             }
-            var issue: String?
+            var issue: LiveSetStop?
             var nextSpaceCheck = ContinuousClock.now.advanced(by: .seconds(2))
             var lastInput = ContinuousClock.now
             while !buffer.isFinished {
@@ -250,7 +261,8 @@ private enum LiveSetDisk {
                 if now >= nextSpaceCheck && !buffer.isStopped {
                     do { try checkSpace(folder, layout: layout) }
                     catch {
-                        issue = "Storage check failed. Recording stopped to protect the saved files."
+                        issue = LiveSetStop(kind: .storage,
+                                            note: "Storage check failed. Recording stopped to protect the saved files.")
                         buffer.stop()
                     }
                     nextSpaceCheck = now.advanced(by: .seconds(2))
@@ -267,31 +279,37 @@ private enum LiveSetDisk {
                     }
                 } else {
                     if now - lastInput > .seconds(3), !buffer.isStopped {
-                        issue = "USB input stopped delivering audio."
+                        issue = LiveSetStop(kind: .stalled, note: "USB input stopped delivering audio.")
                         buffer.stop()
                     }
                     try await Task.sleep(for: .milliseconds(20))
                 }
             }
-            if let fault = buffer.fault { issue = "Input stopped (\(fault.rawValue)). Check the interface and disk speed." }
-            let stopped = await reason()
-            let note = issue ?? stopped ?? "Stopped"
+            if let fault = buffer.fault {
+                issue = LiveSetStop(kind: .inputFault,
+                                    note: "Input stopped (\(fault.rawValue)). Check the interface and disk speed.")
+            }
+            let requested = await reason()
+            let end = issue ?? requested ?? LiveSetStop(kind: .unknown, note: "Stopped")
+            let note = end.note
             try archive.finish(reason: note)
             let complete = archive.sealedFrames
             if complete == 0 { return Result(frames: 0, message: "\(note) No audio saved.", failed: true) }
             let duration = complete / Int64(layout.rate)
             var summary = "\(note) Saved \(duration) s in \(archive.partCount) parts."
+            var receipt: LiveSetArchive.Receipt?
             if checkArchive {
-                do {
-                    try archive.verifyClosedFiles(expectedReason: note)
-                    summary += " File lengths, headers and part offsets checked."
-                } catch {
+                let check = archive.receipt(capturedFrames: Int64(buffer.totalFrames), stop: end.kind,
+                                            expectedReason: note)
+                receipt = check
+                guard check.verified, check.framesMatch else {
                     return Result(frames: complete,
                                   message: "\(note) Archive check failed. Keep the files and inspect the parts.",
-                                  failed: true)
+                                  failed: true, receipt: check)
                 }
+                summary += " File lengths, headers and part offsets checked."
             }
-            return Result(frames: complete, message: summary, failed: issue != nil)
+            return Result(frames: complete, message: summary, failed: end.kind != .user, receipt: receipt)
         } catch {
             buffer.stop()
             return Result(frames: writer?.sealedFrames ?? 0,

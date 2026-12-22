@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-import EchoelEngine
+@testable import EchoelEngine
 
 /// Read the published files as an independent consumer. All input is synthetic and
 /// every test owns a new directory, including the deliberate write-failure case.
@@ -207,6 +207,56 @@ final class LiveSetArchiveTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: first), saved)
             XCTAssertEqual(try Data(contentsOf: collision), sentinel)
             XCTAssertFalse(exists(folder, "end.json"))
+        }
+    }
+
+    /// Synthetic counts exercise just the decision boundary. They do not simulate
+    /// two hours on a USB device or substitute for the file checks below.
+    func testReceiptRequiresVerifiedUserStopAndTwoHoursOfMatchingFrames() {
+        let target: Int64 = 48_000 * 7_200
+        func measurement(_ saved: Int64, captured: Int64? = nil, parts: Int = 120,
+                         stop: Archive.Receipt.Stop = .user, verified: Bool = true) -> Archive.Receipt {
+            Archive.Receipt(rate: 48_000, channels: 12, stereo: true, partFrames: 2_880_000,
+                            parts: parts, captured: captured ?? saved, saved: saved, stop: stop, verified: verified)
+        }
+        XCTAssertFalse(measurement(target - 1).passed)
+        XCTAssertTrue(measurement(target).passed)
+        XCTAssertTrue(measurement(target).report.contains("02:00:00"))
+        XCTAssertTrue(measurement(target + 1, parts: 121).passed)
+        XCTAssertFalse(measurement(target, parts: 119).passed)
+        XCTAssertFalse(measurement(target, captured: target + 1).passed)
+        XCTAssertFalse(measurement(target, captured: target - 1).passed)
+        XCTAssertFalse(measurement(target, verified: false).passed)
+        for stop in [Archive.Receipt.Stop.interruption, .storage, .stalled, .inputFault, .unknown] {
+            XCTAssertFalse(measurement(target, stop: stop).passed)
+        }
+    }
+
+    func testReceiptChecksTheClosedArchiveAndSharesOnlyMeasurements() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [7, 9], stereo: true, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write(Array(repeating: 0.125, count: 8_123 * 2), to: archive)
+            let note = "Audio interrupted at private-device-name"
+            func report() -> Archive.Receipt {
+                archive.receipt(capturedFrames: 8_123, stop: .interruption, expectedReason: note)
+            }
+            XCTAssertFalse(report().verified)
+            try archive.finish(reason: note)
+            let snapshot = report()
+            XCTAssertTrue(snapshot.verified)
+            XCTAssertTrue(snapshot.framesMatch)
+            XCTAssertFalse(snapshot.passed)
+            XCTAssertTrue(snapshot.report.contains("8123 captured · 8123 saved"))
+            XCTAssertTrue(snapshot.report.contains("2 parts · Interrupted"))
+            XCTAssertTrue(snapshot.report.contains("00:00:01"))
+            for token in [folder.lastPathComponent, folder.path, "private-device-name", "In-7-9.wav"] {
+                XCTAssertFalse(snapshot.report.contains(token))
+            }
+            let file = folder.appendingPathComponent("Part-000002/In-7-9.wav")
+            try FileManager.default.removeItem(at: file)
+            XCTAssertFalse(report().verified)
+            XCTAssertTrue(snapshot.verified)
         }
     }
 }
