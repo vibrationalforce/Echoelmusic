@@ -44,7 +44,12 @@ public struct EffectKernelPreset: Sendable, Equatable {
                   let row = rows.first(where: { $0.identifier == change.identifier }) else { return [initial] }
             var variation = defaults
             variation[row.address] = change.value
-            return [initial, EffectKernelPreset(name: change.name, values: variation)]
+            let second = EffectKernelPreset(name: change.name, values: variation)
+            guard let pair = effect.studioSounds else { return [initial, second] }
+            func expand(_ sound: EffectFactorySound) -> EffectKernelPreset {
+                EffectKernelPreset(name: sound.name, values: rows.map { sound.settings[$0.identifier] ?? $0.defaultValue })
+            }
+            return [initial, second, expand(pair.a), expand(pair.b)]
         }
     }
 

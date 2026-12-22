@@ -3,7 +3,7 @@ import Foundation
 
 /// A vocal chain to start from: a few of Echoel's standard effects in a fixed order, each with
 /// its settings. Built only from effects every user has — low cut, de-esser, compressor, a gentle
-/// air shelf, a short room — so a chain always loads, with no Audio Unit to find.
+/// air shelf and optional colour, echoes or space — so a chain always loads, with no Audio Unit to find.
 ///
 /// The template itself is written nowhere: applying it puts ordinary inserts on the track, each
 /// with its values by identifier (`StandardEffectSettings`), exactly as if they had been added
@@ -11,6 +11,7 @@ import Foundation
 /// be renamed or retuned without touching any saved song.
 public enum VocalChain: CaseIterable, Sendable, Identifiable {
     case clean, present, warm, spoken
+    case closeSilk, streetSlap, wideHook, dubThrow, pocketRadio, midnightHall
 
     public var id: Self { self }
 
@@ -20,6 +21,12 @@ public enum VocalChain: CaseIterable, Sendable, Identifiable {
         case .present: "Present"
         case .warm: "Warm"
         case .spoken: "Spoken"
+        case .closeSilk: "Close Silk"
+        case .streetSlap: "Street Slap"
+        case .wideHook: "Wide Hook"
+        case .dubThrow: "Dub Throw 150"
+        case .pocketRadio: "Pocket Radio"
+        case .midnightHall: "Midnight Hall"
         }
     }
 
@@ -30,6 +37,12 @@ public enum VocalChain: CaseIterable, Sendable, Identifiable {
         case .present: "Firmer compression and more presence, to sit in front of a busy mix."
         case .warm: "Softer top, slower compression and a slightly longer room."
         case .spoken: "Speech: mud cut, steady level, no reverb."
+        case .closeSilk: "An intimate lead with soft consonants and a very short room."
+        case .streetSlap: "A focused rap lead with soft drive and one close 92 ms echo."
+        case .wideHook: "A doubled chorus with a clear centre and a bright plate behind it."
+        case .dubThrow: "Ping-pong repeats at 300 ms, a dotted eighth at 150 BPM. Fixed time."
+        case .pocketRadio: "Narrow, driven ad-libs with a dry finish and no delay tail."
+        case .midnightHall: "A floating backing vocal with slow chorus and a dark four-second hall."
         }
     }
 
@@ -90,6 +103,67 @@ public enum VocalChain: CaseIterable, Sendable, Identifiable {
              Stage(.compressor, [("threshold", -24), ("ratio", 3.5), ("attack", 0.01), ("release", 0.18),
                                  ("knee", 6), ("makeup", 5)]),
              Stage(.equalizer, [("highFrequency", 9_000), ("highGain", 1.5)])]
+        case .closeSilk:
+            [Stage(.equalizer, [("highpass", 72), ("lowMidFrequency", 245), ("lowMidGain", -1.4), ("lowMidQ", 1.1)]),
+             Stage(.deEsser, [("frequency", 5900), ("threshold", -31), ("range", 6.6)]),
+             Stage(.compressor, [("threshold", -14.3), ("ratio", 2.1), ("attack", 0.014), ("release", 0.108),
+                                 ("knee", 10), ("makeup", 2.15), ("mix", 0.84)]),
+             Stage(.equalizer, [("highMidFrequency", 3350), ("highMidGain", -0.8), ("highMidQ", 1.35),
+                                ("highFrequency", 11000), ("highGain", 2.3)]),
+             Stage(.reverb, [("mode", 2), ("size", 0.27), ("decay", 0.82), ("predelay", 0.011), ("damping", 5700),
+                             ("mix", 0.075)])]
+        case .streetSlap:
+            [Stage(.equalizer, [("highpass", 87), ("lowMidFrequency", 370), ("lowMidGain", -2.1),
+                                ("lowMidQ", 1.15)]),
+             Stage(.deEsser, [("frequency", 6850), ("threshold", -32), ("range", 7.2)]),
+             Stage(.compressor, [("threshold", -15.5), ("ratio", 3.8), ("attack", 0.006), ("release", 0.075),
+                                 ("knee", 5), ("makeup", 2.75), ("mix", 0.83)]),
+             Stage(.saturation, [("drive", 0.36), ("tone", 0.83), ("mix", 0.3)]),
+             Stage(.equalizer, [("highMidFrequency", 2350), ("highMidGain", 1.7), ("highMidQ", 0.82),
+                                ("highFrequency", 9500), ("highGain", 0.7)]),
+             Stage(.delay, [("time", 0.092), ("feedback", 0.065), ("mix", 0.145), ("damping", 3300)])]
+        case .wideHook:
+            [Stage(.equalizer, [("highpass", 102), ("lowMidFrequency", 420), ("lowMidGain", -1.7),
+                                ("lowMidQ", 1.3)]),
+             Stage(.deEsser, [("frequency", 7250), ("threshold", -33), ("range", 7.8)]),
+             Stage(.compressor, [("threshold", -22.5), ("ratio", 1.9), ("attack", 0.009), ("release", 0.105),
+                                 ("knee", 7), ("makeup", 6.25), ("mix", 0.9)]),
+             Stage(.equalizer, [("highMidFrequency", 2600), ("highMidGain", 1.4), ("highMidQ", 0.85),
+                                ("highFrequency", 10500), ("highGain", 2)]),
+             Stage(.chorus, [("rate", 0.32), ("depth", 0.26), ("mix", 0.21)]),
+             Stage(.reverb, [("mode", 1), ("size", 0.52), ("decay", 1.65), ("damping", 3500), ("predelay", 0.042),
+                             ("mix", 0.15)])]
+        case .dubThrow:
+            [Stage(.equalizer, [("highpass", 115), ("lowMidFrequency", 315), ("lowMidGain", -1.2),
+                                ("lowMidQ", 1.1)]),
+             Stage(.deEsser, [("frequency", 5600), ("threshold", -32), ("range", 7.2)]),
+             Stage(.compressor, [("threshold", -19.7), ("ratio", 1.78), ("attack", 0.011), ("release", 0.13),
+                                 ("knee", 8), ("makeup", 4.85), ("mix", 0.84)]),
+             Stage(.saturation, [("drive", 0.41), ("tone", 0.51), ("mix", 0.33)]),
+             Stage(.equalizer, [("highMidFrequency", 1850), ("highMidGain", 1.8), ("highMidQ", 1.15),
+                                ("highFrequency", 9000), ("highGain", 0.4)]),
+             Stage(.delay, [("time", 0.3), ("feedback", 0.49), ("mix", 0.22), ("damping", 2350), ("pingPong", 1)]),
+             Stage(.reverb, [("mode", 0), ("size", 0.61), ("decay", 1.85), ("damping", 3100), ("predelay", 0.023),
+                             ("mix", 0.115)])]
+        case .pocketRadio:
+            [Stage(.equalizer, [("highpass", 220), ("lowMidFrequency", 560), ("lowMidGain", -2), ("lowMidQ", 0.85),
+                                ("highFrequency", 3450), ("highGain", -8)]),
+             Stage(.deEsser, [("frequency", 4300), ("threshold", -33), ("range", 7.8)]),
+             Stage(.compressor, [("threshold", -12.0), ("ratio", 2.1), ("attack", 0.003), ("release", 0.063),
+                                 ("knee", 4), ("makeup", 1.0), ("mix", 0.72)]),
+             Stage(.saturation, [("drive", 0.72), ("tone", 0.33), ("mix", 0.62)]),
+             Stage(.equalizer, [("highMidFrequency", 1610), ("highMidGain", 3.4), ("highMidQ", 1.4),
+                                ("highFrequency", 8200), ("highGain", 0)])]
+        case .midnightHall:
+            [Stage(.equalizer, [("highpass", 115), ("lowMidFrequency", 465), ("lowMidGain", -1.8), ("lowMidQ", 1)]),
+             Stage(.deEsser, [("frequency", 5400), ("threshold", -32), ("range", 7.2)]),
+             Stage(.compressor, [("threshold", -23.3), ("ratio", 1.42), ("attack", 0.022), ("release", 0.24),
+                                 ("knee", 11), ("makeup", 6.65), ("mix", 0.96)]),
+             Stage(.equalizer, [("highMidFrequency", 3200), ("highMidGain", -2), ("highMidQ", 0.85),
+                                ("highFrequency", 12400), ("highGain", 1.5)]),
+             Stage(.chorus, [("rate", 0.17), ("depth", 0.48), ("mix", 0.235)]),
+             Stage(.reverb, [("mode", 0), ("size", 0.83), ("decay", 4), ("damping", 3650), ("predelay", 0.051),
+                             ("mix", 0.27)])]
         }
     }
 
