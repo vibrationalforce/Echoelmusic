@@ -126,7 +126,7 @@ final class ConnectionsController {
     @ObservationIgnored private var lastMusicSent: ContinuousClock.Instant?
     @ObservationIgnored private var lastBody: [OSCMessage] = []
     @ObservationIgnored private var lastBodySent: ContinuousClock.Instant?
-    @ObservationIgnored private var lastObjects: [Int: ADMObject] = [:]
+    @ObservationIgnored private var objectOutput = ADMObjectOutput()
     @ObservationIgnored private var lastObjectsSent: ContinuousClock.Instant?
     /// Each light output has its own flash guard and its own memory of what it last said, so
     /// switching one on, off or to a new receiver fades that one alone, from dark.
@@ -442,7 +442,7 @@ final class ConnectionsController {
             lastBody = []
             lastBodySent = nil
         case .admOSC:
-            lastObjects = [:]
+            objectOutput = ADMObjectOutput()
             lastObjectsSent = nil
         case .artNet, .sacn:
             lastChannels[kind] = nil
@@ -541,26 +541,14 @@ final class ConnectionsController {
     }
 
     private func sendObjects(project: Project, engine: AudioEngine, position: Double, now: ContinuousClock.Instant) {
+        guard let sender = senders[.admOSC] else { return }
         let restate = isDue(lastObjectsSent, now: now, after: Self.restateSeconds)
-        var current: [Int: ADMObject] = [:]
-        var messages: [OSCMessage] = []
         let objects = ADMObject.tracks(in: project, atPosition: position) { track in
             let meter = engine.meterLevel(track)
             // In steps of 1/200, so a meter's flicker is not a message on every tick.
             return (Double(Swift.max(meter.left, meter.right)).squareRoot() * 200).rounded() / 200
         }
-        for object in objects {
-            current[object.index] = object
-            let previous = lastObjects[object.index]
-            if restate || previous.map({ !$0.hasSamePosition(as: object) }) ?? true { messages.append(object.positionMessage) }
-            if restate || previous?.gain != object.gain { messages.append(object.gainMessage) }
-        }
-        for index in lastObjects.keys.sorted() where current[index] == nil {
-            messages.append(OSCMessage("/adm/obj/\(index)/gain", [0]))
-        }
-        guard !messages.isEmpty else { return }
-        send(.admOSC, messages)
-        lastObjects = current
+        objectOutput.update(objects, restate: restate) { sender.send($0.encoded) }
         if restate { lastObjectsSent = now }
     }
 
