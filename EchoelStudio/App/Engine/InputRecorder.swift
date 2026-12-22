@@ -12,6 +12,9 @@ import Synchronization
 /// began on until its file is written, and a rebuilt graph gets a new one (`TakeLifecycle`).
 final class InputRecorder: @unchecked Sendable {
     let ring: AudioRing
+    /// Independent, opt-in input one. No reader ever takes samples from the disk writer.
+    let voice: VoiceInputBuffer
+    let hasFloatInput: Bool
     private let core: EngineCore
     private let armed = Atomic<Bool>(false)
     private let start = Atomic<Int64>(-1)
@@ -29,9 +32,11 @@ final class InputRecorder: @unchecked Sendable {
 
     /// Ten seconds of headroom for a pair: the writer drains every 50 ms, so only a stalled disk
     /// drops audio. The capacity is even, so a full ring drops whole stereo frames, never a side.
-    init(core: EngineCore, sampleRate: Double, inputChannels: Int) {
+    init(core: EngineCore, sampleRate: Double, inputChannels: Int, hasFloatInput: Bool) {
+        self.hasFloatInput = hasFloatInput
         simultaneous = inputChannels >= 4 ? PairedInputTake(capacityFrames: Int(sampleRate * 2)) : nil
         self.core = core
+        voice = VoiceInputBuffer(capacity: Int(sampleRate / 2))
         ring = AudioRing(capacity: Int(Swift.max(sampleRate, 8_000) * 10) * 2)
         scratch = .allocate(capacity: Self.scratchFrames)
         scratch.initialize(repeating: 0, count: Self.scratchFrames)
@@ -77,6 +82,14 @@ final class InputRecorder: @unchecked Sendable {
     func receive(_ list: UnsafePointer<AudioBufferList>, frames: Int) {
         guard frames > 0 else { return }
         monitor(list, frames: frames)
+        voice.receive(frames: frames) {
+            let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+            guard let first = buffers.first, let data = first.mData?.assumingMemoryBound(to: Float.self) else {
+                return nil
+            }
+            let samples = Int(first.mDataByteSize) / MemoryLayout<Float>.size
+            return (UnsafeBufferPointer(start: data, count: samples), Int(first.mNumberChannels))
+        }
         if groupEnabled.load(ordering: .acquiring), let group = simultaneous, group.beginBlock() {
             defer { group.endBlock() }
             guard core.transportPlays, !core.countsIn else { return }

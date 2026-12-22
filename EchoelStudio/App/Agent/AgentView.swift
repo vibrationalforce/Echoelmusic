@@ -8,6 +8,16 @@ struct AgentView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    NavigationLink {
+                        VoiceStudioView()
+                    } label: {
+                        Label("Voice & Melody", systemImage: "waveform.and.mic")
+                            .frame(minHeight: 44)
+                    }
+                } footer: {
+                    Text("Speak a direction or hum one line. Review the MIDI, body mapping and 3D position together.")
+                }
                 #if canImport(FoundationModels)
                 if #available(iOS 26.0, *) {
                     Section {
