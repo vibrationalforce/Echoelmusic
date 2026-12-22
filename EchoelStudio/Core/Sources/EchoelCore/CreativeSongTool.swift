@@ -9,7 +9,10 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
     case repeatClip = "Repeat Clip", automate = "Draw Automation", key = "Set Key"
     case parameter = "Set Parameter", rhythm = "Set Euclidean Rhythm", chords = "Suggest Chords"
 
+    case videoCaption = "Add Video Caption"
+
     public enum Field: String, Hashable, Sendable {
+        case caption = "Caption"
         case bpm = "BPM", track = "Track", name = "Name", kind = "Track type", sound = "Sound"
         case drum = "Drum", pattern = "Step pattern", bar = "Start bar", bars = "Bars", notes = "Pitch, beat and length"
         case replace = "Replace existing notes", volume = "Level in dB", pan = "Pan", mute = "Mute", solo = "Solo"
@@ -20,6 +23,7 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
 
     public var fields: [Field] {
         switch self {
+        case .videoCaption: [.caption, .bar, .bars]
         case .tempo: [.bpm]
         case .addTrack: [.name, .kind, .sound]
         case .renameTrack: [.track, .name]
@@ -101,6 +105,8 @@ public enum CreativeSongTool: String, CaseIterable, Sendable {
         let track = text(.track)
         let action: AgentAction
         switch self {
+        case .videoCaption:
+            action = try .placeVideoCaption(text: text(.caption), bar: integer(.bar), bars: integer(.bars))
         case .tempo: action = try .setTempo(bpm: number(.bpm))
         case .addTrack: action = .addTrack(name: text(.name), kind: text(.kind), sound: text(.sound).isEmpty ? nil : text(.sound))
         case .renameTrack: action = .renameTrack(track: track, name: text(.name))
