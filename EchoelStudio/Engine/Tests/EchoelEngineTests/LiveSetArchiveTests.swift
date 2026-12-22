@@ -232,6 +232,24 @@ final class LiveSetArchiveTests: XCTestCase {
         }
     }
 
+    func testTwoHourThresholdTracksInterfaceRateAndPartSize() throws {
+        for rate in [44_100, 48_000, 88_200, 96_000, 192_000] {
+            for length in [7, 60] {
+                let layout = try Layout(rate: rate, inputs: [3, 4, 9, 10, 11, 12], stereo: true, partSeconds: length)
+                let target = Int64(rate) * 7_200
+                for delta: Int64 in [-1, 0, 1] {
+                    let count = target + delta
+                    let parts = Int((count + Int64(layout.partFrames) - 1) / Int64(layout.partFrames))
+                    let check = Archive.Receipt(rate: rate, channels: layout.inputs.count, stereo: true,
+                                                partFrames: layout.partFrames, parts: parts,
+                                                captured: count, saved: count, stop: .user, verified: true)
+                    XCTAssertEqual(check.passed, delta >= 0)
+                    XCTAssertTrue(check.report.contains(delta < 0 ? "01:59:59" : "02:00:00"))
+                }
+            }
+        }
+    }
+
     func testReceiptChecksTheClosedArchiveAndSharesOnlyMeasurements() throws {
         try withFolder { folder in
             let layout = try Layout(rate: 8_000, inputs: [7, 9], stereo: true, partSeconds: 1)

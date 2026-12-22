@@ -131,21 +131,28 @@ class OfflineCLI(unittest.TestCase):
             self.invoke(args, [response(build("10106", state))], 1, "is " + state, ["10106"])
         self.invoke(args, [EMPTY], 1, "remains unconfirmed", ["10106"] * 40)
 
-    def test_10107_needs_valid_10106_and_an_explicitly_empty_slot(self):
+    def test_10107_requires_valid_10105_and_both_numbers_explicitly_empty(self):
         args = ["preflight-internal", "10107"]
-        previous = response(build("10106", "VALID"))
-        queries = ["latest", "10107"]
-        self.invoke(args, [previous, EMPTY], 0, "no 10107 is visible", queries)
-        for entry in (PREVIOUS, EMPTY, response(build("10105", "VALID")), response(build("10106", "PROCESSING")),
-                      response(build("10106", "INVALID")), response(build("10107", "VALID"))):
+        previous = response(build("10105", "VALID"))
+        queries = ["latest", "10106", "10107"]
+        self.invoke(args, [previous, EMPTY, EMPTY], 0, "no 10107 is visible", queries)
+        for entry in (PREVIOUS, EMPTY, response(build("10106", "VALID")), response({}),
+                      response(build("10105", "PROCESSING")), response(build("10105", "FAILED")),
+                      response(build("10105", "INVALID")), response(build("10107", "VALID")),
+                      response(build("10105", "VALID"), build("10105", "VALID"))):
             with self.subTest(entry=entry):
-                self.invoke(args, [entry], 1, "Expected 10106", ["latest"])
-        for state in ("PROCESSING", "VALID", "INVALID", "FAILED"):
-            with self.subTest(state=state):
-                self.invoke(args, [previous, response(build("10107", state))], 1, "already present", queries)
+                self.invoke(args, [entry], 1, "Expected 10105", ["latest"])
+        for index, number in enumerate(("10106", "10107"), start=1):
+            prefix = [previous] + [EMPTY] * (index - 1)
+            for state in ("PROCESSING", "VALID", "INVALID", "FAILED"):
+                with self.subTest(number=number, state=state):
+                    self.invoke(args, prefix + [response(build(number, state))],
+                                1, "already present", queries[:index + 1])
         for error in BAD:
-            with self.subTest(error=error):
-                self.invoke(args, [previous, error], 1, "Cannot verify", queries)
+            for index in range(len(queries)):
+                with self.subTest(error=error, index=index):
+                    replies = [previous, EMPTY][:index] + [error]
+                    self.invoke(args, replies, 1, "Cannot verify", queries[:index + 1])
 
     def test_10107_wait_needs_one_matching_valid_ios_build(self):
         args = ["wait", "10107", "1.0"]

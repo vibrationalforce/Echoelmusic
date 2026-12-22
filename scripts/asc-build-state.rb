@@ -106,7 +106,7 @@ when 'auth'
 when 'preflight-10102', 'preflight-internal'
   target = ARGV[0] == 'preflight-10102' ? '10102' : ARGV[1]
   predecessor = { '10102' => '10101', '10103' => '10102', '10104' => '10103',
-                  '10105' => '10104', '10106' => '10105', '10107' => '10106' }[target]
+                  '10105' => '10104', '10106' => '10105', '10107' => '10105' }[target]
   abort '::error title=ASC::Not a reserved internal build number' unless predecessor
   # Read-only. Never treat a failed or malformed response as an available number.
   query = "filter%5Bapp%5D=#{APP_ID}&filter%5BpreReleaseVersion.version%5D=1.0" \
@@ -125,6 +125,12 @@ when 'preflight-10102', 'preflight-internal'
   attrs = previous.first['attributes'] if previous.size == 1 && previous.first.is_a?(Hash)
   unless attrs.is_a?(Hash) && attrs['version'] == predecessor && attrs['processingState'] == 'VALID'
     abort "::error title=ASC::Expected #{predecessor} to be the latest valid iOS 1.0 build"
+  end
+  # 10106 stopped before submission. For its replacement, require the last
+  # confirmed predecessor and an explicitly empty reserved slot as well as
+  # an empty target. Recheck both under the signing lock before upload.
+  if target == '10107' && !read_builds.call("filter%5Bversion%5D=10106").empty?
+    abort '::error title=ASC::Reserved 1.0 (10106) is already present. Stop and reconcile before submission.'
   end
   unless read_builds.call("filter%5Bversion%5D=#{target}").empty?
     abort "::error title=ASC::Build 1.0 (#{target}) is already present"
