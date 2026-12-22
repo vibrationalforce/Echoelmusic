@@ -312,6 +312,31 @@ final class MediaBrowserTests: XCTestCase {
 }
 
 final class SamplerFileChoiceTests: XCTestCase {
+    func testLateSamplePickCannotDiscardNewOrEditedSlicesOfTheSameFile() throws {
+        var song = Project()
+        let id = TrackID()
+        let file = MediaFile(name: "Break", path: "Media/break.wav", frameCount: 48_000, sampleRate: 48_000)
+        try Command.addTrack(id: id, name: "Kit", kind: .instrument, index: nil).apply(to: &song)
+        try Command.setInstrumentDevice(id, .sampler).apply(to: &song)
+        try Command.addMedia(file).apply(to: &song)
+        try Command.setInstrumentSample(id, file.id).apply(to: &song)
+        let uncut = try XCTUnwrap(MediaBrowser.SampleTarget(track: try XCTUnwrap(song.track(id)), generation: 1))
+
+        let cuts = [SampleSlice(start: 0), SampleSlice(start: 12_000)]
+        try Command.setSamplerSlices(id, cuts).apply(to: &song)
+        XCTAssertFalse(uncut.matches(song, generation: 1))
+        let sliced = try XCTUnwrap(MediaBrowser.SampleTarget(track: try XCTUnwrap(song.track(id)), generation: 1))
+        XCTAssertTrue(sliced.matches(song, generation: 1))
+
+        var edited = cuts
+        edited[1].reverse = true
+        try Command.setSamplerSlices(id, edited).apply(to: &song)
+        XCTAssertFalse(sliced.matches(song, generation: 1), "same sample and boundaries, changed pad")
+        try Command.setSamplerSlices(id, []).apply(to: &song)
+        XCTAssertFalse(sliced.matches(song, generation: 1))
+        XCTAssertTrue(uncut.matches(song, generation: 1), "restoring the exact destination is safe")
+    }
+
     func testReopeningTheSameSongChangingTheSampleOrChangingTheDeviceRejectsALatePick() throws {
         var song = Project()
         let id = TrackID()

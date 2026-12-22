@@ -319,7 +319,8 @@ final class MediaBrowserModel {
 
     /// Plays `item` through `player`: the decoded buffer the song already holds, or the first half
     /// minute of the file at `url`, decoded off the main thread first. A file already heard stops.
-    func listen(_ item: MediaBrowser.Item, url: URL?, loaded: SampleBuffer?, player: PreviewPlayer) {
+    func listen(_ item: MediaBrowser.Item, url: URL?, loaded: SampleBuffer?, player: PreviewPlayer,
+                mayPlayAfterDecode: @escaping @MainActor () -> Bool = { true }) {
         if listening?.id == item.id, let take = listening?.take, player.isPlaying(take) {
             stopListening(player)
             return
@@ -347,6 +348,11 @@ final class MediaBrowserModel {
                 return Self.decodeOpening(of: url, seconds: MediaBrowserModel.listeningSeconds)
             }.value
             guard let self, !Task.isCancelled else { return }
+            // A picker can become stale before SwiftUI delivers its change/disappear callbacks.
+            guard mayPlayAfterDecode() else {
+                self.message = nil
+                return
+            }
             guard let decoded else {
                 self.message = "This file could not be read."
                 return
