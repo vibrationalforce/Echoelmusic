@@ -4,6 +4,7 @@
 Install the optional desktop dependency in a virtual environment:
     python -m pip install pyaaf2==1.7.1
     python scripts/export-studio-aaf.py pack "My song Stems" session.aaf
+    python scripts/export-studio-aaf.py pack "My song Stems" session-2997df.aaf --fps 30000/1001 --drop-frame
     python scripts/export-studio-aaf.py unpack session.aaf restored-stems
 
 Each numbered, equal-length 48 kHz/24-bit stereo WAV becomes two embedded mono
@@ -152,9 +153,17 @@ def input_stems(folder):
     return stems
 
 
-def pack(folder, output, title, fps, start):
+def pack(folder, output, title, fps, start, drop=False):
     require(not output.exists(), f"Output already exists: {output}")
-    require(fps in (24, 25, 30, 48, 50, 60) and start >= 0, "Use an integer non-drop timecode rate and a nonnegative start")
+    rates = {str(n): (n, 1, n) for n in (24, 25, 30, 48, 50, 60)}
+    rates.update({"24000/1001": (24000, 1001, 24),
+                  "30000/1001": (30000, 1001, 30),
+                  "60000/1001": (60000, 1001, 60)})
+    key = str(fps)
+    require(key in rates and start >= 0, "Use a supported picture rate and a nonnegative start")
+    require(not drop or key in ("30000/1001", "60000/1001"),
+            "Drop-frame requires 30000/1001 or 60000/1001")
+    numerator, denominator, nominal = rates[key]
     stems = input_stems(folder)
     frames, cues = wave_info(stems[0][2])
     for _, _, path in stems[1:]:
@@ -193,10 +202,12 @@ def pack(folder, output, title, fps, start):
                         sound.segment.components.append(master.create_source_clip(master_slot.slot_id, start=a, length=b-a))
                     sound.segment.length = frames
                     source.unlink()
-            timecode = top.create_timeline_slot(fps)
+            timecode = top.create_timeline_slot(f"{numerator}/{denominator}")
             timecode.name = "TC1"
             timecode["PhysicalTrackNumber"].value = 1
-            timecode.segment = file.create.Timecode(fps, drop=False, length=(frames * fps + RATE - 1) // RATE)
+            divisor = RATE * denominator
+            picture_frames = (frames * numerator + divisor - 1) // divisor
+            timecode.segment = file.create.Timecode(nominal, drop=drop, length=picture_frames)
             timecode.segment.start = start
             if cues:
                 slot = file.create.EventMobSlot(timecode.slot_id + 1, "Studio markers")
@@ -290,15 +301,16 @@ if __name__ == "__main__":
     add.add_argument("folder", type=Path)
     add.add_argument("aaf", type=Path)
     add.add_argument("--title", help="AAF composition name (default: input folder)")
-    add.add_argument("--fps", type=int, default=30)
-    add.add_argument("--start-frame", type=int, default=0, help="Absolute non-drop record start in picture frames")
+    add.add_argument("--fps", default="30", help="Picture rate (24/25/30/48/50/60, or 24000/1001, 30000/1001, 60000/1001)")
+    add.add_argument("--drop-frame", action="store_true", help="Drop-frame numbering at 30000/1001 or 60000/1001")
+    add.add_argument("--start-frame", type=int, default=0, help="Absolute picture frame index, not a timecode label")
     get = sub.add_parser("unpack", help="Restore paired stereo stems from this adapter's AAF")
     get.add_argument("aaf", type=Path)
     get.add_argument("folder", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "pack":
-            count, length = pack(args.folder, args.aaf, args.title or args.folder.name, args.fps, args.start_frame)
+            count, length = pack(args.folder, args.aaf, args.title or args.folder.name, args.fps, args.start_frame, args.drop_frame)
         else:
             count, length = unpack(args.aaf, args.folder)
     except (OSError, ValueError, EOFError, AAFError, wave.Error, struct.error) as exc:
