@@ -31,8 +31,8 @@ public struct LaunchReport: Sendable, Equatable {
     /// The clip the state is about; nil for a stop or the arrangement.
     public let clip: ClipID?
     public let state: State
-    /// For `queued`, the tick the render thread will launch it on, fixed when it was queued (the
-    /// boundary of the quantum then); 0 for every other state.
+    /// Queued reports give the intended boundary. Playing reports carry the actual origin,
+    /// which can be the loop entry after a wrap. Other states use zero.
     public var tick: Tick = 0
 }
 

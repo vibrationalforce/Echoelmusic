@@ -47,6 +47,72 @@ final class ArrangingTests: XCTestCase {
         XCTAssertNil(Arranging.tap(on: try XCTUnwrap(p.track(track)), at: 0, signature: .common))
     }
 
+    func testAppendCreatesAnIndependentPhraseInOneUndoStepWithoutAnyScene() async throws {
+        var (p, track, first) = try project(clipBars: 1)
+        try Command.placeClip(track: track, id: PlacementID(), clip: first, start: 17).apply(to: &p)
+        try Command.setTimeSignatureChange(at: 2 * bar, TimeSignature(7, 8)).apply(to: &p)
+        let phrase = try XCTUnwrap(Arranging.appendClip(nil, to: track, in: p))
+        XCTAssertNotEqual(first, phrase.clip)
+        let before = p
+        let start = 2 * bar
+        try await MainActor.run {
+            let store = ProjectStore(project: before)
+            try store.perform(phrase.commands, title: "New Clip")
+            XCTAssertEqual(store.project.track(track)?.placements.last?.start, start)
+            XCTAssertEqual(store.project.clip(phrase.clip)?.length, 4 * MusicalTime.ticksPerBar(TimeSignature(7, 8)))
+            XCTAssertEqual(store.project.scenes, before.scenes)
+            XCTAssertEqual(store.project.track(track)?.slots, before.track(track)?.slots)
+            store.undo()
+            XCTAssertEqual(store.project, before)
+        }
+    }
+
+    func testAppendLinksOnlyTheChosenClipAndRejectsMissingClipsOrInsufficientRoom() throws {
+        var (p, track, first) = try project()
+        let second = ClipID()
+        try Command.createClip(track: track, id: second, name: "B", length: bar).apply(to: &p)
+        try Command.placeClip(track: track, id: PlacementID(), clip: first, start: 0).apply(to: &p)
+        let linked = try XCTUnwrap(Arranging.appendClip(second, to: track, in: p))
+        for command in linked.commands { try command.apply(to: &p) }
+        XCTAssertEqual(p.track(track)?.placements.map(\.clip), [first, second])
+        XCTAssertEqual(p.track(track)?.placements.last?.start, 2 * bar)
+        XCTAssertEqual(p.track(track)?.clips.count, 2)
+        XCTAssertNil(Arranging.appendClip(ClipID(), to: track, in: p))
+        try Command.placeClip(track: track, id: PlacementID(), clip: second,
+                              start: MusicalTime.maximumTick - bar).apply(to: &p)
+        XCTAssertNil(Arranging.appendClip(nil, to: track, in: p))
+        XCTAssertNil(Arranging.appendClip(first, to: track, in: p))
+    }
+
+    func testLoopTheSelectedPlacementUsesItsOwnPositionAndCurrentMeter() throws {
+        var (p, track, clip) = try project(clipBars: 1)
+        let chosen = PlacementID()
+        try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &p)
+        try Command.placeClip(track: track, id: chosen, clip: clip, start: bar).apply(to: &p)
+        try Command.setTimeSignatureChange(at: 2 * bar, TimeSignature(7, 8)).apply(to: &p)
+        let target = Arranging.LoopBlock.placement(chosen)
+        XCTAssertEqual(target.bars(on: track, in: p), bar..<(2 * bar))
+        try Command.movePlacement(track: track, chosen, start: bar + 1).apply(to: &p)
+        XCTAssertEqual(target.bars(on: track, in: p), bar..<p.meterMap.tick(ofBar: 3))
+        try Command.removePlacement(track: track, chosen).apply(to: &p)
+        XCTAssertNil(target.bars(on: track, in: p))
+    }
+
+    func testLoopTheSelectedAudioRegionUsesFileDurationAndNeverCreatesAClip() throws {
+        var p = Project()
+        let track = TrackID(), region = RegionID()
+        let file = MediaFile(name: "Take", path: "Media/take.wav", frameCount: 48_000, sampleRate: 48_000)
+        try Command.addTrack(id: track, name: "Audio", kind: .audio, index: nil).apply(to: &p)
+        try Command.addMedia(file).apply(to: &p)
+        try Command.placeAudio(track: track, id: region, media: file.id, start: 2 * bar - 300).apply(to: &p)
+        let target = Arranging.LoopBlock.region(region)
+        XCTAssertEqual(target.bars(on: track, in: p), bar..<(3 * bar))
+        XCTAssertNil(target.bars(on: TrackID(), in: p))
+        XCTAssertNil(Arranging.appendClip(nil, to: track, in: p))
+        try Command.removeRegion(track: track, region).apply(to: &p)
+        XCTAssertNil(target.bars(on: track, in: p))
+    }
+
     func testTheTopmostPlacementIsHit() throws {
         var (p, track, clip) = try project()
         let first = PlacementID(), second = PlacementID()

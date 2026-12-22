@@ -2170,7 +2170,10 @@ final class AudioEngine {
     /// Every track the session took over plays its arrangement again.
     func backToArrangement() {
         guard let core else { return }
-        for track in session.detached { if let slot = slots.slots[track] { core.launch(slot: slot, .backToArrangement) } }
+        drainLaunchReports()
+        for track in session.detached.union(session.queued.keys) {
+            if let slot = slots.slots[track] { core.launch(slot: slot, .backToArrangement) }
+        }
     }
 
     /// Bar, beat, or none: how long a launch waits.

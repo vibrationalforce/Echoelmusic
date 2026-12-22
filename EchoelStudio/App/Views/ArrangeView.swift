@@ -77,7 +77,7 @@ struct ArrangeView: View {
                            laneWidth: laneWidth, files: files, hits: hits)
             }
             if project.tracks.isEmpty {
-                Text("Add a track on the Tracks page to start arranging.")
+                Text("Add a track below. Tap an empty bar to create a clip or import a file.")
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.Color.textSecondary)
                     .padding(Theme.Space.l)
@@ -241,7 +241,8 @@ struct ArrangeView: View {
             MarkerAddButton(compact: true)
             modulationToggle
             followToggle
-            Spacer()
+            Spacer(minLength: 0)
+            ArrangeTrackTools()
         }
         .padding(.horizontal, Theme.Space.s)
         .background(Theme.Color.surface)
@@ -321,17 +322,123 @@ struct ArrangeView: View {
         }
             .contextMenu { trackMenu(track, showsHits: showsHits) }
             .accessibilityLabel(track.name)
+            .accessibilityActions {
+                if playable {
+                    Button("New Clip at End") { append(nil, to: track.id) }
+                    ForEach(track.clips) { clip in
+                        Button("Link \(clip.name) at End") { append(clip.id, to: track.id) }
+                    }
+                }
+                if track.kind != .video {
+                    Button("Effects") { router.sheet = .effects(track.id) }
+                }
+            }
             .accessibilityAction(named: "Rename Track") { router.sheet = .rename(.track(track.id)) }
     }
 
     @ViewBuilder private func trackMenu(_ track: Track, showsHits: Bool) -> some View {
+        if track.kind == .instrument {
+            Button("New Clip at End", systemImage: "plus.square") { append(nil, to: track.id) }
+                .disabled(!canEditLoop)
+            if !track.clips.isEmpty {
+                Menu("Link Clip at End", systemImage: "link") {
+                    ForEach(track.clips) { clip in
+                        Button(clip.name) { append(clip.id, to: track.id) }
+                    }
+                }
+                .disabled(!canEditLoop)
+            }
+        }
         Button("Rename Track…", systemImage: "pencil") { router.sheet = .rename(.track(track.id)) }
+        if track.kind != .video {
+            Button("Effects…", systemImage: "slider.horizontal.3") { router.sheet = .effects(track.id) }
+        }
         SnapPicker(snap: $snap)
         if track.kind == .video, showsHits {
             Toggle("Snap to Hits", systemImage: "scope", isOn: $snapsToHits)
         }
         AutomateMenu(owner: .track(track.id))
         ModulateMenu(owner: .track(track.id))
+    }
+
+    private func append(_ existing: ClipID?, to track: TrackID) {
+        guard canEditLoop, !contacts.blocksEdits else {
+            return ArrangeSpeech.say("Finish recording, exporting or zooming before adding a clip.")
+        }
+        guard let edit = Arranging.appendClip(existing, to: track, in: store.project) else {
+            return ArrangeSpeech.say("Clip unavailable or too close to the end of the timeline.")
+        }
+        guard documents.attempt(edit.commands, title: existing == nil ? "New Clip" : "Link Clip") else { return }
+        if existing == nil {
+            open(track, edit.clip)
+        } else {
+            ArrangeSpeech.say("Linked at " + ArrangeSpeech.position(edit.start, meter: store.project.meterMap))
+        }
+    }
+}
+
+/// Changing tabs never changes the sound. Show the explicit handoff only while a
+/// Session launch is pending or a track is detached, including a stopped Session clip.
+private struct ArrangeTrackTools: View {
+    @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(DocumentController.self) private var documents
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let overridden = !engine.session.detached.isEmpty || !engine.session.queued.isEmpty
+        if overridden {
+            Button { engine.backToArrangement() } label: {
+                ViewThatFits(in: .horizontal) {
+                    Label("Back to Arrangement", systemImage: "arrow.uturn.backward.circle").fixedSize()
+                    Label("Arrange", systemImage: "arrow.uturn.backward.circle").fixedSize()
+                    Image(systemName: "arrow.uturn.backward.circle")
+                }
+            }
+            .buttonStyle(ToolButtonStyle(isActive: true))
+            .accessibilityLabel("Back to Arrangement")
+            .accessibilityHint("Cancels queued clips and returns Session tracks to the timeline without stopping playback.")
+        }
+        if overridden || typeSize.isAccessibilitySize {
+            AddTrackMenu().labelStyle(.iconOnly)
+                .frame(width: Theme.Size.touch)
+                .accessibilityLabel("Add Track")
+                .disabled(recording.isRecording || documents.isExporting)
+        } else {
+            AddTrackMenu()
+                .frame(maxWidth: 180)
+                .disabled(recording.isRecording || documents.isExporting)
+        }
+    }
+}
+
+/// The same command for a held block and its VoiceOver actions. It changes only
+/// the transport's temporary loop, never the material or the Session overrides.
+private struct ArrangeBlockLoopButton: View {
+    @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
+    @Environment(RecordController.self) private var recording
+    @Environment(DocumentController.self) private var documents
+    let target: Arranging.LoopBlock
+    let track: TrackID
+
+    private var editable: Bool {
+        TimelineGeometry.mayLocate(recording: recording.isRecording, exporting: documents.isExporting)
+    }
+
+    var body: some View {
+        let generation = store.documentGeneration
+        Button("Loop These Bars", systemImage: "repeat") {
+            guard editable, generation == store.documentGeneration,
+                  let range = target.bars(on: track, in: store.project) else { return }
+            let meter = store.project.meterMap
+            engine.selectArrangementLoop(range, meter: meter, source: "block")
+            let first = meter.bar(at: range.lowerBound) + 1
+            let last = meter.bar(at: range.upperBound - 1) + 1
+            let bars = first == last ? "bar \(first)" : "bars \(first) to \(last)"
+            ArrangeSpeech.say(engine.timecodeRuns ? "Loop \(bars) after timecode stops" : "Loop \(bars)")
+        }
+        .disabled(!editable)
     }
 }
 
@@ -1043,15 +1150,16 @@ private struct ArrangeLane: View {
         }
     }
 
-    /// A track's first clip: four empty bars, placed where the tap fell.
+    /// A track's first clip: four empty bars, ready to edit where the tap fell.
     private func createClip(at start: Tick) {
         guard track.kind == .instrument else { return }
         let clip = ClipID()
-        documents.attempt([
+        let added = documents.attempt([
             .createClip(track: track.id, id: clip, name: track.nextClipName(),
                         length: Swift.max(Arranging.ticks(movingBars: 4, from: start, meter: meter), 1)),
             .placeClip(track: track.id, id: PlacementID(), clip: clip, start: start),
         ], title: "New Clip")
+        if added { open(track.id, clip) }
     }
 }
 
@@ -1327,6 +1435,7 @@ private struct PlacementBlock: View {
 
     private func loopActions(_ view: some View) -> some View {
         view
+            .accessibilityActions { ArrangeBlockLoopButton(target: .placement(placement.id), track: track.id) }
             .accessibilityAction(named: "Loop One Bar Longer") { loopBy(bars: 1) }
             .accessibilityAction(named: "Loop One Bar Shorter") { loopBy(bars: -1) }
             .accessibilityAction(named: "Loop to Playhead") { loopToPlayhead() }
@@ -1371,6 +1480,7 @@ private struct PlacementBlock: View {
     /// The hold menu, apart from the block so each expression stays small enough to type-check.
     @ViewBuilder private var menu: some View {
         Button("Edit Notes", systemImage: "pianokeys") { open(track.id, clip.id) }
+        ArrangeBlockLoopButton(target: .placement(placement.id), track: track.id)
         if nextHit != nil {
             Button("Place at Next Hit", systemImage: "arrow.right.to.line") { placeAtNextHit() }
         }
@@ -1760,6 +1870,7 @@ private struct RegionBlock: View {
 
     /// The hold menu, apart from the block so each expression stays small enough to type-check.
     @ViewBuilder private var menu: some View {
+        ArrangeBlockLoopButton(target: .region(region.id), track: track.id)
         if nextHit != nil {
             Button("Place at Next Hit", systemImage: "arrow.right.to.line") { placeAtNextHit() }
         }
@@ -1836,6 +1947,7 @@ private struct RegionBlock: View {
 
     private func editActions(_ view: some View) -> some View {
         view
+            .accessibilityActions { ArrangeBlockLoopButton(target: .region(region.id), track: track.id) }
             .accessibilityAction(named: "Fades, Gain and Warp") { editFades() }
             .accessibilityAction(named: "Pitch and Texture") { editPitchTexture() }
             .accessibilityAction(named: "Duplicate") { duplicate() }

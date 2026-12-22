@@ -27,7 +27,7 @@ struct SessionView: View {
                 VStack(alignment: .leading, spacing: Theme.Space.hairline * canvas.scale.y) {
                     // Nothing to launch yet says where to start, as Arrange does (audit 2026-11-19, UX #15).
                     if tracks.isEmpty {
-                        Text("Add an instrument or audio track on the Tracks page to launch clips here.")
+                        Text("Add an instrument or audio track to launch clips here.")
                             .font(Theme.Font.body)
                             .foregroundStyle(Theme.Color.textSecondary)
                             .padding(Theme.Space.l)
@@ -36,7 +36,10 @@ struct SessionView: View {
                     ForEach(store.project.scenes) { scene in
                         row(scene, tracks)
                     }
-                    addScene
+                    HStack(spacing: Theme.Space.s) {
+                        addScene
+                        AddTrackMenu().frame(width: 144).padding(.top, Theme.Space.s)
+                    }
                 }
                 .padding(Theme.Space.s)
             }
@@ -97,6 +100,7 @@ struct SessionTrackHeader: View {
 
     var body: some View {
         let isPlaying = engine.session.playing[track.id] != nil
+        let isQueued = engine.session.queued[track.id] != nil
         HStack(spacing: Theme.Space.xs) {
             RoundedRectangle(cornerRadius: Theme.Radius.small)
                 .fill(Theme.Color.track(track.colorIndex))
@@ -111,9 +115,9 @@ struct SessionTrackHeader: View {
             Button { if !contacts.blocksEdits { engine.stopClip(on: track.id) } } label: { Image(systemName: "stop.fill") }
                 // A clip sounds on this track: the glyph turns green, as Play's does.
                 .buttonStyle(ToolButtonStyle(isRunning: isPlaying))
-                .disabled(!isPlaying)
-                .accessibilityLabel("Stop Clip on \(track.name)")
-                .accessibilityAction { if isPlaying { engine.stopClip(on: track.id) } }
+                .disabled(!isPlaying && !isQueued)
+                .accessibilityLabel(isQueued && !isPlaying ? "Cancel launch on \(track.name)" : "Stop clip on \(track.name)")
+                .accessibilityAction { if isPlaying || isQueued { engine.stopClip(on: track.id) } }
         }
         .padding(.horizontal, Theme.Space.xs)
         .frame(width: SessionView.columnWidth * zoom.x)
@@ -197,21 +201,26 @@ struct SessionCell: View {
         let isQueued = engine.session.queued[track.id] == clip.id
         let color = Theme.Color.track(track.colorIndex)
         return Button { if !contacts.blocksEdits { engine.launch(clip.id, on: track.id) } } label: {
-            HStack(spacing: Theme.Space.xs) {
-                Image(systemName: clip.audio != nil ? "waveform" : isPlaying ? "play.fill" : "play")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(isPlaying ? Theme.Color.play : Theme.Color.textSecondary)
-                Text(clip.name)
-                    .font(Theme.Font.label)
-                    .foregroundStyle(Theme.Color.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-                // What is left until it starts, its own leaf: only it reads the playhead.
-                if isQueued, let launch = engine.session.launchTicks[track.id] {
-                    LaunchCountdownLabel(launch: launch)
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                HStack(spacing: Theme.Space.xs) {
+                    Image(systemName: isPlaying ? "play.fill" : clip.audio != nil ? "waveform" : "play")
+                        .font(Theme.Font.caption)
+                        .foregroundStyle(isPlaying ? Theme.Color.play : Theme.Color.textSecondary)
+                    Text(clip.name)
+                        .font(Theme.Font.label)
+                        .foregroundStyle(Theme.Color.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                    if isQueued, let launch = engine.session.launchTicks[track.id] {
+                        LaunchCountdownLabel(launch: launch)
+                    }
+                }
+                if isPlaying, let origin = engine.session.playingSince[track.id] {
+                    SessionLoopStrip(origin: origin, length: clip.length, meter: store.project.clipMeter(clip.id))
                 }
             }
+            .dynamicTypeSize(...Theme.Accessibility.denseStripLimit)
             .padding(.horizontal, Theme.Space.s)
             .frame(width: SessionView.columnWidth * zoom.x, height: Theme.Size.trackRowHeight * zoom.y)
             .background(color.opacity(isPlaying ? 0.45 : 0.22))
@@ -239,10 +248,16 @@ struct SessionCell: View {
             }
         }
         .accessibilityLabel("\(clip.name) on \(track.name)")
-        .accessibilityValue(isPlaying ? "Playing" : isQueued ? "Starts on the next bar" : "Stopped")
+        .accessibilityValue(isPlaying ? (isQueued ? "Playing, restart queued" : "Playing") : isQueued ? "Queued" : "Stopped")
         .accessibilityHint("Launches the clip.")
         .accessibilityAction { engine.launch(clip.id, on: track.id) }
         .accessibilityActions {
+            if isPlaying {
+                Button("Read Loop Position") { readPosition(clip) }
+            }
+            if isPlaying || isQueued {
+                Button(isPlaying ? "Stop Clip" : "Cancel Launch") { engine.stopClip(on: track.id) }
+            }
             if clip.audio == nil {
                 Button("Edit Notes") { open(track.id, clip.id) }
             } else {
@@ -251,6 +266,15 @@ struct SessionCell: View {
             Button("Rename Clip") { router.sheet = .rename(.clip(clip.id)) }
             Button("Delete Clip Everywhere") { documents.attempt(.deleteClip(clip.id)) }
         }
+    }
+
+    private func readPosition(_ clip: Clip) {
+        guard engine.isPlaying, engine.session.playing[track.id] == clip.id,
+              let origin = engine.session.playingSince[track.id],
+              let point = SessionLoopPosition(heard: engine.heardTick(in: store.project), origin: origin,
+                                              length: clip.length, meter: store.project.clipMeter(clip.id)) else { return }
+        let text = "Bar \(point.bar) of \(point.bars), beat \(point.beat)"
+        Theme.Accessibility.announce(Announcement(text, priority: .normal))
     }
 
     /// An audio clip's loop, in whole bars.
@@ -303,6 +327,49 @@ struct SessionCell: View {
                                .setSlot(track: track.id, scene: scene.id, clip: clip)], title: "New Clip")
             open(track.id, clip)
         } catch {}
+    }
+}
+
+/// Only an active clip polls the latency-corrected clock. No timers in the grid, no
+/// document writes and no automatic speech on each beat. The button owns VoiceOver.
+private struct SessionLoopStrip: View {
+    @Environment(ProjectStore.self) private var store
+    @Environment(AudioEngine.self) private var engine
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let origin: Tick
+    let length: Tick
+    let meter: MeterMap
+
+    var body: some View {
+        if engine.isPlaying {
+            ForegroundTimeline(.periodic(from: .now, by: reduceMotion ? 0.25 : 1.0 / 24)) { _ in
+                if let point = SessionLoopPosition(heard: engine.heardTick(in: store.project), origin: origin,
+                                                   length: length, meter: meter) {
+                    HStack(spacing: Theme.Space.xs) {
+                        Text("\(point.bar).\(point.beat)")
+                            .font(Theme.Font.caption.monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        if reduceMotion {
+                            Text(point.bars == 1 ? "of 1 bar" : "of \(point.bars) bars").font(Theme.Font.caption).lineLimit(1)
+                        } else {
+                            GeometryReader { area in
+                                Capsule().fill(Theme.Color.text.opacity(0.28))
+                                    .overlay(alignment: .leading) {
+                                        Capsule().fill(Theme.Color.text)
+                                            .frame(width: area.size.width * CGFloat(point.fraction))
+                                    }
+                            }
+                            .frame(height: 4)
+                        }
+                    }
+                    .foregroundStyle(Theme.Color.text)
+                }
+            }
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            .transaction { $0.animation = nil }
+        }
     }
 }
 
@@ -376,10 +443,11 @@ struct SessionFooter: View {
         Group {
             Button("Stop All", systemImage: "stop.fill") { engine.stopAllClips() }
                 .buttonStyle(ToolButtonStyle())
-                .disabled(engine.session.playing.isEmpty)
+                .disabled(engine.session.playing.isEmpty && engine.session.queued.isEmpty)
             Button("Back to Arrangement", systemImage: "arrow.uturn.backward.circle") { engine.backToArrangement() }
                 .buttonStyle(ToolButtonStyle(isActive: !engine.session.detached.isEmpty))
-                .disabled(engine.session.detached.isEmpty)
+                .disabled(engine.session.detached.isEmpty && engine.session.queued.isEmpty)
+                .accessibilityHint("Cancels queued clips and returns Session tracks to the timeline without stopping playback.")
         }
     }
 
