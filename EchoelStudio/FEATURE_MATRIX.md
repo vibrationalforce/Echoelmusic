@@ -2,9 +2,11 @@
 
 <!-- GENERATED from FEATURE_MATRIX.json by Support/CI/feature_matrix_views.py — do not edit by hand. -->
 
+**22 December 2026 · iPhone.** [10105 is VALID for internal testing](https://github.com/vibrationalforce/Echoelmusic/actions/runs/50901720433/job/157204572168). The [next candidate](https://github.com/vibrationalforce/Echoelmusic/commit/f699c09fced1a6886f735566eb291a5ed8b7a955) adds per-clip position, Arrange Only, direct track creation and loop selection. ST-014 and ST-019 have new package checks. Test on a phone with VoiceOver, Reduce Motion and external audio before reporting a performance result. The remaining rows retain their historical evidence.
+
 **[Product vision and release decisions](PRODUCT_VISION.md)** · Draft #637. The latest bar-loop, live mapping and camera recovery policies passed local Core tests at `2de4dbde5`. The app controls and physical signal path still need Apple verification. Earlier candidate results below keep their original scope.
 
-**Snapshot 2026-12-12.** An evidence register for musicians and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.
+**Baseline 2026-12-12.** An evidence register for musicians and reviewers, not an App Store claim and not an assertion that the features work. The machine-readable source is [FEATURE_MATRIX.json](FEATURE_MATRIX.json); this page is generated from it by `Support/CI/feature_matrix_views.py`, and `Support/CI/check_feature_matrix.py` fails when the two differ.
 
 [Product and release audit](PRODUCT_RELEASE_AUDIT_2026-12-12.md) covers the native code at `9d4bc335` and the [public site](https://echoelmusic.com/) at `5a33237f`. Historical device and source states below retain their original scope.
 
@@ -35,10 +37,10 @@ Every action is described in six dimensions. The states and their counts below a
 | State | Meaning | Rows |
 |---|---|---:|
 | `ENTRY_PINNED` | A reachable UI entry, the canonical action path and behaviour tests were read in code. | 19 |
-| `ENTRY_PARTIAL` | An entry exists, but part of the action or its tests is missing. | 44 |
+| `ENTRY_PARTIAL` | An entry exists, but part of the action or its tests is missing. | 45 |
 | `DOOR_FOUND` | A door the musician can use was found in the referenced source: the title of a visible control, a Shortcuts action title, a VoiceOver action or a keyboard shortcut (file:line in the row). The path from it to the song and its tests is not traced. | 54 |
 | `NO_ENTRY` | No entry point found for the musician action. | 5 |
-| `NOT_TRACED` | The entry path has not been traced yet. Not a negative result. | 74 |
+| `NOT_TRACED` | The entry path has not been traced yet. Not a negative result. | 73 |
 
 ### Automated tests (`automated_tests`)
 
@@ -48,10 +50,10 @@ Every action is described in six dimensions. The states and their counts below a
 | `TESTS_NOT_RESOLVED` | A test was named in the entry pin but no test class could be resolved to a file on the candidate. | 1 |
 | `CI_FAILING` | A CI job covering this action failed on an earlier candidate; see release blockers. | 5 |
 | `CI_PASS_EARLIER_CANDIDATE` | CI passed on an earlier candidate; not re-run on #601 for this action. | 4 |
-| `NOT_TRACED` | No named test was traced to this action. | 125 |
+| `NOT_TRACED` | No named test was traced to this action. | 124 |
 | `BROWSER_ROUNDTRIP_PASS` | Chromium, Firefox and WebKit each passed the offline mixer fixture on the referenced PR revision. | 1 |
 | `BROWSER_ACTION_PASS` | A browser exercised the listed musician action on local release-candidate files. Provider boundaries may use intercepted responses and are described in the row. | 7 |
-| `LOCAL_PACKAGE_PASS` | Named Swift package tests passed on Linux on the stated product source. Native app UI and Apple hardware require separate acceptance. | 7 |
+| `LOCAL_PACKAGE_PASS` | Named Swift package tests passed on Linux on the stated product source. Native app UI and Apple hardware require separate acceptance. | 8 |
 | `NATIVE_TEST_PENDING` | The executable acceptance test exists and still needs an Apple runner result on the named source. | 1 |
 
 ### Independent validation (`independent_validation`)
@@ -184,7 +186,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 | ID | Musician action / feature | Impl. | Integr. | Tests | Indep. | Device / host | Distr. | Evidence | Source |
 |---|---|---|---|---|---|---|---|---|---|
-| ST-014 | **Arrangement, Session, clips, scenes** — Arrange und Session öffnen, Clips/Szenen bearbeiten, speichern, schließen und wieder öffnen | `OWNER_PATH_ON_MAIN` | `NOT_TRACED` | `NOT_TRACED` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
+| ST-014 | **Arrangement, Session, clips, scenes** — In Arrange Spuren anlegen und Clips platzieren, in Session die Position jedes Loops lesen und zur Timeline zurückkehren | `OWNER_PATH_ON_MAIN` | `ENTRY_PARTIAL` | `LOCAL_PACKAGE_PASS` | `NONE` | `PARTIAL_EARLIER_BUILD` | `OWNER_PATH_IN_UPLOADED_BUILD` | `SOURCE_CANDIDATE` | [pr563](https://github.com/vibrationalforce/Echoelmusic/pull/563) |
 | ST-019 | **Loop points and tempo following** — Takt 5 bis 8 ohne Ziehen wiederholen und einen Clip im Songtempo abspielen | `OWNER_PATH_ON_MAIN` | `ENTRY_PINNED` | `LOCAL_PACKAGE_PASS` | `NONE` | `PARTIAL_EARLIER_BUILD` | `FIX_NOT_IN_BUILD` | `SOURCE_CANDIDATE` | [pr561](https://github.com/vibrationalforce/Echoelmusic/pull/561) |
 
 ### audio (2)
@@ -564,7 +566,7 @@ Columns: the six dimensions, then the legacy evidence label and the branch the e
 
 Rows ST-001 to ST-130 were read on the #569 tree, which #601 contains: PINNED = a reachable UI entry and behaviour tests exist; PARTIAL = part of the action is missing or untested; NOT_FOUND = no entry point. Rows from ST-131 on were added on 2026-12-09 from the #601 tree and carry DOOR_ONLY: a door was found, nothing behind it was traced. A pin is not a replay, not CI on that tree and not a device result. SoundPanel line numbers and DOOR_ONLY references in StudioView and EffectsView follow the current source. Historical revisions and test results remain tied to their original scope.
 
-Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
+Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 
 - ST-001 `PINNED` — entry=App/Views/SoundPanel.swift:266 engine picker, App/Instrument/InstrumentSurface.swift:272 path=ParameterWriter.swift:56 store.perform(.setParameter) tests=SynthKernelTests testEveryStoredEngineIndexPlaysItsEngine, SynthEngineTests testEveryEngineSoundsAndStaysFinite, InstrumentPathTests. World Rhythms is a separate sampler draft. Open Sound → Drums or Sampler → World Rhythms (App/Views/SoundPanel.swift:103). In WorldRhythmView, preview a cycle, add a new eight-pad kit or append notes to an existing sampler. WorldRhythmTests, WorldPercussionTests, WorldKitTests, WorldKitExpressionTests and WorldRhythmRenderTests cover parts of this path. Earlier CI, device and upload results exclude this draft.
 - ST-002 `PARTIAL` — entry=App/Views/SoundPanel.swift:247 preset menu path=.loadInstrumentPreset tests=BassLineTests, InstrumentTests; no own-preset save for built-in synth, no save/recall test
@@ -574,10 +576,11 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-009 `PARTIAL` — entry=App/Views/EffectsView.swift:254 add, :210 bypass tests=GranularFreezeKernelTests, MultibandLimiterKernelTests, StoredNamesTests, InsertTests no audible bypass test, no freeze state reload test
 - ST-010 `PINNED` — entry=StandardEffectPanel.swift:110/136 Use Song Key path=writer.setGroup tests=EffectKernelTests, PitchCorrectorTests, HarmonizerTests, HarmonyStyleTests; StandardEffectUnitTests (song key through the host) runs only in the macOS EchoelHostTests
 - ST-013 `PARTIAL` — entry=App/Views/EffectsView.swift:32, App/Views/EffectsView.swift:59 tests=ConvolutionRenderTests renders only in export and Bake Effects, never live
+- ST-014 `PARTIAL` — App/Views/ArrangeView.swift:344 Link Clip at End → Arranging.appendClip → DocumentController.attempt. App/Views/SessionView.swift:256 Read Loop Position → SessionLoopPosition using LaunchReport.tick and heardTick. Physical play, return, save and reopen.
 - ST-016 `PARTIAL` — entry=StudioView.swift:1073 record path=RecordController.record tests=RecordingTests, LoopRecordingTests, TakeCompTests, CountInTests; no audio punch-in/out range (NOT_FOUND), no record-while-playing test; the named tests do not test punch-in
 - ST-017 `PINNED` — entry=StudioView.swift:2038/2042 MIDI 2.0 (UMP) toggles path=MIDIInput -> RecordController -> keepMPEPerformance tests=MIDI2PerformanceTests, MPEPerformanceTests, UMPTests, MPELiveThruTests, MPEZoneTests
 - ST-018 `PARTIAL` — entry=App/Views/ClipEditorView.swift:611 Lasso tests=NoteSelectionTests, NoteEditingTests, StepEditingTests, AutomationTests, AutomationPointEditsTests keyboard bindings untested
-- ST-019 `PINNED` — entry=App/Views/SessionView.swift:230 Loop Points -> LoopPointsView.swift:143 path=documents.attempt "Change Loop Points" tests=LoopPointsTests, ClipWarpTests, AudioClipLoopPointsTests, ClipWarpPlaybackTests
+- ST-019 `PINNED` — entry=App/Views/SessionView.swift:239 Loop Points -> LoopPointsView.swift:143 path=documents.attempt "Change Loop Points" tests=LoopPointsTests, ClipWarpTests, AudioClipLoopPointsTests, ClipWarpPlaybackTests
 - ST-020 `PARTIAL` — entry=App/Views/MixerView.swift:37/130 path=ParameterWriter tests=SendTests, EngineCoreTests, StemRenderTests, DelayCompensationTests, MixModulationTests reset action and master fader audio change untested
 - ST-021 `PARTIAL` — entry=StudioView.swift:1608 Export WAV, :1625 Export Stems, :1629 Export MIDI tests=ExportTests loudness and true peak not decoded by an independent tool
 - ST-022 `PARTIAL` — entry=StudioView.swift:1608 Export WAV, :1625 Export Stems, ArrangeView Bake path=DocumentController.exportWAV, bakeEffects :2678 -> RegionBake.render tests=ExportTests, RegionBakeTests, RegionBakingTests no reopen-baked sample equality; no freeze action
@@ -649,11 +652,11 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 31, PINNED 13, PINNED_CORE 6.
 - ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:107, App/Views/TakeLanesView.swift:106 path from this door to store.perform and its tests not traced
 - ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:678 Loop toggle plus Record; path to store.perform and its tests not traced
 - ST-157 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163 path from this door to store.perform and its tests not traced
-- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:331 path from this door to store.perform and its tests not traced
-- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:809, App/Views/ArrangeView.swift:882 path from this door to store.perform and its tests not traced
-- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:268 path from this door to store.perform and its tests not traced
-- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1385, App/Views/ArrangeView.swift:1389 path from this door to store.perform and its tests not traced
-- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1772 path from this door to store.perform and its tests not traced
+- ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:358 path from this door to store.perform and its tests not traced
+- ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:916, App/Views/ArrangeView.swift:989 path from this door to store.perform and its tests not traced
+- ST-160 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:269 path from this door to store.perform and its tests not traced
+- ST-161 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1495, App/Views/ArrangeView.swift:1499 path from this door to store.perform and its tests not traced
+- ST-162 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:1883 path from this door to store.perform and its tests not traced
 - ST-163 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:265, App/Views/MediaBrowserView.swift:93 path from this door to store.perform and its tests not traced
 - ST-164 `DOOR_ONLY` — door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:188, App/Views/SoundPanel.swift:465 SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone.
 - ST-165 `DOOR_ONLY` — door=App/Views/CameraTakeView.swift:90, App/Views/CameraTakeView.swift:116 path from this door to store.perform and its tests not traced

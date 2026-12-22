@@ -2,9 +2,9 @@
 
 <!-- Generated from PLUGIN_FORMAT_MATRIX.json and FEATURE_MATRIX.json. Do not edit by hand. -->
 
-Audit: 2026-12-20. Combined source before ledger refresh: `acb2fb9bc21abaa2029485c94a1aae71ce22157e`. Feature snapshot: 2026-12-12.
+Audit: 2026-12-22. Combined source before ledger refresh: `acb2fb9bc21abaa2029485c94a1aae71ce22157e`. Feature snapshot: 2026-12-22.
 
-Each action has a primary family for planning and follow-up. Website, purchase and accessibility work applies across products. The 20 December review matched 26 moved control references in StudioView and EffectsView to their original controls. All 196 assignments and 45 AU identities are unchanged. Only registered Audio Units have assigned identities. Proposed modules still require implementation and host testing.
+The 22 December review refreshed the Session and Arrange controls. The 196 action assignments and 45 Audio Unit registrations are unchanged. Only registered Audio Units have assigned identities. Proposed modules require separate implementation and host testing.
 
 **Coverage:** 196 existing actions in 42 domains; 4 instruments, 40 effects and one legacy AU identity. All actions mapped exactly once to a primary target family.
 

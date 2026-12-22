@@ -1,13 +1,13 @@
 {
   "schema": "echoelmusic-plugin-format-targets-v1",
-  "audit_date": "2026-12-20",
+  "audit_date": "2026-12-22",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "a440c4ea62300d13fc0cbf670e9a7a1d7ecb6a62",
+    "feature_matrix_blob": "99fc8a9632d0ade154f8681676cb0e146a91021e",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
-    "feature_snapshot": "2026-12-12"
+    "feature_snapshot": "2026-12-22"
   },
-  "note": "Each action has a primary family for planning and follow-up. Website, purchase and accessibility work applies across products. The 20 December review matched 26 moved control references in StudioView and EffectsView to their original controls. All 196 assignments and 45 AU identities are unchanged. Only registered Audio Units have assigned identities. Proposed modules still require implementation and host testing.",
+  "note": "The 22 December review refreshed the Session and Arrange controls. The 196 action assignments and 45 Audio Unit registrations are unchanged. Only registered Audio Units have assigned identities. Proposed modules require separate implementation and host testing.",
   "formats": [
     {
       "id": "AUv3",
