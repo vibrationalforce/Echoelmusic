@@ -85,6 +85,56 @@ final class TimeReadingTests: XCTestCase {
         }
     }
 
+    func testDelayQuarterNoteNeverTrapsAnAccessibilitySwipe() {
+        let delay = 0.001...2.0
+        // At 120 BPM the old two-percent adjustment snaps to the same quarter both ways.
+        for sign in [-1.0, 1.0] {
+            let moved = 0.5 + sign * 0.02 * (delay.upperBound - delay.lowerBound)
+            XCTAssertEqual(ParameterText.nearestNote(to: moved, unit: .seconds, range: delay, bpm: 120), 0.5)
+        }
+        XCTAssertEqual(ParameterText.noteStep(from: 0.5, increment: false, unit: .seconds, range: delay,
+                                               bpm: 120), 0.375)
+        XCTAssertEqual(ParameterText.noteStep(from: 0.5, increment: true, unit: .seconds, range: delay,
+                                               bpm: 120), 2.0 / 3.0)
+    }
+
+    func testEveryRhythmicStepInBothDirectionsIncludingFloatReadback() {
+        let controls: [(ParameterUnit, ClosedRange<Double>)] = [
+            (.seconds, 0.001...2), (.hertz, 0.05...8), (.hertz, 0.1...20), (.hertz, 0...40)
+        ]
+        for (unit, range) in controls {
+            for bpm in [90.0, 120.0, 132.5, 150.0] {
+                let grid = ParameterText.noteGrid(unit: unit, range: range, bpm: bpm)
+                let values = Set(grid.map(\.value) + [range.lowerBound, range.upperBound]).sorted()
+                XCTAssertGreaterThan(values.count, 2)
+                for i in values.indices {
+                    for up in [false, true] {
+                        let j = up ? min(i + 1, values.count - 1) : max(i - 1, 0)
+                        let exact = ParameterText.noteStep(from: values[i], increment: up, unit: unit,
+                                                          range: range, bpm: bpm)
+                        XCTAssertEqual(exact, values[j])
+                        let sample = Float(values[i])
+                        let shown = FloatReading.value(up ? sample.nextDown : sample.nextUp)
+                        let readBack = ParameterText.noteStep(from: shown, increment: up, unit: unit,
+                                                             range: range, bpm: bpm, floatBacked: true)
+                        XCTAssertEqual(readBack, values[j])
+                    }
+                }
+            }
+        }
+    }
+
+    func testNoteStepFromTypedValueIsDirectionalAndInvalidGridsFallBack() {
+        XCTAssertEqual(ParameterText.noteStep(from: 0.38, increment: true, unit: .seconds,
+                                               range: 0.001...2, bpm: 120), 0.5)
+        XCTAssertEqual(ParameterText.noteStep(from: 0.38, increment: false, unit: .seconds,
+                                               range: 0.001...2, bpm: 120), 0.375)
+        XCTAssertNil(ParameterText.noteStep(from: .nan, increment: true, unit: .seconds, range: 0...2, bpm: 120))
+        XCTAssertNil(ParameterText.noteStep(from: 1, increment: true, unit: .hertz, range: 0...8, bpm: 0))
+        XCTAssertNil(ParameterText.noteStep(from: 0.5, increment: true, unit: .decibel, range: 0...1, bpm: 120))
+        XCTAssertNil(ParameterText.noteStep(from: 12, increment: true, unit: .seconds, range: 10...20, bpm: 120))
+    }
+
     /// Only a rate that keeps time with the song lands on note values when moved; an envelope's
     /// times stay free.
     func testOnlyARateThatKeepsTimeMovesOnNoteValues() {

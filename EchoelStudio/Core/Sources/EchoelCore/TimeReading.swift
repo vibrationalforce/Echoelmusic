@@ -135,6 +135,30 @@ extension ParameterText {
         }
     }
 
+    /// One directional accessibility step in the parameter's own unit. A fixed percentage of
+    /// the travel can snap back to the same note or jump over several. The Hz grid runs in
+    /// reverse, so compare stored values directly. Keep the range ends (including zero) reachable.
+    /// A missing grid lets the caller retain its continuous adjustment.
+    public static func noteStep(from value: Double, increment: Bool, unit: ParameterUnit,
+                                range: ClosedRange<Double>, bpm: Double, floatBacked: Bool = false) -> Double? {
+        guard value.isFinite, range.lowerBound.isFinite, range.upperBound.isFinite else { return nil }
+        let grid = noteGrid(unit: unit, range: range, bpm: bpm)
+        guard !grid.isEmpty else { return nil }
+        // The AU's position conversion and decimal readback can each move a few Float ULPs.
+        // Compare within that uncertainty but always return the original, unrounded note.
+        let current = Swift.min(range.upperBound, Swift.max(value, range.lowerBound))
+        let tolerance = floatBacked ? Double(Float(current).ulp) * Double(2 * FloatReading.steps + 1) : 0
+        var next = increment ? range.upperBound : range.lowerBound
+        for entry in grid {
+            if increment, entry.value > current + tolerance {
+                next = Swift.min(next, entry.value)
+            } else if !increment, entry.value < current - tolerance {
+                next = Swift.max(next, entry.value)
+            }
+        }
+        return next
+    }
+
     /// The note value nearest `value` (by ratio, so 1/8 and 1/4 are as far apart at any tempo), as
     /// the parameter stores it; nil when no note value fits the range. What a moved rhythmic
     /// control writes while the field reads note values.

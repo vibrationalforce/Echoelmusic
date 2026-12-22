@@ -654,9 +654,7 @@ private struct EffectParameterField: View {
         .accessibilityValue(spoken(shown))
         .accessibilityAddTraits(isSwitch ? .isToggle : [])
         .accessibilityAdjustableAction { direction in
-            let step = isSwitch ? 1 : 0.02
-            let moved = Swift.min(Swift.max(place + (direction == .increment ? step : -step), 0), 1)
-            writer.set(address, normalized: self.position(of: self.snapped(self.value(atCurve: moved))), gesture: false)
+            adjust(shown, increment: direction == .increment)
         }
         // VoiceOver's double-tap is the tap's own action — type the value, flip a switch — never the
         // touch double-tap that resets it (W18, the double-tap trap). A switch has nothing to type:
@@ -669,6 +667,19 @@ private struct EffectParameterField: View {
             }
         }
         .midiLearnable(address, title: parameter.title) { timeMenu(shown) }
+    }
+
+    /// Advance exactly one note even where a small movement would snap back to the same one.
+    private func adjust(_ shown: Double, increment: Bool) {
+        if parameter.isRhythmic, TimeReadingSetting.reading(timeReading) == .noteValue, let unit = rhythmUnit,
+           let next = ParameterText.noteStep(from: shown, increment: increment, unit: unit, range: low...high,
+                                             bpm: store.project.tempo, floatBacked: true) {
+            if next != shown { writer.set(address, normalized: position(of: next), gesture: false) }
+            return
+        }
+        let step = isSwitch ? 1.0 : 0.02
+        let moved = Swift.min(Swift.max(curve(of: shown) + (increment ? step : -step), 0), 1)
+        writer.set(address, normalized: position(of: snapped(value(atCurve: moved))), gesture: false)
     }
 
     /// The long-press choices of a time or a slow rate: how such values read, a note value to set,
