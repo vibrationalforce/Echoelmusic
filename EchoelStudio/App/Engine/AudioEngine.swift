@@ -265,13 +265,18 @@ final class AudioEngine {
     /// Stop the previous audition before replacing it. The release belongs to the preview
     /// holder, even if a different live track is chosen while the short note is sounding.
     func audition(track: TrackID, pitch: Int, velocity: Int) {
-        guard Note.pitchRange.contains(pitch), Note.velocityRange.contains(velocity),
+        audition(track: track, pitches: [pitch], velocity: velocity)
+    }
+
+    func audition(track: TrackID, pitches: [Int], velocity: Int, duration: Duration = .milliseconds(210)) {
+        guard (1...3).contains(pitches.count), Set(pitches).count == pitches.count,
+              pitches.allSatisfy(Note.pitchRange.contains), Note.velocityRange.contains(velocity),
               project?.track(track)?.kind == .instrument, canPlay(),
               let slot = slots.slots[track] else { return }
         previewRelease?.cancel()
-        live.preview(slot: slot, pitch: UInt8(pitch), velocity: UInt8(velocity))
+        live.preview(slot: slot, pitches: pitches.map { UInt8($0) }, velocity: UInt8(velocity))
         previewRelease = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
+            do { try await Task.sleep(for: duration) } catch { return }
             self?.stopAudition()
         }
     }
@@ -1603,6 +1608,7 @@ final class AudioEngine {
         // A wireless link a standing word kept unnamed is named now, before the take: Play does not
         // reconfigure a running engine, so no route change would say it.
         hintWirelessOutput()
+        if previewRelease != nil { stopAudition() }
         onPlay?()
         playingWhenServicesLost = false
         if let countIn {

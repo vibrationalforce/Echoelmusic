@@ -27,6 +27,21 @@ final class LiveKeysTests: XCTestCase {
         XCTAssertTrue(keys.endPreview().isEmpty)
     }
 
+    func testComparingTriadsReplacesAllPreviewHoldsWithoutCuttingAHeldKeyOnStop() {
+        var keys = LiveKeys(lock: Array(repeating: 60, count: 128))
+        _ = keys.press(source: 1, channel: 0, key: 60, velocity: 80, slot: 2)
+        XCTAssertEqual(keys.replacePreview(pitches: [60, 64, 67], velocity: 86, slot: 2),
+                       [off(60, slot: 2), on(60, slot: 2, velocity: 86), on(64, slot: 2, velocity: 86),
+                        on(67, slot: 2, velocity: 86)])
+        XCTAssertTrue(keys.replacePreview(pitches: [60, 60, 128], velocity: 86, slot: 3).isEmpty)
+        XCTAssertEqual(keys.replacePreview(pitches: [64, 67, 72], velocity: 86, slot: 3),
+                       [off(64, slot: 2), off(67, slot: 2), on(64, slot: 3, velocity: 86),
+                        on(67, slot: 3, velocity: 86), on(72, slot: 3, velocity: 86)])
+        XCTAssertEqual(keys.clearPreview(), [off(64, slot: 3), off(67, slot: 3), off(72, slot: 3)])
+        XCTAssertTrue(keys.clearPreview().isEmpty)
+        XCTAssertEqual(Array(keys.release(source: 1, channel: 0, key: 60)), [off(60, slot: 2)])
+    }
+
     func testReleasingAnOlderNativeGroupDoesNotEndTheNewerUnisonStrike() {
         var keys = LiveKeys()
         let groupA = UMP.Message(group: 1, channel: 3, .pitchBend(value: 0))
