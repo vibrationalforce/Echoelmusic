@@ -54,10 +54,27 @@ def choose(project, platform, scheme, tests):
                if d.get("isAvailable") and d["name"].startswith(prefix)
                and UDID.fullmatch(d.get("udid", ""))]
 
+    # A cold CoreSimulator can stall Xcode's first query after boot. Allow
+    # one fresh pair of listings per selection, never a build or test retry.
+    retry_available = True
+
     def destinations():
+        nonlocal retry_available
+
         def ids(target):
             listing = run("xcodebuild", "-project", project, "-scheme", target, "-showdestinations")
             return eligible(listing, platform)
+
+        try:
+            return ids(scheme) & ids(tests)
+        except subprocess.TimeoutExpired as exc:
+            if not retry_available:
+                raise
+            retry_available = False
+            print(f"{platform} destination query stalled: {exc}. "
+                  f"Refreshing both {scheme} and {tests} once.", file=sys.stderr)
+            time.sleep(3)
+        # A partial or stale listing cannot prove the device is still shared.
         return ids(scheme) & ids(tests)
 
     def ready(uid):

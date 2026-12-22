@@ -52,7 +52,10 @@ class NativeRoleSelectionTests(unittest.TestCase):
         if args[:3] in (("xcrun", "simctl", "bootstatus"), ("xcrun", "simctl", "delete")):
             return ""
         if args[0] == "xcodebuild" and "-showdestinations" in args:
-            return self.visible.pop(0)
+            result = self.visible.pop(0)
+            if result is None:
+                raise subprocess.TimeoutExpired(args, 90)
+            return result
         self.fail(args)
 
     def choose(self, platform="visionOS"):
@@ -72,6 +75,36 @@ class NativeRoleSelectionTests(unittest.TestCase):
         self.visible += [destinations(B), destinations(B)]
         self.assertEqual(self.choose(), (B, False))
         self.assertEqual(self.events[3], ("xcrun", "simctl", "bootstatus", B, "-b"))
+        self.assertEqual(len(self.visible), 0)
+
+    def test_vision_post_boot_timeout_rechecks_both_schemes_without_reboot(self):
+        # #765, job 157166359969: the first listing after boot timed out.
+        self.visible += [None, destinations(B), destinations(B)]
+        self.assertEqual(self.choose(), (B, False))
+        self.assertEqual(sum("bootstatus" in e for e in self.events), 1)
+        self.assertFalse(any("create" in e for e in self.events))
+        self.assertEqual([e[4] for e in self.events if e[0] == "xcodebuild"],
+                         ["Role", "RoleTests", "Role", "Role", "RoleTests"])
+
+    def test_timed_out_second_scheme_discards_the_first_listing(self):
+        self.visible = [destinations(A), None, destinations(B), destinations(B),
+                        destinations(B), destinations(B)]
+        self.assertEqual(self.choose(), (B, False))
+        self.assertEqual(len(self.visible), 0)
+
+    def test_timeout_budget_is_shared_across_boot_and_discovery(self):
+        self.visible = [None] + self.visible + [None]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.choose()
+        self.assertEqual(sum("bootstatus" in e for e in self.events), 1)
+        self.assertFalse(any("create" in e or "delete" in e for e in self.events))
+
+    def test_repeated_timeout_removes_only_the_new_simulator(self):
+        self.listing = inventory(())
+        self.visible = [None, None]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.choose()
+        self.assertEqual([e[3] for e in self.events if "delete" in e], [C])
         self.assertEqual(len(self.visible), 0)
 
     def test_empty_runtime_device_list_creates_one_scoped_simulator(self):
