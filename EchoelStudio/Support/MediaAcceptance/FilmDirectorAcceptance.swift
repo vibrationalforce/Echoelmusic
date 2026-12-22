@@ -1,3 +1,5 @@
+import AVFoundation
+import CoreVideo
 import EchoelCore
 import EchoelDSP
 import EchoelEngine
@@ -8,6 +10,7 @@ import UIKit
     /// Two locally drawn reference stills and a MIDI cue exercise the same shot renderer,
     /// document transaction, reopen and video exporter that the film editor uses.
     static func run(in root: URL) async throws {
+        try checkFrameGate()
         let fm = FileManager.default
         let staging = root.appendingPathComponent("StagedFilm.echoel")
         let libraryURL = root.appendingPathComponent("Film library")
@@ -74,7 +77,7 @@ import UIKit
         }
         let copy = root.appendingPathComponent("film-director.mp4")
         try fm.copyItem(at: exported, to: copy)
-        try await MusicClipCheck.verify(copy, shape: .landscape, seconds: 2, requireAudio: true)
+        try await MusicClipCheck.verify(copy, shape: .landscape, seconds: 2, requireAudio: true, checkFlash: true)
         do {
             try await MusicClipCheck.verify(copy, shape: .vertical, seconds: 2, requireAudio: true)
             throw NSError(domain: "MediaAcceptance.ClipFrame", code: 1)
@@ -97,6 +100,119 @@ import UIKit
         }
         try fm.copyItem(at: sound, to: root.appendingPathComponent("film-location.m4a"))
         try await checkVideoPads(root: root, take: take, silent: pictures[0], store: store, documents: documents, package: package)
+    }
+
+    private static func plate(width: Int, height: Int, level: UInt8 = 0) throws -> CVPixelBuffer {
+        var made: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &made) == kCVReturnSuccess,
+              let made, CVPixelBufferLockBaseAddress(made, []) == kCVReturnSuccess else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        defer { CVPixelBufferUnlockBaseAddress(made, []) }
+        guard let address = CVPixelBufferGetBaseAddress(made) else { throw CocoaError(.fileReadCorruptFile) }
+        memset(address, Int32(level), CVPixelBufferGetBytesPerRow(made) * height)
+        return made
+    }
+
+    /// The alternating fixture is only measured in memory. Its first two and
+    /// last three reversals must be counted together when playback repeats.
+    private static func checkFrameGate() throws {
+        let dark = try plate(width: 128, height: 128), bright = try plate(width: 128, height: 128, level: 255)
+        var gate = MusicClipCheck.FinalPicture()
+        for i in 0..<60 {
+            let high = i == 1 || i == 57 || i == 59
+            try gate.check(high ? bright : dark, at: Double(i) / 30)
+        }
+        do {
+            try gate.checkRepeat(after: 2)
+            throw NSError(domain: "MediaAcceptance.LoopFlash", code: 1)
+        } catch MusicClipCheck.Failure.flash {}
+    }
+
+    /// Exercise the title and lyric together, an empty bar, a closing line and
+    /// a reverse seek. Sample bright glyphs independently of the dark backing.
+    private static func checkLettering(_ track: ReelTextTrack) throws {
+        var lettering = ReelLettering(track: track)
+        func ink(at time: Double, overScore: Bool = false) throws -> [Int] {
+            let frame = try plate(width: 1080, height: 1920)
+            guard lettering.draw(at: time, overScore: overScore, into: frame),
+                  CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess else {
+                throw NSError(domain: "MediaAcceptance.ReelText", code: 1)
+            }
+            defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(frame) else { throw CocoaError(.fileReadCorruptFile) }
+            let bytes = UnsafeRawBufferPointer(start: base, count: CVPixelBufferGetDataSize(frame))
+            var counts = [0, 0]
+            for y in stride(from: 0, to: 1920, by: 4) {
+                let row = CVPixelBufferGetBytesPerRow(frame) * y
+                for x in stride(from: 0, to: 1080, by: 4) where bytes[row + 4 * x + 1] > 170 {
+                    guard (112..<895).contains(x), (418..<(overScore ? 1190 : 1335)).contains(y) else {
+                        throw NSError(domain: "MediaAcceptance.ReelText", code: 2)
+                    }
+                    counts[y < 800 ? 0 : 1] += 1
+                }
+            }
+            return counts
+        }
+        let start = try ink(at: 0), rest = try ink(at: 2), end = try ink(at: 6)
+        guard start.allSatisfy({ $0 > 0 }), rest == [0, 0], end[0] > 0, end[1] == 0,
+              try ink(at: 0) == start, try ink(at: 0, overScore: true).allSatisfy({ $0 > 0 }) else {
+            throw NSError(domain: "MediaAcceptance.ReelText", code: 3)
+        }
+    }
+
+    /// Recut the two-second film over four bars of the reopened eight-bar
+    /// sampler fixture. Export two hooks without touching the actual song.
+    static func checkReels(in root: URL, store: ProjectStore, documents: DocumentController,
+                           plugins: PluginHost) async throws {
+        let picture = root.appendingPathComponent("film-director.mp4")
+        guard await documents.importVideoFile(picture, placement: (nil, 0)) != nil else {
+            throw NSError(domain: "MediaAcceptance.BeatReels", code: 1)
+        }
+        defer { store.undo() }
+        var settings = ReelCampaign.Settings()
+        settings.useVideo = true
+        settings.bars = 4
+        settings.compareHooks = true
+        settings.hooks = ["Hinter dem Hafen", ""]
+        settings.lyrics = .bars("Über den Dächern 🌙")
+        settings.closing = "Harbour"
+        let batch = try ReelCampaign(in: store.project, playhead: 0, settings: settings)
+        guard let first = batch.versions.first, first.shots.count == 4 else {
+            throw NSError(domain: "MediaAcceptance.BeatReels", code: 2)
+        }
+        try checkLettering(first.lettering)
+        var movies: [Int: URL] = [:]
+        defer { for url in movies.values { try? FileManager.default.removeItem(at: url) } }
+        try await documents.exportBeatReels(batch, generation: store.documentGeneration, plugins: plugins) { index, url in
+            movies[index] = url
+        }
+        guard let a = movies[0], let b = movies[1], a != b, !documents.isExporting,
+              store.project == batch.source else { throw NSError(domain: "MediaAcceptance.BeatReels", code: 3) }
+        let title = try await opening(a), control = try await opening(b)
+        let band = 16..<24 // y 480..<720 in the decoded 1080 × 1920 frame
+        guard band.contains(where: { abs(title[$0] - control[$0]) > 0.01 }) else {
+            throw NSError(domain: "MediaAcceptance.BeatReels", code: 4)
+        }
+    }
+
+    private static func opening(_ movie: URL) async throws -> [Double] {
+        let asset = AVURLAsset(url: movie)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        guard reader.canAdd(output) else { throw CocoaError(.fileReadCorruptFile) }
+        reader.add(output)
+        defer { if reader.status == .reading { reader.cancelReading() } }
+        var cells = VideoFlashCells()
+        guard reader.startReading(), let sample = output.copyNextSampleBuffer(),
+              let frame = CMSampleBufferGetImageBuffer(sample),
+              VideoExport.measure(frame, into: &cells) else { throw CocoaError(.fileReadCorruptFile) }
+        return cells.luminance
     }
 
     /// One inaccessible layer between two tracks sharing a movie must not slide

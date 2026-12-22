@@ -29,6 +29,25 @@ public enum LayerReelPlan {
         let duration = to - from
         guard duration > 0, duration <= MusicClipTiming.maximumSeconds else { throw Failure.range }
 
+        let end = try musicEnd(in: project, before: stop)
+        guard end + 1 / 48_000.0 >= to else { throw Failure.mix }
+        var cues = 0
+        for cue in project.subtitles where cue.start < stop && cue.end > start {
+            guard cue.start >= start, cue.end <= stop else { throw Failure.caption }
+            cues += 1
+        }
+        var shots = 0
+        if picture == .arranged {
+            shots = try VideoExportPlan.program(of: project, from: from, to: to, checkpoint: Task.checkCancellation).count
+            guard shots > 0 else { throw Failure.picture }
+        }
+        return MusicClipPlan.Clip(range: start...stop, firstBar: first + 1, lastBar: first + 8,
+                                  seconds: duration, anchor: .playhead, shots: shots, cues: cues)
+    }
+
+    /// Last arranged musical material available for a whole-bar export.
+    static func musicEnd(in project: Project, before stop: Tick) throws -> Double {
+        let map = project.tempoMap
         // A clip may contain intentional rests. Its placement, never a renderer's
         // tail or the duration of a video, establishes the length of the music.
         let solo = project.tracks.contains { $0.mixer.isSoloed }
@@ -53,19 +72,7 @@ public enum LayerReelPlan {
                 }
             }
         }
-        guard end + 1 / 48_000.0 >= to else { throw Failure.mix }
-        var cues = 0
-        for cue in project.subtitles where cue.start < stop && cue.end > start {
-            guard cue.start >= start, cue.end <= stop else { throw Failure.caption }
-            cues += 1
-        }
-        var shots = 0
-        if picture == .arranged {
-            shots = try VideoExportPlan.program(of: project, from: from, to: to, checkpoint: Task.checkCancellation).count
-            guard shots > 0 else { throw Failure.picture }
-        }
-        return MusicClipPlan.Clip(range: start...stop, firstBar: first + 1, lastBar: first + 8,
-                                  seconds: duration, anchor: .playhead, shots: shots, cues: cues)
+        return end
     }
 
     /// Copy the approved movie and its decoded PCM into a new video sampler.

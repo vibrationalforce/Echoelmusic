@@ -100,6 +100,9 @@ struct AgentView: View {
             }
             Section("Film") {
                 NavigationLink("Film Director") { FilmDirectorView() }
+                NavigationLink("Beat Reels") { ReelStudioView(initial: ReelRequest()) }
+                    .accessibilityIdentifier("studio.echoelAI.reels")
+                    .accessibilityHint("Review beat cuts, lyrics and opening lines before rendering on this device.")
             }
             Section("Rule-Based Tools") {
                 NavigationLink("Composition Plan") { CompositionPlanView(project: store.project) }

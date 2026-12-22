@@ -213,6 +213,8 @@ import Foundation
         }
         store.undo()
         guard store.project == song else { throw NSError(domain: "MediaAcceptance.LayerReel", code: 4) }
+        try await FilmDirectorAcceptance.checkReels(in: root, store: store, documents: documents, plugins: plugins)
+        guard store.project == song else { throw NSError(domain: "MediaAcceptance.BeatReels", code: 5) }
         var invalid = options
         invalid.range = 0...3_840
         guard await documents.exportVideo(plugins: plugins, options: invalid, approvedProject: song) == nil,

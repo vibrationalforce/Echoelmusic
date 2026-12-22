@@ -30,10 +30,11 @@ enum VideoExport {
         var range: ClosedRange<Tick>?
         /// The Field over the picture (W15); Off writes the picture as it is.
         var fieldLayer = FieldLayer()
-        /// Only used by the local eight-bar action in Music Clips.
+        /// Local portrait exports. Beat Reels use lettering instead of the score overlay.
         var layerReel: LayerReelPlan.Picture?
         var headphoneSpatial = false
         var reelLook: FieldLookPreset?
+        var reelText: ReelTextTrack?
 
         static func reel(_ clip: MusicClipPlan.Clip, picture: LayerReelPlan.Picture,
                          headphones: Bool, framing: VideoExportPlan.Fit, look: FieldLookPreset?) -> Self {
@@ -70,10 +71,11 @@ enum VideoExport {
                                                             count: count, levels: FieldExport.levels(peaks: peaks)),
                                          look: look, partials: partials)
             var ink: LayerReelInk?
-            if options.layerReel != nil, let range = options.range {
+            if options.layerReel != nil, options.reelText == nil, let range = options.range {
                 ink = LayerReelInk(project: project, range: range, peaks: peaks)
             }
-            return FieldLayerFilm(pass: pass, layer: options.fieldLayer, film: shown, ink: ink)
+            let lettering = options.reelText.map { ReelLettering(track: $0) }
+            return FieldLayerFilm(pass: pass, layer: options.fieldLayer, film: shown, ink: ink, lettering: lettering)
         }
     }
 

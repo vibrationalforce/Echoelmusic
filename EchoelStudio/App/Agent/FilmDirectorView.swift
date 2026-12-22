@@ -126,6 +126,10 @@ struct FilmDirectorView: View {
                     NavigationLink("Video Sampler") { VideoSamplerView(destination: nil) }
                         .accessibilityHint("Play movie slices as a sampler and cut the picture from your recorded notes.")
                         .accessibilityIdentifier("studio.film.videoSampler")
+                    NavigationLink("Beat Reels") { ReelStudioView() }
+                        .frame(minHeight: Theme.Size.touch)
+                        .accessibilityHint("Cut a montage to the song, time lyrics and compare up to three openings.")
+                        .accessibilityIdentifier("studio.film.beatReels")
                     NavigationLink("Music Clips") { MusicClipsView() }
                         .accessibilityHint("Export eight bars with Echoel Layer or find clips in the arranged video and song mix.")
                         .accessibilityIdentifier("studio.film.musicClips")
