@@ -28,6 +28,7 @@ struct VoiceStudioView: View {
     @State private var showField = false
     @State private var preview: CreativeSongTool.Preview?
     @State private var proposal: VoiceCue.Proposal?
+    @State private var reel: ReelRequest?
     @State private var destructive = false
     @State private var planning: Task<Void, Never>?
     @State private var listening: Task<Void, Never>?
@@ -58,6 +59,7 @@ struct VoiceStudioView: View {
         }
         .navigationTitle("Voice & Melody")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $reel) { ReelStudioView(initial: $0) }
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
             let first = store.project.tracks.first { $0.kind == .instrument && $0.instrument.device == .synth }
@@ -73,7 +75,13 @@ struct VoiceStudioView: View {
             }
         }
         .onChange(of: session.spokenRevision) {
-            prepare(withModel: OnDeviceModel.status.isAvailable)
+            // Spoken film cues only offer the review button. Keep them out
+            // of both the model and the song command path.
+            if ReelRequest.parse(session.request) != nil {
+                tell("Review the Reel settings before rendering.")
+            } else {
+                prepare(withModel: OnDeviceModel.status.isAvailable)
+            }
         }
         .onChange(of: blocked) { if blocked { interrupt() } }
         .onChange(of: engine.isPlaying) { if engine.isPlaying { stopListening() } }
@@ -82,7 +90,10 @@ struct VoiceStudioView: View {
             // Permission dialogs transiently make the app inactive while opening.
             if phase == .background || (phase != .active && session.phase != .opening) { interrupt() }
         }
-        .onDisappear { interrupt(); clearDraft() }
+        .onDisappear {
+            interrupt()
+            if reel == nil { clearDraft() }
+        }
     }
 
     private var input: some View {
@@ -109,7 +120,7 @@ struct VoiceStudioView: View {
                     .disabled(!session.tones.isEmpty)
                 }
                 .disabled(blocked || busy || phase != .active)
-                TextField("Describe a change or an arrangement", text: Binding(
+                TextField("Describe a change, arrangement or Reel", text: Binding(
                     get: { session.request },
                     set: { invalidate(); session.request = $0 }
                 ), axis: .vertical)
@@ -127,6 +138,11 @@ struct VoiceStudioView: View {
                         example("Gesummte Melodie als Bass, Arpeggio, Drums, 30 Grad rechts, Visuals")
                     }
                     Button("Position & Field") { example("45 degrees left, elevation 15, distance 0.6, visuals") }
+                    Button("Beat Reels · Lyrics") {
+                        example(language == "de-DE"
+                            ? "Zwei Reels mit Video und Lyrics, Schnitt auf jedem Beat, Hook „Nachts in der Stadt“"
+                            : "Two Reels with video and lyrics, cut on every beat, hook “City at night”")
+                    }
                 }
                 .disabled(busy)
             }
@@ -186,10 +202,24 @@ struct VoiceStudioView: View {
     }
 
     private var planningControls: some View {
-        Section {
+        let settings = ReelRequest.parse(session.request)
+        return Section {
             if planning != nil {
                 ProgressView("Preparing on this device…")
                 Button("Cancel") { invalidate() }
+            } else if let settings {
+                if session.tones.isEmpty {
+                    Button("Review Beat Reels") {
+                        typing = false
+                        reel = settings
+                    }
+                    .frame(minHeight: 44)
+                    .disabled(blocked || phase != .active)
+                    .accessibilityIdentifier("studio.voice.reviewReels")
+                    .accessibilityHint("Edit the suggested settings before rendering. Nothing is posted.")
+                } else {
+                    Text("Clear the Reel request to preview your hummed melody first, or discard the melody to continue.")
+                }
             } else {
                 if OnDeviceModel.status.isAvailable {
                     Button("Ask EchoelAI") { prepare(withModel: true) }
@@ -201,9 +231,13 @@ struct VoiceStudioView: View {
                     .disabled(!hasInput || blocked)
             }
         } footer: {
-            Text(OnDeviceModel.status.isAvailable
-                 ? "Ask EchoelAI interprets free requests. Musical cues use chord names, bars, BPM, parts, filter, position and visuals."
-                 : OnDeviceModel.status.sentence + " You can still speak or type musical cues and hum.")
+            if settings != nil {
+                Text("This uses the current arrangement. Review the timing and text before rendering on this device.")
+            } else {
+                Text(OnDeviceModel.status.isAvailable
+                     ? "Ask EchoelAI interprets free requests. Musical cues use chord names, bars, BPM, parts, filter, position and visuals."
+                     : OnDeviceModel.status.sentence + " You can still speak or type musical cues and hum.")
+            }
         }
     }
 

@@ -26,11 +26,17 @@ struct EchoelAILanguageView: View {
         Form {
             Section {
                 if available {
-                    TextField("Describe changes to the song", text: $request, axis: .vertical)
+                    TextField("Describe a song change or a Reel", text: $request, axis: .vertical)
                         .disabled(work != nil)
-                    Button("Create Preview") { begin() }
-                        .disabled(work != nil || request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                  || request.utf8.count > EchoelAIWire.maximumRequestBytes)
+                    if let reel = ReelRequest.parse(request) {
+                        NavigationLink("Review Beat Reels") { ReelStudioView(initial: reel) }
+                            .accessibilityIdentifier("studio.echoelAI.reviewReels")
+                            .accessibilityHint("Edit the suggested settings before rendering. Nothing is posted.")
+                    } else {
+                        Button("Create Preview") { begin() }
+                            .disabled(work != nil || request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                      || request.utf8.count > EchoelAIWire.maximumRequestBytes)
+                    }
                     if work != nil {
                         ProgressView("Creating preview")
                         Button("Cancel") { cancel(); tell("Request cancelled.") }
@@ -42,6 +48,9 @@ struct EchoelAILanguageView: View {
                 Text("On-device assistant")
             } footer: {
                 Text("Review up to \(EchoelAIWire.maximumSteps) steps in order. Applying the plan creates one undo step. Song metadata stays on this device.")
+                if available {
+                    Text("Try “Two Reels with video on every beat” or “Drei Reels ohne Lyrics”. Put the opening line in quotes after Hook.")
+                }
             }
             if let prepared {
                 Section("Preview") {

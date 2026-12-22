@@ -238,7 +238,7 @@ struct MusicClipsView: View {
         message = ""
     }
 
-    private static func discard(_ url: URL) {
+    static func discard(_ url: URL) {
         try? FileManager.default.removeItem(at: url)
         for ext in ["srt", "vtt"] {
             try? FileManager.default.removeItem(at: url.deletingPathExtension().appendingPathExtension(ext))
@@ -375,11 +375,12 @@ struct MusicClipsView: View {
 
 /// Display only through the same measured-frame path as Video Window. No
 /// autoplay, no looping, and no display on an external player during review.
-private struct MusicClipReview: View {
+struct MusicClipReview: View {
     let movie: URL
     let clip: MusicClipPlan.Clip
     let project: Project
     let shape: VideoExportPlan.Shape
+    let lyrics: (srt: String, vtt: String)?
     @Environment(AudioEngine.self) private var engine
     private var display = DisplayFlickerPreference()
     @Environment(\.scenePhase) private var phase
@@ -387,7 +388,9 @@ private struct MusicClipReview: View {
     @State private var files: [URL] = []
     @State private var problem: String?
 
-    init(movie: URL, clip: MusicClipPlan.Clip, project: Project, shape: VideoExportPlan.Shape) {
+    init(movie: URL, clip: MusicClipPlan.Clip, project: Project, shape: VideoExportPlan.Shape,
+         lyrics: (srt: String, vtt: String)? = nil) {
+        self.lyrics = lyrics
         self.movie = movie
         self.clip = clip
         self.project = project
@@ -431,8 +434,8 @@ private struct MusicClipReview: View {
     private func prepareText() {
         problem = nil
         let name = movie.deletingPathExtension()
-        let srt = Subtitles.srt(for: project, within: clip.range)
-        let vtt = Subtitles.vtt(for: project, within: clip.range)
+        let srt = lyrics?.srt ?? Subtitles.srt(for: project, within: clip.range)
+        let vtt = lyrics?.vtt ?? Subtitles.vtt(for: project, within: clip.range)
         guard !srt.isEmpty, vtt != "WEBVTT\n\n" else {
             problem = "No complete subtitles fit this clip."
             return

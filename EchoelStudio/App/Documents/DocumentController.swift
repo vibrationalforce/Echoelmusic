@@ -2639,6 +2639,59 @@ final class DocumentController {
         currentURL.flatMap { file.url(in: $0) }
     }
 
+    /// One export lease and one plug-in render per campaign. Versions can be compared even
+    /// when a synthesizer has random modulation. Deliver each file only after independent decoding.
+    func exportBeatReels(_ campaign: ReelCampaign, generation: Int, plugins: PluginHost,
+                         accept: (Int, URL) throws -> Void) async throws {
+        let project = campaign.source
+        let opened = songsOpened
+        func checkSong() throws {
+            try Task.checkCancellation()
+            guard opened == songsOpened, generation == store.documentGeneration, project == store.project
+            else { throw BeatReelRenderer.Failure.changed }
+        }
+        try checkSong()
+        guard !packageIsBusy else { throw BeatReelRenderer.Failure.changed }
+        guard let pass = FieldLayerPass.make() else { throw VideoExport.ExportError.noFieldLayer }
+        isExporting = true
+        defer {
+            isExporting = false
+            exportProgress = nil
+            followRenamedSong()
+        }
+        let mixed = await renderMix(plugins: plugins, loudness: .off, headphoneSpatial: false,
+                                    approvedProject: project, forStereoMovie: true)
+        guard let sound = filmMix(mixed), let mix = sound.file else {
+            throw BeatReelRenderer.Failure.mix(lastError)
+        }
+        defer { try? FileManager.default.removeItem(at: mix) }
+        try checkSong()
+        guard sound.without == nil else { throw BeatReelRenderer.Failure.mix(sound.without) }
+        guard filmMediaMatches(sound.snapshot) else { throw BeatReelRenderer.Failure.changed }
+        let package = sound.snapshot.package
+        let preparation = Task.detached(priority: .userInitiated) {
+            try BeatReelRenderer(campaign: campaign, package: package, mix: mix, pass: pass)
+        }
+        let renderer = try await withTaskCancellationHandler { try await preparation.value }
+            onCancel: { preparation.cancel() }
+        defer { renderer.discardMix() }
+        for (index, version) in campaign.versions.enumerated() {
+            try checkSong()
+            guard filmMediaMatches(sound.snapshot) else { throw BeatReelRenderer.Failure.changed }
+            exportProgress = "Rendering and checking reel \(version.label) · \(index + 1) of \(campaign.versions.count)"
+            let job = Task.detached(priority: .userInitiated) { try await renderer.movie(version) }
+            let url = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+            do {
+                try checkSong()
+                guard filmMediaMatches(sound.snapshot) else { throw BeatReelRenderer.Failure.changed }
+                try accept(index, url)
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                throw error
+            }
+        }
+    }
+
     /// Renders the song (or `options.range` of it) as an MP4 in a temporary folder: the mix,
     /// brought to `options.loudness`, under what the video tracks show in the chosen frame. Returns
     /// its URL for the share sheet. Nothing in the song changes; the export writes one new file.
