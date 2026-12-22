@@ -1,3 +1,4 @@
+import EchoelCore
 import Foundation
 
 /// A set is an archive in Files, never a giant in-memory song. All offsets are integer
@@ -52,6 +53,11 @@ public final class LiveSetArchive {
     public private(set) var partCount = 0
     private var frameCount = 0
     private var tracks = [FileHandle]()
+    // Keep only file identities on this disk worker, never in the shared report.
+    // Two pairs of a take normally have identical WAV headers and lengths.
+    private typealias TrackIdentity = ProjectLibrary.PackageIdentity
+    private var identities: [TrackIdentity] = []
+    private var sealedTracks: [[TrackIdentity]] = []
     private var names = [String]()
     private var current: URL?
     private var closed = false
@@ -134,7 +140,7 @@ public final class LiveSetArchive {
         }
         let stored = try read(Layout.self, at: folder.appendingPathComponent("layout.json"))
         let end = try read(End.self, at: folder.appendingPathComponent("end.json"))
-        guard stored == layout, end.frames == sealedFrames, end.parts == partCount,
+        guard sealedTracks.count == partCount, stored == layout, end.frames == sealedFrames, end.parts == partCount,
               end.reason == expectedReason else { throw Failure.invalidBlock }
         let entries = try manager.contentsOfDirectory(atPath: folder.path)
         guard !entries.contains(where: { $0.hasSuffix(".partial") }),
@@ -149,7 +155,7 @@ public final class LiveSetArchive {
             let frames = Int(min(Int64(layout.partFrames), sealedFrames - position))
             guard frames > 0, part.startFrame == position, part.frames == frames,
                   part.files == files else { throw Failure.invalidBlock }
-            try verifyTracks(in: dir, files: files, frames: frames)
+            try verifyTracks(in: dir, files: files, frames: frames, expected: sealedTracks[number - 1])
             position += Int64(frames)
         }
         guard position == sealedFrames else { throw Failure.invalidBlock }
@@ -157,16 +163,18 @@ public final class LiveSetArchive {
 
     /// Reopen the named tracks on the disk worker. The original handles can still
     /// accept writes after a track has disappeared or been replaced in Files.
-    private func verifyTracks(in dir: URL, files: [String], frames: Int) throws {
+    private func verifyTracks(in dir: URL, files: [String], frames: Int, expected: [TrackIdentity]) throws {
+        guard files.count == expected.count else { throw Failure.invalidBlock }
         let prefix = header(frames: frames)
         let size = UInt64(prefix.count + frames * layout.width * 4)
-        for name in files {
+        for (name, identity) in zip(files, expected) {
             let url = dir.appendingPathComponent(name)
             let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             guard attributes.isRegularFile == true, attributes.isSymbolicLink != true else { throw Failure.invalidBlock }
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
-            guard try handle.read(upToCount: prefix.count) == prefix,
+            guard ProjectLibrary.identity(of: url) == identity,
+                  try handle.read(upToCount: prefix.count) == prefix,
                   try handle.seekToEnd() == size else { throw Failure.invalidBlock }
         }
     }
@@ -190,8 +198,10 @@ public final class LiveSetArchive {
             let name = trackName(at: offset)
             let path = url.appendingPathComponent(name)
             try header(frames: 0).write(to: path, options: .withoutOverwriting)
+            guard let identity = ProjectLibrary.identity(of: path) else { throw Failure.createFailed }
             let track = try FileHandle(forWritingTo: path)
             try track.seekToEnd()
+            identities.append(identity)
             tracks.append(track)
             names.append(name)
         }
@@ -210,11 +220,13 @@ public final class LiveSetArchive {
         }
         // Validate before the rename and counter update, also for short recordings
         // that do not request the final two-hour archive inspection.
-        try verifyTracks(in: current, files: names, frames: frameCount)
+        try verifyTracks(in: current, files: names, frames: frameCount, expected: identities)
         let part = Part(startFrame: sealedFrames, frames: frameCount, files: names)
         try JSONEncoder().encode(part).write(to: current.appendingPathComponent("part.json"), options: .atomic)
         let final = folder.appendingPathComponent(String(format: "Part-%06d", partCount + 1), isDirectory: true)
         try FileManager.default.moveItem(at: current, to: final)
+        sealedTracks.append(identities)
+        identities = []
         sealedFrames += Int64(frameCount)
         partCount += 1
         self.current = nil

@@ -231,6 +231,47 @@ final class LiveSetArchiveTests: XCTestCase {
         }
     }
 
+    func testMatchingHeaderAndLengthCannotPublishAnEarlierTakeInPlaceOfAnOpenTrack() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [1, 2], stereo: true, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write(Array(repeating: 0.125, count: 16_000), to: archive)
+            let prior = folder.appendingPathComponent("Part-000001/In-1-2.wav")
+            let copy = try Data(contentsOf: prior)
+            try write(Array(repeating: 0.75, count: 15_998), to: archive)
+            let active = folder.appendingPathComponent("Writing-2.partial/In-1-2.wav")
+            try copy.write(to: active, options: .atomic)
+            XCTAssertThrowsError(try write([0.75, 0.75], to: archive))
+            XCTAssertEqual(archive.sealedFrames, 8_000)
+            XCTAssertEqual(archive.partCount, 1)
+            XCTAssertFalse(exists(folder, "Part-000002"))
+            XCTAssertEqual(try Data(contentsOf: prior), copy)
+            XCTAssertEqual(try? Data(contentsOf: active), copy)
+        }
+    }
+
+    func testClosedInspectionDetectsSwappedStereoPairsEvenWithIdenticalHeaders() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 48_000, inputs: [1, 2, 3, 4, 5, 6], stereo: true)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write([0, 0, 0.25, 0.25, 0.5, 0.5], to: archive)
+            try archive.finish(reason: "Stopped")
+            let first = folder.appendingPathComponent("Part-000001/In-1-2.wav")
+            let second = folder.appendingPathComponent("Part-000001/In-3-4.wav")
+            let temp = folder.appendingPathComponent("swap.wav")
+            func swapPairs() throws {
+                try FileManager.default.moveItem(at: first, to: temp)
+                try FileManager.default.moveItem(at: second, to: first)
+                try FileManager.default.moveItem(at: temp, to: second)
+            }
+            try archive.verifyClosedFiles(expectedReason: "Stopped")
+            try swapPairs()
+            XCTAssertFalse(archive.receipt(capturedFrames: 1, stop: .user, expectedReason: "Stopped").verified)
+            try swapPairs()
+            try archive.verifyClosedFiles(expectedReason: "Stopped")
+        }
+    }
+
     func testPromotionCollisionCannotOverwriteEitherSealedOrUnrelatedFiles() throws {
         try withFolder { folder in
             let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
