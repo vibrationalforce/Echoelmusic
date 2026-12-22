@@ -51,6 +51,12 @@ der Vollständigkeit halber. `window-margins.py` und `doorless-state.py` standen
 
 | Werkzeug | Wann |
 |---|---|
+| `site_redirects.py` | Bei Änderungen bekannter Website-Aliasse die feste Zielliste prüfen und mit `--write` die statischen Weiterleitungsseiten erzeugen. Danach die Website-Tests ausführen. |
+| `check_site_transport.py` | Bei Änderungen an Hosting oder TLS den direkten HTTPS-Verbindungsaufbau prüfen. Nur die ausgehandelte Verbindung zählt. Bei TLS-Inspektion bleibt der Ursprung ungeprüft. |
+| `public_features.py` | Für die öffentliche Funktionsübersicht den geprüften Studio-Stand mit der veröffentlichten Matrix vergleichen. |
+| `storefront.py` | Vor einem Wechsel der Hauptaktion auf der Startseite die freigegebene Konfiguration offline prüfen. |
+| `studio_testflight_request.py` | Vor einem lesenden TestFlight-Abruf die explizite Anfrage auf gültige Versions- und Buildangaben prüfen. |
+| `asc_public_report.rb` | Vor einer öffentlichen CI-Ausgabe TestFlight-Ergebnisse auf die freigegebenen Felder reduzieren. |
 | `needle-reachability.py` | **Sobald ein neuer Wächter eine RUNTIME-Nadel schreibt** (`SomeType.f(x).contains("lit")`). Eine SCAN-Nadel prüft man beim Schreiben per `grep`; eine Runtime-Nadel kann niemand ohne Compiler prüfen — #808 blieb so zwei Monate rot. |
 | `window-margins.py` | **Sobald ein ⛔-Block über eine bereits geprüfte Stelle geschrieben wird.** Ein Fenster `…prefix(N)` zählt auch die Leerzeichen gestrippter Kommentare mit; Prosa über der Zusicherung schiebt die Nadel aus dem Fenster und macht einen Wächter auf KORREKTEM Code rot. |
 | `isolation-inventory.py` | **Sobald eine Closure an ein Framework geht, das sie auf eigener Queue ruft** (Handler, Completion, Tap, Render-Block, `.sink`, `addObserver`), oder ein Typ `@MainActor` wird. Listet jede solche Closure aus einem isolierten Kontext mit Urteil; `TRAPS-ON-WORKER` ist die Build-2613-SIGTRAP-Klasse. `--selftest` nach jedem Anfassen (die acht historischen Fix-Commits). Auch als `doctor.py --section F`. |
