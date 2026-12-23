@@ -80,6 +80,74 @@ final class TakeRecoveryTests: XCTestCase {
 }
 
 extension TakeRecoveryTests {
+    func testOffGridRecoveredFilesNeverPlayOverThePreviousTail() async throws {
+        let takes = [48_024, 1, 25, 2_000, 1].enumerated().map { index, frames in
+            TakeRecovery.Take(id: MediaID(), path: "Media/\(index).caf", frameCount: frames, sampleRate: 48_000)
+        }
+        try await MainActor.run {
+            let empty = Project(tempo: 120)
+            let store = ProjectStore(project: empty)
+            let commands = try XCTUnwrap(TakeRecovery.commands(for: empty, takes: takes))
+            try store.perform(commands, title: "Recover Takes")
+            let reopened = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+            let regions = try XCTUnwrap(reopened.tracks.first?.regions)
+            // Tick 1923 renders at sample 48074, one frame short of the third take's end.
+            let time = TimeConversion(tempoMap: reopened.tempoMap, sampleRate: 48_000)
+            XCTAssertEqual(time.sample(at: 1923), 48_074)
+            XCTAssertEqual(regions.map(\.start), [0, 1921, 1922, 1924, 2004])
+            XCTAssertEqual(regions.map(\.length), takes.map(\.frameCount))
+            XCTAssertEqual(regions.map(\.media), takes.map(\.id))
+            store.undo()
+            XCTAssertEqual(store.project, empty)
+        }
+    }
+
+    func testRecoveryUsesThePlacedStartAcrossRampsAndRateChanges() throws {
+        var song = Project(tempo: 93, tempoChanges: [TempoChange(tick: 3840, bpm: 161, curve: .linear),
+                                                      TempoChange(tick: 7200, bpm: 125)])
+        let rates = [44_100.0, 48_000, 96_000, 44_100, 48_000, 48_000]
+        let takes = rates.enumerated().map { index, rate in
+            TakeRecovery.Take(id: MediaID(), path: "Media/\(index).caf", frameCount: Int(rate) + 1, sampleRate: rate)
+        }
+        let commands = try XCTUnwrap(TakeRecovery.commands(for: song, takes: takes))
+        for command in commands { try command.apply(to: &song) }
+        let regions = try XCTUnwrap(song.tracks.first?.regions)
+        XCTAssertEqual(regions.count, takes.count)
+        for (index, pair) in zip(regions, regions.dropFirst()).enumerated() {
+            let time = TimeConversion(tempoMap: song.tempoMap, sampleRate: rates[index])
+            let end = time.sample(at: pair.0.start) + Int64(pair.0.length)
+            XCTAssertGreaterThanOrEqual(time.sample(at: pair.1.start), end)
+            let seconds = time.seconds(at: pair.0.start) + Double(takes[index].frameCount) / rates[index]
+            XCTAssertGreaterThanOrEqual(time.seconds(at: pair.1.start).nextUp, seconds)
+            XCTAssertTrue(time.sample(at: pair.1.start - 1) < end || time.seconds(at: pair.1.start - 1).nextUp < seconds)
+        }
+    }
+
+    func testRecoveryRechecksTheRendererAtAnInexactGridLine() throws {
+        var song = Project(tempo: 120)
+        let takes = [6_146_050, 54_900, 512].enumerated().map { index, frames in
+            TakeRecovery.Take(id: MediaID(), path: "Media/\(index).caf", frameCount: frames, sampleRate: 48_000)
+        }
+        for command in try XCTUnwrap(TakeRecovery.commands(for: song, takes: takes)) { try command.apply(to: &song) }
+        let regions = try XCTUnwrap(song.tracks.first?.regions)
+        let time = TimeConversion(tempoMap: song.tempoMap, sampleRate: 48_000)
+        XCTAssertEqual(regions.count, 3)
+        for (left, right) in zip(regions, regions.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(time.sample(at: right.start), time.sample(at: left.start) + Int64(left.length))
+        }
+    }
+
+    func testRoundingNearSongLimitDoesNotRefuseAPreviouslyRecoverableBatch() throws {
+        var song = Project(tempo: 120)
+        let frames = Int(MusicalTime.maximumTick) * 25
+        let takes = [frames - 1, 1, 512].enumerated().map { index, count in
+            TakeRecovery.Take(id: MediaID(), path: "Media/\(index).caf", frameCount: count, sampleRate: 48_000)
+        }
+        for command in try XCTUnwrap(TakeRecovery.commands(for: song, takes: takes)) { try command.apply(to: &song) }
+        XCTAssertEqual(song.tracks.first?.regions.map(\.media), takes.map(\.id))
+        XCTAssertEqual(song.tracks.first?.regions.last?.start, MusicalTime.maximumTick)
+    }
+
     func testCaseDistinctFilesWithOneUUIDDoNotBlockTheRestOfRecovery() throws {
         let uuid = "AB12AB12-AB12-4B12-8B12-AB12AB12AB12"
         let names = [uuid, uuid.lowercased(), MediaID().description]

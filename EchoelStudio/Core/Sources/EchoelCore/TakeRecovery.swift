@@ -88,16 +88,44 @@ public enum TakeRecovery {
             usable.append(file)
         }
         guard !usable.isEmpty else { return nil }
-        let map = project.tempoMap
+        let starts = recoveryStarts(for: usable, map: project.tempoMap)
         var commands: [Command] = [.addTrack(id: track, name: project.uniqueTrackName(trackName), kind: .audio, index: nil)]
-        var seconds = 0.0
         for (number, take) in usable.enumerated() {
             var file = take
             if usable.count > 1 { file.name = "\(takeName) \(number + 1)" }
             commands.append(.addMedia(file))
-            commands.append(.placeAudio(track: track, id: RegionID(), media: file.id, start: map.tick(atSeconds: seconds)))
-            seconds += file.duration
+            commands.append(.placeAudio(track: track, id: RegionID(), media: file.id, start: starts[number]))
         }
         return commands
+    }
+
+    /// Use the previous region's actual start on its source clock. Rounding the accumulated
+    /// duration down can put the next take on top of the last samples of its predecessor.
+    private static func recoveryStarts(for files: [MediaFile], map: TempoMap) -> [Tick] {
+        var starts: [Tick] = [0]
+        var start: Tick = 0
+        for file in files.dropLast() {
+            let time = TimeConversion(tempoMap: map, sampleRate: file.sampleRate)
+            let end = time.sample(at: start) + Int64(file.frameCount)
+            let seconds = time.seconds(at: start) + file.duration
+            // Both the inverse tempo map and the renderer round down. At a grid line
+            // they can round independently, so check the candidate in both clocks.
+            start = map.tick(atSeconds: seconds)
+            while start <= MusicalTime.maximumTick &&
+                    (time.seconds(at: start).nextUp < seconds || time.sample(at: start) < end) {
+                start += 1
+            }
+            guard start <= MusicalTime.maximumTick else {
+                // If rounding up would push the batch past the song limit, keep the old
+                // placement for the entire batch. Never discard a file to make space.
+                var seconds = 0.0
+                return files.map { take in
+                    defer { seconds += take.duration }
+                    return map.tick(atSeconds: seconds)
+                }
+            }
+            starts.append(start)
+        }
+        return starts
     }
 }
