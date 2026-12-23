@@ -111,8 +111,10 @@ private struct HostedParameterField: View {
                 let moved = translation - reached.translation
                 let scale = DragPrecision.scale(speed: Double(speed))
                 let next = Swift.min(Swift.max(reached.place + Double(moved / Self.travel) * scale, 0), 1)
+                // Accumulate small movements between indices, even at fine drag speed.
                 drag = (place: next, translation: translation)
-                writer.set(address, normalized: next, gesture: true)
+                guard let edit = row.editPosition(next) else { return }
+                writer.set(address, normalized: edit, gesture: true)
             }, ended: { _ in
                 drag = nil
                 writer.endGesture()
@@ -134,6 +136,7 @@ private struct HostedParameterField: View {
 
     /// Two places for a small span, none for a wide one: "0.50", "-6.0 dB", "1200 Hz".
     private var decimals: Int {
+        if row.isIndexed && row.range.lowerBound.rounded() == row.range.lowerBound { return 0 }
         let span = row.range.upperBound - row.range.lowerBound
         return span <= 2 ? 2 : (span <= 100 ? 1 : 0)
     }
@@ -148,13 +151,14 @@ private struct HostedParameterField: View {
         guard let pad else { return }
         let target = address
         let writer = writer
+        let row = row
         let range = row.range
         let lower = Double(range.lowerBound), upper = Double(range.upperBound)
         pad.open(NumberPadRequest(owner: owner, title: row.name,
                                   format: NumberEntryFormat(scale: 1, decimals: decimals, unit: row.unitName),
                                   range: lower...upper, value: Double(shown), standard: nil) { typed in
-            guard typed.isFinite, upper > lower else { return }
-            writer.set(target, normalized: Swift.min(Swift.max((typed - lower) / (upper - lower), 0), 1), gesture: false)
+            guard let edit = row.position(forEntry: typed) else { return }
+            writer.set(target, normalized: edit, gesture: false)
             writer.endGesture()
         })
     }

@@ -163,6 +163,52 @@ final class PluginPanelTests: XCTestCase {
         XCTAssertEqual(drive.adjustedPosition(from: 0.5, increment: false), 0.48)
     }
 
+    func testIndexedScrubAndEntryLandOnTheSameStepAsVoiceOver() throws {
+        let row = HostedParameters.Row(address: 7, name: "Bank", unitName: "", range: -2...2,
+                                       choices: [], isIndexed: true)
+        XCTAssertEqual(row.editPosition(0.35), row.adjustedPosition(from: 0, increment: true))
+        XCTAssertEqual(row.editPosition(0.375), 0.5)
+        XCTAssertEqual(row.editPosition(-1), 0)
+        XCTAssertEqual(row.editPosition(2), 1)
+        XCTAssertNil(row.editPosition(.nan))
+        XCTAssertEqual(row.value(atPosition: 0.35), -1)
+        XCTAssertEqual(row.value(atPosition: 0.375), 0, "ties advance from the lower bound")
+        XCTAssertEqual(row.position(of: -0.6), 0.25)
+        XCTAssertEqual(row.position(forEntry: -0.500000001), 0.25)
+        XCTAssertEqual(row.position(forEntry: -0.5), 0.5)
+        XCTAssertNil(row.position(forEntry: .nan))
+        XCTAssertEqual(row.clamped(1.7), 2)
+        XCTAssertEqual(row.clamped(-10), -2)
+        XCTAssertNil(row.value(atPosition: .infinity))
+    }
+
+    func testScrubRoundTripsEachIndexWithoutRoundingContinuousTravel() throws {
+        let row = HostedParameters.Row(address: 7, name: "Bank", unitName: "", range: 1...1000,
+                                       choices: [], isIndexed: true)
+        for step in 0...999 {
+            let edit = try XCTUnwrap(row.editPosition((Double(step) + 0.4) / 999))
+            XCTAssertEqual(edit, Double(step) / 999)
+            XCTAssertEqual(row.value(atPosition: edit), Float(step + 1))
+            XCTAssertEqual(row.position(of: Float(step + 1)), edit)
+        }
+        let drive = HostedParameters.Row(address: 8, name: "Drive", unitName: "dB", range: -12...24, choices: [])
+        XCTAssertEqual(drive.editPosition(0.123456789), 0.123456789)
+        XCTAssertEqual(drive.position(forEntry: -1.23456789), (12 - 1.23456789) / 36)
+        XCTAssertEqual(drive.value(atPosition: 0.125), -7.5)
+        XCTAssertEqual(drive.clamped(-1.25), -1.25)
+    }
+
+    func testIndexedUnitGetsWholeValuesThroughBothSetters() throws {
+        let unit = try plainUnit()
+        let mode = try XCTUnwrap(unit.parameterTree?.parameter(withAddress: 12))
+        XCTAssertEqual(HostedParameters.set(mode, toPosition: 0.7), 1)
+        XCTAssertEqual(mode.value, 1)
+        XCTAssertEqual(HostedParameters.set(12, to: 1.6, on: unit), 2)
+        XCTAssertEqual(mode.value, 2)
+        XCTAssertNil(HostedParameters.set(mode, toPosition: .nan))
+        XCTAssertEqual(mode.value, 2)
+    }
+
     /// Moving a row sets the value clamped to its range; a NaN — as a value or as a position —
     /// changes nothing.
     func testMovingARowSetsAClampedNaNSafeValue() throws {

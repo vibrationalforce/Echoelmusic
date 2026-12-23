@@ -33,24 +33,59 @@ public enum HostedParameters {
 
         public var id: UInt64 { address }
 
-        /// The value inside the range, nil for one that is not a number.
+        private var indexSpan: Double? {
+            let span = Double(range.upperBound) - Double(range.lowerBound)
+            guard span.isFinite, span >= 1, span.rounded() == span else { return nil }
+            return span
+        }
+
+        /// Snap from the lower bound, including on ranges that cross zero.
         public func clamped(_ value: Float) -> Float? {
             guard value.isFinite else { return nil }
-            return Swift.min(Swift.max(value, range.lowerBound), range.upperBound)
+            let inside = Swift.min(Swift.max(value, range.lowerBound), range.upperBound)
+            guard isIndexed else { return inside }
+            guard indexSpan != nil else { return nil }
+            let low = Double(range.lowerBound)
+            return Float(low + (Double(inside) - low).rounded())
+        }
+
+        /// A gesture writes a normalized position into the song before it reaches the unit.
+        /// Keep continuous edits at full precision and only record legal indices.
+        public func editPosition(_ position: Double) -> Double? {
+            guard position.isFinite else { return nil }
+            let place = Swift.min(Swift.max(position, 0), 1)
+            guard isIndexed else { return place }
+            guard let span = indexSpan else { return nil }
+            return (place * span).rounded() / span
         }
 
         /// The value at `position` (0…1) of the travel; a position past either end is that end, a
         /// NaN is nil.
         public func value(atPosition position: Double) -> Float? {
             guard position.isFinite else { return nil }
-            let place = Float(Swift.min(Swift.max(position, 0), 1))
-            return range.lowerBound + place * (range.upperBound - range.lowerBound)
+            let place = Swift.min(Swift.max(position, 0), 1)
+            if isIndexed {
+                guard let span = indexSpan else { return nil }
+                return Float(Double(range.lowerBound) + (place * span).rounded())
+            }
+            return range.lowerBound + Float(place) * (range.upperBound - range.lowerBound)
         }
 
         /// Where `value` sits along the travel, 0…1; nil for one that is not a number.
         public func position(of value: Float) -> Double? {
+            if isIndexed { return position(forEntry: Double(value)) }
             guard let inside = clamped(value) else { return nil }
             return Double((inside - range.lowerBound) / (range.upperBound - range.lowerBound))
+        }
+
+        /// Round a typed index before normalization so that a half step stays an exact tie.
+        public func position(forEntry value: Double) -> Double? {
+            let low = Double(range.lowerBound), high = Double(range.upperBound)
+            guard value.isFinite, high > low else { return nil }
+            let offset = Swift.min(Swift.max(value, low), high) - low
+            guard isIndexed else { return offset / (high - low) }
+            guard let span = indexSpan else { return nil }
+            return offset.rounded() / span
         }
 
         /// One VoiceOver swipe advances a single index, even when two percent
@@ -60,8 +95,7 @@ public enum HostedParameters {
             let place = Swift.min(Swift.max(position, 0), 1)
             let direction = increment ? 1.0 : -1.0
             guard isIndexed else { return Swift.min(Swift.max(place + direction * 0.02, 0), 1) }
-            let span = Double(range.upperBound) - Double(range.lowerBound)
-            guard span.isFinite, span >= 1, span.rounded() == span else { return nil }
+            guard let span = indexSpan else { return nil }
             let index = (place * span).rounded() + direction
             return Swift.min(Swift.max(index, 0), span) / span
         }
