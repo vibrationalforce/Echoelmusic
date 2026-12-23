@@ -1,6 +1,10 @@
 # Claude Code — Echoelmusic Studio Feature Matrix Handover
 **Snapshot: 2026-12-09 · Public technical handover only. No private strategy copied.**
 
+## Plug-in format target extension (2026-12-12)
+
+The founder's request for the widest practical AUv3 audio/visual instrument, effect and MIDI suite, plus desktop audio and video format adapters, is indexed in [PLUGIN_FORMAT_MATRIX.md](PLUGIN_FORMAT_MATRIX.md) and its [JSON source](PLUGIN_FORMAT_MATRIX.json). All 182 historical actions are mapped to primary target families and all 44 existing Audio Unit registrations are retained. The original evidence ledger is unchanged. Proposed modules are not allocated identities, builds, host verification or distribution claims. Run `python3 EchoelStudio/Support/CI/check_plugin_format_matrix.py` to check the pinned inventory and generated view before starting a format implementation; use `--write` only after re-auditing any changed inputs.
+
 ## Mission and stopping condition
 
 Carry the musician's normal action from UI through `ProjectStore.perform`, the canonical serialized song, tempo/sample/media clocks and the correct audio/MIDI/video/spatial/haptic/network outputs, then prove it with independent decoding, actual receiver packets or device results. The **matrix is fully indexed** when every known action has a status and independent acceptance criterion; the **product is not complete** until those tests and actual platform deliveries pass. Never promote a row because a draft exists or a CI job was green.
