@@ -54,6 +54,8 @@ public enum MIDIFileImport {
         public var notes: [Note]
         public var controls: [ControlChange] = []
         public var channel: UInt8? = nil
+        /// Explicit trailing time in the source track, shared by its split channels.
+        var paddedEnd: Tick? = nil
     }
 
     public struct Content: Equatable, Sendable {
@@ -134,7 +136,8 @@ public enum MIDIFileImport {
             // Keep the established format-1 grouping for note-only files.
             guard let first = track.notes.first else { return [] }
             let channel = track.notes.allSatisfy { $0.channel == first.channel } ? UInt8(first.channel) : nil
-            return [ImportedTrack(name: track.name, isDrums: channel == 9, notes: track.notes.map(\.note), channel: channel)]
+            return [ImportedTrack(name: track.name, isDrums: channel == 9, notes: track.notes.map(\.note),
+                                  channel: channel, paddedEnd: track.paddedEnd)]
         }
         guard !tracks.isEmpty else { throw ReadError.noNotes }
         return Content(tracks: tracks,
@@ -154,6 +157,7 @@ public enum MIDIFileImport {
 
     struct ParsedTrack {
         var name: String?
+        var paddedEnd: Tick?
         var notes: [ChannelNote] = []
         var controls: [Int: [ControlChange]] = [:]
         var tempos: [(Tick, Double)] = []
@@ -193,6 +197,13 @@ public enum MIDIFileImport {
                 let payload = try reader.take(Int(size))
                 switch type {
                 case 0x2F:
+                    // A shared Session clip can have several silent bars after the last note.
+                    // Only a valid End of Track with extra time on the document grid supplies
+                    // a length. A zero delta keeps the usual import-to-bar behaviour.
+                    if payload.isEmpty, delta > 0, tick <= MusicalTime.maximumTick,
+                       tick > document(raw - Int64(delta)) {
+                        track.paddedEnd = tick
+                    }
                     reader.at = reader.end
                 case 0x03 where track.name == nil:
                     let name = String(decoding: payload, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -270,7 +281,7 @@ public enum MIDIFileImport {
             let name = channels.count == 1 ? parsed.name : Names.derived(parsed.name ?? "", suffix: "Ch \(channel + 1)")
             return ImportedTrack(name: name, isDrums: channel == 9,
                                  notes: parsed.notes.filter { $0.channel == channel }.map(\.note),
-                                 controls: parsed.controls[channel] ?? [], channel: UInt8(channel))
+                                 controls: parsed.controls[channel] ?? [], channel: UInt8(channel), paddedEnd: parsed.paddedEnd)
         }
     }
 
@@ -343,6 +354,8 @@ public enum MIDIFileImport {
     private static func clipLength(of track: ImportedTrack, meter: MeterMap, bar: Tick) throws -> Tick {
         let noteEnd = track.notes.map { $0.start + $0.length }.max() ?? 0
         let lastControl = track.controls.map(\.start).max()
+        // A release before an explicit rest is a played event, not an automatic reset.
+        if let end = track.paddedEnd, end >= noteEnd, end > (lastControl ?? 0) { return end }
         if let end = lastControl, end > 0, end >= noteEnd {
             let terminal = track.controls.filter { $0.start == end }
             var previous: Set<ControlChange.Kind> = []

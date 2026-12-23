@@ -18,11 +18,11 @@ final class MIDIFileImportTests: XCTestCase {
         return Array(tag.utf8) + length + body
     }
 
-    private func file(format: UInt16, division: UInt16, tracks: [[UInt8]]) -> Data {
+    private func file(format: UInt16, division: UInt16, tracks: [[UInt8]], endDelta: UInt32 = 0) -> Data {
         let count = UInt16(tracks.count)
         var bytes = chunk("MThd", [UInt8(format >> 8), UInt8(format & 0xFF), UInt8(count >> 8), UInt8(count & 0xFF),
                                    UInt8(division >> 8), UInt8(division & 0xFF)])
-        for track in tracks { bytes += chunk("MTrk", track + [0x00, 0xFF, 0x2F, 0x00]) }
+        for track in tracks { bytes += chunk("MTrk", join(track, vlq(endDelta), [0xFF, 0x2F, 0x00])) }
         return Data(bytes)
     }
 
@@ -122,6 +122,59 @@ final class MIDIFileImportTests: XCTestCase {
             try command.apply(to: &project)
         }
         XCTAssertEqual(project.markers, first)
+    }
+
+    func testSharedSessionLoopKeepsItsSilentTailThroughReopenAndUndo() async throws {
+        for length: Tick in [1_440, 4 * bar] {
+            let clip = Clip(name: "Pickup", length: length, notes: [Note(pitch: 60, start: 120, length: 240)])
+            let source = Project(tracks: [Track(name: "Keys", kind: .instrument, clips: [clip])])
+            let data = try XCTUnwrap(MIDIFile.data(forClip: clip.id, in: source))
+            let content = try MIDIFileImport.read(data)
+            try await MainActor.run {
+                let empty = Project()
+                let store = ProjectStore(project: empty)
+                try store.perform(MIDIFileImport.commands(for: content, fileName: "Pickup", in: empty), title: "Import MIDI")
+                let reopened = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+                let imported = try XCTUnwrap(reopened.tracks.first?.clips.first)
+                XCTAssertEqual(imported.length, length)
+                XCTAssertEqual(imported.notes.first?.length, 240)
+                XCTAssertEqual(MIDIFile.data(forClip: imported.id, in: reopened), data)
+                store.undo()
+                XCTAssertEqual(store.project, empty)
+            }
+        }
+    }
+
+    func testExplicitRestScalesAcrossChannelsAndKeepsEarlyPedalRelease() throws {
+        let pedal: [UInt8] = [0, 0xB0, 64, 127, 24, 0xB0, 64, 0]
+        let keys: [UInt8] = [0, 0x92, 60, 100, 24, 0x82, 60, 0]
+        for format: UInt16 in [0, 1] {
+            let tracks = format == 0 ? [join(pedal, keys)] : [pedal, keys]
+            let content = try MIDIFileImport.read(file(format: format, division: 96, tracks: tracks, endDelta: 96))
+            var song = Project()
+            for command in try MIDIFileImport.commands(for: content, fileName: "Rest", in: song) {
+                try command.apply(to: &song)
+            }
+            let clips = song.tracks.compactMap { $0.clips.first }
+            XCTAssertEqual(clips.map(\.length), format == 0 ? [1440, 1440] : [1200, 1200])
+            XCTAssertEqual(clips.first?.controls.map(\.start), [0, 240])
+            XCTAssertEqual(clips.first?.controls.map(\.value), [127, 0])
+        }
+    }
+
+    func testOnlyUsableTailTimeOverridesNormalBarRounding() throws {
+        let keys: [UInt8] = [0, 0x90, 60, 100, 24, 0x80, 60, 0]
+        let invalid = join(keys, [24, 0xFF, 0x2F, 1, 0])
+        for data in [file(format: 0, division: 96, tracks: [keys], endDelta: 0x0FFF_FFFF),
+                     file(format: 0, division: 3_840, tracks: [keys], endDelta: 1),
+                     file(format: 0, division: 96, tracks: [invalid])] {
+            let content = try MIDIFileImport.read(data)
+            var song = Project()
+            for command in try MIDIFileImport.commands(for: content, fileName: "Short", in: song) {
+                try command.apply(to: &song)
+            }
+            XCTAssertEqual(song.tracks.first?.clips.first?.length, bar)
+        }
     }
 
     func testTicksAreScaledToTheDocumentResolution() throws {
