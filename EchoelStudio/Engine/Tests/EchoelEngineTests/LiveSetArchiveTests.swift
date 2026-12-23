@@ -364,3 +364,109 @@ final class LiveSetArchiveTests: XCTestCase {
         }
     }
 }
+
+extension LiveSetArchiveTests {
+    func testMovedArchiveCannotContinueInAnotherFolderAtTheOldName() throws {
+        try withFolder { folder in
+            let manager = FileManager.default
+            let moved = folder.appendingPathExtension("moved")
+            defer { try? manager.removeItem(at: moved) }
+            let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write(Array(repeating: 0.25, count: 8_000), to: archive)
+            try manager.moveItem(at: folder, to: moved)
+            try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+            XCTAssertThrowsError(try write([0.75], to: archive))
+            XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+            XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path), [])
+            XCTAssertEqual(archive.sealedFrames, 8_000)
+            let wav = moved.appendingPathComponent("Part-000001/In-1.wav")
+            XCTAssertEqual(try wave(wav, channels: 1, rate: 8_000, frames: 8_000), Array(repeating: 0.25, count: 8_000))
+        }
+    }
+
+    func testRedirectedPartialKeepsItsWaveWithoutPublishingALink() throws {
+        try withFolder { folder in
+            let manager = FileManager.default
+            let archive = try Archive(folder: folder, layout: Layout(rate: 48_000, inputs: [1], stereo: false))
+            try write([0.125, -0.5], to: archive)
+            let partial = folder.appendingPathComponent("Writing-1.partial")
+            let moved = folder.appendingPathComponent("Saved.partial")
+            try manager.moveItem(at: partial, to: moved)
+            try manager.createSymbolicLink(at: partial, withDestinationURL: moved)
+            XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+            XCTAssertEqual(archive.sealedFrames, 0)
+            XCTAssertFalse(exists(folder, "Part-000001"))
+            XCTAssertFalse(exists(folder, "end.json"))
+            XCTAssertFalse(exists(moved, "part.json"))
+            XCTAssertEqual(try wave(moved.appendingPathComponent("In-1.wav"), channels: 1, rate: 48_000, frames: 2),
+                           [0.125, -0.5])
+        }
+    }
+
+    func testManifestCollisionsPreserveExistingBytesAndKeepPublishedCountsHonest() throws {
+        for atEnd in [false, true] {
+            try withFolder { folder in
+                let archive = try Archive(folder: folder, layout: Layout(rate: 8_000, inputs: [3], stereo: false))
+                try write([0.5], to: archive)
+                let path = atEnd ? "end.json" : "Writing-1.partial/part.json"
+                let target = folder.appendingPathComponent(path)
+                let prior = Data("existing".utf8)
+                try prior.write(to: target)
+                XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+                XCTAssertEqual(try Data(contentsOf: target), prior)
+                XCTAssertEqual(archive.sealedFrames, atEnd ? 1 : 0)
+                XCTAssertEqual(archive.partCount, atEnd ? 1 : 0)
+                XCTAssertEqual(exists(folder, "end.json"), atEnd)
+                let dir = atEnd ? "Part-000001" : "Writing-1.partial"
+                for location in [folder, folder.appendingPathComponent(dir)] {
+                    let entries = try FileManager.default.contentsOfDirectory(atPath: location.path)
+                    XCTAssertFalse(entries.contains { $0.hasSuffix(".tmp") })
+                }
+                XCTAssertEqual(try wave(folder.appendingPathComponent(dir + "/In-3.wav"),
+                                        channels: 1, rate: 8_000, frames: 1), [0.5])
+            }
+        }
+    }
+
+    func testMatchingEndAddedAfterFailedCloseCannotCertifyTheTake() throws {
+        try withFolder { folder in
+            let manager = FileManager.default
+            let archive = try Archive(folder: folder, layout: Layout(rate: 8_000, inputs: [1], stereo: false))
+            try write([0.5], to: archive)
+            let end = folder.appendingPathComponent("end.json")
+            try manager.createDirectory(at: end, withIntermediateDirectories: false)
+            XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+            XCTAssertEqual(archive.sealedFrames, 1)
+            try manager.removeItem(at: end)
+            try JSONEncoder().encode(Archive.End(frames: 1, parts: 1, reason: "Stopped")).write(to: end)
+            XCTAssertFalse(archive.receipt(capturedFrames: 1, stop: .user, expectedReason: "Stopped").verified)
+        }
+    }
+
+    func testMovedArchiveAtExactBoundaryRejectsFinishOrVerificationInReplacement() throws {
+        for alreadyFinished in [false, true] {
+            try withFolder { folder in
+                let manager = FileManager.default
+                let moved = folder.appendingPathExtension("moved")
+                defer { try? manager.removeItem(at: moved) }
+                let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
+                let archive = try Archive(folder: folder, layout: layout)
+                try write(Array(repeating: 0.125, count: 8_000), to: archive)
+                if alreadyFinished { try archive.finish(reason: "Stopped") }
+                try manager.moveItem(at: folder, to: moved)
+                try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+                // Even with all the original WAVs and manifests, this is a different folder.
+                for name in try manager.contentsOfDirectory(atPath: moved.path) {
+                    try manager.moveItem(at: moved.appendingPathComponent(name), to: folder.appendingPathComponent(name))
+                }
+                if !alreadyFinished {
+                    XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+                    XCTAssertFalse(exists(folder, "end.json"))
+                }
+                XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
+                XCTAssertEqual(archive.sealedFrames, 8_000)
+            }
+        }
+    }
+}

@@ -60,7 +60,10 @@ public final class LiveSetArchive {
     private var sealedTracks: [[TrackIdentity]] = []
     private var names = [String]()
     private var current: URL?
-    private var closed = false
+    private let folderIdentity: ProjectLibrary.PackageIdentity
+    private var writingIdentity: ProjectLibrary.PackageIdentity?
+    private enum State { case open, abandoned, finished }
+    private var state = State.open
     private var staging: [Float]
 
     public init(folder: URL, layout: Layout) throws {
@@ -72,13 +75,14 @@ public final class LiveSetArchive {
         self.layout = checked
         staging = Array(repeating: 0, count: 8_192 * checked.width)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        try JSONEncoder().encode(checked).write(to: folder.appendingPathComponent("layout.json"), options: .atomic)
+        folderIdentity = try Self.directoryIdentity(folder)
+        try Self.publish(checked, as: "layout.json", in: folder)
     }
 
     /// Interleaved float frames in layout order. A block can span any number of boundaries.
     /// On any write error this instance becomes unusable; the last complete part is left alone.
     public func write(_ samples: UnsafeBufferPointer<Float>) throws {
-        guard !closed else { throw Failure.closed }
+        guard state == .open else { throw Failure.closed }
         let count = layout.inputs.count
         guard samples.count.isMultiple(of: count) else { throw Failure.invalidBlock }
         let frames = samples.count / count
@@ -110,12 +114,13 @@ public final class LiveSetArchive {
     }
 
     public func finish(reason: String) throws {
-        guard !closed else { throw Failure.closed }
+        guard state == .open else { throw Failure.closed }
         do {
             if current != nil { try seal() }
+            try checkFolder()
             let end = End(frames: sealedFrames, parts: partCount, reason: reason)
-            try JSONEncoder().encode(end).write(to: folder.appendingPathComponent("end.json"), options: .atomic)
-            closed = true
+            try Self.publish(end, as: "end.json", in: folder)
+            state = .finished
         } catch {
             abandon()
             throw error
@@ -126,7 +131,8 @@ public final class LiveSetArchive {
     /// counts, layout and generated names are authoritative, never paths from JSON.
     /// No PCM is loaded. A valid header alone cannot establish sound or clock quality.
     public func verifyClosedFiles(expectedReason: String) throws {
-        guard closed, current == nil, partCount > 0 else { throw Failure.closed }
+        guard state == .finished, current == nil, partCount > 0 else { throw Failure.closed }
+        try checkFolder()
         let manager = FileManager.default
         let decoder = JSONDecoder()
         func read<T: Decodable>(_ type: T.Type, at file: URL) throws -> T {
@@ -187,12 +193,40 @@ public final class LiveSetArchive {
     private func abandon() {
         for track in tracks { try? track.close() }
         tracks.removeAll()
-        closed = true
+        state = .abandoned
+    }
+
+    // Files can move a live archive or substitute a directory while the open WAV
+    // handles still refer to the original files. Check on the disk worker at boundaries.
+    private static func directoryIdentity(_ url: URL) throws -> ProjectLibrary.PackageIdentity {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard attributes[.type] as? FileAttributeType == .typeDirectory,
+              let identity = ProjectLibrary.identity(of: url) else { throw Failure.createFailed }
+        return identity
+    }
+
+    private func checkFolder() throws {
+        guard try Self.directoryIdentity(folder) == folderIdentity else { throw Failure.createFailed }
+    }
+
+    /// Publish complete JSON by a same-directory move. An existing manifest is a
+    /// collision, never permission to replace it with this recording's counts.
+    private static func publish<T: Encodable>(_ value: T, as name: String, in directory: URL) throws {
+        let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
+        try JSONEncoder().encode(value).write(to: temporary, options: .withoutOverwriting)
+        do {
+            try FileManager.default.moveItem(at: temporary, to: directory.appendingPathComponent(name))
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw error
+        }
     }
 
     private func beginPart() throws {
+        try checkFolder()
         let url = folder.appendingPathComponent("Writing-\(partCount + 1).partial", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        writingIdentity = try Self.directoryIdentity(url)
         current = url
         for offset in stride(from: 0, to: layout.inputs.count, by: layout.width) {
             let name = trackName(at: offset)
@@ -220,9 +254,11 @@ public final class LiveSetArchive {
         }
         // Validate before the rename and counter update, also for short recordings
         // that do not request the final two-hour archive inspection.
+        try checkFolder()
+        guard try Self.directoryIdentity(current) == writingIdentity else { throw Failure.createFailed }
         try verifyTracks(in: current, files: names, frames: frameCount, expected: identities)
         let part = Part(startFrame: sealedFrames, frames: frameCount, files: names)
-        try JSONEncoder().encode(part).write(to: current.appendingPathComponent("part.json"), options: .atomic)
+        try Self.publish(part, as: "part.json", in: current)
         let final = folder.appendingPathComponent(String(format: "Part-%06d", partCount + 1), isDirectory: true)
         try FileManager.default.moveItem(at: current, to: final)
         sealedTracks.append(identities)
@@ -230,6 +266,7 @@ public final class LiveSetArchive {
         sealedFrames += Int64(frameCount)
         partCount += 1
         self.current = nil
+        writingIdentity = nil
         frameCount = 0
         tracks.removeAll(keepingCapacity: true)
         names.removeAll(keepingCapacity: true)
