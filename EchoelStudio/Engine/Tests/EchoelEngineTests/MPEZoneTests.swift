@@ -130,3 +130,48 @@ private extension MPEZone {
         return copy.reconfigure(members: members)
     }
 }
+
+extension MPEZoneTests {
+    func testReleasingAnOutputResetsTheMasterBeforeTheNextMemberStarts() throws {
+        for bend in [0, 2_048, 8_192, 16_383] {
+            var zone = MPEZone(members: 2)
+            var stream = zone.noteOn(pitch: 60, velocity: 100)
+            stream += zone.masterBend(bend)
+            stream += [64, 66, 69].map { Message(0xb0, $0, 127) }
+            var removed = zone
+            let stop = removed.releaseOutput()
+            XCTAssertEqual(removed.soundingCount, 0)
+            XCTAssertEqual(zone.channel(of: 60), 1, "a different endpoint is still playing")
+            XCTAssertEqual(bytes(stop), [[0xb0, 64, 0], [0xb0, 66, 0], [0xb0, 69, 0],
+                                         [0x81, 60, 0], [0xb1, 123, 0], [0xb2, 123, 0], [0xe0, 0, 64]])
+            stream += stop
+            stream += removed.noteOn(pitch: 69, velocity: 90)
+            let master = try XCTUnwrap(stream.last { $0.status == 0xe0 })
+            XCTAssertEqual(Int(master.data1) + (Int(master.data2) << 7), 8_192)
+            XCTAssertEqual(stream.last?.bytes, [0x92, 69, 90])
+        }
+    }
+
+    func testMasterResetSurvivesBothOutputProtocolsEvenWithNoHeldKeys() throws {
+        var zone = MPEZone(members: 1)
+        var translator: MIDI2Translator? = MIDI2Translator()
+        let bend = zone.masterBend(0)
+        XCTAssertEqual(MPEOutputWords.midi2(bend, translator: &translator), [0x40e0_0000, 0])
+        let cleanup = zone.releaseOutput()
+        XCTAssertEqual(MPEOutputWords.midi1(cleanup),
+                       [0x20b0_4000, 0x20b0_4200, 0x20b0_4500, 0x20b1_7b00, 0x20e0_0040])
+        let words = try XCTUnwrap(MPEOutputWords.midi2(cleanup, translator: &translator))
+        XCTAssertEqual(words, [0x40b0_4000, 0, 0x40b0_4200, 0, 0x40b0_4500, 0,
+                               0x40b1_7b00, 0, 0x40e0_0000, 0x8000_0000])
+    }
+
+    func testAuditionStopLiftsEveryHoldOnlyOnTheRequestedChannel() {
+        XCTAssertTrue(MPEZone.releaseAudition(on: 16).isEmpty)
+        for channel in UInt8(0)...15 {
+            let cc = 0xb0 | channel
+            XCTAssertEqual(bytes(MPEZone.releaseAudition(on: channel)),
+                           [[cc, 64, 0], [cc, 66, 0], [cc, 69, 0], [cc, 123, 0],
+                            [0xe0 | channel, 0, 64], [0xd0 | channel, 0]])
+        }
+    }
+}

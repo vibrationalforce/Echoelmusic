@@ -63,3 +63,25 @@ final class MPELiveThruTests: XCTestCase {
         XCTAssertEqual(received.withLock { $0.count }, 1)
     }
 }
+
+extension MPELiveThruTests {
+    func testLiveAndDeferredCleanupLiftSostenutoAndHoldTwoOnlyOnUsedChannels() {
+        for deliver in [true, false] {
+            let route = MPELiveThru()
+            let received = Mutex<[Note]>([])
+            route.arm(source: 1) { messages in received.withLock { $0 += messages } }
+            route.receive(source: 1, status: 0xb0, 66, 127)
+            route.receive(source: 1, status: 0xbf, 69, 127)
+            route.receive(source: 2, status: 0xb1, 69, 127)
+            let cleanup = route.disarm(deliver: deliver)
+            XCTAssertEqual(Set(cleanup.map(\.channel)), [0, 15])
+            for status: UInt8 in [0xb0, 0xbf] {
+                for pedal: UInt8 in [64, 66, 69] {
+                    XCTAssertEqual(cleanup.filter { $0 == Note(status, pedal, 0) }.count, 1)
+                }
+            }
+            XCTAssertEqual(received.withLock { Array($0.dropFirst(2)) }, deliver ? cleanup : [])
+            XCTAssertTrue(route.disarm().isEmpty)
+        }
+    }
+}

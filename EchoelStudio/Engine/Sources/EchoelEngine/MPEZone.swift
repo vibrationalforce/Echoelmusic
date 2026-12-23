@@ -233,3 +233,27 @@ public struct MPEZone: Sendable, Equatable {
         return out
     }
 }
+
+extension MPEZone {
+    /// Damper, sostenuto and Hold 2 can each prolong a key after note-off.
+    static func pedalsUp(on channel: UInt8) -> [Message] {
+        let status = 0xb0 | (channel & 15)
+        return [Message(status, 64, 0), Message(status, 66, 0), Message(status, 69, 0)]
+    }
+
+    /// End a stream or surrender a destination. Member note-ons only initialise
+    /// their own bends, so the previous master bend would detune the next chord.
+    public mutating func releaseOutput() -> [Message] {
+        var messages = Self.pedalsUp(on: Self.masterChannel)
+        messages += allNotesOff()
+        messages += masterBend(Self.bendCentre)
+        return messages
+    }
+
+    /// A MIDI 1 file may hold pedals on individual members as well as the master.
+    public static func releaseAudition(on channel: UInt8) -> [Message] {
+        guard channel < 16 else { return [] }
+        return pedalsUp(on: channel) + [Message(0xb0 | channel, 123, 0),
+                                        Message(0xe0 | channel, 0, 64), Message(0xd0 | channel, 0)]
+    }
+}

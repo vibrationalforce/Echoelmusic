@@ -357,10 +357,7 @@ final class MIDIMPEOutput {
         if auditionEndpoint != 0, !auditionChannels.isEmpty {
             // End even the last note scheduled ahead of the Stop gesture.
             let when = max(mach_absolute_time(), lastAuditionTime) + 1
-            let cleanup = auditionChannels.sorted().flatMap { channel in
-                [MPEZone.Message(0xb0 | channel, 64, 0), MPEZone.Message(0xb0 | channel, 123, 0),
-                 MPEZone.Message(0xe0 | channel, 0, 64), MPEZone.Message(0xd0 | channel, 0)]
-            }
+            let cleanup = auditionChannels.sorted().flatMap { MPEZone.releaseAudition(on: $0) }
             pump.sendOriginal(cleanup, to: auditionEndpoint, at: when)
         }
         if auditionEndpoint != 0, !auditionMIDI2Lanes.isEmpty, Self.isMIDI2(auditionEndpoint) {
@@ -512,17 +509,12 @@ final class MPEPump: Sendable {
                 _ = core.takeNoteOutDropped()
             }
             guard current.hasOutput else { return (nil, current.port) }
-            let offs = Self.release(&current.zone)
+            let offs = current.zone.releaseOutput()
             let words = MPEOutputWords.midi2(offs, translator: &current.midi2)
             return (Batch(endpoints: current.endpoints, time: 0, messages: offs,
                           midi2Source: current.midi2Source, midi2Words: words), current.port)
         }
         if let batch { send(batch, port: port) }
-    }
-
-    // Sustain travels on the master. A member's note-off alone cannot lift a held pedal.
-    private static func release(_ zone: inout MPEZone) -> [MPEZone.Message] {
-        [MPEZone.Message(0xB0 | MPEZone.masterChannel, 64, 0)] + zone.allNotesOff()
     }
 
     /// Only the output latency: a route change moved it, nothing else about the output changed.
@@ -580,7 +572,7 @@ final class MPEPump: Sendable {
                 var out: [Batch] = []
                 if !removed.isEmpty {
                     var copy = current.zone
-                    out.append(Batch(endpoints: removed, time: 0, messages: Self.release(&copy)))
+                    out.append(Batch(endpoints: removed, time: 0, messages: copy.releaseOutput()))
                 }
                 if !added.isEmpty {
                     out.append(Batch(endpoints: added, time: 0, messages: current.zone.configuration()))
@@ -617,7 +609,7 @@ final class MPEPump: Sendable {
             let (batch, source) = state.withLock { (current: inout State) -> (Batch, MIDIEndpointRef) in
                 let source = current.midi2Source
                 var copy = current.zone
-                let offs = Self.release(&copy)
+                let offs = copy.releaseOutput()
                 let words = MPEOutputWords.midi2(offs, translator: &current.midi2)
                 if current.endpoints.isEmpty { _ = current.zone.allNotesOff() }
                 current.midi2Source = MIDIEndpointRef()
@@ -668,7 +660,7 @@ final class MPEPump: Sendable {
             // A message the ring had no room for may have been a key's release: every note the zone
             // holds ends, after what was just sent, rather than one hanging on the device.
             if core.takeNoteOutDropped(), current.hasOutput {
-                let offs = Self.release(&current.zone)
+                let offs = current.zone.releaseOutput()
                 if !offs.isEmpty {
                     let words = MPEOutputWords.midi2(offs, translator: &current.midi2)
                     out.append(Batch(endpoints: current.endpoints, time: latest, messages: offs,
@@ -686,7 +678,7 @@ final class MPEPump: Sendable {
         case 0x90 where message.data2 > 0: return zone.noteOn(pitch: message.data1, velocity: message.data2)
         case 0x80, 0x90: return zone.noteOff(pitch: message.data1)
         case 0xE0: return zone.masterBend(Int(message.data1) | Int(message.data2) << 7)
-        case 0xB0 where message.data1 == 123 || message.data1 == 120: return release(&zone)
+        case 0xB0 where message.data1 == 123 || message.data1 == 120: return zone.releaseOutput()
         // The wheel, the pedal and every other controller reach the whole zone on its master.
         case 0xB0: return [MPEZone.Message(0xB0 | MPEZone.masterChannel, message.data1, message.data2)]
         default: return []
@@ -700,7 +692,7 @@ final class MPEPump: Sendable {
             originalRoute.withLock { $0.playing = endpoint }
             let initial = state.withLock { current -> [MPEZone.Message] in
                 var zone = current.zone
-                let cleanup = current.endpoints.contains(endpoint) ? zone.allNotesOff() : []
+                let cleanup = current.endpoints.contains(endpoint) ? zone.releaseOutput() : []
                 return configureMPE ? cleanup + zone.configuration() : cleanup
             }
             if !initial.isEmpty { sendOriginal(initial, to: endpoint, at: 0) }

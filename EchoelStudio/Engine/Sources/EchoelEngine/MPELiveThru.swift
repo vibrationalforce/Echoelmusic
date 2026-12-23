@@ -64,7 +64,8 @@ public final class MPELiveThru: Sendable {
             MPEZone.Message(0x80 | UInt8(key >> 7), UInt8(key & 127), 0)
         }
         for channel in UInt8(0)...15 where active.usedChannels & (UInt16(1) << channel) != 0 {
-            messages += [MPEZone.Message(0xb0 | channel, 64, 0), MPEZone.Message(0xb0 | channel, 123, 0),
+            messages += MPEZone.pedalsUp(on: channel)
+            messages += [MPEZone.Message(0xb0 | channel, 123, 0),
                          MPEZone.Message(0xb0 | channel, 120, 0), MPEZone.Message(0xe0 | channel, 0, 64),
                          MPEZone.Message(0xd0 | channel, 0), MPEZone.Message(0xb0 | channel, 74, 64)]
         }
