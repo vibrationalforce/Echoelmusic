@@ -207,7 +207,7 @@ public enum LoopRecording {
     public enum NoteControl: Equatable, Sendable {
         case bend(UInt32)
         case detach
-        /// Internal marker only. There is no wire message and no stored controller number.
+        /// Internal port loss marker for pads and hosted instruments. No wire message is stored.
         case videoPadDisconnect
     }
 
@@ -322,6 +322,24 @@ public enum LoopRecording {
         }
     }
 
+    /// A hosted instrument hears one channel. Its wheel and pedal may belong to
+    /// different ports. Only write the releases for controls this pass moved.
+    private struct HostedControls {
+        var wheel: UInt8?
+        var pedal: UInt8?
+
+        mutating func reset(source: UInt8?, in take: inout MIDITake, at tick: Tick) {
+            if let pedal, source == nil || pedal == source {
+                take.control(.controller(number: ControlChange.sustainPedal), value: 0, at: tick)
+                self.pedal = nil
+            }
+            if let wheel, source == nil || wheel == source {
+                take.control(.pitchBend, value: ControlChange.bendCentre, at: tick)
+                self.wheel = nil
+            }
+        }
+    }
+
     /// One pass of a MIDI take: a clip, in song time.
     public struct MIDIPass: Equatable, Sendable {
         public var start: Tick
@@ -336,7 +354,7 @@ public enum LoopRecording {
     /// always been. A pass shorter than a quarter bar is dropped.
     public static func midiPasses(_ events: [Event], from start: Moment, to end: Moment, wraps: [Int64],
                                   loop: Range<Tick>?, latency: Int64, time: TimeConversion,
-                                  meter: MeterMap, videoPads: Bool = false) -> [MIDIPass] {
+                                  meter: MeterMap, videoPads: Bool = false, hostedInstrument: Bool = false) -> [MIDIPass] {
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
         let looped = recordsPasses(over: loop, meter: meter) && !later.isEmpty
@@ -344,6 +362,8 @@ public enum LoopRecording {
         func tick(_ sample: Int64) -> Tick { time.tick(atSample: Swift.max(0, sample)) }
         var takes: [Int: MIDITake] = [:]
         var pads = VideoPadTake()
+        let hosted = hostedInstrument && !videoPads
+        var controls: [Int: HostedControls] = [:]
         for event in events {
             let (pass, sample) = passes.locate(event.moment, latency: latency)
             let at = tick(sample)
@@ -357,6 +377,10 @@ public enum LoopRecording {
                     takes[pass, default: MIDITake()].detachNote(pitch: Int(event.data1), owner: event.owner)
                 case .videoPadDisconnect:
                     if videoPads { pads.disconnect(event.source, in: &takes[pass, default: MIDITake()], at: at) }
+                    if hosted {
+                        controls[pass, default: HostedControls()].reset(source: event.source,
+                            in: &takes[pass, default: MIDITake()], at: at)
+                    }
                 }
                 continue
             }
@@ -367,8 +391,24 @@ public enum LoopRecording {
                 takes[pass, default: MIDITake()].noteOff(pitch: Int(event.data1), at: at)
             case 0xE0:
                 let value = Int(event.data1 & 0x7F) | Int(event.data2 & 0x7F) << 7
+                if hosted {
+                    controls[pass, default: HostedControls()].wheel = value == ControlChange.bendCentre ? nil : event.source
+                }
                 takes[pass, default: MIDITake()].control(.pitchBend, value: value, at: at)
             case 0xB0:
+                if hosted {
+                    switch event.data1 {
+                    case 64:
+                        controls[pass, default: HostedControls()].pedal = event.data2 >= 64 ? event.source : nil
+                    case 120, 121, 123:
+                        // Channel modes are not clip controls. Capture their effect on the unit.
+                        if event.data1 != 121 { takes[pass, default: MIDITake()].allNotesOff(at: at) }
+                        controls[pass, default: HostedControls()].reset(source: nil,
+                            in: &takes[pass, default: MIDITake()], at: at)
+                        continue
+                    default: break
+                    }
+                }
                 takes[pass, default: MIDITake()].control(.controller(number: Int(event.data1)), value: Int(event.data2), at: at)
             default: break
             }

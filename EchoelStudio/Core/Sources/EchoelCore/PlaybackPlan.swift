@@ -260,8 +260,8 @@ public struct PlaybackPlan: Equatable, Sendable {
         var kind: NoteEvent.Kind
     }
 
-    /// Every bend and controller of every placement in song time, plus a return to rest — wheel
-    /// centred, pedal up — where a placement that moved them ends. The returns come first in the
+    /// Every audible bend and controller in song time, plus a return to rest — wheel centred,
+    /// pedal up — where the placement or chosen stretch that moved them ends. Returns come first in the
     /// list, so where a placement ends on the tick the next one starts, the next one's own value
     /// at that tick wins.
     static func controls(of track: Track) -> [Control] {
@@ -271,11 +271,20 @@ public struct PlaybackPlan: Equatable, Sendable {
         for placement in track.placements {
             guard let clip = track.clips.first(where: { $0.id == placement.clip }), !clip.controls.isEmpty else { continue }
             let chosen = windows[placement.id.rawValue]
+            var returned: [Tick: Set<ControlChange.Kind>] = [:]
             for control in clip.controls where control.start < clip.length {
-                // A take's bends and pedals move only where the comp chooses it.
-                if let chosen, !chosen.contains(where: { $0.contains(placement.start + control.start) }) { continue }
-                changes.append(Control(tick: placement.start + control.start, kind: event(control.kind, control.value)))
+                let tick = placement.start + control.start
+                if let chosen {
+                    guard let window = chosen.first(where: { $0.contains(tick) }) else { continue }
+                    // A hidden take must not reset a different take's wheel or pedal.
+                    let end = Swift.min(window.upperBound, placement.start + clip.length)
+                    if let rest = control.rest, returned[end, default: []].insert(control.kind).inserted {
+                        returns.append(Control(tick: end, kind: event(control.kind, rest)))
+                    }
+                }
+                changes.append(Control(tick: tick, kind: event(control.kind, control.value)))
             }
+            if chosen != nil { continue }
             for rest in rests(of: clip) {
                 returns.append(Control(tick: placement.start + clip.length, kind: rest))
             }

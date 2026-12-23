@@ -337,3 +337,42 @@ final class TakeCompTests: XCTestCase {
         }
     }
 }
+
+extension TakeCompTests {
+    func testOnlyAudibleBendsAndPedalsResetAtEachCompCutBeforeIncomingControls() throws {
+        var song = Project(tempo: 120)
+        let track = TrackID(), a = PlacementID(), b = PlacementID(), one = ClipID(), two = ClipID()
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &song)
+        for (placement, clip) in [(a, one), (b, two)] {
+            try Command.createClip(track: track, id: clip, name: "Take", length: 3_840).apply(to: &song)
+            try Command.addNotes(clip, [Note(pitch: 60, start: 0, length: 480)]).apply(to: &song)
+            try Command.placeClip(track: track, id: placement, clip: clip, start: 960).apply(to: &song)
+        }
+        try Command.setControls(one, [
+            ControlChange(kind: .pitchBend, start: 120, value: 10_000),
+            ControlChange(kind: .pitchBend, start: 240, value: 10_001),
+            ControlChange(kind: .controller(number: 64), start: 480, value: 127),
+            ControlChange(kind: .pitchBend, start: 960, value: 0),
+            ControlChange(kind: .controller(number: 64), start: 2_040, value: 90)
+        ]).apply(to: &song)
+        try Command.foldTake(track: track, take: b.rawValue, group: TakeGroupID()).apply(to: &song)
+        let silent = PlaybackPlan(compiling: song).tracks[0].events
+        XCTAssertEqual(silent.count, 2, "a hidden take sends neither gestures nor resets")
+        let group = try XCTUnwrap(song.track(track)?.takeGroups.first?.id)
+        try Command.setControls(two, [ControlChange(kind: .pitchBend, start: 960, value: 12_345)]).apply(to: &song)
+        for start: Tick in [960, 2_880] {
+            try Command.compTake(track: track, group: group, take: a.rawValue,
+                                 start: start, end: start + 960).apply(to: &song)
+        }
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let events = PlaybackPlan(compiling: reopened).tracks[0].events
+        let bends = events.filter { if case .pitchBend = $0.kind { true } else { false } }
+        let pedals = events.filter { if case .control = $0.kind { true } else { false } }
+        XCTAssertEqual(bends.map(\.tick), [1_080, 1_200, 1_920, 1_920, 2_880])
+        XCTAssertEqual(bends.map(\.kind), [.pitchBend(10_000), .pitchBend(10_001), .pitchBend(8_192),
+                                          .pitchBend(12_345), .pitchBend(8_192)])
+        XCTAssertEqual(pedals.map(\.tick), [1_440, 1_920, 3_000, 3_840])
+        XCTAssertEqual(pedals.map(\.kind), [.control(number: 64, value: 127), .control(number: 64, value: 0),
+                                           .control(number: 64, value: 90), .control(number: 64, value: 0)])
+    }
+}

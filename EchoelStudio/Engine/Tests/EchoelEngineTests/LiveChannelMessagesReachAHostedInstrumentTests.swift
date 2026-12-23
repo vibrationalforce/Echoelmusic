@@ -234,14 +234,15 @@ final class LiveChannelMessagesReachAHostedInstrumentTests: XCTestCase {
         XCTAssertTrue(replacement.heard.contains { $0.status == 0x90 && $0.data1 == 69 })
     }
 
-    /// A plugin track with one note, one beat in for half a beat; it does not play here.
-    private func pluginSong() throws -> (Project, TrackID) {
+    /// A plugin track, optionally empty for recording. Otherwise one note starts one beat in.
+    private func pluginSong(empty: Bool = false) throws -> (Project, TrackID) {
         var project = Project(tempo: 120)
         let track = TrackID(), clip = ClipID()
         let plugin = PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("Lstn"),
                                      manufacturer: PluginComponent.code("Test"), name: "Listen", manufacturerName: "Test")
         try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
         try Command.setInstrumentPlugin(track, plugin).apply(to: &project)
+        if empty { return (project, track) }
         try Command.createClip(track: track, id: clip, name: "C", length: MusicalTime.ticksPerBar(.common)).apply(to: &project)
         try Command.addNotes(clip, [Note(pitch: 60, velocity: 100, start: 960, length: 480)]).apply(to: &project)
         try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
@@ -266,6 +267,100 @@ final class LiveChannelMessagesReachAHostedInstrumentTests: XCTestCase {
                 guard let lp = l.baseAddress, let rp = r.baseAddress else { return }
                 engine.render(frameCount: frames, left: lp, right: rp)
             }
+        }
+    }
+}
+
+extension LiveChannelMessagesReachAHostedInstrumentTests {
+    private func message(_ frame: Int64, _ port: UInt8, _ status: UInt8, _ a: UInt8, _ b: UInt8) -> LoopRecording.Event {
+        .init(moment: .init(sample: frame, played: frame), status: status, data1: a, data2: b, source: port)
+    }
+
+    private func unplug(_ frame: Int64, _ port: UInt8) -> LoopRecording.Event {
+        .init(moment: .init(sample: frame, played: frame), status: 0, data1: 0, data2: 0,
+              noteControl: .videoPadDisconnect, source: port)
+    }
+
+    private func recorded(_ events: [LoopRecording.Event], hosted: Bool = true, latency: Int64 = 0) throws -> LoopRecording.MIDIPass {
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+                                              to: .init(sample: 12_000, played: 12_000), wraps: [], loop: nil,
+                                              latency: latency, time: TimeConversion(bpm: 120, sampleRate: rate),
+                                              meter: Project(tempo: 120).meterMap, hostedInstrument: hosted)
+        return try XCTUnwrap(passes.first)
+    }
+
+    func testReopenedHostedTakeCentresTheWheelAndLiftsThePedalBeforeTheNextKey() throws {
+        let events = [
+            message(300, 7, 0x92, 60, 100), message(600, 7, 0xE2, 1, 16),
+            message(900, 7, 0xB2, 64, 127), message(1_200, 7, 0x82, 60, 0),
+            unplug(1_200, 7), unplug(1_500, 7),
+            message(2_400, 2, 0x90, 69, 90), message(3_600, 2, 0x80, 69, 0)
+        ]
+        let pass = try recorded(events, latency: 100)
+        var (song, track) = try pluginSong(empty: true)
+        for command in LoopRecording.midiCommands([pass], track: track, firstNumber: 1) {
+            try command.apply(to: &song)
+        }
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(reopened, track: track, unit: unit)
+        core.play()
+        for _ in 0..<8 { render(core, frames: 512) }
+        let bends = unit.heard.filter { $0.status == 0xE0 }
+        let pedals = unit.heard.filter { $0.status == 0xB0 && $0.data1 == 64 }
+        XCTAssertEqual(bends.map { Int($0.data1) + 128 * Int($0.data2) }, [2_049, 8_192])
+        XCTAssertEqual(bends.map { $0.frame }, [500, 1_100])
+        XCTAssertEqual(pedals.map { $0.data2 }, [127, 0])
+        XCTAssertEqual(pedals.map { $0.frame }, [800, 1_100])
+        XCTAssertEqual(unit.heard.filter { $0.status == 0x90 }.map { $0.frame }, [200, 2_300])
+        XCTAssertEqual(try recorded(events, hosted: false).controls.map { $0.value }, [2_049, 127])
+    }
+
+    func testRecordedWheelAndPedalHaveIndependentLastWritersAcrossChannels() throws {
+        let pass = try recorded([
+            message(0, 3, 0x90, 60, 101), message(100, 3, 0xE1, 0, 16),
+            message(200, 3, 0xB1, 64, 127), message(300, 5, 0xEE, 1, 64),
+            unplug(400, 3), unplug(500, 9), unplug(600, 5),
+            message(600, 5, 0xE0, 127, 127), message(700, 5, 0xE0, 0, 64),
+            message(800, 5, 0xB0, 64, 0), unplug(900, 5)
+        ])
+        XCTAssertEqual(pass.controls.map { $0.value }, [2_048, 127, 8_193, 0, 8_192, 16_383, 8_192, 0])
+        XCTAssertEqual(pass.controls.map { $0.start }, [4, 8, 12, 16, 24, 24, 28, 32])
+    }
+
+    func testLatencyPlacesTheDisconnectBeforeTheWrapWithoutChangingTheNextPass() throws {
+        var lost = unplug(100, 0)
+        lost.moment.played = 192_100
+        var next = message(2_000, 1, 0x90, 64, 90)
+        next.moment.played = 194_000
+        var later = unplug(3_000, 2)
+        later.moment.played = 195_000
+        let events = [
+            message(189_000, 0, 0x90, 60, 90), message(190_000, 0, 0xE0, 0, 32),
+            message(191_000, 2, 0xB0, 64, 127), lost, next, later
+        ]
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+                                              to: .init(sample: 48_000, played: 240_000), wraps: [192_000],
+                                              loop: 0..<7_680, latency: 500, time: TimeConversion(bpm: 120, sampleRate: rate),
+                                              meter: Project(tempo: 120).meterMap, hostedInstrument: true)
+        let first = try XCTUnwrap(passes.first)
+        XCTAssertEqual(passes.count, 2)
+        XCTAssertEqual(first.controls.map { $0.value }, [4_096, 127, 8_192])
+        XCTAssertEqual(first.controls.last.map { $0.start + first.start }, 7_664)
+        XCTAssertEqual(passes.last?.controls, [])
+    }
+
+    func testHostedChannelModeResetsAreRecordedOnceAsPlayableControls() throws {
+        for mode: UInt8 in [120, 121, 123] {
+            let pass = try recorded([
+                message(0, 1, 0x90, 64, 88), message(100, 1, 0xEF, 0, 0),
+                message(200, 2, 0xB0, 64, 64), message(300, 4, 0xB0, mode, 0),
+                unplug(400, 1), unplug(500, 2)
+            ])
+            XCTAssertEqual(pass.controls.map { $0.value }, [0, 64, 0, 8_192])
+            XCTAssertEqual(pass.controls.map { $0.start }, [4, 8, 12, 12])
+            XCTAssertTrue(pass.controls.allSatisfy { $0.isValid })
+            XCTAssertEqual(pass.notes.first?.length, mode == 121 ? 480 : 12)
         }
     }
 }

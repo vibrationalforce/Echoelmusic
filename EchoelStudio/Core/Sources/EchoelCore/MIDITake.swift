@@ -69,13 +69,18 @@ public struct MIDITake: Sendable {
                           pitchBends: bends.isEmpty ? nil : Array(bends)))
     }
 
+    /// End the keys still down when the instrument receives All Notes Off or the take stops.
+    public mutating func allNotesOff(at tick: Tick) {
+        for pitch in open.keys.sorted() { noteOff(pitch: pitch, at: tick) }
+    }
+
     /// What the take becomes: a clip placed on the bar line at or before the take's first note,
     /// as long as whole bars reaching past its last; the notes and controls in clip time. Nil
     /// when no note was played. Keys still held end at `end`. A wheel or pedal moved before the
     /// clip begins is set at its start, to the value it had then; a move after its end is dropped.
     public func clip(endingAt end: Tick, bar: Tick) -> (start: Tick, length: Tick, notes: [Note], controls: [ControlChange])? {
         var take = self
-        for pitch in take.open.keys.sorted() { take.noteOff(pitch: pitch, at: end) }
+        take.allNotesOff(at: end)
         guard bar > 0, let first = take.notes.map(\.start).min() else { return nil }
         let start = first / bar * bar
         let last = take.notes.map { $0.start + $0.length }.max() ?? first
@@ -93,7 +98,7 @@ public struct MIDITake: Sendable {
     /// The same on the bar lines of the song's meter: bars of whatever length lie under the take.
     public func clip(endingAt end: Tick, meter: MeterMap) -> (start: Tick, length: Tick, notes: [Note], controls: [ControlChange])? {
         var take = self
-        for pitch in take.open.keys.sorted() { take.noteOff(pitch: pitch, at: end) }
+        take.allNotesOff(at: end)
         guard let first = take.notes.map(\.start).min() else { return nil }
         let start = meter.barStart(at: first)
         let last = take.notes.map { $0.start + $0.length }.max() ?? first
