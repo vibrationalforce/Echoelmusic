@@ -108,3 +108,121 @@ final class AutomationPointEditsTests: XCTestCase {
         }
     }
 }
+
+extension AutomationPointEditsTests {
+    func testAddingAtAnExistingPointPreservesItsOutgoingBendExactly() {
+        var existing = lane([(0, -48), (quarter, -12.345), (3 * quarter, -4)])
+        existing.points[0].curve = -0.75
+        existing.points[1].curve = 0.88
+        existing.points[2].curve = 0.25
+        for point in existing.points {
+            XCTAssertEqual(existing.pointsAdding(at: point.tick, fallback: -6), existing.points)
+        }
+    }
+
+    func testAddingInsideACurvePreservesPlaybackOnBothSidesIncludingFractionalTicks() throws {
+        for curve in [-1.0, -0.33, 0, 0.44, 1] {
+            var original = lane([(120, -3), (2_040, -54), (3_000, -15)])
+            original.points[0].curve = curve
+            original.points[1].curve = -0.45
+            var edited = original
+            for tick: Tick in [600, 121, 2_039, 1_800, 2_360] {
+                edited.points = edited.pointsAdding(at: tick, fallback: -6)
+            }
+            try AutomationLane.validate(edited.points, range: level.range)
+            XCTAssertEqual(edited.points.count, 8)
+            var error = 0.0
+            for position in stride(from: 0.0, through: 3_120.0, by: 0.25) {
+                let before = try XCTUnwrap(original.value(atPosition: position))
+                let after = try XCTUnwrap(edited.value(atPosition: position))
+                error = max(error, abs(after - before))
+            }
+            XCTAssertLessThan(error, 1e-10, "curve \(curve)")
+        }
+    }
+}
+
+extension AutomationPointEditsTests {
+    func testAddingAtPlayheadKeepsTheWaveformUntilTheActualSwitch() throws {
+        var song = Project(tempo: 120)
+        let keys = TrackID()
+        try Command.addTrack(id: keys, name: "Keys", kind: .instrument, index: nil).apply(to: &song)
+        let address = ParameterAddress(.track(keys), SynthParameter.waveform.key)
+        let descriptor = try XCTUnwrap(song.descriptor(for: address))
+        XCTAssertEqual(descriptor.taper, .stepped)
+        let lane = AutomationLane(target: address, points: [AutomationPoint(tick: 0, value: 0),
+                                                             AutomationPoint(tick: 960, value: 3)])
+        let added = lane.pointsAdding(at: 600, fallback: descriptor.defaultValue, stepped: descriptor.taper == .stepped)
+        try Command.setAutomation(address, points: added).apply(to: &song)
+        let saved = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let reopened = try XCTUnwrap(saved.automation(for: address))
+        XCTAssertEqual(reopened.points.map(\.value), [0, 0, 3])
+        XCTAssertEqual(reopened.heldValue(atPosition: 959.75), 0)
+        XCTAssertEqual(reopened.heldValue(atPosition: 960), 3)
+    }
+
+    func testCurveInsertionReopensAndUndoesAsOneEditWhileRepetitionDoesNothing() async throws {
+        try await MainActor.run {
+            let store = ProjectStore()
+            let target = ParameterAddress.masterVolume
+            let original = AutomationLane(target: target, points: [AutomationPoint(tick: 0, value: -48, curve: 0.8),
+                                                                     AutomationPoint(tick: 960, value: -3)])
+            try store.perform(.setAutomation(target, points: original.points))
+            let before = store.project
+            let count = store.undoStack.count
+            let added = original.pointsAdding(at: 240, fallback: -6)
+            try store.perform(.setAutomation(target, points: added))
+            let saved = try ProjectCodec.decode(ProjectCodec.encode(store.project))
+            let reopened = try XCTUnwrap(saved.automation(for: target))
+            XCTAssertEqual(reopened.points[0].curve, 0.2, accuracy: 1e-14)
+            XCTAssertEqual(reopened.points[1].curve, 0.6, accuracy: 1e-14)
+            try store.perform(.setAutomation(target, points: reopened.pointsAdding(at: 240, fallback: -6)))
+            XCTAssertEqual(store.undoStack.count, count + 1)
+            store.undo()
+            XCTAssertEqual(store.project, before)
+            store.redo()
+            XCTAssertEqual(store.project, saved)
+        }
+    }
+}
+
+extension AutomationPointEditsTests {
+    func testSnappedTapReplacesJustTheValueAndKeepsTheNextBend() {
+        var existing = lane([(0, -48), (quarter, -18), (2 * quarter, -4)])
+        existing.points[0].curve = -0.5
+        existing.points[1].curve = 0.875
+        let changed = existing.pointsPlacing(at: quarter, value: -7.375, stepped: false)
+        existing.points[1].value = -7.375
+        XCTAssertEqual(changed, existing.points)
+    }
+
+    func testRemovingASplitRejoinsOnlyUneditedCurves() throws {
+        for curve in [-1.0, -0.625, 0.625, 1] {
+            var original = lane([(0, -44), (1_920, -10)])
+            original.points[0].curve = curve
+            var inserted = original
+            inserted.points = original.pointsAdding(at: 720, fallback: -6)
+            let removed = try XCTUnwrap(inserted.pointsRemoving(near: 720, reach: 0))
+            XCTAssertEqual(removed, original.points)
+            var adjusted = inserted
+            adjusted.points[1].value += 1
+            let afterValueChange = try XCTUnwrap(adjusted.pointsRemoving(near: 720, reach: 0))
+            XCTAssertEqual(afterValueChange.first, inserted.points.first)
+            adjusted = inserted
+            adjusted.points[1].curve = 0
+            let afterHandleChange = try XCTUnwrap(adjusted.pointsRemoving(near: 720, reach: 0))
+            XCTAssertEqual(afterHandleChange.first, inserted.points.first)
+        }
+    }
+
+    func testInsertBeforeOrAfterLaneLeavesExistingSegmentsUntouched() throws {
+        var original = lane([(960, -6), (1_920, -30)])
+        original.points[0].curve = -0.95
+        let first = original.pointsAdding(at: 0, fallback: -8)
+        XCTAssertEqual(first, [AutomationPoint(tick: 0, value: -6)] + original.points)
+        let last = original.pointsAdding(at: 3_840, fallback: -8)
+        XCTAssertEqual(last, original.points + [AutomationPoint(tick: 3_840, value: -30)])
+        try AutomationLane.validate(first, range: level.range)
+        try AutomationLane.validate(last, range: level.range)
+    }
+}

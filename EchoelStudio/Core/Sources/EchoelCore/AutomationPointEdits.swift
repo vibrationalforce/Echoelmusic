@@ -32,14 +32,31 @@ extension AutomationLane {
         return near.min { Swift.abs(points[$0].tick - tick) < Swift.abs(points[$1].tick - tick) }
     }
 
-    /// The points with one at `tick` that keeps the value the lane plays there, `fallback` on a
-    /// lane without points. A point already at `tick` gives way to it; the order stays by tick.
-    public func pointsAdding(at tick: Tick, fallback: Double) -> [AutomationPoint] {
-        let value = self.value(at: tick) ?? fallback
+    /// Add at the playhead without changing the sound. Choices hold until the next point.
+    public func pointsAdding(at tick: Tick, fallback: Double, stepped: Bool = false) -> [AutomationPoint] {
+        let current = stepped ? heldValue(atPosition: Double(tick)) : value(at: tick)
+        return pointsPlacing(at: tick, value: current ?? fallback, stepped: stepped)
+    }
+
+    /// A tap snapped onto an existing tick changes only its value, just like dragging the point.
+    public func pointsPlacing(at tick: Tick, value: Double, stepped: Bool) -> [AutomationPoint] {
         var edited = points
-        edited.removeAll { $0.tick == tick }
-        let index = edited.firstIndex { $0.tick > tick } ?? edited.count
-        edited.insert(AutomationPoint(tick: tick, value: value), at: index)
+        let index = edited.firstIndex { $0.tick >= tick } ?? edited.endIndex
+        if index < edited.endIndex, edited[index].tick == tick {
+            edited[index].value = value
+            return edited
+        }
+        var point = AutomationPoint(tick: tick, value: value)
+        if !stepped, index > 0, index < edited.endIndex {
+            // shape(t) uses expm1(6 * curve * t). Each half needs the fraction of
+            // that exponent covered by its own duration, even for a descending ramp.
+            let left = edited[index - 1], right = edited[index]
+            let span = Double(right.tick) - Double(left.tick)
+            let fraction = (Double(tick) - Double(left.tick)) / span
+            edited[index - 1].curve = left.curve * fraction
+            point.curve = left.curve * (1 - fraction)
+        }
+        edited.insert(point, at: index)
         return edited
     }
 
@@ -47,6 +64,19 @@ extension AutomationLane {
     public func pointsRemoving(near tick: Tick, reach: Tick = MusicalTime.ticksPerQuarter) -> [AutomationPoint]? {
         guard let index = pointIndex(near: tick, reach: reach) else { return nil }
         var edited = points
+        // Rejoin two parts of the same exponential. An independently edited point
+        // or handle must not change the preceding handle when the point is deleted.
+        if index > 0, index + 1 < points.count {
+            let a = points[index - 1], b = points[index], c = points[index + 1]
+            let curve = a.curve + b.curve
+            let t = (Double(b.tick) - Double(a.tick)) / (Double(c.tick) - Double(a.tick))
+            let expected = a.value + (c.value - a.value) * AutomationPoint.shape(t, curve: curve)
+            if AutomationPoint.curveRange.contains(curve),
+               abs(a.curve - t * curve) <= 1e-12,
+               abs(b.value - expected) <= 1e-12 * max(1, abs(a.value), abs(c.value)) {
+                edited[index - 1].curve = curve
+            }
+        }
         edited.remove(at: index)
         return edited
     }

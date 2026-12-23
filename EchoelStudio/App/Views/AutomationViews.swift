@@ -179,7 +179,8 @@ struct AutomationRow: View {
     private func addPointAtPlayhead(_ descriptor: ParameterDescriptor?) {
         guard let descriptor else { return }
         let tick = snap.nearest(engine.playheadTick(in: store.project), meter: store.project.meterMap)
-        try? store.perform(.setAutomation(lane.target, points: lane.pointsAdding(at: tick, fallback: descriptor.defaultValue)))
+        let points = lane.pointsAdding(at: tick, fallback: descriptor.defaultValue, stepped: descriptor.taper == .stepped)
+        if points != lane.points { try? store.perform(.setAutomation(lane.target, points: points)) }
     }
 
     private func deletePointAtPlayhead() {
@@ -295,7 +296,8 @@ struct AutomationRow: View {
         guard let descriptor else { return }
         var points = lane.points
         if let index = nearest(to: location, height: height, descriptor) {
-            points.remove(at: index)
+            guard let remaining = lane.pointsRemoving(near: points[index].tick, reach: 0) else { return }
+            points = remaining
             try? store.perform(.setAutomation(lane.target, points: points))
         } else if let index = nearestBend(to: location, height: height, descriptor) {
             points[index].curve = 0
@@ -308,11 +310,9 @@ struct AutomationRow: View {
         guard let descriptor else { return }
         guard nearest(to: location, height: height, descriptor) == nil,
               nearestBend(to: location, height: height, descriptor) == nil else { return }
-        var points = lane.points
         let tick = tick(atX: location.x)
-        points.removeAll { $0.tick == tick }
-        let index = points.firstIndex { $0.tick > tick } ?? points.count
-        points.insert(AutomationPoint(tick: tick, value: value(atY: location.y, descriptor, height)), at: index)
+        let points = lane.pointsPlacing(at: tick, value: value(atY: location.y, descriptor, height),
+                                        stepped: descriptor.taper == .stepped)
         try? store.perform(.setAutomation(lane.target, points: points))
     }
 
