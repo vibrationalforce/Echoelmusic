@@ -42,4 +42,29 @@ final class ArrangeContactsTests: XCTestCase {
         touches.ended(1, cancelled: true)
         XCTAssertTrue(touches.blocksEdits)
     }
+
+    @MainActor func testExplicitClipActionsAfterPinchOrCancellationKeepTheLateDragBlocked() async {
+        for cancelled in [false, true] {
+            let contacts = ArrangeContacts()
+            contacts.began(1)
+            XCTAssertFalse(contacts.canAppendClip(editable: true, accessibilityAction: true))
+            if !cancelled {
+                contacts.began(1)
+                XCTAssertFalse(contacts.canAppendClip(editable: true, accessibilityAction: true))
+                contacts.ended(1)
+                XCTAssertFalse(contacts.canAppendClip(editable: true, accessibilityAction: true))
+            }
+            contacts.ended(1, cancelled: cancelled)
+            contacts.resetContacts()
+            XCTAssertTrue(contacts.canAppendClip(editable: true, accessibilityAction: true))
+            XCTAssertTrue(contacts.blocksEdits)
+            XCTAssertFalse(contacts.canAppendClip(editable: true, accessibilityAction: false))
+            for action in [true, false] {
+                XCTAssertFalse(contacts.canAppendClip(editable: false, accessibilityAction: action))
+            }
+            contacts.began(1)
+            XCTAssertTrue(contacts.canAppendClip(editable: true, accessibilityAction: false))
+            contacts.ended(1)
+        }
+    }
 }

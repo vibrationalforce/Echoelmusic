@@ -324,9 +324,9 @@ struct ArrangeView: View {
             .accessibilityLabel(track.name)
             .accessibilityActions {
                 if playable {
-                    Button("New Clip at End") { append(nil, to: track.id) }
+                    Button("New Clip at End") { append(nil, to: track.id, accessibilityAction: true) }
                     ForEach(track.clips) { clip in
-                        Button("Link \(clip.name) at End") { append(clip.id, to: track.id) }
+                        Button("Link \(clip.name) at End") { append(clip.id, to: track.id, accessibilityAction: true) }
                     }
                 }
                 if track.kind != .video {
@@ -361,8 +361,8 @@ struct ArrangeView: View {
         ModulateMenu(owner: .track(track.id))
     }
 
-    private func append(_ existing: ClipID?, to track: TrackID) {
-        guard canEditLoop, !contacts.blocksEdits else {
+    private func append(_ existing: ClipID?, to track: TrackID, accessibilityAction: Bool = false) {
+        guard contacts.canAppendClip(editable: canEditLoop, accessibilityAction: accessibilityAction) else {
             return ArrangeSpeech.say("Finish recording, exporting or zooming before adding a clip.")
         }
         guard let edit = Arranging.appendClip(existing, to: track, in: store.project) else {

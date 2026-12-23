@@ -21,6 +21,12 @@ public final class ArrangeContacts {
     }
 
     public func resetContacts() { active = 0 }
+
+    /// A named accessibility command need not start a new canvas touch. It can run
+    /// after all contacts lift without releasing the veto on a delayed drag end.
+    public func canAppendClip(editable: Bool, accessibilityAction: Bool) -> Bool {
+        editable && (accessibilityAction ? active == 0 : !blocksEdits)
+    }
 }
 
 /// Ruler, loop strip and take lanes share the same six-point tap tolerance.
