@@ -470,3 +470,55 @@ extension LiveSetArchiveTests {
         }
     }
 }
+
+extension LiveSetArchiveTests {
+    func testStopRejectsMissingEarlierPairButPreservesLastFramesForRecovery() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [1, 2, 3, 4, 5, 6], stereo: true, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write(Array(repeating: 0.125, count: 8_000 * 6), to: archive)
+            let original = folder.appendingPathComponent("Part-000001/In-3-4.wav")
+            let moved = folder.appendingPathComponent("moved.wav")
+            try FileManager.default.moveItem(at: original, to: moved)
+            try write([0, 0, 0.25, -0.5, 0, 0], to: archive)
+            XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+            XCTAssertFalse(exists(folder, "end.json"))
+            XCTAssertEqual(archive.sealedFrames, 8_001)
+            XCTAssertEqual(archive.partCount, 2)
+            let last = folder.appendingPathComponent("Part-000002/In-3-4.wav")
+            XCTAssertEqual(try wave(last, channels: 2, rate: 8_000, frames: 1), [0.25, -0.5])
+            XCTAssertEqual(try wave(moved, channels: 2, rate: 8_000, frames: 8_000).count, 16_000)
+            try FileManager.default.moveItem(at: moved, to: original)
+            XCTAssertThrowsError(try archive.finish(reason: "retry"))
+            let check = archive.receipt(capturedFrames: 8_001, stop: .user, expectedReason: "Stopped")
+            XCTAssertFalse(check.verified)
+            XCTAssertFalse(check.passed)
+            XCTAssertTrue(check.report.contains("8001 captured · 8001 written, unverified"))
+            XCTAssertFalse(check.report.contains("Saved duration"))
+            XCTAssertFalse(check.report.contains("moved.wav"))
+        }
+    }
+
+    func testBoundaryStopRechecksLayoutAndEarlierOffsetsBeforeWritingEnd() throws {
+        for replaceLayout in [false, true] {
+            try withFolder { folder in
+                let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
+                let archive = try Archive(folder: folder, layout: layout)
+                try write(Array(repeating: 0.125, count: 16_000), to: archive)
+                let file = folder.appendingPathComponent(replaceLayout ? "layout.json" : "Part-000001/part.json")
+                let bytes: Data
+                if replaceLayout {
+                    bytes = try JSONEncoder().encode(Layout(rate: 8_000, inputs: [2], stereo: false, partSeconds: 1))
+                } else {
+                    bytes = try JSONEncoder().encode(Archive.Part(startFrame: 1, frames: 8_000, files: ["In-1.wav"]))
+                }
+                try bytes.write(to: file)
+                XCTAssertThrowsError(try archive.finish(reason: "Interrupted"))
+                XCTAssertFalse(exists(folder, "end.json"))
+                XCTAssertEqual(try Data(contentsOf: file), bytes)
+                XCTAssertEqual(archive.sealedFrames, 16_000)
+                XCTAssertTrue(exists(folder, "Part-000002/In-1.wav"))
+            }
+        }
+    }
+}

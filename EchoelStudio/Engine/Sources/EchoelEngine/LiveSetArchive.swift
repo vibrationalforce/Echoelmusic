@@ -117,6 +117,9 @@ public final class LiveSetArchive {
         guard state == .open else { throw Failure.closed }
         do {
             if current != nil { try seal() }
+            // A previously sealed pair may have moved in Files while later parts
+            // were recording. Keep the final audio but never certify a broken set.
+            if partCount > 0 { try verifyStructure(expectedReason: nil) }
             try checkFolder()
             let end = End(frames: sealedFrames, parts: partCount, reason: reason)
             try Self.publish(end, as: "end.json", in: folder)
@@ -132,6 +135,12 @@ public final class LiveSetArchive {
     /// No PCM is loaded. A valid header alone cannot establish sound or clock quality.
     public func verifyClosedFiles(expectedReason: String) throws {
         guard state == .finished, current == nil, partCount > 0 else { throw Failure.closed }
+        try verifyStructure(expectedReason: expectedReason)
+    }
+
+    // Before publication there is no end manifest. A requested post-close
+    // inspection independently reopens everything, including the stop reason.
+    private func verifyStructure(expectedReason: String?) throws {
         try checkFolder()
         let manager = FileManager.default
         let decoder = JSONDecoder()
@@ -145,9 +154,12 @@ public final class LiveSetArchive {
             return try decoder.decode(type, from: bytes)
         }
         let stored = try read(Layout.self, at: folder.appendingPathComponent("layout.json"))
-        let end = try read(End.self, at: folder.appendingPathComponent("end.json"))
-        guard sealedTracks.count == partCount, stored == layout, end.frames == sealedFrames, end.parts == partCount,
-              end.reason == expectedReason else { throw Failure.invalidBlock }
+        guard sealedTracks.count == partCount, stored == layout else { throw Failure.invalidBlock }
+        if let expectedReason {
+            let end = try read(End.self, at: folder.appendingPathComponent("end.json"))
+            guard end.frames == sealedFrames, end.parts == partCount,
+                  end.reason == expectedReason else { throw Failure.invalidBlock }
+        }
         let entries = try manager.contentsOfDirectory(atPath: folder.path)
         guard !entries.contains(where: { $0.hasSuffix(".partial") }),
               entries.filter({ $0.hasPrefix("Part-") }).count == partCount else { throw Failure.invalidBlock }
@@ -337,9 +349,9 @@ extension LiveSetArchive {
             return """
             Echoelmusic · USB Live Set
             2 h capture and closure check · \(passed ? "Passed" : "Not passed")
-            Saved duration · \(duration) (whole seconds)
+            \(verified ? "Saved" : "Written") duration · \(duration) (whole seconds)
             \(rate) Hz · \(channels) inputs · \(stereo ? "Stereo pairs" : "Mono")
-            Frames per channel · \(captured) captured · \(saved) saved
+            Frames per channel · \(captured) captured · \(saved) \(verified ? "saved" : "written, unverified")
             \(parts) parts · \(stop.rawValue)
             Manifests, WAV headers, sizes and offsets · \(verified ? "Verified" : "Failed")
             Audio content and hardware clock accuracy were not checked.

@@ -19,6 +19,8 @@ final class LiveSetRecorder {
     private(set) var folderName = ""
     private(set) var numberOfInputs = 0
     private(set) var savedFrames: Int64 = 0
+    // Checking the next USB route clears problem, not the last recording's outcome.
+    private(set) var lastCaptureFailed = false
     private(set) var lastReceipt: LiveSetArchive.Receipt?
     @ObservationIgnored private var reservation: UInt64?
     @ObservationIgnored private var inputID: String?
@@ -130,6 +132,7 @@ final class LiveSetRecorder {
         status = "Preparing files…"
         folderName = ""
         savedFrames = 0
+        lastCaptureFailed = false
         lastReceipt = nil
         numberOfInputs = inputs.count
         // New owner for this graph only. The worker reserves memory, checks the disk
@@ -183,6 +186,7 @@ final class LiveSetRecorder {
         stopping = false
         problem = problem || result.failed
         savedFrames = result.frames
+        lastCaptureFailed = result.failed
         lastReceipt = result.receipt
         status = result.message
         if let engine { releaseIfOwned(engine) }
@@ -292,7 +296,16 @@ private enum LiveSetDisk {
             let requested = await reason()
             let end = issue ?? requested ?? LiveSetStop(kind: .unknown, note: "Stopped")
             let note = end.note
-            try archive.finish(reason: note)
+            do {
+                try archive.finish(reason: note)
+            } catch {
+                // Keep the requested diagnostic even when validation prevents end.json.
+                let diagnostic = checkArchive ? archive.receipt(capturedFrames: Int64(buffer.totalFrames),
+                                                                stop: end.kind, expectedReason: note) : nil
+                return Result(frames: archive.sealedFrames,
+                              message: "\(note) Archive could not close. Keep the files and inspect the parts.",
+                              failed: true, receipt: diagnostic)
+            }
             let complete = archive.sealedFrames
             if complete == 0 { return Result(frames: 0, message: "\(note) No audio saved.", failed: true) }
             let duration = complete / Int64(layout.rate)

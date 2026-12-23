@@ -62,7 +62,11 @@ struct LiveSetView: View {
                     if !set.folderName.isEmpty {
                         Text(set.folderName).textSelection(.enabled)
                         if !set.busy && set.savedFrames > 0 {
-                            LabeledContent("Saved frames per channel", value: String(set.savedFrames))
+                            if set.lastCaptureFailed {
+                                LabeledContent("Frames written per channel", value: String(set.savedFrames))
+                            } else {
+                                LabeledContent("Saved frames per channel", value: String(set.savedFrames))
+                            }
                         }
                     }
                     if !set.busy, let receipt = set.lastReceipt {
