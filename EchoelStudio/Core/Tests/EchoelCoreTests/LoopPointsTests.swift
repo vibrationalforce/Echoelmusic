@@ -285,4 +285,74 @@ final class LoopPointsTests: XCTestCase {
         XCTAssertNil(points.beats(rate: 0, bpm: 120))
         XCTAssertNil(points.beats(rate: 48_000, bpm: .nan))
     }
+
+    func testSwipesPreserveSubMillisecondAndSubBeatOffsetsThroughCommands() throws {
+        var s = try song()
+        try Command.setClipAudio(s.loop, offset: 12_345, length: 24_001).apply(to: &s.project)
+        try Command.setClipLength(s.loop, length: 961).apply(to: &s.project)
+        try Command.setClipWarp(s.loop, nativeBPM: 123.4567, followsTempo: true).apply(to: &s.project)
+        let clip = try XCTUnwrap(s.project.clip(s.loop))
+        var points = try XCTUnwrap(LoopPoints(clip))
+        let fields: [LoopPoints.Adjustment] = [.start, .frames, .length, .nativeBPM]
+        for field in fields {
+            points.adjust(field, increment: true, fileFrames: file.frameCount, rate: file.sampleRate)
+        }
+        XCTAssertEqual(points.offset, 12_825)
+        XCTAssertEqual(points.frames, 24_481)
+        XCTAssertEqual(points.length, 1_921)
+        XCTAssertEqual(points.nativeBPM, 124.4567)
+        for command in points.commands(for: clip) { try command.apply(to: &s.project) }
+        let saved = try XCTUnwrap(s.project.clip(s.loop))
+        var reopened = try XCTUnwrap(LoopPoints(saved))
+        XCTAssertEqual(reopened, points)
+        for field in fields.reversed() {
+            reopened.adjust(field, increment: false, fileFrames: file.frameCount, rate: file.sampleRate)
+        }
+        XCTAssertEqual(reopened.commands(for: clip), [], "opposite swipes leave no edit")
+    }
+
+    func testSwipesAtFileEndKeepTheRequestedPartAndRespectTheSampleRate() throws {
+        let s = try song()
+        let clip = try XCTUnwrap(s.project.clip(s.loop))
+        var points = try XCTUnwrap(LoopPoints(clip))
+        points.adjust(.start, increment: true, fileFrames: 96_000, rate: 44_100)
+        XCTAssertEqual(points.offset, 441)
+        XCTAssertEqual(points.frames, 95_559)
+        points.adjust(.frames, increment: true, fileFrames: 96_000, rate: 44_100)
+        points.adjust(.start, increment: false, fileFrames: 96_000, rate: 44_100)
+        XCTAssertEqual(points.commands(for: clip), [])
+        for rate in [0, -1, Double.nan, Double.infinity] {
+            points.adjust(.start, increment: true, fileFrames: 96_000, rate: rate)
+            points.adjust(.frames, increment: false, fileFrames: 96_000, rate: rate)
+        }
+        XCTAssertEqual(points.commands(for: clip), [])
+        points.adjust(.start, increment: true, fileFrames: 96_000, rate: .greatestFiniteMagnitude)
+        XCTAssertEqual(points.offset, 95_999)
+        XCTAssertEqual(points.frames, 1)
+        points.adjust(.frames, increment: false, fileFrames: 96_000, rate: 48_000)
+        points.adjust(.start, increment: false, fileFrames: 96_000, rate: .greatestFiniteMagnitude)
+        XCTAssertEqual(points.commands(for: clip), [])
+    }
+
+    func testLoopSwipeLimitsAndUnchangedGuessedTempo() throws {
+        let s = try song()
+        let clip = try XCTUnwrap(s.project.clip(s.loop))
+        var points = try XCTUnwrap(LoopPoints(clip))
+        points.setFollowsTempo(true, songBPM: AudioRegion.nativeBPMRange.upperBound)
+        points.adjust(.nativeBPM, increment: true, fileFrames: 96_000, rate: 48_000)
+        points.setFollowsTempo(false, songBPM: 120)
+        XCTAssertEqual(points.commands(for: clip), [])
+        points.setLength(1)
+        points.adjust(.length, increment: false, fileFrames: 96_000, rate: 48_000)
+        XCTAssertEqual(points.length, 1)
+        points.adjust(.length, increment: true, fileFrames: 96_000, rate: 48_000)
+        XCTAssertEqual(points.length, 961)
+        let limit = 256 * MusicalTime.ticksPerQuarter
+        points.setLength(limit - 1)
+        points.adjust(.length, increment: true, fileFrames: 96_000, rate: 48_000)
+        XCTAssertEqual(points.length, limit)
+        points.setLength(limit + 123)
+        points.adjust(.length, increment: true, fileFrames: 96_000, rate: 48_000)
+        XCTAssertEqual(points.length, limit + 123)
+    }
 }

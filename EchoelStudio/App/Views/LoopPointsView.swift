@@ -18,9 +18,6 @@ struct LoopPointsView: View {
     /// Why the song did not take the points, said under the fields.
     @State private var refusal: String?
 
-    /// The longest loop the field is dragged to: sixty-four bars of four beats, in hundredths.
-    private static let loopLimit = 25_600
-
     var body: some View {
         NavigationStack {
             content
@@ -68,25 +65,30 @@ struct LoopPointsView: View {
     private func form(_ clip: Clip, file: MediaFile, points: LoopPoints) -> some View {
         let rate = file.sampleRate
         let loop = LoopPoints.hundredthBeats(points.length)
+        func swipe(_ field: LoopPoints.Adjustment) -> (Bool) -> Void {
+            { up in
+                change(clip) { $0.adjust(field, increment: up, fileFrames: file.frameCount, rate: rate) }
+            }
+        }
         return VStack(alignment: .leading, spacing: Theme.Space.m) {
             Text(file.name)
                 .font(Theme.Font.label)
                 .foregroundStyle(Theme.Color.textSecondary)
             SettingField(title: "Start", value: LoopPoints.milliseconds(points.offset, rate: rate),
                          range: 0...LoopPoints.milliseconds(file.frameCount - 1, rate: rate), unit: "ms",
-                         adjustStep: 10, standard: 0, spokenUnit: "milliseconds") { typed in
+                         standard: 0, spokenUnit: "milliseconds", exactAdjustment: swipe(.start)) { typed in
                 change(clip) { $0.setStart(LoopPoints.frames(milliseconds: typed, rate: rate), fileFrames: file.frameCount) }
             }
             .accessibilityHint("Where in the file each pass of the loop starts.")
             SettingField(title: "Length", value: LoopPoints.milliseconds(points.frames, rate: rate),
                          range: 0...LoopPoints.milliseconds(file.frameCount - points.offset, rate: rate), unit: "ms",
-                         adjustStep: 10, spokenUnit: "milliseconds") { typed in
+                         spokenUnit: "milliseconds", exactAdjustment: swipe(.frames)) { typed in
                 change(clip) { $0.setFrames(LoopPoints.frames(milliseconds: typed, rate: rate), fileFrames: file.frameCount) }
             }
             .accessibilityHint("How much of the file each pass plays.")
             // In hundredths of a quarter note: three beats of a bar or a sixteenth are loops too.
-            SettingField(title: "Loop", value: loop, range: 1...Swift.max(Self.loopLimit, loop), unit: "beats",
-                         decimals: 2, adjustStep: 100, spokenUnit: "beats") { typed in
+            SettingField(title: "Loop", value: loop, range: 1...Swift.max(LoopPoints.loopLimit, loop), unit: "beats",
+                         decimals: 2, spokenUnit: "beats", exactAdjustment: swipe(.length)) { typed in
                 change(clip) { $0.setLength(LoopPoints.ticks(hundredthBeats: typed)) }
             }
             .accessibilityHint("How long the loop is before the next pass starts.")
@@ -99,8 +101,8 @@ struct LoopPointsView: View {
             // since every value is a new stretch.
             SettingField(title: "Native Tempo", value: RegionEditView.hundredths(points.nativeBPM ?? store.project.tempo),
                          range: RegionEditView.hundredths(AudioRegion.nativeBPMRange.lowerBound)...RegionEditView.hundredths(AudioRegion.nativeBPMRange.upperBound),
-                         unit: "BPM", decimals: 2, adjustStep: 100, standard: RegionEditView.hundredths(store.project.tempo),
-                         spokenUnit: "beats a minute", drags: false) { typed in
+                         unit: "BPM", decimals: 2, standard: RegionEditView.hundredths(store.project.tempo),
+                         spokenUnit: "beats a minute", drags: false, exactAdjustment: swipe(.nativeBPM)) { typed in
                 change(clip) { $0.setNativeBPM(Double(typed) / 100) }
             }
             .disabled(!points.followsTempo)

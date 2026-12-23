@@ -114,6 +114,44 @@ public struct LoopPoints: Equatable, Sendable {
 
     // MARK: What the sheet's fields show and take
 
+    /// Sixty-four four-beat bars in hundredths of a beat. Longer imported loops may be shortened.
+    public static let loopLimit = 25_600
+
+    public enum Adjustment: Sendable { case start, frames, length, nativeBPM }
+
+    /// Move from the stored point, rounding only the size of the swipe. A millisecond or a
+    /// hundredth of a beat on screen can represent several different frames or ticks.
+    public mutating func adjust(_ field: Adjustment, increment: Bool, fileFrames: Int, rate: Double) {
+        switch field {
+        case .start, .frames:
+            guard rate.isFinite, rate > 0, offset >= 0, offset < fileFrames else { return }
+            let step = Swift.max(Self.frames(milliseconds: 10, rate: rate), 1)
+            let value = field == .start ? offset : frames
+            let lower = field == .start ? 0 : 1
+            let upper = field == .start ? fileFrames - 1 : fileFrames - offset
+            guard (lower...upper).contains(value) else { return }
+            let next = increment ? value + Swift.min(step, upper - value)
+                                 : value - Swift.min(step, value - lower)
+            // At the file end a redundant swipe must not replace the chosen part length.
+            guard next != value else { return }
+            if field == .start { setStart(next, fileFrames: fileFrames) }
+            else { setFrames(next, fileFrames: fileFrames) }
+        case .length:
+            let limit = Self.ticks(hundredthBeats: Self.loopLimit)
+            if increment {
+                guard length < limit else { return }
+                setLength(Swift.min(limit, length + MusicalTime.ticksPerQuarter))
+            } else if length > 1 {
+                setLength(length - MusicalTime.ticksPerQuarter)
+            }
+        case .nativeBPM:
+            guard followsTempo, let nativeBPM else { return }
+            let range = AudioRegion.nativeBPMRange
+            guard increment ? nativeBPM < range.upperBound : nativeBPM > range.lowerBound else { return }
+            setNativeBPM(nativeBPM + (increment ? 1 : -1))
+        }
+    }
+
     /// `frames` of a file at `rate` in whole milliseconds; 0 when the rate is no usable number.
     public static func milliseconds(_ frames: Int, rate: Double) -> Int {
         guard rate.isFinite, rate > 0 else { return 0 }

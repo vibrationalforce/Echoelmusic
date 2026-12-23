@@ -36,6 +36,8 @@ struct SettingField: View {
     var canvasContacts: ArrangeContacts?
     /// Several rows can have the same title while editing different values.
     var padOwner: String?
+    /// For values displayed at lower precision than they are stored. True moves up one swipe.
+    var exactAdjustment: ((Bool) -> Void)?
     let commit: (Int) -> Void
     /// Called when a change is complete — a drag lifts, a value is typed, a VoiceOver step or a
     /// reset lands — so a caller that coalesces a drag's commits into one undo step can close it.
@@ -48,7 +50,8 @@ struct SettingField: View {
 
     var body: some View {
         let span = Double(range.upperBound - range.lowerBound)
-        let position = span > 0 ? Double(displayedValue - range.lowerBound) / span : 0
+        let bounded = Swift.min(Swift.max(displayedValue, range.lowerBound), range.upperBound)
+        let position = span > 0 ? Double(bounded - range.lowerBound) / span : 0
         let engaged = drag != nil || pad?.request?.owner == owner
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text(title)
@@ -105,6 +108,11 @@ struct SettingField: View {
         .accessibilityLabel(spokenTitle ?? title)
         .accessibilityValue(spokenUnit.map { "\(number) \($0)" } ?? shown)
         .accessibilityAdjustableAction { direction in
+            if let exactAdjustment {
+                exactAdjustment(direction == .increment)
+                ended?()
+                return
+            }
             let swipe = Swift.max(adjustStep ?? step, step)
             finish(snapped(value + (direction == .increment ? swipe : -swipe)))
         }
