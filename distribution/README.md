@@ -40,7 +40,8 @@ store upload, published content, signing, migration, or deployment is part of th
   transactions need a separately verified link flow. No ownership by typed order number.
 - POST /v1/checkout with {"offer":"instruments"} on web or desktop. The worker selects a
   preconfigured one-time test price by ID from PRICE_IDS, a JSON object keyed by offer.
-  Only sk_test credentials are accepted in STRIPE_KEY. Configure STRIPE_WEBHOOK_SECRET for
+  Use a scoped rk_test credential in STRIPE_KEY. Existing sk_test secrets are also
+  supported for sandbox compatibility. Never paste secrets into files, logs or pull requests. Configure STRIPE_WEBHOOK_SECRET for
   /v1/stripe-events. Subscribe to checkout.session.completed, checkout.session.async_payment_succeeded,
   charge.refunded, charge.dispute.created and charge.dispute.closed. Only verified paid
   single-item sessions qualify. A full refund blocks that payment. An open or lost dispute
@@ -60,6 +61,23 @@ store upload, published content, signing, migration, or deployment is part of th
   remain valid offline until expiry. Refresh mobile evidence once a day to renew. Never check
   entitlements in a render callback. Never interrupt a running session on network failure.
 
+## Rehearse one WAV offline
+
+Run `node distribution/rehearse-stereo.mjs` with Node 24. This exercises the worker,
+SQLite, a 48 kHz stereo test signal, signed synthetic events, delayed payment, replay
+and revocation. No account is needed. The script replaces fetch with local handlers.
+Use `node distribution/rehearse-stereo.mjs /path/to/new-private-directory` to export
+Test.wav, GUEST_OFFER.json and result.json outside the repository. The directory
+must be new. Default product and price IDs are fixtures. To exercise your own test IDs,
+pass a local sandbox Price JSON snapshot with expanded product as the second argument.
+Never supply a credential file. The snapshot is not trusted by the deployed worker.
+It retrieves and verifies the price independently before a session can be created.
+
+For optional local browser tests, use Python with Playwright and its installed browsers.
+Run `TEST_BROWSER=webkit python3 browsercheck/test_guest.py` and repeat with firefox.
+Requests are intercepted locally. These runs cover the guest UI, recovery, consent
+and downloaded bytes. They do not prove external webhook delivery or device behavior.
+
 ## Guest stereo test
 
 The guest service is independent of the authenticated software routes above. It is an
@@ -75,9 +93,12 @@ or a way of establishing residence. There is no live mode.
    serves the bilingual page, with no tracking, third-party scripts or URL secrets.
 2. Upload a test WAV to a private, immutable GUEST_AUDIO object store under the lowercase
    SHA-256 digest of the bytes. Check the digest, stereo channels and playback on ingest.
-   Provide head(key) and get(key) with size and, for get, body. Preserve purchased revisions.
-   Set GUEST_OFFER to a JSON string containing title, filename (e.g. Studio.wav), price
-   (test Stripe price ID), currency (eur), country (DE), amount (gross cents), bytes
+   Supply SHA-256 on R2 upload. Both head and get must carry that verified checksum.
+   Support offset/length reads for the first 64 KiB. Only canonical stereo PCM with
+   a 16-byte fmt chunk, 16/24/32 bits and a terminal data chunk is supported.
+   Preserve purchased revisions. Older orders require the verified checksum too.
+   Set GUEST_OFFER to a JSON string containing product (test prod_ ID), title, filename (e.g. Studio.wav), price
+   (test Stripe price ID), currency (eur), country (DE), amount (180 gross cents), bytes
    (up to 64 MiB), sha256 (the object key). No customer-set price or file path is accepted.
 3. POST /v1/guest/offer with {} returns the test snapshot and version. The browser
    generates a 256-bit key, holds it in sessionStorage and offers a private text backup.
@@ -85,8 +106,12 @@ or a way of establishing residence. There is no live mode.
    can collect the file. Losing it without a connected account loses guest recovery.
    Imported keys are for retrieval only in the UI. Never send keys in a URL, a log, an
    analytics event or to Stripe. Suppress request header and body logging at every layer.
-4. POST /v1/guest/checkout with {"version":"…"} and Authorization: Guest <key> creates
-   one test session per key. A retry uses the same operation ID. The browser returns
+4. POST /v1/guest/checkout with {"version":"…","country":"DE","licence":"de-wav-test-1","immediate":true,"loss":true} and Authorization: Guest <key> creates
+   one test session per key. A declaration is not verified location evidence.
+   The simulated licence and withdrawal declarations are not approved terms.
+   Never use this protocol for live sales. Price lookup needs read access to the
+   test Price and expanded Product. Validate the returned session before redirect.
+   A test record can be saved locally after approval. No email is sent. A retry uses the same operation ID. The browser returns
    to /guest/ with no session parameters. Poll /v1/guest/status with {} and the same
    header. Only a signed webhook and independent session lookup can mark an order paid.
    Unexpected billing country puts the payment into review and prevents a new attempt

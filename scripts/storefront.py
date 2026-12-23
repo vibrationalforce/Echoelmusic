@@ -26,7 +26,8 @@ def offer(config):
         raise ValueError('Unknown or incomplete storefront state')
     # Public commit references attest to review, not the contents of a transaction.
     for field in ('release_evidence', 'fulfilment_evidence', 'approval_evidence'):
-        if not re.fullmatch('[a-f0-9]{40}', config.get(field, '')):
+        ref = config.get(field)
+        if not isinstance(ref, str) or not re.fullmatch('[a-f0-9]{40}', ref) or ref == '0' * 40:
             raise ValueError('Missing review for ' + field)
     address = config['checkout']
     url = urlsplit(address)

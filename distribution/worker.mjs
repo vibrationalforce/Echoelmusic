@@ -1,7 +1,7 @@
 import {storefront} from './catalog.mjs'
 import {uuid, entitled, googleAccount, nowSeconds, signPass} from './rights.mjs'
 import {guest} from './guest.mjs'
-import {checkout, webhook, createSession} from './stripe.mjs'
+import {checkout, webhook, createSession, checkStereoPrice} from './stripe.mjs'
 import {restoreApple, restorePlay} from './stores.mjs'
 
 const reply = (status, data={}) => Response.json(data,{status,
@@ -57,7 +57,7 @@ export default {
       try { data = JSON.parse(raw) } catch { return reply(400) }
       if (!data || typeof data !== 'object' || Array.isArray(data)) return reply(400)
       if (url.pathname.startsWith('/v1/guest/')) {
-        return await guest(request,env,data,now,createSession,reply)
+        return await guest(request,env,data,now,createSession,reply,checkStereoPrice)
       }
       const auth = request.headers.get('authorization')
       if (!/^Bearer [^\s]{16,4096}$/.test(auth || '')) return reply(401)

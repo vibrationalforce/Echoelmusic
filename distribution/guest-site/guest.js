@@ -2,6 +2,11 @@
 
 // This isolated test page has no access to the studio, projects or native licences.
 const copy = {
+  pilot: ['Simulation only · German terms', 'Nur Simulation · Testbedingungen'],
+  market: ['Test billing country','Test-Rechnungsland'],
+  choose: ['Select','Bitte wählen'],
+  other: ['Other · unavailable','Anderes · nicht verfügbar'],
+  receipt: ['Save test record','Testprotokoll sichern'],
   format: ['STEREO · GERMANY','STEREO · DEUTSCHLAND'],
   guest: ['Try a guest download','Gastdownload ausprobieren'],
   notice: ['Test mode only. No charge or purchase. Use only Stripe test data for Germany. No Echoelmusic account needed.',
@@ -63,8 +68,18 @@ let generated = false, backedUp = false
 let library, key, offer, linked, busy = false, phase = '', notice = ''
 
 // An imported file may be known to someone else. It only retrieves an existing purchase.
+const boxes=['licence','immediate','loss']
+let displayedVersion, acceptedAt
+function resetTerms() {
+  el('country').value=''
+  for(const name of boxes) el(name).checked=false
+  displayedVersion=offer?.version
+}
+function confirmed() {
+  return el('country').value==='DE' && boxes.every(name=>el(name).checked)
+}
 function mayPay() {
-  return offer && generated && backedUp && ['ready','missing','pending'].includes(phase)
+  return offer?.terms && generated && backedUp && ['ready','missing','pending'].includes(phase)
 }
 function paint() {
   document.documentElement.lang = de ? 'de' : 'en'
@@ -83,7 +98,12 @@ function paint() {
   el('load').hidden = !!key
   for (const id of ['save','check','forget']) el(id).hidden = !key
   el('pay').textContent = t(phase==='pending' ? 'resume' : 'pay')
-  el('pay').hidden = !mayPay()
+  if (displayedVersion!==offer?.version) resetTerms()
+  el('terms').hidden=el('pay').hidden=!mayPay()
+  if (offer?.terms) {
+    for(const name of boxes) el(name+'Text').textContent=offer.terms[name]
+  }
+  el('receipt').hidden=phase!=='paid' || !offer?.accepted
   el('file').hidden = phase!=='paid'
   const signedIn = typeof window.echoelIdentity?.token==='function'
   el('account').hidden = phase!=='paid' || !signedIn
@@ -93,7 +113,8 @@ function paint() {
   el('account').querySelector('p').textContent = t(linked ? 'connected' : 'optional')
   el('link').hidden = !!linked
   el('link').textContent = t('link')
-  for (const b of document.querySelectorAll('button')) b.disabled = busy
+  for (const b of document.querySelectorAll('button,fieldset')) b.disabled = busy
+  el('pay').disabled=busy || !confirmed()
 }
 
 function action(fn) {
@@ -121,8 +142,10 @@ function validate(data) {
 async function post(route, body={}, authorization) {
   const headers = {'Content-Type':'application/json'}
   if (authorization) headers.Authorization = authorization
+  // A no-referrer document can produce Origin: null on POST in WebKit and Firefox.
+  // Limit this exception to same-origin API requests. External navigation stays private.
   const r = await fetch('/v1/guest/'+route, {
-    method:'POST', mode:'same-origin', redirect:'error', credentials:'omit', cache:'no-store',
+    method:'POST', mode:'same-origin', referrerPolicy:'same-origin', redirect:'error', credentials:'omit', cache:'no-store',
     headers, body:JSON.stringify(body), signal:AbortSignal.timeout(60000)
   })
   if (!r.ok && !(route==='status' && r.status===404)) throw Error()
@@ -146,6 +169,7 @@ async function check() {
   if (s.offer) offer = validate(s.offer)
   if (['pending','paid'].includes(s.status) && !s.offer) throw Error()
   linked = s.linked===true
+  acceptedAt=s.created
   phase = s.status
 }
 
@@ -202,9 +226,17 @@ el('forget').onclick = action(async()=>{
   await current()
 })
 el('check').onclick = action(check)
+el('terms').onchange=paint
+el('receipt').onclick=action(()=>{
+  if (phase!=='paid' || !offer?.accepted) return
+  const proof={simulation:true,notice:'Testprotokoll ohne Vertragswirkung',offer,
+    acceptedAt:new Date(acceptedAt*1000).toISOString()}
+  download('Echoel-Test.json',new Blob([JSON.stringify(proof,null,2)],{type:'application/json'}))
+})
 el('pay').onclick = action(async()=>{
-  if (!mayPay()) return
-  const r = await post('checkout',{version:offer.version},'Guest '+key)
+  if (!mayPay() || !confirmed()) return
+  const r = await post('checkout',{version:offer.version,country:el('country').value,
+    licence:offer.terms.revision,immediate:el('immediate').checked,loss:el('loss').checked},'Guest '+key)
   const url = new URL((await r.json()).url)
   if (url.origin!=='https://checkout.stripe.com' || url.username || url.password) throw Error()
   phase = 'pending'
@@ -278,6 +310,7 @@ function renderLibrary() {
 // Browser history can restore a stale page after leaving Stripe.
 const init = action(async()=>{
   library = undefined
+  resetTerms()
   try {
     if (!window.isSecureContext || !crypto.subtle) throw Error()
     const saved = sessionStorage.getItem(storage)

@@ -1,72 +1,11 @@
 import {test,afterEach} from 'node:test'
 import assert from 'node:assert/strict'
-import {DatabaseSync} from 'node:sqlite'
-import {readFileSync} from 'node:fs'
-import {createHash,createHmac,randomUUID,randomBytes} from 'node:crypto'
+import {randomUUID} from 'node:crypto'
 import worker from '../worker.mjs'
+import {stereo,terms} from '../stereo.mjs'
+import {fixture,cleanup,origin,sha,guestKey,auth,owner,other,wav,accept,offer} from './support/guest-fixture.mjs'
 
-const origin='https://studio.invalid'
-const sha=data=>createHash('sha256').update(data).digest('hex')
-const guestKey=()=>randomBytes(32).toString('hex')
-const auth='Guest '+guestKey(), owner='Bearer '+randomUUID(), other='Bearer '+randomUUID()
-const wav=randomBytes(128)
-const offer={title:'Stereo Test',filename:'Test.wav',price:'price_Stereo',
-  amount:180,country:'DE',currency:'eur',sha256:sha(wav),bytes:wav.length}
-const dbs=[]
-afterEach(()=>{for(const d of dbs.splice(0)) d.close()})
-
-function fixture() {
-  const d=new DatabaseSync(':memory:')
-  dbs.push(d)
-  d.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8'))
-  const env={MODE:'sandbox',GUEST_ORIGIN:origin,GUEST_OFFER:JSON.stringify(offer),
-    GUEST_AUDIO:{
-      head:async k=>k===sha(wav)?{size:wav.length}:null,
-      get:async k=>k===sha(wav)?{size:wav.length,body:wav}:null
-    },
-    GUEST_SITE:{fetch:async r=>{
-      assert.equal(r.headers.has('authorization'),false)
-      return new Response(readFileSync(new URL('../guest-site'+(new URL(r.url).pathname==='/'?
-        '/index.html':new URL(r.url).pathname),import.meta.url)))
-    }},
-    DB:{prepare(sql){const stmt=d.prepare(sql)
-      return {bind:(...args)=>({first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)})})}
-    }},
-    IDENTITY:{subject:async token=>[owner,other].includes('Bearer '+token)?token:null},
-    STRIPE_KEY:'sk_test_'+guestKey(),STRIPE_WEBHOOK_SECRET:'whsec_'+guestKey()}
-  const call=(path,input={},authorization=auth,headers={})=>worker.fetch(new Request(origin+'/v1/'+path,{
-    method:'POST',headers:{'Content-Type':'application/json',authorization,...headers},body:JSON.stringify(input)
-  }),env)
-  const guest=(path,input,who,headers)=>call('guest/'+path,input,who,headers)
-  const status=async()=> (await guest('status')).json()
-  async function start(key=auth) {
-    const {version}=await (await guest('offer',{},'')).json()
-    return guest('checkout',{version},key)
-  }
-  const session={id:'cs_test_One',mode:'payment',livemode:false,status:'complete',
-    payment_status:'paid',payment_intent:'pi_First',amount_total:offer.amount,currency:'eur',
-    customer_details:{address:{country:'DE'}},line_items:{has_more:false,data:[{
-      quantity:1,price:{id:offer.price,unit_amount:offer.amount,currency:'eur'}}]}}
-  const creates=[]
-  globalThis.fetch=async (url,init)=>{
-    assert.equal(url.startsWith('https://api.stripe.com/v1/checkout/sessions'),true)
-    assert.equal(init.redirect,'error')
-    if(init.method==='POST') {
-      creates.push(init)
-      session.client_reference_id=init.body.get('client_reference_id')
-      session.metadata={offer:init.body.get('metadata[offer]'),version:init.body.get('metadata[version]')}
-      return Response.json({id:session.id,livemode:false,url:'https://checkout.stripe.com/c/pay/fixture'})
-    }
-    return Response.json(session)
-  }
-  const send=(type='checkout.session.completed',object={id:session.id})=>{
-    const input={type,livemode:false,data:{object}}
-    const ts=Math.floor(Date.now()/1000)
-    const sig=createHmac('sha256',env.STRIPE_WEBHOOK_SECRET).update(ts+'.'+JSON.stringify(input)).digest('hex')
-    return call('stripe-events',input,'',{'stripe-signature':'t='+ts+',v1='+sig})
-  }
-  return {d,env,call,guest,status,start,session,creates,send}
-}
+afterEach(cleanup)
 
 test('sandbox-only same-origin guest, never a shortcut to software or private routes',async()=>{
   const {env,guest,call,creates}=fixture()
@@ -79,9 +18,11 @@ test('sandbox-only same-origin guest, never a shortcut to software or private ro
   const open=await (await guest('offer',{},'')).json()
   assert.equal(open.price,undefined)
   assert.equal((await guest('checkout',{version:open.version,amount:1})).status,400)
-  assert.equal((await guest('checkout',{version:'old'})).status,409)
+  assert.equal((await guest('checkout',accept('old'))).status,409)
+  assert.equal((await guest('offer',{},'',{Origin:'null'})).status,403)
   env.GUEST_OFFER=JSON.stringify({...offer,amount:300})
-  assert.equal((await guest('checkout',{version:open.version})).status,409)
+  assert.equal((await guest('checkout',accept(open.version))).status,503)
+  env.GUEST_OFFER=JSON.stringify(offer)
   env.GUEST_AUDIO.head=async()=>null
   assert.equal((await guest('offer')).status,503)
   env.MODE='live'
@@ -103,7 +44,7 @@ test('double click, delayed capture, parallel replays and a catalog change deliv
   assert.equal((await send()).status,200)
   assert.equal((await status()).status,'pending')
   session.payment_status='paid'
-  env.GUEST_OFFER=JSON.stringify({...offer,amount:500,price:'price_Changed'})
+  env.GUEST_OFFER=JSON.stringify({...offer,title:'Changed revision'})
   for(const r of await Promise.all(Array.from({length:5},()=>send('checkout.session.async_payment_succeeded'))))
     assert.equal(r.status,200)
   const row=await status()
@@ -232,4 +173,137 @@ test('expired orders cannot restart payment, delayed verified events can still c
   assert.equal(creates.length,1)
   await send()
   assert.equal((await status()).status,'paid')
+})
+
+test('no checkout before explicit country, licence revision and two independent test declarations',async()=>{
+  const {d,guest,creates}=fixture()
+  const offer=await (await guest('offer')).json()
+  assert.equal(offer.product,undefined)
+  const data=accept(offer.version)
+  for (const change of [{country:''},{country:'AT'},{licence:'old'},{loss:false},
+      {immediate:false},{loss:1},{immediate:'true'},{price:180},{amount:180}])
+    assert.equal((await guest('checkout',{...data,...change})).status,400)
+  assert.equal((await guest('checkout',{version:offer.version})).status,400)
+  assert.equal(creates.length,0)
+  assert.equal(d.prepare('SELECT count(*) AS n FROM sandbox_downloads').get().n,0)
+})
+
+test('fixed 180 cent pilot rejects provider inconsistencies before session creation',async()=>{
+  for(const change of [{id:'price_Other'},{unit_amount:181},{active:false},{livemode:true},
+    {currency:'usd'},{type:'recurring'},{custom_unit_amount:{}},{billing_scheme:'tiered'},
+    {product:{active:true,livemode:false,id:'prod_Other'}},{product:{active:false,id:offer.product,livemode:false}}]){
+    const {start,price,creates}=fixture()
+    Object.assign(price,change)
+    assert.equal((await start()).status,409)
+    assert.equal(creates.length,0)
+  }
+})
+
+test('a different checkout total, order, state or revision never redirects',async()=>{
+  for(const change of [{amount_total:181},{currency:'usd'},{client_reference_id:'other'},
+      {metadata:{}},{status:'complete'},{mode:'setup'}]){
+    const {start,opened}=fixture()
+    Object.assign(opened,change)
+    const r=await start()
+    assert.equal(r.status,409)
+    assert.equal((await r.json()).url,undefined)
+  }
+})
+
+test('records immutable terms and rejects another product at fulfilment',async()=>{
+  const {session,send,start,creates,status,guest}=fixture()
+  await start()
+  assert.equal(creates[0].body.get('adaptive_pricing[enabled]'),'false')
+  session.line_items.data[0].price.product='prod_Other'
+  assert.equal((await send()).status,400)
+  assert.equal((await guest('file')).status,403)
+  session.line_items.data[0].price.product=offer.product
+  assert.equal((await send()).status,200)
+  const row=await status()
+  assert.ok(row.created>0)
+  assert.deepEqual(row.offer.terms,terms)
+  assert.deepEqual(row.offer.accepted,{country:'DE',licence:terms.revision,loss:true,immediate:true})
+})
+
+test('unverified or invalid audio never opens checkout',async()=>{
+  for(const change of [{checksums:{}},{checksums:{sha256:new Uint8Array(32)}},
+      {arrayBuffer:async()=>new ArrayBuffer(wav.length)},{range:{offset:1,length:wav.length}}]){
+    const {guest,env,creates}=fixture()
+    const get=env.GUEST_AUDIO.get
+    env.GUEST_AUDIO.get=async(...args)=>({...await get(...args),...change})
+    assert.equal((await guest('offer')).status,503)
+    assert.equal(creates.length,0)
+  }
+})
+
+test('PCM stereo parser rejects mono, compressed, truncated and inconsistent headers',()=>{
+  const check=b=>stereo(Uint8Array.from(b).buffer,b.length)
+  assert.equal(check(wav),true)
+  assert.equal(check(wav.subarray(0,43)),false)
+  for (const [at,v] of [[0,0],[4,1],[8,0],[16,8],[20,3],[22,1],[28,0],[32,2],[34,8],[40,1]]) {
+    const b=Buffer.from(wav)
+    b.writeUInt16LE(v,at)
+    assert.equal(check(b),false)
+  }
+})
+
+test('missing storage checksum blocks delivery even after valid webhook',async()=>{
+  const {start,send,guest,env}=fixture()
+  await start()
+  await send()
+  env.GUEST_AUDIO.get=async()=>({size:wav.length,body:wav})
+  assert.equal((await guest('file')).status,503)
+})
+
+test('24-bit stereo beyond the prefix and 64 MiB limit are checked without reading the full asset',async()=>{
+  const header=Buffer.alloc(65536)
+  const size=44+48000*6*180
+  wav.copy(header,0,0,44)
+  header.writeUInt32LE(size-8,4)
+  header.writeUInt32LE(288000,28)
+  header.writeUInt16LE(6,32)
+  header.writeUInt16LE(24,34)
+  header.writeUInt32LE(size-44,40)
+  assert.ok(stereo(Uint8Array.from(header).buffer,size))
+  const {env,guest}=fixture()
+  env.GUEST_OFFER=JSON.stringify({...offer,bytes:64*1024*1024+1})
+  let calls=0
+  env.GUEST_AUDIO.head=async()=>{calls++}
+  assert.equal((await guest('offer')).status,503)
+  assert.equal(calls,0)
+})
+
+test('missing webhook configuration or incorrect credential type cannot open a test checkout',async()=>{
+  for(const change of [{STRIPE_WEBHOOK_SECRET:''},{STRIPE_KEY:''},{STRIPE_KEY:'wrong-mode'}]){
+    const {env,creates,start,d}=fixture()
+    Object.assign(env,change)
+    assert.equal((await start()).status,503)
+    assert.equal(creates.length,0)
+    assert.equal(d.prepare('SELECT count(*) AS n FROM sandbox_downloads').get().n,0)
+  }
+})
+
+test('temporary catalog outage leaves no order and permits a retry',async()=>{
+  const {start,d,creates}=fixture()
+  const provider=globalThis.fetch
+  globalThis.fetch=async()=>new Response(null,{status:503})
+  assert.equal((await start()).status,503)
+  assert.equal(d.prepare('SELECT count(*) AS n FROM sandbox_downloads').get().n,0)
+  globalThis.fetch=provider
+  assert.equal((await start()).status,200)
+  assert.equal(creates.length,1)
+  assert.equal(creates[0].body.has('payment_method_types[0]'),false)
+})
+
+test('duplicate successful events and a delayed failure cannot regrant a disputed order',async()=>{
+  const {send,guest,start,status,session}=fixture()
+  await start()
+  await send('checkout.session.async_payment_failed')
+  assert.equal((await guest('file')).status,403)
+  await send()
+  await send('charge.dispute.closed',{id:'dp_Closed',payment_intent:session.payment_intent,status:'lost'})
+  await send('checkout.session.async_payment_succeeded')
+  await send('checkout.session.async_payment_failed')
+  assert.equal((await status()).status,'disputed')
+  assert.equal((await guest('file')).status,403)
 })

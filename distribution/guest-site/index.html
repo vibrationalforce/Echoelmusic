@@ -46,11 +46,25 @@
     <section>
       <h2 data-t="guest"></h2>
       <p data-t="notice"></p>
+      <fieldset hidden id="terms">
+        <legend data-t="pilot"></legend>
+        <label><span data-t="market"></span>
+          <select id="country" autocomplete="off">
+            <option value="" data-t="choose"></option>
+            <option value="DE">Deutschland</option>
+            <option value="other" data-t="other"></option>
+          </select>
+        </label>
+        <label lang="de"><input type="checkbox" id="licence" autocomplete="off"><span id="licenceText"></span></label>
+        <label lang="de"><input type="checkbox" id="immediate" autocomplete="off"><span id="immediateText"></span></label>
+        <label lang="de"><input type="checkbox" id="loss" autocomplete="off"><span id="lossText"></span></label>
+      </fieldset>
       <p id="status" role="status" aria-atomic="true"></p>
       <div class="buttons">
         <button hidden id="start" data-t="start"></button>
         <button hidden id="check" data-t="check"></button>
         <button hidden id="pay" data-t="pay"></button>
+        <button hidden id="receipt" data-t="receipt"></button>
         <button hidden id="file" data-t="file"></button>
       </div>
     </section>

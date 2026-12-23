@@ -6,7 +6,7 @@ const api = 'https://api.stripe.com/v1/checkout/sessions'
 const pi = s => typeof s === 'string' && /^pi_[a-zA-Z0-9]+$/.test(s)
 
 function options(env) {
-  if (!/^sk_test_[A-Za-z0-9]+$/.test(env.STRIPE_KEY || '')) throw new Error('test keys only')
+  if (env.MODE!=='sandbox' || !/^(?:rk|sk)_test_[A-Za-z0-9]+$/.test(env.STRIPE_KEY || '')) throw new Error('test keys only')
   return {signal:AbortSignal.timeout(10000),redirect:'error',headers:{Authorization:'Bearer '+env.STRIPE_KEY}}
 }
 
@@ -99,4 +99,21 @@ export async function webhook(env, raw, header, now) {
   if (!isOffer(id) || lines.data[0].price?.id !== priceFor(env,id)) return false
   await record(env.DB,'stripe',s.payment_intent,s.client_reference_id,id,false,now)
   return true
+}
+
+// Validate the test catalog before reserving an order or creating Checkout.
+export async function checkStereoPrice(env,p) {
+  const res=await fetch('https://api.stripe.com/v1/prices/'+p.price+'?expand[]=product',options(env))
+  if (!res.ok) throw Error('price lookup unavailable')
+  return matchesStereoPrice(await res.json(),p)
+}
+
+export function matchesStereoPrice(price,p) {
+  const product=price?.product
+  if (!product || !p || p.amount!==180 || p.currency!=='eur' ||
+      !/^price_[A-Za-z0-9]+$/.test(p.price) || !/^prod_[A-Za-z0-9]+$/.test(p.product)) return false
+  return price.id===p.price && price.active===true && price.livemode===false &&
+    price.type==='one_time' && price.billing_scheme==='per_unit' && price.custom_unit_amount===null &&
+    price.unit_amount===p.amount && price.currency===p.currency &&
+    product?.id===p.product && product.active===true && product.livemode===false
 }
