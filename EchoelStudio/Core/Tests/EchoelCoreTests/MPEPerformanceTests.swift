@@ -123,3 +123,122 @@ final class MPEPerformanceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(MPEPerformance.url(for: orphan, in: share)).path))
     }
 }
+
+extension MPEPerformanceTests {
+    func testStopReleasesOnlyOutstandingHoldsOnTheirOriginalChannels() throws {
+        var take = MPEPerformance()
+        take.receive(source: 1, frame: 0, status: 0xb0, 66, 64)
+        take.receive(source: 2, frame: 0, status: 0xbf, 69, 127)
+        take.receive(source: 1, frame: 25, status: 0x91, 60, 90)
+        take.receive(source: 1, frame: 50, status: 0xb1, 64, 127)
+        take.receive(source: 1, frame: 50, status: 0xb1, 66, 127)
+        take.receive(source: 1, frame: 50, status: 0xb1, 69, 127)
+        take.receive(source: 1, frame: 75, status: 0xb1, 66, 63)
+        take.receive(source: 1, frame: 75, status: 0xbf, 69, 127)
+        take.receive(source: 1, frame: 75, status: 0xbf, 121, 0)
+        let file = try XCTUnwrap(take.file(from: 0, until: 100, sampleRate: 48_000))
+        let stop = try MPEPerformance.messages(in: file).filter { $0.tick == 4 }
+        XCTAssertEqual(stop.map { [$0.status, $0.first, $0.second] },
+                       [[0x81, 60, 0], [0xb0, 66, 0], [0xb1, 64, 0], [0xb1, 69, 0]])
+    }
+
+    func testStopUsesPlaybackOrderForLateNoteAndPedalMessages() throws {
+        var take = MPEPerformance()
+        take.receive(source: 7, frame: 0, status: 0x91, 60, 95)
+        take.receive(source: 7, frame: 75, status: 0x91, 60, 96)
+        take.receive(source: 7, frame: 75, status: 0xb0, 64, 127)
+        take.receive(source: 7, frame: 25, status: 0x81, 60, 5)
+        take.receive(source: 7, frame: 25, status: 0xb0, 64, 0)
+        let file = try XCTUnwrap(take.file(from: 0, until: 100, sampleRate: 48_000))
+        let events = try MPEPerformance.messages(in: file)
+        XCTAssertEqual(events.map(\.tick), [0, 1, 1, 3, 3, 4, 4])
+        XCTAssertEqual(events.map(\.status), [0x91, 0x81, 0xb0, 0x91, 0xb0, 0x81, 0xb0])
+    }
+
+    func testFirstDisconnectSealsOriginalAndNoQueuedStrikeFollowsCleanup() throws {
+        var take = MPEPerformance()
+        take.receive(source: 7, frame: 0, status: 0x91, 60, 95)
+        take.disconnected(1, at: 25)
+        take.receive(source: 7, frame: 50, status: 0xb0, 66, 127)
+        take.receive(source: 7, frame: 50, status: 0xbf, 69, 127)
+        take.receive(source: 7, frame: 150, status: 0x9f, 64, 90)
+        take.disconnected(7, at: 75)
+        take.receive(source: 7, frame: 25, status: 0x91, 70, 127)
+        take.disconnected(7, at: 100)
+        let file = try XCTUnwrap(take.file(from: 0, until: 200, sampleRate: 48_000))
+        let events = try MPEPerformance.messages(in: file)
+        XCTAssertEqual(events.last?.tick, 3)
+        XCTAssertFalse(events.contains { $0.status == 0x91 && $0.first == 70 })
+        let stop = events.filter { $0.tick == 3 }
+        XCTAssertEqual(stop.first?.status, 0x9f)
+        XCTAssertEqual(stop.filter { $0.first == 123 }.count, 16)
+        XCTAssertTrue(stop.contains { $0.status == 0xb0 && $0.first == 66 && $0.second == 0 })
+        XCTAssertTrue(stop.contains { $0.status == 0xbf && $0.first == 69 && $0.second == 0 })
+    }
+
+    func testDisconnectAtEventCapacityDoesNotDiscardTheOriginal() throws {
+        var take = MPEPerformance()
+        take.receive(source: 7, frame: 0, status: 0x91, 60, 95)
+        for i in 1..<MPEPerformance.maximumEvents {
+            take.receive(source: 7, frame: Int64(i), status: 0xd1, UInt8(i & 127), 0)
+        }
+        let end = Int64(MPEPerformance.maximumEvents)
+        take.disconnected(7, at: end)
+        let file = try XCTUnwrap(take.file(from: 0, until: end, sampleRate: 48_000))
+        let events = try MPEPerformance.messages(in: file)
+        XCTAssertEqual(events.count, MPEPerformance.maximumEvents + 32)
+        XCTAssertEqual(events.first?.status, 0x91)
+        XCTAssertEqual(events.last?.status, 0xbf)
+        XCTAssertEqual(events.last?.first, 123)
+    }
+}
+
+extension MPEPerformanceTests {
+    func testOneReleaseAfterTwoIdenticalStrikesStillNeedsANoteOffAtStop() throws {
+        var take = MPEPerformance()
+        take.receive(source: 1, frame: 0, status: 0x91, 60, 120)
+        take.receive(source: 1, frame: 25, status: 0x91, 60, 100)
+        take.receive(source: 1, frame: 50, status: 0x91, 60, 0)
+        take.receive(source: 1, frame: 50, status: 0x92, 60, 100)
+        take.receive(source: 1, frame: 75, status: 0xb2, 123, 0)
+        let file = try XCTUnwrap(take.file(from: 0, until: 100, sampleRate: 48_000))
+        let stop = try MPEPerformance.messages(in: file).filter { $0.tick == 4 }
+        XCTAssertEqual(stop.map { [$0.status, $0.first, $0.second] }, [[0x81, 60, 0]])
+    }
+
+    func testExcessiveRetriggersUseBoundedCleanupOnOnlyTheAffectedChannel() throws {
+        var take = MPEPerformance()
+        for i in 0..<129 { take.receive(source: 7, frame: Int64(i), status: 0x9f, 60, 95) }
+        take.receive(source: 7, frame: 150, status: 0x92, 65, 92)
+        let file = try XCTUnwrap(take.file(from: 0, until: 200, sampleRate: 48_000))
+        let stop = try MPEPerformance.messages(in: file).filter { $0.tick == 8 }
+        XCTAssertEqual(stop.map { [$0.status, $0.first, $0.second] }, [[0x82, 65, 0], [0xbf, 123, 0]])
+    }
+
+    func testFullOriginalWithEveryKeyAndPedalReadsBackButAnExtraEventIsRejected() throws {
+        var take = MPEPerformance()
+        take.receive(source: 7, frame: 0, status: 0x91, 60, 95)
+        for channel in UInt8(0)...15 {
+            for pitch in UInt8(0)...127 where channel != 1 || pitch != 60 {
+                take.receive(source: 7, frame: 0, status: 0x90 | channel, pitch, 100)
+            }
+            for cc: UInt8 in [64, 66, 69] {
+                take.receive(source: 7, frame: 0, status: 0xb0 | channel, cc, 64)
+            }
+        }
+        let releases = 16 * (128 + 3)
+        for _ in releases..<MPEPerformance.maximumEvents {
+            take.receive(source: 7, frame: 25, status: 0xd1, 80, 0)
+        }
+        var file = try XCTUnwrap(take.file(from: 0, until: 50, sampleRate: 48_000))
+        let messages = try MPEPerformance.messages(in: file)
+        XCTAssertEqual(messages.count, MPEPerformance.maximumEvents + releases)
+        XCTAssertEqual(messages.filter { $0.tick == 2 }.count, releases)
+        file.insert(contentsOf: [0, 0xd1, 0], at: file.count - 4)
+        var length = UInt32(file.count - 22).bigEndian
+        withUnsafeBytes(of: &length) { file.replaceSubrange(18..<22, with: $0) }
+        XCTAssertThrowsError(try MPEPerformance.messages(in: file))
+        take.receive(source: 7, frame: 50, status: 0xd1, 0, 0)
+        XCTAssertThrowsError(try take.file(from: 0, until: 50, sampleRate: 48_000))
+    }
+}

@@ -6,6 +6,8 @@ public struct MPEPerformance: Sendable {
     public enum CaptureError: Error { case tooLong, invalidRate }
     public static let maximumEvents = 262_144
     public static let maximumBytes = 4 * 1024 * 1024
+    // A normal stop can append up to 128 note-offs and three pedal releases per channel.
+    private static let maximumFileEvents = maximumEvents + 16 * (128 + 3)
     private struct Played: Sendable {
         let source: UInt64
         let frame: Int64
@@ -15,6 +17,7 @@ public struct MPEPerformance: Sendable {
     }
     private var events: [Played] = []
     private var source: UInt64?
+    private var disconnectedAt: Int64?
     private var overflow = false
 
     public init() {}
@@ -23,7 +26,7 @@ public struct MPEPerformance: Sendable {
     /// the strike; a second keyboard cannot move or release that controller's notes.
     public mutating func receive(source incoming: UInt64, frame: Int64, status: UInt8, _ first: UInt8, _ second: UInt8) {
         let kind = status & 0xf0
-        guard !overflow, source == nil || source == incoming, frame >= 0, first < 128, second < 128,
+        guard !overflow, disconnectedAt == nil, source == nil || source == incoming, frame >= 0, first < 128, second < 128,
               [0x80, 0x90, 0xa0, 0xb0, 0xd0, 0xe0].contains(kind) else { return }
         if source == nil, kind == 0x90, status & 15 != 0, second > 0 {
             source = incoming
@@ -38,11 +41,10 @@ public struct MPEPerformance: Sendable {
     }
 
     public mutating func disconnected(_ incoming: UInt64, at frame: Int64) {
-        guard source == incoming else { return }
-        for channel in UInt8(0)...15 {
-            receive(source: incoming, frame: frame, status: 0xb0 | channel, 64, 0)
-            receive(source: incoming, frame: frame, status: 0xb0 | channel, 123, 0)
-        }
+        // Synthesise releases at export, outside the capture budget. Even a full
+        // take must survive unplugging and late callbacks must not restart it.
+        guard source == incoming, disconnectedAt == nil else { return }
+        disconnectedAt = max(0, frame)
     }
 
     /// The captured clock never jumps at an arrangement loop. A fixed 120 BPM and 960 PPQ
@@ -53,30 +55,63 @@ public struct MPEPerformance: Sendable {
         guard start >= 0, end >= start, MediaFile.sampleRateRange.contains(sampleRate) else { throw CaptureError.invalidRate }
         let resolution = 1_920.0 / sampleRate
         guard Double(end - start) * resolution < Double(0x0fff_ffff) else { throw CaptureError.tooLong }
-        func tick(_ frame: Int64) -> Tick { Tick((Double(min(max(frame, start), end) - start) * resolution).rounded()) }
+        let stop = max(start, min(end, disconnectedAt ?? end))
+        func tick(_ frame: Int64) -> Tick { Tick((Double(min(max(frame, start), stop) - start) * resolution).rounded()) }
         var body: [MIDIFile.Event] = [.init(tick: 0, bytes: [0xff, 0x51, 3, 7, 0xa1, 0x20])]
-        var held = Set<Int>()
-        var pedalled = Set<UInt8>()
-        for event in events where event.source == source {
-            let channel = event.status & 15, kind = event.status & 0xf0
-            let key = Int(channel) * 128 + Int(event.first)
-            if kind == 0x90 && event.second != 0 { held.insert(key) }
-            if kind == 0x80 || kind == 0x90 && event.second == 0 { held.remove(key) }
-            if kind == 0xb0 {
-                if event.first == 64 {
-                    if event.second >= 64 { pedalled.insert(channel) } else { pedalled.remove(channel) }
+        var held = Array(repeating: [UInt8: Int](), count: 16)
+        var pedals = Array(repeating: Set<UInt8>(), count: 16)
+        // Compute outstanding releases in playback order, not callback order.
+        // Stable sorting keeps simultaneous strikes and gestures in wire order.
+        for event in events.sorted(by: { $0.frame < $1.frame }) where event.source == source {
+            let channel = Int(event.status & 15), kind = event.status & 0xf0
+            let key = event.first
+            if kind == 0x90 && event.second != 0 {
+                held[channel][key, default: 0] += 1
+            } else if kind == 0x80 || kind == 0x90 {
+                if let count = held[channel][key] { held[channel][key] = count == 1 ? nil : count - 1 }
+            } else if kind == 0xb0 {
+                switch key {
+                case 64, 66, 69:
+                    if event.second >= 64 { pedals[channel].insert(key) } else { pedals[channel].remove(key) }
+                case 120, 123: held[channel].removeAll()
+                case 121: pedals[channel].removeAll()
+                default: break
                 }
-                if event.first == 120 || event.first == 123 { held = held.filter { $0 / 128 != Int(channel) } }
-                if event.first == 121 { pedalled.remove(channel) }
             }
             let bytes = kind == 0xd0 ? [event.status, event.first] : [event.status, event.first, event.second]
             body.append(.init(tick: tick(event.frame), bytes: bytes))
         }
-        for key in held.sorted() {
-            body.append(.init(tick: tick(end), bytes: [0x80 | UInt8(key / 128), UInt8(key % 128), 0]))
-        }
-        for channel in pedalled.sorted() {
-            body.append(.init(tick: tick(end), bytes: [0xb0 | channel, 64, 0]))
+        let finalTick = tick(stop)
+        if disconnectedAt != nil {
+            // Preserve the existing all-channel safety sweep on source loss.
+            // Release any additional holds before All Notes Off on that channel.
+            for channel in pedals.indices {
+                let status = 0xb0 | UInt8(channel)
+                pedals[channel].insert(64)
+                for cc in pedals[channel].sorted() {
+                    body.append(.init(tick: finalTick, bytes: [status, cc, 0]))
+                }
+                body.append(.init(tick: finalTick, bytes: [status, 123, 0]))
+            }
+        } else {
+            for channel in held.indices {
+                // Retriggers can leave several outstanding strikes on the same key.
+                // Bound synthetic events even for a controller that never releases.
+                if held[channel].values.reduce(0, +) > 128 {
+                    body.append(.init(tick: finalTick, bytes: [0xb0 | UInt8(channel), 123, 0]))
+                    continue
+                }
+                for (key, count) in held[channel].sorted(by: { $0.key < $1.key }) {
+                    for _ in 0..<count {
+                        body.append(.init(tick: finalTick, bytes: [0x80 | UInt8(channel), key, 0]))
+                    }
+                }
+            }
+            for channel in pedals.indices {
+                for cc in pedals[channel].sorted() {
+                    body.append(.init(tick: finalTick, bytes: [0xb0 | UInt8(channel), cc, 0]))
+                }
+            }
         }
         // 960 ticks per quarter, 0x03c0. Every message writes its own status byte.
         var data = Data([77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 3, 192])
@@ -130,7 +165,7 @@ public struct MPEPerformance: Sendable {
             }
             let kind = status & 0xf0
             guard [0x80, 0x90, 0xa0, 0xb0, 0xd0, 0xe0].contains(kind), i < bytes.count,
-                  events.count < maximumEvents + 2_064 else { throw invalid }
+                  events.count < maximumFileEvents else { throw invalid }
             let first = bytes[i]
             i += 1
             var second: UInt8 = 0
