@@ -177,6 +177,16 @@ struct JamView: View {
                 if let variation = quality.variation {
                     ValueRow("Round-trip variation", value: NumberText.string(variation * 1_000, decimalsUpTo: 1, unit: "ms"))
                 }
+                switch quality.clockWindow {
+                case .collecting:
+                    NoteText("Four replies are needed to compare the clocks.")
+                case .incompatible:
+                    NoteText("The clock readings disagree. Check again before a shared start.", tone: .warning)
+                case .bounded(let range):
+                    let width = ((range.upperBound - range.lowerBound) * 1_000).rounded(.up)
+                    ValueRow("Clock uncertainty", value: NumberText.string(width, decimalsUpTo: 0, unit: "ms"))
+                    NoteText("This is the full range of possible clock offsets. It assumes the clocks drift apart by at most 0.1 ms per second.")
+                }
             }
         }
         playersSection
