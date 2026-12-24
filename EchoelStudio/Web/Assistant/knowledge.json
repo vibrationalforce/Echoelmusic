@@ -50,17 +50,17 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "752cb2a0f83aa2451f1d34b0418ff3b40143d883",
+    "revision": "b31d2390ab70e1679cbe0461151c97e65e3c6f3c",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "15dd1f4b9a7782956cd6f1aa3ba8f26b3a59c7ab472941f65c38848a4f8bd383",
+    "sha256": "f93a2220f54503d7bf70f41f070d3ef84b08185b876e944df92840d6ec8373ff",
     "anchor": "NavigationLink(\"Music Clips\")",
     "title": [
-      "Film, sound and music clips",
-      "Film, Ton und Musikclips"
+      "Film, sound, music clips and avatars",
+      "Film, Ton, Musikclips und Avatare"
     ],
     "summary": [
-      "In builds with Music Clips, open Film Director to plan Reels from arranged video. Review the bars, render a preview and choose what to share. Subtitles are separate files.",
-      "In Versionen mit Music Clips kannst du im Film Director Reels aus deinem Video im Arrangement planen. Prüfe die Takte und die Vorschau. Du entscheidest, was du teilst. Untertitel sind separate Dateien."
+      "In supported builds, open Film Director → Avatar Studio to plan four shots or replace a single take in a silent motion guide. Music Clips creates Reels from arranged video and the song mix. Review the bars and preview before sharing. Subtitles are separate files.",
+      "Öffne in passenden Builds Film Director → Avatar Studio für vier Szenen. Tausche einen Take in der stummen Vorschau. Music Clips erstellt Reels aus Video und Mix im Arrangement. Prüfe Takte und Vorschau vor dem Teilen. Untertitel bleiben separate Dateien."
     ]
   },
   {
