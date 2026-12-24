@@ -1163,6 +1163,26 @@ private struct ArrangeLane: View {
     }
 }
 
+private extension ArrangeContacts {
+    /// Keep a single recognizer at the existing priority. Only the release may write a command.
+    /// A nil preview clears an earlier horizontal movement when the finger turns vertically.
+    func blockDrag(_ zone: ArrangeDragZone, preview: @escaping @MainActor (CGFloat?) -> Void,
+                   commit: @escaping @MainActor (CGFloat) -> Void) -> some Gesture {
+        DragGesture(minimumDistance: CGFloat(zone.rawValue), coordinateSpace: .named(ArrangeLane.space))
+            .onChanged { value in
+                let delta = value.translation
+                let allowed = self.allowsBlockDrag(zone, dx: Double(delta.width), dy: Double(delta.height))
+                preview(allowed ? delta.width : nil)
+            }
+            .onEnded { value in
+                preview(nil)
+                let delta = value.translation
+                guard self.allowsBlockDrag(zone, dx: Double(delta.width), dy: Double(delta.height)) else { return }
+                commit(delta.width)
+            }
+    }
+}
+
 /// A placed clip. The drag offset lives in view state while the finger is down and becomes
 /// one move command when it lifts.
 private struct PlacementBlock: View {
@@ -1251,15 +1271,9 @@ private struct PlacementBlock: View {
             .offset(x: CGFloat(Double(placement.start) / ticksPerPoint) + dragX + trimLeft, y: Theme.Space.xs)
             .opacity(dragging ? 0.8 : 1)
             .onTapGesture { if !contacts.blocksEdits { open(track.id, clip.id) } }
-            .gesture(
-                DragGesture(minimumDistance: 6, coordinateSpace: .named(ArrangeLane.space))
-                    .onChanged { if !contacts.blocksEdits { dragX = dragOffset($0.translation.width) } }
-                    .onEnded { value in
-                        dragX = 0
-                        guard !contacts.blocksEdits else { return }
-                        drop(movedBy: value.translation.width)
-                    }
-            )
+            .gesture(contacts.blockDrag(.block, preview: { dx in
+                dragX = dx.map { dragOffset($0) } ?? 0
+            }, commit: drop(movedBy:)))
     }
 
     /// The narrowest block that shows its grips, in points.
@@ -1280,21 +1294,15 @@ private struct PlacementBlock: View {
 
     /// The edge follows the finger on the magnet's line and trims once when it lifts: one undo step.
     private func trimGesture(_ edge: Arranging.Edge) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
-            .onChanged { value in
-                guard !contacts.blocksEdits else { return }
-                let from: Tick = edge == .start ? placement.start : placement.start + clip.length
-                let shown = snap.previewOffset(from: from, translation: value.translation.width,
-                                               ticksPerPoint: ticksPerPoint, meter: meter)
-                if edge == .start { trimLeft = shown } else { trimRight = shown }
-            }
-            .onEnded { value in
-                trimLeft = 0
-                trimRight = 0
-                guard !contacts.blocksEdits else { return }
-                let delta = ArrangeZoom.ticks(dragged: Double(value.translation.width), ticksPerPoint: ticksPerPoint)
-                trim(edge, byTicks: delta, snap: snap)
-            }
+        contacts.blockDrag(.grip, preview: { dx in
+            guard let dx else { trimLeft = 0; trimRight = 0; return }
+            let from: Tick = edge == .start ? placement.start : placement.start + clip.length
+            let shown = snap.previewOffset(from: from, translation: dx, ticksPerPoint: ticksPerPoint, meter: meter)
+            if edge == .start { trimLeft = shown } else { trimRight = shown }
+        }, commit: { dx in
+            let delta = ArrangeZoom.ticks(dragged: Double(dx), ticksPerPoint: ticksPerPoint)
+            trim(edge, byTicks: delta, snap: snap)
+        })
     }
 
     private func trim(_ edge: Arranging.Edge, byTicks delta: Tick, snap: SnapGrid) {
@@ -1357,17 +1365,12 @@ private struct PlacementBlock: View {
     /// The loop's end follows the finger where `Arranging.loopEnd` puts it: on the magnet's line,
     /// not before the end of the loop's first clip, not past the next clip.
     private var loopGesture: some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
-            .onChanged { value in
-                guard !contacts.blocksEdits else { return }
-                loopTo = Arranging.loopEnd(of: placement, at: loopTick(value.translation.width), in: track,
-                                           meter: meter, snap: snap)
-            }
-            .onEnded { value in
-                loopTo = nil
-                guard !contacts.blocksEdits else { return }
-                drawLoop(to: loopTick(value.translation.width), snap: snap)
-            }
+        contacts.blockDrag(.grip, preview: { dx in
+            guard let dx else { loopTo = nil; return }
+            loopTo = Arranging.loopEnd(of: placement, at: loopTick(dx), in: track, meter: meter, snap: snap)
+        }, commit: { dx in
+            drawLoop(to: loopTick(dx), snap: snap)
+        })
     }
 
     /// The tick under the finger: the loop's end, which is this placement's, moved by the drag.
@@ -1770,15 +1773,9 @@ private struct RegionBlock: View {
 
     /// The move drag: the block follows the finger onto the magnet or a hit, one undo step on release.
     private var moveGesture: some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .named(ArrangeLane.space))
-            .onChanged { value in
-                if !contacts.blocksEdits { dragX = dragOffset(value.translation.width) }
-            }
-            .onEnded { value in
-                dragX = 0
-                guard !contacts.blocksEdits else { return }
-                drop(movedBy: value.translation.width)
-            }
+        contacts.blockDrag(.block, preview: { dx in
+            dragX = dx.map { dragOffset($0) } ?? 0
+        }, commit: drop(movedBy:))
     }
 
     /// An audio region's file as it sounds over the stretch the region plays: drawn from the
@@ -1988,21 +1985,15 @@ private struct RegionBlock: View {
     /// An edge drag: the edge shows on the magnet's line the release trims to, at this zoom, and
     /// trims once when the finger lifts.
     private func trimGesture(_ edge: Arranging.Edge) -> some Gesture {
-        DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
-            .onChanged { value in
-                guard !contacts.blocksEdits else { return }
-                let from: Tick = edge == .start ? region.start : region.start + length
-                let shown = snap.previewOffset(from: from, translation: value.translation.width,
-                                               ticksPerPoint: ticksPerPoint, meter: meter)
-                if edge == .start { trimLeft = shown } else { trimRight = shown }
-            }
-            .onEnded { value in
-                trimLeft = 0
-                trimRight = 0
-                guard !contacts.blocksEdits else { return }
-                let delta = ArrangeZoom.ticks(dragged: Double(value.translation.width), ticksPerPoint: ticksPerPoint)
-                apply(edge, byTicks: delta, snap: snap)
-            }
+        contacts.blockDrag(.grip, preview: { dx in
+            guard let dx else { trimLeft = 0; trimRight = 0; return }
+            let from: Tick = edge == .start ? region.start : region.start + length
+            let shown = snap.previewOffset(from: from, translation: dx, ticksPerPoint: ticksPerPoint, meter: meter)
+            if edge == .start { trimLeft = shown } else { trimRight = shown }
+        }, commit: { dx in
+            let delta = ArrangeZoom.ticks(dragged: Double(dx), ticksPerPoint: ticksPerPoint)
+            apply(edge, byTicks: delta, snap: snap)
+        })
     }
 
     /// A grip on one top corner — the fade-in's on the left, the fade-out's on the right — that
@@ -2040,20 +2031,14 @@ private struct RegionBlock: View {
     /// A fade grip's drag: the fade follows the finger and is set once, when it lifts.
     private func fadeGesture(_ edge: Arranging.Edge) -> some Gesture {
         let drawnWidth = Double(length) / ticksPerPoint
-        return DragGesture(minimumDistance: 2, coordinateSpace: .named(ArrangeLane.space))
-            .onChanged { value in
-                guard !contacts.blocksEdits else { return }
-                let frames = Arranging.fadeFrames(region, edge: edge, dragged: Double(value.translation.width),
-                                                  widthPoints: drawnWidth)
-                fadeDrag = (edge: edge, frames: frames)
-            }
-            .onEnded { value in
-                fadeDrag = nil
-                guard !contacts.blocksEdits else { return }
-                let frames = Arranging.fadeFrames(region, edge: edge, dragged: Double(value.translation.width),
-                                                  widthPoints: drawnWidth)
-                setFade(edge, toFrames: frames)
-            }
+        return contacts.blockDrag(.grip, preview: { dx in
+            guard let dx else { fadeDrag = nil; return }
+            let frames = Arranging.fadeFrames(region, edge: edge, dragged: Double(dx), widthPoints: drawnWidth)
+            fadeDrag = (edge: edge, frames: frames)
+        }, commit: { dx in
+            let frames = Arranging.fadeFrames(region, edge: edge, dragged: Double(dx), widthPoints: drawnWidth)
+            setFade(edge, toFrames: frames)
+        })
     }
 
     /// One command, one undo step.
