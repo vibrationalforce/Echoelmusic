@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Echoelmusic · Test</title>
+  <link href="./guest.css" rel="stylesheet">
+  <script src="./guest.js" defer></script>
+</head>
+<body>
+  <header>
+    <strong>Echoelmusic</strong>
+    <span class="badge">TEST</span>
+    <button id="lang" lang="de">Deutsch</button>
+  </header>
+  <main>
+    <section class="record">
+      <svg viewBox="0 0 220 220" aria-hidden="true" fill="none" stroke="currentColor">
+        <defs>
+          <g id="disc">
+            <circle cx="110" cy="110" r="95"/>
+            <circle cx="110" cy="110" r="88"/>
+            <circle cx="110" cy="110" r="81"/>
+            <circle cx="110" cy="110" r="74"/>
+          </g>
+          <g id="rings">
+            <use href="#disc"/>
+            <use href="#disc" transform="translate(30 30) scale(.7273)"/>
+            <use href="#disc" transform="translate(60 60) scale(.4545)"/>
+          </g>
+        </defs>
+        <use href="#rings" transform="translate(-19 20) scale(.82)"/>
+        <use href="#rings" transform="translate(59 20) scale(.82)"/>
+      </svg>
+      <div>
+        <div class="label" data-t="format"></div>
+        <h1 id="title">Echoelmusic</h1>
+        <div id="size"></div>
+        <strong id="price"></strong>
+      </div>
+    </section>
+    <noscript>Test only. JavaScript is required. / Nur Testbetrieb. JavaScript ist erforderlich.</noscript>
+    <section>
+      <h2 data-t="guest"></h2>
+      <p data-t="notice"></p>
+      <fieldset hidden id="terms">
+        <legend data-t="pilot"></legend>
+        <label><span data-t="market"></span>
+          <select id="country" autocomplete="off">
+            <option value="" data-t="choose"></option>
+            <option value="DE">Deutschland</option>
+            <option value="other" data-t="other"></option>
+          </select>
+        </label>
+        <label lang="de"><input type="checkbox" id="licence" autocomplete="off"><span id="licenceText"></span></label>
+        <label lang="de"><input type="checkbox" id="immediate" autocomplete="off"><span id="immediateText"></span></label>
+        <label lang="de"><input type="checkbox" id="loss" autocomplete="off"><span id="lossText"></span></label>
+      </fieldset>
+      <p id="status" role="status" aria-atomic="true"></p>
+      <div class="buttons">
+        <button hidden id="start" data-t="start"></button>
+        <button hidden id="check" data-t="check"></button>
+        <button hidden id="pay" data-t="pay"></button>
+        <button hidden id="receipt" data-t="receipt"></button>
+        <button hidden id="file" data-t="file"></button>
+      </div>
+    </section>
+    <section>
+      <h2 data-t="key"></h2>
+      <p data-t="safe"></p>
+      <div class="buttons">
+        <button hidden id="save" data-t="save"></button>
+        <button hidden id="load" data-t="load"></button>
+        <input hidden id="input" type="file" accept=".txt,text/plain">
+        <button hidden id="forget" data-t="forget"></button>
+      </div>
+      <div hidden id="account">
+        <p data-t="optional"></p>
+        <button id="link"></button>
+      </div>
+    </section>
+    <section hidden id="collection">
+      <div class="buttons">
+        <button id="library" data-t="library"></button>
+        <button id="hide" data-t="hide"></button>
+      </div>
+      <div id="list" aria-live="polite"></div>
+    </section>
+  </main>
+</body>
+</html>
