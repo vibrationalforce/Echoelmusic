@@ -1,7 +1,10 @@
+import json
+import subprocess
 import unittest
+from unittest.mock import Mock, patch
 import uuid
 
-from watch_receipt import companion_seen, fresh_link, registration_stalled, verify, warming_sample
+from watch_receipt import companion_seen, fresh_link, registration_stalled, verify, warm_pair, warming_sample
 
 
 class WatchReceiptTests(unittest.TestCase):
@@ -13,6 +16,91 @@ class WatchReceiptTests(unittest.TestCase):
                                     f"stop {self.stop} ready age=0.2"])
         self.watch = dict(runID=self.run, stage="completed", passed=True,
                           play=dict(id=self.play, playing=True), stop=dict(id=self.stop, playing=False))
+
+    def simulate_warmup(self, budget, marker_at, *, frozen=False, wrong_nonce=False,
+                        commands=False, dead=False, output="watch.bundle: 82",
+                        delay=0, stop_at=None, sample_period=1):
+        # Reproduce the launch delay and the late phone batch in job 158077968653.
+        elapsed = 0
+        marker, state = Mock(), Mock()
+        state.read_text.return_value = json.dumps(dict(self.phone, sample=1, messages=[]))
+        expired = [f"status {uuid.uuid4()} refresh age={age}" for age in range(350, 7, -18)]
+        messages = expired + [f"status {self.play} ready age=4.22"]
+
+        def launch(argv, **kwargs):
+            self.assertEqual(argv[:-2], ["xcrun", "simctl", "launch", "--terminate-running-process",
+                                         "watch", "watch.bundle", "--warm-watch-transport"])
+            self.assertEqual(argv[-1], str(budget))
+            self.assertTrue(kwargs["check"])
+            self.assertLessEqual(kwargs["timeout"], 60)
+            marker.read_text.return_value = self.stop if wrong_nonce else argv[-2]
+            advance(9)
+            return subprocess.CompletedProcess(argv, 0, stdout=output)
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+            self.assertLessEqual(elapsed, 9 + budget + delay + 1e-8)
+            marker.is_file.return_value = elapsed >= 9 + marker_at
+            observed = elapsed if stop_at is None else min(elapsed, 9 + stop_at)
+            state.read_text.return_value = json.dumps(dict(
+                self.phone, sample=1 if frozen else 1 + int(observed / sample_period),
+                messages=self.phone["messages"] if commands else messages))
+
+        def alive(pid, signal):
+            self.assertIn(pid, (81, 82))
+            self.assertEqual(signal, 0)
+            if pid == 82 and dead:
+                raise ProcessLookupError
+
+        with patch("watch_receipt.subprocess.run", side_effect=launch) as start, \
+                patch("watch_receipt.time.monotonic", side_effect=lambda: elapsed), \
+                patch("watch_receipt.time.sleep", side_effect=lambda seconds: advance(seconds + delay)), \
+                patch("watch_receipt.os.kill", side_effect=alive):
+            result = warm_pair("watch", "watch.bundle", marker, 81, state, self.run, budget)
+            start.assert_called_once()
+            return result
+
+    def test_launch_does_not_consume_the_watch_polling_window(self):
+        for budget in (180, 360):
+            self.assertTrue(self.simulate_warmup(budget, budget - 1))
+            self.assertTrue(self.simulate_warmup(budget, budget))
+            self.assertFalse(self.simulate_warmup(budget, budget + 1))
+            self.assertFalse(self.simulate_warmup(budget, 1, wrong_nonce=True))
+
+    def test_first_warmup_cannot_pass_or_reboot_on_a_frozen_phone(self):
+        for marker_at in (1, 179, 181):
+            with self.subTest(marker_at=marker_at), self.assertRaisesRegex(ValueError, "stale"):
+                self.simulate_warmup(180, marker_at, frozen=True)
+
+    def test_delayed_final_poll_requires_progress_since_the_last_checkpoint(self):
+        # A 5 ms scheduling overrun previously moved the next check past the
+        # deadline. An old sample then allowed a restart or accepted a marker.
+        for budget, stop_at in [(180, 2), (360, 333)]:
+            for marker_at in (budget, budget + 1):
+                with self.subTest(budget=budget, marker=marker_at), self.assertRaisesRegex(ValueError, "stale"):
+                    self.simulate_warmup(budget, marker_at, delay=0.005, stop_at=stop_at)
+
+    def test_live_delayed_checks_and_marker_between_phone_ticks(self):
+        for budget in (180, 360):
+            self.assertTrue(self.simulate_warmup(budget, budget, delay=0.005))
+            self.assertFalse(self.simulate_warmup(budget, budget + 1, delay=0.005))
+            # At 160 and 161 seconds, the phone may still show the same tick.
+            self.assertTrue(self.simulate_warmup(budget, 161, delay=0.005, sample_period=4))
+
+    def test_warmup_rejects_stale_session_commands_dead_peer_and_bad_pid(self):
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.simulate_warmup(360, 300, frozen=True)
+        for marker_at in (1, 181):
+            with self.assertRaisesRegex(ValueError, "command"):
+                self.simulate_warmup(180, marker_at, commands=True)
+        with self.assertRaises(ProcessLookupError):
+            self.simulate_warmup(180, 1, dead=True)
+        for output in ("other: 82", "watch.bundle: 0", "watch.bundle: -1", "watch.bundle: 81"):
+            with self.assertRaises(ValueError):
+                self.simulate_warmup(180, 1, output=output)
+        with self.assertRaises(ValueError):
+            self.simulate_warmup(361, 1)
 
     def test_a_paired_snapshot_before_reboot_is_not_current(self):
         state = dict(self.phone, sample=7, watchAppInstalled=False)

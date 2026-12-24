@@ -522,3 +522,158 @@ extension LiveSetArchiveTests {
         }
     }
 }
+
+extension LiveSetArchiveTests {
+    func testCheckedUSBFormatMustStillMatchWhenArmingTheTap() throws {
+        let layout = try Layout(rate: 48_000, inputs: [3, 4, 9, 10, 11, 12], stereo: true)
+        XCTAssertTrue(layout.matchesCheckedInput(sampleRate: 48_000, channelCount: 12, checkedChannels: 12))
+        XCTAssertFalse(layout.matchesCheckedInput(sampleRate: 44_100, channelCount: 12, checkedChannels: 12))
+        XCTAssertFalse(layout.matchesCheckedInput(sampleRate: nil, channelCount: 12, checkedChannels: 12))
+        XCTAssertFalse(layout.matchesCheckedInput(sampleRate: 48_000, channelCount: 16, checkedChannels: 12))
+        XCTAssertFalse(layout.matchesCheckedInput(sampleRate: 48_000, channelCount: 10, checkedChannels: 10))
+        XCTAssertTrue(layout.matchesCheckedInput(sampleRate: 48_000, channelCount: 96, checkedChannels: 64))
+    }
+
+    func testPartialResizedBetweenWritesCannotHideLostAudioOrAdvanceOtherPairs() throws {
+        for grow in [false, true] {
+            try withFolder { folder in
+                let layout = try Layout(rate: 48_000, inputs: [3, 4, 9, 10, 11, 12], stereo: true, partSeconds: 1)
+                let archive = try Archive(folder: folder, layout: layout)
+                try write(Array(repeating: 0.125, count: (layout.partFrames + 512) * 6), to: archive)
+                let previous = folder.appendingPathComponent("Part-000001/In-11-12.wav")
+                let saved = try Data(contentsOf: previous)
+                let first = folder.appendingPathComponent("Writing-2.partial/In-3-4.wav")
+                let original = try Data(contentsOf: first)
+                let last = folder.appendingPathComponent("Writing-2.partial/In-11-12.wav")
+                let other = try FileHandle(forWritingTo: last)
+                let end = try other.seekToEnd()
+                try other.truncate(atOffset: grow ? end + 1 : end - 8)
+                try other.close()
+                let resized = try Data(contentsOf: last)
+
+                XCTAssertThrowsError(try write(Array(repeating: 0.5, count: 256 * 6), to: archive)) {
+                    XCTAssertEqual($0 as? Archive.Failure, .invalidBlock)
+                }
+                XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+                XCTAssertEqual(archive.partCount, 1)
+                XCTAssertEqual(archive.sealedFrames, 48_000)
+                XCTAssertEqual(try Data(contentsOf: previous), saved)
+                XCTAssertEqual(try Data(contentsOf: first), original)
+                XCTAssertEqual(try Data(contentsOf: last), resized)
+                XCTAssertFalse(exists(folder, "Part-000002"))
+                XCTAssertFalse(exists(folder, "end.json"))
+            }
+        }
+    }
+
+    func testEqualLengthExternalEditBeforeNextWriteOrSealPreservesOtherPairs() throws {
+        for resume in [true, false] {
+            for refill in [true, false] {
+                try withFolder { folder in
+                    let layout = try Layout(rate: 48_000, inputs: [3, 4, 9, 10, 11, 12], stereo: true)
+                    let archive = try Archive(folder: folder, layout: layout)
+                    try write(Array(repeating: 0.125, count: 512 * 6), to: archive)
+                    let first = folder.appendingPathComponent("Writing-1.partial/In-3-4.wav")
+                    let last = folder.appendingPathComponent("Writing-1.partial/In-11-12.wav")
+                    let before = try Data(contentsOf: first)
+                    let source = try Data(contentsOf: last)
+                    let other = try FileHandle(forWritingTo: last)
+                    let end = try other.seekToEnd()
+                    if refill {
+                        try other.truncate(atOffset: end - 1024)
+                        try other.truncate(atOffset: end)
+                    } else {
+                        try other.seek(toOffset: 100)
+                        try other.write(contentsOf: Data(repeating: 0x7f, count: 32))
+                    }
+                    try other.close()
+                    // Use a distinct timestamp even on coarse file systems.
+                    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1234567890)],
+                                                          ofItemAtPath: last.path)
+                    let changed = try Data(contentsOf: last)
+                    XCTAssertEqual(changed.count, source.count)
+                    XCTAssertNotEqual(changed, source)
+                    if resume {
+                        XCTAssertThrowsError(try write(Array(repeating: 0.25, count: 256 * 6), to: archive)) {
+                            XCTAssertEqual($0 as? Archive.Failure, .invalidBlock)
+                        }
+                    }
+                    XCTAssertThrowsError(try archive.finish(reason: "Stopped"))
+                    XCTAssertEqual(try Data(contentsOf: first), before)
+                    XCTAssertEqual(try Data(contentsOf: last), changed)
+                    XCTAssertEqual(archive.partCount, 0)
+                    XCTAssertFalse(exists(folder, "end.json"))
+                }
+            }
+        }
+    }
+
+    func testEditedClosedFileWithUnchangedLengthCannotCertifyTake() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 48_000, inputs: [3, 4], stereo: true)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write(Array(repeating: 0.125, count: 512 * 2), to: archive)
+            try archive.finish(reason: "Stopped")
+            try archive.verifyClosedFiles(expectedReason: "Stopped")
+            let track = folder.appendingPathComponent("Part-000001/In-3-4.wav")
+            let other = try FileHandle(forWritingTo: track)
+            try other.seek(toOffset: 98)
+            try other.write(contentsOf: Data(repeating: 0xff, count: 8))
+            try other.close()
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1234567890)],
+                                                  ofItemAtPath: track.path)
+            XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
+            XCTAssertFalse(archive.receipt(capturedFrames: 512, stop: .user, expectedReason: "Stopped").verified)
+        }
+    }
+
+    func testSixSelectedUSBChannelsSurviveRingWrapAndArchiveBoundaryAtBothBufferSizes() throws {
+        for blockSize in [512, 256] {
+            try withFolder { folder in
+                let inputs = [3, 4, 9, 10, 11, 12]
+                let layout = try Layout(rate: 48_000, inputs: inputs, stereo: true, partSeconds: 1)
+                let archive = try Archive(folder: folder, layout: layout)
+                let ring = try XCTUnwrap(LiveInputRing(channels: inputs.map { $0 - 1 }, capacityFrames: 773))
+                let total = layout.partFrames + 17
+                var block = [Float](repeating: 0, count: 12 * blockSize)
+                var output = [Float](repeating: 0, count: 6 * blockSize)
+                for start in stride(from: 0, to: total, by: blockSize) {
+                    let count = min(blockSize, total - start)
+                    for i in 0..<(count * 12) { block[i] = Float(start * 12 + i) / 1_048_576 }
+                    block.withUnsafeBufferPointer { data in
+                        guard let base = data.baseAddress else { return XCTFail("Missing input") }
+                        ring.append(frames: count, sampleTime: Int64(start)) { lane in
+                            .init(first: base + lane, stride: 12, frames: count)
+                        }
+                    }
+                    let received = output.withUnsafeMutableBufferPointer { data in
+                        data.baseAddress.map { ring.read(into: $0, maxFrames: blockSize) } ?? 0
+                    }
+                    XCTAssertEqual(received, count)
+                    try write(Array(output.prefix(received * inputs.count)), to: archive)
+                }
+                ring.stop()
+                XCTAssertNil(ring.fault)
+                XCTAssertTrue(ring.isFinished)
+                try archive.finish(reason: "Stopped")
+                let receipt = archive.receipt(capturedFrames: Int64(ring.totalFrames), stop: .user, expectedReason: "Stopped")
+                XCTAssertTrue(receipt.verified && receipt.framesMatch)
+                XCTAssertFalse(receipt.passed) // A short regression run is never a two-hour check.
+                for left in [3, 9, 11] {
+                    let name = "In-\(left)-\(left + 1).wav"
+                    let first = folder.appendingPathComponent("Part-000001/" + name)
+                    let last = folder.appendingPathComponent("Part-000002/" + name)
+                    var audio = try wave(first, channels: 2, rate: layout.rate, frames: layout.partFrames)
+                    audio += try wave(last, channels: 2, rate: layout.rate, frames: 17)
+                    for (i, sample) in audio.enumerated() {
+                        let index = (i / 2) * 12 + left - 1 + (i % 2)
+                        if sample != Float(index) / 1_048_576 {
+                            XCTFail("Unexpected PCM at pair \(left), sample \(i), block size \(blockSize)")
+                            break
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

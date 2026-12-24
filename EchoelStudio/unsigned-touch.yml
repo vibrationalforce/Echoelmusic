@@ -1,0 +1,34 @@
+# Opt-in simulator UI tests against the ordinary iPhone app and its real controls.
+# From EchoelStudio on a Mac with a fresh, booted iPhone simulator:
+#   xcodegen generate --spec unsigned-touch.yml
+#   xcodebuild test -project EchoelTouch.xcodeproj -scheme EchoelTouch \
+#     -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" -parallel-testing-enabled NO
+include: project.yml
+name: EchoelTouch
+
+targets:
+  EchoelSurfaceUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - Tests/Touch
+    dependencies:
+      - target: EchoelStudio
+        embed: false
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.surface-tests
+        TEST_TARGET_NAME: EchoelStudio
+        SUPPORTED_PLATFORMS: iphonesimulator
+        SKIP_INSTALL: YES
+
+schemes:
+  EchoelTouch:
+    build:
+      targets:
+        EchoelStudio: [test]
+        EchoelSurfaceUITests: [test]
+    test:
+      targets:
+        - EchoelSurfaceUITests

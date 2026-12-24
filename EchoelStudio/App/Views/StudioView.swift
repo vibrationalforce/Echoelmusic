@@ -146,10 +146,10 @@ struct StudioView: View {
         @Bindable var router = router
         ZStack {
             studio
-                // While the Field fills the screen the studio under it is not drawn at all: a
-                // cross-fade let the arrange playhead show through the picture as a white bar
-                // (device video 10021). Hidden, not removed, so nothing in it stops or reloads.
+                // Keep the studio mounted without drawing through the Field (device video
+                // 10021) or letting a touch play a key on the hidden surface.
                 .opacity(fieldFullscreen ? 0 : 1)
+                .allowsHitTesting(!fieldFullscreen)
                 .accessibilityHidden(fieldFullscreen)
             if fieldFullscreen {
                 FieldFullscreen(close: { closeFieldFullscreen() })
@@ -252,20 +252,20 @@ struct StudioView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
             }
-            // The Instrument is played on the keys, so they stay under it whatever the Keys switch
-            // says; the mixer, the Field and Cycle Tones never carry them (`Surface.takesKeys`).
+            .contentShape(.interaction, Rectangle()) // Keep editor gestures inside its layout.
             if surface == .instrument || (showsKeys && surface.takesKeys) {
                 Divider().overlay(Theme.Color.border)
                 PlayKeysView()
+                    .contentShape(.interaction, Rectangle())
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Keys")
             }
-            // The earlier instrument's chip bar at the bottom: one chip per view, in thumb reach.
-            // A choice goes through `surface`, which keeps it for the window and the device.
-            SurfaceBar(selection: Binding(get: { surface }, set: { surface = $0 }), arrangeOnly: $arrangeOnly)
         }
-        // A typed value (the tempo, a mixer strip) opens Echoel's number pad at the bottom
-        // edge — a layer, not a presentation, so the sheet slot stays one (Law 7).
+        // Reserve the bar outside the editor and pads, above the number pad when open.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SurfaceBar(selection: Binding(get: { surface }, set: { surface = $0 }), arrangeOnly: $arrangeOnly)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         .numberPadHost()
     }
 
@@ -2193,14 +2193,32 @@ struct SongMenu: View {
     }
 }
 
-/// The views of the studio at the bottom, where the earlier instrument had its bar: seven equal
-/// cells, a symbol over the word, the chosen one the off-white tile. Every view is on screen on
-/// every phone. As a row of word chips the bar was 536 points wide — on a 390-point screen Field
-/// and Sky lay beyond the edge with nothing to hint at them (device recording of build 10068).
-/// "Cycle Tones", the widest word, needs 0.81 of its size in the 50.7-point cell of a 375-point
-/// phone at the default text size (Atkinson Hyperlegible at 12 points, measured), within the 0.7
-/// the cell allows; at the larger text sizes it is cut there, one size before "Instrument" is. A
-/// long press shows the whole word in the large-content viewer, as on a system tab bar.
+/// Keep the same buttons, keyboard shortcuts and accessibility order when a narrow
+/// window needs a second row. Only the layout changes.
+private struct SurfaceLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let grid = SurfaceBarRows(count: subviews.count, available: proposal.width)
+        var height = SurfaceBarRows.target
+        for index in subviews.indices {
+            let item = ProposedViewSize(width: grid.cell(at: index).width, height: nil)
+            height = max(height, subviews[index].sizeThatFits(item).height)
+        }
+        return CGSize(width: grid.width, height: height * CGFloat(grid.rows))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let grid = SurfaceBarRows(count: subviews.count, available: bounds.width)
+        let height = bounds.height / CGFloat(grid.rows)
+        for index in subviews.indices {
+            let cell = grid.cell(at: index)
+            let point = CGPoint(x: bounds.minX + cell.leading, y: bounds.minY + CGFloat(cell.row) * height)
+            subviews[index].place(at: point, anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: cell.width, height: height))
+        }
+    }
+}
+
 private struct SurfaceBar: View {
     @Binding var selection: StudioView.Surface
     @Binding var arrangeOnly: Bool
@@ -2211,6 +2229,7 @@ private struct SurfaceBar: View {
         if arrangeOnly {
             Button("Show All Views", systemImage: "square.grid.2x2") { arrangeOnly = false }
                 .buttonStyle(ToolButtonStyle())
+                .accessibilityIdentifier("studio.showAllViews")
                 .accessibilityHint("Shows the view bar and restores preview windows. Playback continues.")
                 .frame(maxWidth: .infinity)
                 .background(Theme.Color.surface)
@@ -2225,18 +2244,23 @@ private struct SurfaceBar: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: Theme.Space.xxs) {
+        SurfaceLayout {
             ForEach(Array(Self.items.enumerated()), id: \.element) { index, surface in
                 if surface == .arrange {
                     cell(surface)
                         .shortcut(.view(index))
                         .contextMenu {
                             Button("Arrange Only", systemImage: "rectangle.expand.vertical") { focusArrangement() }
+                                .accessibilityIdentifier("studio.arrangeOnly")
                         }
                         .accessibilityHint("Hold to hide the other views and preview windows.")
                         .accessibilityAction(named: "Arrange Only") { focusArrangement() }
                 } else {
-                    cell(surface).shortcut(.view(index))
+                    // Arrange already has a long-press action. Give all other buttons the
+                    // large viewer directly, without installing it on their labels.
+                    cell(surface)
+                        .accessibilityShowsLargeContentViewer()
+                        .shortcut(.view(index))
                 }
             }
         }
@@ -2245,6 +2269,8 @@ private struct SurfaceBar: View {
         .background(Theme.Color.surface)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Color.border).frame(height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .dynamicTypeSize(...Theme.Accessibility.denseStripLimit)
         .accessibilityElement(children: .contain)
@@ -2266,9 +2292,11 @@ private struct SurfaceBar: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity, minHeight: Theme.Size.touch)
+            .frame(maxWidth: .infinity, minHeight: SurfaceBarRows.target, maxHeight: .infinity)
+            .contentShape(.interaction, Rectangle())
         }
         .buttonStyle(SurfaceCellStyle(isChosen: chosen))
+        .accessibilityIdentifier("studio.surface.\(surface.rawValue)")
         .animation(Theme.Motion.quick, value: chosen)
         .accessibilityLabel(surface.title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -2277,8 +2305,7 @@ private struct SurfaceBar: View {
 
 /// A cell of the bar of views: the chosen one is the off-white tile with a black label, as every
 /// chosen control; the others are plain symbol and word, so seven share a phone's width without
-/// seven frames. It has no minimum width of its own — the tool button's 60 points times seven
-/// is wider than a phone.
+/// seven frames. Draw gutters inside the buttons to preserve the entire touch area.
 private struct SurfaceCellStyle: ButtonStyle {
     let isChosen: Bool
 
@@ -2288,11 +2315,12 @@ private struct SurfaceCellStyle: ButtonStyle {
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.medium)
                     .fill(isChosen ? Theme.Color.text : Theme.Color.surface)
+                    .padding(Theme.Space.xxs / 2)
+                    .allowsHitTesting(false)
             )
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? Theme.Motion.pressedOpacity : 1)
             .animation(Theme.Motion.quick, value: configuration.isPressed)
-            .accessibilityShowsLargeContentViewer()
     }
 }
 

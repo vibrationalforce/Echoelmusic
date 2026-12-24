@@ -38,7 +38,7 @@ if [[ "$1" == vision ]]; then
 fi
 xcrun simctl install "$device" "$app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
-pid=$(xcrun simctl launch "$device" "$bundle" | awk '{print $NF}')
+pid=$(python3 -B "$here/role_destination.py" --launch "$platform" "$device" "$bundle")
 sleep 5
 kill -0 "$pid"
 echo "$scheme launched on $platform 26.2 simulator $device (process $pid)"
