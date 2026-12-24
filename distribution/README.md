@@ -73,10 +73,22 @@ pass a local sandbox Price JSON snapshot with expanded product as the second arg
 Never supply a credential file. The snapshot is not trusted by the deployed worker.
 It retrieves and verifies the price independently before a session can be created.
 
-For optional local browser tests, use Python with Playwright and its installed browsers.
-Run `TEST_BROWSER=webkit python3 browsercheck/test_guest.py` and repeat with firefox.
-Requests are intercepted locally. These runs cover the guest UI, recovery, consent
-and downloaded bytes. They do not prove external webhook delivery or device behavior.
+The distribution workflow tests the guest page from the current checkout before
+loading any separate shop reference. To repeat locally with Python, Playwright
+and its installed browsers, run from the repository root with Node 24 on PATH.
+
+```sh
+for browser in chromium firefox webkit; do
+  TEST_BROWSER="$browser" python3 browsercheck/test_guest.py || exit 1
+done
+```
+
+The browser intercepts every request. The test Worker uses in-memory SQLite and
+simulated provider responses. The German 320 and 390 px cases use touch input.
+An English 1120 px case uses a mouse. The suite checks control labels and size,
+fresh consent after changing the key or billing country, status recovery after
+a service outage, rejection of corrupted audio, key import and a last-minute refund.
+These checks do not prove real webhook delivery, VoiceOver or device behavior.
 
 ## Guest stereo test
 

@@ -123,19 +123,23 @@ function action(fn) {
     busy = true
     notice = ''
     paint()
-    try { await fn() }
+    let next
+    try { next = await fn() }
     catch { notice = key || offer ? 'failed' : 'offline' }
     finally { busy = false; paint() }
+    // Key creation and backup reveal controls above or below the current section.
+    if (next && !el(next).hidden && !el(next).disabled) el(next).focus()
   }
 }
 
 function validate(data) {
   if (!data || data.sandbox!==true || data.currency!=='eur' || data.country!=='DE' ||
-      !Number.isSafeInteger(data.amount) || data.amount<1 ||
-      !Number.isSafeInteger(data.bytes) || data.bytes<1 ||
+      data.amount!==180 ||
+      !Number.isSafeInteger(data.bytes) || data.bytes<44 || data.bytes>64*1024*1024 ||
       typeof data.title!=='string' || typeof data.filename!=='string' ||
       !/^[^/\\\x00-\x1f]+\.wav$/i.test(data.filename) ||
-      !data.version || !keyPattern.test(data.sha256)) throw Error()
+      !keyPattern.test(data.version) || !keyPattern.test(data.sha256) ||
+      !['revision',...boxes].every(k=>typeof data.terms?.[k]==='string' && data.terms[k].trim())) throw Error()
   return data
 }
 
@@ -174,6 +178,8 @@ async function check() {
 }
 
 function remember(value, fresh=false) {
+  // Consent belongs to one guest, even when the next guest selects the same offer.
+  resetTerms()
   sessionStorage.removeItem(storage+'.local')
   generated = fresh
   backedUp = false
@@ -196,12 +202,15 @@ el('lang').onclick = () => {
 el('start').onclick = action(()=>{
   remember(hex(crypto.getRandomValues(new Uint8Array(32))), true)
   phase = 'ready'
+  return 'save'
 })
 el('save').onclick = action(()=>{
   download('echoel-guest-key.txt',new Blob([key+'\n'],{type:'text/plain'}))
   if (generated) {
     sessionStorage.setItem(storage+'.local','saved')
+    const first = !backedUp
     backedUp = true
+    if (first && mayPay()) return 'country'
   }
 })
 el('load').onclick = () => el('input').click()
@@ -221,12 +230,20 @@ el('forget').onclick = action(async()=>{
   sessionStorage.removeItem(storage+'.local')
   generated = backedUp = false
   key = offer = linked = library = undefined
+  acceptedAt = undefined
+  resetTerms()
   phase = ''
   for (const id of ['title','size','price']) el(id).textContent = id==='title' ? 'Echoelmusic' : ''
   await current()
+  return 'start'
 })
 el('check').onclick = action(check)
-el('terms').onchange=paint
+el('terms').onchange=event=>{
+  if (event.target===el('country')) {
+    for (const name of boxes) el(name).checked=false
+  }
+  paint()
+}
 el('receipt').onclick=action(()=>{
   if (phase!=='paid' || !offer?.accepted) return
   const proof={simulation:true,notice:'Testprotokoll ohne Vertragswirkung',offer,
