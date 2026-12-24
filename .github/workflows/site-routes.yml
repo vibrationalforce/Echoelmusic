@@ -1,0 +1,45 @@
+name: Website route checks
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'scripts/site_redirects.py'
+      - 'scripts/storefront.*'
+      - 'scripts/check_site_transport.py'
+      - 'scripts/tests/test_storefront.py'
+      - 'scripts/tests/test_site_*.py'
+      - 'scripts/tests/site_redirect_browser.py'
+      - '.github/workflows/site-routes.yml'
+  push:
+    paths:
+      - 'scripts/tests/test_site_redirects.py'
+      - 'scripts/tests/site_redirect_browser.py'
+      - '.github/workflows/site-routes.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-routes-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  routes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:aa81288e738725378becba5b3e06cb0f3a7f012a610e87e8d767a090ea3f740d
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check HTML, sitemap, public aliases, and negative controls
+        run: |
+          set -eu
+          runuser -u pwuser -- python -B -m unittest discover -s scripts/tests -p 'test_site_*.py' -v
+          runuser -u pwuser -- python -B scripts/tests/test_storefront.py -v
+      - name: Install driver matching the browser image
+        run: python -m pip install --disable-pip-version-check playwright==1.62.0
+      - name: Navigate isolated pages with JavaScript on and off
+        run: runuser -u pwuser -- python -B scripts/tests/site_redirect_browser.py
