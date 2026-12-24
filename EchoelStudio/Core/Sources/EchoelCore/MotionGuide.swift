@@ -16,8 +16,10 @@ public struct MotionGuide: Hashable, Sendable {
         case invalid = "Choose a valid four-shot Echoel motion plan, 4, 8 or 16 bars at 40–240 BPM."
         public var errorDescription: String? { rawValue }
     }
-    public static let byteLimit = 8192
+    public static let byteLimit = 16_384
+    private static let legacyLimit = 8192
     public static let format = "echoel.motion.v1"
+    public static let trackedFormat = "echoel.motion.v2"
     public var bpm = 150
     public var bars = 8
     public let fps = 30
@@ -26,7 +28,11 @@ public struct MotionGuide: Hashable, Sendable {
     public var stage = AvatarStage()
     public init() { stage.enabled = true }
     public var isValid: Bool {
-        (40...240).contains(bpm) && [4, 8, 16].contains(bars) && stage.enabled && stage.isValid
+        (40...240).contains(bpm) && [4, 8, 16].contains(bars) && stage.enabled && stage.isValid &&
+        stage.shots.indices.allSatisfy { i in
+            guard let track = stage.shots[i].track else { return true }
+            return track.frames == frames(for: i).count
+        }
     }
     public var width: Int { aspect == .vertical ? quality.short : quality.long }
     public var height: Int { aspect == .vertical ? quality.long : quality.short }
@@ -71,6 +77,41 @@ public struct MotionGuide: Hashable, Sendable {
         let camera: AvatarStage.Camera
         let prop: AvatarStage.Prop
         let take: AvatarStage.Take
+        let track: AvatarStage.Track?
+        let hasTrackField: Bool
+
+        private enum CodingKeys: String, CodingKey { case move, camera, prop, take, track }
+
+        init(_ shot: AvatarStage.Shot, tracked: Bool) {
+            move = shot.move
+            camera = shot.camera
+            prop = shot.prop
+            take = shot.take
+            track = shot.track
+            hasTrackField = tracked
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            move = try c.decode(AvatarStage.Move.self, forKey: .move)
+            camera = try c.decode(AvatarStage.Camera.self, forKey: .camera)
+            prop = try c.decode(AvatarStage.Prop.self, forKey: .prop)
+            take = try c.decode(AvatarStage.Take.self, forKey: .take)
+            hasTrackField = c.contains(.track)
+            track = try c.decodeIfPresent(AvatarStage.Track.self, forKey: .track)
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(move, forKey: .move)
+            try c.encode(camera, forKey: .camera)
+            try c.encode(prop, forKey: .prop)
+            try c.encode(take, forKey: .take)
+            if hasTrackField {
+                if let track { try c.encode(track, forKey: .track) }
+                else { try c.encodeNil(forKey: .track) }
+            }
+        }
     }
     private struct Sheet: Codable {
         let kind: String
@@ -83,24 +124,60 @@ public struct MotionGuide: Hashable, Sendable {
     }
     public func encoded() throws -> Data {
         guard isValid else { throw Failure.invalid }
-        let sheet = Sheet(kind: Self.format, bpm: bpm, bars: bars, fps: fps,
+        let tracked = stage.hasTracks
+        let sheet = Sheet(kind: tracked ? Self.trackedFormat : Self.format, bpm: bpm, bars: bars, fps: fps,
                           aspect: aspect, quality: quality, performer: stage.performer,
-                          strength: stage.strength, shots: stage.shots.map {
-            Cut(move: $0.move, camera: $0.camera, prop: $0.prop, take: $0.take)
-        })
+                          strength: stage.strength, shots: stage.shots.map { Cut($0, tracked: tracked) })
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(sheet)
     }
 
+    // Same restricted JSON subset as the browser. Account for all keys and
+    // string tokens before Foundation can collapse duplicates or coerce 1.0.
+    private static func tokens(_ data: Data) -> (quotes: Int, fields: Int)? {
+        var quotes = 0, fields = 0, depth = 0
+        var previous: UInt8 = 0
+        for byte in data {
+            if byte == 34 {
+                quotes += 1
+            } else if !quotes.isMultiple(of: 2) {
+                guard (32...126).contains(byte), byte != 92 else { return nil }
+            } else {
+                switch byte {
+                case 9, 10, 13, 32: continue
+                case 58: fields += 1
+                case 91, 123:
+                    depth += 1
+                    if depth > 6 { return nil }
+                case 93, 125:
+                    guard previous != 44, depth > 0 else { return nil }
+                    depth -= 1
+                case 44, 45, 48...57, 110, 117, 108: break // comma, integer, null
+                default: return nil
+                }
+            }
+            previous = byte
+        }
+        guard depth == 0, quotes.isMultiple(of: 2) else { return nil }
+        return (quotes, fields)
+    }
+
     public static func read(_ data: Data) throws -> Self {
-        // Every supported field is required and all string tokens are ASCII
-        // enums. Exactly 9 keys + 4 strings + 4 × (4 keys + 4 strings).
-        // Duplicate and extra keys otherwise disappear during keyed decoding.
-        guard data.count <= byteLimit, data.allSatisfy({ $0 < 128 && $0 != 92 }),
-              data.filter({ $0 == 34 }).count == 90,
+        guard data.count <= byteLimit, let counts = tokens(data),
               let sheet = try? JSONDecoder().decode(Sheet.self, from: data),
-              sheet.kind == format, sheet.fps == 30, sheet.shots.count == 4 else { throw Failure.invalid }
+              sheet.fps == 30, sheet.shots.count == 4 else { throw Failure.invalid }
+        // Duplicate/unknown keys otherwise disappear on decode. V1 contains
+        // 9 keys + 4 strings + 4 × (4 keys + 4 strings). V2 always adds four
+        // "track" keys, plus three keys and a target string per attached path.
+        let tracked = sheet.kind == trackedFormat
+        let count = sheet.shots.filter { $0.track != nil }.count
+        guard (tracked ? count > 0 : (sheet.kind == format && data.count <= legacyLimit)),
+              sheet.shots.allSatisfy({ $0.hasTrackField == tracked }),
+              counts.quotes == (tracked ? 98 + 8 * count : 90),
+              counts.fields == (tracked ? 29 + 3 * count : 25) else {
+            throw Failure.invalid
+        }
         var plan = Self()
         plan.bpm = sheet.bpm
         plan.bars = sheet.bars
@@ -111,6 +188,7 @@ public struct MotionGuide: Hashable, Sendable {
         plan.stage.shots = sheet.shots.map {
             var shot = AvatarStage.Shot($0.move, $0.camera, $0.prop)
             shot.take = $0.take
+            shot.track = $0.track
             return shot
         }
         guard plan.isValid else { throw Failure.invalid }

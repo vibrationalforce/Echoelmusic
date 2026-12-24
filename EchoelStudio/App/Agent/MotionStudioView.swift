@@ -29,6 +29,7 @@ struct MotionStudioView: View {
     @State private var focus = 0
     @State private var pending: MotionGuide?
     @State private var previous: MotionGuide?
+    @State private var editorID = UUID()
     @State private var importing = false
     @State private var saving = false
     @State private var writer = MotionWriter()
@@ -53,14 +54,20 @@ struct MotionStudioView: View {
                     ForEach(pending.stage.shots.indices, id: \.self) { i in
                         let s = pending.stage.shots[i]
                         Text("\(i + 1) · \(s.move.title) · \(s.camera.title) · \(s.prop.title) · \(s.take.title)")
+                        if let track = s.track {
+                            Text("Reference · \(track.target.rawValue) · \(track.keys.count) keyframes · \(track.frames) frames")
+                                .font(.footnote)
+                        }
                     }
                     Button("Use these four shots") {
                         previous = guide
                         guide = pending
+                        editorID = UUID()
                         focus = 0
                         self.pending = nil
                         status = ""
                     }
+                    .disabled(blocked || work != nil)
                     Button("Discard import", role: .cancel) { self.pending = nil }
                 }
             }
@@ -70,7 +77,9 @@ struct MotionStudioView: View {
                     Text(summary(guide)).font(.footnote).monospacedDigit()
                 }
                 settings
-                AvatarStageEditor(stage: $guide.stage, shape: guide.aspect.shape, focus: $focus)
+                AvatarStageEditor(stage: $guide.stage, shape: guide.aspect.shape, focus: $focus,
+                                  shotFrames: (0..<4).map { guide.frames(for: $0).count })
+                    .id(editorID)
             }
             .disabled(work != nil || pending != nil || blocked)
             if blocked { Text("Stop playback, recording, streaming and other exports to rehearse.") }
@@ -112,13 +121,19 @@ struct MotionStudioView: View {
 
     private var settings: some View {
         Section {
-            Stepper("\(guide.bpm) BPM", value: $guide.bpm, in: 40...240)
-            let tempo = store.project.tempo
-            if tempo.isFinite, (40.0...240.0).contains(tempo) {
-                Button("Use rounded start tempo · \(Int(tempo.rounded())) BPM") { guide.bpm = Int(tempo.rounded()) }
+            Group {
+                Stepper("\(guide.bpm) BPM", value: $guide.bpm, in: 40...240)
+                let tempo = store.project.tempo
+                if tempo.isFinite, (40.0...240.0).contains(tempo) {
+                    Button("Use rounded start tempo · \(Int(tempo.rounded())) BPM") { guide.bpm = Int(tempo.rounded()) }
+                }
+                Picker("Bars", selection: $guide.bars) {
+                    ForEach([4, 8, 16], id: \.self) { Text(String($0)).tag($0) }
+                }
             }
-            Picker("Bars", selection: $guide.bars) {
-                ForEach([4, 8, 16], id: \.self) { Text(String($0)).tag($0) }
+            .disabled(guide.stage.hasTracks)
+            if guide.stage.hasTracks {
+                Text("Reference paths use exact shot lengths. Remove them in each tracked shot to change BPM or bars.").font(.footnote)
             }
             Picker("Frame", selection: $guide.aspect) {
                 ForEach(MotionGuide.Aspect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -131,12 +146,12 @@ struct MotionStudioView: View {
             Button("Review EchoelAI plan") { importing = true }
             Button("Save plan for EchoelAI") { saving = true }.disabled(!guide.isValid)
             if let previous {
-                Button("Undo import") { guide = previous; self.previous = nil }
+                Button("Undo import") { guide = previous; self.previous = nil; editorID = UUID() }
             }
         } header: {
             Text("Motion guide")
         } footer: {
-            Text("Fixed 4/4 grid. The JSON file omits notes, sensor data and media. Save the avatar preset below to reuse it in Music Clips with the song’s tempo map.")
+            Text("Fixed 4/4 grid. JSON includes any attached motion coordinates. It omits notes, sensor data and media. Save the avatar preset below to reuse it in Music Clips with the song’s tempo map.")
         }
     }
 

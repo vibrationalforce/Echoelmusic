@@ -90,6 +90,8 @@ public enum AvatarScene {
         let beat: Double
         let drive: Double
         let energy: Double
+        let motion: Point
+        let pan: Point
         var paths: [Path] = []
 
         init(stage: AvatarStage, time: AvatarStage.Moment) {
@@ -111,6 +113,9 @@ public enum AvatarScene {
             }
             zoom *= time.cameraScale
             drive = Double(stage.strength) / 100
+            let offset = (shot.track?.displacement(at: time.phase) ?? .zero) * drive
+            motion = offset
+            pan = shot.track?.target == .camera ? Point(-128 * offset.x, -96 * offset.y) : .zero
             energy = time.level * drive
             bar = time.bars * 2 * .pi + take * .pi / 2
             // Reduce screen-space excursions in close-ups. The pulse still
@@ -124,7 +129,7 @@ public enum AvatarScene {
             let x = cos(angle) * v.x + sin(angle) * v.z
             let z = cos(angle) * v.z - sin(angle) * v.x
             let scale = zoom * 1650 / max(900, 1650 - z)
-            return Point(x * scale, (v.y - focusY + z * 0.055) * scale)
+            return Point(x * scale, (v.y - focusY + z * 0.055) * scale) + pan
         }
 
         mutating func line(_ p: [Point], _ rgb: Int, _ width: Double = 0, _ opacity: Double = 1) {
@@ -248,9 +253,29 @@ public enum AvatarScene {
             let sway = sin(bar) * drive
             let rise = shot.move == .rise ? drive * (0.5 - 0.5 * cos(bar * 0.5)) : 0.0
             let root = V(42 * sway, 42 + beat * 25 - rise * 23, 0)
-            let chest = root + V(-27 * sway, -215 - 10 * energy, 14)
+            let lean = shot.track?.target == .body ? V(80 * motion.x, 55 * motion.y, 0) : .zero
+            let chest = root + V(-27 * sway, -215 - 10 * energy, 14) + lean
             let head = chest + V(-22 * sway, -110 + 11 * beat, 7)
             return (root, chest, head, sway, rise)
+        }
+
+        /// Move the wrist in the arm plane. Solve two joint angles instead
+        /// of stretching the links. Keep the elbow clear of a folded singularity
+        /// and the target on the performer's screen-right side.
+        private func handPose(_ upper: Double, _ lower: Double, side: Double) -> (Double, Double) {
+            guard side > 0, shot.track?.target == .hand, motion != .zero else { return (upper, lower) }
+            let a = 137.0, b = 99.0
+            let x = max(10, a * sin(upper) + b * sin(lower) + 120 * motion.x)
+            let y = a * cos(upper) + b * cos(lower) + 120 * motion.y
+            let r = min(a + b, max(85, hypot(x, y)))
+            let cosBend = (r * r - a * a - b * b) / (2 * a * b)
+            var bend = acos(min(1, max(-1, cosBend)))
+            // The untracked step can extend slightly past straight. Ease out
+            // of that branch near the origin to keep tiny motions continuous.
+            let near = max(0, 1 - 20 * hypot(motion.x, motion.y))
+            bend += 2 * min(0, lower - upper) * near
+            let shoulder = atan2(x, y) - atan2(b * sin(bend), a + b * cos(bend))
+            return (shoulder, shoulder + bend)
         }
 
         mutating func perform() {
@@ -293,8 +318,9 @@ public enum AvatarScene {
                 let collar = chest + V(side * 101, 2 + side * 11 * sway, side * turn * 104)
                 link(chest + V(0,36,32), collar, 44, 35, bright: true)
                 let wave = sin(bar + side * .pi / 2) * drive
-                let shoulder = 0.29 + 0.16 * wave + 1.85 * rise + sweep * (0.73 + wave * 0.38)
-                let forearm = shoulder + 0.45 + 0.31 * wave + (0.52 * sweep) - 0.28 * stride
+                let upper = 0.29 + 0.16 * wave + 1.85 * rise + sweep * (0.73 + wave * 0.38)
+                let lower = upper + 0.45 + 0.31 * wave + (0.52 * sweep) - 0.28 * stride
+                let (shoulder, forearm) = handPose(upper, lower, side: side)
                 let elbow = collar + V(side * sin(shoulder) * 137, cos(shoulder) * 137, -29)
                 let wrist = elbow + V(side * sin(forearm) * 99, cos(forearm) * 99, 72)
                 let palm = wrist + V(side * sin(forearm) * 32, cos(forearm) * 32, 12)

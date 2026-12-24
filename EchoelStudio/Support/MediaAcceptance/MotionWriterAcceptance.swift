@@ -23,6 +23,17 @@ enum MotionWriterAcceptance {
         defer { try? fm.removeItem(at: isolated) }
         guard await writer.reusedShots == Set([1]) else { throw Failure.cache }
 
+        // Keep the take, pose and every other shot identical. The reference
+        // moves only the camera and returns it to centre on the final frame.
+        plan.stage.shots[1].track = .init(target: .camera, frames: 96, keys: [
+            [0, 1000, 5000], [36, 1000, 5000], [48, 7500, 5000], [60, 1000, 5000], [95, 1000, 5000]
+        ])
+        let reviewed = try MotionGuide.read(plan.encoded())
+        guard reviewed == plan else { throw Failure.mutation }
+        let tracked = try await writer.render(reviewed, shot: 1) { _, _ in }
+        defer { try? fm.removeItem(at: tracked) }
+        guard await writer.reusedShots.isEmpty else { throw Failure.cache }
+
         let cancelled = Task { [plan] in
             withUnsafeCurrentTask { $0?.cancel() }
             return try await writer.render(plan) { _, _ in }
@@ -43,5 +54,6 @@ enum MotionWriterAcceptance {
         try fm.copyItem(at: first, to: root.appendingPathComponent("motion-original.mp4"))
         try fm.copyItem(at: changed, to: root.appendingPathComponent("motion-guide.mp4"))
         try fm.copyItem(at: isolated, to: root.appendingPathComponent("motion-shot-2.mp4"))
+        try fm.copyItem(at: tracked, to: root.appendingPathComponent("motion-path-2.mp4"))
     }
 }

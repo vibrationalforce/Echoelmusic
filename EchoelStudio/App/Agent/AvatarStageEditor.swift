@@ -9,6 +9,8 @@ struct AvatarStageEditor: View {
     @Binding var stage: AvatarStage
     var shape: VideoExportPlan.Shape = .vertical
     var focus: Binding<Int>? = nil
+    // Fixed-frame guide only. Music Clips intentionally conforms paths to bars.
+    var shotFrames: [Int]? = nil
     @State private var localSelection = 0
     private var selected: Int {
         get { focus?.wrappedValue ?? localSelection }
@@ -19,6 +21,21 @@ struct AvatarStageEditor: View {
     @State private var previous: AvatarStage?
     @AppStorage("film.avatar.stage.v1") private var saved = Data()
     @State private var feedback = ""
+
+    private func fits(_ candidate: AvatarStage) -> Bool {
+        guard let shotFrames else { return true }
+        guard shotFrames.count == candidate.shots.count else { return false }
+        return candidate.shots.indices.allSatisfy { i in
+            guard let track = candidate.shots[i].track else { return true }
+            return track.frames == shotFrames[i]
+        }
+    }
+
+    private func canSwap(with index: Int) -> Bool {
+        var copy = stage
+        copy.shots.swapAt(selected, index)
+        return fits(copy)
+    }
 
     var body: some View {
         Section {
@@ -68,7 +85,7 @@ struct AvatarStageEditor: View {
             }
         }
         .frame(minHeight: Theme.Size.touch)
-        .accessibilityHint("Replace the staging for all four shots. Keep your performer and notes.")
+        .accessibilityHint("Replace the staging and clear reference paths. Keep your performer and notes.")
         Button("Suggest takes for the cut", systemImage: "film.stack") {
             previous = stage
             stage = AvatarScene.suggestedCut(stage, shape: shape)
@@ -84,6 +101,8 @@ struct AvatarStageEditor: View {
                 previous = nil
             }
             .frame(minHeight: Theme.Size.touch)
+            .disabled(!fits(prior))
+            if !fits(prior) { Text("Restore the original shot lengths first.").font(.footnote) }
         }
     }
 
@@ -128,6 +147,16 @@ struct AvatarStageEditor: View {
         Picker("Prop", selection: shot.prop) {
             ForEach(AvatarStage.Prop.allCases, id: \.self) { Text($0.title).tag($0) }
         }
+        if let track = shot.wrappedValue.track {
+            Text("Reference · \(track.target.rawValue) · \(track.keys.count) keyframes · \(track.frames) frames")
+                .font(.footnote)
+            Button("Remove reference path from shot \(selected + 1)") {
+                previous = stage
+                shot.wrappedValue.track = nil
+            }
+            .frame(minHeight: Theme.Size.touch)
+            .accessibilityHint("Use Restore previous setup to undo.")
+        }
         TextField("Shot note", text: limited(shot.note, to: 64), axis: .vertical)
             .lineLimit(1...2)
             .id(selected)
@@ -135,10 +164,12 @@ struct AvatarStageEditor: View {
             ForEach(stage.shots.indices, id: \.self) { i in
                 if i != selected {
                     Button("Shot \(i + 1) · \(stage.shots[i].move.title)") {
+                        guard canSwap(with: i) else { return }
                         previous = stage
                         stage.shots.swapAt(selected, i)
                         selected = i
                     }
+                    .disabled(!canSwap(with: i))
                 }
             }
         }
@@ -178,9 +209,17 @@ struct AvatarStageEditor: View {
                         feedback = "Loaded."
                     }
                     .frame(minHeight: Theme.Size.touch)
+                    .disabled(!fits(preset))
+                    if !fits(preset) {
+                        Text("Preset paths need matching shot lengths. Import the original EchoelAI plan instead.")
+                    }
                 } else {
                     Text("This preset cannot be loaded.")
                 }
+            }
+            if stage.hasTracks {
+                Text("This preset also saves your motion coordinates on this device. Music Clips follows the song’s bars.")
+                    .font(.footnote)
             }
             Button(saved.isEmpty ? "Save setup and notes" : "Replace saved setup and notes") {
                 guard stage.isValid, let bytes = try? JSONEncoder().encode(stage), bytes.count <= 16_384 else {
