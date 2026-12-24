@@ -1,13 +1,13 @@
 {
   "schema": "echoelmusic-plugin-format-targets-v1",
-  "audit_date": "2026-12-22",
+  "audit_date": "2026-12-24",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "7b4434446ac39a5384d0f9f6dcb140f9cbef9f88",
+    "feature_matrix_blob": "dca8b08b8db5d9746a14aa40b089d9c0638173b4",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "The 22 December review refreshed the Session and Arrange controls. The 196 action assignments and 45 Audio Unit registrations are unchanged. Only registered Audio Units have assigned identities. Proposed modules require separate implementation and host testing.",
+  "note": "The 24 December review verified the updated Arrange control references for ST-161 and ST-162. The 196 action assignments and 45 Audio Unit registrations are unchanged. Only registered Audio Units have assigned identities. Proposed modules require separate implementation and host testing.",
   "formats": [
     {
       "id": "AUv3",
