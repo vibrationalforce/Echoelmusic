@@ -41,14 +41,23 @@ enum WatchTransportProbe {
     @discardableResult
     static func start(_ remote: WatchTransportRemote, directory: URL, arguments: [String]) -> Task<Void, Never>? {
         // This launch has its own nonce and file. It cannot consume the acceptance request
-        // or produce a command receipt. The regular scene owns polling and reply freshness.
+        // or produce a command receipt. The remote still enforces reply freshness.
         if let index = arguments.firstIndex(of: "--warm-watch-transport") {
             guard arguments.indices.contains(index + 2), let nonce = UUID(uuidString: arguments[index + 1]),
                   let budget = Int(arguments[index + 2]), budget == 180 || budget == 360,
                   !arguments.contains("--verify-watch-transport") else { return nil }
             return Task {
                 let deadline = ContinuousClock.now + .seconds(budget)
+                var askedForSecondReply = false
                 while !Task.isCancelled, ContinuousClock.now < deadline {
+                    // When a cold queue drains at the deadline, use the first timely
+                    // stopped reply to request one more poll without waiting for the
+                    // three-second view timer. The second ID and lease are still checked.
+                    if !askedForSecondReply, remote.warmReplies == 1,
+                       remote.playing == false, remote.pending == nil {
+                        askedForSecondReply = true
+                        remote.refresh()
+                    }
                     if remote.warmReplies == 2, remote.playing == false, remote.pending == nil {
                         let file = directory.appendingPathComponent("watch-transport-warm.txt")
                         do { try Data(nonce.uuidString.utf8).write(to: file, options: .atomic) }

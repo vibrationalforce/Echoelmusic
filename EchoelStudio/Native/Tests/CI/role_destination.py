@@ -42,6 +42,29 @@ def eligible(output, platform):
     return result
 
 
+def verify_booted_vision(project, uid, schemes, identifier):
+    """Confirm a previously eligible simulator without asking Xcode for every device again."""
+    print(f"Checking pinned visionOS destination {uid} after discovery timed out", file=sys.stderr)
+    # A lookup is not a build. Discard both halves of any timed-out pair.
+    for target in schemes:
+        settings = run("xcodebuild", "-project", project, "-scheme", target,
+                       "-destination", "id=" + uid, "-showBuildSettings", timeout=90)
+        values = {}
+        for line in settings.splitlines():
+            key, sep, value = line.strip().partition(" = ")
+            if sep and key in ("PLATFORM_NAME", "TARGET_DEVICE_IDENTIFIER"):
+                values.setdefault(key, set()).add(value.strip().upper())
+        if (values.get("PLATFORM_NAME") != {"XRSIMULATOR"}
+                or values.get("TARGET_DEVICE_IDENTIFIER") != {uid}):
+            raise RuntimeError(f"No unambiguous visionOS simulator {uid} for {target}")
+    current = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))
+    matches = [d for d in current["devices"].get(identifier, [])
+               if d.get("udid", "").upper() == uid and d.get("isAvailable")
+               and d.get("state") == "Booted"]
+    if len(matches) != 1:
+        raise RuntimeError(f"Lost booted simulator {uid} on {identifier}")
+
+
 def choose(project, platform, scheme, tests):
     runtime, prefix = ROLES[platform]
     identifier = "com.apple.CoreSimulator.SimRuntime." + runtime + "-26-2"
@@ -61,7 +84,7 @@ def choose(project, platform, scheme, tests):
 
     # On a cold visionOS simulator even the first listing *after* bootstatus
     # can time out. Allow one fresh pair per invocation. Never reuse half a
-    # pair, ignore a scheme error or retry an actual build, launch or test.
+    # pair, ignore a scheme error or retry an actual build or test.
     retried = False
 
     def destinations():
@@ -76,7 +99,7 @@ def choose(project, platform, scheme, tests):
             time.sleep(3)
             return ids(scheme, 180) & ids(tests, 180)
 
-    def ready(uid):
+    def ready(uid, *, previously_common=False):
         try:
             run("xcrun", "simctl", "bootstatus", uid, "-b", timeout=180)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
@@ -85,15 +108,29 @@ def choose(project, platform, scheme, tests):
         for n in range(ATTEMPTS):
             if n:
                 time.sleep(3)
-            if uid in destinations():
+            try:
+                common = destinations()
+            except subprocess.TimeoutExpired:
+                # The two lists succeeded before boot, but on a cold Vision
+                # runner the post-boot enumeration can hang twice. Only try a
+                # targeted check on the original device. Never accept a missing
+                # row, a failed scheme, a newly created device or a stale pair.
+                if (platform != "visionOS" or not previously_common or n != 0
+                        or retried_before_boot):
+                    raise
+                verify_booted_vision(project, uid, (scheme, tests), identifier)
+                return True
+            if uid in common:
                 return True
         print(f"{uid} missing from common {scheme} and {tests} destinations", file=sys.stderr)
         return False
 
+    retried_before_boot = False
     if devices:
         common = destinations()
+        retried_before_boot = retried
         match = next((d["udid"].upper() for d in devices if d["udid"].upper() in common), None)
-        if match and ready(match):
+        if match and ready(match, previously_common=True):
             return match, False
 
     # A missing destination or failed boot gets exactly one bounded recovery. Never
@@ -118,6 +155,34 @@ def choose(project, platform, scheme, tests):
             run("xcrun", "simctl", "delete", uid)
 
 
+def launch(platform, device, bundle):
+    """Retry only a pre-launch FrontBoard registration denial on visionOS."""
+    command = ["xcrun", "simctl", "launch", device, bundle]
+    denial = f'NotFound ("Application "{bundle}" is unknown to FrontBoard")'
+    for attempt in range(2):
+        result = subprocess.run(command, capture_output=True, text=True, timeout=90)
+        if result.stderr:
+            print(result.stderr, file=sys.stderr, end="")
+        if result.returncode == 0:
+            match = re.fullmatch(re.escape(bundle) + r":\s*([1-9][0-9]*)", result.stdout.strip())
+            if not match:
+                raise RuntimeError(f"No valid launch PID for {bundle}")
+            return match.group(1)
+        if (attempt or platform != "visionOS" or result.returncode != 1 or result.stdout.strip()
+                or "domain=FBSOpenApplicationServiceErrorDomain, code=1)" not in result.stderr
+                or denial not in result.stderr):
+            result.check_returncode()
+        # Verify the original installation before waiting for FrontBoard. Never reinstall.
+        path = run("xcrun", "simctl", "get_app_container", device, bundle, "app", timeout=30)
+        if not path.endswith(".app"):
+            raise RuntimeError(f"Missing installed app for {bundle}")
+        print(f"Waiting for FrontBoard registration of {bundle} on {device}", file=sys.stderr)
+        time.sleep(5)
+
+
 if __name__ == "__main__":
-    device, created = choose(*sys.argv[1:])
-    print(device, "created" if created else "existing")
+    if sys.argv[1:2] == ["--launch"]:
+        print(launch(*sys.argv[2:]))
+    else:
+        device, created = choose(*sys.argv[1:])
+        print(device, "created" if created else "existing")

@@ -69,9 +69,14 @@ enum PollDelivery {
             else { preconditionFailure("Missing status-only launch") }
             defer { task.cancel() }
             reply(to: 0)
-            try await waitFor { remote.pending == nil }
+            // No view timer runs in this harness. The first timely reply must
+            // trigger a distinct status request, never a marker or a command.
+            try await waitFor { wire.outgoing.count == 2 }
             precondition(remote.warmReplies == 1 && remote.command(.play) == nil)
+            precondition(request(1).id != first.id && request(1).lease == lease)
+            precondition(!FileManager.default.fileExists(atPath: marker.path))
             remote.refresh()
+            precondition(wire.outgoing.count == 2)
             reply(to: 0)
             try await waitFor { remote.probeMessages.filter { $0.hasPrefix("callback status") }.count == 2 }
             precondition(remote.warmReplies == 1 && remote.pending == request(1).id)

@@ -14,6 +14,13 @@ public final class LiveSetArchive {
         public var bytesPerSecond: Int64 { Int64(rate) * Int64(inputs.count) * 4 }
         public var width: Int { stereo ? 2 : 1 }
 
+        /// A single USB device can change rate or channel count while the disk
+        /// worker prepares the folder. Never arm a tap against the previous format.
+        public func matchesCheckedInput(sampleRate: Double?, channelCount: Int, checkedChannels: Int) -> Bool {
+            sampleRate == Double(rate) && min(channelCount, 64) == checkedChannels &&
+                inputs.allSatisfy { $0 <= checkedChannels }
+        }
+
         public init(from decoder: Decoder) throws {
             let keys = try decoder.container(keyedBy: CodingKeys.self)
             let hz = try keys.decode(Int.self, forKey: .rate)
@@ -52,7 +59,52 @@ public final class LiveSetArchive {
     public private(set) var sealedFrames: Int64 = 0
     public private(set) var partCount = 0
     private var frameCount = 0
+    private var expectedTrackBytes: UInt64 = 0
     private var tracks = [FileHandle]()
+    // Track the open file itself. Reading attributes by path here could inspect a
+    // different file after a move in Files. This runs only on the disk worker.
+    private struct TrackMark: Equatable {
+        let seconds: Int64
+        let nanoseconds: Int64
+        let device: UInt64
+        let inode: UInt64
+        let changedSeconds: Int64
+        let changedNanoseconds: Int64
+
+        init(_ file: FileHandle, size: UInt64) throws {
+            var info = stat()
+            guard fstat(file.fileDescriptor, &info) == 0,
+                  info.st_size >= 0, UInt64(info.st_size) == size else { throw Failure.invalidBlock }
+            #if canImport(Darwin)
+            let stamp = info.st_mtimespec
+            let changed = info.st_ctimespec
+            #else
+            let stamp = info.st_mtim
+            let changed = info.st_ctim
+            #endif
+            seconds = Int64(stamp.tv_sec)
+            nanoseconds = Int64(stamp.tv_nsec)
+            device = UInt64(truncatingIfNeeded: info.st_dev)
+            inode = UInt64(truncatingIfNeeded: info.st_ino)
+            changedSeconds = Int64(changed.tv_sec)
+            changedNanoseconds = Int64(changed.tv_nsec)
+        }
+    }
+    private var marks = [TrackMark]()
+    private var sealedMarks = [[TrackMark]]()
+    // A transient comparison for accidental edits and repairs in this writer's
+    // lifetime. Never serialize Swift's randomly seeded Hasher or use it for
+    // authentication. Feed the original PCM on the disk worker only.
+    private var payloads = [Hasher]()
+    private var sealedPayloads = [[Int]]()
+
+    private func checkOpenTracks() throws {
+        guard tracks.count == marks.count, tracks.count == payloads.count else { throw Failure.invalidBlock }
+        for (track, mark) in zip(tracks, marks) {
+            guard try TrackMark(track, size: expectedTrackBytes) == mark else { throw Failure.invalidBlock }
+        }
+    }
+
     // Keep only file identities on this disk worker, never in the shared report.
     // Two pairs of a take normally have identical WAV headers and lengths.
     private typealias TrackIdentity = ProjectLibrary.PackageIdentity
@@ -92,6 +144,14 @@ public final class LiveSetArchive {
                 if current == nil { try beginPart() }
                 let length = min(frames - position, layout.partFrames - frameCount, 8_192)
                 let width = layout.width
+                // Another file handle can truncate a partial WAV without moving
+                // our cursor. Writing at the old offset would silently zero-fill
+                // the gap and restore the expected final size. Check every lane
+                // before advancing any of them, entirely on the disk worker.
+                // mtime also catches equal-length edits if the file system
+                // exposes a distinct timestamp. This is not a PCM comparison.
+                try checkOpenTracks()
+                let byteCount = length * width * MemoryLayout<Float>.size
                 for track in tracks.indices {
                     let first = position * count + track * width
                     for frame in 0..<length {
@@ -100,9 +160,15 @@ public final class LiveSetArchive {
                         if width == 2 { staging[2 * frame + 1] = samples[src + 1] }
                     }
                     // Apple silicon and supported CI hosts are little-endian.
-                    let bytes = staging.withUnsafeBytes { Data($0.prefix(length * width * 4)) }
-                    try tracks[track].write(contentsOf: bytes)
+                    try staging.withUnsafeBytes { bytes in
+                        guard try TrackMark(tracks[track], size: expectedTrackBytes) == marks[track] else { throw Failure.invalidBlock }
+                        let block = UnsafeRawBufferPointer(rebasing: bytes[..<byteCount])
+                        try tracks[track].write(contentsOf: block)
+                        payloads[track].combine(bytes: block)
+                    }
+                    marks[track] = try TrackMark(tracks[track], size: expectedTrackBytes + UInt64(byteCount))
                 }
+                expectedTrackBytes += UInt64(byteCount)
                 frameCount += length
                 position += length
                 if frameCount == layout.partFrames { try seal() }
@@ -132,7 +198,8 @@ public final class LiveSetArchive {
 
     /// Reopen only this writer's own files on its worker after closing. The writer's
     /// counts, layout and generated names are authoritative, never paths from JSON.
-    /// No PCM is loaded. A valid header alone cannot establish sound or clock quality.
+    /// Only a timestamp change after sealing needs a bounded PCM reread.
+    /// This does not establish sound or clock quality.
     public func verifyClosedFiles(expectedReason: String) throws {
         guard state == .finished, current == nil, partCount > 0 else { throw Failure.closed }
         try verifyStructure(expectedReason: expectedReason)
@@ -154,7 +221,8 @@ public final class LiveSetArchive {
             return try decoder.decode(type, from: bytes)
         }
         let stored = try read(Layout.self, at: folder.appendingPathComponent("layout.json"))
-        guard sealedTracks.count == partCount, stored == layout else { throw Failure.invalidBlock }
+        guard sealedTracks.count == partCount, sealedMarks.count == partCount,
+              sealedPayloads.count == partCount, stored == layout else { throw Failure.invalidBlock }
         if let expectedReason {
             let end = try read(End.self, at: folder.appendingPathComponent("end.json"))
             guard end.frames == sealedFrames, end.parts == partCount,
@@ -173,7 +241,9 @@ public final class LiveSetArchive {
             let frames = Int(min(Int64(layout.partFrames), sealedFrames - position))
             guard frames > 0, part.startFrame == position, part.frames == frames,
                   part.files == files else { throw Failure.invalidBlock }
-            try verifyTracks(in: dir, files: files, frames: frames, expected: sealedTracks[number - 1])
+            try verifyTracks(in: dir, files: files, frames: frames, expected: sealedTracks[number - 1],
+                             recorded: sealedMarks[number - 1],
+                             repairChecks: expectedReason == nil ? nil : sealedPayloads[number - 1])
             position += Int64(frames)
         }
         guard position == sealedFrames else { throw Failure.invalidBlock }
@@ -181,19 +251,40 @@ public final class LiveSetArchive {
 
     /// Reopen the named tracks on the disk worker. The original handles can still
     /// accept writes after a track has disappeared or been replaced in Files.
-    private func verifyTracks(in dir: URL, files: [String], frames: Int, expected: [TrackIdentity]) throws {
-        guard files.count == expected.count else { throw Failure.invalidBlock }
+    private func verifyTracks(in dir: URL, files: [String], frames: Int, expected: [TrackIdentity],
+                              recorded: [TrackMark], repairChecks: [Int]? = nil) throws {
+        guard files.count == expected.count, files.count == recorded.count,
+              repairChecks == nil || repairChecks?.count == files.count else { throw Failure.invalidBlock }
         let prefix = header(frames: frames)
         let size = UInt64(prefix.count + frames * layout.width * 4)
-        for (name, identity) in zip(files, expected) {
+        for index in files.indices {
+            let name = files[index]
+            let identity = expected[index]
             let url = dir.appendingPathComponent(name)
             let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             guard attributes.isRegularFile == true, attributes.isSymbolicLink != true else { throw Failure.invalidBlock }
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
-            guard ProjectLibrary.identity(of: url) == identity,
-                  try handle.read(upToCount: prefix.count) == prefix,
-                  try handle.seekToEnd() == size else { throw Failure.invalidBlock }
+            let observed = try TrackMark(handle, size: size)
+            guard observed.device == recorded[index].device, observed.inode == recorded[index].inode,
+                  ProjectLibrary.identity(of: url) == identity,
+                  try handle.read(upToCount: prefix.count) == prefix else { throw Failure.invalidBlock }
+            if observed != recorded[index] {
+                // In-flight edits still fail unconditionally. Only an already
+                // finished take can be rechecked after an in-place restoration.
+                guard let repairChecks else { throw Failure.invalidBlock }
+                var checksum = Hasher()
+                var remaining = Int(size) - prefix.count
+                while remaining > 0 {
+                    guard let chunk = try handle.read(upToCount: min(remaining, 65_536)),
+                          !chunk.isEmpty else { throw Failure.invalidBlock }
+                    chunk.withUnsafeBytes { bytes in checksum.combine(bytes: bytes) }
+                    remaining -= chunk.count
+                }
+                guard checksum.finalize() == repairChecks[index] else { throw Failure.invalidBlock }
+            }
+            guard try TrackMark(handle, size: size) == observed,
+                  ProjectLibrary.identity(of: url) == identity else { throw Failure.invalidBlock }
         }
     }
 
@@ -240,15 +331,19 @@ public final class LiveSetArchive {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         writingIdentity = try Self.directoryIdentity(url)
         current = url
+        let prefix = header(frames: 0)
+        expectedTrackBytes = UInt64(prefix.count)
         for offset in stride(from: 0, to: layout.inputs.count, by: layout.width) {
             let name = trackName(at: offset)
             let path = url.appendingPathComponent(name)
-            try header(frames: 0).write(to: path, options: .withoutOverwriting)
+            try prefix.write(to: path, options: .withoutOverwriting)
             guard let identity = ProjectLibrary.identity(of: path) else { throw Failure.createFailed }
             let track = try FileHandle(forWritingTo: path)
-            try track.seekToEnd()
             identities.append(identity)
             tracks.append(track)
+            try track.seek(toOffset: expectedTrackBytes)
+            marks.append(try TrackMark(track, size: expectedTrackBytes))
+            payloads.append(Hasher())
             names.append(name)
         }
     }
@@ -258,21 +353,29 @@ public final class LiveSetArchive {
     private func seal() throws {
         guard let current, frameCount > 0 else { throw Failure.createFailed }
         let prefix = header(frames: frameCount)
-        for track in tracks {
+        try checkOpenTracks()
+        for index in tracks.indices {
+            let track = tracks[index]
             try track.seek(toOffset: 0)
+            guard try TrackMark(track, size: expectedTrackBytes) == marks[index] else { throw Failure.invalidBlock }
             try track.write(contentsOf: prefix)
             try track.synchronize()
+            marks[index] = try TrackMark(track, size: expectedTrackBytes)
             try track.close()
         }
         // Validate before the rename and counter update, also for short recordings
         // that do not request the final two-hour archive inspection.
         try checkFolder()
         guard try Self.directoryIdentity(current) == writingIdentity else { throw Failure.createFailed }
-        try verifyTracks(in: current, files: names, frames: frameCount, expected: identities)
+        try verifyTracks(in: current, files: names, frames: frameCount, expected: identities, recorded: marks)
         let part = Part(startFrame: sealedFrames, frames: frameCount, files: names)
         try Self.publish(part, as: "part.json", in: current)
         let final = folder.appendingPathComponent(String(format: "Part-%06d", partCount + 1), isDirectory: true)
         try FileManager.default.moveItem(at: current, to: final)
+        sealedPayloads.append(payloads.map { $0.finalize() })
+        payloads.removeAll(keepingCapacity: true)
+        sealedMarks.append(marks)
+        marks = []
         sealedTracks.append(identities)
         identities = []
         sealedFrames += Int64(frameCount)

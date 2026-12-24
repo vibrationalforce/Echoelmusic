@@ -4,6 +4,7 @@ set -euo pipefail
 git rev-parse HEAD
 xcodebuild -version
 xcrun --sdk watchos --show-sdk-version
+python3 -B EchoelStudio/Native/Tests/CI/test_watch_receipt.py
 swiftc -swift-version 6 -parse-as-library \
   EchoelStudio/App/Connections/WatchTransportMessage.swift EchoelStudio/Native/WatchTests/WatchTransportAcceptance.swift \
   -o "$RUNNER_TEMP/watch-transport-check"
@@ -152,37 +153,18 @@ register_watch() {
 # packets (job 156916338060). Exercise the actual data path before rebooting either peer.
 # The separate launch only asks for status. Its marker is never a transport receipt.
 warm_watch() {
-  # In job 157123689769, 180 sleeps consumed 203 s while the Watch stopped
-  # checking after 180 s. Share one explicit elapsed budget with the app.
-  local nonce marker output pid started limit=180 next_sample=160 previous=0
+  local limit=180
   if [[ "${1:-}" == recovered ]]; then limit=360; fi
-  nonce=$(uuidgen | tr '[:lower:]' '[:upper:]') || return 1
-  marker="$container/Documents/watch-transport-warm.txt"
-  started=$SECONDS
-  output=$(xcrun simctl launch --terminate-running-process "$watch" "$watch_bundle" \
-    --warm-watch-transport "$nonce" "$limit") || return 1
-  pid=${output##*: }
-  echo "Waiting for two fresh stopped replies on the same connection."
-  while (( SECONDS - started < limit )); do
-    if ! kill -0 "$phone_pid" 2>/dev/null || ! kill -0 "$pid" 2>/dev/null; then return 1; fi
-    # Only the last cold launch may continue past 180 s. Keep the same session.
-    # Require a fresh heartbeat every 20 s and no transport attempt on the phone.
-    if (( limit > 180 && SECONDS - started >= next_sample )); then
-      previous=$(python3 EchoelStudio/Native/Tests/CI/watch_receipt.py --warming \
-        "$phone_state" "$run_id" "$previous") || {
-        echo "::error::Inactive, stale or non-status iPhone session during Watch warm-up."
-        return 1
-      }
-      echo "Status-only phone sample $previous at $((SECONDS - started)) s."
-      next_sample=$((SECONDS - started + 20))
-    fi
-    if [[ -s "$marker" && "$(cat "$marker")" == "$nonce" ]]; then
-      echo "Watch status round trips confirmed. A new launch must still verify Play and Stop."
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
+  if python3 EchoelStudio/Native/Tests/CI/watch_receipt.py --warm-pair \
+    "$watch" "$watch_bundle" "$container/Documents/watch-transport-warm.txt" \
+    "$phone_pid" "$phone_state" "$run_id" "$limit"; then
+    return 0
+  else
+    # Only a clean status-only timeout allows the recovery below. A crash,
+    # missing state or a command before the probe must end the test.
+    if [[ $? == 10 ]]; then return 1; fi
+    exit 1
+  fi
 }
 start_phone
 if ! phone_reports companion; then
@@ -206,10 +188,19 @@ if ! phone_reports companion; then
         # Studio does not restart that service. Only cycle the dedicated simulator
         # once, before the first probe and only on a fresh, silent, one-sided pair.
         if kill -0 "$phone_pid" 2>/dev/null && phone_reports stalled "$baseline"; then
-          echo "No companion after reactivation. Restarting the dedicated iPhone simulator once."
+          echo "No companion after reactivation. Restarting the dedicated simulator pair together."
           cat "$phone_state"; echo
+          # The Watch must not keep the old peer's connection while the phone's
+          # service restarts. Keep both data containers and the original run ID.
+          xcrun simctl shutdown "$watch"
           xcrun simctl shutdown "$phone"
           xcrun simctl bootstatus "$phone" -b
+          xcrun simctl bootstatus "$watch" -b
+          if [[ "$(xcrun simctl get_app_container "$watch" "$watch_bundle" data)" != "$container" ||
+                "$(cat "$container/Documents/watch-transport-request.txt")" != "$run_id" ]]; then
+            echo "::error::Watch container or probe request changed after simulator restart."
+            exit 1
+          fi
           if [[ "$(xcrun simctl get_app_container "$phone" "$phone_bundle" data)" != "$phone_container" ]]; then
             echo "::error::iPhone app data container changed after simulator restart."
             exit 1
