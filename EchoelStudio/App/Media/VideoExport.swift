@@ -30,6 +30,7 @@ enum VideoExport {
         var range: ClosedRange<Tick>?
         /// The Field over the picture (W15); Off writes the picture as it is.
         var fieldLayer = FieldLayer()
+        var stage = AvatarStage()
     }
 
     /// What the Field Layer draws from (W15): the GPU pass, made on the main thread before the
@@ -151,6 +152,13 @@ enum VideoExport {
     static func write(segments: [VideoPlan.Segment], files: [MediaID: URL], grades: [RegionID: ColorGrade] = [:],
                       mix: URL?, duration: Double, options: Options, field: FieldOverPicture?,
                       immersiveFrames: Int? = nil, requireCompletePicture: Bool = false, to url: URL) async throws {
+        if options.stage.enabled {
+            guard options.stage.isValid, field != nil, mix != nil, requireCompletePicture,
+                  duration.isFinite, duration > 0, duration <= MusicClipTiming.maximumSeconds,
+                  !options.immersive, options.shape != .spherical, options.codec == .h264 else {
+                throw ExportError.cannotEncode
+            }
+        }
         if options.immersive != (immersiveFrames != nil) { throw IAMFMovie.Failure.video }
         if immersiveFrames != nil {
             guard mix == nil, options.codec == .h264, options.shape != .spherical,
@@ -258,7 +266,7 @@ enum VideoExport {
             black(until: total)
         }
 
-        let layered = options.fieldLayer.isVisible ? field : nil
+        let layered = (options.fieldLayer.isVisible || options.stage.enabled) ? field : nil
         // The film's flash limit (2026-11-19): every frame of the footage measured small, in order,
         // before the film is written; a frame that flashes is drawn darker, as the video window
         // shows it. Footage that never flashes leaves the film as it was.
@@ -274,10 +282,18 @@ enum VideoExport {
         if let layered {
             // Every frame's Field, computed before the first is drawn, from the song and the mix only.
             let frames = Int((CMTimeGetSeconds(total) * Double(FieldExport.framesPerSecond)).rounded(.up)) + 1
-            let shown = FieldExport.film(FieldExport.frames(of: layered.project, fromSeconds: layered.fromSeconds,
-                                                            count: frames, levels: FieldExport.levels(peaks: layered.peaks)),
-                                         look: layered.look, partials: layered.partials)
-            let film = FieldLayerFilm(pass: layered.pass, layer: options.fieldLayer, film: shown)
+            let samples = FieldExport.frames(of: layered.project, fromSeconds: layered.fromSeconds,
+                                             count: frames, levels: FieldExport.levels(peaks: layered.peaks))
+            let shown = FieldExport.film(samples, look: layered.look, partials: layered.partials)
+            var avatar: AvatarFilm?
+            if options.stage.enabled {
+                let project = layered.project
+                let endTick = project.tempoMap.position(atSeconds: layered.fromSeconds + duration)
+                let end = FieldFrame.at(tick: endTick, meter: project.meterMap, context: project.context,
+                                        level: 0, pulse: nil, hrv: nil, coherence: nil, isPlaying: true)
+                avatar = AvatarFilm(stage: options.stage, frames: samples, endBar: end.bars)
+            }
+            let film = FieldLayerFilm(pass: layered.pass, layer: options.fieldLayer, film: shown, avatar: avatar)
             tailField = film
             video.customVideoCompositorClass = FieldLayerCompositor.self
             video.instructions = shots.map { shot in

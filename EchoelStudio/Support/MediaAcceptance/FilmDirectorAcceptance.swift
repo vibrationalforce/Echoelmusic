@@ -7,6 +7,7 @@ import UIKit
     /// Two locally drawn reference stills and a MIDI cue exercise the same shot renderer,
     /// document transaction, reopen and video exporter that the film editor uses.
     static func run(in root: URL) async throws {
+        try await MotionWriterAcceptance.run(in: root)
         let fm = FileManager.default
         let staging = root.appendingPathComponent("StagedFilm.echoel")
         let libraryURL = root.appendingPathComponent("Film library")

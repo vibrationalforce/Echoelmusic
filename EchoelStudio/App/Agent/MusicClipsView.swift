@@ -18,6 +18,7 @@ struct MusicClipsView: View {
     @State private var brief = MusicClipPlan.Brief()
     @State private var fit = VideoExportPlan.Fit.fit
     @State private var field = false
+    @State private var stage = AvatarStage()
     @State private var opening = false
     @State private var plan: [MusicClipPlan.Clip] = []
     @State private var source: Project?
@@ -47,6 +48,9 @@ struct MusicClipsView: View {
                 Section { Text("Stop playback, recording or streaming to prepare and listen to clips.") }
             }
             settings.disabled(busy)
+            if MetalField.isAvailable {
+                AvatarStageEditor(stage: $stage, shape: brief.frame).disabled(busy || blocked)
+            }
             if !plan.isEmpty {
                 if current {
                     proposals
@@ -68,6 +72,7 @@ struct MusicClipsView: View {
         .onChange(of: brief) { _, _ in reset() }
         .onChange(of: fit) { _, _ in reset() }
         .onChange(of: field) { _, _ in reset() }
+        .onChange(of: stage) { _, _ in reset() }
         .onChange(of: blocked) { _, value in if value { work?.cancel() } }
         .onChange(of: phase) { _, value in if value == .background { work?.cancel() } }
         .onDisappear { work?.cancel(); reset() }
@@ -228,6 +233,7 @@ struct MusicClipsView: View {
                 message = "Preparing clip \(index + 1) of \(queue.count)…"
                 var options = VideoExport.Options()
                 options.shape = brief.frame
+                options.stage = stage
                 options.fit = fit
                 options.range = clip.range
                 options.loudness = .off

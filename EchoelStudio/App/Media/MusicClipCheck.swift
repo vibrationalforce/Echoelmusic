@@ -8,6 +8,7 @@ import Foundation
 /// Silence and still frames can be deliberate and are left for the artist.
 enum MusicClipCheck {
     enum Failure: String, LocalizedError {
+        case flash = "A flash check stopped this composite. Reduce movement or change the shot."
         case duration = "The exported clip does not match the selected duration."
         case picture = "The clip needs a complete H.264 picture in the selected frame."
         case sound = "The clip needs a complete stereo AAC mix. Check the mix and the selected bars."
@@ -15,7 +16,8 @@ enum MusicClipCheck {
         var errorDescription: String? { rawValue }
     }
 
-    static func verify(_ url: URL, shape: VideoExportPlan.Shape, seconds: Double, requireAudio: Bool) async throws {
+    static func verify(_ url: URL, shape: VideoExportPlan.Shape, seconds: Double, requireAudio: Bool,
+                       checkFlash: Bool = false) async throws {
         try Task.checkCancellation()
         guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
               shape != .spherical else { throw Failure.picture }
@@ -34,14 +36,21 @@ enum MusicClipCheck {
               !formats.isEmpty, formats.allSatisfy({ CMFormatDescriptionGetMediaSubType($0) == kCMVideoCodecType_H264 })
         else { throw Failure.picture }
 
+        var cells = VideoFlashCells()
+        var limit = VideoFlashLimit()
         let frames = AVAssetReaderTrackOutput(track: video, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            kCVPixelBufferPixelFormatTypeKey as String: checkFlash ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         ])
         try read(asset, output: frames, failure: .picture) { sample in
             guard let image = CMSampleBufferGetImageBuffer(sample),
                   CVPixelBufferGetWidth(image) >= shape.width, CVPixelBufferGetHeight(image) >= shape.height,
                   clock.acceptPicture(at: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
             else { throw Failure.picture }
+            if checkFlash {
+                guard VideoExport.measure(image, into: &cells),
+                      limit.next(time: CMSampleBufferGetPresentationTimeStamp(sample).seconds,
+                                 frame: cells, blended: false) >= 1 else { throw Failure.flash }
+            }
         }
         guard clock.pictureComplete else { throw Failure.picture }
         if let track = sounds.first {

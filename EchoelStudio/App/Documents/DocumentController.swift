@@ -2607,6 +2607,11 @@ final class DocumentController {
                 return nil
             }
         }
+        // Only reviewed music clips may turn on the avatar. Other exports keep their old path.
+        if options.stage.enabled && (!reviewing || !options.stage.isValid) {
+            lastError = "Review the four avatar shots in Music Clips before rendering."
+            return nil
+        }
         // Freeze the look before the first suspension and reject an unaccepted composite.
         let look = FieldLookChoice.onThisDevice
         guard !options.fieldLayer.isVisible || look.allowsVideoOverlay else {
@@ -2616,7 +2621,7 @@ final class DocumentController {
         // The Field Layer's GPU pass (W15) first: a device that cannot draw it says so before the
         // mix is rendered, never after.
         var fieldPass: FieldLayerPass?
-        if options.fieldLayer.isVisible {
+        if options.fieldLayer.isVisible || options.stage.enabled {
             guard let pass = FieldLayerPass.make() else {
                 lastError = VideoExport.ExportError.noFieldLayer.errorDescription
                 return nil
@@ -2714,7 +2719,7 @@ final class DocumentController {
                                             requireCompletePicture: reviewing, to: pending)
                 if reviewing {
                     try await MusicClipCheck.verify(pending, shape: options.shape, seconds: span.to - span.from,
-                                                    requireAudio: true)
+                                                    requireAudio: true, checkFlash: options.stage.enabled)
                 }
                 return .success(prepared?.loudness)
             } catch {
