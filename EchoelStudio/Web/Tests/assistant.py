@@ -112,8 +112,14 @@ def main():
             if onward: native.get_by_role("button",name=onward).click()
             assert native.evaluate("window.routes.at(-1)")==expected
             if onward:native.locator("#back").click()
+        for prompt in ("Musikclips", "Reels", "music clips"):
+            native.locator("#request").fill(prompt)
+            hit = native.locator("#knowledge-hits details").filter(has_text="Film Director")
+            hit.locator("summary").click()
+            hit.get_by_role("button", name="Film Director öffnen").click()
+            assert native.evaluate("window.routes.at(-1)") == "film"
         assert not outside, outside
-        print(args.browser,"hosted & portable tools, bilingual search, draft, purchase gate, local rehearsal, collaboration and six native route requests passed")
+        print(args.browser,"hosted & portable tools, bilingual search, draft, purchase gate, local rehearsal, collaboration and seven native route requests passed")
         browser.close()
 
 if __name__=="__main__":

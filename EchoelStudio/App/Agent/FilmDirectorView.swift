@@ -123,6 +123,14 @@ struct FilmDirectorView: View {
         Form {
             Group {
                 Section {
+                    NavigationLink("Avatar Studio · Motion Guide") { MotionStudioView() }
+                        .accessibilityHint("Rehearse four shots and replace individual takes without changing the song.")
+                        .accessibilityIdentifier("studio.film.motion")
+                    NavigationLink("Music Clips") { MusicClipsView() }
+                        .accessibilityHint("Find and preview short excerpts from the arranged video and song mix.")
+                        .accessibilityIdentifier("studio.film.musicClips")
+                }
+                Section {
                     TextField("Describe your film", text: $brief, axis: .vertical)
                     Button("Draft Storyboard with EchoelAI") {
                         launch {

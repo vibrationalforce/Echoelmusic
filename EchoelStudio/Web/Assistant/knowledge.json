@@ -50,17 +50,17 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "6c4c1784b60f591c8af4d12d278ab0ad28f3b939",
+    "revision": "b31d2390ab70e1679cbe0461151c97e65e3c6f3c",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "55d861c733632a957dede3590eb8c1976937ea615b15a6c72bc4edbf565d2dbf",
-    "anchor": "Button(\"Export Film with Song Mix\")",
+    "sha256": "f93a2220f54503d7bf70f41f070d3ef84b08185b876e944df92840d6ec8373ff",
+    "anchor": "NavigationLink(\"Music Clips\")",
     "title": [
-      "Film and sound",
-      "Film und Ton"
+      "Film, sound, music clips and avatars",
+      "Film, Ton, Musikclips und Avatare"
     ],
     "summary": [
-      "In Film Director, arrange shots and export a film with the song mix. Device and format acceptance is tracked separately.",
-      "Im Film Director lassen sich Einstellungen anordnen und als Film mit Songmix exportieren. Die Abnahme hängt von Gerät und Format ab."
+      "In supported builds, open Film Director → Avatar Studio to plan four shots or replace a single take in a silent motion guide. Music Clips creates Reels from arranged video and the song mix. Review the bars and preview before sharing. Subtitles are separate files.",
+      "Öffne in passenden Builds Film Director → Avatar Studio für vier Szenen. Tausche einen Take in der stummen Vorschau. Music Clips erstellt Reels aus Video und Mix im Arrangement. Prüfe Takte und Vorschau vor dem Teilen. Untertitel bleiben separate Dateien."
     ]
   },
   {
