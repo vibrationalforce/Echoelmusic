@@ -627,6 +627,34 @@ extension LiveSetArchiveTests {
         }
     }
 
+    func testRepairedPayloadMustMatchAcrossDifferentBlockSizesAndPartBoundaries() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 48_000, inputs: [3, 4, 9, 10], stereo: true, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            for frames in [1, 257, 8_191, 16_385, 24_001] {
+                let samples = (0..<(frames * 4)).map { Float($0 % 29) / 32 }
+                try write(samples, to: archive)
+            }
+            try archive.finish(reason: "Stopped")
+            XCTAssertEqual(archive.partCount, 2)
+            let manager = FileManager.default
+            for name in ["Part-000001/In-9-10.wav", "Part-000002/In-3-4.wav"] {
+                let path = folder.appendingPathComponent(name)
+                let original = try Data(contentsOf: path)
+                var edited = original
+                edited[edited.count - 1] ^= 1
+                try edited.write(to: path)
+                try manager.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1234567890)],
+                                          ofItemAtPath: path.path)
+                XCTAssertThrowsError(try archive.verifyClosedFiles(expectedReason: "Stopped"))
+                try original.write(to: path)
+                try manager.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1234567890)],
+                                          ofItemAtPath: path.path)
+                try archive.verifyClosedFiles(expectedReason: "Stopped")
+            }
+        }
+    }
+
     func testSixSelectedUSBChannelsSurviveRingWrapAndArchiveBoundaryAtBothBufferSizes() throws {
         for blockSize in [512, 256] {
             try withFolder { folder in
