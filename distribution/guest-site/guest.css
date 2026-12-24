@@ -38,7 +38,7 @@ button:disabled { opacity: .7; cursor: wait }
 fieldset { margin: 1rem 0; min-width: 0; padding: .8rem; border: 1px solid #666; border-radius: 8px }
 label { display: flex; align-items: flex-start; gap: .75rem; min-height: 48px; padding: .65rem 0; cursor: pointer }
 label:first-of-type { flex-wrap: wrap; align-items: center }
-select { min-height: 44px; padding: 0 .4rem; font: inherit; max-width: 100% }
+select { min-height: 48px; padding: 0 .4rem; font: inherit; max-width: 100% }
 input[type=checkbox] { flex: 0 0 1.4rem; height: 1.4rem; margin: .15rem 0 }
 input:focus-visible, select:focus-visible { outline: 3px solid white; outline-offset: 3px }
 #pay:disabled { cursor: default }

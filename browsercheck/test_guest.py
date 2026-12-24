@@ -96,8 +96,12 @@ def run(browser, locale, width):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         # A checkbox's label is the effective touch target.
         for control in page.locator("button:visible,select:visible,#terms label:visible").all():
-            rect = control.bounding_box()
-            assert rect and min(rect["width"], rect["height"]) >= 44, rect
+            # Firefox's remote bounding box subtracts two rounded coordinates.
+            size = control.evaluate("""node => {
+                const {width, height} = node.getBoundingClientRect()
+                return {width, height, tag:node.tagName, id:node.id}
+            }""")
+            assert min(size["width"], size["height"]) >= 44, size
         for control in page.locator("button:visible,select:visible,input:visible").all():
             expect(control).to_have_accessible_name(re.compile(r"\S"))
 

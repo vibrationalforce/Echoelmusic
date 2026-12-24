@@ -51,10 +51,12 @@ jobs:
       - name: Test offline guest checkout from the current checkout
         run: |
           set -eu
+          failed=0
           for browser in chromium firefox webkit; do
             echo "Guest checkout with $browser"
-            runuser -u pwuser -- env PATH="$PATH" TEST_BROWSER="$browser" python browsercheck/test_guest.py
+            runuser -u pwuser -- env PATH="$PATH" TEST_BROWSER="$browser" python browsercheck/test_guest.py || failed=1
           done
+          exit "$failed"
       - name: Get the reviewed shop baseline while the site is on a separate branch
         if: ${{ hashFiles('docs/sales-offer.json') == '' }}
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
