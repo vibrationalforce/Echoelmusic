@@ -1,0 +1,29 @@
+:root {
+  color-scheme: dark; font: 100%/1.5 "Atkinson Hyperlegible", system-ui, sans-serif;
+  background: #101316; color: #f3f5f2; --line: #585f60; --mint: #a7ebc7;
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+main { max-width: 46rem; margin: auto; padding: 1.4rem clamp(1rem, 5vw, 3rem) 4rem }
+header span { color: var(--mint); font-weight: 650 }
+h1 { margin: .25rem 0; font-size: clamp(2.2rem, 8vw, 3.5rem); line-height: 1.1 }
+section { margin-top: 1.4rem; border-top: 1px solid var(--line); padding-top: 1rem }
+h2 { font-size: 1.35rem; margin: 0 0 .45rem }
+p { color: #cbd0cc; margin: .5rem 0 .85rem }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0 }
+label { display: block; font-weight: 600; margin-top: .65rem }
+input, textarea, select, button, summary {
+  font: inherit; min-height: 48px; color: inherit; border-radius: .4rem;
+}
+input, textarea, select { background: #171d20; border: 1px solid var(--line); padding: .5rem; width: 100% }
+textarea { resize: vertical }
+#tempo { max-width: 8rem }
+button { padding: .55rem .9rem; background: #222b2c; border: 1px solid #6c7776; cursor: pointer; touch-action: manipulation }
+button:disabled { opacity: .55; cursor: default }
+button[aria-pressed=true], button:active { background: var(--mint); color: #101a14 }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 3px }
+summary { display: list-item; padding: .75rem 0; cursor: pointer }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; margin: .6rem 0 }
+#pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; margin: .8rem 0 }
+#pads button { min-height: 4rem; font-size: 1.3rem }
+#status { font-weight: 650; color: var(--mint) }

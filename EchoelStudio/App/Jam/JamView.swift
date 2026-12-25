@@ -74,6 +74,10 @@ struct JamView: View {
                 .buttonStyle(EchoelRowButtonStyle())
                 .accessibilityHint("Looks for a jam hosted nearby.")
         }
+        EchoelSection("Over the internet") {
+            NavigationLink("World Jam") { WorldJamView() }
+                .accessibilityHint("Opens two-player pads and optional live microphone audio.")
+        }
         problemSection
     }
 
