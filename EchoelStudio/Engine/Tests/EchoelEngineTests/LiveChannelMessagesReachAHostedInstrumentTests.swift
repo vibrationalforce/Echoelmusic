@@ -140,6 +140,33 @@ final class LiveChannelMessagesReachAHostedInstrumentTests: XCTestCase {
         XCTAssertEqual(unit.heard.dropFirst(start).map { $0.data1 }, [0, 64])
     }
 
+    func testWaitingPortCannotResetNewerHostedControlsWhenItGetsAFreeSlot() throws {
+        let (project, track) = try pluginSong()
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        render(core, frames: 512)
+        for source: UInt8 in [5, 7] {
+            core.playLive(slot: 0, status: 0xB0, 64, 127, source: source)
+            core.playLive(slot: 0, status: 0xE0, source, 31, source: source)
+        }
+        render(core, frames: 512)
+        let start = unit.heard.count
+        let id = (UInt(1) << 40) | 51
+        let slots = Array<UInt8>(1...7)
+        XCTAssertNil(LiveKeys.PortTag(identifier: id, occupied: slots))
+        core.disconnectLiveSource(source: 5)
+        let replacement = try XCTUnwrap(LiveKeys.PortTag(identifier: id, occupied: slots.filter { $0 != 5 }))
+        core.disconnectLiveSource(source: replacement.source)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.count, start)
+        core.disconnectLiveSource(source: 7)
+        render(core, frames: 512)
+        let resets = unit.heard.dropFirst(start)
+        XCTAssertEqual(resets.count, 2)
+        XCTAssertTrue(resets.contains { $0.status == 0xB0 && $0.data1 == 64 && $0.data2 == 0 })
+        XCTAssertTrue(resets.contains { $0.status == 0xE0 && $0.data1 == 0 && $0.data2 == 64 })
+    }
+
     func testPortLossRespectsSequencedSustainAndAnAlreadyLiftedPedal() throws {
         var (project, track) = try pluginSong()
         let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)

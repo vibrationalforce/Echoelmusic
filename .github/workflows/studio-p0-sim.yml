@@ -1,0 +1,151 @@
+name: Studio P0 simulator and offline measurements
+on:
+  push:
+    branches: ['codex/studio-p0-sim-10108']
+    paths:
+      - 'EchoelStudio/**'
+      - '.github/workflows/studio-p0-sim.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-p0-sim-10108
+  cancel-in-progress: true
+
+jobs:
+  touch:
+    name: Seven touch paths on a fresh unsigned iPhone simulator
+    if: github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '26.2'
+      - uses: ./.github/actions/setup-xcodegen
+      - name: Require each surface and resume test
+        working-directory: EchoelStudio
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          work=$(mktemp -d "$RUNNER_TEMP/unsigned-XXXXXX")
+          xcodegen generate --spec unsigned-touch.yml
+          xcrun simctl list --json > "$work/sims.json"
+          python3 - "$work/sims.json" >"$work/chosen.txt" <<'PY'
+          import json,sys
+          s=json.load(open(sys.argv[1]))
+          for r in sorted((r for r in s["runtimes"] if r["isAvailable"] and ".iOS-" in r["identifier"]),key=lambda v:tuple(map(int,v["version"].split("."))),reverse=True):
+              if int(r["version"].split(".")[0])<18:continue
+              devices=[d for d in s["devices"].get(r["identifier"],[]) if d.get("isAvailable") and "iPhone" in d.get("deviceTypeIdentifier","")]
+              if devices:
+                  chosen=next((d for d in devices if "16 Pro Max" in d["name"]),devices[0])
+                  print(chosen["deviceTypeIdentifier"],r["identifier"])
+                  break
+          else:raise SystemExit("Missing iPhone simulator for iOS 18 or later")
+          PY
+          read -r device runtime < "$work/chosen.txt"
+          sim=$(xcrun simctl create "Studio Touch CI" "$device" "$runtime")
+          trap 'xcrun simctl delete "$sim" >/dev/null || true' EXIT
+          xcrun simctl boot "$sim"
+          xcrun simctl bootstatus "$sim" -b
+          # The app and its Swift packages support arm64 on these simulators.
+          # Apply the same architecture to the embedded AUv3 and the UI runner.
+          test "$(uname -m)" = arm64
+          xcodebuild test -project EchoelTouch.xcodeproj -scheme EchoelTouch \
+            -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO \
+            -derivedDataPath "$work/Build" -resultBundlePath "$work/Touch.xcresult" \
+            -only-testing:EchoelSurfaceUITests/SurfaceBarUITests \
+            ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$work/Touch.log"
+          python3 - "$work/Touch.log" <<'PY'
+          import re,sys
+          s=open(sys.argv[1]).read()
+          if 'TEST SUCCEEDED' not in s or not re.search(r'Executed 7 tests, with 0 failures',s):
+              raise SystemExit("All seven touch tests must pass.")
+          for name in ['testSevenViewsWithKeys', 'testSevenViewsWithKeysAndLargestText', 'testTabHitAfterBackgroundAndPadRestoration', 'testFirstHitAfterResumeOnEveryTab', 'testFirstHitAfterResumeOnEveryTabWithLargestText', 'testArrangeOnlyWithTapsAndLargestText', 'testArrangeOnlyRestoresBarAndSelection']:
+              if not any(re.search(r'\b'+re.escape(name)+r'\b', line) and 'passed' in line.lower() and 'test case' in line.lower() for line in s.splitlines()):
+                  raise SystemExit('Missing successful XCTest ' + name)
+              print('Confirmed', name)
+          PY
+
+  offline:
+    name: Offline timing in debug and release on the same host
+    if: github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '26.2'
+      - name: Require Ruby for the existing offline Apple reply tests
+        run: python3 -B scripts/tests/test_studio_internal_build.py --require-ruby -v
+      - name: Record 30 profiles per pass, report all missed budgets
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          touch "$RUNNER_TEMP/late.txt"
+          for configuration in debug release; do
+            for pass in 1 2 3; do
+              log="rt2-$configuration-$pass.log"
+              echo "RT2_REPEAT configuration=$configuration pass=$pass"
+              swift test --package-path EchoelStudio/Engine -c "$configuration" \
+                --filter OfflineRenderTimingTests 2>&1 | tee "$log"
+              python3 - "$log" "$configuration" "$pass" <<'PY'
+          import os, re, sys
+          path, config, run = sys.argv[1:]
+          with open(path) as log:
+              rows = [dict(re.findall(r"([a-z0-9_]+)=(\d+)", line)) for line in log if "RT-2 rate_hz=" in line]
+          profiles = {(int(r['rate_hz']), int(r['frames']), int(r['channels'])) for r in rows}
+          expected = {(rate,size,ch) for rate in (44100,48000,96000)
+                      for size in (64,128,256,1024,4096) for ch in (2,64)}
+          if len(rows) != 30 or profiles != expected:
+              raise SystemExit(f"Missing RT-2 results in {path}")
+          def pct(field):
+              return max(int(r[field]) * 100 / int(r['budget_ns']) for r in rows)
+          n = sum(int(r['blocks']) for r in rows)
+          late = sum(int(r['over_budget']) for r in rows)
+          if not n or any(int(r['blocks']) <= 0 or int(r['budget_ns']) <= 0 for r in rows):
+              raise SystemExit('Empty timing sample')
+          if late:
+              with open(os.environ['RUNNER_TEMP']+'/late.txt','a') as report:
+                  print(config,run,late,n,file=report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print(f"- Offline {config} {run} · worst p99 {pct('p99_ns'):.2f}% · max {pct('max_ns'):.2f}% · {late}/{n} over budget", file=summary)
+          PY
+            done
+          done
+          if [[ -s "$RUNNER_TEMP/late.txt" ]]; then
+            cat "$RUNNER_TEMP/late.txt"
+            echo "::error::Offline budget overruns need review. These are host measurements."
+            exit 1
+          fi
+
+  world-jam:
+    if: github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+    name: World Jam peers and shared projects (Chromium, WebKit and Firefox)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:aa81288e738725378becba5b3e06cb0f3a7f012a610e87e8d767a090ea3f740d
+      options: --shm-size=1g
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install the driver matching the image's browser engines
+        run: python -m pip install --disable-pip-version-check playwright==1.62.0
+      - name: Exercise two WebRTC peers with a synthetic microphone
+        run: runuser -u pwuser -- python EchoelStudio/Web/Tests/world_jam.py
+      - name: Check shared editing, playback and lossless exports
+        run: |
+          runuser -u pwuser -- python EchoelStudio/Web/Tests/together.py --browser chromium
+          runuser -u pwuser -- python EchoelStudio/Web/Tests/together.py --browser webkit
+          runuser -u pwuser -- python EchoelStudio/Web/Tests/together.py --browser firefox --offline-render-only

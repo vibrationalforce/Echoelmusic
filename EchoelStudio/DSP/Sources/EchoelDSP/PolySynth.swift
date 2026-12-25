@@ -84,6 +84,9 @@ public struct SynthVoice: Sendable {
     public private(set) var isHeld = false
     /// Let go while the sustain pedal is down: sounds on until the pedal comes up.
     public private(set) var isPedalled = false
+    /// The final key-up identifies the live port whose pedal tail this is. A
+    /// sequenced note or host byte has no port. Independent of MIDI 2 expression.
+    fileprivate var pedalSource: UInt8?
     /// Rises with every note-on across the synth; the smallest is the oldest.
     public private(set) var startOrder: UInt64 = 0
 
@@ -257,6 +260,7 @@ public struct SynthVoice: Sendable {
     }
 
     fileprivate mutating func assignNoteOwner(_ owner: UInt64) {
+        pedalSource = nil
         noteOwner = owner
         noteBend = 1
         noteBendTarget = 1
@@ -265,12 +269,14 @@ public struct SynthVoice: Sendable {
     }
 
     /// The key is up but the pedal holds the note.
-    mutating func pedal() {
+    mutating func pedal(source: UInt8? = nil) {
+        pedalSource = source
         isHeld = false
         isPedalled = true
     }
 
     mutating func release() {
+        pedalSource = nil
         isHeld = false
         isPedalled = false
         ampEnvelope.gateOff()
@@ -278,6 +284,7 @@ public struct SynthVoice: Sendable {
     }
 
     mutating func silence() {
+        pedalSource = nil
         isHeld = false
         isPedalled = false
         ampEnvelope.kill()
@@ -510,8 +517,19 @@ public struct PolySynth: Sendable {
     }
 
     public mutating func noteOff(pitch: UInt8) {
+        noteOff(pitch: pitch, source: nil)
+    }
+
+    public mutating func noteOff(pitch: UInt8, source: UInt8?) {
         for i in voices.indices where voices[i].isHeld && voices[i].pitch == pitch {
-            if isSustaining { voices[i].pedal() } else { voices[i].release() }
+            if isSustaining { voices[i].pedal(source: source) } else { voices[i].release() }
+        }
+    }
+
+    /// Another port still holds sustain. Leave that pedal and all held keys alone.
+    public mutating func releasePedalledSource(_ source: UInt8) {
+        for i in voices.indices where voices[i].isPedalled && voices[i].pedalSource == source {
+            voices[i].release()
         }
     }
 

@@ -87,6 +87,7 @@ enum MixLoudness {
     /// same samples as both sides.
     static func forEachBlock(of file: AVAudioFile, from first: AVAudioFramePosition, to last: AVAudioFramePosition,
                              _ body: LoudnessNormalizer.Block) throws {
+        guard first >= 0, last >= first, last <= file.length else { throw UnreadableMix() }
         guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: blockFrames) else {
             throw UnreadableMix()
         }
@@ -97,7 +98,7 @@ enum MixLoudness {
             let want = AVAudioFrameCount(Swift.min(Int64(buffer.frameCapacity), last - position))
             try file.read(into: buffer, frameCount: want)
             let count = Int(buffer.frameLength)
-            guard count > 0, let channels = buffer.floatChannelData else { break }
+            guard count > 0, let channels = buffer.floatChannelData else { throw UnreadableMix() }
             let left = channels[0]
             let right = buffer.format.channelCount > 1 ? channels[1] : channels[0]
             try body(left, right, count)

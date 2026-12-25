@@ -3,6 +3,37 @@ import XCTest
 @testable import EchoelEngine
 
 final class ClockFollowerTests: XCTestCase {
+    func testPacketsWithASharedTimestampKeepThePulseCountAndTempo() {
+        for bpm in [120.0, 150.0] {
+            for batch in [1, 2, 3, 4, 6, 8] {
+                var clock = ClockFollower()
+                _ = clock.receive(status: 0xFA, at: 0)
+                for tick in 0...192 {
+                    let at = Double((tick / batch) * batch) * 60 / (bpm * 24)
+                    _ = clock.receive(status: 0xF8, at: at)
+                    XCTAssertEqual(clock.position(at: at), Double(tick) * Double(ClockFollower.ticksPerPulse))
+                    if tick >= 24 { XCTAssertEqual(clock.tempo, bpm) }
+                    else { XCTAssertNil(clock.tempo) }
+                }
+            }
+        }
+    }
+
+    func testFrozenTimestampsAndTransportBoundariesCannotInventTempo() {
+        var clock = ClockFollower()
+        for _ in 0..<100 { _ = clock.receive(status: 0xF8, at: 0) }
+        _ = clock.receive(status: 0xF8, at: 2)
+        XCTAssertNil(clock.tempo)
+        _ = clock.receive(status: 0xF8, at: 2)
+        _ = clock.receive(status: 0xFC, at: 3)
+        _ = clock.receive(status: 0xFB, at: 5)
+        for i in 0...24 { _ = clock.receive(status: 0xF8, at: 5 + Double(i) / 48) }
+        XCTAssertEqual(clock.tempo, 120)
+        _ = clock.receive(status: 0xF8, at: 5.5)
+        _ = clock.receive(status: 0xF8, at: 9)
+        XCTAssertEqual(clock.tempo, 120)
+    }
+
     func testMPCPhaseAcrossTwoBossaLoopsAndContinue() throws {
         let song = try BossaNovaSession.project()
         XCTAssertEqual(song.timeSignature, TimeSignature(2, 4))

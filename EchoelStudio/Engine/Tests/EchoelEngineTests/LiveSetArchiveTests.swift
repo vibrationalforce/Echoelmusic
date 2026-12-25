@@ -1,6 +1,11 @@
 import Foundation
 import XCTest
 @testable import EchoelEngine
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Read the published files as an independent consumer. All input is synthetic and
 /// every test owns a new directory, including the deliberate write-failure case.
@@ -524,6 +529,22 @@ extension LiveSetArchiveTests {
 }
 
 extension LiveSetArchiveTests {
+    func testHardwareCountCannotChangeBehindTheChannelPickerLimit() throws {
+        let layout = try Layout(rate: 48_000, inputs: [3, 4, 9, 10, 11, 12], stereo: true)
+        for inspected in [10, 12, 16, 63, 64, 65, 96, 128] {
+            for active in [10, 12, 16, 63, 64, 65, 96, 128] {
+                for hz in [nil, 44_100, 48_000] as [Double?] {
+                    let allowed = active == inspected && active >= 12 && hz == 48_000
+                    XCTAssertEqual(layout.matchesInspectedInput(sampleRate: hz, channelCount: active,
+                                                                inspectedChannelCount: inspected), allowed)
+                }
+            }
+        }
+        let last = try Layout(rate: 48_000, inputs: [63, 64], stereo: true)
+        XCTAssertTrue(last.matchesInspectedInput(sampleRate: 48_000, channelCount: 96, inspectedChannelCount: 96))
+        XCTAssertFalse(last.matchesInspectedInput(sampleRate: 48_000, channelCount: 63, inspectedChannelCount: 63))
+    }
+
     func testCheckedUSBFormatMustStillMatchWhenArmingTheTap() throws {
         let layout = try Layout(rate: 48_000, inputs: [3, 4, 9, 10, 11, 12], stereo: true)
         XCTAssertTrue(layout.matchesCheckedInput(sampleRate: 48_000, channelCount: 12, checkedChannels: 12))
@@ -605,6 +626,210 @@ extension LiveSetArchiveTests {
                     XCTAssertFalse(exists(folder, "end.json"))
                 }
             }
+        }
+    }
+
+    // Preserve nanoseconds. A Foundation Date round-trip can change mtime and
+    // exercise the unconditional rejection path instead of the PCM comparison.
+    private func restoreModificationTime(_ url: URL, changingByteAt offset: UInt64? = nil) throws {
+        let file = try FileHandle(forUpdating: url)
+        defer { try? file.close() }
+        var old = stat()
+        guard fstat(file.fileDescriptor, &old) == 0 else { throw Archive.Failure.invalidBlock }
+        if let offset {
+            try file.seek(toOffset: offset)
+            let byte = try XCTUnwrap(try file.read(upToCount: 1)?.first)
+            try file.seek(toOffset: offset)
+            try file.write(contentsOf: Data([byte ^ 1]))
+        }
+        #if canImport(Darwin)
+        let times = [old.st_atimespec, old.st_mtimespec]
+        #else
+        let times = [old.st_atim, old.st_mtim]
+        #endif
+        // Even when no samples change, explicitly setting the access time
+        // updates the status timestamp on filesystems with this distinction.
+        let stamps = [timespec(tv_sec: times[0].tv_sec - 60, tv_nsec: 0), times[1]]
+        guard futimens(file.fileDescriptor, stamps) == 0 else { throw Archive.Failure.invalidBlock }
+        var updated = stat()
+        guard fstat(file.fileDescriptor, &updated) == 0 else { throw Archive.Failure.invalidBlock }
+        XCTAssertEqual(old.st_size, updated.st_size)
+        #if canImport(Darwin)
+        let modified = updated.st_mtimespec, before = old.st_ctimespec, after = updated.st_ctimespec
+        #else
+        let modified = updated.st_mtim, before = old.st_ctim, after = updated.st_ctim
+        #endif
+        XCTAssertEqual(modified.tv_sec, times[1].tv_sec)
+        XCTAssertEqual(modified.tv_nsec, times[1].tv_nsec)
+        try XCTSkipIf(before.tv_sec == after.tv_sec && before.tv_nsec == after.tv_nsec,
+                      "File system did not expose a distinct status timestamp")
+    }
+
+    func testStatusOnlyChangeOnOpenTrackPreservesCursorAndHashAcrossAppendAndSeal() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 48_000, inputs: [3, 4], stereo: true)
+            let archive = try Archive(folder: folder, layout: layout)
+            var source = (0..<(8_193 * 2)).map { Float($0 % 23) / 32 }
+            try write(source, to: archive)
+            let open = folder.appendingPathComponent("Writing-1.partial/In-3-4.wav")
+            try restoreModificationTime(open)
+            try write([0.75, -0.5], to: archive)
+            source += [0.75, -0.5]
+            try restoreModificationTime(open)
+            try archive.finish(reason: "Stopped")
+            let closed = folder.appendingPathComponent("Part-000001/In-3-4.wav")
+            XCTAssertEqual(try wave(closed, channels: 2, rate: layout.rate, frames: 8_194), source)
+            try archive.verifyClosedFiles(expectedReason: "Stopped")
+        }
+    }
+
+    func testRestoredModificationTimeCannotHideOpenHeaderOrPayloadEdits() throws {
+        for offset in [0, 58, 58 + 65_536] as [UInt64] {
+            try withFolder { folder in
+                let layout = try Layout(rate: 48_000, inputs: [3, 4, 9, 10], stereo: true)
+                let archive = try Archive(folder: folder, layout: layout)
+                try write(Array(repeating: 0.125, count: 8_193 * 4), to: archive)
+                let first = folder.appendingPathComponent("Writing-1.partial/In-3-4.wav")
+                let last = folder.appendingPathComponent("Writing-1.partial/In-9-10.wav")
+                let before = try Data(contentsOf: first)
+                try restoreModificationTime(last, changingByteAt: offset)
+                let edited = try Data(contentsOf: last)
+                XCTAssertThrowsError(try write([0, 0, 0, 0], to: archive)) {
+                    XCTAssertEqual($0 as? Archive.Failure, .invalidBlock)
+                }
+                XCTAssertEqual(try Data(contentsOf: first), before)
+                XCTAssertEqual(try Data(contentsOf: last), edited)
+                XCTAssertFalse(exists(folder, "end.json"))
+                XCTAssertEqual(archive.partCount, 0)
+            }
+        }
+    }
+
+    // Keep every byte and the same underlying file. Only the time of this
+    // external metadata change varies across the three recording phases.
+    private func changeTrackTimeOnly(_ url: URL) throws -> Data {
+        func infoAtPath() throws -> stat {
+            let input = try FileHandle(forReadingFrom: url)
+            defer { try? input.close() }
+            var info = stat()
+            guard fstat(input.fileDescriptor, &info) == 0 else { throw Archive.Failure.invalidBlock }
+            return info
+        }
+
+        let manager = FileManager.default
+        let bytes = try Data(contentsOf: url)
+        let before = try infoAtPath()
+        let attributes = try manager.attributesOfItem(atPath: url.path)
+        let date = try XCTUnwrap(attributes[.modificationDate] as? Date)
+        try manager.setAttributes([.modificationDate: date.addingTimeInterval(-60)], ofItemAtPath: url.path)
+        let updated = try manager.attributesOfItem(atPath: url.path)
+        XCTAssertNotEqual(try XCTUnwrap(updated[.modificationDate] as? Date), date)
+        let after = try infoAtPath()
+        XCTAssertEqual(after.st_dev, before.st_dev)
+        XCTAssertEqual(after.st_ino, before.st_ino)
+        XCTAssertEqual(after.st_size, before.st_size)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        return bytes
+    }
+
+    func testTimeOnlyChangeOnOpenTrackPreventsSeal() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write([0], to: archive)
+            let file = folder.appendingPathComponent("Writing-1.partial/In-1.wav")
+            let bytes = try changeTrackTimeOnly(file)
+            XCTAssertThrowsError(try archive.finish(reason: "Stopped")) {
+                XCTAssertEqual($0 as? Archive.Failure, .invalidBlock)
+            }
+            XCTAssertEqual(archive.partCount, 0)
+            XCTAssertFalse(exists(folder, "end.json"))
+            XCTAssertEqual(try Data(contentsOf: file), bytes)
+        }
+    }
+
+    func testTimeOnlyChangeOnSealedPartWhileWritingNextPairPreservesAllFrames() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 11_025, inputs: [3, 4], stereo: true, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            // Write the original PCM in uneven blocks. Its reread crosses 64 KiB.
+            let source = (0..<(layout.partFrames * 2)).map { Float($0 % 29) / 32 }
+            try write(Array(source.prefix(514)), to: archive)
+            try write(Array(source.dropFirst(514)) + [0.25, -0.5], to: archive)
+            XCTAssertEqual(archive.partCount, 1)
+            let file = folder.appendingPathComponent("Part-000001/In-3-4.wav")
+            let bytes = try changeTrackTimeOnly(file)
+            try write([-0.25, 0.5], to: archive)
+            try archive.finish(reason: "Stopped")
+            let end = try read(Archive.End.self, folder, "end.json")
+            XCTAssertEqual(end.frames, Int64(layout.partFrames + 2))
+            XCTAssertEqual(end.parts, 2)
+            XCTAssertEqual(try Data(contentsOf: file), bytes)
+            XCTAssertEqual(try wave(file, channels: 2, rate: layout.rate, frames: layout.partFrames), source)
+            let last = folder.appendingPathComponent("Part-000002/In-3-4.wav")
+            XCTAssertEqual(try wave(last, channels: 2, rate: layout.rate, frames: 2), [0.25, -0.5, -0.25, 0.5])
+            let receipt = archive.receipt(capturedFrames: end.frames, stop: .user, expectedReason: "Stopped")
+            XCTAssertTrue(receipt.verified && receipt.framesMatch)
+            XCTAssertFalse(receipt.passed)
+        }
+    }
+
+    func testSameLengthEditAtEndOfSealedPayloadStillBlocksManifestAndKeepsLaterFrames() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 11_025, inputs: [3, 4], stereo: true, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write(Array(repeating: 0, count: layout.partFrames * 2), to: archive)
+            let file = folder.appendingPathComponent("Part-000001/In-3-4.wav")
+            let handle = try FileHandle(forWritingTo: file)
+            let length = try handle.seekToEnd()
+            XCTAssertGreaterThan(length, 65_536 + 58)
+            try handle.seek(toOffset: length - 1)
+            try handle.write(contentsOf: Data([1]))
+            try handle.close()
+            let edited = try changeTrackTimeOnly(file)
+            try write([0.25, -0.5], to: archive)
+            XCTAssertThrowsError(try archive.finish(reason: "Stopped")) {
+                XCTAssertEqual($0 as? Archive.Failure, .invalidBlock)
+            }
+            XCTAssertEqual(archive.sealedFrames, Int64(layout.partFrames + 1))
+            XCTAssertEqual(archive.partCount, 2)
+            XCTAssertFalse(exists(folder, "end.json"))
+            XCTAssertEqual(try Data(contentsOf: file), edited)
+            let last = folder.appendingPathComponent("Part-000002/In-3-4.wav")
+            XCTAssertEqual(try wave(last, channels: 2, rate: layout.rate, frames: 1), [0.25, -0.5])
+        }
+    }
+
+    func testSealedTrackReplacementWithIdenticalBytesCannotPublishEnd() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write(Array(repeating: 0.125, count: layout.partFrames), to: archive)
+            let file = folder.appendingPathComponent("Part-000001/In-1.wav")
+            let moved = folder.appendingPathComponent("moved.wav")
+            try FileManager.default.moveItem(at: file, to: moved)
+            let original = try Data(contentsOf: moved)
+            try original.write(to: file, options: .withoutOverwriting)
+            XCTAssertThrowsError(try archive.finish(reason: "Stopped")) {
+                XCTAssertEqual($0 as? Archive.Failure, .invalidBlock)
+            }
+            XCTAssertFalse(exists(folder, "end.json"))
+            XCTAssertEqual(try Data(contentsOf: file), original)
+            XCTAssertEqual(try Data(contentsOf: moved), original)
+        }
+    }
+
+    func testTimeOnlyChangeAfterFinishAllowsUnchangedPayload() throws {
+        try withFolder { folder in
+            let layout = try Layout(rate: 8_000, inputs: [1], stereo: false, partSeconds: 1)
+            let archive = try Archive(folder: folder, layout: layout)
+            try write(Array(repeating: 0, count: layout.partFrames), to: archive)
+            try archive.finish(reason: "Stopped")
+            let file = folder.appendingPathComponent("Part-000001/In-1.wav")
+            let bytes = try changeTrackTimeOnly(file)
+            try archive.verifyClosedFiles(expectedReason: "Stopped")
+            XCTAssertTrue(exists(folder, "end.json"))
+            XCTAssertEqual(try Data(contentsOf: file), bytes)
         }
     }
 

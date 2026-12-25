@@ -44,8 +44,8 @@ final class LiveRouter: Sendable {
         /// The held keys, each with the slot and the pitch it sounds: a key released after the
         /// live track changed still ends the note it started.
         var keys = LiveKeys()
-        /// Slots that last heard the sustain pedal down: lifting it releases them all.
-        var pedalDown: UInt64 = 0
+        /// A pedal can span several tracks. Fold source IDs exactly as LiveKeys and the synth do.
+        var pedalDown = [UInt64](repeating: 0, count: LiveKeys.sourceCapacity)
     }
 
     /// Also what keeps the engine's live ring single-producer (`EngineCore.playLive`): the MIDI
@@ -119,8 +119,7 @@ final class LiveRouter: Sendable {
         let frames: Int64
     }
 
-    /// The original keeps the wire channels, even when learn consumes a gesture or two
-    /// physical devices share one of LiveKeys' seven inexpensive monitor slots.
+    /// The original keeps the wire channels, even when learn consumes a gesture.
     func recordOriginal(source: UInt64, time: UInt64, group: UInt8, status: UInt8, _ first: UInt8, _ second: UInt8) {
         if group == 0 { originalThru.receive(source: source, status: status, first, second) }
         performance.withLock { take in
@@ -131,7 +130,6 @@ final class LiveRouter: Sendable {
     }
 
     func endOriginalSource(_ source: UInt64) {
-        releaseKeys { $0.releaseNext(nativeSource: source) }
         performance.withLock { take in
             guard let frame = take?.frame(at: mach_absolute_time()) else { return }
             take?.captured.disconnected(source, at: frame)
@@ -259,16 +257,17 @@ final class LiveRouter: Sendable {
                 }
                 return
             } else {
-                guard let slot = decided.slot else { return }
-                core.playLive(slot: slot, status: status, data1, data2, source: source)
-                state.videoMonitor?.receive(source: source, status: status, data1, data2)
+                if let slot = decided.slot {
+                    core.playLive(slot: slot, status: status, data1, data2, source: source)
+                    state.videoMonitor?.receive(source: source, status: status, data1, data2)
+                }
                 var others = decided.alsoReleased
                 while others != 0 {
                     let other = others.trailingZeroBitCount
                     others &= others - 1
                     core.playLive(slot: other, status: status, data1, data2, source: source)
                 }
-                guard kind == 0xB0 || kind == 0xE0 else { return }
+                guard decided.slot != nil, kind == 0xB0 || kind == 0xE0 else { return }
             }
             let sample = core.positionSample
             let played = core.playedFrames
@@ -293,8 +292,14 @@ final class LiveRouter: Sendable {
     /// Main thread: `source` went away (unplugged, its app quit). Its held keys end — a note
     /// another keyboard still holds keeps sounding — and a take records the offs, as it would
     /// the keyboard's own (Codex handover S5).
-    func releaseSource(_ source: UInt8) {
-        releaseKeys(disconnecting: source) { $0.releaseNext(source: source) }
+    func releaseSource(_ source: UInt8, original: UInt64?) {
+        // Both holder types must enqueue their final key-ups under the actual
+        // monitor number, before its pedal and wheel retire in the same ring.
+        releaseKeys(disconnecting: source) { keys in
+            if let output = keys.releaseNext(source: source) { return output }
+            guard let original else { return nil }
+            return keys.releaseNext(nativeSource: original)
+        }
     }
 
     private func releaseKeys(disconnecting source: UInt8? = nil, _ next: (inout LiveKeys) -> LiveKeys.Output?) {
@@ -320,6 +325,7 @@ final class LiveRouter: Sendable {
             if let source {
                 // A port can have left expression on several tracks. Order one reset after its
                 // releases and before any reconnect, even with no track in focus and no held key.
+                state.pedalDown[Int(source) % LiveKeys.sourceCapacity] = 0
                 state.videoMonitor?.disconnect(source)
                 core?.disconnectLiveSource(source: source)
                 capture.withLock { events in
@@ -342,22 +348,30 @@ final class LiveRouter: Sendable {
         if kind == 0x80 || (kind == 0x90 && data2 == 0) {
             return (state.slot, 0, state.keys.release(source: source, channel: channel, key: data1, owner: owner))
         }
+        // A lift still reaches this source's old tracks when nothing is currently selected.
+        if kind == 0xB0, data1 == 64 {
+            let index = Int(source) % LiveKeys.sourceCapacity
+            let bit: UInt64
+            if let slot = state.slot, (0..<UInt64.bitWidth).contains(slot) {
+                bit = 1 << slot
+            } else {
+                bit = 0
+            }
+            if data2 >= 64 {
+                state.pedalDown[index] |= bit
+                return (state.slot, 0, LiveKeys.Output())
+            }
+            let others = state.pedalDown[index] & ~bit
+            state.pedalDown[index] = 0
+            return (state.slot, others, LiveKeys.Output())
+        }
         guard let slot = state.slot else { return (nil, 0, LiveKeys.Output()) }
-        let bit: UInt64 = slot < 64 ? 1 << UInt64(slot) : 0
         switch kind {
         case 0x90:
             return (slot, 0, state.keys.press(source: source, channel: channel, key: data1, velocity: data2, slot: slot, owner: owner))
         case 0xB0 where data1 == 120 || data1 == 123:
             // All sound off and all notes off end the slot's notes without their releases.
             state.keys.reset(slot: slot)
-        case 0xB0 where data1 == 64:
-            if data2 >= 64 {
-                state.pedalDown |= bit
-            } else {
-                let others = state.pedalDown & ~bit
-                state.pedalDown = 0
-                return (slot, others, LiveKeys.Output())
-            }
         default:
             break
         }
@@ -548,10 +562,8 @@ final class GridInbox: Sendable {
     }
 }
 
-/// Every MIDI source on the device — USB and Bluetooth controllers, network sessions, other
-/// apps' virtual ports — connected to one input port. Notes go to the live track; controllers
-/// move the parameters the song mapped them to, or are learned; sources that appear later are
-/// connected when they do.
+/// Discover USB, Bluetooth, network and virtual sources. Give each admitted endpoint
+/// its own live slot. Report extra inputs, then retry them when a slot is released.
 @MainActor
 @Observable
 final class MIDIInput {
@@ -563,6 +575,11 @@ final class MIDIInput {
     private(set) var sourceNames: [String] = []
     private(set) var sources: [Source] = []
     private(set) var mpeInputs: [MPEHardwareEndpoint] = []
+    private(set) var waitingInputs: [String] = []
+    private(set) var failedInputs: [String] = []
+    var inputWarning: String? {
+        lastError ?? LiveKeys.PortTag.warning(waiting: waitingInputs.count, failed: failedInputs.count)
+    }
     /// The source whose MIDI clock drives tempo and transport; kept on this device.
     private(set) var followedSource: MIDIUniqueID?
     /// The tempo the followed clock runs at, once known.
@@ -1050,16 +1067,18 @@ final class MIDIInput {
             @Sendable [weak self] list, tag in
             let generation = clockInbox.generation.load(ordering: .acquiring)
             let followed = clockInbox.followed.load(ordering: .acquiring)
-            let fromFollowed = followed != 0 && Int(bitPattern: tag) == followed
-            if gridInbox.isGrid(Int(bitPattern: tag)) {
+            let connection = LiveKeys.PortTag(encoded: UInt(bitPattern: tag))
+            let endpointTag = Int(bitPattern: connection.identifier)
+            let fromFollowed = followed != 0 && endpointTag == followed
+            if gridInbox.isGrid(endpointTag) {
                 guard Self.receiveGrid(list, inbox: gridInbox) else { return }
                 Task { @MainActor in self?.drainGrid() }
                 return
             }
             let (controls, clock, unheardMoved) = Self.receive(list, router: router, inbox: inbox,
                                                                clock: fromFollowed ? clockInbox : nil, generation: generation,
-                                                               unheard: unheard, source: Self.liveSource(tag),
-                                                               sceneButtons: sceneButtons, originalSource: UInt64(UInt(bitPattern: tag)))
+                                                               unheard: unheard, source: connection.source,
+                                                               sceneButtons: sceneButtons, originalSource: UInt64(connection.identifier))
             // One hop: two tasks would each send the captured `self` across actors.
             guard controls || clock || unheardMoved else { return }
             Task { @MainActor in
@@ -1069,9 +1088,11 @@ final class MIDIInput {
             }
         }
         guard portStatus == noErr else {
+            port = MIDIPortRef()
             fail("port", portStatus)
             return false
         }
+        lastError = nil
         return true
     }
 
@@ -1087,7 +1108,9 @@ final class MIDIInput {
         log.info("midi: MIDI 2.0 in \(on ? "on" : "off", privacy: .public)")
         guard client != 0 else { return }
         for source in sources { sceneInbox.disconnect(source.id) }
-        for number in Set(connected.values) { router.releaseSource(number) }
+        for (endpoint, number) in connected {
+            router.releaseSource(number, original: originalSources[endpoint])
+        }
         for source in originalSources.values { router.endOriginalSource(source) }
         originalSources = [:]
         connected = [:]
@@ -1236,51 +1259,82 @@ final class MIDIInput {
 
     private func fail(_ step: String, _ status: OSStatus) {
         log.error("midi: \(step, privacy: .public) failed \(status, privacy: .public)")
+        waitingInputs = []
+        failedInputs = []
+        mpeInputs = []
         lastError = "MIDI is not available (\(status))."
+        applyClockSource()
     }
 
-    /// Connects every source not yet connected and lists them all by name.
+    /// MTC chase has a separate input port and can still use the full discovery list.
+    /// Only admitted endpoints may drive live keys, expression, scenes and MIDI Clock.
     private func connectSources() {
+        guard port != 0 else { return }
         var names: [String] = []
         var found: [Source] = []
         var hardware: [MPEHardwareEndpoint] = []
-        var seen: Set<MIDIEndpointRef> = []
+        var waiting: [String] = []
+        var failed: [String] = []
+        let endpoints = (0..<MIDIGetNumberOfSources()).map { MIDIGetSource($0) }
+            .filter { $0 != 0 && !engine.mpe.ownsVirtualSource($0) }
+        let seen = Set(endpoints)
+        // Release the old port before its monitor number can be reused in this scan.
+        for (source, number) in connected where !seen.contains(source) {
+            connected[source] = nil
+            let original = originalSources.removeValue(forKey: source)
+            router.releaseSource(number, original: original)
+            if let original { router.endOriginalSource(original) }
+        }
         var nativeMIDI2 = Set<UInt64>()
-        for index in 0..<MIDIGetNumberOfSources() {
-            let source = MIDIGetSource(index)
-            guard source != 0, !engine.mpe.ownsVirtualSource(source) else { continue }
-            seen.insert(source)
+        for (index, source) in endpoints.enumerated() {
             var id: MIDIUniqueID = 0
             let hasID = MIDIObjectGetIntegerProperty(source, kMIDIPropertyUniqueID, &id) == noErr
-            // The tag tells the receive block which source a packet came from.
-            let number = hasID ? Self.tag(id) : (Int(source) | 1 << 41)
-            let tag = UnsafeMutableRawPointer(bitPattern: number)
-            if connected[source] == nil, MIDIPortConnectSource(port, source, tag) == noErr {
-                connected[source] = Self.liveSource(tag)
-                originalSources[source] = UInt64(number)
-            }
-            if midi2Enabled, connected[source] != nil, MIDIMPEOutput.isMIDI2(source) {
-                nativeMIDI2.insert(UInt64(number))
-            }
             var name: Unmanaged<CFString>?
             let title = MIDIObjectGetStringProperty(source, kMIDIPropertyDisplayName, &name) == noErr
                 ? (name?.takeRetainedValue() as String?) : nil
             if let title { names.append(title) }
-            if hasID { found.append(Source(id: id, name: title ?? "MIDI In")) }
-            if hasID, connected[source] != nil, source != MIDINetworkSession.default().sourceEndpoint(),
-               let input = MPEHardwareEndpoint(source, id: id, name: title ?? "MIDI In") { hardware.append(input) }
+            let label = title ?? "MIDI In \(index + 1)"
+            if hasID { found.append(Source(id: id, name: label)) }
+            // The tag tells the receive block which source a packet came from.
+            let number = hasID ? Self.tag(id) : (Int(source) | 1 << 41)
+            // An endpoint can gain a readable ID after connection. The old callback still
+            // carries its first tag. Never advertise the new ID as live until both agree.
+            if let slot = connected[source], originalSources[source] != UInt64(number) {
+                guard MIDIPortDisconnectSource(port, source) == noErr else {
+                    failed.append(label)
+                    continue
+                }
+                connected[source] = nil
+                let old = originalSources.removeValue(forKey: source)
+                router.releaseSource(slot, original: old)
+                if let old { router.endOriginalSource(old) }
+            }
+            if connected[source] == nil {
+                guard let connection = LiveKeys.PortTag(identifier: UInt(number), occupied: connected.values) else {
+                    waiting.append(label)
+                    continue
+                }
+                let tag = UnsafeMutableRawPointer(bitPattern: connection.encoded)
+                guard MIDIPortConnectSource(port, source, tag) == noErr else {
+                    failed.append(label)
+                    continue
+                }
+                connected[source] = connection.source
+                originalSources[source] = UInt64(number)
+            }
+            if midi2Enabled, MIDIMPEOutput.isMIDI2(source) {
+                nativeMIDI2.insert(UInt64(number))
+            }
+            if hasID, source != MIDINetworkSession.default().sourceEndpoint(),
+               let input = MPEHardwareEndpoint(source, id: id, name: label) { hardware.append(input) }
         }
         router.setNativeMIDI2Sources(nativeMIDI2)
-        // A source that went away ends the keys it held, so nothing it pressed hangs.
-        for (source, number) in connected where !seen.contains(source) {
-            connected[source] = nil
-            router.releaseSource(number)
-            if let original = originalSources.removeValue(forKey: source) { router.endOriginalSource(original) }
-        }
         let present = Set(found.map(\.id))
         for source in sources where !present.contains(source.id) { sceneInbox.disconnect(source.id) }
         sourceNames = names
         sources = found
+        waitingInputs = waiting
+        failedInputs = failed
         mpeInputs = hardware
         if let pair = engine.mpe.livePair, !hardware.contains(pair.input) { engine.mpe.stopLiveThru() }
         applyClockSource()
@@ -1311,15 +1365,6 @@ final class MIDIInput {
 
     /// MIDI thread: MIDI 1.0 channel voice messages in Universal MIDI Packets (message type 2).
     /// True when controller moves are waiting for the main thread.
-    /// The live-keys source of a connection: 1 … 7 from its tag, 0 (the screen's) for a source
-    /// without one. Two devices can share a number; then they are one keyboard to the held keys,
-    /// as every device was before (no hanging note either way).
-    nonisolated private static func liveSource(_ tag: UnsafeMutableRawPointer?) -> UInt8 {
-        let value = UInt(bitPattern: tag)
-        guard value != 0, value & (1 << 41) == 0 else { return LiveKeys.defaultSource }
-        return 1 + UInt8(truncatingIfNeeded: value % 7)
-    }
-
     nonisolated private static func receive(_ list: UnsafePointer<MIDIEventList>, router: LiveRouter,
                                             inbox: ControlInbox, clock: ClockInbox?, generation: UInt64,
                                             unheard: UnheardInbox,

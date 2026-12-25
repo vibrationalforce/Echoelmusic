@@ -90,12 +90,18 @@ struct MediaBrowserView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Import", systemImage: "square.and.arrow.down") { isPicking = true }
+            Button("Import", systemImage: "square.and.arrow.down") {
+                model.stopListening(engine.preview)
+                isPicking = true
+            }
                 .accessibilityHint("Adds a sound, a video or a picture from Files to the browser")
         }
         ToolbarItem(placement: .principal) { sortMenu }
         ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Done") {
+                model.stopListening(engine.preview)
+                dismiss()
+            }.keyboardShortcut(.cancelAction)
         }
     }
 
@@ -314,12 +320,16 @@ struct MediaBrowserView: View {
             model.stopListening(engine.preview)
             return
         }
-        guard !streaming.isOn else { return }
+        guard scenePhase == .active, !isPicking, !streaming.isOn else { return }
         guard engine.isUp || engine.canPlay() else {
             model.message = "Audio output is unavailable."
             return
         }
-        model.listen(item, url: url(of: item), loaded: item.media.flatMap { documents.samples[$0] }, player: engine.preview)
+        let generation = store.documentGeneration
+        model.listen(item, url: url(of: item), loaded: item.media.flatMap { documents.samples[$0] },
+                     player: engine.preview) { [engine, streaming, store] in
+            engine.isUp && !streaming.isOn && store.documentGeneration == generation
+        }
     }
 
     @ViewBuilder private func listenButton(_ item: MediaBrowser.Item) -> some View {
@@ -393,6 +403,7 @@ struct MediaBrowserView: View {
     /// Puts `item` at `destination`: the playhead's tick read now, at the tap, never in the body.
     /// `rootKey` makes the measured note the sampler's root in the same undo step.
     private func place(_ item: MediaBrowser.Item, on destination: MediaBrowser.Destination, rootKey: Int? = nil) {
+        model.stopListening(engine.preview)
         let tick = Swift.min(Swift.max(0, engine.playheadTick(in: store.project)), MusicalTime.maximumTick)
         let target: MediaBrowser.Destination
         switch destination {

@@ -46,6 +46,15 @@ final class AudioEngine {
 
     private var inputLease = StudioInputLease()
     var liveInputReserved: Bool { inputLease.owner == .liveSet }
+
+    /// Main actor only. Never instantiate an input node to probe a closed session.
+    var liveInputFormatMatchesGraph: Bool {
+        guard liveInputReserved, isInputOpen, isUp, let recorder else { return false }
+        let format = engine.inputNode.inputFormat(forBus: 0)
+        return LiveInputChange.matchesGraph(connected: recorder.connectedChannels, started: inputChannels,
+                                            graphRate: sampleRate, channels: Int(format.channelCount),
+                                            rate: format.sampleRate, float32: format.commonFormat == .pcmFormatFloat32)
+    }
     var voiceInputReserved: Bool { inputLease.owner == .voice }
 
     func reserveLiveInput() -> UInt64? {
@@ -901,7 +910,12 @@ final class AudioEngine {
         let output = engine.outputNode.outputFormat(forBus: 0)
         let channels = Self.usableChannels(output.channelCount)
         step("graph: output format", [("ch", Double(output.channelCount)), ("Hz", output.sampleRate)])
-        if engine.isRunning, channels == outputChannels, output.sampleRate == core?.sampleRate { return }
+        if engine.isRunning, channels == outputChannels, output.sampleRate == core?.sampleRate {
+            // The output may be unchanged even after an input-only reconfiguration.
+            // routeChanged leaves pending permission alone and drains a running take.
+            if liveInputReserved { liveSet.routeChanged(on: self, categoryOnly: true) }
+            return
+        }
         configure(input: wantsInput)
         cameBack()
     }

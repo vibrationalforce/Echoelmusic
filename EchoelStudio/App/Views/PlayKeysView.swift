@@ -513,7 +513,10 @@ private struct ChordPad: View {
     let press: () -> Void
     let release: () -> Void
 
+    @Environment(\.isEnabled) private var isEnabled
     @GestureState private var touching = false
+    @State private var cancelledContact = false
+    @State private var activation: UInt64 = 0
     @State private var down = false
     /// The chord sounds from VoiceOver's activate and ends on its own; a finger that lands on the
     /// pad meanwhile takes it over and ends it when it lifts.
@@ -535,6 +538,7 @@ private struct ChordPad: View {
                 DragGesture(minimumDistance: 0)
                     .updating($touching) { _, state, _ in state = true }
                     .onChanged { _ in
+                        guard isEnabled, !cancelledContact else { return }
                         fromActivate = false
                         guard !down else { return }
                         down = true
@@ -543,7 +547,13 @@ private struct ChordPad: View {
                     .onEnded { _ in lift() }
             )
             .onChange(of: touching) { _, stillTouching in
-                if !stillTouching { lift() }
+                if !stillTouching { cancelledContact = false; lift() }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    cancelledContact = touching
+                    lift()
+                }
             }
             .onDisappear { lift() }
             .accessibilityLabel(spoken)
@@ -561,13 +571,15 @@ private struct ChordPad: View {
     /// VoiceOver's activate: a short chord, since there is no finger to lift — unless a finger
     /// took it over meanwhile.
     private func strike() {
-        guard !down else { return }
+        guard isEnabled, !cancelledContact, !down else { return }
         down = true
+        activation &+= 1
+        let thisStrike = activation
         fromActivate = true
         press()
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
-            guard fromActivate else { return }
+            guard fromActivate, activation == thisStrike else { return }
             lift()
         }
     }
@@ -604,7 +616,10 @@ private struct PlayKey: View {
     /// on the screen.
     var readingOrder: Double = 0
 
+    @Environment(\.isEnabled) private var isEnabled
     @GestureState private var touching = false
+    @State private var cancelledContact = false
+    @State private var activation: UInt64 = 0
     @State private var struck: UInt8?
     /// The note sounds from VoiceOver's activate and ends on its own; a finger that lands on the
     /// key meanwhile takes it over and ends it when it lifts.
@@ -647,6 +662,7 @@ private struct PlayKey: View {
                 DragGesture(minimumDistance: 0)
                     .updating($touching) { _, state, _ in state = true }
                     .onChanged { value in
+                        guard isEnabled, !cancelledContact else { return }
                         fromActivate = false
                         press(loudness(at: value.startLocation.y, of: length))
                     }
@@ -654,7 +670,13 @@ private struct PlayKey: View {
             )
             // The safety net for a touch the system cancels: no `onEnded` comes, the state resets.
             .onChange(of: touching) { _, isDown in
-                if !isDown { release() }
+                if !isDown { cancelledContact = false; release() }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled {
+                    cancelledContact = touching
+                    release()
+                }
             }
             .onDisappear { release() }
             .accessibilityLabel(spokenName)
@@ -760,12 +782,14 @@ private struct PlayKey: View {
     /// VoiceOver's activate: a short note, since there is no finger to lift — and no place on the
     /// key, so it plays the one loudness — unless a finger took it over meanwhile.
     private func strike() {
-        guard struck == nil else { return }
+        guard isEnabled, !cancelledContact, struck == nil else { return }
         press(TouchVelocity.unplaced)
+        activation &+= 1
+        let thisStrike = activation
         fromActivate = true
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(300))
-            guard fromActivate else { return }
+            guard fromActivate, activation == thisStrike else { return }
             release()
         }
     }

@@ -29,6 +29,48 @@ public struct LiveKeys: Sendable {
     /// The source the calls without one use.
     public static let defaultSource: UInt8 = 0
 
+    /// CoreMIDI's connection context carries an endpoint's 32-bit identity plus the
+    /// app's flag in bit 40 or 41. Keep the chosen monitor number in unused bits
+    /// 32...34. Restore the original identifier before clock, scene, MPE and UMP use.
+    public struct PortTag: Sendable {
+        public let encoded: UInt
+
+        public init(encoded: UInt) { self.encoded = encoded }
+        public var identifier: UInt { encoded & ~(UInt(7) << 32) }
+        public var source: UInt8 { UInt8((encoded >> 32) & 7) }
+
+        /// Main thread, once per connection. Reserve zero for the screen. A full table
+        /// cannot accept another port: sharing a slot lets either disconnect release
+        /// the other port's keys, sustain and bend. Retry after a slot becomes free.
+        public init?(identifier: UInt, occupied: some Sequence<UInt8>) {
+            let capacity = LiveKeys.sourceCapacity - 1
+            let preferred = Int(identifier % UInt(capacity))
+            var used: UInt8 = 0
+            for number in occupied { used |= 1 << number }
+            for offset in 0..<capacity {
+                let candidate = 1 + (preferred + offset) % capacity
+                if used & (1 << candidate) == 0 {
+                    encoded = (identifier & ~(UInt(7) << 32)) | (UInt(candidate) << 32)
+                    return
+                }
+            }
+            return nil
+        }
+
+        /// Main-thread status for the current scan. Keep device names out of announcements.
+        public static func warning(waiting: Int, failed: Int) -> String? {
+            var lines: [String] = []
+            if waiting > 0 {
+                let count = waiting == 1 ? "1 input waiting" : "\(waiting) inputs waiting"
+                lines.append("Live MIDI limit \(LiveKeys.sourceCapacity - 1). \(count). Disconnect an unused input.")
+            }
+            if failed > 0 {
+                lines.append(failed == 1 ? "1 MIDI input failed to connect." : "\(failed) MIDI inputs failed to connect.")
+            }
+            return lines.isEmpty ? nil : lines.joined(separator: " ")
+        }
+    }
+
     /// One note to send.
     public struct Message: Equatable, Sendable {
         public let slot: Int

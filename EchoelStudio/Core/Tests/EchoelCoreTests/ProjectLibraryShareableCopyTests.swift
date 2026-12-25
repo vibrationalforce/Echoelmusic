@@ -2,6 +2,51 @@ import XCTest
 @testable import EchoelCore
 
 final class ProjectLibraryShareableCopyTests: XCTestCase {
+    func testMediaFolderCannotBeSharedOrDisplaceTheLastExport() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let library = ProjectLibrary(directory: root)
+        let source = library.newURL(for: "Original")
+        let target = library.newURL(for: "Previous")
+        let old = Project(name: "Previous")
+        try library.write(old, to: target)
+        let oldID = try XCTUnwrap(ProjectLibrary.identity(of: target))
+        let item = MediaFile(name: "Take", path: "Media/take.wav", frameCount: 48, sampleRate: 48_000)
+        let song = Project(name: "Original", media: [item])
+        try library.write(song, to: source)
+        let folder = try XCTUnwrap(item.url(in: source))
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let privateFile = folder.appendingPathComponent("unrelated.caf")
+        try Data([1, 2, 3]).write(to: privateFile)
+        XCTAssertThrowsError(try ProjectLibrary.shareableCopy(of: song, mediaIn: source, at: target))
+        XCTAssertEqual(ProjectLibrary.identity(of: target), oldID)
+        XCTAssertEqual(try library.read(target), old)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: target.path), [ProjectLibrary.documentName])
+        XCTAssertEqual(try Data(contentsOf: privateFile), Data([1, 2, 3]))
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: root.path).count, 2)
+    }
+
+    func testShareRefusesAnOverlappingPackageAndKeepsSourceAndPreviousSave() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let library = ProjectLibrary(directory: root.appendingPathComponent("Container.echoel"))
+        let source = library.newURL(for: "Original")
+        let song = Project(name: "Original", tempo: 117)
+        try library.write(Project(name: "Original", tempo: 98), to: source)
+        try library.write(song, to: source)
+        let previous = source.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let bytes = try Data(contentsOf: previous)
+        let nested = source.appendingPathComponent("Inside.echoel")
+        for target in [source, nested, library.directory] {
+            XCTAssertThrowsError(try ProjectLibrary.shareableCopy(of: song, mediaIn: source, at: target))
+            XCTAssertEqual(try library.read(source), song)
+            XCTAssertEqual(try Data(contentsOf: previous), bytes)
+        }
+        XCTAssertFalse(files.fileExists(atPath: nested.path))
+    }
+
     func testSharingAgainReportsLostMediaAndReopensWithoutTheSourcePackage() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)

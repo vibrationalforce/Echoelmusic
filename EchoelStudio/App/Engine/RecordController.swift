@@ -466,7 +466,8 @@ final class RecordController {
             || WorldKit.isExpressive(track: held, in: store.project)
         var passes = LoopRecording.midiPasses(events, from: start, to: loop.end, wraps: loop.wraps, loop: loop.loop,
                                               latency: latency, time: time, meter: meter, videoPads: expressivePads,
-                                              hostedInstrument: held.instrument.device == .plugin)
+                                              hostedInstrument: held.instrument.device == .plugin,
+                                              builtInSynth: held.instrument.device == .synth)
         guard !passes.isEmpty else { return }
         if passes.count > 1, let span = loop.loop {
             passes = LoopRecording.newest(passes, room: LoopRecording.room(on: held, in: store.project, over: span))

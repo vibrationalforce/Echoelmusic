@@ -11,6 +11,7 @@ differ. Stdlib only, deterministic output (sorted counts, fixed column order).
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -35,6 +36,19 @@ def _cell(text: object) -> str:
 
 def _counts(rows: list[dict], key) -> list[tuple[str, int]]:
     return sorted(Counter(key(r) for r in rows).items())
+
+
+def evidence_link(ref: str, pins: dict) -> str:
+    """Keep the evidence label. A suffix identifies an audit slice of the same PR."""
+    sha = pins.get(ref) if isinstance(ref, str) and isinstance(pins, dict) else None
+    if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
+        raise ValueError(f"unpinned evidence_ref {ref!r}")
+    if ref == "main":
+        return ref
+    match = re.fullmatch(r"pr([1-9][0-9]*)(?:[A-Za-z][A-Za-z0-9]*)?", ref)
+    if not match:
+        raise ValueError(f"invalid evidence_ref {ref!r}")
+    return f"[{ref}](https://github.com/vibrationalforce/Echoelmusic/pull/{match[1]})"
 
 
 def render(data: dict) -> str:
@@ -124,8 +138,7 @@ def render(data: dict) -> str:
                 continue
             d = r["dimensions"]
             ref = r["evidence_ref"]
-            src = f"[{ref}](https://github.com/vibrationalforce/Echoelmusic/pull/{ref[2:]})" \
-                if ref.startswith("pr") else ref
+            src = evidence_link(ref, data["provenance_refs"])
             add(f"| {r['id']} | **{_cell(r['feature'])}** — {_cell(r['musician_action'])} | "
                 + " | ".join(f"`{d[k]['state']}`" for k, _ in DIMENSIONS)
                 + f" | `{r['status']}` | {src} |")

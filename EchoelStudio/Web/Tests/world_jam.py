@@ -48,6 +48,29 @@ PROBE = """
     return connect.call(this, target, ...args);
   };
   const send = RTCDataChannel.prototype.send;
+  const start = OscillatorNode.prototype.start;
+  window.scheduledPads = 0;
+  OscillatorNode.prototype.start = function(when) {
+    if (this.type === "triangle" && when > this.context.currentTime + 0.5) scheduledPads++;
+    return start.apply(this, arguments);
+  };
+  window.padArrivals = 0;
+  const watch = channel => channel.addEventListener("message", e => {
+    if (typeof e.data === "string" && JSON.parse(e.data).type === "pad") padArrivals++;
+  });
+  const create = rtc.prototype.createDataChannel;
+  rtc.prototype.createDataChannel = function() {
+    const channel = create.apply(this, arguments);
+    watch(channel);
+    return channel;
+  };
+  const remote = RTCPeerConnection;
+  window.RTCPeerConnection = class extends remote {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener("datachannel", event => watch(event.channel));
+    }
+  };
   window.noteDelay = 0;
   window.packets = [];
   RTCDataChannel.prototype.send = function(data) {
@@ -174,6 +197,9 @@ async def test(options, url, microphone):
             }""")
             if options.turn:
                 assert candidates == ["relay", "relay"], candidates
+            else:
+                for page in pages:
+                    assert await page.evaluate("pcs[0].getConfiguration().iceServers.length === 0")
             await check_diagnostics(host, bool(options.turn))
             for page in pages:
                 await page.click("#r-start")
@@ -219,6 +245,26 @@ async def test(options, url, microphone):
             await host.keyboard.press("Space")
             await guest.wait_for_function("document.querySelector('#timing').textContent.includes('skipped 1')")
             assert not await guest.evaluate("sounding.length")
+            # One scheduled strike and one still in transit must both stay quiet
+            # across a receiver pause. Require actual delivery and a fresh control.
+            await guest.evaluate("padArrivals = scheduledPads = sounding.length = 0")
+            await host.evaluate("window.noteDelay = 0")
+            await host.locator('[data-key="3"]').click()
+            await guest.wait_for_function("scheduledPads === 1 && padArrivals === 1", timeout=2500)
+            await host.evaluate("window.noteDelay = 850")
+            await host.locator('[data-key="2"]').click()
+            await guest.evaluate("window.dispatchEvent(new Event('echoelInactive'))")
+            await guest.wait_for_timeout(160)
+            await guest.evaluate("window.dispatchEvent(new Event('echoelActive'))")
+            assert await guest.evaluate("padArrivals === 1")
+            await guest.wait_for_function("padArrivals === 2", timeout=3000)
+            await guest.wait_for_timeout(1900)
+            assert await guest.evaluate("scheduledPads === 1 && sounding.length === 0")
+            await host.evaluate("window.noteDelay = 0")
+            await host.locator('[data-key="5"]').click()
+            await guest.wait_for_function("padArrivals === 3 && scheduledPads === 2 && sounding.length > 0", timeout=5000)
+            print("Receiver pause: scheduled and delayed strikes muted, new strike rendered", flush=True)
+            await guest.wait_for_timeout(350)
             await host.click("#click")
             assert await host.locator("#click").get_attribute("aria-pressed") == "true"
             await host.click("#click")

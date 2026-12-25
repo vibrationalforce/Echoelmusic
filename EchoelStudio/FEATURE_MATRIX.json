@@ -4976,7 +4976,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1774, App/Views/StudioView.swift:1784",
+        "found": "door=App/Views/StudioView.swift:1823, App/Views/StudioView.swift:1833",
         "remaining": "Resolve import of the exported files not observed"
       },
       "dimensions": {
@@ -6599,7 +6599,7 @@
       "entry_pin": {
         "verdict": "NOT_FOUND",
         "tree": "pr601",
-        "found": "door=App/Views/StudioView.swift:1641 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false",
+        "found": "door=App/Views/StudioView.swift:1657 lists the plugins; Buy and Restore Purchases sit inside if sale.isOn and never show while PluginUnlock.isOnSale is false",
         "remaining": "not on sale"
       },
       "id": "ST-133",
@@ -6844,7 +6844,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:716, App/Views/StudioView.swift:745",
+        "found": "door=App/Views/StudioView.swift:737, App/Views/StudioView.swift:766",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-138",
@@ -6893,7 +6893,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1609, App/Views/TempoCalculatorView.swift:126",
+        "found": "door=App/Views/StudioView.swift:1641, App/Views/TempoCalculatorView.swift:126",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-139",
@@ -6991,7 +6991,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1635",
+        "found": "door=App/Views/StudioView.swift:1667",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-141",
@@ -7049,7 +7049,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1626",
+        "found": "door=App/Views/StudioView.swift:1658",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-142",
@@ -7098,7 +7098,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1629",
+        "found": "door=App/Views/StudioView.swift:1661",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-143",
@@ -7164,7 +7164,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1859, App/Views/StudioView.swift:1866",
+        "found": "door=App/Views/StudioView.swift:1908, App/Views/StudioView.swift:1915",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-144",
@@ -7213,7 +7213,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1611, App/Views/KeyFinderView.swift:67",
+        "found": "door=App/Views/StudioView.swift:1643, App/Views/KeyFinderView.swift:67",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-145",
@@ -7360,7 +7360,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:672, App/Views/ClipEditorView.swift:900",
+        "found": "door=App/Views/ClipEditorView.swift:664, App/Views/ClipEditorView.swift:892",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-148",
@@ -7458,7 +7458,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr631Genesis",
-        "found": "door=App/Views/StudioView.swift:634",
+        "found": "door=App/Views/StudioView.swift:655",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-150",
@@ -7507,7 +7507,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:2007, App/Views/TimecodeMenu.swift:60",
+        "found": "door=App/Views/StudioView.swift:2056, App/Views/TimecodeMenu.swift:60",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-151",
@@ -7556,7 +7556,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:2027, App/Views/StudioView.swift:2040",
+        "found": "door=App/Views/StudioView.swift:2076, App/Views/StudioView.swift:2089",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-152",
@@ -7605,7 +7605,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:2091",
+        "found": "door=App/Views/StudioView.swift:2140",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-153",
@@ -7752,7 +7752,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:687",
+        "found": "door=App/Views/StudioView.swift:708",
         "remaining": "Loop toggle plus Record; path to store.perform and its tests not traced"
       },
       "id": "ST-156",
@@ -8095,7 +8095,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:265, App/Views/MediaBrowserView.swift:93",
+        "found": "door=App/Views/MediaBrowserView.swift:271, App/Views/MediaBrowserView.swift:93",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-163",
@@ -8144,7 +8144,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/MediaBrowserView.swift:512, App/Views/SoundPanel.swift:188, App/Views/SoundPanel.swift:465",
+        "found": "door=App/Views/MediaBrowserView.swift:523, App/Views/SoundPanel.swift:188, App/Views/SoundPanel.swift:465",
         "remaining": "SamplerFileChoiceTests covers destination validation. PreviewPlayerTests covers offline playback. Actual Files access and the complete route require an Apple build and iPhone."
       },
       "id": "ST-164",
@@ -8504,7 +8504,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1745",
+        "found": "door=App/Views/StudioView.swift:1794",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-171",
@@ -8651,7 +8651,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1784",
+        "found": "door=App/Views/StudioView.swift:1833",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-174",
@@ -8700,7 +8700,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1803, App/Views/StudioView.swift:1807",
+        "found": "door=App/Views/StudioView.swift:1852, App/Views/StudioView.swift:1856",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-175",
@@ -8749,7 +8749,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1563, App/Views/StudioView.swift:1571",
+        "found": "door=App/Views/StudioView.swift:1595, App/Views/StudioView.swift:1603",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-176",
@@ -8945,7 +8945,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "performanceControls",
-        "found": "door=App/Views/StudioView.swift:1677",
+        "found": "door=App/Views/StudioView.swift:1709",
         "remaining": "path and LearnGuideTests not traced to this door"
       },
       "id": "ST-180",
@@ -9043,7 +9043,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:638, App/Views/ClipEditorView.swift:1462",
+        "found": "door=App/Views/ClipEditorView.swift:630, App/Views/ClipEditorView.swift:1454",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-182",

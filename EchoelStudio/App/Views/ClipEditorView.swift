@@ -61,17 +61,9 @@ struct ClipEditorView: View {
     /// The jam's host pressed Play and waits for the next bar line: Stop calls the start off.
     private var countsIn: Bool { jam?.startIsPending == true }
 
-    /// Play and Stop as at the transport: with phones in a jam this phone hosts, Play waits for
-    /// the jam's next bar line, so everyone starts together.
+    /// Use the same stalled-audio recovery and jam semantics as the transport.
     private func playOrStop() {
-        if countsIn {
-            jam?.cancelPendingStart()
-        } else if engine.isPlaying {
-            // A running take ends with the song, as at the transport's Stop.
-            Task { await recording.stopTransport() }
-        } else if jam?.playOnTheNextBar() != true {
-            engine.play()
-        }
+        PlayStopKey.press(engine: engine, recording: recording, jam: jam)
     }
 
     var body: some View {
@@ -89,8 +81,8 @@ struct ClipEditorView: View {
                     ClipCompositionView(target: target, audition: compositionAudition)
                 }
         }
-        // VoiceOver's Magic Tap does what the editor's Play does, while audio runs.
-        .accessibilityAction(.magicTap) { if engine.isRunning { playOrStop() } }
+        // VoiceOver's Magic Tap can also restart a stalled engine.
+        .accessibilityAction(.magicTap) { playOrStop() }
         .onChange(of: track.flatMap { editedClip($0)?.id }) { _, _ in
             rollSelection.removeAll()
             stepSelection = nil
@@ -140,11 +132,11 @@ struct ClipEditorView: View {
             Button {
                 playOrStop()
             } label: {
-                Image(systemName: engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
+                Image(systemName: engine.isStalled ? "arrow.clockwise" : engine.isPlaying || countsIn ? "stop.fill" : "play.fill")
             }
-            .accessibilityLabel(engine.isPlaying || countsIn ? "Stop" : "Play")
+            .accessibilityLabel(engine.isStalled ? "Restart Audio" : engine.isPlaying || countsIn ? "Stop" : "Play")
             .accessibilityValue(countsIn ? "Starts on the next bar" : "")
-            .disabled(!engine.isRunning)
+            .disabled(!engine.isRunning && !engine.isStalled)
         }
         // Undo and Redo in the editor itself (audit A3 #1): before, a wrong drag here was
         // undone only after closing the editor.

@@ -34,6 +34,7 @@ final class DocumentController {
     /// How loud the open song's last WAV export came out — and, brought to a loudness, how loud the
     /// mix was before — for the status line; nil before one.
     private(set) var lastExportLoudness: MixLoudness.Report?
+    var lastWAVIsSilent: Bool { lastExportLoudness?.truePeak == LoudnessMeter.silent }
     /// The export just finished and nothing has played since. Then its loudness shows under a
     /// standing error or notice; an older one only when nothing else stands, so a message never
     /// hides the result of the export the user just made (review 2026-10-21).
@@ -111,6 +112,12 @@ final class DocumentController {
     /// When the oldest change the disk does not hold yet arrived (`autosaveLongest`).
     @ObservationIgnored private var firstUnsavedChange: ContinuousClock.Instant?
     @ObservationIgnored private var savedProject: Project?
+    @ObservationIgnored private var oversizeRecovery: ProjectLibrary.OversizeRecovery?
+    @ObservationIgnored private var recoveryTask: Task<Void, Never>?
+    @ObservationIgnored private var recoveryPerformances: [(LiveRouter.OriginalRecordings, ClipID)] = []
+    #if canImport(UIKit)
+    @ObservationIgnored private var recoveryBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    #endif
     /// The open song is the starter a launch opened and has not been written yet, so nothing on
     /// disk holds its name.
     @ObservationIgnored private var isUnwritten = false
@@ -659,8 +666,9 @@ final class DocumentController {
             if another { anotherSongOpened() }
             packageIdentity = ProjectLibrary.identity(of: url)
             // Opening a fallback is not an edit. Leaving without changes must not rewrite
-            // an unreadable primary. The first changed save preserves it in the package.
+            // an unreadable primary. Oversized documents may be from a newer build.
             savedProject = project
+            oversizeRecovery = found.oversizeRecovery
             isUnwritten = false
             starterMadeFolder = false
             // A move the open song still owes is still true; another song's went with `moveSettled`.
@@ -670,8 +678,10 @@ final class DocumentController {
             if found.fromPrevious {
                 let name = url.deletingPathExtension().lastPathComponent
                 log.error("the document did not open — opened the copy one save back")
-                lastError = [failedMoveLine, "\(name) could not be read. Echoelmusic opened the previous save. The original stays in the song folder.",
-                             project.newerBuildNotice]
+                let notice = found.oversizeRecovery == nil
+                    ? "\(name) could not be read. Echoelmusic opened the previous save. The original stays in the song folder."
+                    : "\(name) is too large to open. You are editing the previous save. Changes will be saved as a separate song."
+                lastError = [failedMoveLine, notice, project.newerBuildNotice]
                     .compactMap { $0 }.joined(separator: " ")
             }
             logOpenedSong(project)
@@ -739,6 +749,7 @@ final class DocumentController {
     private func mayLeaveSong(for next: String?) -> Bool {
         beforeLeavingSong?()
         guard saveNow() else {
+            if recoveryTask != nil || oversizeRecovery != nil { return false }
             let open = currentURL?.deletingPathExtension().lastPathComponent ?? "the open song"
             if next == open {
                 saveError = "Could not save \(open). Your changes are still open."
@@ -784,6 +795,71 @@ final class DocumentController {
         log.info("the starter's name was taken meanwhile; it moves to another")
     }
 
+    /// A recovered song owns no writable files until it has its own complete package.
+    /// Keep saveNow synchronous and report an outstanding write while copying off the
+    /// main actor. Leaving or reopening must wait, even if an Undo reverted the edit.
+    private func ensureRecoveryCopy() -> Bool {
+        guard let recovery = oversizeRecovery else { return true }
+        guard recoveryTask == nil else { return false }
+        guard followMovedPackage() == nil, let source = currentURL else {
+            saveError = "Return the original song to the library to save your recovered changes."
+            return false
+        }
+        let project = store.project, destination = library
+        saveError = "Saving a separate song with all its files. Wait for the copy, then try again."
+        #if canImport(UIKit)
+        recoveryBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Save recovered song") { [weak self] in
+            MainActor.assumeIsolated { self?.endRecoveryBackgroundTime() }
+        }
+        #endif
+        recoveryTask = Task {
+            defer { endRecoveryBackgroundTime() }
+            do {
+                let (copy, identity) = try await Task.detached(priority: .userInitiated) {
+                    try destination.saveRecoveredCopy(project, from: source, after: recovery)
+                }.value
+                // Use the identity captured before publication. Files can replace a
+                // path while this completion is waiting for the main actor.
+                guard ProjectLibrary.identity(of: copy) == identity else { throw CocoaError(.fileWriteUnknown) }
+                recoveryTask = nil
+                oversizeRecovery = nil
+                packageIdentity = identity
+                fileName.opened(named: project.name)
+                moveSettled()
+                savedProject = project
+                saveError = nil
+                packageMoved(from: currentURL ?? source, to: copy)
+                let name = copy.deletingPathExtension().lastPathComponent
+                let notice = "Saved a separate song as \(name). The original is unchanged."
+                lastError = [notice, project.newerBuildNotice].compactMap { $0 }.joined(separator: " ")
+                // Edits can continue while the first snapshot is in flight.
+                if store.project != project { saveNow() }
+                let performances = recoveryPerformances
+                recoveryPerformances.removeAll()
+                for (original, clip) in performances where store.project.clip(clip) != nil {
+                    keepMPEPerformance(original, clip: clip)
+                }
+            } catch {
+                recoveryTask = nil
+                log.error("recovery copy failed — \(error.localizedDescription, privacy: .private)")
+                saveError = "Could not copy the whole song. Your changes are still open. Check free space and the original files, then try saving again."
+            }
+        }
+        return false
+    }
+
+    private func endRecoveryBackgroundTime() {
+        #if canImport(UIKit)
+        guard recoveryBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(recoveryBackgroundTask)
+        recoveryBackgroundTask = .invalid
+        #endif
+    }
+
+    func recoverySettled() async {
+        await recoveryTask?.value
+    }
+
     /// Writes the open song now if it changed since the last write. False when it could not.
     @discardableResult
     func saveNow() -> Bool {
@@ -792,6 +868,7 @@ final class DocumentController {
         // A write that fails starts the wait again too, so a failing disk is tried every
         // `autosaveLongest`, not at every change.
         firstUnsavedChange = nil
+        guard recoveryTask == nil else { return false }
         // Before the check below: a rename written while the package was busy still has to move
         // it, though nothing is left to write; and audio still at a free name moves in.
         followRenamedSong()
@@ -801,6 +878,7 @@ final class DocumentController {
             saveError = nil
             return true
         }
+        if oversizeRecovery != nil { return ensureRecoveryCopy() }
         starterKeepsItsOwnPackage()
         let gone = followMovedPackage() ?? nameTakenFrom
         guard let url = currentURL else { return true }
@@ -871,6 +949,7 @@ final class DocumentController {
     /// work on the package ends. A move that fails leaves the package where it is, says so once,
     /// and is tried again at the next write.
     private func followRenamedSong() {
+        guard oversizeRecovery == nil else { return }
         let name = store.project.name
         // Nothing owed — the move went through, or an Undo took the name back.
         guard fileName.isDue(for: name) else {
@@ -960,6 +1039,7 @@ final class DocumentController {
             packageMoved(from: url, to: moved)
             return nil
         case .nameTaken(let free):
+            guard oversizeRecovery == nil else { return name }
             log.info("another song took the open song's name outside; it is written under a free one")
             packageMoved(from: url, to: free)
             // The song's own package is gone and the free name has never held it: the next write
@@ -1087,6 +1167,17 @@ final class DocumentController {
         lastError = rest.isEmpty ? nil : rest
     }
 
+    /// Keep a file that a share sheet already owns intact even if a later
+    /// export of the same song fails, is cancelled, or produces silence.
+    private static func newShareDirectory() throws -> URL {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        return directory
+    }
+
     /// Renders the open song to a 24-bit WAV in a temporary folder, off the main thread,
     /// and returns its URL for the share sheet. Plugins play from fresh copies loaded with the
     /// settings they have right now; one that cannot load is named in `lastError` and left out.
@@ -1105,11 +1196,27 @@ final class DocumentController {
             isExporting = false
             followRenamedSong()
         }
-        switch await renderMix(plugins: plugins, loudness: loudness, headphoneSpatial: headphoneSpatial, measuresSections: true) {
+        guard let directory = try? Self.newShareDirectory() else {
+            lastExportIsNews = false
+            lastError = "Could not prepare the WAV export. Check the free space and try again."
+            return nil
+        }
+        var keep = false
+        defer { if !keep { try? FileManager.default.removeItem(at: directory) } }
+        switch await renderMix(plugins: plugins, loudness: loudness, headphoneSpatial: headphoneSpatial,
+                               measuresSections: true, shareDirectory: directory) {
         case .rendered(let file, let report, let without, _):
+            keep = true
             lastExportLoudness = report
             lastExportIsNews = true
-            lastError = without
+            // A valid silent reference can be intentional. Keep the file and all
+            // existing warnings, but tell the musician before they share it.
+            if lastWAVIsSilent {
+                let warning = "The exported WAV is silent. Check mute, solo, routing and media before sharing."
+                lastError = [without, warning].compactMap { $0 }.joined(separator: " ")
+            } else {
+                lastError = without
+            }
             return file
         case .silent(let why, _):
             lastExportIsNews = false
@@ -1169,7 +1276,7 @@ final class DocumentController {
     /// stretch between the song's markers; a failure there leaves the sections out and never the export.
     private func renderMix(plugins: PluginHost, loudness: ExportLoudness, headphoneSpatial: Bool,
                            measuresSections: Bool = false, approvedProject: Project? = nil,
-                           forStereoMovie: Bool = false) async -> MixRender {
+                           forStereoMovie: Bool = false, shareDirectory: URL? = nil) async -> MixRender {
         let rate = 48_000.0
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
@@ -1197,9 +1304,9 @@ final class DocumentController {
 #endif
         let offline = await plugins.offlineUnits(for: project, sampleRate: rate)
         let name = ProjectLibrary.safeFileName(for: headphoneSpatial ? "\(songName) (Headphone Spatial)" : songName)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        // A movie's temporary mix must never replace a standalone WAV waiting in a share sheet.
-        let url = folder.appendingPathComponent(forStereoMovie || approvedProject != nil ? UUID().uuidString : name)
+        let folder = shareDirectory ?? FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+        // Movie mixes are private scratch files, including the Field alpha export.
+        let url = folder.appendingPathComponent(shareDirectory == nil ? UUID().uuidString : name)
             .appendingPathExtension("wav")
         // With a target, the render's own file sits beside the export until it is brought there.
         let renderFile = !loudness.changesMix ? url : folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
@@ -1346,8 +1453,14 @@ final class DocumentController {
         }
         // A stem left by an earlier export of a track that is gone must not ride along.
         let name = ProjectLibrary.safeFileName(for: songName)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-            .appendingPathComponent(name + (forREAPER ? " REAPER" : " Stems"), isDirectory: true)
+        guard let directory = try? Self.newShareDirectory() else {
+            lastExportIsNews = false
+            lastError = "Could not prepare the stem export. Check the free space and try again."
+            return nil
+        }
+        var keep = false
+        defer { if !keep { try? FileManager.default.removeItem(at: directory) } }
+        let folder = directory.appendingPathComponent(name + (forREAPER ? " REAPER" : " Stems"), isDirectory: true)
         // The float files the stems render to first, until the set's one gain is known.
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
             .appendingPathComponent("Stems " + UUID().uuidString, isDirectory: true)
@@ -1366,8 +1479,7 @@ final class DocumentController {
                     throw WAVWriter.WriteError.tooLong
                 }
                 let files = FileManager.default
-                if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
-                try files.createDirectory(at: folder, withIntermediateDirectories: true)
+                try files.createDirectory(at: folder, withIntermediateDirectories: false)
                 try files.createDirectory(at: scratch, withIntermediateDirectories: true)
                 let length = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
                                                   effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }, masterEffects: measuring.preMaster) { _, _, _ in }
@@ -1444,8 +1556,8 @@ final class DocumentController {
             }
         }
         // Half a set of stems is no export: what was written goes, whatever stopped it.
+        guard !Task.isCancelled else { return nil }
         guard exportedSong == songsOpened, case .success = outcome else {
-            try? FileManager.default.removeItem(at: folder)
             guard exportedSong == songsOpened else { return exportStopped(songName) }
             if case .failure(let error) = outcome {
                 log.error("stem export failed — \(error.localizedDescription, privacy: .private)")
@@ -1474,6 +1586,7 @@ final class DocumentController {
                          + " so none peaks above −1 dBTP; their balance is unchanged.")
         }
         lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
+        keep = true
         return folder
     }
 
@@ -1943,6 +2056,8 @@ final class DocumentController {
     /// Another song is open: the loudness line and the launch note spoke of the one before it.
     private func anotherSongOpened() {
         songsOpened &+= 1
+        oversizeRecovery = nil
+        recoveryPerformances.removeAll()
         sessionStart = nil
         packageIdentity = nil
         nameTakenFrom = nil
@@ -2011,6 +2126,11 @@ final class DocumentController {
     }
 
     func keepMPEPerformance(_ original: LiveRouter.OriginalRecordings, clip: ClipID) {
+        if oversizeRecovery != nil {
+            recoveryPerformances.append((original, clip))
+            _ = ensureRecoveryCopy()
+            return
+        }
         for format in MPEPerformance.Format.allCases {
             do {
                 let data = switch format {
@@ -2028,8 +2148,14 @@ final class DocumentController {
     }
 
     func saveMPEVariation(_ edit: MPEPointEdit, voice: Int, point: Int, value: Int, track: TrackID,
-                          source: Clip, sourceURL: URL) throws {
-        guard saveNow(), let package = currentURL, originalMPEFile(source.id) == sourceURL else {
+                          source: Clip, sourceSong: Int) async throws {
+        // A recovery copy changes the URL while this editor still owns the same song.
+        // The variation writer checks the exact clip and MIDI bytes again in that copy.
+        guard sourceSong == songsOpened else { throw MPEPointEdit.SaveError.changed }
+        if !ensureRecoveryCopy() { await recoverySettled() }
+        guard sourceSong == songsOpened, oversizeRecovery == nil, saveNow(),
+              let package = currentURL, let packageIdentity,
+              ProjectLibrary.identity(of: package) == packageIdentity else {
             throw MPEPointEdit.SaveError.changed
         }
         let id = try edit.saveVariation(voiceID: voice, pointID: point, value: value, track: track, source: source,
@@ -2540,6 +2666,10 @@ final class DocumentController {
             }
         }.value
         guard songsOpened == song else { return nil }
+        if case .success = result, !ensureRecoveryCopy() {
+            await recoverySettled()
+            guard songsOpened == song, oversizeRecovery == nil else { return nil }
+        }
         starterKeepsItsOwnPackage()
         followMovedPackage()
         guard let here = currentURL else { return nil }
@@ -2904,8 +3034,9 @@ final class DocumentController {
             return nil
         }
         followMovedPackage()
-        guard let package = currentURL else { return nil }
         let song = songsOpened
+        if !ensureRecoveryCopy() { await recoverySettled() }
+        guard songsOpened == song, oversizeRecovery == nil, !isImporting, let package = currentURL else { return nil }
         if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }   // the import below makes it
         let id = MediaID()
         isImporting = true
@@ -3212,7 +3343,7 @@ final class DocumentController {
         // A package renamed in Files while both apps stay in front is followed here too, or the
         // take would make the old name again beside it (review 2026-10-23).
         followMovedPackage()
-        guard let package = currentURL else { return nil }
+        guard ensureRecoveryCopy(), let package = currentURL else { return nil }
         let id = MediaID()
         let path = "\(MediaFile.directory)/\(id).\(fileExtension)"
         guard let url = MediaFile(id: id, name: "Take", path: path, frameCount: 1, sampleRate: 1).url(in: package) else {
@@ -4057,7 +4188,7 @@ extension DocumentController {
         }
         starterKeepsItsOwnPackage()
         followMovedPackage()
-        guard let package = currentURL else { throw FilmDirectorError.changed }
+        guard ensureRecoveryCopy(), let package = currentURL else { throw FilmDirectorError.changed }
         var moved: [URL] = []
         do {
             if isUnwritten || awaitsFirstWriteAtFreeName { starterMadeFolder = true }

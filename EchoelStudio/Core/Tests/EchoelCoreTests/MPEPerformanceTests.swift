@@ -3,6 +3,29 @@ import XCTest
 @testable import EchoelCore
 
 final class MPEPerformanceTests: XCTestCase {
+    func testEveryFourteenBitBendSurvivesItsMemberChannelAndTimestamp() throws {
+        var capture = MPEPerformance()
+        capture.receive(source: 7, frame: 0, status: 0x91, 69, 100)
+        for value in 0..<16_384 {
+            let member = UInt8(1 + value % 15)
+            capture.receive(source: 7, frame: Int64(value * 25), status: 0xE0 | member,
+                            UInt8(value & 127), UInt8(value >> 7))
+        }
+        let file = try XCTUnwrap(capture.file(from: 0, until: 409_600, sampleRate: 48_000))
+        let messages = try MPEPerformance.messages(in: file)
+        let bends = messages.filter { $0.status & 0xF0 == 0xE0 }
+        XCTAssertEqual(bends.count, 16_384)
+        for (expected, event) in bends.enumerated() {
+            let value = Int(event.first) | (Int(event.second) << 7)
+            guard event.tick == expected, value == expected, Int(event.status & 15) == 1 + expected % 15 else {
+                XCTFail("Altered bend, channel or timestamp at index \(expected)")
+                return
+            }
+        }
+        XCTAssertEqual(messages.last?.status, 0x81)
+        XCTAssertEqual(messages.last?.tick, 16_384)
+    }
+
     func testAnOversizedUnsignedTrackLengthIsRejectedOnNarrowAndWideTargets() throws {
         var capture = MPEPerformance()
         capture.receive(source: 1, frame: 0, status: 0x91, 60, 100)

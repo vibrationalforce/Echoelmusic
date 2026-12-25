@@ -217,7 +217,7 @@ struct StudioView: View {
     /// it is (W18, m17): the transport, the chosen view, the keys, the bar of views.
     private var studio: some View {
         VStack(spacing: 0) {
-            TransportBar(keysSwitch: surface.keysSwitch, showsMixerCameraHelp: surface == .mixer, chooseClickSound: { router.sheet = .clickSound })
+            studioTransport
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Transport")
                 // Return, comma and period: the locate keys, which have no button of their own.
@@ -256,6 +256,7 @@ struct StudioView: View {
             if surface == .instrument || (showsKeys && surface.takesKeys) {
                 Divider().overlay(Theme.Color.border)
                 PlayKeysView()
+                    .disabled(scenePhase != .active || fieldFullscreen || router.sheet != nil)
                     .contentShape(.interaction, Rectangle())
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Keys")
@@ -263,10 +264,29 @@ struct StudioView: View {
         }
         // Reserve the bar outside the editor and pads, above the number pad when open.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SurfaceBar(selection: Binding(get: { surface }, set: { surface = $0 }), arrangeOnly: $arrangeOnly)
+            SurfaceBar(selection: Binding<Surface>(get: { surface }, set: { surface = $0 }),
+                       arrangeOnly: $arrangeOnly, focusArrangement: { self.focusArrangement() })
                 .fixedSize(horizontal: false, vertical: true)
         }
         .numberPadHost()
+    }
+
+    private var studioTransport: TransportBar {
+        let showArrangement: (() -> Void)?
+        if arrangeOnly {
+            showArrangement = nil
+        } else {
+            showArrangement = { self.focusArrangement() }
+        }
+        return TransportBar(keysSwitch: surface.keysSwitch, showsMixerCameraHelp: surface == .mixer,
+                            chooseClickSound: { router.sheet = .clickSound },
+                            focusArrangement: showArrangement)
+    }
+
+    // A window-local action shared by the song menu, long press and VoiceOver.
+    private func focusArrangement() {
+        surface = .arrange
+        arrangeOnly = true
     }
 
     @ViewBuilder private func sheetContent(_ sheet: StudioSheet) -> some View {
@@ -433,6 +453,7 @@ struct TransportBar: View {
     var showsMixerCameraHelp = false
     /// Opens the file picker for the click's own sound, through the studio's one sheet slot.
     var chooseClickSound: () -> Void = {}
+    var focusArrangement: (() -> Void)? = nil
 
     /// The Keys switch as VoiceOver says it: its state where it decides, the reason where it does not.
     private var keysValue: String {
@@ -589,7 +610,7 @@ struct TransportBar: View {
     /// The song's menu as the row's one flexible part: no Spacer beside it, so its name keeps the
     /// room the row has and truncates only when the row has none. The slack is not a tap target.
     private var songMenu: some View {
-        SongMenu()
+        SongMenu(focusArrangement: focusArrangement)
             // Measured at one width whatever the song is called, so a name never picks the shape.
             .frame(idealWidth: Theme.Size.songMenuIdeal, maxWidth: .infinity, alignment: .leading)
     }
@@ -830,9 +851,9 @@ struct TransportBar: View {
             CountInLine()
             // "Loop Record · take N" while a take is cut into passes; its own leaf.
             LoopRecordLine()
-            // Hosting, following, or the host lost (W16); its own leaf too.
             LiveSetLine()
             MPCClockStatus()
+            MIDIInputStatus(detailed: false)
             JamStatusLine()
             messages
         }
@@ -861,7 +882,7 @@ struct TransportBar: View {
     /// clock — an export's step at most once a stem — so watching them is no hot state (Law 6).
     private var statusStrip: StatusStrip {
         StatusStrip(saveError: documents.saveError,
-                    audioError: engine.lastError,
+                    audioError: Self.notices(engine.lastError, midi.inputWarning),
                     documentError: documents.lastError,
                     notice: Self.notices(engine.notice, engine.plugins.notice),
                     learning: midi.isLearning ? learnLine : nil,
@@ -1499,6 +1520,7 @@ struct TempoField: View {
 
 /// The song's name, and the menu to start or open another. Songs save themselves.
 struct SongMenu: View {
+    var focusArrangement: (() -> Void)? = nil
     @Environment(NumberPadController.self) private var pad: NumberPadController?
     @Environment(FlowController.self) private var flow: FlowController?
     @Environment(ProjectStore.self) private var store
@@ -1519,10 +1541,20 @@ struct SongMenu: View {
     @AppStorage(RenderLoadLine.shownKey) private var showsRenderLoad = false
 
     nonisolated static let wavLoudnessKey = "export.wav.loudness"
+    private struct SilentExport {
+        let url: URL
+        let song: Int
+        let message: String
+    }
+    @State private var silentExport: SilentExport?
 
     var body: some View {
         Menu {
             Button("EchoelAI…", systemImage: "music.note.list") { router.sheet = .agent }
+            if let focusArrangement {
+                Button("Arrange Only", systemImage: "rectangle.expand.vertical", action: focusArrangement)
+                    .accessibilityIdentifier("studio.menuArrangeOnly")
+            }
             Section(StudioPlace.songSection.title) {
                 Menu(StudioPlace.newSong.title, systemImage: "plus") {
                     Button(BossaNovaSession.title, action: openBossaNova)
@@ -1649,7 +1681,7 @@ struct SongMenu: View {
                         let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
                         if let url = await documents.exportWAV(plugins: engine.plugins, loudness: wavLoudness) {
                             if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                            router.share(url)
+                            offerWAV(url)
                         }
                     }
                 }
@@ -1705,6 +1737,17 @@ struct SongMenu: View {
             .frame(minHeight: Theme.Size.touch)
             .contentShape(Rectangle())
         }
+        .accessibilityIdentifier("studio.songMenu")
+        .alert("Share a silent WAV?", isPresented: Binding(
+            get: { silentExport != nil },
+            set: { if !$0 { silentExport = nil } }
+        ), presenting: silentExport) { file in
+            Button("Cancel", role: .cancel) {}
+            Button("Share Anyway") {
+                guard documents.songsOpened == file.song else { return }
+                router.share(file.url)
+            }
+        } message: { file in Text(file.message) }
         .accessibilityLabel("Song \(documents.songTitle)")
         .accessibilityHint("Open EchoelAI, start or open a song, join a jam, choose body sources or lights, compose and export. Songs save automatically.")
         .onAppear { documents.refresh() }
@@ -1724,6 +1767,12 @@ struct SongMenu: View {
                 }
             }
         }
+    }
+
+    private func offerWAV(_ url: URL) {
+        guard documents.lastWAVIsSilent else { router.share(url); return }
+        silentExport = SilentExport(url: url, song: documents.songsOpened,
+                                    message: documents.lastError ?? "Check mute, solo, routing and media.")
     }
 
     private func shareStems(forREAPER: Bool) {
@@ -1748,7 +1797,7 @@ struct SongMenu: View {
                     if let url = await documents.exportWAV(plugins: engine.plugins, loudness: .off,
                                                            headphoneSpatial: true) {
                         if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                        router.share(url)
+                        offerWAV(url)
                     }
                 }
             }
@@ -1972,12 +2021,12 @@ struct SongMenu: View {
         writer.endGesture()
     }
 
-    /// Every MIDI entry in one submenu under Connect, where the other connections are (simplify
-    /// audit 2026-11-27, SIMP-5): before, five stood in Play and Sync and two in Connect. Clock out
-    /// and its offset, the clock to follow, MPE Out, MIDI 2.0, Network MIDI with its hosts, and
-    /// timecode — each off until chosen, each with the condition it had.
+    /// Connect keeps the MIDI controls together, including clock, expression, network and
+    /// timecode. Show individual waiting inputs here. The transport carries the summary
+    /// even when this menu is closed.
     private var midiMenu: some View {
         Menu("MIDI", systemImage: "pianokeys") {
+            MIDIInputStatus(detailed: true)
             MPCSyncMenu()
             Button("Ableton Link via MIDI…", systemImage: "link") { router.sheet = .linkClock }
             Menu("Send MIDI Clock", systemImage: "metronome") {
@@ -2233,12 +2282,19 @@ private struct SurfaceLayout: Layout {
 private struct SurfaceBar: View {
     @Binding var selection: StudioView.Surface
     @Binding var arrangeOnly: Bool
+    let focusArrangement: () -> Void
 
     private static var items: [StudioView.Surface] { [.instrument, .tracks, .arrange, .session, .mixer, .field, .cycles] }
 
     var body: some View {
         if arrangeOnly {
-            Button("Show All Views", systemImage: "square.grid.2x2") { arrangeOnly = false }
+            Button {
+                arrangeOnly = false
+            } label: {
+                Label("Show All Views", systemImage: "square.grid.2x2")
+                    .frame(maxWidth: .infinity, minHeight: SurfaceBarRows.target)
+                    .contentShape(.interaction, Rectangle())
+            }
                 .buttonStyle(ToolButtonStyle())
                 .accessibilityIdentifier("studio.showAllViews")
                 .accessibilityHint("Shows the view bar and restores preview windows. Playback continues.")
@@ -2247,11 +2303,6 @@ private struct SurfaceBar: View {
         } else {
             tabs
         }
-    }
-
-    private func focusArrangement() {
-        selection = .arrange
-        arrangeOnly = true
     }
 
     private var tabs: some View {
@@ -2264,7 +2315,7 @@ private struct SurfaceBar: View {
                             Button("Arrange Only", systemImage: "rectangle.expand.vertical") { focusArrangement() }
                                 .accessibilityIdentifier("studio.arrangeOnly")
                         }
-                        .accessibilityHint("Hold to hide the other views and preview windows.")
+                        .accessibilityHint("Hold or choose Arrange Only from the song menu to hide other views and previews.")
                         .accessibilityAction(named: "Arrange Only") { focusArrangement() }
                 } else {
                     // Arrange already has a long-press action. Give all other buttons the
@@ -2381,16 +2432,14 @@ private struct LocateKeys: View {
 @MainActor
 enum PlayStopKey {
     static func press(engine: AudioEngine, recording: RecordController, jam: JamSession?) {
-        if engine.isStalled {
-            engine.restartAudio()
-        } else if !engine.isRunning {
-            return
-        } else if jam?.startIsPending == true {
-            jam?.cancelPendingStart()
-        } else if engine.isPlaying {
-            Task { await recording.stopTransport() }
-        } else if jam?.playOnTheNextBar() != true {
-            engine.play()
+        switch ShortcutMap.TransportPress.action(stalled: engine.isStalled, running: engine.isRunning,
+                                                 pending: jam?.startIsPending == true, playing: engine.isPlaying) {
+        case .restart: engine.restartAudio()
+        case .unavailable: return
+        case .cancelPending: jam?.cancelPendingStart()
+        case .stop: Task { await recording.stopTransport() }
+        case .start:
+            if jam?.playOnTheNextBar() != true { engine.play() }
         }
     }
 }
@@ -2413,6 +2462,32 @@ extension ShortcutMap.Key {
         if command { held.insert(.command) }
         if shift { held.insert(.shift) }
         return held
+    }
+}
+
+/// The transport's existing StatusStrip joins this warning to any concurrent alerts.
+private struct MIDIInputStatus: View {
+    @Environment(MIDIInput.self) private var midi
+    let detailed: Bool
+
+    var body: some View {
+        if let warning = midi.inputWarning {
+            if detailed {
+                Text(warning)
+                ForEach(Array(midi.waitingInputs.enumerated()), id: \.offset) { _, name in
+                    Text("Waiting · \(name)")
+                }
+                ForEach(Array(midi.failedInputs.enumerated()), id: \.offset) { _, name in
+                    Text("Connection failed · \(name)")
+                }
+            } else {
+                Text(warning)
+                    .font(Theme.Font.caption)
+                    .foregroundStyle(Theme.Color.warning)
+                    .padding(.bottom, Theme.Space.xxs)
+                    .accessibilityIdentifier("studio.midiInputWarning")
+            }
+        }
     }
 }
 

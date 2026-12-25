@@ -187,6 +187,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.auv3
         PRODUCT_NAME: EchoelPlugins
+        # Match the containing app and its Swift packages in simulator UI tests.
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
         INFOPLIST_FILE: Plugins/AUv3/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1,2"

@@ -380,3 +380,109 @@ extension LoopRecordingTests {
         XCTAssertGreaterThan(amplitude(880), 0.001)
     }
 }
+
+extension LoopRecordingTests {
+    private func liveByte(_ frame: Int64, _ port: UInt8, _ status: UInt8, _ first: UInt8, _ second: UInt8) -> LoopRecording.Event {
+        .init(moment: .init(sample: frame, played: frame), status: status, data1: first, data2: second, source: port)
+    }
+
+    private func portLost(_ frame: Int64, _ port: UInt8) -> LoopRecording.Event {
+        .init(moment: .init(sample: frame, played: frame), status: 0, data1: 0, data2: 0,
+              noteControl: .videoPadDisconnect, source: port)
+    }
+
+    private func recordedPass(_ events: [LoopRecording.Event], synth: Bool = true) throws -> LoopRecording.MIDIPass {
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+                                              to: .init(sample: 48_000, played: 48_000), wraps: [],
+                                              loop: nil, latency: 0, time: time, meter: meter, builtInSynth: synth)
+        return try XCTUnwrap(passes.first)
+    }
+
+    func testSynthPortLossStoresTheHeardResetsAndKeepsTheOtherKeyThroughReopen() throws {
+        let events = [
+            liveByte(0, 5, 0x90, 60, 90), liveByte(500, 6, 0x91, 67, 80),
+            liveByte(1_000, 5, 0xB0, 64, 127), liveByte(2_000, 5, 0xE2, 1, 16),
+            liveByte(3_000, 5, 0xBF, 1, 100), liveByte(6_000, 5, 0x80, 60, 0),
+            portLost(8_000, 5), portLost(8_500, 5), liveByte(46_000, 6, 0x81, 67, 0)
+        ]
+        let pass = try recordedPass(events)
+        XCTAssertEqual(pass.controls.map(\.kind), [.controller(number: 64), .pitchBend, .controller(number: 1),
+                                                   .controller(number: 64), .pitchBend, .controller(number: 1)])
+        XCTAssertEqual(pass.controls.map(\.value), [127, 2_049, 100, 0, 8_192, 0])
+        XCTAssertEqual(pass.controls.map(\.start), [40, 80, 120, 320, 320, 320])
+        XCTAssertEqual(pass.notes.map(\.pitch), [60, 67])
+        XCTAssertEqual(pass.notes.map(\.length), [240, 1_820])
+        XCTAssertEqual(try recordedPass(events, synth: false).controls.map(\.value), [127, 2_049, 100])
+
+        var song = Project(tempo: 120)
+        let track = TrackID()
+        try Command.addTrack(id: track, name: "Synth", kind: .instrument, index: nil).apply(to: &song)
+        try apply(LoopRecording.midiCommands([pass], track: track, firstNumber: 1), to: &song)
+        let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+        let clip = try XCTUnwrap(reopened.track(track)?.clips.first)
+        XCTAssertEqual(clip.controls, pass.controls)
+        XCTAssertEqual(clip.notes, pass.notes)
+    }
+
+    func testSynthTakeKeepsAnotherPedalAndIndependentWheelOwners() throws {
+        let pass = try recordedPass([
+            liveByte(0, 3, 0x90, 60, 90), liveByte(100, 3, 0xB1, 64, 127),
+            liveByte(200, 5, 0xBF, 64, 64), liveByte(300, 3, 0xE1, 0, 16),
+            liveByte(400, 5, 0xE0, 1, 64), liveByte(500, 5, 0xB0, 1, 72),
+            liveByte(600, 3, 0xB0, 1, 25), liveByte(700, 7, 0xB0, 64, 0),
+            portLost(800, 3), portLost(900, 7), portLost(1_000, 5)
+        ])
+        XCTAssertEqual(pass.controls.map(\.value), [127, 64, 2_048, 8_193, 72, 25, 0, 0, 8_192])
+        XCTAssertEqual(pass.controls.map(\.start), [4, 8, 12, 16, 20, 24, 32, 40, 40])
+        XCTAssertEqual(pass.controls.suffix(3).map(\.kind), [.controller(number: 1), .controller(number: 64), .pitchBend])
+        XCTAssertEqual(pass.notes.first?.length, 1_920)
+    }
+
+    func testSynthTakeSuppressesTheFirstPedalUpAndDoesNotResetNeutralControlsAgain() throws {
+        let pass = try recordedPass([
+            liveByte(0, 4, 0x90, 69, 90), liveByte(100, 3, 0xB0, 64, 127),
+            liveByte(200, 4, 0xB0, 64, 127), liveByte(300, 4, 0xB0, 64, 0),
+            liveByte(400, 4, 0xB0, 1, 10), liveByte(500, 4, 0xE0, 0, 0),
+            liveByte(600, 3, 0xB0, 1, 0), liveByte(700, 3, 0xE0, 0, 64),
+            portLost(800, 4), portLost(900, 3)
+        ])
+        XCTAssertEqual(pass.controls.map(\.value), [127, 127, 10, 0, 0, 8_192, 0])
+        XCTAssertEqual(pass.controls.map(\.start), [4, 8, 16, 20, 24, 28, 36])
+    }
+
+    func testSynthTakeChannelModesMirrorPolySynthWithoutRewritingKeys() throws {
+        for mode: UInt8 in [120, 121, 123] {
+            let pass = try recordedPass([
+                liveByte(0, 6, 0x90, 60, 90), liveByte(100, 5, 0xE0, 0, 0),
+                liveByte(200, 5, 0xB0, 64, 127), liveByte(300, 5, 0xB0, 1, 110),
+                liveByte(400, 6, 0xB0, mode, 0), portLost(500, 5), liveByte(600, 6, 0x80, 60, 0)
+            ])
+            let resetTick: Tick = mode == 120 ? 20 : 16
+            XCTAssertEqual(pass.controls.map(\.value), [0, 127, 110, 0, 8_192, 0])
+            XCTAssertEqual(pass.controls.map(\.start), [4, 8, 12, resetTick, resetTick, resetTick])
+            XCTAssertTrue(pass.controls.allSatisfy { $0.isValid })
+            XCTAssertEqual(pass.notes.first?.length, 24)
+        }
+    }
+
+    func testSynthPortLossUsesTheHeardPassAcrossALoopWrap() throws {
+        var lost = portLost(100, 2)
+        lost.moment.played = 384_100
+        var next = liveByte(2_000, 6, 0x90, 66, 100)
+        next.moment.played = 386_000
+        var later = portLost(3_000, 5)
+        later.moment.played = 387_000
+        let events = [
+            liveByte(380_000, 2, 0x90, 60, 90), liveByte(381_000, 2, 0xB0, 1, 64),
+            liveByte(382_000, 5, 0xB0, 64, 127), lost, next, later
+        ]
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+                                              to: .init(sample: 48_000, played: 432_000), wraps: [384_000],
+                                              loop: loop, latency: 500, time: time, meter: meter, builtInSynth: true)
+        let first = try XCTUnwrap(passes.first)
+        XCTAssertEqual(passes.count, 2)
+        XCTAssertEqual(first.controls.map(\.value), [64, 127, 0])
+        XCTAssertEqual(first.controls.last.map { $0.start + first.start }, 15_344)
+        XCTAssertEqual(passes.last?.controls, [])
+    }
+}

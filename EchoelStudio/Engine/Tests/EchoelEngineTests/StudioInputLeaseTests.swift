@@ -2,6 +2,26 @@ import EchoelEngine
 import XCTest
 
 final class StudioInputLeaseTests: XCTestCase {
+    func testInputOnlyChangesCannotReuseAnInspectedGraph() {
+        func matches(_ connected: Int = 8, _ started: Int = 8, _ current: Int = 8,
+                     _ rate: Double = 48_000, _ graph: Double? = 48_000, _ float: Bool = true) -> Bool {
+            LiveInputChange.matchesGraph(connected: connected, started: started, graphRate: graph,
+                                         channels: current, rate: rate, float32: float)
+        }
+        XCTAssertTrue(matches())
+        XCTAssertTrue(matches(66, 66, 66, 44_100, 44_100))
+        XCTAssertFalse(matches(8, 8, 2))
+        XCTAssertFalse(matches(8, 2, 2))
+        XCTAssertFalse(matches(8, 2, 8))
+        XCTAssertFalse(matches(0, 0, 0))
+        XCTAssertFalse(matches(8, 8, 8, 44_100))
+        XCTAssertFalse(matches(8, 8, 8, 48_000, nil))
+        XCTAssertFalse(matches(8, 8, 8, 48_000, 48_000, false))
+        for rate in [Double.nan, .infinity, 7_999, 44_100.25, 192_001] {
+            XCTAssertFalse(matches(8, 8, 8, rate, rate))
+        }
+    }
+
     func testLiveCheckThroughDrainExcludesAllVoiceClaims() throws {
         var input = StudioInputLease()
         let live = try XCTUnwrap(input.acquire(.liveSet))

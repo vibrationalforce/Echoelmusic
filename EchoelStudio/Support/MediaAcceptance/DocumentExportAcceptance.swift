@@ -5,7 +5,7 @@ import Foundation
 
 @MainActor enum DocumentExportAcceptance {
     /// The app's actual save-on-leave and rename paths, including a replacement in Files.
-    static func recovery(in root: URL) throws {
+    static func recovery(in root: URL) async throws {
         let directory = root.appendingPathComponent("Document recovery", isDirectory: true)
         let library = ProjectLibrary(directory: directory)
         let original = library.newURL(for: "Original")
@@ -39,6 +39,82 @@ import Foundation
         guard let copy = entries.first(where: { $0.lastPathComponent.hasPrefix("project.unreadable-") }),
               try Data(contentsOf: copy) == broken else {
             throw NSError(domain: "MediaAcceptance.OriginalRetained", code: 3)
+        }
+        try await oversizedRecovery(in: root)
+    }
+
+    /// The same saveNow() used when the scene leaves the foreground. An unedited
+    /// fallback must be a read-only visit. The first edit survives switching songs.
+    private static func oversizedRecovery(in root: URL) async throws {
+        let folder = root.appendingPathComponent("Oversized document recovery", isDirectory: true)
+        let library = ProjectLibrary(directory: folder)
+        let song = library.newURL(for: "Large")
+        let other = library.newURL(for: "Next")
+        try library.write(Project(name: "Large", tempo: 100), to: song)
+        try library.write(Project(name: "Large", tempo: 130), to: song)
+        try library.write(Project(name: "Next"), to: other)
+        let primary = song.appendingPathComponent(ProjectLibrary.documentName)
+        let handle = try FileHandle(forWritingTo: primary)
+        try handle.truncate(atOffset: UInt64(ProjectCodec.maximumDocumentBytes) + 1)
+        try handle.close()
+        let store = ProjectStore(project: Project(name: "Empty"))
+        let documents = DocumentController(store: store, directory: folder)
+        let previous = song.appendingPathComponent(ProjectLibrary.previousDocumentName)
+        let spare = try Data(contentsOf: previous)
+        guard let original = ProjectLibrary.identity(of: primary),
+              documents.open(song), store.project.tempo == 100, documents.saveNow(),
+              documents.open(other), try library.list().count == 2, documents.open(song),
+              ProjectLibrary.identity(of: primary) == original else {
+            throw NSError(domain: "MediaAcceptance.OversizeReadOnly", code: 1)
+        }
+        try store.perform(.setTempo(bpm: 116))
+        guard !documents.saveNow(), !documents.open(other) else {
+            throw NSError(domain: "MediaAcceptance.OversizePendingSwitch", code: 2)
+        }
+        // No suspension yet. This edit lands while the first snapshot is in flight.
+        try store.perform(.setTempo(bpm: 117))
+        await documents.recoverySettled()
+        guard documents.saveError == nil, documents.saveNow(), let copy = documents.currentURL,
+              copy != song, try library.list().count == 3, try library.read(copy).tempo == 117,
+              documents.open(other), documents.open(copy), store.project.tempo == 117 else {
+            throw NSError(domain: "MediaAcceptance.OversizeSave", code: 2)
+        }
+        try store.perform(.setTempo(bpm: 118))
+        guard documents.saveNow(), documents.currentURL == copy, try library.read(copy).tempo == 118,
+              try library.list().count == 3, ProjectLibrary.identity(of: primary) == original,
+              try Data(contentsOf: previous) == spare, try library.readRecovering(song).project.tempo == 100 else {
+            throw NSError(domain: "MediaAcceptance.OversizeNextSave", code: 3)
+        }
+        guard documents.open(song) else { throw NSError(domain: "MediaAcceptance.OversizeReopen", code: 4) }
+        documents.renameSong(to: "New name")
+        await documents.recoverySettled()
+        guard let named = documents.currentURL, named != song, try library.read(named).name == "New name",
+              ProjectLibrary.identity(of: primary) == original, try Data(contentsOf: previous) == spare,
+              documents.open(song), documents.newTakeTarget() == nil else {
+            throw NSError(domain: "MediaAcceptance.OversizeNoOriginalRecording", code: 5)
+        }
+        await documents.recoverySettled()
+        guard let target = documents.newTakeTarget(), let recording = documents.currentURL, recording != song,
+              target.url.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path
+                == recording.standardizedFileURL.path else {
+            throw NSError(domain: "MediaAcceptance.OversizeFirstWriter", code: 5)
+        }
+        documents.takeAbandoned(target)
+        guard documents.open(song) else { throw NSError(domain: "MediaAcceptance.OversizeRetry", code: 6) }
+        try store.perform(.setTempo(bpm: 119))
+        let moved = folder.appendingPathComponent("Away")
+        try FileManager.default.moveItem(at: song, to: moved)
+        guard !documents.saveNow(), documents.saveError != nil, !documents.open(other),
+              store.project.tempo == 119 else {
+            throw NSError(domain: "MediaAcceptance.OversizeUnsafeSwitch", code: 7)
+        }
+        try FileManager.default.moveItem(at: moved, to: song)
+        guard !documents.saveNow() else { throw NSError(domain: "MediaAcceptance.OversizePending", code: 8) }
+        await documents.recoverySettled()
+        guard documents.saveError == nil, let retried = documents.currentURL,
+              retried != song, try library.read(retried).tempo == 119,
+              ProjectLibrary.identity(of: primary) == original, try Data(contentsOf: previous) == spare else {
+            throw NSError(domain: "MediaAcceptance.OversizeRetry", code: 8)
         }
     }
 
@@ -248,11 +324,49 @@ import Foundation
         }
         let plugins = PluginHost()
         guard let mix = await documents.exportWAV(plugins: plugins, loudness: .off),
+              !documents.lastWAVIsSilent,
               let stems = await documents.exportStems(plugins: plugins), documents.lastError == nil else {
             throw NSError(domain: "MediaAcceptance.Stems", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "Missing stereo or stem export."])
         }
         try FileManager.default.copyItem(at: mix, to: root.appendingPathComponent("premaster.wav"))
         try FileManager.default.copyItem(at: stems, to: root.appendingPathComponent("stems"))
+        // A second export must leave every earlier URL and its contents intact,
+        // even while the first set is pending in a share sheet.
+        let files = FileManager.default
+        let originalStems = root.appendingPathComponent("stems")
+        guard let again = await documents.exportStems(plugins: plugins), again != stems,
+              again.lastPathComponent == stems.lastPathComponent,
+              files.contentsEqual(atPath: stems.path, andPath: originalStems.path) else {
+            throw NSError(domain: "MediaAcceptance.PendingStems", code: 1)
+        }
+        let reader = try AVAudioFile(forReading: mix)
+        var frames = 0
+        try MixLoudness.forEachBlock(of: reader, from: 0, to: reader.length) { _, _, count in
+            frames += count
+        }
+        guard frames > 0, Int64(frames) == reader.length else { throw CocoaError(.fileReadCorruptFile) }
+        do {
+            try MixLoudness.forEachBlock(of: reader, from: 0, to: reader.length + 1) { _, _, _ in }
+            throw NSError(domain: "MediaAcceptance.ShortMix", code: 1)
+        } catch is MixLoudness.UnreadableMix {}
+        for track in tracks { try store.perform(.setMute(track.id, true)) }
+        guard let silent = await documents.exportWAV(plugins: plugins, loudness: .off),
+              documents.lastWAVIsSilent, let message = documents.lastError, message.contains("WAV is silent") else {
+            throw NSError(domain: "MediaAcceptance.SilentMix", code: 1)
+        }
+        guard silent != mix, silent.lastPathComponent == mix.lastPathComponent,
+              files.contentsEqual(atPath: mix.path, andPath: root.appendingPathComponent("premaster.wav").path) else {
+            throw NSError(domain: "MediaAcceptance.PendingMix", code: 1)
+        }
+        let muted = try AVAudioFile(forReading: silent)
+        guard muted.length > 0, muted.processingFormat.channelCount == 2 else {
+            throw NSError(domain: "MediaAcceptance.SilentMix", code: 2)
+        }
+        try MixLoudness.forEachBlock(of: muted, from: 0, to: muted.length) { left, right, count in
+            for i in 0..<count where left[i] != 0 || right[i] != 0 {
+                throw NSError(domain: "MediaAcceptance.SilentMix", code: 3)
+            }
+        }
     }
 }

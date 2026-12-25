@@ -46,7 +46,10 @@ final class SurfaceBarUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(frame.width, 48)
             XCTAssertGreaterThanOrEqual(frame.height, 48)
             for other in tabs.prefix(index) {
-                XCTAssertLessThanOrEqual(frame.intersection(other.frame).width, 1)
+                let overlap = frame.intersection(other.frame)
+                // Vertically adjacent rows can share a horizontal edge with zero area.
+                XCTAssertTrue(overlap.isNull || overlap.width <= 1 || overlap.height <= 1,
+                              "Overlapping controls: \(button.identifier), \(other.identifier)")
             }
         }
         // Never tap an already-selected tab. Return to a surface with pads before
@@ -105,6 +108,75 @@ final class SurfaceBarUITests: XCTestCase {
     }
 
     @MainActor
+    func testFirstHitAfterResumeOnEveryTab() {
+        checkResumeTargets(in: launch(largeText: false))
+    }
+
+    @MainActor
+    func testFirstHitAfterResumeOnEveryTabWithLargestText() {
+        checkResumeTargets(in: launch(largeText: true))
+    }
+
+    @MainActor
+    private func checkResumeTargets(in app: XCUIApplication) {
+        let names = ["instrument", "tracks", "arrange", "session", "mixer", "field", "cycles"]
+        let tabs = names.map { app.buttons["studio.surface." + $0] }
+        let pads = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN %@", ["Chords", "Drum Pads", "Slice Pads"] as NSArray))
+            .firstMatch
+        for (index, target) in tabs.enumerated() {
+            let origin = index == 0 ? tabs[1] : tabs[0]
+            origin.tap()
+            XCTAssertTrue(origin.wait(for: \.isSelected, toEqual: true, timeout: 4))
+            XCTAssertTrue(pads.waitForExistence(timeout: 4))
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 4) || app.state == .runningBackgroundSuspended)
+            app.activate()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+            XCTAssertTrue(origin.wait(for: \.isSelected, toEqual: true, timeout: 4))
+            XCTAssertTrue(pads.waitForExistence(timeout: 4))
+            XCTAssertTrue(target.wait(for: \.isHittable, toEqual: true, timeout: 4))
+            XCTAssertFalse(target.isSelected)
+            XCTAssertGreaterThanOrEqual(target.frame.width, 48)
+            XCTAssertGreaterThanOrEqual(target.frame.height, 48)
+            XCTAssertLessThanOrEqual(pads.frame.maxY, target.frame.minY + 1)
+            target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.10)).tap()
+            XCTAssertTrue(target.wait(for: \.isSelected, toEqual: true, timeout: 4), names[index])
+            XCTAssertEqual(tabs.filter { $0.isSelected }.count, 1)
+            if ["mixer", "field", "cycles"].contains(names[index]) {
+                XCTAssertTrue(pads.waitForNonExistence(timeout: 4))
+            } else {
+                XCTAssertTrue(pads.waitForExistence(timeout: 4))
+            }
+        }
+    }
+
+    @MainActor
+    func testArrangeOnlyWithTapsAndLargestText() {
+        let app = launch(largeText: true)
+        let session = app.buttons["studio.surface.session"]
+        session.tap()
+        XCTAssertTrue(session.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        let song = app.descendants(matching: .any)["studio.songMenu"]
+        XCTAssertTrue(song.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        song.tap()
+        let only = app.descendants(matching: .any)["studio.menuArrangeOnly"]
+        XCTAssertTrue(only.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        only.tap()
+        let restore = app.buttons["studio.showAllViews"]
+        XCTAssertTrue(restore.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertGreaterThanOrEqual(restore.frame.height, 48)
+        XCTAssertTrue(session.waitForNonExistence(timeout: 4))
+        XCTAssertGreaterThan(restore.frame.width, app.frame.width * 0.75)
+        restore.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).tap()
+        let arrange = app.buttons["studio.surface.arrange"]
+        XCTAssertTrue(arrange.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        XCTAssertTrue(session.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        session.tap()
+        XCTAssertTrue(session.wait(for: \.isSelected, toEqual: true, timeout: 4))
+    }
+
+    @MainActor
     func testArrangeOnlyRestoresBarAndSelection() {
         let app = launch(largeText: false)
         let arrange = app.buttons["studio.surface.arrange"]
@@ -115,7 +187,12 @@ final class SurfaceBarUITests: XCTestCase {
         let restore = app.buttons["studio.showAllViews"]
         XCTAssertTrue(restore.waitForExistence(timeout: 4))
         XCTAssertTrue(arrange.waitForNonExistence(timeout: 4))
-        restore.tap()
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 4) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(restore.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertGreaterThan(restore.frame.width, app.frame.width * 0.75)
+        restore.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
         XCTAssertTrue(arrange.waitForExistence(timeout: 4))
         XCTAssertTrue(arrange.isSelected)
         let session = app.buttons["studio.surface.session"]

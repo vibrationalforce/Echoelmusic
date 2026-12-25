@@ -6,6 +6,12 @@
 include: project.yml
 name: EchoelTouch
 
+# Xcode installs both the app and the embedded AUv3 before the first tap.
+# This opt-in project does not run the TestFlight build-number substitution.
+settings:
+  base:
+    CURRENT_PROJECT_VERSION: "1"
+
 targets:
   EchoelSurfaceUITests:
     type: bundle.ui-testing
@@ -17,6 +23,10 @@ targets:
         embed: false
     settings:
       base:
+        # Keep the runner and its bundle named when the generator omits defaults.
+        PRODUCT_NAME: EchoelSurfaceUITests
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.surface-tests
         TEST_TARGET_NAME: EchoelStudio

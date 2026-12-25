@@ -84,6 +84,8 @@ extension InstrumentKernel {
 public protocol EngineInstrumentKernel: InstrumentKernel {
     /// A live note from a named MIDI 2.0 source. Zero is the ordinary unaddressed path.
     func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64)
+    func liveNoteOff(pitch: UInt8, source: UInt8)
+    func releasePedalledSource(_ source: UInt8)
     func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool)
     func applyLiveNoteExpression(_ expression: SynthNoteExpression, pitch: UInt8, owner: UInt64)
 
@@ -109,6 +111,12 @@ extension EngineInstrumentKernel {
     public func liveNoteOn(pitch: UInt8, velocity: UInt8, owner: UInt64) {
         receive(status: 0x90, pitch, velocity)
     }
+
+    public func liveNoteOff(pitch: UInt8, source: UInt8) {
+        receive(status: 0x80, pitch, 0)
+    }
+
+    public func releasePedalledSource(_ source: UInt8) {}
 
     /// An instrument without independent voice pitch ignores this message.
     public func bendLiveNote(pitch: UInt8, owner: UInt64, value: UInt32, detach: Bool) {}

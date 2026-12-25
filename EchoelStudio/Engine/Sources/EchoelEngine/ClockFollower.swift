@@ -24,6 +24,9 @@ public struct ClockFollower: Sendable {
     public private(set) var tempo: Double?
     private var intervals: [Double] = []
     private var lastPulse: Double?
+    // CoreMIDI can deliver a batch with a single timestamp. Count every tick for
+    // position but wait for the next distinct timestamp before measuring its pace.
+    private var coincident = 0
     /// Long intervals set aside as pauses. When a few in a row agree, the sender has really
     /// slowed down, and they become the new tempo instead of being ignored for ever.
     private var longIntervals: [Double] = []
@@ -80,6 +83,7 @@ public struct ClockFollower: Sendable {
     /// measurements. Keep a confirmed tempo available for immediate playback.
     private mutating func resetPulseTiming() {
         lastPulse = nil
+        coincident = 0
         longIntervals.removeAll(keepingCapacity: true)
         if tempo == nil { intervals.removeAll(keepingCapacity: true) }
     }
@@ -126,10 +130,24 @@ public struct ClockFollower: Sendable {
     }
 
     private mutating func pulse(at time: Double) {
-        defer { lastPulse = time }
-        guard let last = lastPulse, time.isFinite else { return }
-        let interval = time - last
-        guard interval > 0 else { return }
+        guard time.isFinite else { return }
+        guard let last = lastPulse else { lastPulse = time; return }
+        if time == last {
+            coincident = min(coincident + 1, Self.window)
+            return
+        }
+        guard time > last else { return }
+        let count = coincident + 1
+        coincident = 0
+        lastPulse = time
+        let interval = (time - last) / Double(count)
+        // A frozen clock cannot supply a full measurement. Do not extrapolate it
+        // into the next window, or infer a slowdown from one long packet alone.
+        guard count <= Self.window, interval.isFinite, interval > 0 else {
+            longIntervals.removeAll(keepingCapacity: true)
+            intervals.removeAll(keepingCapacity: true)
+            return
+        }
         if let tempo, interval > Self.gapFactor * 60 / (tempo * Double(Self.window)) {
             longIntervals.append(interval)
             guard longIntervals.count >= Self.slowdownEvidence,
@@ -143,10 +161,11 @@ public struct ClockFollower: Sendable {
             return
         }
         longIntervals.removeAll()
-        intervals.append(interval)
+        for _ in 0..<count { intervals.append(interval) }
         if intervals.count > Self.window { intervals.removeFirst(intervals.count - Self.window) }
         guard intervals.count == Self.window else { return }
         let mean = intervals.reduce(0, +) / Double(intervals.count)
+        guard mean.isFinite, mean > 0 else { return }
         let bpm = 60 / (mean * Double(Self.window))
         // To a hundredth of a BPM: a sender's jitter must not make the tempo wander.
         tempo = Swift.min(Swift.max((bpm * 100).rounded() / 100, Tempo.range.lowerBound), Tempo.range.upperBound)

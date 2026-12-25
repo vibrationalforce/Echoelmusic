@@ -40,7 +40,7 @@ import SwiftUI
         var receipt = Receipt()
         do { try await FilmDirectorAcceptance.run(in: root) }
         catch { receipt.errors["FilmDirector"] = error.localizedDescription }
-        do { try DocumentExportAcceptance.recovery(in: root) }
+        do { try await DocumentExportAcceptance.recovery(in: root) }
         catch { receipt.errors["document-recovery"] = error.localizedDescription }
         do { try await DocumentExportAcceptance.immersive(in: root) }
         catch { receipt.errors["ST14-export"] = error.localizedDescription }
