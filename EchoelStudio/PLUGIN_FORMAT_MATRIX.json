@@ -3,11 +3,11 @@
   "audit_date": "2026-12-25",
   "source": {
     "commit": "acb2fb9bc21abaa2029485c94a1aae71ce22157e",
-    "feature_matrix_blob": "3f69e3b03af3a88391f94efd7d99f0106efcea8f",
+    "feature_matrix_blob": "eede108f143c7fde15d851a171add63ae4671a11",
     "auv3_plist_blob": "71a54dfef83b567f00532d0d1df958fa158745b5",
     "feature_snapshot": "2026-12-22"
   },
-  "note": "Checked the shifted menu references after adding Browser & Streams. The 24 December review verified the updated Arrange control references for ST-161 and ST-162. The 196 action assignments and 45 Audio Unit registrations are unchanged. Only registered Audio Units have assigned identities. Proposed modules require separate implementation and host testing.",
+  "note": "Rechecked StudioView controls after the Arrange and silent WAV changes. Only source locations moved. All 196 assignments and 45 registered Audio Unit identities are unchanged. Proposed modules need implementation and host testing.",
   "formats": [
     {
       "id": "AUv3",

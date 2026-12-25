@@ -624,7 +624,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-094 `PINNED` — entry=App/Views/IdeaView.swift:93 Interference Pulse tests=InterferencePulseTests, ClipCompositionTests same capability as ST-055
 - ST-095 `PARTIAL` — entry=App/Views/StudioView.swift:1764 Export DAWproject tests=DAWprojectExportTests no host import recorded
 - ST-096 `PARTIAL` — entry=App/Views/StudioView.swift:1740 tests=EDLExportTests Resolve import not observed
-- ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1791, App/Views/StudioView.swift:1801 Resolve import of the exported files not observed
+- ST-097 `DOOR_ONLY` — door=App/Views/StudioView.swift:1823, App/Views/StudioView.swift:1833 Resolve import of the exported files not observed
 - ST-114 `PINNED_CORE` — path=EngineCore clock ring tests=ClockStopOverflowTests no mioXL or other DIN/USB device observed
 - ST-126 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:385 A/V delay on the external display not measured
 - ST-131 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:124, App/Views/PluginBrowser.swift:140, App/Views/PluginInterfaceView.swift:77, App/Views/PluginInterfaceView.swift:137 path from this door to store.perform and its tests not traced
@@ -634,25 +634,25 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-135 `DOOR_ONLY` — door=App/Views/SoundPanel.swift:321, App/Views/SoundPanel.swift:330 path from this door to store.perform and its tests not traced
 - ST-136 `DOOR_ONLY` — door=App/Views/PlayKeysView.swift:128 Keyboard and Chords surfaces have no own door; path to store.perform and tests not traced
 - ST-137 `DOOR_ONLY` — door=App/Field/FieldGridView.swift:260 path from this door to store.perform and its tests not traced
-- ST-138 `DOOR_ONLY` — door=App/Views/StudioView.swift:727, App/Views/StudioView.swift:756 path from this door to store.perform and its tests not traced
-- ST-139 `DOOR_ONLY` — door=App/Views/StudioView.swift:1625, App/Views/TempoCalculatorView.swift:126 path from this door to store.perform and its tests not traced
+- ST-138 `DOOR_ONLY` — door=App/Views/StudioView.swift:737, App/Views/StudioView.swift:766 path from this door to store.perform and its tests not traced
+- ST-139 `DOOR_ONLY` — door=App/Views/StudioView.swift:1641, App/Views/TempoCalculatorView.swift:126 path from this door to store.perform and its tests not traced
 - ST-140 `DOOR_ONLY` — door=App/Views/SongFrameSection.swift:27, App/Views/SongFrameSection.swift:51 path from this door to store.perform and its tests not traced
-- ST-141 `DOOR_ONLY` — door=App/Views/StudioView.swift:1651 path from this door to store.perform and its tests not traced
-- ST-142 `DOOR_ONLY` — door=App/Views/StudioView.swift:1642 path from this door to store.perform and its tests not traced
-- ST-143 `DOOR_ONLY` — door=App/Views/StudioView.swift:1645 path from this door to store.perform and its tests not traced
-- ST-144 `DOOR_ONLY` — door=App/Views/StudioView.swift:1876, App/Views/StudioView.swift:1883 path from this door to store.perform and its tests not traced
-- ST-145 `DOOR_ONLY` — door=App/Views/StudioView.swift:1627, App/Views/KeyFinderView.swift:67 path from this door to store.perform and its tests not traced
+- ST-141 `DOOR_ONLY` — door=App/Views/StudioView.swift:1667 path from this door to store.perform and its tests not traced
+- ST-142 `DOOR_ONLY` — door=App/Views/StudioView.swift:1658 path from this door to store.perform and its tests not traced
+- ST-143 `DOOR_ONLY` — door=App/Views/StudioView.swift:1661 path from this door to store.perform and its tests not traced
+- ST-144 `DOOR_ONLY` — door=App/Views/StudioView.swift:1908, App/Views/StudioView.swift:1915 path from this door to store.perform and its tests not traced
+- ST-145 `DOOR_ONLY` — door=App/Views/StudioView.swift:1643, App/Views/KeyFinderView.swift:67 path from this door to store.perform and its tests not traced
 - ST-146 `DOOR_ONLY` — door=App/Views/StyleView.swift:94 path from this door to store.perform and its tests not traced
 - ST-147 `DOOR_ONLY` — door=App/Views/StudioView.swift:88, App/Sky/CycleTonesView.swift:418 path from this door to store.perform and its tests not traced
 - ST-148 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:664, App/Views/ClipEditorView.swift:892 path from this door to store.perform and its tests not traced
 - ST-149 `DOOR_ONLY` — door=App/Views/StepGridView.swift:128, App/Views/StepGridView.swift:148 path from this door to store.perform and its tests not traced
-- ST-150 `DOOR_ONLY` — door=App/Views/StudioView.swift:645 path from this door to store.perform and its tests not traced
-- ST-151 `DOOR_ONLY` — door=App/Views/StudioView.swift:2024, App/Views/TimecodeMenu.swift:60 path from this door to store.perform and its tests not traced
-- ST-152 `DOOR_ONLY` — door=App/Views/StudioView.swift:2044, App/Views/StudioView.swift:2057 path from this door to store.perform and its tests not traced
-- ST-153 `DOOR_ONLY` — door=App/Views/StudioView.swift:2108 path from this door to store.perform and its tests not traced
+- ST-150 `DOOR_ONLY` — door=App/Views/StudioView.swift:655 path from this door to store.perform and its tests not traced
+- ST-151 `DOOR_ONLY` — door=App/Views/StudioView.swift:2056, App/Views/TimecodeMenu.swift:60 path from this door to store.perform and its tests not traced
+- ST-152 `DOOR_ONLY` — door=App/Views/StudioView.swift:2076, App/Views/StudioView.swift:2089 path from this door to store.perform and its tests not traced
+- ST-153 `DOOR_ONLY` — door=App/Views/StudioView.swift:2140 path from this door to store.perform and its tests not traced
 - ST-154 `DOOR_ONLY` — door=App/Views/ClipMIDIShareButton.swift:16 path from this door to store.perform and its tests not traced
 - ST-155 `DOOR_ONLY` — door=App/Views/TakeLanesView.swift:107, App/Views/TakeLanesView.swift:106 path from this door to store.perform and its tests not traced
-- ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:698 Loop toggle plus Record; path to store.perform and its tests not traced
+- ST-156 `DOOR_ONLY` — door=App/Views/StudioView.swift:708 Loop toggle plus Record; path to store.perform and its tests not traced
 - ST-157 `DOOR_ONLY` — door=App/Views/RegionEditView.swift:172, App/Views/RegionEditView.swift:163 path from this door to store.perform and its tests not traced
 - ST-158 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:358 path from this door to store.perform and its tests not traced
 - ST-159 `DOOR_ONLY` — door=App/Views/ArrangeView.swift:916, App/Views/ArrangeView.swift:989 path from this door to store.perform and its tests not traced
@@ -667,16 +667,16 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-168 `DOOR_ONLY` — door=App/Views/MixAnalysisView.swift:51 path from this door to store.perform and its tests not traced
 - ST-169 `DOOR_ONLY` — door=App/Views/EffectsView.swift:153 path from this door to store.perform and its tests not traced
 - ST-170 `DOOR_ONLY` — door=App/Views/EffectsView.swift:308 path from this door to store.perform and its tests not traced
-- ST-171 `DOOR_ONLY` — door=App/Views/StudioView.swift:1762 path from this door to store.perform and its tests not traced
+- ST-171 `DOOR_ONLY` — door=App/Views/StudioView.swift:1794 path from this door to store.perform and its tests not traced
 - ST-172 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:306, App/Field/FieldWindow.swift:342 Meter picker found in the Metal and fallback menus. Replay and output validation remain open.
 - ST-173 `DOOR_ONLY` — door=App/Field/FieldWindow.swift:298, App/Field/FieldWindow.swift:292 path from this door to store.perform and its tests not traced
-- ST-174 `DOOR_ONLY` — door=App/Views/StudioView.swift:1801 path from this door to store.perform and its tests not traced
-- ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1820, App/Views/StudioView.swift:1824 path from this door to store.perform and its tests not traced
-- ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1579, App/Views/StudioView.swift:1587 path from this door to store.perform and its tests not traced
+- ST-174 `DOOR_ONLY` — door=App/Views/StudioView.swift:1833 path from this door to store.perform and its tests not traced
+- ST-175 `DOOR_ONLY` — door=App/Views/StudioView.swift:1852, App/Views/StudioView.swift:1856 path from this door to store.perform and its tests not traced
+- ST-176 `DOOR_ONLY` — door=App/Views/StudioView.swift:1595, App/Views/StudioView.swift:1603 path from this door to store.perform and its tests not traced
 - ST-177 `DOOR_ONLY` — door=App/Connections/LightShowView.swift:179, App/Connections/LightShowView.swift:186 path from this door to store.perform and its tests not traced
 - ST-178 `DOOR_ONLY` — door=App/Intents/StudioIntents.swift:190, App/Intents/StudioIntents.swift:219 path from this door to store.perform and its tests not traced
 - ST-179 `DOOR_ONLY` — door=App/Views/ReportView.swift:71, App/Views/ReportView.swift:93 path from this door to store.perform and its tests not traced
-- ST-180 `DOOR_ONLY` — door=App/Views/StudioView.swift:1693 path and LearnGuideTests not traced to this door
+- ST-180 `DOOR_ONLY` — door=App/Views/StudioView.swift:1709 path and LearnGuideTests not traced to this door
 - ST-181 `DOOR_ONLY` — door=App/Views/StudioView.swift:160 path from this door to store.perform and its tests not traced
 - ST-182 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:630, App/Views/ClipEditorView.swift:1454 path from this door to store.perform and its tests not traced
 

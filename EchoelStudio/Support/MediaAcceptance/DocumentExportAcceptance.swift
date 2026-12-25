@@ -331,6 +331,15 @@ import Foundation
         }
         try FileManager.default.copyItem(at: mix, to: root.appendingPathComponent("premaster.wav"))
         try FileManager.default.copyItem(at: stems, to: root.appendingPathComponent("stems"))
+        // A second export must leave every earlier URL and its contents intact,
+        // even while the first set is pending in a share sheet.
+        let files = FileManager.default
+        let originalStems = root.appendingPathComponent("stems")
+        guard let again = await documents.exportStems(plugins: plugins), again != stems,
+              again.lastPathComponent == stems.lastPathComponent,
+              files.contentsEqual(atPath: stems.path, andPath: originalStems.path) else {
+            throw NSError(domain: "MediaAcceptance.PendingStems", code: 1)
+        }
         let reader = try AVAudioFile(forReading: mix)
         var frames = 0
         try MixLoudness.forEachBlock(of: reader, from: 0, to: reader.length) { _, _, count in
@@ -345,6 +354,10 @@ import Foundation
         guard let silent = await documents.exportWAV(plugins: plugins, loudness: .off),
               documents.lastWAVIsSilent, let message = documents.lastError, message.contains("WAV is silent") else {
             throw NSError(domain: "MediaAcceptance.SilentMix", code: 1)
+        }
+        guard silent != mix, silent.lastPathComponent == mix.lastPathComponent,
+              files.contentsEqual(atPath: mix.path, andPath: root.appendingPathComponent("premaster.wav").path) else {
+            throw NSError(domain: "MediaAcceptance.PendingMix", code: 1)
         }
         let muted = try AVAudioFile(forReading: silent)
         guard muted.length > 0, muted.processingFormat.channelCount == 2 else {

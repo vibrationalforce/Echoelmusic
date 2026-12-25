@@ -4,7 +4,7 @@
 
 Audit: 2026-12-25. Combined source before ledger refresh: `acb2fb9bc21abaa2029485c94a1aae71ce22157e`. Feature snapshot: 2026-12-22.
 
-Checked the shifted menu references after adding Browser & Streams. The 24 December review verified the updated Arrange control references for ST-161 and ST-162. The 196 action assignments and 45 Audio Unit registrations are unchanged. Only registered Audio Units have assigned identities. Proposed modules require separate implementation and host testing.
+Rechecked StudioView controls after the Arrange and silent WAV changes. Only source locations moved. All 196 assignments and 45 registered Audio Unit identities are unchanged. Proposed modules need implementation and host testing.
 
 **Coverage:** 196 existing actions in 42 domains; 4 instruments, 40 effects and one legacy AU identity. All actions mapped exactly once to a primary target family.
 

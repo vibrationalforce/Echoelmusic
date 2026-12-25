@@ -1167,6 +1167,17 @@ final class DocumentController {
         lastError = rest.isEmpty ? nil : rest
     }
 
+    /// Keep a file that a share sheet already owns intact even if a later
+    /// export of the same song fails, is cancelled, or produces silence.
+    private static func newShareDirectory() throws -> URL {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        return directory
+    }
+
     /// Renders the open song to a 24-bit WAV in a temporary folder, off the main thread,
     /// and returns its URL for the share sheet. Plugins play from fresh copies loaded with the
     /// settings they have right now; one that cannot load is named in `lastError` and left out.
@@ -1185,8 +1196,17 @@ final class DocumentController {
             isExporting = false
             followRenamedSong()
         }
-        switch await renderMix(plugins: plugins, loudness: loudness, headphoneSpatial: headphoneSpatial, measuresSections: true) {
+        guard let directory = try? Self.newShareDirectory() else {
+            lastExportIsNews = false
+            lastError = "Could not prepare the WAV export. Check the free space and try again."
+            return nil
+        }
+        var keep = false
+        defer { if !keep { try? FileManager.default.removeItem(at: directory) } }
+        switch await renderMix(plugins: plugins, loudness: loudness, headphoneSpatial: headphoneSpatial,
+                               measuresSections: true, shareDirectory: directory) {
         case .rendered(let file, let report, let without, _):
+            keep = true
             lastExportLoudness = report
             lastExportIsNews = true
             // A valid silent reference can be intentional. Keep the file and all
@@ -1256,7 +1276,7 @@ final class DocumentController {
     /// stretch between the song's markers; a failure there leaves the sections out and never the export.
     private func renderMix(plugins: PluginHost, loudness: ExportLoudness, headphoneSpatial: Bool,
                            measuresSections: Bool = false, approvedProject: Project? = nil,
-                           forStereoMovie: Bool = false) async -> MixRender {
+                           forStereoMovie: Bool = false, shareDirectory: URL? = nil) async -> MixRender {
         let rate = 48_000.0
         defer { restoreLive(plugins, afterOfflineAt: rate) }
         let exportedSong = songsOpened
@@ -1284,9 +1304,9 @@ final class DocumentController {
 #endif
         let offline = await plugins.offlineUnits(for: project, sampleRate: rate)
         let name = ProjectLibrary.safeFileName(for: headphoneSpatial ? "\(songName) (Headphone Spatial)" : songName)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-        // A movie's temporary mix must never replace a standalone WAV waiting in a share sheet.
-        let url = folder.appendingPathComponent(forStereoMovie || approvedProject != nil ? UUID().uuidString : name)
+        let folder = shareDirectory ?? FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
+        // Movie mixes are private scratch files, including the Field alpha export.
+        let url = folder.appendingPathComponent(shareDirectory == nil ? UUID().uuidString : name)
             .appendingPathExtension("wav")
         // With a target, the render's own file sits beside the export until it is brought there.
         let renderFile = !loudness.changesMix ? url : folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
@@ -1433,8 +1453,14 @@ final class DocumentController {
         }
         // A stem left by an earlier export of a track that is gone must not ride along.
         let name = ProjectLibrary.safeFileName(for: songName)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
-            .appendingPathComponent(name + (forREAPER ? " REAPER" : " Stems"), isDirectory: true)
+        guard let directory = try? Self.newShareDirectory() else {
+            lastExportIsNews = false
+            lastError = "Could not prepare the stem export. Check the free space and try again."
+            return nil
+        }
+        var keep = false
+        defer { if !keep { try? FileManager.default.removeItem(at: directory) } }
+        let folder = directory.appendingPathComponent(name + (forREAPER ? " REAPER" : " Stems"), isDirectory: true)
         // The float files the stems render to first, until the set's one gain is known.
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("Exports", isDirectory: true)
             .appendingPathComponent("Stems " + UUID().uuidString, isDirectory: true)
@@ -1453,8 +1479,7 @@ final class DocumentController {
                     throw WAVWriter.WriteError.tooLong
                 }
                 let files = FileManager.default
-                if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
-                try files.createDirectory(at: folder, withIntermediateDirectories: true)
+                try files.createDirectory(at: folder, withIntermediateDirectories: false)
                 try files.createDirectory(at: scratch, withIntermediateDirectories: true)
                 let length = OfflineRender.render(project, sampleRate: rate, samples: buffers, units: measuring.units,
                                                   effects: measuring.chains.mapValues { $0 as [any HostedProcessor] }, masterEffects: measuring.preMaster) { _, _, _ in }
@@ -1531,8 +1556,8 @@ final class DocumentController {
             }
         }
         // Half a set of stems is no export: what was written goes, whatever stopped it.
+        guard !Task.isCancelled else { return nil }
         guard exportedSong == songsOpened, case .success = outcome else {
-            try? FileManager.default.removeItem(at: folder)
             guard exportedSong == songsOpened else { return exportStopped(songName) }
             if case .failure(let error) = outcome {
                 log.error("stem export failed — \(error.localizedDescription, privacy: .private)")
@@ -1561,6 +1586,7 @@ final class DocumentController {
                          + " so none peaks above −1 dBTP; their balance is unchanged.")
         }
         lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
+        keep = true
         return folder
     }
 

@@ -17,6 +17,79 @@ MD = (STUDIO / "FEATURE_MATRIX.md").read_text(encoding="utf-8")
 
 
 class StudioMatrixContractTests(unittest.TestCase):
+    def test_control_references_match_the_reviewed_actions(self):
+        # A line can still be a valid button after moving to the wrong action.
+        # Review these independently of the line numbers and generated Markdown.
+        anchors = {
+            26: ("Label(status ?? prompt", "Map Pan", "Map Level"),
+            34: ("Retry Camera Pulse",),
+            97: ("Export EDL for Resolve", "Export for Resolve (OTIO)"),
+            126: ("Field on External Display",),
+            131: ("Audio Unit Instrument", "Search Plugins", "Full Size Interface", "Save Preset"),
+            134: ("Arpeggiator", 'Picker("Rate"'),
+            135: ("Wavetable from File", "Built-in Shapes"),
+            136: ('Picker("Play On"',),
+            137: ("Lowest Note",),
+            138: ("Click Level", "Count-in"),
+            139: ("StudioPlace.tempoCalculator.title", 'Button("Tap"'),
+            140: ("Add at Playhead Bar", "Add Time Signature at Playhead Bar"),
+            141: ("Follow Pulse (Flow)",),
+            142: ("Headphone Offset",),
+            143: ("Show Render Load",),
+            144: ("Tone System", "Enter A4 Frequency"),
+            145: ("StudioPlace.findKey.title", "Use for Song"),
+            146: ("Use Style",),
+            147: ("Cycle Tones", "Tune the Song"),
+            148: ("Legato", "Quantize to"),
+            149: ("Euclidean Rhythm", "Rotate Later"),
+            150: ("MIDI Learn",),
+            151: ("Follow MIDI Clock", "Chase MTC"),
+            152: ('"Network MIDI"', "Network Hosts"),
+            153: ("Live MIDI Thru",),
+            154: ("Share Clip MIDI",),
+            155: ("Unfold Takes", "Use the Whole Take"),
+            156: ('.accessibilityLabel("Loop")',),
+            157: ("Warp Mode", 'tempoButton("Halve"'),
+            158: ("Snap to Hits",),
+            159: ("Add Marker at Playhead", "Rename Marker"),
+            160: ("Follow Playhead",),
+            161: ("Make Unique", "Consolidate"),
+            162: ("Convert to MIDI",),
+            163: ('Button("Similar"', 'Button("Import"'),
+            164: ("Listen to", "Import Audio File", "Use Sample"),
+            165: ("White Balance", "Switch Camera"),
+            166: ("From Photos", "From Files"),
+            167: ("Auto Enhance", "Match Color"),
+            168: ("Analyse Mix",),
+            169: ("Mastering Style",),
+            170: ("Vocal Chain",),
+            171: ("Export Spatial Headphone Mix (WAV)",),
+            172: ("$meterName", "$meterName"),
+            173: ("Kaleidoscope", "Blend With"),
+            174: ("Export for Resolve (OTIO)",),
+            175: ("Export Subtitles (SRT)", "Export Subtitles (WebVTT)"),
+            176: ("Share Song without Recorded Body Data", "Share Song Including Recorded Phone Motion"),
+            177: ("Render DMX", "Share DMX (CSV)"),
+            178: ('= "Play"', '= "Set Tempo"'),
+            179: ("Run Self-Test", "Share Report"),
+            180: ("StudioPlace.learn.title",),
+            181: (".accessibilityAction(.magicTap)",),
+            182: ('.keyboardShortcut("a", modifiers: .command)', '.keyboardShortcut("v", modifiers: .command)'),
+        }
+        pins = {int(row["id"][3:]): row["entry_pin"]["found"] for row in DATA["rows"]
+                if (row.get("entry_pin") or {}).get("verdict") == "DOOR_ONLY"}
+        self.assertEqual(pins.keys(), anchors.keys())
+        for number, expected in anchors.items():
+            doors = NAMESPACE["DOOR"].findall(pins[number])
+            with self.subTest(feature=f"ST-{number:03d}"):
+                self.assertEqual(len(doors), len(expected))
+                self.assertEqual(len(doors), len(set(doors)))
+                for (path, line), anchor in zip(doors, expected):
+                    source = (STUDIO / path).read_text(encoding="utf-8").splitlines()
+                    self.assertTrue(1 <= int(line) <= len(source))
+                    code = source[int(line) - 1].split("//", 1)[0]
+                    self.assertIn(anchor, code, f"{path}:{line} no longer points to {anchor}")
+
     def test_numeric_links_keep_the_complete_label(self):
         link = NAMESPACE["evidence_link"]
         pins = DATA["provenance_refs"]
