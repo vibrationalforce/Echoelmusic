@@ -52,10 +52,14 @@ jobs:
           trap 'xcrun simctl delete "$sim" >/dev/null || true' EXIT
           xcrun simctl boot "$sim"
           xcrun simctl bootstatus "$sim" -b
+          # The app and its Swift packages support arm64 on these simulators.
+          # Apply the same architecture to the embedded AUv3 and the UI runner.
+          test "$(uname -m)" = arm64
           xcodebuild test -project EchoelTouch.xcodeproj -scheme EchoelTouch \
             -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO \
             -derivedDataPath "$work/Build" -resultBundlePath "$work/Touch.xcresult" \
-            -only-testing:EchoelSurfaceUITests/SurfaceBarUITests CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$work/Touch.log"
+            -only-testing:EchoelSurfaceUITests/SurfaceBarUITests \
+            ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$work/Touch.log"
           python3 - "$work/Touch.log" <<'PY'
           import re,sys
           s=open(sys.argv[1]).read()
