@@ -127,6 +127,9 @@ jobs:
               # the chosen provider's player when the musician activates its preview.
               "EchoelStudio/App/Agent/AssistantHome.swift",
               "EchoelStudio/App/Agent/CreatorRehearsalView.swift",
+              # Browser & Streams sends a GET only for manually selected public
+              # HTTPS sources after a tap. No login, stream keys, media or redirects.
+              "EchoelStudio/App/Agent/StudioReaderTransport.swift",
               "EchoelStudio/App/Store/StoreController.swift",
               "EchoelStudio/App/Store/StoreView.swift",
               "EchoelStudio/Plugins/Shared/PluginLicense.swift",
@@ -446,6 +449,60 @@ jobs:
           fi
           echo "still running 20 s after launch"
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
+
+      # This branch alone exercises the actual reader on iOS Simulator.
+      # Only the three fixed public iReplay test manifests are read, twice.
+      # No credentials, segment downloads or production app startup hook.
+      - name: Browser live manifests (iOS Simulator, not a physical iPhone)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/studio-browser-streams-20261225'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          temp=$(mktemp -d "$RUNNER_TEMP/reader.XXXXXXXX")
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          args=(-swift-version 6 -parse-as-library -sdk "$sdk" -target "$(uname -m)-apple-ios18.0-simulator")
+          cat > "$temp/Check.swift" <<'SWIFT'
+          import Foundation
+          import EchoelCore
+
+          @main struct LiveCheck {
+              static func main() async throws {
+                  #if !targetEnvironment(simulator)
+                  fatalError("Simulator required")
+                  #else
+                  let allowed = [
+                      "https://ireplay.tv/test/hd_blender.m3u8",
+                      "https://ireplay.tv/test/rate_0_28.m3u8",
+                      "https://ireplay.tv/test/iframe_5_28.m3u8"
+                  ]
+                  guard StudioReadSource.testLists == allowed, let sources = StudioReadSource.batch(allowed)
+                  else { throw StudioProbe.Problem.format }
+                  let fetch: StudioProbe.Fetch = { source in try await StudioReaderTransport.fetch(source) }
+                  let first = try await StudioProbe.read(sources, fetch: fetch)
+                  try await Task.sleep(for: .seconds(15))
+                  let second = try await StudioProbe.read(sources, fetch: fetch)
+                  let os = ProcessInfo.processInfo.operatingSystemVersion
+                  let system = [os.majorVersion, os.minorVersion, os.patchVersion].map { String($0) }.joined(separator: ".")
+                  guard let report = StudioReadReport(samples: [first, second], device: "simulator",
+                          system: system, build: "1", includeExtracts: false) else {
+                      throw StudioProbe.Problem.format
+                  }
+                  print("Simulator only. No device approval.")
+                  FileHandle.standardOutput.write(try report.json())
+                  guard second.count == 3, zip(first, second).allSatisfy({
+                      $0.1.state(since: $0.0) == .progressing && ($0.1.interval(since: $0.0) ?? 0) >= 15
+                  }) else { throw StudioProbe.Problem.format }
+                  #endif
+              }
+          }
+          SWIFT
+          xcrun --sdk iphonesimulator swiftc "${args[@]}" -emit-library -static -emit-module \
+            -module-name EchoelCore -emit-module-path "$temp/EchoelCore.swiftmodule" \
+            EchoelStudio/Core/Sources/EchoelCore/Studio{HLS,Probe,WebPage,ReadReport}.swift \
+            -o "$temp/libEchoelCore.a"
+          xcrun --sdk iphonesimulator swiftc "${args[@]}" -I "$temp" -L "$temp" -lEchoelCore \
+            EchoelStudio/App/Agent/StudioReaderTransport.swift "$temp/Check.swift" -o "$temp/reader"
+          xcrun simctl spawn "$SIM_UDID" "$temp/reader"
 
       - name: Print simulator errors on failure
         if: failure()

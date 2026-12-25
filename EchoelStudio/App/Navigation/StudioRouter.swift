@@ -66,6 +66,8 @@ enum StudioSheet: Identifiable, Hashable {
     case exportIAMF
     /// The live stream: destinations, Go Live and Stop (wave W14).
     case streaming
+    /// User-started checks of public HTTPS pages or HLS media playlists.
+    case webReader
     /// OSC, ADM-OSC, Art-Net and sACN out, each off until switched on here (wave W4).
     case connections
     /// Fixtures, cues, GO and Blackout, from the Song menu's Connect section (audit 2026-11-19,

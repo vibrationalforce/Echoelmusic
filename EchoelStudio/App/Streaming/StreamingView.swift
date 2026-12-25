@@ -23,7 +23,17 @@ struct StreamingView: View {
                     Text("Add a destination, enter its stream key and turn it on to enable Go Live.")
                         .font(.subheadline)
                 }
-                EchoelSection("Browser monitor") { StreamMonitorShare() }
+                EchoelSection("Browser monitor") {
+                    NavigationLink {
+                        StudioBrowserView()
+                    } label: {
+                        Label("Browser & Streams", systemImage: "globe")
+                            .frame(minHeight: Theme.Size.touch)
+                    }
+                    .accessibilityHint("Check up to three public HLS lists. Broadcasting stays unchanged.")
+                    .accessibilityIdentifier("studio.live.browser")
+                    StreamMonitorShare()
+                }
                 uploadSection
                 aboutSection
             }

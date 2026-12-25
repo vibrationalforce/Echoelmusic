@@ -51,7 +51,20 @@ struct AgentView: View {
             }
             .navigationTitle("EchoelAI")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        StudioBrowserView()
+                    } label: {
+                        Label("Browser & Streams", systemImage: "globe")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("Browser & Streams")
+                    .accessibilityIdentifier("studio.echoelAI.browser")
+                }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
             .navigationDestination(item: $destination) { task in
                 switch task {
                 case .music: musicTools.navigationTitle("Make music")

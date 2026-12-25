@@ -292,6 +292,15 @@ struct StudioView: View {
         case .renameSong: RenameSongView()
         case .rename(let target): RenameView(target: target)
         case .streaming: StreamingView()
+        case .webReader:
+            NavigationStack {
+                StudioBrowserView()
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { router.sheet = nil }
+                        }
+                    }
+            }
         case .connections: ConnectionsView()
         case .lightShow: LightShowSheet()
         case .jam: JamView()
@@ -1589,6 +1598,8 @@ struct SongMenu: View {
                 WatchRemoteMenu()
                 Button("Live Set…", systemImage: "waveform.badge.plus") { router.sheet = .liveSet }
                 midiMenu
+                Button("Browser & Streams…", systemImage: "globe") { router.sheet = .webReader }
+                    .accessibilityIdentifier("studio.connect.browser")
                 Button("Go Live…", systemImage: "dot.radiowaves.left.and.right") { router.sheet = .streaming }
             }
             Section(StudioPlace.composeSection.title) {
