@@ -6,6 +6,12 @@
 include: project.yml
 name: EchoelTouch
 
+# Xcode installs both the app and the embedded AUv3 before the first tap.
+# This opt-in project does not run the TestFlight build-number substitution.
+settings:
+  base:
+    CURRENT_PROJECT_VERSION: "1"
+
 targets:
   EchoelSurfaceUITests:
     type: bundle.ui-testing
