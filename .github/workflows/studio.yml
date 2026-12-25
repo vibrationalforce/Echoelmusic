@@ -471,7 +471,7 @@ jobs:
                   fatalError("Simulator required")
                   #else
                   let allowed = [
-                      "https://ireplay.tv/test/hd_blender.m3u8",
+                      "https://ireplay.tv/test/rate_5_28.m3u8",
                       "https://ireplay.tv/test/rate_0_28.m3u8",
                       "https://ireplay.tv/test/iframe_5_28.m3u8"
                   ]
@@ -488,10 +488,13 @@ jobs:
                       throw StudioProbe.Problem.format
                   }
                   print("Simulator only. No device approval.")
-                  FileHandle.standardOutput.write(try report.json())
+                  FileHandle.standardOutput.write(try report.json() + Data([10]))
                   guard second.count == 3, zip(first, second).allSatisfy({
                       $0.1.state(since: $0.0) == .progressing && ($0.1.interval(since: $0.0) ?? 0) >= 15
-                  }) else { throw StudioProbe.Problem.format }
+                  }) else {
+                      print("::error::One or more media playlists did not advance. See the redacted report.")
+                      exit(1)
+                  }
                   #endif
               }
           }

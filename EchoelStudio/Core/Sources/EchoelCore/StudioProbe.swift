@@ -44,8 +44,9 @@ public struct StudioReadSource: Hashable, Sendable {
         fields.indices.filter { !fields[$0].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
+    // The HD shortcut is a single-variant master. Use the actual 1080p media playlist.
     public static let testLists = [
-        "https://ireplay.tv/test/hd_blender.m3u8",
+        "https://ireplay.tv/test/rate_5_28.m3u8",
         "https://ireplay.tv/test/rate_0_28.m3u8",
         "https://ireplay.tv/test/iframe_5_28.m3u8"
     ]
