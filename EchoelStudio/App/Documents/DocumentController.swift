@@ -34,6 +34,7 @@ final class DocumentController {
     /// How loud the open song's last WAV export came out — and, brought to a loudness, how loud the
     /// mix was before — for the status line; nil before one.
     private(set) var lastExportLoudness: MixLoudness.Report?
+    var lastWAVIsSilent: Bool { lastExportLoudness?.truePeak == LoudnessMeter.silent }
     /// The export just finished and nothing has played since. Then its loudness shows under a
     /// standing error or notice; an older one only when nothing else stands, so a message never
     /// hides the result of the export the user just made (review 2026-10-21).
@@ -1190,7 +1191,7 @@ final class DocumentController {
             lastExportIsNews = true
             // A valid silent reference can be intentional. Keep the file and all
             // existing warnings, but tell the musician before they share it.
-            if report.truePeak == LoudnessMeter.silent {
+            if lastWAVIsSilent {
                 let warning = "The exported WAV is silent. Check mute, solo, routing and media before sharing."
                 lastError = [without, warning].compactMap { $0 }.joined(separator: " ")
             } else {

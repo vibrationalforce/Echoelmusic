@@ -217,9 +217,7 @@ struct StudioView: View {
     /// it is (W18, m17): the transport, the chosen view, the keys, the bar of views.
     private var studio: some View {
         VStack(spacing: 0) {
-            TransportBar(keysSwitch: surface.keysSwitch, showsMixerCameraHelp: surface == .mixer,
-                         chooseClickSound: { router.sheet = .clickSound },
-                         focusArrangement: arrangeOnly ? nil : focusArrangement)
+            studioTransport
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Transport")
                 // Return, comma and period: the locate keys, which have no button of their own.
@@ -266,11 +264,23 @@ struct StudioView: View {
         }
         // Reserve the bar outside the editor and pads, above the number pad when open.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SurfaceBar(selection: Binding(get: { surface }, set: { surface = $0 }),
-                       arrangeOnly: $arrangeOnly, focusArrangement: focusArrangement)
+            SurfaceBar(selection: Binding<Surface>(get: { surface }, set: { surface = $0 }),
+                       arrangeOnly: $arrangeOnly, focusArrangement: { self.focusArrangement() })
                 .fixedSize(horizontal: false, vertical: true)
         }
         .numberPadHost()
+    }
+
+    private var studioTransport: TransportBar {
+        let showArrangement: (() -> Void)?
+        if arrangeOnly {
+            showArrangement = nil
+        } else {
+            showArrangement = { self.focusArrangement() }
+        }
+        return TransportBar(keysSwitch: surface.keysSwitch, showsMixerCameraHelp: surface == .mixer,
+                            chooseClickSound: { router.sheet = .clickSound },
+                            focusArrangement: showArrangement)
     }
 
     // A window-local action shared by the song menu, long press and VoiceOver.
@@ -1531,6 +1541,12 @@ struct SongMenu: View {
     @AppStorage(RenderLoadLine.shownKey) private var showsRenderLoad = false
 
     nonisolated static let wavLoudnessKey = "export.wav.loudness"
+    private struct SilentExport {
+        let url: URL
+        let song: Int
+        let message: String
+    }
+    @State private var silentExport: SilentExport?
 
     var body: some View {
         Menu {
@@ -1665,7 +1681,7 @@ struct SongMenu: View {
                         let standing = TransportBar.notices(engine.notice, engine.plugins.notice)
                         if let url = await documents.exportWAV(plugins: engine.plugins, loudness: wavLoudness) {
                             if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                            router.share(url)
+                            offerWAV(url)
                         }
                     }
                 }
@@ -1722,6 +1738,16 @@ struct SongMenu: View {
             .contentShape(Rectangle())
         }
         .accessibilityIdentifier("studio.songMenu")
+        .alert("Share a silent WAV?", isPresented: Binding(
+            get: { silentExport != nil },
+            set: { if !$0 { silentExport = nil } }
+        ), presenting: silentExport) { file in
+            Button("Cancel", role: .cancel) {}
+            Button("Share Anyway") {
+                guard documents.songsOpened == file.song else { return }
+                router.share(file.url)
+            }
+        } message: { file in Text(file.message) }
         .accessibilityLabel("Song \(documents.songTitle)")
         .accessibilityHint("Open EchoelAI, start or open a song, join a jam, choose body sources or lights, compose and export. Songs save automatically.")
         .onAppear { documents.refresh() }
@@ -1741,6 +1767,12 @@ struct SongMenu: View {
                 }
             }
         }
+    }
+
+    private func offerWAV(_ url: URL) {
+        guard documents.lastWAVIsSilent else { router.share(url); return }
+        silentExport = SilentExport(url: url, song: documents.songsOpened,
+                                    message: documents.lastError ?? "Check mute, solo, routing and media.")
     }
 
     private func shareStems(forREAPER: Bool) {
@@ -1765,7 +1797,7 @@ struct SongMenu: View {
                     if let url = await documents.exportWAV(plugins: engine.plugins, loudness: .off,
                                                            headphoneSpatial: true) {
                         if TransportBar.notices(engine.notice, engine.plugins.notice) == standing { engine.clearNotices() }
-                        router.share(url)
+                        offerWAV(url)
                     }
                 }
             }

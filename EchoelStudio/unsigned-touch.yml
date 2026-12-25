@@ -17,6 +17,10 @@ targets:
         embed: false
     settings:
       base:
+        # Keep the runner and its bundle named when the generator omits defaults.
+        PRODUCT_NAME: EchoelSurfaceUITests
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.echoelmusic.app.surface-tests
         TEST_TARGET_NAME: EchoelStudio

@@ -324,6 +324,7 @@ import Foundation
         }
         let plugins = PluginHost()
         guard let mix = await documents.exportWAV(plugins: plugins, loudness: .off),
+              !documents.lastWAVIsSilent,
               let stems = await documents.exportStems(plugins: plugins), documents.lastError == nil else {
             throw NSError(domain: "MediaAcceptance.Stems", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: documents.lastError ?? "Missing stereo or stem export."])
@@ -341,9 +342,18 @@ import Foundation
             throw NSError(domain: "MediaAcceptance.ShortMix", code: 1)
         } catch is MixLoudness.UnreadableMix {}
         for track in tracks { try store.perform(.setMute(track.id, true)) }
-        let silent = await documents.exportWAV(plugins: plugins, loudness: .off)
-        guard let message = documents.lastError, silent == nil || message.contains("WAV is silent") else {
+        guard let silent = await documents.exportWAV(plugins: plugins, loudness: .off),
+              documents.lastWAVIsSilent, let message = documents.lastError, message.contains("WAV is silent") else {
             throw NSError(domain: "MediaAcceptance.SilentMix", code: 1)
+        }
+        let muted = try AVAudioFile(forReading: silent)
+        guard muted.length > 0, muted.processingFormat.channelCount == 2 else {
+            throw NSError(domain: "MediaAcceptance.SilentMix", code: 2)
+        }
+        try MixLoudness.forEachBlock(of: muted, from: 0, to: muted.length) { left, right, count in
+            for i in 0..<count where left[i] != 0 || right[i] != 0 {
+                throw NSError(domain: "MediaAcceptance.SilentMix", code: 3)
+            }
         }
     }
 }
