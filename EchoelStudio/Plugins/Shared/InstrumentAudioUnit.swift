@@ -14,6 +14,7 @@ import os
 final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
     let title: String
     let help: String?
+    var needsPurchase: Bool { kernelType != LoopmakerKernel.self && PluginUnlock.isOnSale }
     private let kernelType: any InstrumentKernel.Type
     private var outputBus: AUAudioUnitBus?
     private var busArray: AUAudioUnitBusArray?
@@ -71,6 +72,9 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         /// The frames `left`, `right` and the kernel were allocated for. A render call asking for
         /// more is refused instead of writing past them.
         var capacity = 0
+        var loop: LoopmakerKernel?
+        var musicalContext: AUHostMusicalContextBlock?
+        var transport: AUHostTransportStateBlock?
         let unlocked = Atomic<Bool>(true)
         /// Raised by `reset()` on the host's thread; the render block drains it and silences the
         /// kernel at the start of its next call, so the voices have one writer.
@@ -190,6 +194,9 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
         // A host may allocate twice with no deallocation between: the earlier buffers go first.
         releaseBuffers()
         render.kernel = kernel
+        render.loop = kernel as? LoopmakerKernel
+        render.musicalContext = render.loop == nil ? nil : musicalContextBlock
+        render.transport = render.loop == nil ? nil : transportStateBlock
         render.left = .allocate(capacity: frames)
         render.right = .allocate(capacity: frames)
         render.capacity = frames
@@ -325,6 +332,14 @@ final class InstrumentAudioUnit: AUAudioUnit, EchoelPluginUnit {
             // The host's numbers are read without arithmetic that can stop the process
             // (`RenderEvents`): a sample time that is no number, an event time or an address at
             // the edge of its type.
+            if let loop = state.loop {
+                var tempo = Double.nan, beat = Double.nan
+                var flags: AUHostTransportStateFlags = []
+                let clock = state.musicalContext?(&tempo, nil, nil, &beat, nil, nil) == true
+                let transport = state.transport?(&flags, nil, nil, nil) == true
+                loop.follow(tempo: clock ? tempo : nil, beat: clock ? beat : nil,
+                            moving: transport && flags.contains(.moving))
+            }
             let start = RenderEvents.start(sampleTime: timestamp.pointee.mSampleTime)
             let demoFrom = state.demoFrame
             state.demoFrame += Int64(frames)

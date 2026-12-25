@@ -25,6 +25,13 @@ public struct OwnPlugin: Sendable, Equatable, Identifiable {
                                    manufacturerName: "Echoelmusic"),
         summary: "The studio's synthesized drum kit on the General MIDI drum map.")
 
+    /// External AU instrument preview. Its identity is independent of the three Studio devices.
+    public static let loopmaker = OwnPlugin(
+        component: PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("eLmk"),
+                                   manufacturer: PluginComponent.code("Echo"), name: "Loopmaker",
+                                   manufacturerName: "Echoelmusic"),
+        summary: "Play a two-bar loop across four sound worlds.")
+
     public static let sampler = OwnPlugin(
         component: PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("eSmp"),
                                    manufacturer: PluginComponent.code("Echo"), name: "Sampler",

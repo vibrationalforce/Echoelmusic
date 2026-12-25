@@ -70,6 +70,16 @@ final class PluginCatalogFilterTests: XCTestCase {
         XCTAssertEqual(catalogue, [crusher])
     }
 
+    func testLoopmakerIsHostedOnlyWhenRegisteredAndOnlyOnce() {
+        let loop = OwnPlugin.loopmaker.component
+        XCTAssertTrue(PluginCatalogFilter.catalogue(managed: [], scanned: []).isEmpty)
+        let catalogue = PluginCatalogFilter.catalogue(managed: [loop, OwnPlugin.synth.component], scanned: [loop])
+        XCTAssertEqual(catalogue, [loop])
+        XCTAssertNil(InstrumentDevice(ownComponent: loop))
+        XCTAssertEqual(PluginCatalogFilter.sections(installed: catalogue, recents: [], query: "Loopmaker",
+                                                   source: .echoel).first?.components, [loop])
+    }
+
     /// The system names a registered component "Maker: Name"; the scan splits it at the first
     /// separator, and a name without one is all name.
     func testAFullNameSplitsIntoMakerAndName() {

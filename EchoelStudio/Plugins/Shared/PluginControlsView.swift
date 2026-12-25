@@ -219,6 +219,10 @@ struct PluginControlsView: View {
                     if !model.isUnlocked {
                         note("Demo: two seconds of silence every 30 seconds. \(PluginUnlock.name) in the Echoelmusic app unlocks \(model.title); reload it here after buying.")
                     }
+                    if let x = model.parameters.first(where: { $0.identifier == "loop_x" }),
+                       let y = model.parameters.first(where: { $0.identifier == "loop_y" }) {
+                        LoopmakerWorldPad(model: model, x: x, y: y)
+                    }
                     if model.acceptsSamples { sampleRow }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: EchoelBrand.Space.s)],
                               alignment: .leading, spacing: EchoelBrand.Space.s) {
@@ -296,7 +300,7 @@ struct PluginControlsView: View {
 
 /// Echoel's value field in the plugin window, drawn as the Studio's `ParameterField`: the name
 /// above, the number below, a thin bar for where it sits in its range, a strong boundary that turns
-/// green while a finger holds it. Drag up or down — slowly for fine steps, quickly to cover the
+/// green while a finger holds it. Drag sideways — slowly for fine steps, quickly to cover the
 /// range (`DragPrecision`, the Studio's own rule). It writes the parameter tree, never a song.
 /// Typing a value stays in the Studio: its number pad writes through the song's store, which a
 /// plugin in a foreign host does not have.
@@ -307,7 +311,7 @@ private struct PluginValueField: View {
     /// The drag in progress: the control position it has reached and the translation last read.
     @State private var drag: (position: AUValue, translation: CGFloat)?
 
-    /// Points of vertical travel for the full range at full speed (as in the Studio).
+    /// Points of travel for the full range at full speed (as in the Studio).
     private static let travel: CGFloat = 240
 
     var body: some View {
@@ -340,18 +344,16 @@ private struct PluginValueField: View {
             .strokeBorder(engaged ? EchoelBrand.Color.accent : EchoelBrand.Color.borderStrong, lineWidth: 1))
         .animation(EchoelBrand.Motion.quick, value: engaged)
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 2)
-                .onChanged { gesture in
-                    let reached = drag ?? (position: position, translation: 0)
-                    let moved = gesture.translation.height - reached.translation
-                    let scale = AUValue(DragPrecision.scale(speed: Double(gesture.velocity.height)))
-                    let next = Swift.min(Swift.max(reached.position - AUValue(moved / Self.travel) * scale, 0), 1)
-                    drag = (position: next, translation: gesture.translation.height)
-                    set(PluginControlsView.value(at: next, in: parameter))
-                }
-                .onEnded { _ in drag = nil }
-        )
+        .parameterScrub(changed: { translation, speed in
+            let reached = drag ?? (position: position, translation: 0)
+            let moved = translation - reached.translation
+            let scale = AUValue(DragPrecision.scale(speed: Double(speed)))
+            let next = Swift.min(Swift.max(reached.position + AUValue(moved / Self.travel) * scale, 0), 1)
+            drag = (position: next, translation: translation)
+            set(PluginControlsView.value(at: next, in: parameter))
+        }, ended: { _ in
+            drag = nil
+        })
         .accessibilityElement()
         .accessibilityLabel(parameter.displayName)
         .accessibilityValue(text)
