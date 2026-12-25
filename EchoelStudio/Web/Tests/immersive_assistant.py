@@ -76,9 +76,24 @@ def main():
         if sys.byteorder!="little": pcm.byteswap()
         source.set_input_files(original)
         expect(save).to_be_visible()
+        selector = page.locator("#scene-direction")
+        expect(selector).to_be_visible()
+        expect(selector).to_be_enabled()
+        expect(selector).to_have_value("right")
         sound=[]
         for direction in ("right","left"):
-            page.locator("#scene-direction").select_option(direction)
+            print(f"Stereo export {args.browser}: {direction}", flush=True)
+            # Exercise the initial file first. Selecting the already-selected
+            # option would discard a valid object URL and start decoding again.
+            if direction == "left":
+                previous = save.get_attribute("href")
+                selector.scroll_into_view_if_needed()
+                expect(selector).to_be_enabled()
+                selector.select_option(value=direction)
+                expect(save).not_to_have_attribute("href", previous)
+            expect(selector).to_have_value(direction)
+            expect(save).to_be_visible()
+            assert save.get_attribute("href") == page.locator("audio").get_attribute("src")
             with page.expect_download() as downloaded:
                 page.get_by_role("link",name="Stereo-WAV speichern").click()
             dst=Path(work)/(direction+".wav");downloaded.value.save_as(dst);sound.append(decode(dst))

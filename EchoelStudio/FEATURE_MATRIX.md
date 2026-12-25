@@ -644,7 +644,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-145 `DOOR_ONLY` — door=App/Views/StudioView.swift:1627, App/Views/KeyFinderView.swift:67 path from this door to store.perform and its tests not traced
 - ST-146 `DOOR_ONLY` — door=App/Views/StyleView.swift:94 path from this door to store.perform and its tests not traced
 - ST-147 `DOOR_ONLY` — door=App/Views/StudioView.swift:88, App/Sky/CycleTonesView.swift:418 path from this door to store.perform and its tests not traced
-- ST-148 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:672, App/Views/ClipEditorView.swift:900 path from this door to store.perform and its tests not traced
+- ST-148 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:664, App/Views/ClipEditorView.swift:892 path from this door to store.perform and its tests not traced
 - ST-149 `DOOR_ONLY` — door=App/Views/StepGridView.swift:128, App/Views/StepGridView.swift:148 path from this door to store.perform and its tests not traced
 - ST-150 `DOOR_ONLY` — door=App/Views/StudioView.swift:645 path from this door to store.perform and its tests not traced
 - ST-151 `DOOR_ONLY` — door=App/Views/StudioView.swift:2024, App/Views/TimecodeMenu.swift:60 path from this door to store.perform and its tests not traced
@@ -678,7 +678,7 @@ Counts: DOOR_ONLY 54, NOT_FOUND 4, PARTIAL 32, PINNED 13, PINNED_CORE 6.
 - ST-179 `DOOR_ONLY` — door=App/Views/ReportView.swift:71, App/Views/ReportView.swift:93 path from this door to store.perform and its tests not traced
 - ST-180 `DOOR_ONLY` — door=App/Views/StudioView.swift:1693 path and LearnGuideTests not traced to this door
 - ST-181 `DOOR_ONLY` — door=App/Views/StudioView.swift:160 path from this door to store.perform and its tests not traced
-- ST-182 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:638, App/Views/ClipEditorView.swift:1462 path from this door to store.perform and its tests not traced
+- ST-182 `DOOR_ONLY` — door=App/Views/ClipEditorView.swift:630, App/Views/ClipEditorView.swift:1454 path from this door to store.perform and its tests not traced
 
 ## Independent trace contract and constraints
 

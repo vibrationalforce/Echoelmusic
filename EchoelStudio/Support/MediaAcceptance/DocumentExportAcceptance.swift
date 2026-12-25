@@ -330,5 +330,20 @@ import Foundation
         }
         try FileManager.default.copyItem(at: mix, to: root.appendingPathComponent("premaster.wav"))
         try FileManager.default.copyItem(at: stems, to: root.appendingPathComponent("stems"))
+        let reader = try AVAudioFile(forReading: mix)
+        var frames = 0
+        try MixLoudness.forEachBlock(of: reader, from: 0, to: reader.length) { _, _, count in
+            frames += count
+        }
+        guard frames > 0, Int64(frames) == reader.length else { throw CocoaError(.fileReadCorruptFile) }
+        do {
+            try MixLoudness.forEachBlock(of: reader, from: 0, to: reader.length + 1) { _, _, _ in }
+            throw NSError(domain: "MediaAcceptance.ShortMix", code: 1)
+        } catch is MixLoudness.UnreadableMix {}
+        for track in tracks { try store.perform(.setMute(track.id, true)) }
+        let silent = await documents.exportWAV(plugins: plugins, loudness: .off)
+        guard let message = documents.lastError, silent == nil || message.contains("WAV is silent") else {
+            throw NSError(domain: "MediaAcceptance.SilentMix", code: 1)
+        }
     }
 }

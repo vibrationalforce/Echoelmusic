@@ -7360,7 +7360,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:672, App/Views/ClipEditorView.swift:900",
+        "found": "door=App/Views/ClipEditorView.swift:664, App/Views/ClipEditorView.swift:892",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-148",
@@ -9043,7 +9043,7 @@
       "entry_pin": {
         "verdict": "DOOR_ONLY",
         "tree": "pr601",
-        "found": "door=App/Views/ClipEditorView.swift:638, App/Views/ClipEditorView.swift:1462",
+        "found": "door=App/Views/ClipEditorView.swift:630, App/Views/ClipEditorView.swift:1454",
         "remaining": "path from this door to store.perform and its tests not traced"
       },
       "id": "ST-182",

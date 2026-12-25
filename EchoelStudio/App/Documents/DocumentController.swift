@@ -1188,7 +1188,14 @@ final class DocumentController {
         case .rendered(let file, let report, let without, _):
             lastExportLoudness = report
             lastExportIsNews = true
-            lastError = without
+            // A valid silent reference can be intentional. Keep the file and all
+            // existing warnings, but tell the musician before they share it.
+            if report.truePeak == LoudnessMeter.silent {
+                let warning = "The exported WAV is silent. Check mute, solo, routing and media before sharing."
+                lastError = [without, warning].compactMap { $0 }.joined(separator: " ")
+            } else {
+                lastError = without
+            }
             return file
         case .silent(let why, _):
             lastExportIsNews = false
