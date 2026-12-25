@@ -207,7 +207,8 @@ public enum LoopRecording {
     public enum NoteControl: Equatable, Sendable {
         case bend(UInt32)
         case detach
-        /// Internal port loss marker for pads and hosted instruments. No wire message is stored.
+        /// Internal port loss marker for pads, hosted instruments and the built-in synth.
+        /// No wire message is stored.
         case videoPadDisconnect
     }
 
@@ -340,6 +341,62 @@ public enum LoopRecording {
         }
     }
 
+    /// Mirror the built-in synth's live controls for this pass only. A clip has one
+    /// sustain lane. While another pedal is down it cannot release just the departing
+    /// port's pedalled voices. Keep the shared pedal down and the recorded keys intact.
+    private struct SynthControls {
+        var wheel: UInt8?
+        var modulation: UInt8?
+        private var pedals: UInt8 = 0
+
+        private func bit(_ source: UInt8) -> UInt8 {
+            1 << (Int(source) % LiveKeys.sourceCapacity)
+        }
+
+        /// False suppresses a pedal-up masked by another source, or a channel mode
+        /// whose effect was written as playable controls. Never synthesize note-offs.
+        mutating func forward(_ event: Event, in take: inout MIDITake, at tick: Tick) -> Bool {
+            switch event.data1 {
+            case 1:
+                modulation = event.data2 == 0 ? nil : event.source
+            case 64:
+                let mask = bit(event.source)
+                if event.data2 >= 64 {
+                    pedals |= mask
+                } else {
+                    pedals &= ~mask
+                    return pedals == 0
+                }
+            case 121, 123:
+                reset(source: nil, in: &take, at: tick)
+                return false
+            default: break // CC120 silences voices but leaves PolySynth's controls alone.
+            }
+            return true
+        }
+
+        mutating func reset(source: UInt8?, in take: inout MIDITake, at tick: Tick) {
+            let previous = pedals
+            if let source {
+                let mask = bit(source)
+                pedals &= ~mask
+            } else {
+                pedals = 0
+            }
+            if previous != 0 && pedals == 0 {
+                take.control(.controller(number: ControlChange.sustainPedal), value: 0, at: tick)
+            }
+            if let wheel, source == nil || wheel == source {
+                take.control(.pitchBend, value: ControlChange.bendCentre, at: tick)
+                self.wheel = nil
+            }
+            if let modulation, source == nil || modulation == source {
+                take.control(.controller(number: 1), value: 0, at: tick)
+                self.modulation = nil
+            }
+        }
+    }
+
     /// One pass of a MIDI take: a clip, in song time.
     public struct MIDIPass: Equatable, Sendable {
         public var start: Tick
@@ -354,7 +411,8 @@ public enum LoopRecording {
     /// always been. A pass shorter than a quarter bar is dropped.
     public static func midiPasses(_ events: [Event], from start: Moment, to end: Moment, wraps: [Int64],
                                   loop: Range<Tick>?, latency: Int64, time: TimeConversion,
-                                  meter: MeterMap, videoPads: Bool = false, hostedInstrument: Bool = false) -> [MIDIPass] {
+                                  meter: MeterMap, videoPads: Bool = false, hostedInstrument: Bool = false,
+                                  builtInSynth: Bool = false) -> [MIDIPass] {
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
         let looped = recordsPasses(over: loop, meter: meter) && !later.isEmpty
@@ -364,6 +422,8 @@ public enum LoopRecording {
         var pads = VideoPadTake()
         let hosted = hostedInstrument && !videoPads
         var controls: [Int: HostedControls] = [:]
+        let synth = builtInSynth && !hosted && !videoPads
+        var synthControls: [Int: SynthControls] = [:]
         for event in events {
             let (pass, sample) = passes.locate(event.moment, latency: latency)
             let at = tick(sample)
@@ -380,6 +440,9 @@ public enum LoopRecording {
                     if hosted {
                         controls[pass, default: HostedControls()].reset(source: event.source,
                             in: &takes[pass, default: MIDITake()], at: at)
+                    } else if synth {
+                        synthControls[pass, default: SynthControls()].reset(source: event.source,
+                            in: &takes[pass, default: MIDITake()], at: at)
                     }
                 }
                 continue
@@ -393,9 +456,13 @@ public enum LoopRecording {
                 let value = Int(event.data1 & 0x7F) | Int(event.data2 & 0x7F) << 7
                 if hosted {
                     controls[pass, default: HostedControls()].wheel = value == ControlChange.bendCentre ? nil : event.source
+                } else if synth {
+                    synthControls[pass, default: SynthControls()].wheel = value == ControlChange.bendCentre ? nil : event.source
                 }
                 takes[pass, default: MIDITake()].control(.pitchBend, value: value, at: at)
             case 0xB0:
+                if synth, !synthControls[pass, default: SynthControls()].forward(event,
+                    in: &takes[pass, default: MIDITake()], at: at) { continue }
                 if hosted {
                     switch event.data1 {
                     case 64:

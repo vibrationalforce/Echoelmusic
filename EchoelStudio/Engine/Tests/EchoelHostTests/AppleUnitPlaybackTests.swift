@@ -1,5 +1,6 @@
 import AudioToolbox
 import AVFoundation
+import Foundation
 import XCTest
 @testable import EchoelHost
 
@@ -132,6 +133,68 @@ final class AppleUnitPlaybackTests: XCTestCase {
             XCTAssertTrue(finite, "at \(rate) Hz")
             XCTAssertGreaterThan(peak, 0.001, "at \(rate) Hz the note sent through the host stayed silent")
         }
+    }
+
+    /// Keep a live note running while another sampler performs a 48 kHz offline render.
+    /// The generated SoundFont loops 100 frames per period at 44.1 kHz (441 Hz).
+    /// This exercises the host adapter with Apple Sampler, not a third-party preset.
+    func testLiveSamplerPitchBeforeAndAfterSeparateOfflineRender() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "Sine", withExtension: "sf2"))
+        for liveRate in [44_100.0, 48_000.0] {
+            let live = AVAudioUnitSampler()
+            let monitor = try startSine(live, url: url, rate: liveRate, offline: false)
+            defer { live.auAudioUnit.deallocateRenderResources() }
+            let before = try steadyFrequency(monitor)
+            do {
+                let offline = AVAudioUnitSampler()
+                let isolated = try startSine(offline, url: url, rate: 48_000, offline: true)
+                defer { offline.auAudioUnit.deallocateRenderResources() }
+                XCTAssertEqual(try steadyFrequency(isolated), 441, accuracy: 1.5)
+                isolated.noteOff(pitch: 69, offset: 0)
+            }
+            let after = try steadyFrequency(monitor)
+            monitor.noteOff(pitch: 69, offset: 0)
+            XCTAssertEqual(before, 441, accuracy: 1.5)
+            XCTAssertEqual(1200 * log2(after / before), 0, accuracy: 1, "Live rate \(liveRate) Hz")
+        }
+    }
+
+    private func startSine(_ sampler: AVAudioUnitSampler, url: URL, rate: Double, offline: Bool) throws -> HostedUnit {
+        let unit = sampler.auAudioUnit
+        let layout = try UnitPreparation.prepare(unit, isEffect: false, sampleRate: rate, maximumFrames: frames,
+                                                state: nil, clock: HostClock(), offline: offline)
+        do {
+            try sampler.loadSoundBankInstrument(at: url, program: 0,
+                                                bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                                                bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+            let voice = HostedUnit(render: unit.renderBlock, scheduleMIDI: try XCTUnwrap(unit.scheduleMIDIEventBlock),
+                                   sampleRate: rate, maximumFrames: frames, owner: unit,
+                                   outputChannels: layout.outputChannels)
+            voice.noteOn(pitch: 69, velocity: 100, offset: 0)
+            return voice
+        } catch {
+            unit.deallocateRenderResources()
+            throw error
+        }
+    }
+
+    private func steadyFrequency(_ voice: HostedUnit) throws -> Double {
+        var samples: [Float] = []
+        for block in 0..<72 {
+            var left = [Float](repeating: 0, count: frames)
+            var right = [Float](repeating: 0, count: frames)
+            voice.render(frames: frames, left: &left, right: &right, gainLeft: 1, gainRight: 1)
+            if block >= 12 { samples.append(contentsOf: left) }
+        }
+        XCTAssertEqual(voice.renderFailures, 0)
+        var crossings: [Double] = []
+        for i in 1..<samples.count where samples[i - 1] <= 0 && samples[i] > 0 {
+            let a = Double(samples[i - 1]), b = Double(samples[i])
+            crossings.append(Double(i - 1) - a / (b - a))
+        }
+        XCTAssertGreaterThan(crossings.count, 100)
+        let duration = try XCTUnwrap(crossings.last) - XCTUnwrap(crossings.first)
+        return Double(crossings.count - 1) * voice.sampleRate / duration
     }
 
     /// The host's own MIDI time (`AUEventSampleTimeImmediate` plus the frame in the next block)

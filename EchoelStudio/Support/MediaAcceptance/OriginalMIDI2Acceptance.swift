@@ -1,6 +1,7 @@
 import CoreMIDI
 import Darwin
 import EchoelCore
+import EchoelEngine
 import Foundation
 import Synchronization
 
@@ -24,10 +25,102 @@ import Synchronization
         let second: UInt32
     }
 
+    /// Exercise the app's live router and the synth together. Lifting a different pedal
+    /// after changing tracks must neither cut this note nor strand it on the old track.
+    private static func checkPedalRouting(_ check: (Bool, String) throws -> Void) throws {
+        var song = Project(tempo: 120)
+        let a = TrackID(), b = TrackID()
+        for track in [a, b] {
+            try Command.addTrack(id: track, name: "Pedal", kind: .instrument, index: nil).apply(to: &song)
+            try Command.setInstrumentParameter(track, key: SynthParameter.release.key.rawValue, value: 0.01).apply(to: &song)
+        }
+        let core = EngineCore(sampleRate: 48_000, slotCapacity: 2)
+        core.setClickEnabled(false)
+        core.publish(EngineSnapshot(plan: PlaybackPlan(compiling: song), project: song, slots: [a: 0, b: 1],
+                                    sampleRate: 48_000, generation: 1))
+        let router = LiveRouter()
+        func focus(_ slot: Int?) {
+            router.set(core: core, slot: slot, lock: nil, directSynthSlots: [0, 1])
+        }
+        func render(_ frames: Int) -> [Float] {
+            var left = [Float](repeating: 0, count: frames)
+            var right = left
+            core.render(frameCount: frames, left: &left, right: &right)
+            return left
+        }
+        _ = render(256)
+        for disconnect in [false, true] {
+            focus(0)
+            router.receive(source: 1, status: 0x90, 69, 100)
+            router.receive(source: 1, status: 0xB0, 64, 64)
+            _ = render(1_024)
+            router.receive(source: 1, status: 0x80, 69, 0)
+            focus(1)
+            router.receive(source: 2, status: 0xB0, 64, 127)
+            if disconnect {
+                router.releaseSource(2, original: nil)
+                focus(nil)
+            } else {
+                router.receive(source: 2, status: 0xB0, 64, 0)
+            }
+            try check(render(24_000).suffix(4_096).contains { abs($0) > 0.001 }, "Other pedal cut the sustained note")
+            router.receive(source: 1, status: 0xB0, 64, 63)
+            try check(render(48_000).suffix(4_096).allSatisfy { abs($0) < 0.0001 }, "Old track missed its pedal lift")
+        }
+    }
+
+    /// Saving a point can be the first write to an oversized song. The first tap must
+    /// create one variation in the recovered copy without touching the old package.
+    private static func checkRecoveredVariation(in root: URL) async throws {
+        let failure = NSError(domain: "OriginalMIDI2Acceptance.recoveredVariation", code: 4)
+        var take = MPEPerformance()
+        take.receive(source: 1, frame: 0, status: 0x91, 60, 100)
+        take.receive(source: 1, frame: 240, status: 0xd1, 63, 0)
+        take.receive(source: 1, frame: 480, status: 0x81, 60, 0)
+        guard let bytes = try take.file(from: 0, until: 720, sampleRate: 48_000) else { throw failure }
+        let edit = try MPEPointEdit(bytes)
+        guard let voice = edit.voices.first, let point = voice.points.first else { throw failure }
+        let expected = try edit.edited(voiceID: voice.id, pointID: point.id, value: 55)
+        let clip = Clip(name: "Take", length: 960, notes: [Note(pitch: 60, start: 0, length: 480)])
+        let track = Track(name: "Keys", kind: .instrument, clips: [clip])
+        let song = Project(name: "Expression", tracks: [track])
+        let library = ProjectLibrary(directory: root.appendingPathComponent("Recovered expression", isDirectory: true))
+        let source = library.newURL(for: song.name)
+        try library.write(song, to: source)
+        try library.write(Project(name: "Later"), to: source)
+        try MPEPerformance.save(bytes, for: clip.id, in: source)
+        let handle = try FileHandle(forWritingTo: source.appendingPathComponent(ProjectLibrary.documentName))
+        try handle.truncate(atOffset: UInt64(ProjectCodec.maximumDocumentBytes) + 1)
+        try handle.close()
+        let store = ProjectStore(project: Project(name: "Empty"))
+        let documents = DocumentController(store: store, directory: library.directory)
+        guard documents.open(source) else { throw failure }
+        let opened = documents.songsOpened
+        try await documents.saveMPEVariation(edit, voice: voice.id, point: point.id, value: 55,
+                                             track: track.id, source: clip, sourceSong: opened)
+        guard let copy = documents.currentURL, copy != source, try library.list().count == 2,
+              let clips = try library.read(copy).track(track.id)?.clips, clips.count == 2,
+              let variant = clips.first(where: { $0.id != clip.id }),
+              let result = MPEPerformance.url(for: variant.id, in: copy), try Data(contentsOf: result) == expected,
+              let original = MPEPerformance.url(for: clip.id, in: source), try Data(contentsOf: original) == bytes,
+              try library.readRecovering(source).project == song,
+              MPEPerformance.savedClips(in: store.project, package: source) == [clip.id],
+              documents.open(source) else { throw failure }
+        // The reopened source still has exactly the same clip and bytes but is a different session.
+        do {
+            try await documents.saveMPEVariation(edit, voice: voice.id, point: point.id, value: 55,
+                                                 track: track.id, source: clip, sourceSong: opened)
+            throw failure
+        } catch MPEPointEdit.SaveError.changed {}
+        guard try library.list().count == 2 else { throw failure }
+    }
+
     static func run(in root: URL) async throws -> Receipt {
         func check(_ pass: Bool, _ why: String) throws {
             if !pass { throw NSError(domain: "OriginalMIDI2Acceptance", code: 1, userInfo: [NSLocalizedDescriptionKey: why]) }
         }
+        try checkPedalRouting(check)
+        try await checkRecoveredVariation(in: root)
         let tag = UUID().uuidString
         let name = "Echoel MIDI2 sink " + tag
         let oldName = "Echoel MIDI1 sink " + tag

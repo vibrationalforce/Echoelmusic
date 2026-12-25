@@ -122,14 +122,24 @@ public struct ProjectLibrary: Sendable {
     /// and each media file the song names, read from `package` and placed at the same path. Files
     /// the song does not name (a take being recorded, an import the song let go) stay out. Returns
     /// the names of media files that are not in `package`; their entries stay in the song, which
-    /// then opens without them on the other side, as it would here. A `target` already there is
-    /// replaced; a copy that fails leaves nothing behind.
+    /// then opens without them on the other side, as it would here. Prepare the new package
+    /// before moving a previous export aside. Never replace the source or one of its parents.
     /// Normal Share Song copies omit recorded body takes. A separate explicit choice can include
     /// only the reviewed phone-motion channels; no source project or recording is changed.
-    public static func shareableCopy(of project: Project, mediaIn package: URL?, at target: URL,
+    public static func shareableCopy(of project: Project, mediaIn package: URL?, at proposed: URL,
                                      recordedBodyData: RecordedBodySharing = .omit) throws -> [String] {
         let files = FileManager.default
-        if files.fileExists(atPath: target.path) { try files.removeItem(at: target) }
+        if let package {
+            let sourcePath = canonicalPath(package).lowercased() + "/"
+            let targetPath = canonicalPath(proposed).lowercased() + "/"
+            guard !sourcePath.hasPrefix(targetPath), !targetPath.hasPrefix(sourcePath),
+                  !isSameItem(package, proposed) else { throw CocoaError(.fileWriteInvalidFileName) }
+        }
+        let parent = proposed.deletingLastPathComponent()
+        try files.createDirectory(at: parent, withIntermediateDirectories: true)
+        let earlier = identity(of: proposed)
+        let target = parent.appendingPathComponent(".share-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: target, withIntermediateDirectories: false)
         do {
             try writeDocument(project.copyForSharing(recordedBodyData: recordedBodyData), to: target)
             var missing: [String] = []
@@ -142,7 +152,7 @@ public struct ProjectLibrary: Sendable {
                 // Two entries on one path share one file.
                 guard !files.fileExists(atPath: destination.path) else { continue }
                 try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try files.copyItem(at: source, to: destination)
+                try copySharedFile(source, to: destination)
             }
             if let package {
                 for format in MPEPerformance.Format.allCases {
@@ -152,15 +162,41 @@ public struct ProjectLibrary: Sendable {
                             throw CocoaError(.fileReadInvalidFileName)
                         }
                         try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        try files.copyItem(at: source, to: destination)
+                        try copySharedFile(source, to: destination)
                     }
                 }
+            }
+            guard identity(of: proposed) == earlier else { throw CocoaError(.fileWriteFileExists) }
+            if earlier != nil {
+                let backup = parent.appendingPathComponent(".previous-\(UUID().uuidString)", isDirectory: true)
+                try files.moveItem(at: proposed, to: backup)
+                do {
+                    try files.moveItem(at: target, to: proposed)
+                } catch {
+                    let failure = error
+                    do { try files.moveItem(at: backup, to: proposed) }
+                    catch { throw RenameStranded(url: backup, underlying: failure) }
+                    throw failure
+                }
+                try? files.removeItem(at: backup)
+            } else {
+                try files.moveItem(at: target, to: proposed)
             }
             return missing
         } catch {
             try? files.removeItem(at: target)
             throw error
         }
+    }
+
+    /// A media path names one file. A folder at that path must never recursively
+    /// export unrelated takes. Refuse changes observed while making the copy.
+    private static func copySharedFile(_ source: URL, to destination: URL) throws {
+        let before = try OversizeRecovery.Version(source)
+        try FileManager.default.copyItem(at: source, to: destination)
+        let copied = try OversizeRecovery.Version(destination)
+        guard copied.item != before.item, copied.bytes == before.bytes,
+              try OversizeRecovery.Version(source) == before else { throw CocoaError(.fileReadUnknown) }
     }
 
     private static func writeDocument(_ project: Project, to url: URL) throws {
@@ -175,27 +211,166 @@ public struct ProjectLibrary: Sendable {
         return try ProjectCodec.decode(Self.boundedContents(of: document))
     }
 
-    /// A document's bytes, refused by its size on disk before any is read when it is larger than a
-    /// song document can be (`ProjectCodec.maximumDocumentBytes`).
+    /// Reject oversized files before reading them. The file may grow after the metadata
+    /// check. Never read more than the limit plus a single byte in that case either.
     static func boundedContents(of document: URL) throws -> Data {
-        if let size = try? document.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           size > ProjectCodec.maximumDocumentBytes {
-            throw ProjectCodec.DecodeError.tooLarge(bytes: size)
+        let attributes = try FileManager.default.attributesOfItem(atPath: document.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = (attributes[.size] as? NSNumber)?.intValue, size >= 0 else {
+            throw CocoaError(.fileReadUnknown)
         }
-        return try Data(contentsOf: document)
+        let limit = ProjectCodec.maximumDocumentBytes
+        guard size <= limit else { throw ProjectCodec.DecodeError.tooLarge(bytes: size) }
+        let input = try FileHandle(forReadingFrom: document)
+        defer { try? input.close() }
+        var data = Data()
+        while let block = try input.read(upToCount: min(128 * 1024, limit + 1 - data.count)), !block.isEmpty {
+            guard block.count <= limit - data.count else {
+                throw ProjectCodec.DecodeError.tooLarge(bytes: data.count + block.count)
+            }
+            data.append(block)
+        }
+        return data
+    }
+
+    /// Never infer the format of an oversized document. It and its package stay where
+    /// they were. A recovery edit requires an initial inventory of the private files.
+    public struct OversizeRecovery: Equatable, Sendable {
+        fileprivate struct Version: Equatable, Sendable {
+            let item: PackageIdentity
+            let bytes: UInt64
+            let modified: Date
+            let isFolder: Bool
+
+            init(_ url: URL, allowingDirectory: Bool = false) throws {
+                let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+                let type = attributes[.type] as? FileAttributeType
+                guard type == .typeRegular || (allowingDirectory && type == .typeDirectory),
+                      let file = attributes[.systemFileNumber] as? NSNumber,
+                      let volume = attributes[.systemNumber] as? NSNumber,
+                      let size = attributes[.size] as? NSNumber,
+                      let date = attributes[.modificationDate] as? Date else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                item = PackageIdentity(volume: volume.uint64Value, file: file.uint64Value)
+                bytes = size.uint64Value
+                modified = date
+                isFolder = type == .typeDirectory
+            }
+        }
+
+        fileprivate let folder: PackageIdentity
+        fileprivate let primary: Version
+        fileprivate let previous: Version
+        fileprivate let contents: [String: Version]
+
+        fileprivate func check(_ url: URL) throws {
+            let root = try Version(url, allowingDirectory: true)
+            guard root.isFolder, root.item == folder,
+                  try Version(url.appendingPathComponent(ProjectLibrary.documentName)) == primary,
+                  try Version(url.appendingPathComponent(ProjectLibrary.previousDocumentName)) == previous else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
+
+        /// Include hidden files, orphan takes, and the original MIDI 1 and MIDI 2 performances.
+        /// Never follow a link, enter a special file, or walk an arbitrarily deep package.
+        fileprivate static func inventory(_ root: URL) throws -> [String: Version] {
+            var result: [String: Version] = [:]
+            var pending = [(root, "", 0)]
+            while let (folder, prefix, depth) = pending.popLast() {
+                guard depth <= 32, try Version(folder, allowingDirectory: true).isFolder else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
+                    if depth == 0 && name == ProjectLibrary.documentName { continue }
+                    let path = prefix + name
+                    guard result.count < 8192, result[path] == nil else { throw CocoaError(.fileReadUnknown) }
+                    let child = folder.appendingPathComponent(name)
+                    let entry = try Version(child, allowingDirectory: true)
+                    result[path] = entry
+                    if entry.isFolder { pending.append((child, path + "/", depth + 1)) }
+                }
+            }
+            return result
+        }
+    }
+
+    /// The entire private song, including body takes, gets a new package. The original
+    /// is only a source, even if it is replaced in Files while the copy is being made.
+    /// No share/export filtering, hard links, or writes into an existing destination.
+    public func saveRecoveredCopy(_ project: Project, from source: URL, after recovery: OversizeRecovery)
+        throws -> (url: URL, identity: PackageIdentity) {
+        let files = FileManager.default
+        let data = try ProjectCodec.encode(project)
+        try recovery.check(source)
+        let contents = try OversizeRecovery.inventory(source)
+        for (path, seen) in recovery.contents {
+            // A missing file can finish downloading before a retry. Existing media
+            // and directory identities must still match the opened song.
+            guard let now = contents[path], now.item == seen.item, now.isFolder == seen.isFolder,
+                  seen.isFolder || now == seen else { throw CocoaError(.fileReadUnknown) }
+        }
+        let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                    appropriateFor: directory, create: true)
+        defer { try? files.removeItem(at: staging) }
+        let copy = staging.appendingPathComponent("Song", isDirectory: true)
+        try files.createDirectory(at: copy, withIntermediateDirectories: false)
+        // Parents before children. Copy only verified regular files, never a directory tree
+        // through a single unchecked copyItem. Foundation can clone files on the same volume.
+        for path in contents.keys.sorted() {
+            guard let entry = contents[path] else { throw CocoaError(.fileReadUnknown) }
+            let input = source.appendingPathComponent(path)
+            let output = copy.appendingPathComponent(path)
+            guard entry.item != recovery.primary.item,
+                  try OversizeRecovery.Version(input, allowingDirectory: true) == entry else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            if entry.isFolder {
+                try files.createDirectory(at: output, withIntermediateDirectories: false)
+            } else {
+                try files.copyItem(at: input, to: output)
+                let copied = try OversizeRecovery.Version(output)
+                guard copied.item != entry.item, copied.bytes == entry.bytes else { throw CocoaError(.fileWriteUnknown) }
+            }
+        }
+        let previous = copy.appendingPathComponent(Self.previousDocumentName)
+        let saved = try ProjectCodec.decode(Self.boundedContents(of: previous))
+        for song in [saved, project] {
+            for file in song.media {
+                guard let url = file.url(in: copy), let entry = contents[file.path], !entry.isFolder,
+                      try OversizeRecovery.Version(url).bytes == entry.bytes else { throw CocoaError(.fileReadUnknown) }
+            }
+        }
+        try data.write(to: copy.appendingPathComponent(Self.documentName), options: .withoutOverwriting)
+        // JSON can encode values that the reader refuses. Keep a failed edit
+        // retryable rather than publishing a song that immediately falls back.
+        _ = try read(copy)
+        try recovery.check(source)
+        guard try OversizeRecovery.inventory(source) == contents else { throw CocoaError(.fileReadUnknown) }
+        let target = newURL(for: project.name + " Recovered")
+        // Publish the whole package in one move. A late name collision fails the save.
+        guard let identity = Self.identity(of: copy) else { throw CocoaError(.fileWriteUnknown) }
+        try files.moveItem(at: copy, to: target)
+        return (target, identity)
     }
 
     /// A song read by `readRecovering`, and whether it came from the copy kept one save back.
     public struct Recovered: Equatable, Sendable {
         public let project: Project
         public let fromPrevious: Bool
+        public let oversizeRecovery: OversizeRecovery?
+
+        init(project: Project, fromPrevious: Bool, oversizeRecovery: OversizeRecovery? = nil) {
+            self.project = project
+            self.fromPrevious = fromPrevious
+            self.oversizeRecovery = oversizeRecovery
+        }
     }
 
-    /// Reads the song at `url`; when its document does not open, the copy the last write kept
-    /// (`previousDocumentName`) instead. Not for a document saved by a newer Echoel: that one is
-    /// fine, only this app is too old for it, and opening the copy would let the next save write
-    /// the older song over the newer. A package without a document is not a song, copy or not.
-    /// When the copy does not open either, the document's own error is thrown.
+    /// Reads the song at `url`. A document from a newer build is never replaced with an
+    /// earlier save. A package without a primary is not a song, copy or not. If the
+    /// previous save is unusable, report the original error.
     public func readRecovering(_ url: URL) throws -> Recovered {
         do {
             return Recovered(project: try read(url), fromPrevious: false)
@@ -203,8 +378,19 @@ public struct ProjectLibrary: Sendable {
             if (error as? ProjectCodec.DecodeError)?.isFromNewerBuild == true { throw error }
             if case LibraryError.notAPackage = error { throw error }
             let previous = url.appendingPathComponent(Self.previousDocumentName)
+            var recovery: OversizeRecovery?
+            if case let .tooLarge(bytes) = error as? ProjectCodec.DecodeError {
+                let document = url.appendingPathComponent(Self.documentName)
+                guard let folder = Self.identity(of: url),
+                      let primary = try? OversizeRecovery.Version(document), primary.bytes == UInt64(bytes),
+                      let spare = try? OversizeRecovery.Version(previous),
+                      let contents = try? OversizeRecovery.inventory(url) else { throw error }
+                recovery = OversizeRecovery(folder: folder, primary: primary, previous: spare,
+                                            contents: contents)
+            }
             guard let data = try? Self.boundedContents(of: previous), let project = try? ProjectCodec.decode(data) else { throw error }
-            return Recovered(project: project, fromPrevious: true)
+            try recovery?.check(url)
+            return Recovered(project: project, fromPrevious: true, oversizeRecovery: recovery)
         }
     }
 

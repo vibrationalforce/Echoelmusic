@@ -26,7 +26,7 @@ function makeHarness() {
   const pc = {connectionState:"connected", getStats() { ++calls; return reader(); }};
   const window = {addEventListener() {}};
   vm.runInNewContext(source.replace(hook, "\nwindow.fixtureLink = s => { session = s; refreshDiagnostics(); };\n})();"), {
-    window, document: doc, studioTogether: () => ({}), echoelResonance: () => ({}),
+    window, performance, document: doc, studioTogether: () => ({}), echoelResonance: () => ({}),
     setTimeout(cb, ms) { assert.equal(ms, 1000); timers.set(++sequence, cb); return sequence; },
     clearTimeout(id) { timers.delete(id); },
   });
@@ -162,3 +162,32 @@ test("unsupported statistics are nonfatal and do not keep polling", async () => 
   assert.match(h.audio.textContent, /unavailable in this browser/);
   assert.equal(h.timers, 0);
 });
+
+for (const [condition, omit] of [
+  ["missing path", stats => stats.delete("path1")],
+  ["missing stream identifier", stats => delete stats.get("stream1").id],
+  ["missing candidate pair identifier", stats => delete stats.get("path1").id],
+  ["blank stream identifier", stats => { stats.get("stream1").id = " "; }],
+  ["text in the time field", stats => { stats.get("stream1").timestamp = String(stats.get("stream1").timestamp); }],
+]) {
+  test("diagnostic deltas require a consistent path, stream and numeric time: " + condition, async () => {
+    const h = makeHarness();
+    h.connect();
+    for (let i = 1; i <= 5; i++) {
+      const current = report({timestamp: i * 1000, delay: i * .2, emitted: i * 100,
+                              lost: 3 * i, concealed: 48 * i});
+      if (i === 2 || i === 3) omit(current);
+      h.setReport(async () => current);
+      if (i === 1) await h.open();
+      else await h.tick();
+      assert.match(h.audio.textContent, /RTP jitter 20 ms/);
+      if (i === 5) {
+        assert.match(h.audio.textContent, /mean buffer delay 2 ms · packets lost 3 · samples concealed 48/);
+      } else {
+        assert.match(h.audio.textContent, /mean buffer delay unavailable · packets lost unavailable · samples concealed unavailable/);
+      }
+    }
+    h.disconnect();
+    assert.equal(h.timers, 0);
+  });
+}

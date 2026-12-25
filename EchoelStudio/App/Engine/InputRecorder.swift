@@ -12,6 +12,8 @@ import Synchronization
 /// began on until its file is written, and a rebuilt graph gets a new one (`TakeLifecycle`).
 final class InputRecorder: @unchecked Sendable {
     let liveSetTap = LiveInputTap()
+    /// The sink's negotiated width, before starting the engine can change the route.
+    let connectedChannels: Int
     let ring: AudioRing
     /// Independent, opt-in input one. No reader ever takes samples from the disk writer.
     let voice: VoiceInputBuffer
@@ -33,6 +35,7 @@ final class InputRecorder: @unchecked Sendable {
     /// Ten seconds of headroom for a pair: the writer drains every 50 ms, so only a stalled disk
     /// drops audio. The capacity is even, so a full ring drops whole stereo frames, never a side.
     init(core: EngineCore, sampleRate: Double, inputChannels: Int) {
+        connectedChannels = inputChannels
         simultaneous = inputChannels >= 4 ? PairedInputTake(capacityFrames: Int(sampleRate * 2)) : nil
         self.core = core
         voice = VoiceInputBuffer(capacity: Int(sampleRate / 2))

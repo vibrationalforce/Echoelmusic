@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import subprocess
 import json
+import re
 import runpy
 import unittest
 from pathlib import Path
@@ -16,6 +17,33 @@ MD = (STUDIO / "FEATURE_MATRIX.md").read_text(encoding="utf-8")
 
 
 class StudioMatrixContractTests(unittest.TestCase):
+    def test_numeric_links_keep_the_complete_label(self):
+        link = NAMESPACE["evidence_link"]
+        pins = DATA["provenance_refs"]
+        for label, number in (("pr631WorkstationHost", "631"), ("pr739Pulse", "739"), ("pr601", "601")):
+            with self.subTest(label=label):
+                result = link(label, {label: "a" * 40})
+                self.assertEqual(result, f"[{label}](https://github.com/vibrationalforce/Echoelmusic/pull/{number})")
+        targets = re.findall(r"\[(pr[^\]]+)\]\(https://github.com/vibrationalforce/Echoelmusic/pull/([^)]+)\)", MD)
+        labels = [r["evidence_ref"] for r in DATA["rows"] if r["evidence_ref"] != "main"]
+        self.assertCountEqual([key for key, _ in targets], labels)
+        for key, number in targets:
+            self.assertRegex(number, r"^[1-9][0-9]*$")
+            self.assertEqual(number, re.match(r"pr([0-9]+)", key)[1])
+            self.assertIn(link(key, pins), MD)
+
+    def test_invalid_or_unpinned_labels_cannot_render(self):
+        link = NAMESPACE["evidence_link"]
+        for key in ("", "pr", "pr0", "pr01", "pr١", "pr62/x", "pr20#top", "pr5\n", "prX", "main1", None, 1):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                link(key, {key: "f"*40})
+        for pins in ({}, {"pr1": None}, {"pr1": "g"*40}, {"pr1": "a"*39}, {"pr1": 10**39}):
+            with self.assertRaises(ValueError):
+                link("pr1", pins)
+        data = copy.deepcopy(DATA)
+        data["rows"][0]["evidence_ref"] = []
+        self.assertTrue(any("unpinned" in error for error in VALIDATE(data, MD)))
+
     def test_real_matrix_is_internally_consistent(self):
         self.assertEqual(VALIDATE(DATA, MD), [])
 

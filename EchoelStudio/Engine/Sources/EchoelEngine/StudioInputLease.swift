@@ -33,6 +33,15 @@ public struct StudioInputLease: Sendable {
 public enum LiveInputChange: Sendable {
     case route, category(usbID: String?), interruption, servicesUnavailable, rebuild, background
 
+    /// Compare the sink we connected, the post-start channel count and the current
+    /// hardware. An interface may change its input without changing its output or UID.
+    public static func matchesGraph(connected: Int, started: Int, graphRate: Double?,
+                                    channels: Int, rate: Double, float32: Bool) -> Bool {
+        guard float32, channels > 0, connected == channels, started == channels,
+              let graphRate, graphRate == rate, let hz = Int(exactly: rate) else { return false }
+        return (8_000...192_000).contains(hz)
+    }
+
     public enum Action: Equatable, Sendable {
         case keep, discardCheck, stopAndDrain
     }

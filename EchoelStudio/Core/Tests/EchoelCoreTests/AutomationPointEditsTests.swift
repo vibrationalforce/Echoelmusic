@@ -11,6 +11,45 @@ private let choice = ParameterDescriptor(address: .masterVolume, title: "Shape",
                                          choices: ["A", "B", "C", "D"])
 
 final class AutomationPointEditsTests: XCTestCase {
+    func testFullLaneRefusesInsertionButKeepsTheLastValidDragAndUndoBoundary() async throws {
+        try await MainActor.run {
+            let target = ParameterAddress.masterVolume
+            let store = ProjectStore()
+            let initial = (0..<AutomationLane.maximumPoints).map { index in
+                AutomationPoint(tick: Tick(index * 2), value: -12)
+            }
+            try store.perform(.setAutomation(target, points: initial))
+            let original = store.project
+            let baseLevel = original.master.volumeDB
+            let before = store.undoStack.count
+            for value in [-10.0, -6.5] {
+                let full = try XCTUnwrap(store.project.automation(for: target))
+                let moved = full.pointsRecording(value, at: 20, after: 20, initialValue: baseLevel)
+                try store.perform(.setAutomation(target, points: moved), coalescingKey: "test.full")
+            }
+            let edited = store.project
+            let current = try XCTUnwrap(edited.automation(for: target))
+            XCTAssertEqual(current.points.count, AutomationLane.maximumPoints)
+            XCTAssertEqual(current.points[10].value, -6.5)
+            let extra = current.pointsRecording(-8, at: 21, after: 20, initialValue: baseLevel)
+            XCTAssertThrowsError(try store.perform(.setAutomation(target, points: extra), coalescingKey: "test.full"))
+            store.endGesture()
+            XCTAssertEqual(store.project, edited)
+            XCTAssertEqual(store.project.master.volumeDB, baseLevel)
+            XCTAssertEqual(store.undoStack.count, before + 1)
+            let fresh = current.pointsRecording(-9, at: 20, after: nil, initialValue: baseLevel)
+            try store.perform(.setAutomation(target, points: fresh), coalescingKey: "test.full")
+            store.endGesture()
+            XCTAssertEqual(store.undoStack.count, before + 2)
+            store.undo()
+            XCTAssertEqual(store.project, edited)
+            store.undo()
+            XCTAssertEqual(store.project, original)
+            store.redo()
+            XCTAssertEqual(store.project, edited)
+        }
+    }
+
     private func lane(_ points: [(Tick, Double)]) -> AutomationLane {
         AutomationLane(target: .masterVolume, points: points.map { AutomationPoint(tick: $0.0, value: $0.1) })
     }

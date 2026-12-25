@@ -8,6 +8,7 @@
   let context = null;
   let session = null;
   let busy = false;
+  let padGeneration = 0;
   let shielded = false, inactive = false, generation = 0;
   const canShare = () => !shielded && !inactive && !document.hidden;
   function showQuality(message) {
@@ -132,7 +133,12 @@
     const metric = (n, unit = "") => Number.isFinite(n) && n >= 0 ? Math.round(n) + unit : "unavailable";
     const interval = audio.timestamp - prior?.timestamp;
     // Counters belong to one stream and one path. Warm up on a new stream, path or sampling gap.
-    const same = prior && audio.id === prior.id && audio.pair === prior.pair && interval > 0 && interval <= 5000;
+    // Two missing identifiers cannot establish continuity across measurements.
+    const validID = id => typeof id === "string" && id.trim().length > 0;
+    const same = prior && validID(audio.id) && audio.id === prior.id &&
+      validID(audio.pair) && audio.pair === prior.pair &&
+      Number.isFinite(audio.timestamp) && Number.isFinite(prior.timestamp) &&
+      interval > 0 && interval <= 5000;
     const delta = name => same && Number.isFinite(audio[name]) && Number.isFinite(prior[name]) &&
       audio[name] >= prior[name] ? audio[name] - prior[name] : NaN;
     const emitted = delta("jitterBufferEmittedCount");
@@ -180,6 +186,7 @@
   }
 
   function scheduleClick(s) {
+    if (!canShare()) return;
     const best = clock(s);
     if (!s.click || !best || s.hostAnchor === null || context?.state !== "running") return;
     const current = now();
@@ -222,7 +229,10 @@
       const best = clock(s);
       if (!best || context?.state !== "running") return;
       const bar = 240000 / s.bpm;
+      // Keep deduplication above this guard. A delayed or repeated packet
+      // must not bring a strike from before the interruption back to life.
       const playedAt = m.at - best.offset;
+      if (!canShare() || playedAt < (s.padsFrom ?? -Infinity)) return;
       if (s.mode === "live" && arrival - playedAt <= bar && playedAt <= arrival + best.rtt / 2 + 25) {
         pitch(m.key, context.currentTime);
         return;
@@ -419,6 +429,7 @@
   function end(message = "Connection ended. Pads are local.") {
     const s = session;
     generation++;
+    padGeneration++;
     wave.disconnect();
     session = null;
     refreshDiagnostics();
@@ -435,7 +446,7 @@
       s.channel?.close();
       s.pc.close();
     }
-    for (const voice of voices) { try { voice.stop(); } catch { /* Already ended. */ } }
+    stopPadVoices();
     ui("setup").disabled = false;
     ui("host").disabled = false;
     ui("incoming").disabled = false;
@@ -507,13 +518,17 @@
   };
 
   async function playPad(key) {
-    const struck = now();
-    const s = session;
+    if (!canShare()) return;
+    const struck = now(), s = session, request = padGeneration;
     try {
       if (context?.state !== "running") await enableAudio();
+      // A resume can resolve after returning to the same visible page or local session.
+      if (request !== padGeneration || s !== session || !canShare()) return;
       pitch(key, context.currentTime);
-      if (s && s === session && clock(s)) send(s, {type: "pad", key, at: struck, id: ++s.nextPad});
-    } catch (error) { status(error.message); }
+      if (s && clock(s)) send(s, {type: "pad", key, at: struck, id: ++s.nextPad});
+    } catch (error) {
+      if (request === padGeneration && s === session && canShare()) status(error.message);
+    }
   }
   for (const button of ui("pads").querySelectorAll("button")) {
     // Sound on contact. Native keyboard and accessibility activation uses click.
@@ -553,7 +568,22 @@
   };
   // An invitation must survive switching to a messenger to copy the code.
   // Never resume capture automatically after a privacy interruption.
+  function stopPadVoices() {
+    // Includes notes and clicks already scheduled for a future bar.
+    // The score editor and the local loop have independent audio graphs.
+    for (const voice of voices) { try { voice.stop(); } catch { /* Already ended. */ } }
+    voices.clear();
+  }
+  function resumePads() {
+    if (session?.padsPaused && canShare()) {
+      session.padsFrom = now();
+      session.padsPaused = false;
+    }
+  }
   function pauseSharing() {
+    padGeneration++;
+    stopPadVoices();
+    if (session) session.padsPaused = true;
     if (session?.stream || (session?.micBusy && document.hidden))
       end("Sharing stopped. Your local loop is still here.");
   }
@@ -562,10 +592,11 @@
     end("Sharing stopped. Your local loop is still here.");
   });
   window.addEventListener("echoelInactive", () => { inactive = true; pauseSharing(); });
-  window.addEventListener("echoelActive", () => { inactive = shielded = false; });
+  window.addEventListener("echoelActive", () => { inactive = shielded = false; resumePads(); });
   document.addEventListener("visibilitychange", () => {
     refreshDiagnostics();
     if (document.hidden) pauseSharing();
+    else resumePads();
   });
   window.addEventListener("pagehide", () => { end(); if (context) context.close().catch(() => {}); });
 })();

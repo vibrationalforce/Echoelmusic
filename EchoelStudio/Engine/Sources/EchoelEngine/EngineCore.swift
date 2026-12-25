@@ -101,7 +101,14 @@ public final class EngineCore: @unchecked Sendable {
         case resetSource(source: UInt8, disconnected: Bool)
         case expression(slot: Int, pitch: UInt8, owner: UInt64, NoteExpression)
     }
-    private let live = SPSCRing<LiveEvent>(capacity: 1_024, filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0, source: 0))
+    // Keep the 1,024-event input budget. A full controller burst can be followed by
+    // a keyboard's 128 key-ups, then one disconnect for each external monitor slot.
+    // All share the same FIFO so a reconnect cannot overtake the old port's reset.
+    private static var disconnectReserve: Int { LiveKeys.sourceCapacity - 1 }
+    private static var releaseReserve: Int { 128 + disconnectReserve }
+    private let live = SPSCRing<LiveEvent>(
+        capacity: 1_024 + EngineCore.releaseReserve,
+        filler: .midi(slot: 0, status: 0, pitch: 0, value: 0, owner: 0, source: 0))
     /// Controller → render: a live event did not fit into `live` and was lost. It may have been
     /// a key's release, so the render thread then ends everything sounding (`playLiveEvents`).
     private let liveDropped = Atomic<Bool>(false)
@@ -991,7 +998,8 @@ public final class EngineCore: @unchecked Sendable {
     }
 
     private func resetSource(_ source: UInt8, disconnected: Bool) {
-        if !live.push(.resetSource(source: source, disconnected: disconnected)) {
+        let event = LiveEvent.resetSource(source: source, disconnected: disconnected)
+        if !live.push(event, reserving: disconnected ? 0 : Self.releaseReserve) {
             liveDropped.store(true, ordering: .releasing)
         }
     }
@@ -999,7 +1007,11 @@ public final class EngineCore: @unchecked Sendable {
     public func playLive(slot: Int, status: UInt8, _ data1: UInt8, _ data2: UInt8, noteOwner: UInt64 = 0, source: UInt8) {
         guard slot >= 0, slot < slotCapacity, slot <= 0xFF else { return }
         let event = LiveEvent.midi(slot: slot, status: status, pitch: data1 & 0x7F, value: data2 & 0x7F, owner: noteOwner, source: source)
-        if !live.push(event) { liveDropped.store(true, ordering: .releasing) }
+        let kind = status & 0xF0
+        let released = kind == 0x80 || (kind == 0x90 && (data2 & 0x7F) == 0)
+        if !live.push(event, reserving: released ? Self.disconnectReserve : Self.releaseReserve) {
+            liveDropped.store(true, ordering: .releasing)
+        }
     }
 
     /// Same serialized producer as `playLive`. Dropping a bend does not strand a note.
@@ -1011,7 +1023,7 @@ public final class EngineCore: @unchecked Sendable {
         guard slot >= 0, slot < slotCapacity, slot <= 0xFF, pitch < 128, owner != 0 else { return }
         let event = LiveEvent.expression(slot: slot, pitch: pitch, owner: owner, expression)
         let managesVoice = expression == .detach || expression == .reset
-        if !live.push(event, reserving: managesVoice ? 0 : 1), managesVoice {
+        if !live.push(event, reserving: Self.releaseReserve + (managesVoice ? 0 : 1)), managesVoice {
             liveDropped.store(true, ordering: .releasing)
         }
     }
@@ -1599,8 +1611,14 @@ public final class EngineCore: @unchecked Sendable {
             case .notePitchBend: break
             case .noteOn(let velocity): builtIn.liveNoteOn(pitch: event.pitch, velocity: velocity, owner: Self.sequenceNoteOwner)
             case .noteOff: builtIn.receive(status: 0x80, event.pitch, 0)
-            case let .pitchBend(value): builtIn.receive(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F))
-            case let .control(number, value): builtIn.receive(status: 0xB0, number, value)
+            case let .pitchBend(value):
+                if lane.device == .synth { soundingNotes.synthBend(lane.slot, source: nil) }
+                builtIn.receive(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F))
+            case let .control(number, value):
+                if lane.device == .synth {
+                    soundingNotes.synthControl(lane.slot, number: number, value: value, source: nil)
+                }
+                builtIn.receive(status: 0xB0, number, value)
             }
             return
         }
@@ -2240,8 +2258,27 @@ public final class EngineCore: @unchecked Sendable {
             }
             if case let .resetSource(source, disconnected) = event {
                 if disconnected, let snapshot = current?.snapshot {
-                    for lane in snapshot.lanes where lane.device == .plugin {
-                        guard let unit = lane.unit else { continue }
+                    for lane in snapshot.lanes {
+                        if lane.device == .synth {
+                            let reset = soundingNotes.disconnectSynth(lane.slot, source: source)
+                            guard reset.pedal || reset.otherPedal || reset.wheel || reset.modulation,
+                                  let instrument = kernel(lane.slot, lane.builtInIndex) else { continue }
+                            // The router already released this port's keys. A channel reset
+                            // here would disturb held notes and controllers of surviving ports.
+                            if reset.pedal { instrument.receive(status: 0xB0, 64, 0) }
+                            if reset.otherPedal { instrument.releasePedalledSource(source) }
+                            if reset.wheel { instrument.receive(status: 0xE0, 0, 64) }
+                            if reset.modulation { instrument.receive(status: 0xB0, 1, 0) }
+                            // MIDI out has a single pedal per channel. Only mirror actual
+                            // controller changes, never a selective voice release.
+                            if lane.slot == noteOutHeard {
+                                if reset.pedal { sendNote(0xB0, 64, 0) }
+                                if reset.wheel { sendNote(0xE0, 0, 64) }
+                                if reset.modulation { sendNote(0xB0, 1, 0) }
+                            }
+                            continue
+                        }
+                        guard lane.device == .plugin, let unit = lane.unit else { continue }
                         let identity = ObjectIdentifier(unit)
                         if soundingNotes.releaseHostedPedal(lane.slot, source: source, unit: identity) {
                             unit.control(status: 0xB0, 64, 0, offset: 0)
@@ -2263,9 +2300,6 @@ public final class EngineCore: @unchecked Sendable {
             // release goes to the instrument and the note out too, or that note sounds on.
             let reachedDirectly = released && soundingNotes.isLive(slot, pitch)
             let arpeggiated = arps.isOn(slot) && (kind == 0x80 || kind == 0x90) && !reachedDirectly
-            if slot == noteOutHeard, !arpeggiated, kind == 0x80 || kind == 0x90 || kind == 0xB0 || kind == 0xE0 {
-                sendNote(kind, pitch, value)
-            }
             // A note played after Stop is new sound, not a tail: its lane's mix follows the playhead
             // again instead of the gains where the song stopped (review 2026-10-23) — that lane
             // only, so the other lanes' and the returns' tails keep theirs.
@@ -2274,7 +2308,20 @@ public final class EngineCore: @unchecked Sendable {
             // also on a track that arpeggiates, so a key let go there leaves no stale pitch.
             if released { soundingNotes.liveUp(slot, pitch) }
             if kind == 0xB0, pitch == 123 || pitch == 120 { soundingNotes.liveCleared(slot) }
-            if kind == 0xB0, pitch == 64 { soundingNotes.setLivePedal(slot, down: value >= 64) }
+            if devices[slot] == .synth {
+                if kind == 0xE0 {
+                    let centred = pitch == 0 && value == 64
+                    soundingNotes.synthBend(slot, source: centred ? nil : source)
+                } else if kind == 0xB0, !soundingNotes.synthControl(slot, number: pitch, value: value, source: source) {
+                    kernel(slot, deviceIndices[slot])?.releasePedalledSource(source)
+                    continue
+                }
+            } else if kind == 0xB0, pitch == 64 {
+                soundingNotes.setLivePedal(slot, down: value >= 64)
+            }
+            if slot == noteOutHeard, !arpeggiated, kind == 0x80 || kind == 0x90 || kind == 0xB0 || kind == 0xE0 {
+                sendNote(kind, pitch, value)
+            }
             // A track that arpeggiates takes its keys into the phrase; the steps play the instrument
             // (and the note out) at their samples. All notes off ends the phrase and passes on.
             if arps.isOn(slot) {
@@ -2295,7 +2342,7 @@ public final class EngineCore: @unchecked Sendable {
                    sampleTargets[slot]?.receiveVideoPad(source: source, status: status, pitch, value, owner: owner) == true {
                     continue
                 }
-                playLive(slot, kind: kind, pitch, value, owner: owner)
+                playLive(slot, kind: kind, pitch, value, owner: owner, source: source)
                 continue
             }
             guard let unit = current?.snapshot.lanes.first(where: { $0.slot == slot })?.unit else { continue }
@@ -2328,10 +2375,10 @@ public final class EngineCore: @unchecked Sendable {
     /// A note or controller played live, to a slot's built-in device, as bytes; a note-on at
     /// velocity 0 is a note-off. The kernel decides what it hears: the synth every controller and
     /// the wheel, the sampler all notes off (123) and all sound off (120), the kit only 120.
-    private func playLive(_ slot: Int, kind: UInt8, _ pitch: UInt8, _ value: UInt8, owner: UInt64) {
+    private func playLive(_ slot: Int, kind: UInt8, _ pitch: UInt8, _ value: UInt8, owner: UInt64, source: UInt8) {
         guard let builtIn = kernel(slot, deviceIndices[slot]) else { return }
         if kind == 0x90 && value > 0 { builtIn.liveNoteOn(pitch: pitch, velocity: value, owner: owner) }
-        if kind == 0x80 || (kind == 0x90 && value == 0) { builtIn.receive(status: 0x80, pitch, 0) }
+        if kind == 0x80 || (kind == 0x90 && value == 0) { builtIn.liveNoteOff(pitch: pitch, source: source) }
         if kind == 0xE0 || kind == 0xB0 { builtIn.receive(status: kind, pitch, value) }
     }
 

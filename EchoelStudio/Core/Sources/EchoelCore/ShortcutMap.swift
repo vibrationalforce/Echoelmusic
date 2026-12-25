@@ -5,6 +5,19 @@ import Foundation
 /// button that already does its action, and the locate keys to the transport's locate. Nothing
 /// here knows about SwiftUI: a key is the character it types plus Command and Shift.
 public enum ShortcutMap {
+    /// One decision for the Play key and VoiceOver's Magic Tap. Starting a jam
+    /// has side effects. The caller must only try it for the start action.
+    public enum TransportPress: Equatable, Sendable {
+        case restart, unavailable, cancelPending, stop, start
+
+        public static func action(stalled: Bool, running: Bool, pending: Bool, playing: Bool) -> Self {
+            if stalled { return .restart }
+            if !running { return .unavailable }
+            if pending { return .cancelPending }
+            return playing ? .stop : .start
+        }
+    }
+
     public enum Action: Hashable, Sendable {
         case playStop, record, loop, undo, redo
         /// The view at this place on the bar of views, from 0.

@@ -17,7 +17,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from feature_matrix_views import DIMENSIONS, render  # noqa: E402
+from feature_matrix_views import DIMENSIONS, evidence_link, render  # noqa: E402
 
 STUDIO = Path(__file__).resolve().parents[2]
 JSON_PATH = STUDIO / "FEATURE_MATRIX.json"
@@ -78,8 +78,10 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
         if row.get("status") not in VALID_STATUS:
             errors.append(f"{id_}: unsupported evidence status")
         ref = row.get("evidence_ref")
-        if ref not in refs or not SHA.fullmatch(str(refs.get(ref, ""))):
-            errors.append(f"{id_}: unpinned evidence_ref {ref!r}")
+        try:
+            evidence_link(ref, refs)
+        except ValueError as exc:
+            errors.append(f"{id_}: {exc}")
         owner = row.get("code_owner")
         owner_status = row.get("ownership_check")
         if not isinstance(owner, str) or not owner:
@@ -172,7 +174,7 @@ def validate(data: dict, markdown: str, root: Path | None = None) -> list[str]:
             if render(data) != markdown:
                 errors.append("FEATURE_MATRIX.md is not the rendering of the JSON; "
                               "run Support/CI/feature_matrix_views.py --write")
-        except (KeyError, TypeError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             errors.append(f"views cannot be rendered from the JSON: {exc!r}")
     return errors
 

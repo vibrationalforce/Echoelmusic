@@ -12,7 +12,10 @@ final class LiveSetRecorder {
     private(set) var stopping = false
     private(set) var opening = false
     private(set) var routeName = ""
-    private(set) var available = 0
+    // The picker exposes at most 64 channels. Keep the hardware count intact
+    // so a change above that ceiling also invalidates the inspection.
+    private var inspectedChannelCount = 0
+    var available: Int { min(inspectedChannelCount, 64) }
     private(set) var rate = 0
     private(set) var status = ""
     private(set) var problem = false
@@ -38,7 +41,7 @@ final class LiveSetRecorder {
             return
         }
         reservation = id
-        available = 0
+        inspectedChannelCount = 0
         inputID = nil
         generation &+= 1
         let request = generation
@@ -53,6 +56,11 @@ final class LiveSetRecorder {
             fail("Could not open the audio input. Check permission and connect your USB interface.")
             return
         }
+        guard engine.liveInputFormatMatchesGraph else {
+            releaseIfOwned(engine)
+            fail("Input format changed. Check USB inputs again.")
+            return
+        }
         guard let port = Self.usbInput, let hz = engine.sampleRate, let integral = Int(exactly: hz),
               (8_000...192_000).contains(integral), engine.inputChannels > 0 else {
             releaseIfOwned(engine)
@@ -61,7 +69,7 @@ final class LiveSetRecorder {
         }
         inputID = port.uid
         routeName = port.portName
-        available = min(engine.inputChannels, 64)
+        inspectedChannelCount = engine.inputChannels
         rate = integral
     }
 
@@ -80,6 +88,10 @@ final class LiveSetRecorder {
 
     func routeChanged(on engine: AudioEngine, categoryOnly: Bool) {
         guard reservation != nil else { return }
+        if categoryOnly, inputID != nil, !engine.liveInputFormatMatchesGraph {
+            handle(.route, on: engine, reason: "USB input format changed.")
+            return
+        }
         handle(categoryOnly ? .category(usbID: Self.usbInput?.uid) : .route,
                on: engine, reason: "Audio route changed.")
     }
@@ -103,7 +115,7 @@ final class LiveSetRecorder {
     private func releaseIfOwned(_ engine: AudioEngine, deferClose: Bool = false) {
         guard let id = reservation else { return }
         reservation = nil
-        available = 0
+        inspectedChannelCount = 0
         inputID = nil
         engine.releaseLiveInput(id: id, deferClose: deferClose)
     }
@@ -112,10 +124,10 @@ final class LiveSetRecorder {
         guard !busy, !opening else { return }
         guard reservation != nil, engine.liveInputReserved, engine.hasRecordingIntent?() != true,
               let id = inputID, Self.usbInput?.uid == id, engine.canOpenInputNow,
-              let source = engine.liveSetInput,
+              engine.liveInputFormatMatchesGraph, let source = engine.liveSetInput,
               let layout = try? LiveSetArchive.Layout(rate: rate, inputs: inputs, stereo: stereo),
-              layout.matchesCheckedInput(sampleRate: engine.sampleRate, channelCount: engine.inputChannels,
-                                         checkedChannels: available),
+              layout.matchesInspectedInput(sampleRate: engine.sampleRate, channelCount: engine.inputChannels,
+                                         inspectedChannelCount: inspectedChannelCount),
               let parent = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         else {
             leave(engine)
@@ -144,9 +156,9 @@ final class LiveSetRecorder {
                     try LiveSetDisk.prepare(layout: layout, root: root, requireTwoHours: requireTwoHours)
                 }.value
                 guard !self.stopping, let engine, engine.liveInputReserved, engine.liveSetInput === source,
-                      engine.hasRecordingIntent?() != true, engine.canOpenInputNow, Self.usbInput?.uid == id,
-                      layout.matchesCheckedInput(sampleRate: engine.sampleRate, channelCount: engine.inputChannels,
-                                                 checkedChannels: self.available) else {
+                      engine.hasRecordingIntent?() != true, engine.canOpenInputNow, engine.liveInputFormatMatchesGraph, Self.usbInput?.uid == id,
+                      layout.matchesInspectedInput(sampleRate: engine.sampleRate, channelCount: engine.inputChannels,
+                                                 inspectedChannelCount: self.inspectedChannelCount) else {
                     throw LiveSetDisk.Issue.inputChanged
                 }
                 let result = await LiveSetDisk.capture(layout: layout, folder: url, buffer: buffer,
@@ -154,9 +166,9 @@ final class LiveSetRecorder {
                     begin: { [weak self, weak engine] in
                         guard let self, let engine, !self.stopping, engine.liveInputReserved,
                               engine.hasRecordingIntent?() != true, engine.liveSetInput === source,
-                              engine.canOpenInputNow, Self.usbInput?.uid == id,
-                              layout.matchesCheckedInput(sampleRate: engine.sampleRate, channelCount: engine.inputChannels,
-                                                         checkedChannels: self.available),
+                              engine.canOpenInputNow, engine.liveInputFormatMatchesGraph, Self.usbInput?.uid == id,
+                              layout.matchesInspectedInput(sampleRate: engine.sampleRate, channelCount: engine.inputChannels,
+                                                         inspectedChannelCount: self.inspectedChannelCount),
                               source.start(buffer) else { return false }
                         self.ring = buffer
                         self.tap = source

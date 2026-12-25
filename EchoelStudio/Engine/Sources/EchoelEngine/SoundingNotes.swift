@@ -19,6 +19,11 @@ final class SoundingNotes {
         var sequencerMoved = false
         /// The last live sustain pedal (controller 64) was down.
         var livePedal = false
+        /// The synth has a shared pitch and modulation wheel. Each follows its last
+        /// writer. Sustain stays down as long as any of LiveKeys' eight sources holds it.
+        var synthWheel: UInt8?
+        var synthModulation: UInt8?
+        var synthPedals: UInt8 = 0
         /// A hosted unit receives all channels on a single wheel. Keep only the
         /// most recent writer, without retaining the unit on the render thread.
         var hostedWheel: (source: UInt8, unit: ObjectIdentifier)?
@@ -72,6 +77,63 @@ final class SoundingNotes {
         guard slot >= 0, slot < count else { return }
         slots[slot].liveLow = 0
         slots[slot].liveHigh = 0
+    }
+
+    /// Record the writer before passing the bytes to the built-in synth. A nil
+    /// source means a sequenced event took control of just this parameter.
+    func synthBend(_ slot: Int, source: UInt8?) {
+        guard slot >= 0, slot < count else { return }
+        slots[slot].synthWheel = source
+    }
+
+    /// False suppresses a physical pedal-up while a second pedal is still down.
+    /// CC120 only silences voices in PolySynth, so it leaves controller owners intact.
+    @discardableResult
+    func synthControl(_ slot: Int, number: UInt8, value: UInt8, source: UInt8?) -> Bool {
+        guard slot >= 0, slot < count else { return false }
+        switch number {
+        case 1:
+            slots[slot].synthModulation = value == 0 ? nil : source
+        case 64:
+            if let source {
+                let bit = Self.pedalBit(source)
+                if value >= 64 {
+                    slots[slot].synthPedals |= bit
+                } else {
+                    slots[slot].synthPedals &= ~bit
+                    if slots[slot].synthPedals != 0 { return false }
+                }
+            } else {
+                slots[slot].synthPedals = 0
+            }
+            setLivePedal(slot, down: slots[slot].synthPedals != 0)
+        case 121, 123:
+            slots[slot].synthPedals = 0
+            slots[slot].synthWheel = nil
+            slots[slot].synthModulation = nil
+            setLivePedal(slot, down: false)
+        default: break
+        }
+        return true
+    }
+
+    /// Match LiveKeys' source folding. No collection or lazy storage on the render thread.
+    private static func pedalBit(_ source: UInt8) -> UInt8 {
+        1 << (Int(source) % LiveKeys.sourceCapacity)
+    }
+
+    func disconnectSynth(_ slot: Int, source: UInt8) -> (pedal: Bool, otherPedal: Bool, wheel: Bool, modulation: Bool) {
+        guard slot >= 0, slot < count else { return (false, false, false, false) }
+        let bit = Self.pedalBit(source)
+        let held = slots[slot].synthPedals & bit != 0
+        slots[slot].synthPedals &= ~bit
+        let lift = held && slots[slot].synthPedals == 0
+        if lift { setLivePedal(slot, down: false) }
+        let wheel = slots[slot].synthWheel == source
+        let modulation = slots[slot].synthModulation == source
+        if wheel { slots[slot].synthWheel = nil }
+        if modulation { slots[slot].synthModulation = nil }
+        return (lift, slots[slot].synthPedals != 0, wheel, modulation)
     }
 
     func setHostedWheel(_ slot: Int, source: UInt8, unit: ObjectIdentifier) {
