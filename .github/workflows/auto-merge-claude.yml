@@ -65,9 +65,7 @@ on:
       - 'EchoelStudio/**'
       - '.github/workflows/**'
 
-permissions:
-  contents: write
-  actions: write
+permissions: {}
 
 # ONE GROUP PER BRANCH (2026-10-31, conductor round 2 — the founder delegated). The group was
 # `auto-merge-main`, one for every branch. GitHub keeps at most ONE pending run per group, so
@@ -90,6 +88,8 @@ concurrency:
 
 jobs:
   auto-merge:
+    # Integration requires a pull request and human review.
+    if: ${{ false }}
     name: Auto-Merge to Main
     runs-on: ubuntu-latest
     # Was 10. The gate below waits for a macOS compile that routinely takes 15
