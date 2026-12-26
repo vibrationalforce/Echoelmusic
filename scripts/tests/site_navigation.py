@@ -63,6 +63,18 @@ def paths(page, scripts):
             assert min(a.bounding_box()[dim] for dim in ("width","height"))>=48, (title, a.bounding_box())
     page.locator(".nav-links").get_by_text("Support").press("Enter")
     expect(page).to_have_url(ORIGIN+"/support.html")
+    # Visitors can reach the developer without filling in a tester's bug report.
+    question = page.get_by_role("link", name="Ask Echoel", exact=True)
+    expect(question).to_have_attribute("href", "mailto:echoel@tropicaldrones.com?subject=Echoelmusic%20Studio%20question")
+    report = page.get_by_role("link", name="Write to support", exact=True)
+    assert "Build%20number" in report.get_attribute("href")
+    guide = page.get_by_role("link", name="See the stem export guide")
+    for link in (question, guide):
+        expect(link).to_be_visible()
+        assert link.bounding_box()["height"] >= 48
+    guide.press("Enter")
+    expect(page).to_have_url(ORIGIN + "/beta.html#stems")
+    expect(page.locator("#stems")).to_be_visible()
     page.locator(".nav-links").get_by_text("Features").tap()
     expect(page.locator("h1")).to_have_text("Feature matrix")
     ids = page.locator(".entry").evaluate_all("rows=>rows.map(r=>r.id)")
