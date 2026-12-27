@@ -26,6 +26,10 @@ final class SoundingNotes {
         /// The sequencer sent a controller or a bend since the slot was last swept: its pedal or
         /// wheel may be off rest, and only all notes off puts them back.
         var sequencerMoved = false
+        /// The sequencer left the wheel off centre and nobody has moved it since.
+        var sequencerBent = false
+        /// The slot was swept, so what the song set there before the playhead is gone.
+        var owesControls = true
         /// The last live sustain pedal (controller 64) was down.
         var livePedal = false
         /// The synth has a shared pitch and modulation wheel. Each follows its last
@@ -224,6 +228,30 @@ final class SoundingNotes {
     func sequencerMovedControllers(_ slot: Int) {
         guard slot >= 0, slot < count else { return }
         slots[slot].sequencerMoved = true
+    }
+
+    /// Where the sequencer left the wheel. A live wheel takes it over: `false`.
+    func setSequencerBent(_ slot: Int, _ bent: Bool) {
+        guard slot >= 0, slot < count else { return }
+        slots[slot].sequencerBent = bent
+    }
+
+    func isSequencerBent(_ slot: Int) -> Bool {
+        slot >= 0 && slot < count && slots[slot].sequencerBent
+    }
+
+    /// Whether a sweep took the song's controllers since the last call, which settles it.
+    func takeOwedControls(_ slot: Int) -> Bool {
+        guard slot >= 0, slot < count, slots[slot].owesControls else { return false }
+        slots[slot].owesControls = false
+        return true
+    }
+
+    /// The song's controllers stand where the playhead has them. The next move puts them right
+    /// again by itself, so only a pedal it holds down still needs the sweep there.
+    func controlsRestored(_ slot: Int, pedalDown: Bool) {
+        guard slot >= 0, slot < count else { return }
+        slots[slot].sequencerMoved = pedalDown
     }
 
     /// A video sampler can finish its clip bank without touching the live bank.

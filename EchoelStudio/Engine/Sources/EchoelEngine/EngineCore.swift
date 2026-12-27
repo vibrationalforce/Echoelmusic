@@ -1394,6 +1394,7 @@ public final class EngineCore: @unchecked Sendable {
         anchorArps(snapshot, playing: true)
         follow(snapshot, playing: true, changed: transportMoved)
 
+        restoreControls(in: snapshot, moved: transportMoved)
         if wrapping { resumeChord(at: playhead, in: snapshot) }
 
         while true {
@@ -1561,26 +1562,57 @@ public final class EngineCore: @unchecked Sendable {
         return kernels[slot * builtInCount + index]
     }
 
+    /// What a lane plays on from at `sample`: its launched clip or the arrangement. Nil where the
+    /// session keeps the track silent, or a launch due there takes over, as in the scheduler.
+    private func score(of lane: EngineSnapshot.Lane, at sample: Int64, in snapshot: EngineSnapshot)
+        -> (events: [PlaybackPlan.NoteEvent], index: PlaybackPlan.HeldNotes, cursor: Int, base: Tick)? {
+        let session = sessions[lane.slot]
+        if case .none = session.pending {} else if snapshot.time.sample(at: session.pendingTick) <= sample { return nil }
+        if session.index >= 0 && session.index < lane.clips.count {
+            let clip = lane.clips[session.index]
+            return (clip.events, clip.heldNotes, session.cursor, session.base)
+        }
+        guard !session.overrides else { return nil }
+        return (lane.events, lane.heldNotes, cursors[lane.slot], 0)
+    }
+
     /// Restore the keys crossing a loop entry after the transport has released the old pass.
-    /// Session overrides and launches on the boundary take precedence just as in the scheduler.
     private func resumeChord(at sample: Int64, in snapshot: EngineSnapshot) {
         for lane in snapshot.lanes {
-            let session = sessions[lane.slot]
-            if case .none = session.pending {} else if snapshot.time.sample(at: session.pendingTick) <= sample { continue }
-            let events: [PlaybackPlan.NoteEvent], index: PlaybackPlan.HeldNotes
-            let cursor: Int, base: Tick
-            if session.index >= 0 && session.index < lane.clips.count {
-                let clip = lane.clips[session.index]
-                (events, index, cursor, base) = (clip.events, clip.heldNotes, session.cursor, session.base)
-            } else {
-                guard !session.overrides else { continue }
-                (events, index, cursor, base) = (lane.events, lane.heldNotes, cursors[lane.slot], 0)
-            }
+            guard let (events, index, cursor, base) = score(of: lane, at: sample, in: snapshot) else { continue }
             index.visit(before: cursor, releasingAfter: { off in
                 let event = events[off]
                 return snapshot.time.sample(at: base + event.tick, nudge: event.nudge) > sample
             }, attack: { on in play(events[on], on: lane, offset: 0) },
                bend: { point in play(events[point], on: lane, offset: 0) })
+        }
+    }
+
+    /// After a start, a seek, the loop's wrap or a sweep, the wheel, the pedal and every controller
+    /// a track's notes move go where the song has them at the playhead, as if it had played up to
+    /// here. Without it the second pass of a loop plays without what was set before the loop. A
+    /// wheel or pedal that belongs at rest and is there already stays with the player.
+    private func restoreControls(in snapshot: EngineSnapshot, moved: Bool) {
+        for lane in snapshot.lanes where soundingNotes.takeOwedControls(lane.slot) || moved {
+            guard let (events, index, cursor, _) = score(of: lane, at: playhead, in: snapshot) else { continue }
+            let centre = UInt16(ControlChange.bendCentre)
+            var bent = false, pedalDown = false
+            index.visitControls(before: cursor) { last in
+                switch events[last].kind {
+                case .pitchBend(let value):
+                    bent = value != centre
+                    guard bent else { return }
+                case .control(let number, let value) where Int(number) == ControlChange.sustainPedal:
+                    pedalDown = value >= 64
+                    guard pedalDown else { return }
+                default: break
+                }
+                play(events[last], on: lane, offset: 0)
+            }
+            if !bent, soundingNotes.isSequencerBent(lane.slot) {
+                play(PlaybackPlan.NoteEvent(tick: 0, pitch: 0, kind: .pitchBend(centre)), on: lane, offset: 0)
+            }
+            soundingNotes.controlsRestored(lane.slot, pedalDown: pedalDown)
         }
     }
 
@@ -1596,7 +1628,10 @@ public final class EngineCore: @unchecked Sendable {
             // Live UMP owners are odd. The sequencer owns one resolved note per slot and pitch.
             kernel(lane.slot, lane.builtInIndex)?.bendLiveNote(pitch: event.pitch, owner: Self.sequenceNoteOwner, value: value, detach: false)
             return
-        case .pitchBend, .control: soundingNotes.sequencerMovedControllers(lane.slot)
+        case .control: soundingNotes.sequencerMovedControllers(lane.slot)
+        case .pitchBend(let value):
+            soundingNotes.sequencerMovedControllers(lane.slot)
+            soundingNotes.setSequencerBent(lane.slot, Int(value) != ControlChange.bendCentre)
         }
         if lane.slot == noteOutHeard {
             switch event.kind {
@@ -1859,6 +1894,8 @@ public final class EngineCore: @unchecked Sendable {
                 return
             }
             if !releasedPadScore(lane.slot) { silence(lane, offset: offset) }
+            // The clip starts at its own first event: nothing before it is owed.
+            _ = soundingNotes.takeOwedControls(lane.slot)
             session.overrides = true
             session.clip = clip
             session.index = index
@@ -2359,6 +2396,7 @@ public final class EngineCore: @unchecked Sendable {
             // also on a track that arpeggiates, so a key let go there leaves no stale pitch.
             if released { soundingNotes.liveUp(slot, pitch) }
             if kind == 0xB0, pitch == 123 || pitch == 120 { soundingNotes.liveCleared(slot) }
+            if kind == 0xE0 { soundingNotes.setSequencerBent(slot, false) }
             if devices[slot] == .synth {
                 if kind == 0xE0 {
                     let centred = pitch == 0 && value == 64

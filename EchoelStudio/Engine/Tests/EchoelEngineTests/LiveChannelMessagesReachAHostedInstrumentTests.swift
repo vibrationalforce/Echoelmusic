@@ -361,6 +361,123 @@ final class LiveChannelMessagesReachAHostedInstrumentTests: XCTestCase {
         render(core, frames: 512)
         XCTAssertEqual(unit.heard.filter { $0.status == 0xB0 && $0.data1 == 1 }.map { $0.data2 }, [100, 70])
     }
+
+    func testEveryPassOfALoopHearsTheWheelWhereTheClipLeftIt() throws {
+        let (plain, track) = try pluginSong()
+        var project = plain
+        let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)
+        // The clip pulls the wheel all the way down on its first tick and leaves it there; its one note is on beat 2.
+        try Command.setControls(clip, [ControlChange(kind: .pitchBend, start: 0, value: 0)]).apply(to: &project)
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.setLoop(480..<3_840)
+        core.play()
+        for _ in 0..<400 { render(core, frames: 512) }
+        // Where the wheel stands at each strike. All notes off centres it, as `HostedUnit.allNotesOff` does.
+        var wheel: [UInt8] = [0, 64]
+        var atStrikes: [[UInt8]] = []
+        for event in unit.heard {
+            switch event.status {
+            case 0xE0: wheel = [event.data1, event.data2]
+            case 0xB0 where event.data1 == 123: wheel = [0, 64]
+            case 0x90: atStrikes.append(wheel)
+            default: break
+            }
+        }
+        XCTAssertEqual(atStrikes, [[0, 0], [0, 0], [0, 0]], "the second and third pass play the clip as the first did")
+    }
+
+    /// The wheel, the pedal and a controller set on the first tick, and one note on beat 2.
+    private func movedSong(_ controls: [ControlChange]) throws -> (Project, TrackID) {
+        var (project, track) = try pluginSong()
+        let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)
+        try Command.setControls(clip, controls).apply(to: &project)
+        return (project, track)
+    }
+
+    private func controls(_ unit: ListeningInstrument, from start: Int = 0) -> [[UInt8]] {
+        unit.heard.dropFirst(start).filter { $0.status == 0xE0 || $0.status == 0xB0 }.map { [$0.status, $0.data1, $0.data2] }
+    }
+
+    func testAStartAndASeekInsideAClipFindTheControllersWhereTheClipLeftThem() throws {
+        let (project, track) = try movedSong([ControlChange(kind: .pitchBend, start: 0, value: 0),
+                                              ControlChange(kind: .controller(number: 74), start: 0, value: 20),
+                                              ControlChange(kind: .controller(number: 74), start: 1_920, value: 90)])
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.seek(toSample: 12_000)                         // tick 480, before the note
+        render(core, frames: 512)
+        let start = unit.heard.count
+        core.play()
+        render(core, frames: 512)
+        XCTAssertEqual(controls(unit, from: start), [[0xE0, 0, 0], [0xB0, 74, 20]], "the start hears both")
+        let seek = unit.heard.count
+        core.seek(toSample: 60_000)                         // tick 2,400, past the second value
+        render(core, frames: 512)
+        XCTAssertEqual(controls(unit, from: seek).suffix(2), [[0xE0, 0, 0], [0xB0, 74, 90]], "and so does a seek")
+        let end = unit.heard.count
+        core.seek(toSample: 2 * 96_000)                     // past the clip, where the wheel is at rest
+        render(core, frames: 512)
+        let wheel = controls(unit, from: end).last { $0[0] == 0xE0 || $0[1] == 123 }
+        XCTAssertTrue(wheel == [0xB0, 123, 0] || wheel == [0xE0, 0, 64], "nothing stays bent behind the clip")
+    }
+
+    /// What was set before the loop stands through it, so a wrap needs no sweep: a key held live
+    /// sounds on, and a wheel the player moves inside a song that has it at rest stays theirs.
+    func testAValueSetBeforeTheLoopCutsNoLiveKeyAtTheWrap() throws {
+        let (project, track) = try movedSong([ControlChange(kind: .pitchBend, start: 0, value: 0)])
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.setLoop(480..<1_920)
+        core.play()
+        for _ in 0..<100 { render(core, frames: 512) }      // past the first wrap at sample 48,000
+        XCTAssertEqual(core.wrapCount, 1)
+        core.playLive(slot: 0, status: 0x90, 72, 100, source: 3)
+        render(core, frames: 512)
+        let start = unit.heard.count
+        for _ in 0..<150 { render(core, frames: 512) }
+        XCTAssertEqual(core.wrapCount, 3)
+        let later = unit.heard.dropFirst(start)
+        XCTAssertFalse(later.contains { $0.status == 0xB0 && $0.data1 == 123 }, "the held key is not swept away")
+        XCTAssertFalse(later.contains { $0.status == 0x80 && $0.data1 == 72 })
+        core.seek(toSample: 2 * 96_000)
+        render(core, frames: 512)
+        let bends = unit.heard.filter { $0.status == 0xE0 }
+        XCTAssertEqual(bends.last.map { [$0.data1, $0.data2] }, [0, 64], "behind the clip the wheel is centred, the key still held")
+        XCTAssertFalse(unit.heard.dropFirst(start).contains { $0.status == 0x80 && $0.data1 == 72 })
+    }
+
+    func testALoopWhoseWheelIsAtRestLeavesALiveWheelAlone() throws {
+        // Bent and brought back within the first beat, before the loop starts.
+        let (project, track) = try movedSong([ControlChange(kind: .pitchBend, start: 0, value: 0),
+                                              ControlChange(kind: .pitchBend, start: 240, value: 8_192)])
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.setLoop(480..<1_920)
+        core.play()
+        for _ in 0..<100 { render(core, frames: 512) }
+        core.playLive(slot: 0, status: 0xE0, 0, 100, source: 3)
+        for _ in 0..<150 { render(core, frames: 512) }
+        XCTAssertEqual(core.wrapCount, 3)
+        XCTAssertEqual(unit.heard.last { $0.status == 0xE0 }.map { [$0.data1, $0.data2] }, [0, 100])
+    }
+
+    /// A pedal down since before the loop is lifted at each wrap, so nothing piles up, and pressed
+    /// again before the first key.
+    func testAPedalHeldIntoALoopIsPressedAgainInEveryPass() throws {
+        let (project, track) = try movedSong([ControlChange(kind: .controller(number: 64), start: 0, value: 127)])
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.setLoop(480..<1_920)
+        core.play()
+        for _ in 0..<250 { render(core, frames: 512) }
+        XCTAssertEqual(core.wrapCount, 3)
+        let pedals = unit.heard.compactMap { event -> UInt8? in
+            guard event.status == 0xB0, event.data1 == 64 || event.data1 == 123 else { return nil }
+            return event.data1 == 64 ? event.data2 : 0
+        }
+        XCTAssertEqual(pedals.drop { $0 == 0 }, [127, 0, 127, 0, 127, 0, 127])
+    }
 }
 
 extension LiveChannelMessagesReachAHostedInstrumentTests {

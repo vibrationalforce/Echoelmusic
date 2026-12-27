@@ -50,7 +50,8 @@ public struct PlaybackPlan: Equatable, Sendable {
     }
 
     /// Indexed when the song or clip is compiled. Each pitch has nonoverlapping note intervals
-    /// in playback order, so a wrap needs at most one binary search per used MIDI pitch.
+    /// in playback order, so a wrap needs at most one binary search per used MIDI pitch. The wheel,
+    /// the pedal and each controller the events move are indexed the same way.
     public struct HeldNotes: Equatable, Sendable {
         private struct Span: Equatable, Sendable { let on: Int, off: Int }
         private struct Pitch: Equatable, Sendable {
@@ -58,15 +59,20 @@ public struct PlaybackPlan: Equatable, Sendable {
             var bends: [Int] = []
         }
         private let pitches: [Pitch]
+        /// One list per wheel, pedal or controller moved: its events in playback order.
+        private let controls: [[Int]]
 
         fileprivate init(_ events: [NoteEvent]) {
-            guard !events.isEmpty else { pitches = []; return }
+            guard !events.isEmpty else { (pitches, controls) = ([], []); return }
             var open = Array(repeating: -1, count: 128)
             var indexed = Array(repeating: Pitch(), count: 128)
+            var moved: [Int: [Int]] = [:]
             for (index, event) in events.enumerated() {
                 let key = Int(event.pitch)
                 guard key < 128 else { continue }
                 switch event.kind {
+                case .pitchBend: moved[-1, default: []].append(index)
+                case .control(let number, _): moved[Int(number), default: []].append(index)
                 case .noteOn: open[key] = index
                 case .notePitchBend where open[key] >= 0: indexed[key].bends.append(index)
                 case .noteOff where open[key] >= 0:
@@ -76,6 +82,7 @@ public struct PlaybackPlan: Equatable, Sendable {
                 }
             }
             pitches = indexed.filter { !$0.spans.isEmpty }
+            controls = moved.sorted { $0.key < $1.key }.map(\.value)
         }
 
         /// Only notes already attacked before the next event, whose release is strictly after
@@ -94,14 +101,26 @@ public struct PlaybackPlan: Equatable, Sendable {
                 guard span.off >= cursor && releasingAfter(span.off) else { continue }
                 attack(span.on)
                 // Restore just the last bend of this strike. All indices were built outside render.
-                low = 0
-                high = pitch.bends.count
-                while low < high {
-                    let mid = low + (high - low) / 2
-                    if pitch.bends[mid] < cursor { low = mid + 1 } else { high = mid }
-                }
-                if low > 0, pitch.bends[low - 1] > span.on { bend(pitch.bends[low - 1]) }
+                if let last = Self.last(of: pitch.bends, before: cursor), last > span.on { bend(last) }
             }
+        }
+
+        /// The last event before the next one of the wheel, the pedal and every controller: where
+        /// each stands once the song has played up to here. One not moved yet is left out.
+        public func visitControls(before cursor: Int, _ body: (Int) -> Void) {
+            guard cursor > 0 else { return }
+            for events in controls {
+                if let last = Self.last(of: events, before: cursor) { body(last) }
+            }
+        }
+
+        private static func last(of sorted: [Int], before cursor: Int) -> Int? {
+            var low = 0, high = sorted.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                if sorted[mid] < cursor { low = mid + 1 } else { high = mid }
+            }
+            return low > 0 ? sorted[low - 1] : nil
         }
     }
 
