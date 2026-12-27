@@ -451,12 +451,12 @@ final class RecordController {
     /// with the ones before it so the newest sounds — the whole loop record still one undo step,
     /// as one take always was (Loop record, `LoopRecording`).
     private func commitMIDI(_ captured: [LiveRouter.Captured], original: LiveRouter.OriginalRecordings?, from start: LoopRecording.Moment,
-                            loop: (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment),
+                            loop: AudioEngine.MIDICaptureEnd,
                             latency: Int64, onto track: TrackID) {
         guard let rate = engine.sampleRate, let held = store.project.track(track) else { return }
         let time = TimeConversion(tempoMap: engine.playedTempoMap(of: store.project), sampleRate: rate)
         let events = captured.map {
-            LoopRecording.Event(moment: LoopRecording.Moment(sample: $0.sample, played: $0.played),
+            LoopRecording.Event(moment: $0.moment,
                                 status: $0.status, data1: $0.data1, data2: $0.data2, owner: $0.owner,
                                 noteControl: $0.noteControl, source: $0.source)
         }
@@ -467,7 +467,7 @@ final class RecordController {
         var passes = LoopRecording.midiPasses(events, from: start, to: loop.end, wraps: loop.wraps, loop: loop.loop,
                                               latency: latency, time: time, meter: meter, videoPads: expressivePads,
                                               hostedInstrument: held.instrument.device == .plugin,
-                                              builtInSynth: held.instrument.device == .synth)
+                                              builtInSynth: held.instrument.device == .synth, history: loop.history)
         guard !passes.isEmpty else { return }
         if passes.count > 1, let span = loop.loop {
             passes = LoopRecording.newest(passes, room: LoopRecording.room(on: held, in: store.project, over: span))

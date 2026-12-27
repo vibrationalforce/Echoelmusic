@@ -56,9 +56,7 @@ final class LiveRouter: Sendable {
     /// A note, bend or controller as it was played while a MIDI take records: the output sample
     /// the engine had reached, and the message.
     struct Captured: Sendable {
-        let sample: Int64
-        /// `EngineCore.playedFrames` then: which pass of the loop it was played in (Loop record).
-        let played: Int64
+        let moment: LoopRecording.Moment
         let status: UInt8
         let data1: UInt8
         let data2: UInt8
@@ -210,7 +208,7 @@ final class LiveRouter: Sendable {
             default: return true
             }
             capture.withLock { events in
-                events?.append(Captured(sample: core.positionSample, played: core.playedFrames, status: 0, data1: held.pitch,
+                events?.append(Captured(moment: core.midiMoment, status: 0, data1: held.pitch,
                                         data2: 0, owner: owner, noteControl: control, source: source))
             }
             return true
@@ -269,16 +267,15 @@ final class LiveRouter: Sendable {
                 }
                 guard decided.slot != nil, kind == 0xB0 || kind == 0xE0 else { return }
             }
-            let sample = core.positionSample
-            let played = core.playedFrames
             capture.withLock { events in
                 guard events != nil else { return }
+                let moment = core.midiMoment
                 if isNote {
                     for note in decided.notes {
-                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner, source: source))
+                        events?.append(Captured(moment: moment, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner, source: source))
                     }
                 } else {
-                    events?.append(Captured(sample: sample, played: played, status: status, data1: data1, data2: data2, source: source))
+                    events?.append(Captured(moment: moment, status: status, data1: data1, data2: data2, source: source))
                 }
             }
         }
@@ -305,8 +302,7 @@ final class LiveRouter: Sendable {
     private func releaseKeys(disconnecting source: UInt8? = nil, _ next: (inout LiveKeys) -> LiveKeys.Output?) {
         target.withLock { (state: inout Target) in
             let core = state.core
-            let sample = core?.positionSample ?? 0
-            let played = core?.playedFrames ?? 0
+            let moment = core?.midiMoment ?? .init(sample: 0, played: 0)
             while let output = next(&state.keys) {
                 guard let core else { continue }
                 for note in output {
@@ -318,7 +314,7 @@ final class LiveRouter: Sendable {
                 capture.withLock { events in
                     guard events != nil else { return }
                     for note in output {
-                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, source: source ?? 0))
+                        events?.append(Captured(moment: moment, status: note.status, data1: note.pitch, data2: note.velocity, source: source ?? 0))
                     }
                 }
             }
@@ -329,7 +325,7 @@ final class LiveRouter: Sendable {
                 state.videoMonitor?.disconnect(source)
                 core?.disconnectLiveSource(source: source)
                 capture.withLock { events in
-                    events?.append(Captured(sample: sample, played: played, status: 0, data1: 0, data2: 0,
+                    events?.append(Captured(moment: moment, status: 0, data1: 0, data2: 0,
                                             noteControl: .videoPadDisconnect, source: source))
                 }
             }

@@ -1662,26 +1662,32 @@ final class AudioEngine {
         applyLoop()
         core?.setReportsLoopWraps(true)
         captureLoop = activeLoop
+        core?.beginMIDITiming()
         return currentMoment
     }
+
+    /// What a MIDI take ended with, the tempo maps it ran through included.
+    typealias MIDICaptureEnd = (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment,
+                                history: LoopRecording.TempoHistory?)
 
     /// A MIDI take ends: the wraps since `beginLoopCapture`, the loop it began over (as an audio
     /// take keeps `take.loop`) and the moment it ended. Synchronous, against the core the take was
     /// played on.
-    func endLoopCapture() -> (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment) {
+    func endLoopCapture() -> MIDICaptureEnd {
         let end = currentMoment
+        let history = core?.endMIDITiming()
         let wraps = core?.takeLoopWraps() ?? []
         core?.setReportsLoopWraps(false)
         let loop = captureLoop
         captureLoop = nil
         freeMIDITake = false
         applyLoop()
-        return (wraps, loop, end)
+        return (wraps, loop, end, history)
     }
 
     /// The playhead and the played frames, now.
     var currentMoment: LoopRecording.Moment {
-        LoopRecording.Moment(sample: core?.positionSample ?? 0, played: core?.playedFrames ?? 0)
+        core?.midiMoment ?? .init(sample: 0, played: 0)
     }
 
     /// Hands the current project to the render thread. Call on every project change; it is

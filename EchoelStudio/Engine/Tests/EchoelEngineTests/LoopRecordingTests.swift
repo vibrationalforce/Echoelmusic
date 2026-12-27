@@ -292,6 +292,73 @@ final class LoopRecordingTests: XCTestCase {
                             data1: pitch, data2: on ? 100 : 0)
     }
 
+    private func snapshot(_ bpm: Double, generation: UInt64) -> EngineSnapshot {
+        let project = Project(tempo: bpm)
+        return EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: [:],
+                              sampleRate: rate, generation: generation, samples: [:])
+    }
+
+    func testMIDITempoChangeKeepsEarlierAndLaterNotesOnTheirBeats() throws {
+        for bpm in [90.0, 140.0] {
+            let after = TimeConversion(bpm: bpm, sampleRate: rate)
+            var history = LoopRecording.TempoHistory()
+            history.record(snapshot(120, generation: 1))
+            history.record(snapshot(bpm, generation: 2))
+            func key(_ on: Bool, _ sample: Int64, generation: UInt64) -> LoopRecording.Event {
+                .init(moment: .init(sample: sample + 480, played: sample + 480, generation: generation),
+                      status: on ? 0x90 : 0x80, data1: 60, data2: on ? 100 : 0)
+            }
+            let events = [key(true, 192_000, generation: 1), key(false, 216_000, generation: 1),
+                          key(true, after.sample(at: 9_600) + 1, generation: 2),
+                          key(false, after.sample(at: 10_560) + 1, generation: 2)]
+            let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0, generation: 1),
+                to: .init(sample: 400_000, played: 400_000, generation: 2), wraps: [], loop: nil,
+                latency: 480, time: after, meter: meter, history: history)
+            let pass = try XCTUnwrap(passes.first)
+            XCTAssertEqual(pass.notes.map { pass.start + $0.start }, [7_680, 9_600])
+            XCTAssertEqual(pass.notes.map(\.length), [960, 960])
+        }
+    }
+
+    func testMIDIHeldAcrossTempoChangeAfterLoopWrap() throws {
+        var history = LoopRecording.TempoHistory()
+        history.record(snapshot(120, generation: 1))
+        history.record(snapshot(90, generation: 2))
+        // In the second pass, 120 to 90 BPM at beat 2.5. The key spans beats 2 to 3.
+        let down = LoopRecording.Event(moment: .init(sample: 24_000, played: 408_000, generation: 1),
+                                       status: 0x90, data1: 60, data2: 100)
+        let up = LoopRecording.Event(moment: .init(sample: 64_001, played: 436_001, generation: 2),
+                                     status: 0x80, data1: 60, data2: 0)
+        let passes = LoopRecording.midiPasses([down, up], from: .init(sample: 0, played: 0, generation: 1),
+            to: .init(sample: 96_000, played: 468_000, generation: 2), wraps: [384_000], loop: loop,
+            latency: 0, time: TimeConversion(bpm: 90, sampleRate: rate), meter: meter, history: history)
+        let note = try XCTUnwrap(passes.first?.notes.first)
+        XCTAssertEqual(note.start, 960)
+        XCTAssertEqual(note.length, 960)
+    }
+
+    func testMIDITimingFollowsRenderedSnapshotAcrossSkippedPublish() throws {
+        let core = EngineCore(sampleRate: rate)
+        var left = [Float](repeating: 0, count: 256)
+        var right = left
+        func render() { core.render(frameCount: 256, left: &left, right: &right) }
+        core.publish(snapshot(120, generation: 1))
+        core.play()
+        render()
+        core.beginMIDITiming()
+        core.publish(snapshot(140, generation: 2))
+        let pending = core.midiMoment
+        XCTAssertEqual(pending.generation, 1)
+        core.publish(snapshot(90, generation: 3))
+        render()
+        let current = core.midiMoment
+        XCTAssertEqual(current.generation, 3)
+        let history = try XCTUnwrap(core.endMIDITiming())
+        XCTAssertEqual(history.time(at: pending.generation), time)
+        XCTAssertEqual(history.time(at: current.generation), TimeConversion(bpm: 90, sampleRate: rate))
+        XCTAssertNil(core.endMIDITiming())
+    }
+
     func testMIDINotesLandInThePassTheyWerePlayedIn() throws {
         // Three passes from bar 1; in each, one note on beat 2 (24 000 frames in), a pitch per pass.
         var events: [LoopRecording.Event] = []

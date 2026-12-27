@@ -66,10 +66,36 @@ public enum LoopRecording {
         public var sample: Int64
         public var played: Int64
 
-        public init(sample: Int64, played: Int64) {
+        /// The snapshot actually rendering this sample, which can lag the latest project edit.
+        public var generation: UInt64
+
+        public init(sample: Int64, played: Int64, generation: UInt64 = 0) {
             self.sample = sample
             self.played = played
+            self.generation = generation
         }
+    }
+
+    /// Main thread only. Keep the tempo changes of this take, never its audio buffers or units.
+    /// A snapshot superseded before rendering has no stamped events.
+    public struct TempoHistory: Sendable {
+        private var changes: [(generation: UInt64, time: TimeConversion)] = []
+
+        mutating func record(_ snapshot: EngineSnapshot) {
+            guard changes.last?.time != snapshot.time else { return }
+            changes.append((snapshot.generation, snapshot.time))
+        }
+
+        func time(at generation: UInt64) -> TimeConversion? {
+            var low = 0, high = changes.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                if changes[mid].generation <= generation { low = mid + 1 } else { high = mid }
+            }
+            return low > 0 ? changes[low - 1].time : changes.first?.time
+        }
+
+        var hasChanges: Bool { changes.count > 1 }
     }
 
     /// The loop a take ran over, in samples of the take's time, and where it wrapped.
@@ -424,16 +450,32 @@ public enum LoopRecording {
     public static func midiPasses(_ events: [Event], from start: Moment, to end: Moment, wraps: [Int64],
                                   loop: Range<Tick>?, latency: Int64, time: TimeConversion,
                                   meter: MeterMap, videoPads: Bool = false, hostedInstrument: Bool = false,
-                                  builtInSynth: Bool = false) -> [MIDIPass] {
+                                  builtInSynth: Bool = false, history: TempoHistory? = nil) -> [MIDIPass] {
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
         let looped = recordsPasses(over: loop, meter: meter) && !later.isEmpty
         // A short overdub is one clip. Its playhead still wraps, so a held note
         // belongs to the end of its old bar even if its key-up arrives in the next one.
         let overdub = loop != nil && !span.isEmpty && !looped && !later.isEmpty
-        let passes = Passes(loop: span, wraps: (looped || overdub) ? later : [], time: time)
+        let passes = Passes(loop: span, wraps: (looped || overdub) ? later : [],
+                            time: history?.time(at: start.generation) ?? time)
         var heardPass = 0
-        func tick(_ sample: Int64) -> Tick { time.tick(atSample: Swift.max(0, sample)) }
+        func locate(_ moment: Moment) -> (pass: Int, tick: Tick) {
+            let heard = passes.locate(moment, latency: latency)
+            let clock = history?.time(at: moment.generation) ?? time
+            var sample = heard.sample
+            if history?.hasChanges == true {
+                // A remap moves the playhead, but not playedFrames. Since the last wrap these
+                // clocks can now have advanced by different amounts. Use the actual playhead.
+                let at = moment.played - Swift.max(0, latency)
+                if heard.pass < passes.pass(at: moment.played) {
+                    sample = clock.sample(at: span.upperBound) - (passes.wraps[heard.pass] - at)
+                } else {
+                    sample = moment.sample - Swift.max(0, latency)
+                }
+            }
+            return (heard.pass, clock.tick(atSample: Swift.max(0, sample)))
+        }
         var takes: [Int: MIDITake] = [:]
         var pads = VideoPadTake()
         let hosted = hostedInstrument && !videoPads
@@ -441,13 +483,13 @@ public enum LoopRecording {
         let synth = builtInSynth && !hosted && !videoPads
         var synthControls: [Int: SynthControls] = [:]
         for event in events {
-            let heard = passes.locate(event.moment, latency: latency)
+            let heard = locate(event.moment)
             if overdub && heard.pass > heardPass {
                 takes[0]?.allNotesOff(at: span.upperBound)
                 heardPass = heard.pass
             }
             let pass = overdub ? 0 : heard.pass
-            let at = tick(heard.sample)
+            let at = heard.tick
             if videoPads && event.noteControl == nil,
                pads.record(event, in: &takes[pass, default: MIDITake()], at: at) { continue }
             if let control = event.noteControl {
@@ -503,20 +545,20 @@ public enum LoopRecording {
             default: break
             }
         }
-        let last = passes.locate(end, latency: latency)
+        let last = locate(end)
         if overdub && last.pass > heardPass {
             takes[0]?.allNotesOff(at: span.upperBound)
         }
-        let first = passes.locate(start, latency: latency)
+        let first = locate(start)
         var result: [MIDIPass] = []
         for pass in takes.keys.sorted() {
             guard let take = takes[pass] else { continue }
             let stop: Tick
             if !looped {
-                stop = tick(last.sample)
+                stop = last.tick
             } else {
-                let from = pass == 0 ? tick(first.sample) : span.lowerBound
-                stop = pass >= last.pass ? tick(last.sample) : span.upperBound
+                let from = pass == 0 ? first.tick : span.lowerBound
+                stop = pass >= last.pass ? last.tick : span.upperBound
                 guard !isTooShort(from..<Swift.max(from, stop), meter: meter) else { continue }
             }
             guard let clip = take.clip(endingAt: stop, meter: meter) else { continue }

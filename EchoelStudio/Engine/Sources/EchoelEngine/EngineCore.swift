@@ -448,6 +448,10 @@ public final class EngineCore: @unchecked Sendable {
 
     // Main thread only.
     private var published: [SnapshotBox] = []
+    private var midiTimes: LoopRecording.TempoHistory?
+    private let midiGeneration = Atomic<UInt64>(0)
+    private let incomingGeneration = Atomic<UInt64>(0)
+    private let beforeRemap = Atomic<Int64>(0)
 
     /// The media browser's listening (`PreviewPlayer`), added into its pair after the click and
     /// BEFORE the output's guard, so a loud file over a loud song never passes the ceiling
@@ -666,11 +670,40 @@ public final class EngineCore: @unchecked Sendable {
         let last = published.last
         let box = SnapshotBox(limited, lines: CompensationLines(limited, reusing: last?.lines, after: last?.snapshot))
         published.append(box)
+        midiTimes?.record(box.snapshot)
         pending.store(Unmanaged.passUnretained(box).toOpaque(), ordering: .releasing)
         // A box older than the one the render thread acknowledged can no longer be reached:
         // the render thread only ever takes the newest pending one.
         let ack = acknowledged.load(ordering: .acquiring)
         published.removeAll { $0.snapshot.generation < ack }
+    }
+
+    /// Main thread. Include snapshots still playing or pending when Record was pressed.
+    public func beginMIDITiming() {
+        var history = LoopRecording.TempoHistory()
+        for box in published { history.record(box.snapshot) }
+        midiTimes = history
+    }
+
+    public func endMIDITiming() -> LoopRecording.TempoHistory? {
+        defer { midiTimes = nil }
+        return midiTimes
+    }
+
+    /// MIDI and main threads. During a snapshot swap the pre-remap sample still belongs to
+    /// the outgoing generation. Never read a snapshot reference or wait for the renderer.
+    public var midiMoment: LoopRecording.Moment {
+        for _ in 0..<3 {
+            let generation = midiGeneration.load(ordering: .acquiring)
+            let sample = position.load(ordering: .acquiring)
+            let frames = playedFrames
+            let changing = incomingGeneration.load(ordering: .acquiring) != generation
+            let stamped = changing ? beforeRemap.load(ordering: .acquiring) : sample
+            if midiGeneration.load(ordering: .acquiring) == generation {
+                return .init(sample: stamped, played: frames, generation: generation)
+            }
+        }
+        return .init(sample: positionSample, played: playedFrames, generation: midiGeneration.load(ordering: .acquiring))
     }
 
     public func play() { isPlayingFlag.store(true, ordering: .releasing) }
@@ -1980,7 +2013,10 @@ public final class EngineCore: @unchecked Sendable {
         // Before the acknowledgement, while the main thread still keeps the previous box alive.
         if let previous, let box = current { takeOverLines(into: box, from: previous.takeUnretainedValue()) }
         var recountBeats = true
+        beforeRemap.store(playhead, ordering: .relaxed)
+        incomingGeneration.store(snapshot.generation, ordering: .releasing)
         if let previous { recountBeats = followTempo(from: previous.takeUnretainedValue(), to: snapshot) }
+        midiGeneration.store(snapshot.generation, ordering: .releasing)
         if let previous { followRegionGains(from: previous.takeUnretainedValue().snapshot, to: snapshot) }
         unitAutomationPrimed = false
         stale.update(repeating: previous == nil, count: slotCapacity)
@@ -2252,7 +2288,7 @@ public final class EngineCore: @unchecked Sendable {
         let seconds = snapshot.time.tempoMap.seconds(atPosition: was.time.position(atSample: before))
         guard seconds.isFinite else { return signatureChanged }
         playhead = Swift.max(0, Int64((seconds * snapshot.time.sampleRate).rounded(.down)))
-        position.store(playhead, ordering: .relaxed)
+        position.store(playhead, ordering: .releasing)
         for (index, lane) in snapshot.audioLanes.enumerated() where index < Self.smoothedAudioTracks {
             // Nothing found below means nothing played: reading `before` against the new
             // regions would sound audio the old tempo never reached (A10 review, A).
