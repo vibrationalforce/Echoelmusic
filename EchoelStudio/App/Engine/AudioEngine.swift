@@ -465,7 +465,7 @@ final class AudioEngine {
             loopRegion = ArrangementLoopBars.rebase(region, from: old, to: current)
             drawnMeter = loopRegion == nil ? nil : current
         }
-        core?.setLoop(loopRuns ? playedLoop : nil)
+        core?.setLoop(loopRuns ? playedLoop : nil, wholeSong: loopRegion == nil)
     }
 
     /// Bar 1 to the end of the last bar a clip, a note or an audio region reaches, in the bars of

@@ -45,6 +45,8 @@ public final class EngineCore: @unchecked Sendable {
     /// The song loop as start << 32 | end, in ticks; 0 while it is off. One word, so the render
     /// thread never reads a start from one range and an end from another.
     private let loopRange = Atomic<UInt64>(0)
+    /// The loop is only the song's own length: launched clips go on across its wrap (`setLoop`).
+    private let clipsGoOn = Atomic<Bool>(false)
     private let pending = Atomic<UnsafeMutableRawPointer?>(nil)
     /// Whether the render thread writes each loop wrap into `loopWraps` (Loop record): on only while
     /// a take records, so the ring never fills while nothing reads it.
@@ -895,7 +897,10 @@ public final class EngineCore: @unchecked Sendable {
     /// sample it reaches `range.upperBound`, as a seek does (the sequencer's notes released, a key
     /// held live sounding on, cues rebuilt), whatever the buffer size. Nil, an empty range or one
     /// out of the song's reach: no loop.
-    public func setLoop(_ range: Range<Tick>?) {
+    /// `wholeSong`: the loop is only the song's own length, no region anyone chose. Launched clips then go on
+    /// across its wrap instead of starting over with it.
+    public func setLoop(_ range: Range<Tick>?, wholeSong: Bool = false) {
+        clipsGoOn.store(wholeSong, ordering: .relaxed)
         guard let range, range.lowerBound >= 0, range.upperBound > range.lowerBound,
               range.upperBound <= MusicalTime.maximumTick else {
             loopRange.store(0, ordering: .releasing)
@@ -1236,6 +1241,7 @@ public final class EngineCore: @unchecked Sendable {
                     sessions[slot].pendingTick = loop.startTick
                 }
             }
+            if clipsGoOn.load(ordering: .relaxed) { carryClips(over: loop, in: box.snapshot) }
             wraps.add(1, ordering: .relaxed)
             // A full ring drops the wrap: the passes after it stay in the one before (Loop record).
             if wrapFlag.load(ordering: .relaxed) { loopWraps.push(playedCount) }
@@ -1812,6 +1818,28 @@ public final class EngineCore: @unchecked Sendable {
         sessions[slot].pendingTick = playing ? boundary(after: tick, snapshot) : tick
         if case .launch(let clip) = action { report(slot, clip, .queued, at: sessions[slot].pendingTick) }
         if !playing { fireAudio(lane) }
+    }
+
+    /// The song's loop wraps, a launched clip goes on: a clip the loop is no whole number of passes of keeps its
+    /// place. Launched into a song with a shorter arrangement, or none, it would never get past the loop's end.
+    private func carryClips(over loop: (start: Int64, end: Int64, startTick: Tick, endTick: Tick), in snapshot: EngineSnapshot) {
+        let left = playhead == loop.end ? loop.endTick : snapshot.time.tick(atSample: playhead)
+        func carry(_ slot: Int, _ length: Tick) {
+            let since = left - sessions[slot].launchTick
+            guard length > 0, since > 0, (left - loop.startTick) % length != 0 else { return }
+            sessions[slot].launchTick = loop.startTick - since % length
+            if let clip = sessions[slot].clip { report(slot, clip, .playing, at: sessions[slot].launchTick) }
+            // The clip waiting behind it still waits.
+            if case .launch(let next) = sessions[slot].pending { report(slot, next, .queued, at: sessions[slot].pendingTick) }
+        }
+        for lane in snapshot.lanes {
+            let index = sessions[lane.slot].index
+            if index >= 0, index < lane.clips.count { carry(lane.slot, lane.clips[index].length) }
+        }
+        for lane in snapshot.audioLanes where lane.slot >= 0 && lane.slot < slotCapacity {
+            guard let clip = sessions[lane.slot].clip else { continue }
+            for each in lane.loops where each.clip == clip { carry(lane.slot, each.loopLength) }
+        }
     }
 
     private func cancelLaunch(_ clip: ClipID, at boundary: Tick, slot: Int) {
