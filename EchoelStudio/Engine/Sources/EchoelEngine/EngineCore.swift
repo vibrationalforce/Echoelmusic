@@ -181,11 +181,11 @@ public final class EngineCore: @unchecked Sendable {
     private let returnOwners: UnsafeMutablePointer<TrackID?>
     private let cursors: UnsafeMutablePointer<Int>
     private let sessions: UnsafeMutablePointer<SessionSlot>
-    /// The events revision each slot last played; a different one means its notes were edited.
-    private let revisions: UnsafeMutablePointer<UInt64>
-    /// Per slot, while a snapshot is taken: its notes changed or its track did, so its cursors
-    /// are pointed at the playhead again. Every other slot keeps the cursors it has.
+    /// Per slot, while a snapshot is taken: its arrangement's notes changed or its track did, so
+    /// its cursor is pointed at the playhead again. Every other slot keeps the cursor it has.
     private let stale: UnsafeMutablePointer<Bool>
+    /// The same for the clip a slot plays in the session.
+    private let staleClip: UnsafeMutablePointer<Bool>
     /// Per slot, in the chunk that takes a snapshot: its playing clip plays another loop now. A
     /// clip that follows the tempo plays a stretch, and its stretch came in (the clip waited
     /// silent), went (a new tempo waits for its own) or replaced another; or the clip stopped or
@@ -497,10 +497,10 @@ public final class EngineCore: @unchecked Sendable {
         let sending = (self.slotCapacity + Self.smoothedAudioTracks) * Self.returnCapacity
         sendMemory = .allocate(capacity: sending * 2)
         sendMemory.initialize(repeating: .nan, count: sending * 2)
-        revisions = .allocate(capacity: self.slotCapacity)
-        revisions.initialize(repeating: .max, count: self.slotCapacity)
         stale = .allocate(capacity: self.slotCapacity)
         stale.initialize(repeating: true, count: self.slotCapacity)
+        staleClip = .allocate(capacity: self.slotCapacity)
+        staleClip.initialize(repeating: true, count: self.slotCapacity)
         swapped = .allocate(capacity: self.slotCapacity)
         swapped.initialize(repeating: false, count: self.slotCapacity)
         liveSinceStop = .allocate(capacity: self.slotCapacity)
@@ -601,8 +601,8 @@ public final class EngineCore: @unchecked Sendable {
         cursors.deallocate()
         sessions.deinitialize(count: slotCapacity)
         sessions.deallocate()
-        revisions.deallocate()
         stale.deallocate()
+        staleClip.deallocate()
         swapped.deallocate()
         liveSinceStop.deallocate()
         remapFade.deallocate()
@@ -1691,10 +1691,10 @@ public final class EngineCore: @unchecked Sendable {
         while let request = launchRequests.pop() {
             let slot = request.slot
             guard slot >= 0, slot < slotCapacity else { continue }
-            // Resolve ownership on the audio thread. Returning a queued-only track
-            // must leave its sounding notes, cursor and audio regions intact.
-            if case .backToArrangement = request.action, !sessions[slot].overrides,
-               case .launch = sessions[slot].pending {
+            // Resolve ownership on the audio thread. Returning a track that plays the arrangement
+            // already, or a queued-only one, must leave its sounding notes, cursor and audio
+            // regions intact.
+            if case .backToArrangement = request.action, !sessions[slot].overrides {
                 sessions[slot].pending = .none
                 report(slot, nil, .arrangement)
                 continue
@@ -1896,6 +1896,7 @@ public final class EngineCore: @unchecked Sendable {
         if let previous { followRegionGains(from: previous.takeUnretainedValue().snapshot, to: snapshot) }
         unitAutomationPrimed = false
         stale.update(repeating: previous == nil, count: slotCapacity)
+        staleClip.update(repeating: previous == nil, count: slotCapacity)
 
         // A slot handed to a different track, or no track at all, starts silent.
         for slot in 0..<slotCapacity {
@@ -1968,12 +1969,7 @@ public final class EngineCore: @unchecked Sendable {
         }
         for lane in snapshot.lanes {
             guard let clip = sessions[lane.slot].clip else { continue }
-            let index = clipIndex(clip, in: lane)
-            sessions[lane.slot].index = index
-            if index < 0 {
-                sessions[lane.slot].clip = nil
-                report(lane.slot, clip, .stopped)
-            }
+            sessions[lane.slot].index = clipIndex(clip, in: lane)
         }
         // Every sampler now points at this snapshot's buffer or none. This happens BEFORE the
         // acknowledgement at the chunk's end (`settleSnapshot`): until then the main thread keeps
@@ -2036,12 +2032,28 @@ public final class EngineCore: @unchecked Sendable {
             let stop = arps.configure(slot, settings)
             if stop >= 0, let owner { play(PlaybackPlan.NoteEvent(tick: 0, pitch: UInt8(stop), kind: .noteOff), on: owner, offset: 0) }
         }
-        // Only a track whose notes changed lets go of what it holds: a deleted note must not
-        // hang, but a fader, a pan or a send must not cut a held chord.
-        for lane in snapshot.lanes where revisions[lane.slot] != lane.eventsRevision {
-            silence(lane, offset: 0)
-            revisions[lane.slot] = lane.eventsRevision
-            stale[lane.slot] = true
+        // Only a track whose sounding notes changed lets go of what it holds: a deleted note must
+        // not hang, but a fader, a pan or a send must not cut a held chord, and neither must an
+        // edit of a clip that waits, or of the arrangement under a clip that plays.
+        let was = previous?.takeUnretainedValue().snapshot
+        for lane in snapshot.lanes {
+            let slot = lane.slot, before = was?.lanes.first { $0.slot == slot && $0.track == lane.track }
+            let moved = before?.eventsRevision != lane.eventsRevision
+            if moved { stale[slot] = true }
+            guard sessions[slot].overrides else {
+                if moved { silence(lane, offset: 0) }
+                continue
+            }
+            guard let clip = sessions[slot].clip else { continue }
+            let number = lane.revision(of: clip)
+            if number == nil {
+                sessions[slot].clip = nil
+                report(slot, clip, .stopped)
+            }
+            if number == nil || before?.revision(of: clip) != number {
+                silence(lane, offset: 0)
+                staleClip[slot] = true
+            }
         }
         resync(keeping: true, recountingBeats: recountBeats)
         // Acknowledged at the chunk's end, not here: until then the main thread keeps the
@@ -2405,7 +2417,7 @@ public final class EngineCore: @unchecked Sendable {
         automationNext = playhead
         unitAutomationPrimed = false
         // A playing clip keeps its loop phase from where it was launched.
-        for lane in snapshot.lanes where !keeping || stale[lane.slot] {
+        for lane in snapshot.lanes where !keeping || staleClip[lane.slot] {
             var session = sessions[lane.slot]
             guard session.index >= 0, session.index < lane.clips.count else { continue }
             let clip = lane.clips[session.index]

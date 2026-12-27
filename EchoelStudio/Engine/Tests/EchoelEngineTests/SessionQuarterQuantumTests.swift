@@ -322,4 +322,54 @@ final class SessionQuarterQuantumTests: XCTestCase {
         XCTAssertNotNil(firstSound(render(core, frames: 1_024)))
         XCTAssertEqual(reports(core).map(\.state), [.queued, .playing, .queued, .stopped])
     }
+
+    func testDeletingAQueuedClipLeavesThePlayingClipsHeldNoteAlone() throws {
+        let track = TrackID(), pad = ClipID(), other = ClipID()
+        var project = Project(tempo: 120)
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: pad, name: "Pad", length: 4 * bar).apply(to: &project)
+        try Command.addNotes(pad, [Note(pitch: 60, start: 0, length: 4 * bar)]).apply(to: &project)
+        try Command.createClip(track: track, id: other, name: "Other", length: bar).apply(to: &project)
+        try Command.addNotes(other, [Note(pitch: 67, start: 0, length: 240)]).apply(to: &project)
+        let core = EngineCore(sampleRate: rate)
+        core.setClickEnabled(false)
+        var slots = SlotAssigner(capacity: core.slotCapacity)
+        var revisions = EventRevisions()                    // as AudioEngine.send numbers them
+        var generation: UInt64 = 0
+        func publish(_ song: Project) {
+            slots.update(for: song)
+            let plan = PlaybackPlan(compiling: song)
+            generation += 1
+            core.publish(EngineSnapshot(plan: plan, project: song, slots: slots.slots, sampleRate: rate,
+                                        generation: generation, revisions: revisions.update(for: plan)))
+        }
+        publish(project)
+        core.setNoteOut(slot: 0)
+        core.launch(slot: 0, .launch(pad))
+        core.play()
+        _ = render(core, frames: 4_096)                     // the pad sounds
+        core.launch(slot: 0, .launch(other))                // waits for bar 2
+        _ = render(core, frames: 512)
+        while core.noteOut.pop() != nil {}
+        try Command.deleteClip(other).apply(to: &project)   // Delete Clip Everywhere on the queued clip
+        publish(project)
+        _ = render(core, frames: 4_096)
+        XCTAssertNil(core.noteOut.pop(), "only the queued clip went: the pad that plays is held on")
+    }
+
+    func testReturningATrackThatIsAlreadyInTheArrangementLeavesItsHeldNotesAlone() throws {
+        let s = try song()
+        var project = s.project
+        let track = try XCTUnwrap(project.tracks.first?.id)
+        try Command.addNotes(s.clip, [Note(pitch: 67, start: 0, length: bar - 1)]).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: s.clip, start: 0).apply(to: &project)
+        let core = engine(for: project)
+        core.setNoteOut(slot: 0)
+        core.play()
+        _ = render(core, frames: 512)                       // nothing is launched; the long note is held
+        while core.noteOut.pop() != nil {}
+        core.launch(slot: 0, .backToArrangement)            // Return to Arrange in the layer's Clips menu
+        _ = render(core, frames: 4_096)
+        XCTAssertNil(core.noteOut.pop(), "the track already plays the arrangement: nothing is cut")
+    }
 }

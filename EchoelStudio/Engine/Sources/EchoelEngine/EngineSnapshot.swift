@@ -45,9 +45,18 @@ public struct EngineSnapshot: Sendable {
         public let output: Int
         /// The track's clips as loops, for the session.
         public let clips: [PlaybackPlan.ClipEvents]
-        /// Changes exactly when the track's notes or clips change. The render thread releases a
-        /// lane's sounding notes only then, so a fader ride never cuts a held chord.
+        /// Changes exactly when the notes the arrangement plays on the track change, and beside it
+        /// one number per clip of `clips`. The render thread releases a lane's sounding notes only
+        /// when what sounds changed, so neither a fader ride nor an edit of a clip that waits cuts
+        /// a held chord.
         public let eventsRevision: UInt64
+        public let clipRevisions: [UInt64]
+
+        /// The number of `clip`'s notes; nil when the lane has no such clip.
+        func revision(of clip: ClipID) -> UInt64? {
+            for index in clips.indices where clips[index].clip == clip { return clipRevisions[index] }
+            return nil
+        }
         /// Set when automation moves the lane's level or pan (or the master's): the gains above
         /// are then only the value at the playhead.
         public internal(set) var mix: MovingMix?
@@ -328,8 +337,8 @@ public struct EngineSnapshot: Sendable {
     /// track without one (still loading, missing on this device) stays silent.
     /// `effects` holds each track's loaded insert effects in order; one prepared for another
     /// rate is left out.
-    /// `revisions` numbers each track's events (`EventRevisions`); without one, every snapshot
-    /// counts as an edit of the track.
+    /// `revisions` numbers each track's events and clips (`EventRevisions`); without one, every
+    /// snapshot counts as an edit of the track.
     /// `isolating` is one stem of the mix: only that track or return reaches the output, every
     /// other one's own output is quiet, and every send still arrives, so the return a track feeds
     /// carries its reverb. Isolating a track quiets every return; the stems of one song add up
@@ -339,7 +348,7 @@ public struct EngineSnapshot: Sendable {
     public init(plan: PlaybackPlan, project: Project, slots: [TrackID: Int], sampleRate: Double, generation: UInt64,
                 samples: [MediaID: SampleBuffer] = [:], units: [TrackID: any HostedInstrument] = [:],
                 effects: [TrackID: [any HostedProcessor]] = [:], outputChannels: Int = 2,
-                revisions: [TrackID: UInt64] = [:], monitoring: [TrackID: Int] = [:],
+                revisions: [TrackID: EventRevision] = [:], monitoring: [TrackID: Int] = [:],
                 monitoringRight: [TrackID: Int] = [:],
                 masterEffects: [any HostedProcessor] = [], isolating: TrackID? = nil,
                 modulation: ModulationInputs? = nil, renderRecordedMotion: Bool = false, warped: [RegionWarp.Key: SampleBuffer] = [:],
@@ -533,6 +542,7 @@ public struct EngineSnapshot: Sendable {
                 device.parameters.map { (parameter: InstrumentParameter) -> Float in Float(track.instrument.value(parameter)) }
             }
             let device = track.instrument.device
+            let revision = revisions[events.track] ?? EventRevision(integerLiteral: generation)
             var lane = Lane(object: SpatialObjectPath(track: track) { automation[$0] },
                         track: events.track, slot: slot, events: events.events, heldNotes: events.heldNotes,
                         gainLeft: left, gainRight: right,
@@ -540,7 +550,8 @@ public struct EngineSnapshot: Sendable {
                         builtInIndex: InstrumentDevice.builtIn.firstIndex(of: device) ?? -1,
                         sample: loadedSample(track), unit: loadedUnit(track),
                         inserts: inserts(events.track), sends: sends(track, audible), output: output,
-                        clips: events.clips, eventsRevision: revisions[events.track] ?? generation,
+                        clips: events.clips, eventsRevision: revision.arrangement,
+                        clipRevisions: events.clips.map { revision.clips[$0.clip] ?? revision.arrangement },
                         mix: outward ? moving(track, output < 0) : nil, patchLanes: patchLanes, patchRoutes: patchRoutes)
             lane.arpeggio = track.playingArpeggio.map(ArpSettings.init)
             lane.keyed = keyed(track, lane.inserts)
@@ -856,26 +867,48 @@ public struct SlotAssigner: Sendable {
     }
 }
 
-/// Numbers each instrument track's compiled events, raising a track's number only when its
-/// notes or clips differ from the last plan. Main thread only.
+/// The numbers of one track's compiled events: one for what the arrangement plays, one per clip.
+/// A single number speaks for all of them.
+public struct EventRevision: Equatable, Sendable, ExpressibleByIntegerLiteral {
+    let arrangement: UInt64
+    let clips: [ClipID: UInt64]
+
+    init(arrangement: UInt64, clips: [ClipID: UInt64]) {
+        self.arrangement = arrangement
+        self.clips = clips
+    }
+
+    public init(integerLiteral value: UInt64) {
+        self.init(arrangement: value, clips: [:])
+    }
+}
+
+/// Numbers each instrument track's compiled events, raising the arrangement's or a clip's number
+/// only when those notes differ from the last plan. Main thread only.
 public struct EventRevisions: Sendable {
     private var last: [TrackID: PlaybackPlan.TrackEvents] = [:]
-    private var numbers: [TrackID: UInt64] = [:]
+    private var numbers: [TrackID: EventRevision] = [:]
     private var counter: UInt64 = 0
 
     public init() {}
 
-    public mutating func update(for plan: PlaybackPlan) -> [TrackID: UInt64] {
-        var alive: [TrackID: PlaybackPlan.TrackEvents] = [:]
+    public mutating func update(for plan: PlaybackPlan) -> [TrackID: EventRevision] {
+        var next: [TrackID: PlaybackPlan.TrackEvents] = [:]
         for track in plan.tracks {
-            alive[track.track] = track
-            if last[track.track] != track || numbers[track.track] == nil {
-                counter += 1
-                numbers[track.track] = counter
+            next[track.track] = track
+            if let was = last[track.track], was == track, numbers[track.track] != nil { continue }
+            counter += 1
+            let known = numbers[track.track], was = last[track.track]
+            var clips: [ClipID: UInt64] = [:]
+            for clip in track.clips {
+                let same = was?.clips.contains { $0.clip == clip.clip && $0 == clip } ?? false
+                clips[clip.clip] = same ? known?.clips[clip.clip] ?? counter : counter
             }
+            let same = was?.events == track.events
+            numbers[track.track] = EventRevision(arrangement: same ? known?.arrangement ?? counter : counter, clips: clips)
         }
-        last = alive
-        numbers = numbers.filter { alive[$0.key] != nil }
+        last = next
+        numbers = numbers.filter { next[$0.key] != nil }
         return numbers
     }
 }
