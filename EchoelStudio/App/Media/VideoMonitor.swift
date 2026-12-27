@@ -20,6 +20,8 @@ final class VideoMonitor {
 
     private var loop: Task<Void, Never>?
     private var loaded: (media: MediaID, url: URL, offset: Double)?
+    /// The region shown last, and the tempo map its offset was counted in.
+    private var placed: (region: RegionID, map: TempoMap)?
     private var seekGeneration: UInt64 = 0
     private var seeking = false
 
@@ -67,7 +69,9 @@ final class VideoMonitor {
         seeking = false
     }
 
-    private func step(project: Project, engine: AudioEngine, package: URL?) {
+    private func step(project written: Project, engine: AudioEngine, package: URL?) {
+        // The song as it plays: a followed clock, a jam host or Flow sets its tempo, not the song's own.
+        let project = engine.playing(written)
         let playing = engine.isPlaying
         // What sounds now: after a jump or the loop's wrap, the shot of the line the song left for
         // the output latency, so the picture does not blank and reload ahead of the sound.
@@ -79,6 +83,9 @@ final class VideoMonitor {
             return
         }
         let offset = shot.fileSeconds - songSeconds
+        // A clock's tempo wanders and moves every offset with it: that is drift to correct below, not a cut.
+        let onlyTempoMoved = placed.map { $0.region == shot.region && $0.map != project.tempoMap } ?? false
+        placed = (shot.region, project.tempoMap)
         if loaded?.media != shot.media || loaded?.url != url {
             loaded = (shot.media, url, offset)
             let item = AVPlayerItem(url: url)
@@ -90,6 +97,7 @@ final class VideoMonitor {
             return
         }
         updateGrade(project: project, shot: shot, url: url)
+        if onlyTempoMoved { loaded?.offset = offset }
         if let previous = loaded?.offset, VideoPlan.isCut(from: previous, to: offset) {
             loaded?.offset = offset
             seek(to: shot.fileSeconds, playing: playing, lead: 0)
