@@ -582,6 +582,22 @@ public enum LoopRecording {
         return commands
     }
 
+    /// One transaction even when Undo or deletion removed the armed instrument during the take.
+    /// Never reuse a deleted ID or attach a take to an unrelated track at its old index.
+    public static func midiCommands(_ passes: [MIDIPass], track: TrackID, in project: Project,
+                                    loop: Range<Tick>?) -> [Command] {
+        guard !passes.isEmpty else { return [] }
+        if let held = project.track(track), held.kind == .instrument {
+            let limit = loop.map { room(on: held, in: project, over: $0) } ?? passes.count
+            let number = Names.number(after: "Take", taken: held.clips.map(\.name))
+            return midiCommands(newest(passes, room: limit), track: track, firstNumber: number)
+        }
+        let destination = TrackID()
+        let name = Names.unique(TakeRecovery.trackName, taken: project.tracks.map(\.name))
+        return [.addTrack(id: destination, name: name, kind: .instrument, index: nil)]
+            + midiCommands(newest(passes, room: TakeGroup.maximumTakes), track: destination, firstNumber: 1)
+    }
+
     // MARK: - Room in the folder
 
     /// How many new takes a folder over `span` on `track` can still take: a folder holds at most

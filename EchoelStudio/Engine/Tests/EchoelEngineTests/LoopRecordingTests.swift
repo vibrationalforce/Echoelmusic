@@ -359,6 +359,33 @@ final class LoopRecordingTests: XCTestCase {
         XCTAssertNil(core.endMIDITiming())
     }
 
+    func testMIDIRecoveryAfterDeleteOrUndoIsOneUndoableEdit() async throws {
+        let passes = LoopRecording.midiPasses([note(60, at: 0, sample: 0, on: true)],
+            from: .init(sample: 0, played: 0), to: .init(sample: 24_000, played: 24_000),
+            wraps: [], loop: nil, latency: 0, time: time, meter: meter)
+        try await MainActor.run {
+            for undo in [true, false] {
+                let store = ProjectStore(project: Project(tempo: 120))
+                let id = TrackID()
+                try store.perform(.addTrack(id: id, name: "Keys", kind: .instrument, index: nil))
+                if undo { store.undo() } else { try store.perform(.removeTrack(id)) }
+                let before = store.project
+                let commands = LoopRecording.midiCommands(passes, track: id, in: before, loop: nil)
+                try store.perform(commands, title: "Record MIDI")
+                let saved = store.project
+                XCTAssertNil(saved.track(id))
+                let recovered = try XCTUnwrap(saved.tracks.last)
+                XCTAssertEqual(recovered.kind, .instrument)
+                XCTAssertEqual(recovered.clips.first?.notes.first?.pitch, 60)
+                XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(saved)), saved)
+                store.undo()
+                XCTAssertEqual(store.project, before)
+                store.redo()
+                XCTAssertEqual(store.project, saved)
+            }
+        }
+    }
+
     func testMIDINotesLandInThePassTheyWerePlayedIn() throws {
         // Three passes from bar 1; in each, one note on beat 2 (24 000 frames in), a pitch per pass.
         var events: [LoopRecording.Event] = []
