@@ -3,14 +3,23 @@ import Foundation
 extension AutomationLane {
     /// Record one movement. A forward pass replaces the points it crossed. A second event
     /// on the same tick, a loop wrap or a seek edits only the destination, keeping its curve.
+    /// The first movement of a pass (`last` nil) leaves the line before it as it was: a point one
+    /// tick earlier holds what the lane played there, as long as the lane has room for it.
     public func pointsRecording(_ value: Double, at tick: Tick, after last: Tick?,
-                                initialValue: Double) -> [AutomationPoint] {
+                                initialValue: Double, stepped: Bool = false) -> [AutomationPoint] {
         var edited = points
         if edited.isEmpty {
             if tick > 0 { edited.append(AutomationPoint(tick: 0, value: initialValue)) }
             if tick > 1 { edited.append(AutomationPoint(tick: tick - 1, value: initialValue)) }
         } else if let last, last < tick {
             edited.removeAll { $0.tick > last && $0.tick < tick }
+        } else if last != tick, tick > 0, !edited.contains(where: { $0.tick == tick - 1 }) {
+            let onPoint = edited.contains { $0.tick == tick }
+            let before = Double(tick - 1)
+            if last == nil || !onPoint, edited.count + (onPoint ? 1 : 2) <= Self.maximumPoints,
+               let played = stepped ? heldValue(atPosition: before) : self.value(atPosition: before) {
+                edited = pointsPlacing(at: tick - 1, value: played, stepped: stepped)
+            }
         }
         let index = edited.firstIndex { $0.tick >= tick } ?? edited.endIndex
         if index < edited.endIndex, edited[index].tick == tick {
