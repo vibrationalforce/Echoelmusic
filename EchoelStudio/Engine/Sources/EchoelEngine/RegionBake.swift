@@ -23,13 +23,33 @@ import Foundation
 /// beat it sees in playback. The frames start at the region's start and run on while the effects
 /// still sound (a reverb's tail), up to `OfflineRender.maximumRingOutSeconds`.
 public enum RegionBake {
-    /// An insert bake moves one region to a new track. Until the comp can be transferred, refuse a take of a
-    /// folder: the takes it hides would sound.
+    /// An insert bake moves one region to a new track. Until the complete routing
+    /// and comp can be transferred, refuse cases that would change the mix.
     public static func placementIssue(in song: Project, track id: TrackID, region: RegionID) -> String? {
         guard let source = song.track(id), source.kind == .audio,
               source.regionIndex(region) != nil else { return "The recording is no longer available." }
         if source.takeGroup(holding: region.rawValue) != nil {
             return "This recording is in a take folder. Baking it here could bring back a hidden take."
+        }
+        if source.mixer.isMuted || source.mixer.isSoloed || source.output != nil || !source.sends.isEmpty {
+            return "This track uses mute, solo, sends or a separate output that the baked track cannot keep."
+        }
+        // The key stays attached to the original track, even while the insert is bypassed.
+        if song.tracks.contains(where: { other in
+            other.id != id && other.inserts.contains { $0.keyInput?.track == id }
+        }) {
+            return "Another track uses this track as a key input. Moving the recording would change that signal."
+        }
+        if song.modRoutes.contains(where: { $0.enabled && $0.target.owner == .track(id) }) {
+            return "This track has active modulation that the baked track cannot keep."
+        }
+        if song.automation.contains(where: { lane in
+            guard lane.target.owner == .track(id) else { return false }
+            if case .insert(let insert)? = lane.target.key.pluginParameter?.unit,
+               source.inserts.contains(where: { $0.id == insert }) { return false }
+            return true
+        }) {
+            return "This track has automation that the baked track cannot keep."
         }
         return nil
     }
