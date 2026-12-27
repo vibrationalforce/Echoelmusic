@@ -501,7 +501,7 @@ private struct EffectChoiceField: View {
 
     private func pick(_ index: Int) {
         let last = Swift.max(parameter.choices.count - 1, 1)
-        writer.set(address, normalized: Double(index) / Double(last), gesture: false)
+        writer.setUnit(address, normalized: Double(index) / Double(last), title: parameter.title)
         picks &+= 1
     }
 }
@@ -633,6 +633,7 @@ private struct EffectParameterField: View {
         .animation(Theme.Motion.quick, value: engaged)
         .contentShape(Rectangle())
         .parameterScrub(enabled: parameter.unit != .boolean, changed: { translation, speed in
+            if drag == nil { writer.holdUnit(of: address) }
             let reached = drag ?? (place: place, translation: 0)
             let moved = translation - reached.translation
             let scale = DragPrecision.scale(speed: Double(speed))
@@ -640,8 +641,10 @@ private struct EffectParameterField: View {
             drag = (place: next, translation: translation)
             writer.set(address, normalized: self.position(of: self.snapped(self.value(atCurve: next))), gesture: true)
         }, ended: { _ in
+            let moved = drag != nil
             drag = nil
             writer.endGesture()
+            if moved { writer.keepUnit(of: address, title: parameter.title) }
         })
         .onTapGesture(count: 2) { reset() }
         .onTapGesture { tapped(shown) }
@@ -674,12 +677,17 @@ private struct EffectParameterField: View {
         if parameter.isRhythmic, TimeReadingSetting.reading(timeReading) == .noteValue, let unit = rhythmUnit,
            let next = ParameterText.noteStep(from: shown, increment: increment, unit: unit, range: low...high,
                                              bpm: store.project.tempo, floatBacked: true) {
-            if next != shown { writer.set(address, normalized: position(of: next), gesture: false) }
+            if next != shown { put(at: position(of: next)) }
             return
         }
         let step = isSwitch ? 1.0 : 0.02
         let moved = Swift.min(Swift.max(curve(of: shown) + (increment ? step : -step), 0), 1)
-        writer.set(address, normalized: position(of: snapped(value(atCurve: moved))), gesture: false)
+        put(at: position(of: snapped(value(atCurve: moved))))
+    }
+
+    /// One value set at once: one undo step.
+    private func put(at position: Double) {
+        writer.setUnit(address, normalized: position, title: parameter.title)
     }
 
     /// The long-press choices of a time or a slow rate: how such values read, a note value to set,
@@ -694,8 +702,7 @@ private struct EffectParameterField: View {
             }
             Section {
                 TimeReadingMenu(unit: unit, range: low...high, bpm: store.project.tempo) { chosen in
-                    writer.set(address, normalized: position(of: chosen), gesture: false)
-                    writer.endGesture()
+                    put(at: position(of: chosen))
                 }
             }
         }
@@ -730,13 +737,12 @@ private struct EffectParameterField: View {
     /// A tap: a switch flips, any other value opens the number pad.
     private func tapped(_ shown: Double) {
         guard isSwitch else { openPad(shown); return }
-        writer.set(address, normalized: shown >= 0.5 ? 0 : 1, gesture: false)
+        put(at: shown >= 0.5 ? 0 : 1)
     }
 
     /// Back to the effect's default, one undo step.
     private func reset() {
-        writer.set(address, normalized: position(of: parameter.defaultValue), gesture: false)
-        writer.endGesture()
+        put(at: position(of: parameter.defaultValue))
     }
 
     /// How the number pad reads this parameter: a time in ms, a frequency in Hz; a switch is not
@@ -755,14 +761,11 @@ private struct EffectParameterField: View {
 
     private func openPad(_ shown: Double) {
         guard let pad, let format = entryFormat else { return }
-        let target = address
-        let writer = writer
         let lower = low, upper = high
         pad.open(NumberPadRequest(owner: owner, title: parameter.title, format: format, range: lower...upper,
                                   value: shown, standard: Double(parameter.defaultValue)) { typed in
             let position = upper > lower ? Swift.min(Swift.max((typed - lower) / (upper - lower), 0), 1) : 0
-            writer.set(target, normalized: position, gesture: false)
-            writer.endGesture()
+            put(at: position)
         })
     }
 

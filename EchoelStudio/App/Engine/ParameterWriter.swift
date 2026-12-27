@@ -75,6 +75,30 @@ final class ParameterWriter {
         }
     }
 
+    /// Echoel's own effects keep their values in the unit, not the song. `holdUnit` before a move by hand gives the song
+    /// what the unit held, `keepUnit` after it the new sound as one undo step, as the XY pad does. While a pass
+    /// writes the lane, the lane is the edit and the song keeps its state.
+    func holdUnit(of address: ParameterAddress) {
+        guard let slot = unitSlot(address) else { return }
+        engine.plugins.store(into: store, only: slot)
+    }
+
+    func keepUnit(of address: ParameterAddress, title: String) {
+        guard let slot = unitSlot(address) else { return }
+        engine.plugins.store(into: store, only: slot, title: title)
+    }
+
+    /// One value set at once by a tap, a step, a menu or the number pad: one undo step of its own.
+    func setUnit(_ address: ParameterAddress, normalized: Double, title: String) {
+        guard case .insert(let insert) = address.key.pluginParameter?.unit else { return }
+        setGroup([(address, normalized)], in: .insert(insert), title: title)
+    }
+
+    private func unitSlot(_ address: ParameterAddress) -> PluginHost.Slot? {
+        guard !(isWriting && engine.isPlaying), case .insert(let insert) = address.key.pluginParameter?.unit else { return nil }
+        return .insert(insert)
+    }
+
     /// A control in a plugin's own interface moved. With writing armed and the transport
     /// running, the movement is written like any other; letting go ends the pass.
     func pluginMoved(_ address: ParameterAddress, to position: Double, phase: PluginHost.ParameterPhase) {
