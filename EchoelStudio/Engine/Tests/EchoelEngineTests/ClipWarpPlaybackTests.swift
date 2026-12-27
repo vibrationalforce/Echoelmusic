@@ -553,4 +553,19 @@ final class ClipWarpPlaybackTests: XCTestCase {
                                                      nativeBPM: 120, followsTempo: true)).apply(to: &twice.project)
         XCTAssertEqual(RegionWarp.pending(in: twice.project, samples: twice.samples).count, 1)
     }
+
+    func testDeletingAPlayingClipFadesItOut() throws {
+        let s = try stage(tempo: 60, follows: false, whole: true)
+        let live = try Live(s, rate: rate)
+        live.publish(s.project, [:])
+        try live.launch()
+        let last = try XCTUnwrap(live.render(12_032).last)
+        XCTAssertGreaterThan(abs(last), 10 * steadyStep, "the clip goes where the tone is far from zero")
+        var without = s.project
+        try Command.deleteClip(s.clip).apply(to: &without)
+        live.publish(without, [:])
+        let out = live.render(4_096)
+        XCTAssertLessThan(largestStep([last] + out[0..<1_024]), 1.6 * steadyStep, "what played fades out")
+        XCTAssertEqual(peak(out[1_024...]), 0, "then silent")
+    }
 }

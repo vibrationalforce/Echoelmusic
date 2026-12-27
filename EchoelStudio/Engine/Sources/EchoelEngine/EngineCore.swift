@@ -198,6 +198,8 @@ public final class EngineCore: @unchecked Sendable {
     private let swapped: UnsafeMutablePointer<Bool>
     /// Whether any slot is `swapped`: the chunk keeps room for the fade.
     private var anySwapped = false
+    /// Whether one of them plays a clip the snapshot no longer has.
+    private var anyDeleted = false
     /// Per audio lane playing its regions, after a tempo change moved the playhead this chunk:
     /// where its fade-out reads, so what fades out is exactly what the old tempo was playing — or
     /// `nothingToFade` when the old tempo played nothing there. A launched clip fades out from
@@ -1957,11 +1959,13 @@ public final class EngineCore: @unchecked Sendable {
                 forget(bus: bus)
             }
         }
-        // A playing clip follows its edits; a deleted one stops.
+        // A playing clip follows its edits; a deleted one fades out like a swapped one, whose new
+        // loop is silence, and is gone at the chunk's end (`settleSnapshot`).
         for lane in snapshot.audioLanes where lane.slot >= 0 && lane.slot < slotCapacity {
             guard let clip = sessions[lane.slot].clip, !lane.loops.contains(where: { $0.clip == clip }) else { continue }
-            sessions[lane.slot].clip = nil
-            report(lane.slot, clip, .stopped)
+            swapped[lane.slot] = true
+            anySwapped = true
+            anyDeleted = true
         }
         // A playing clip that plays another loop now (`swapped`): another buffer — a stretch that
         // came in, went or replaced one — or frames where it had none, or none where it had some,
@@ -2082,6 +2086,14 @@ public final class EngineCore: @unchecked Sendable {
     /// read lapses with it: the box it fades out from is gone.
     private func settleSnapshot() {
         playedBox = nil
+        if anyDeleted {
+            anyDeleted = false
+            for lane in current?.snapshot.audioLanes ?? [] where lane.slot >= 0 && lane.slot < slotCapacity {
+                guard let clip = sessions[lane.slot].clip, !lane.loops.contains(where: { $0.clip == clip }) else { continue }
+                sessions[lane.slot].clip = nil
+                report(lane.slot, clip, .stopped)
+            }
+        }
         if anySwapped {
             swapped.update(repeating: false, count: slotCapacity)
             anySwapped = false
