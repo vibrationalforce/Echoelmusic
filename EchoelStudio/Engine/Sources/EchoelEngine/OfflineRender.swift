@@ -218,8 +218,8 @@ extension OfflineRender {
     }
 
     /// The stems of the song's mix, in song order: every track the mix hears that plays a note or
-    /// an audio region in the arrangement, and every return such a track sends to that the mix
-    /// hears. Mute and solo decide as they do for the mix. Rendered `isolating` each one at the
+    /// an audio region in the arrangement, or whose plugin may play a pattern of its own, and every
+    /// return such a track sends to that the mix hears. Mute and solo decide as they do for the mix. Rendered `isolating` each one at the
     /// mix's frame count and without the master's inserts, they add up to the mix before those.
     public static func stems(of project: Project, samples: [MediaID: SampleBuffer] = [:]) -> [Stem] {
         var slots = SlotAssigner(capacity: Track.limit(for: .instrument))
@@ -227,7 +227,7 @@ extension OfflineRender {
         let snapshot = EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: slots.slots,
                                       sampleRate: 48_000, generation: 1, samples: samples, renderRecordedMotion: true)
         var playing: [TrackID: [EngineSnapshot.SendTap]] = [:]
-        for lane in snapshot.lanes where lane.events.contains(where: Self.isNoteOn) {
+        for lane in snapshot.lanes where lane.device == .plugin || lane.events.contains(where: Self.isNoteOn) {
             playing[lane.track] = lane.sends
         }
         for lane in snapshot.audioLanes where !lane.regions.isEmpty || RegionWarp.plays(lane.track, in: project, samples: samples) {

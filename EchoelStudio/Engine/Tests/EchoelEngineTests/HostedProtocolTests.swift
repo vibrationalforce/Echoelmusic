@@ -324,4 +324,47 @@ final class HostedProtocolTests: XCTestCase {
                                    inserts: doubleThenLift.reversed()), frames: 1_024)
         XCTAssertEqual(lifted[100], (0.5 + 0.1) * 2 * gain, accuracy: 1e-5)
     }
+
+    /// A plugin that plays a pattern of its own while the song runs needs no note from the song. It is heard in the
+    /// mix, so the stem export must hold it too: the stems add up to the mix.
+    func testAPluginThatPlaysItsOwnPatternWithoutNotesHasAStem() throws {
+        final class OwnPattern: HostedInstrument, @unchecked Sendable {
+            let sampleRate: Double = 48_000
+            let parameterRanges: [UInt64: ClosedRange<Float>] = [:]
+            private var playing = false
+            private var phase = 0
+            func schedule(address: UInt64, value: Float, offset: Int, ramp: Int) {}
+            func noteOn(pitch: UInt8, velocity: UInt8, offset: Int) {}
+            func noteOff(pitch: UInt8, offset: Int) {}
+            func control(status: UInt8, _ data1: UInt8, _ data2: UInt8, offset: Int) {}
+            func allNotesOff(offset: Int) {}
+            func follow(_ transport: HostTransport) { playing = transport.isPlaying }
+            func render(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>,
+                        gainLeft: Float, gainRight: Float) {
+                guard playing else { return }
+                for i in 0..<frames {
+                    let value: Float = (phase / 50) % 2 == 0 ? 0.25 : -0.25
+                    left[i] += value * gainLeft
+                    right[i] += value * gainRight
+                    phase += 1
+                }
+            }
+        }
+        var project = Project(tempo: 120)
+        let lead = TrackID(), clip = ClipID(), machine = TrackID()
+        let plugin = PluginComponent(type: PluginComponent.code("aumu"), subtype: PluginComponent.code("Pure"),
+                                     manufacturer: PluginComponent.code("Test"), name: "Pure", manufacturerName: "Test")
+        try Command.addTrack(id: lead, name: "Lead", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: lead, id: clip, name: "Lead", length: MusicalTime.ticksPerBar(.common)).apply(to: &project)
+        try Command.addNotes(clip, [Note(pitch: 60, start: 0, length: 480)]).apply(to: &project)
+        try Command.placeClip(track: lead, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+        try Command.addTrack(id: machine, name: "Machine", kind: .instrument, index: nil).apply(to: &project)
+        try Command.setInstrumentPlugin(machine, plugin).apply(to: &project)
+
+        let mix = OfflineRender.render(project, tailSeconds: 0, ringOutSeconds: 0, units: [machine: OwnPattern()])
+        let alone = OfflineRender.render(project, units: [machine: OwnPattern()], isolating: machine, frameCount: mix.frameCount)
+        XCTAssertGreaterThan(alone.peak, 0.1, "the plugin is heard in the mix")
+        XCTAssertTrue(OfflineRender.stems(of: project).contains { $0.track == machine },
+                      "heard in the mix, but the stem export leaves it out")
+    }
 }
