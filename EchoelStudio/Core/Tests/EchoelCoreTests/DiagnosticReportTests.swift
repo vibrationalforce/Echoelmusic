@@ -763,4 +763,29 @@ final class DiagnosticReportTests: XCTestCase {
                        "Control Centre alone is no time away; 4.9 s after coming back still is, 5.1 s is not")
         XCTAssertEqual(drop.weight, .notice)
     }
+
+    /// The page says to run the self-test again to compare: a unit that was late once and is not
+    /// late in the last test is no problem of this device any more. One that is late in the last
+    /// test is, whatever the test before said.
+    func testARepeatedSelfTestReplacesTheOneBeforeInTheFindings() {
+        func report(_ loads: [Double]) -> DiagnosticReport {
+            var log = "== latest run ==\n2026-12-26T10:00:00.000Z  app: launch v11.0.0 (10108), times in UTC\n"
+            for (minute, load) in loads.enumerated() {
+                let over = load > 1 ? 1 : 0
+                log += "2026-12-26T10:0\(minute + 1):00.000Z  selftest: unit (reverb) Hz=48000 frames=256 p99_load=\(load) nonfinite=0 over0db=0 silent=0\n"
+                log += "2026-12-26T10:0\(minute + 1):00.100Z  selftest: summary Hz=48000 frames=256 units=1 over_budget=\(over) highest_p99_load=\(load)\n"
+            }
+            return DiagnosticReport(log: log)
+        }
+        func blamed(_ loads: [Double]) -> [DiagnosticReport.Finding] {
+            report(loads).findings.filter { $0.weight == .problem && $0.title.contains("reverb") }
+        }
+        XCTAssertTrue(blamed([1.4, 0.2]).isEmpty, "the last self-test measured the reverb within its time")
+        XCTAssertEqual(blamed([1.4]).map(\.count), [1])
+        XCTAssertEqual(blamed([0.2, 1.4]).map(\.count), [1])
+        XCTAssertEqual(blamed([1.4, 0.2, 1.3]).map(\.count), [1], "each test counts for itself")
+        let notes = report([1.4, 0.2]).findings.filter { $0.title.contains("The self-test played") }
+        XCTAssertEqual(notes.count, 1)
+        XCTAssertTrue(notes.first?.title.contains("20 %") == true, notes.first?.title ?? "no note")
+    }
 }

@@ -646,9 +646,13 @@ public struct DiagnosticReport: Equatable, Sendable {
     /// the song is stopped): a unit that made samples that are no numbers is a failure, one that needed
     /// more than a block's time in its slowest percent of blocks a problem, one that went over full
     /// scale or stayed silent a notice; the run itself is a note with its highest load. The lines name
-    /// units by their stored names and hold numbers only.
+    /// units by their stored names and hold numbers only. Of several self-tests only the last one
+    /// speaks: the page says to run it again to compare, and each ends with its summary.
     private static func selfTestRules(on lines: [Line], run: Run) -> [Finding] {
-        let units = lines.filter { $0.event == "selftest: unit" }
+        let tested = lines.filter { $0.event == "selftest: unit" || $0.event == "selftest: summary" }
+        let ends = tested.indices.filter { tested[$0].event == "selftest: summary" }
+        let last = tested[(ends.dropLast().last.map { $0 + 1 } ?? 0)...]
+        let units = last.filter { $0.event == "selftest: unit" }
         var out: [Finding] = []
         func finding(_ weight: Finding.Weight, _ matching: [Line], _ title: String, _ suggestion: String) {
             guard !matching.isEmpty else { return }
@@ -671,7 +675,7 @@ public struct DiagnosticReport: Equatable, Sendable {
         let silent = units.filter { ($0.number("silent") ?? 0) > 0 }
         finding(.notice, silent, "In the self-test, \(names(silent)) stayed silent.",
                 "The test plays every unit with a signal it should answer. Share this report.")
-        if let summary = lines.last(where: { $0.event == "selftest: summary" }) {
+        if let summary = last.last(where: { $0.event == "selftest: summary" }) {
             let count = whole(summary.number("units"))
             let rate = whole(summary.number("Hz"))
             let frames = whole(summary.number("frames"))
