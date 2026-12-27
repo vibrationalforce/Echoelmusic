@@ -46,6 +46,8 @@ final class LiveRouter: Sendable {
         var keys = LiveKeys()
         /// A pedal can span several tracks. Fold source IDs exactly as LiveKeys and the synth do.
         var pedalDown = [UInt64](repeating: 0, count: LiveKeys.sourceCapacity)
+        /// So can a wheel or the pressure.
+        var expression = LiveExpression()
     }
 
     /// Also what keeps the engine's live ring single-producer (`EngineCore.playLive`): the MIDI
@@ -322,6 +324,7 @@ final class LiveRouter: Sendable {
                 // A port can have left expression on several tracks. Order one reset after its
                 // releases and before any reconnect, even with no track in focus and no held key.
                 state.pedalDown[Int(source) % LiveKeys.sourceCapacity] = 0
+                state.expression.disconnect(source)
                 state.videoMonitor?.disconnect(source)
                 core?.disconnectLiveSource(source: source)
                 capture.withLock { events in
@@ -361,7 +364,9 @@ final class LiveRouter: Sendable {
             state.pedalDown[index] = 0
             return (state.slot, others, LiveKeys.Output())
         }
-        guard let slot = state.slot else { return (nil, 0, LiveKeys.Output()) }
+        // The return of a wheel or of the pressure reaches the tracks it had moved before the played one changed.
+        let others = state.expression.others(source: source, status: status, data1, data2, slot: state.slot)
+        guard let slot = state.slot else { return (nil, others, LiveKeys.Output()) }
         switch kind {
         case 0x90:
             return (slot, 0, state.keys.press(source: source, channel: channel, key: data1, velocity: data2, slot: slot, owner: owner))
@@ -371,7 +376,7 @@ final class LiveRouter: Sendable {
         default:
             break
         }
-        return (slot, 0, LiveKeys.Output())
+        return (slot, others, LiveKeys.Output())
     }
 }
 
