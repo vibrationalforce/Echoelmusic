@@ -3528,12 +3528,13 @@ final class DocumentController {
             reads.append(read)
         }
         let before = store.project
-        guard reads[0].frames == reads[1].frames, reads[0].rate == reads[1].rate else {
+        let shared = Swift.min(reads[0].frames, reads[1].frames)
+        guard take.isCutShort || reads[0].frames == reads[1].frames, reads[0].rate == reads[1].rate else {
             lastError = "The two recorded files have different lengths or rates. Both files remain in the song's Media folder."
             return
         }
         let time = TimeConversion(tempoMap: take.tempoMap, sampleRate: take.sampleRate)
-        let passes = LoopRecording.audioPasses(frameCount: reads[0].frames, startSample: take.startSample,
+        let passes = LoopRecording.audioPasses(frameCount: shared, startSample: take.startSample,
                                               startPlayed: take.startPlayed, latency: take.latency, wraps: take.wraps,
                                               loop: take.loop, time: time, meter: before.meterMap)
         guard !passes.isEmpty else { return }

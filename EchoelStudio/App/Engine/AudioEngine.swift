@@ -1646,21 +1646,28 @@ final class AudioEngine {
             while !group.isStopped { await Task.yield() }
         }
         let frames: Int
+        var cutShort = false
         do {
             frames = try await current.writer.finish()
         } catch {
             failed("record: writing failed", error)
-            lastError = "Recording failed. Check free space and the song’s Media folder for partial CAF files."
-            throw error
+            frames = await current.writer.frames
+            guard frames > 0, recorder.startSample >= 0 else {
+                lastError = "Recording failed. Check free space and the song’s Media folder for partial CAF files."
+                throw error
+            }
+            // The minutes before the failure are on disk: they land in the song.
+            cutShort = true
+            lastError = "The recording ended early because its file could not be written. Check free space. What was saved until then is kept."
         }
         if await current.writer.reachedLimit {
             let longest = AudioFileImport.spoken(AudioFileImport.longestSeconds(atRate: current.sampleRate))
             lastError = "The take stopped at \(longest), the longest the song can hold at this sample rate."
         }
-        if recorder.truncatedSingle {
+        if recorder.truncatedSingle, !cutShort {
             lastError = "Recording ended at the last complete frame because the input buffer filled."
         }
-        if recorder.truncatedGroup {
+        if recorder.truncatedGroup, !cutShort {
             lastError = "The two-track recording ended at the last complete frame because the input or disk could not keep up."
         }
         let firstSample = recorder.startSample
@@ -1673,7 +1680,7 @@ final class AudioEngine {
         return RecordedTake(url: current.url, sampleRate: current.sampleRate, startSample: firstSample,
                             channels: current.writer.channels, startPlayed: recorder.startPlayed,
                             latency: current.latency, tempoMap: current.tempoMap,
-                            loop: current.loop, wraps: wraps)
+                            loop: current.loop, wraps: wraps, isCutShort: cutShort)
     }
 
     /// A MIDI take starts: from now on the core reports each wrap of the loop, and the moment the

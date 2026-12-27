@@ -264,7 +264,8 @@ actor TakeWriter {
     /// empty for one input.
     private var woven: [Float]
     private let ring: AudioRing
-    private var frames = 0
+    /// Frames written so far; after a failed write, what the file holds.
+    private(set) var frames = 0
     /// A take may not outgrow what the song can load again: longer audio is never written, so
     /// the take ends at the limit instead of being refused whole when it is read back.
     private let maximumFrames: Int
@@ -389,4 +390,6 @@ struct RecordedTake: Sendable {
     /// `EngineCore.playedFrames` at each of its wraps. The take's passes are cut from them.
     let loop: Range<Tick>?
     let wraps: [Int64]
+    /// A write failed: the take is what the file held until then, and of two files one may hold a last piece more.
+    let isCutShort: Bool
 }
