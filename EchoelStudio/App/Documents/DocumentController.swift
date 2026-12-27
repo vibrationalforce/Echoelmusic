@@ -3987,7 +3987,9 @@ final class DocumentController {
     /// `.v2` since 2026-10-19: builds 10004–10006 ran without the App Group, found nothing and
     /// still marked the import done under the old name, so a device that ran them would never
     /// import once the group is back. The new name lets every such device look once more.
-    nonisolated private static let importedKey = "studio.importedEarlierSongs.v2"
+    /// `.v3` since 2026-12-27: builds up to 10107 left out every take saved without a song and brought
+    /// others over empty. Each device looks once more, and what it has already stays as it is.
+    nonisolated private static let importedKey = "studio.importedEarlierSongs.v3"
     /// The songs brought over or left out, by key. Rows of the earlier app's files were kept
     /// under another name until 2026-10-22; no build that shipped wrote either.
     nonisolated private static let importedSongsKey = "studio.importedEarlierSongKeys"
@@ -4077,9 +4079,14 @@ final class DocumentController {
         let library = read("Echoel/projects.json.json")
         guard timeline != nil || library != nil else { return (nil, complete) }
         let clips = clipsFile ?? Data("[]".utf8)
-        // The earlier app kept no song tempo; its locked tempo is the one the song was made at.
+        // The earlier app kept no song tempo; its locked tempo is the one the song was made at. Key,
+        // scale, concert pitch and tone system were settings of the app as well.
         let tempo = defaults.bool(forKey: "studio.lockBPM") ? defaults.double(forKey: "studio.lockedBPM") : Tempo.defaultBPM
-        return (LegacySong.Songs(timeline: timeline, clips: clips, tempo: tempo > 0 ? tempo : Tempo.defaultBPM,
+        let tonality = LegacySong.Tonality(keyRoot: defaults.object(forKey: "echoel.keyRoot") as? Int,
+                                           scale: defaults.string(forKey: "echoel.keyScale"),
+                                           concertPitch: defaults.object(forKey: "echoel.a4Hz") as? Double,
+                                           toneSystem: defaults.string(forKey: "toneSystemID"))
+        return (LegacySong.Songs(timeline: timeline, clips: clips, tempo: tempo > 0 ? tempo : Tempo.defaultBPM, tonality: tonality,
                                  library: library.map(LegacySong.libraryRows) ?? LegacySong.libraryRows(Data())), complete)
     }
 }

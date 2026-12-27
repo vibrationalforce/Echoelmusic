@@ -15,7 +15,7 @@ public struct LegacySharedTake: Sendable {
             case .wrongDocument: "Choose a single .echoel.json take shared from Echoelmusic 10.79."
             case .newerVersion: "This take uses a different schema version. Its original file is intact."
             case .invalidPerformance: "This take has invalid timing, pitch, note identities or levels. No song was created."
-            case .noAudibleNotes: "This take contains no supported audible melody notes. Drum grids and pre-mix bars alone cannot be imported."
+            case .noAudibleNotes: "This take contains no supported audible melody notes. Drum grids or one pre-mix bar alone cannot be imported."
             case .tooLarge: "This take exceeds the song document size limit."
             }
         }
@@ -33,25 +33,14 @@ public struct LegacySharedTake: Sendable {
         let loopBars: Int
         let a4Hz: Double
         let toneSystemID: String?
-        let notes: [Event]
+        let notes: [LegacyTake.Event]
+        let rawTake: LegacySong.Lenient<LegacyTake.Composed>?
         let drumSteps: [[Bool]]
         let drumAccents: [[Bool]]
         let patch: Patch
         struct Patch: Decodable { let name: String }
     }
 
-    private struct Event: Decodable {
-        let id: UUID
-        let role: String
-        let pitch: Int
-        let startTick: Tick
-        let lengthTicks: Tick
-        let velocity: Float
-        let operators: Presence?
-        let mpe: Presence?
-    }
-
-    private struct Presence: Decodable { init(from decoder: any Decoder) {} }
     private struct Key: CodingKey {
         let stringValue: String
         var intValue: Int? { nil }
@@ -85,7 +74,12 @@ public struct LegacySharedTake: Sendable {
         struct Version: Decodable { let schemaVersion: Int }
         guard try decoder.decode(Version.self, from: data).schemaVersion == 1 else { throw ImportError.newerVersion }
         let take = try decoder.decode(Take.self, from: data)
-        let (nominalLength, overflow) = Tick(take.loopBars).multipliedReportingOverflow(by: MusicalTime.ticksPerQuarter * 4)
+        // Several composed bars are the take; the notes beside them are the one bar that sounded.
+        let bars = take.rawTake?.value?.events ?? []
+        let composed = LegacyTake.arrangement(of: bars, sounding: take.notes)
+        let events = composed ?? take.notes
+        let barCount = composed == nil ? take.loopBars : max(take.loopBars, bars.count)
+        let (nominalLength, overflow) = Tick(barCount).multipliedReportingOverflow(by: MusicalTime.ticksPerQuarter * 4)
         guard !overflow, (1...MusicalTime.maximumTick).contains(nominalLength),
               Tempo.range.contains(take.bpm), MusicalContext.rootRange.contains(take.keyRoot) else { throw ImportError.invalidPerformance }
         var song = Project()
@@ -93,7 +87,7 @@ public struct LegacySharedTake: Sendable {
         try Command.setTempo(bpm: take.bpm).apply(to: &song)
         try Command.setKeyRoot(take.keyRoot).apply(to: &song)
         var details: [String] = []
-        if let scale = Scale(rawValue: take.scaleRaw) {
+        if let scale = LegacySong.scale(named: take.scaleRaw) {
             try Command.setScale(scale).apply(to: &song)
             details.append("Scale: \(scale.title).")
         } else {
@@ -112,48 +106,40 @@ public struct LegacySharedTake: Sendable {
             details.append("Original tuning: \(take.toneSystemID ?? "unspecified"). Studio uses twelve equal steps.")
         }
 
-        var roles: [String: [Note]] = [:]
+        var tracks = LegacyTake(length: nominalLength)
         var ids: Set<UUID> = []
         var silent = 0
-        var length = nominalLength
-        for event in take.notes {
-            guard ids.insert(event.id).inserted, Note.pitchRange.contains(event.pitch), (0...1).contains(event.velocity),
-                  let start = LegacySong.converted(event.startTick), let duration = LegacySong.converted(event.lengthTicks),
-                  duration > 0, start <= MusicalTime.maximumTick - duration else { throw ImportError.invalidPerformance }
-            guard event.velocity > 0 else { silent += 1; continue }
-            guard ["lead", "harmony", "bass"].contains(event.role) else { throw ImportError.invalidPerformance }
-            let note = Note(id: NoteID(event.id), pitch: event.pitch, velocity: max(1, Int(event.velocity * 127)),
-                            start: start, length: duration)
-            roles[event.role, default: []].append(note)
-            length = max(length, start + duration)
+        for event in events {
+            guard ids.insert(event.id).inserted else { throw ImportError.invalidPerformance }
+            switch tracks.add(event) {
+            case .placed: break
+            case .silent: silent += 1
+            case .impossible: throw ImportError.invalidPerformance
+            }
         }
-        guard !roles.isEmpty else { throw ImportError.noAudibleNotes }
-        for role in ["harmony", "lead", "bass"] {
-            guard let notes = roles[role] else { continue }
-            let track = TrackID(), clip = ClipID()
-            try Command.addTrack(id: track, name: role.capitalized, kind: .instrument, index: nil).apply(to: &song)
-            try Command.createClip(track: track, id: clip, name: role.capitalized, length: length).apply(to: &song)
-            try Command.addNotes(clip, notes).apply(to: &song)
-            try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &song)
-        }
+        guard !tracks.parts.isEmpty else { throw ImportError.noAudibleNotes }
+        try tracks.place(in: &song)
         try song.validate()
         project = song
         // Inventory the selected file itself, including fields a future writer might add.
-        let mapped: Set<String> = ["schemaVersion", "name", "bpm", "keyRoot", "scaleRaw", "a4Hz", "toneSystemID", "loopBars", "notes"]
+        var mapped: Set<String> = ["schemaVersion", "name", "bpm", "keyRoot", "scaleRaw", "a4Hz", "toneSystemID", "loopBars", "notes"]
+        if composed != nil { mapped.insert("rawTake") }
         let notMapped = fields.subtracting(mapped).sorted().joined(separator: ", ")
         let hits = take.drumSteps.reduce(0) { $0 + $1.filter { $0 }.count }
         let accents = take.drumAccents.reduce(0) { $0 + $1.filter { $0 }.count }
         let creator = take.artist.isEmpty ? "No artist was recorded." : "Original artist: \(take.artist)."
         report = ([
-            "Imported \(take.notes.count - silent) notes on \(roles.count) role tracks. Name: \(song.name). Tempo: \(take.bpm) BPM. Root: \(take.keyRoot).",
+            "Imported \(events.count - silent) notes on \(tracks.parts.count) role tracks. Name: \(song.name). Tempo: \(take.bpm) BPM. Root: \(take.keyRoot).",
             "\(creator) Original save date: \(take.savedAt.ISO8601Format()).",
             "Pitch, note identity, start and duration retained (480 to 960 ticks per quarter). Audible velocities mapped to 1–127 as in the earlier MIDI exporter. Silent notes skipped: \(silent).",
-            "Original loop: \(take.loopBars) four-beat bars. Clips start at tick 0 and last \(length) Studio ticks, including any notes extending beyond the loop.",
+            "Original loop: \(take.loopBars) four-beat bars. Clips start at tick 0 and last \(tracks.length) Studio ticks, including any notes extending beyond the loop.",
         ] + details + [
-            "Each role uses Studio's default synth. Original patch “\(take.patch.name)”, mix character, composer settings and pre-mix bars are not recreated.",
-            "Drum grid omitted. Active steps: \(hits). Accent flags: \(accents). Notes with omitted play operators: \(take.notes.filter { $0.operators != nil }.count). Notes with omitted MPE overrides: \(take.notes.filter { $0.mpe != nil }.count). Imported notes play at their written pitches and times.",
+            composed == nil ? "The bar that sounded was imported. Pre-mix bars are not recreated."
+                : "The \(bars.count) composed bars follow one another, each role at the level it had in the bar that sounded.",
+            "Each role uses Studio's default synth. Original patch “\(take.patch.name)”, mix character and composer settings are not recreated.",
+            "Drum grid omitted. Active steps: \(hits). Accent flags: \(accents). Notes with omitted play operators: \(events.filter(\.hasOperators).count). Notes with omitted MPE overrides: \(events.filter(\.hasMPE).count). Imported notes play at their written pitches and times.",
             "Source fields without separate Studio settings: \(notMapped). Take ID: \(take.id.uuidString).",
-            "The earlier app excluded its internal arrangement and device media from shared takes. The original file is untouched."
+            "The earlier app kept the song around a take and its media out of shared files. The original file is untouched."
         ]).joined(separator: "\n")
     }
 

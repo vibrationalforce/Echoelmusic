@@ -6,8 +6,10 @@ import Foundation
 /// clips the regions point at in `Clips/clips.json` (an array of slots, `null` for an empty
 /// one), both in the App Group container; a saved song carries the same two inside its project
 /// envelope. Only what this app can play is taken: MIDI lanes become instrument tracks with
-/// their notes, mixer level, pan, mute and solo; audio lanes become empty audio tracks. Bio,
-/// video and visual lanes, drum grids, note operators and audio regions are left behind.
+/// their notes, mixer level, pan, mute and solo; audio lanes become empty audio tracks; the take
+/// a saved row holds beside its song, or without one, becomes a track per role (`LegacyTake`); key,
+/// scale, concert pitch and tone system come with them. Bio, video and visual lanes, drum grids,
+/// note operators and audio regions are left behind.
 ///
 /// Every element is read leniently — one unreadable lane, region or clip is skipped, not the
 /// song — and the project is built through the commands, so it obeys every rule a song made
@@ -44,14 +46,17 @@ public enum LegacySong {
         let timeline: Data?
         let clips: Data
         let tempo: Double
+        let tonality: Tonality
         let library: Library
 
         /// `timeline` and `clips` are the earlier app's open song, nil when it left none; `tempo`
-        /// is the one that song was made at, since the earlier app kept no song tempo.
-        public init(timeline: Data?, clips: Data, tempo: Double, library: Library) {
+        /// and `tonality` are the ones that song was made in, since the earlier app kept neither
+        /// with it.
+        public init(timeline: Data?, clips: Data, tempo: Double, tonality: Tonality = Tonality(), library: Library) {
             self.timeline = timeline
             self.clips = clips
             self.tempo = tempo
+            self.tonality = tonality
             self.library = library
         }
 
@@ -62,7 +67,10 @@ public enum LegacySong {
         public func project(at index: Int) -> Project? {
             guard let timeline else { return library.project(at: index) }
             guard index == 0 else { return library.project(at: index - 1) }
-            return try? LegacySong.project(timeline: timeline, clips: clips, tempo: tempo, name: "Earlier Song")
+            guard var song = try? LegacySong.project(timeline: timeline, clips: clips, tempo: tempo, name: "Earlier Song")
+            else { return nil }
+            tonality.apply(to: &song)
+            return song
         }
 
         /// What names the song in place `index` on every launch, wherever it sits: a digest of
@@ -85,22 +93,40 @@ public enum LegacySong {
         /// Every row, the unreadable ones included.
         public var count: Int { rows.count }
 
-        /// See `Songs.key(at:)`.
+        /// See `Songs.key(at:)`. A row whose song holds no note is its take, so the take's notes are
+        /// part of its key: rows without a song share a few names and tempos, and builds up to
+        /// 10107 left them out or brought an empty song over, under the key without the notes.
         public func key(at index: Int) -> String? {
-            guard rows.indices.contains(index), let song = rows[index] else { return nil }
-            return "r" + LegacySong.digest([Data((song.name ?? "").utf8), Data((song.bpm.map { "\($0)" } ?? "").utf8),
-                                            song.session ?? Data()])
+            guard rows.indices.contains(index), let row = rows[index] else { return nil }
+            var parts = [Data((row.name ?? "").utf8), Data((row.bpm.map { "\($0)" } ?? "").utf8), row.session ?? Data()]
+            if let take = row.take, row.envelope?.playedClips.isEmpty != false { parts.append(take.identity) }
+            return "r" + LegacySong.digest(parts)
         }
 
-        /// The song in row `index`, each with the name it was saved under; nil when the row or its
-        /// envelope cannot be read, or there is no such row.
+        /// The song in row `index` with the name it was saved under, and the row's own take when the
+        /// song does not hold it; nil when neither can be read, or there is no such row.
         public func project(at index: Int) -> Project? {
-            guard rows.indices.contains(index), let song = rows[index], let session = song.session,
-                  let envelope = try? JSONDecoder().decode(Envelope.self, from: session) else { return nil }
-            let tempo = envelope.timebase?.tempoMap?.entries.first?.bpm ?? song.bpm ?? Tempo.defaultBPM
-            let clips = envelope.content.clipSlots.compactMap { $0.value ?? nil }
-            let name = song.name ?? envelope.meta?.name ?? "Imported Song"
-            return try? LegacySong.project(envelope.content.timeline, clips: clips, tempo: tempo, name: name)
+            guard rows.indices.contains(index), let row = rows[index] else { return nil }
+            let envelope = row.envelope, take = row.take
+            let tempo = envelope?.timebase?.tempoMap?.entries.first?.bpm ?? row.bpm ?? Tempo.defaultBPM
+            let name = row.name ?? envelope?.meta?.name ?? "Imported Song"
+            var song: Project
+            if let envelope, let read = try? LegacySong.project(envelope.content.timeline, clips: envelope.clips, tempo: tempo, name: name) {
+                song = read
+            } else if take != nil, let empty = try? LegacySong.emptyProject(tempo: tempo, name: name) {
+                song = empty
+            } else {
+                return nil
+            }
+            // The earlier app wrote its take into a clip of the song where there was room. Where the
+            // song has notes and the take is not among them, it comes along muted: nothing is lost,
+            // and nothing sounds that the song did not play.
+            let played = envelope?.playedClips ?? []
+            if let take, !played.contains(where: take.isIn) {
+                try? take.place(in: &song, muted: !played.isEmpty)
+            }
+            row.tonality(envelope?.musical?.value).apply(to: &song)
+            return song
         }
     }
 
@@ -128,10 +154,7 @@ public enum LegacySong {
         guard !lanes.isEmpty else {
             throw CommandError.invalidValue(parameter: "timeline", reason: "the song has no lanes")
         }
-        var project = Project()
-        try Command.renameProject(name: safeName(name, fallback: "Imported Song")).apply(to: &project)
-        try Command.setTempo(bpm: tempo.isFinite ? Swift.min(Swift.max(tempo, Tempo.range.lowerBound), Tempo.range.upperBound)
-                                                 : Tempo.defaultBPM).apply(to: &project)
+        var project = try emptyProject(tempo: tempo, name: name)
         let clipsByID = Dictionary(clips.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let regions = document.regions.compactMap(\.value)
         for (number, lane) in lanes.enumerated() {
@@ -155,6 +178,24 @@ public enum LegacySong {
             try place(own, of: lane, clips: clipsByID, tempo: tempo, on: track, in: &project)
         }
         return project
+    }
+
+    static func emptyProject(tempo: Double, name: String) throws -> Project {
+        var project = Project()
+        try Command.renameProject(name: safeName(name, fallback: "Imported Song")).apply(to: &project)
+        try Command.setTempo(bpm: tempo.isFinite ? Swift.min(Swift.max(tempo, Tempo.range.lowerBound), Tempo.range.upperBound)
+                                                 : Tempo.defaultBPM).apply(to: &project)
+        return project
+    }
+
+    /// A scale by the name the earlier app wrote. Three of them are called otherwise here.
+    static func scale(named name: String) -> Scale? {
+        switch name {
+        case "pentatonicMajor": .majorPentatonic
+        case "pentatonicMinor": .minorPentatonic
+        case "bluesMinor": .blues
+        default: Scale(rawValue: name)
+        }
     }
 
     /// Level 0…2 (1 is unity) as a fader in dB, pan −1…+1, mute and solo.
@@ -325,6 +366,69 @@ public enum LegacySong {
         var bpm: Double?
         /// The project envelope, written as base64 by the earlier app's encoder.
         var session: Data?
+        /// The row's own take, and what it was made in. Read leniently: a damaged value drops only
+        /// itself, never the song.
+        var notes: Lenient<[Lenient<LegacyTake.Event>]>?
+        var rawTake: Lenient<LegacyTake.Composed>?
+        var keyRoot: Lenient<Int>?
+        var scaleRaw: Lenient<String>?
+        var a4Hz: Lenient<Double>?
+        var toneSystemID: Lenient<String>?
+
+        var envelope: Envelope? { session.flatMap { try? JSONDecoder().decode(Envelope.self, from: $0) } }
+
+        /// Nil when the row holds no note that sounds.
+        var take: LegacyTake? {
+            let sounding = (notes?.value ?? []).compactMap(\.value)
+            var take = LegacyTake(length: LegacyTake.ticksPerBar * LegacySong.scale)
+            for event in LegacyTake.arrangement(of: rawTake?.value?.events ?? [], sounding: sounding) ?? sounding {
+                _ = take.add(event)
+            }
+            take.fillLastBar()
+            return take.parts.isEmpty ? nil : take
+        }
+
+        /// What the envelope says, and where it says nothing, the row's copy.
+        func tonality(_ inner: Tonality?) -> Tonality {
+            Tonality(keyRoot: inner?.keyRoot ?? keyRoot?.value, scale: inner?.scale ?? scaleRaw?.value,
+                     concertPitch: inner?.concertPitch ?? a4Hz?.value, toneSystem: inner?.toneSystem ?? toneSystemID?.value)
+        }
+    }
+
+    /// Key, scale, concert pitch and tone system as the earlier app wrote them; nil where it wrote none.
+    public struct Tonality: Decodable, Equatable, Sendable {
+        var keyRoot: Int?
+        var scale: String?
+        var concertPitch: Double?
+        var toneSystem: String?
+
+        public init(keyRoot: Int? = nil, scale: String? = nil, concertPitch: Double? = nil, toneSystem: String? = nil) {
+            self.keyRoot = keyRoot
+            self.scale = scale
+            self.concertPitch = concertPitch
+            self.toneSystem = toneSystem
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case keyRoot, scale = "scaleRaw", concertPitch = "a4Hz", toneSystem = "toneSystemID"
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(keyRoot: try? fields.decode(Int.self, forKey: .keyRoot),
+                      scale: try? fields.decode(String.self, forKey: .scale),
+                      concertPitch: try? fields.decode(Double.self, forKey: .concertPitch),
+                      toneSystem: try? fields.decode(String.self, forKey: .toneSystem))
+        }
+
+        /// A value this app does not know leaves its own default in the song.
+        func apply(to song: inout Project) {
+            // The earlier app folded a root outside the octave into it.
+            if let keyRoot { try? Command.setKeyRoot((keyRoot % 12 + 12) % 12).apply(to: &song) }
+            if let scale = scale.flatMap(LegacySong.scale(named:)) { try? Command.setScale(scale).apply(to: &song) }
+            if let concertPitch { try? Command.setConcertPitch(hertz: concertPitch).apply(to: &song) }
+            if let toneSystem { try? Command.setTuning(id: toneSystem).apply(to: &song) }
+        }
     }
 
     struct Envelope: Decodable {
@@ -337,7 +441,19 @@ public enum LegacySong {
         }
         var meta: Meta?
         var timebase: Timebase?
+        var musical: Lenient<Tonality>?
         var content: Content
+
+        var clips: [Clip] { content.clipSlots.compactMap { $0.value ?? nil } }
+
+        /// The clips with notes that a region of a MIDI lane plays: what the song sounds like.
+        var playedClips: [Clip] {
+            let lanes = Set(content.timeline.lanes.compactMap(\.value).filter { $0.kind == "midi" }.compactMap(\.id))
+            let placed = Set(content.timeline.regions.compactMap(\.value).filter { lanes.contains($0.laneID) }.map(\.clipID))
+            return clips.filter { clip in
+                placed.contains(clip.id) && (clip.melody?.notes.contains { $0.value != nil } ?? false)
+            }
+        }
     }
 
     /// One element that may fail to read without failing its array.
@@ -348,3 +464,5 @@ public enum LegacySong {
         }
     }
 }
+
+extension LegacySong.Lenient: Sendable where Value: Sendable {}
