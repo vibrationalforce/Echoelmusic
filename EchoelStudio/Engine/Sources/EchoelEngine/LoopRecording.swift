@@ -323,13 +323,15 @@ public enum LoopRecording {
         }
     }
 
-    /// A hosted instrument hears one channel. Its wheel and pedal may belong to
+    /// A hosted instrument hears one channel. Its wheels and pedal may belong to
     /// different ports. Only write the releases for controls this pass moved.
     private struct HostedControls {
         var wheel: UInt8?
         var pedal: UInt8?
+        var modulation: UInt8?
 
-        mutating func reset(source: UInt8?, in take: inout MIDITake, at tick: Tick) {
+        /// All notes off (`sweeping`) leaves the modulation wheel where it is.
+        mutating func reset(source: UInt8?, in take: inout MIDITake, at tick: Tick, sweeping: Bool = false) {
             if let pedal, source == nil || pedal == source {
                 take.control(.controller(number: ControlChange.sustainPedal), value: 0, at: tick)
                 self.pedal = nil
@@ -337,6 +339,10 @@ public enum LoopRecording {
             if let wheel, source == nil || wheel == source {
                 take.control(.pitchBend, value: ControlChange.bendCentre, at: tick)
                 self.wheel = nil
+            }
+            if !sweeping, let modulation, source == nil || modulation == source {
+                take.control(.controller(number: 1), value: 0, at: tick)
+                self.modulation = nil
             }
         }
     }
@@ -465,13 +471,15 @@ public enum LoopRecording {
                     in: &takes[pass, default: MIDITake()], at: at) { continue }
                 if hosted {
                     switch event.data1 {
+                    case 1:
+                        controls[pass, default: HostedControls()].modulation = event.data2 == 0 ? nil : event.source
                     case 64:
                         controls[pass, default: HostedControls()].pedal = event.data2 >= 64 ? event.source : nil
                     case 120, 121, 123:
                         // Channel modes are not clip controls. Capture their effect on the unit.
                         if event.data1 != 121 { takes[pass, default: MIDITake()].allNotesOff(at: at) }
                         controls[pass, default: HostedControls()].reset(source: nil,
-                            in: &takes[pass, default: MIDITake()], at: at)
+                            in: &takes[pass, default: MIDITake()], at: at, sweeping: event.data1 != 121)
                         continue
                     default: break
                     }

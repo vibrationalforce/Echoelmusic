@@ -1634,11 +1634,12 @@ public final class EngineCore: @unchecked Sendable {
         case .noteOn(let velocity): unit.noteOn(pitch: event.pitch, velocity: velocity, offset: offset)
         case .noteOff: unit.noteOff(pitch: event.pitch, offset: offset)
         case let .pitchBend(value):
-            soundingNotes.clearHostedWheel(lane.slot)
+            soundingNotes.setHosted(.wheel, lane.slot, nil)
             unit.control(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), offset: offset)
         case let .control(number, value):
-            // A sequenced pedal now owns this channel, even while held down.
+            // A sequenced pedal or modulation wheel now owns this channel, even while held.
             if number == 64 || number == 121 { soundingNotes.setLivePedal(lane.slot, down: false) }
+            if number == 1 { soundingNotes.setHosted(.modulation, lane.slot, nil) }
             unit.control(status: 0xB0, number, value, offset: offset)
         }
     }
@@ -1654,7 +1655,14 @@ public final class EngineCore: @unchecked Sendable {
     /// renders the block whole afterwards, so it is told the frame.
     private func silence(_ lane: EngineSnapshot.Lane, offset: Int) {
         releaseBuiltIns(lane.slot)
-        lane.unit?.allNotesOff(offset: offset)
+        sweepUnit(of: lane, offset: offset)
+    }
+
+    /// All notes off to a lane's hosted unit, which also lifts its pedal and centres its wheel.
+    private func sweepUnit(of lane: EngineSnapshot.Lane, offset: Int) {
+        guard let unit = lane.unit else { return }
+        unit.allNotesOff(offset: offset)
+        soundingNotes.setHosted(.wheel, lane.slot, nil)
     }
 
     /// On a loop, seek or Session switch the clip is replaced, but a performer may
@@ -2320,8 +2328,14 @@ public final class EngineCore: @unchecked Sendable {
                         if soundingNotes.releaseHostedPedal(lane.slot, source: source, unit: identity) {
                             unit.control(status: 0xB0, 64, 0, offset: 0)
                         }
-                        if soundingNotes.releaseHostedWheel(lane.slot, source: source, unit: identity) {
+                        if soundingNotes.releaseHosted(.wheel, lane.slot, source: source, unit: identity) {
                             unit.control(status: 0xE0, 0, 64, offset: 0)
+                        }
+                        if soundingNotes.releaseHosted(.modulation, lane.slot, source: source, unit: identity) {
+                            unit.control(status: 0xB0, 1, 0, offset: 0)
+                        }
+                        if soundingNotes.releaseHosted(.pressure, lane.slot, source: source, unit: identity) {
+                            unit.control(status: 0xD0, 0, 0, offset: 0)
                         }
                     }
                 }
@@ -2393,17 +2407,22 @@ public final class EngineCore: @unchecked Sendable {
             // as a host passes them (S-16b), and so do channel pressure, poly pressure and a
             // program change (AUH-5d): `control` sends the two-byte ones with one data byte.
             let passed = kind == 0xE0 || kind == 0xB0 || kind == 0xD0 || kind == 0xC0 || kind == 0xA0
+            let writer = SoundingNotes.Writer(source: source, unit: ObjectIdentifier(unit))
             if kind == 0xE0 {
-                if pitch == 0 && value == 64 {
-                    soundingNotes.clearHostedWheel(slot)
-                } else {
-                    soundingNotes.setHostedWheel(slot, source: source, unit: ObjectIdentifier(unit))
-                }
+                soundingNotes.setHosted(.wheel, slot, pitch == 0 && value == 64 ? nil : writer)
+            } else if kind == 0xD0 {
+                soundingNotes.setHosted(.pressure, slot, pitch == 0 ? nil : writer)
+            } else if kind == 0xB0, pitch == 1 {
+                soundingNotes.setHosted(.modulation, slot, value == 0 ? nil : writer)
             } else if kind == 0xB0, pitch == 64, value >= 64 {
-                soundingNotes.setHostedPedal(slot, source: source, unit: ObjectIdentifier(unit))
+                soundingNotes.setHostedPedal(slot, source: source, unit: writer.unit)
             } else if allOff || (kind == 0xB0 && pitch == 121) {
                 soundingNotes.setLivePedal(slot, down: false)
-                soundingNotes.clearHostedWheel(slot)
+                soundingNotes.setHosted(.wheel, slot, nil)
+                if !allOff {
+                    soundingNotes.setHosted(.modulation, slot, nil)
+                    soundingNotes.setHosted(.pressure, slot, nil)
+                }
             }
             if allOff { unit.allNotesOff(offset: 0) } else if passed { unit.control(status: status, pitch, value, offset: 0) }
         }
@@ -2569,7 +2588,7 @@ public final class EngineCore: @unchecked Sendable {
     private func releaseAllNotes() {
         for slot in 0..<slotCapacity { releaseBuiltIns(slot) }
         if let snapshot = current?.snapshot {
-            for lane in snapshot.lanes { lane.unit?.allNotesOff(offset: 0) }
+            for lane in snapshot.lanes { sweepUnit(of: lane, offset: 0) }
         }
     }
 
@@ -2595,7 +2614,7 @@ public final class EngineCore: @unchecked Sendable {
                 payOwed(owed.low, from: 0, on: lane)
                 payOwed(owed.high, from: 64, on: lane)
             } else {
-                lane.unit?.allNotesOff(offset: 0)
+                sweepUnit(of: lane, offset: 0)
             }
         }
         for slot in 0..<slotCapacity where !keepsLiveNotes(slot) {

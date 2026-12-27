@@ -296,6 +296,71 @@ final class LiveChannelMessagesReachAHostedInstrumentTests: XCTestCase {
             }
         }
     }
+
+    func testAWheelBentBeforeTheLoopWrapStillReturnsToRestWhenItsPortIsLost() throws {
+        let (project, track) = try pluginSong()
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.setLoop(0..<3_840)
+        core.play()
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xE0, 0, 0, source: 5)
+        // One bar at 120 BPM is 96,000 frames: render past the wrap.
+        for _ in 0..<200 { render(core, frames: 512) }
+        XCTAssertEqual(core.wrapCount, 1)
+        core.disconnectLiveSource(source: 5)
+        render(core, frames: 512)
+        // Either the unit's own all notes off (which centres the wheel) or an explicit centre must come after the bend.
+        let last = try XCTUnwrap(unit.heard.last { (event: (frame: Int64, status: UInt8, data1: UInt8, data2: UInt8)) -> Bool in
+            event.status & 0xF0 == 0xE0 || (event.status == 0xB0 && event.data1 == 123)
+        })
+        XCTAssertTrue(last.status == 0xB0 || (last.data1 == 0 && last.data2 == 64),
+                      "the lost port's wheel must not leave the plugin bent")
+    }
+
+    func testPortLossReleasesTheHostedChannelPressureItLeft() throws {
+        let (project, track) = try pluginSong()
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xD0, 90, 0, source: 5)
+        render(core, frames: 512)
+        core.disconnectLiveSource(source: 5)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.filter { $0.status & 0xF0 == 0xD0 }.map { $0.data1 }, [90, 0])
+    }
+
+    /// All notes off leaves the modulation wheel up, so a Stop must not make the engine forget it.
+    func testAModulationWheelLeftUpGoesDownWithItsPortAlsoAfterStop() throws {
+        let (project, track) = try pluginSong()
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.play()
+        render(core, frames: 512)
+        core.playLive(slot: 0, status: 0xB0, 1, 100, source: 5)
+        render(core, frames: 512)
+        core.stop()
+        render(core, frames: 512)
+        core.disconnectLiveSource(source: 6)
+        core.disconnectLiveSource(source: 5)
+        core.disconnectLiveSource(source: 5)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.filter { $0.status == 0xB0 && $0.data1 == 1 }.map { $0.data2 }, [100, 0])
+    }
+
+    func testASequencedModulationWheelIsNotTakenDownWithALostPort() throws {
+        var (project, track) = try pluginSong()
+        let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)
+        try Command.setControls(clip, [ControlChange(kind: .controller(number: 1), start: 960, value: 70)]).apply(to: &project)
+        let unit = ListeningInstrument(sampleRate: rate)
+        let core = engine(project, track: track, unit: unit)
+        core.playLive(slot: 0, status: 0xB0, 1, 100, source: 5)
+        core.play()
+        for _ in 0..<60 { render(core, frames: 512) }
+        core.disconnectLiveSource(source: 5)
+        render(core, frames: 512)
+        XCTAssertEqual(unit.heard.filter { $0.status == 0xB0 && $0.data1 == 1 }.map { $0.data2 }, [100, 70])
+    }
 }
 
 extension LiveChannelMessagesReachAHostedInstrumentTests {
@@ -353,6 +418,16 @@ extension LiveChannelMessagesReachAHostedInstrumentTests {
         ])
         XCTAssertEqual(pass.controls.map { $0.value }, [2_048, 127, 8_193, 0, 8_192, 16_383, 8_192, 0])
         XCTAssertEqual(pass.controls.map { $0.start }, [4, 8, 12, 16, 24, 24, 28, 32])
+    }
+
+    /// The take says what the unit heard: its port takes the modulation wheel down, all notes off does not.
+    func testARecordedModulationWheelGoesDownWithItsPortButNotWithAllNotesOff() throws {
+        let pass = try recorded([
+            message(0, 3, 0x90, 60, 101), message(100, 3, 0xB0, 1, 90),
+            message(200, 3, 0xB0, 123, 0), unplug(300, 9), unplug(400, 3), unplug(500, 3)
+        ])
+        XCTAssertEqual(pass.controls.map { $0.value }, [90, 0])
+        XCTAssertEqual(pass.controls.map { $0.start }, [4, 16])
     }
 
     func testLatencyPlacesTheDisconnectBeforeTheWrapWithoutChangingTheNextPass() throws {
