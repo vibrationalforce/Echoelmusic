@@ -33,6 +33,17 @@ public enum PluginStateCapture: Equatable, Sendable {
         guard data.count <= PluginComponent.maximumStateBytes else {
             return .tooLarge(byteCount: data.count)
         }
-        return data == stored ? .unchanged : .changed(data)
+        return data == stored || saysTheSame(data, as: stored) ? .unchanged : .changed(data)
+    }
+
+    /// A unit builds its settings anew each time it is asked, and a dictionary writes its keys in
+    /// whatever order it holds them: equal settings can come as other bytes. So where the bytes
+    /// differ, what they say is compared, and a unit nobody touched puts no undo step into the song.
+    private static func saysTheSame(_ data: Data, as stored: Data?) -> Bool {
+        guard let stored,
+              let new = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let old = try? PropertyListSerialization.propertyList(from: stored, format: nil) as? [String: Any]
+        else { return false }
+        return NSDictionary(dictionary: new).isEqual(to: old)
     }
 }

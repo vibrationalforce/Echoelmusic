@@ -131,4 +131,53 @@ final class PluginStateCaptureTests: XCTestCase {
         let next = PluginStateCapture.evaluate(component: component, expected: component, stored: previous) { settings }
         XCTAssertEqual(next, .changed(try encoded(settings)))
     }
+
+    func testTheSameSettingsInAnotherKeyOrderAreUnchanged() throws {
+        var first: [String: Any] = [:]
+        for key in 0..<64 { first["parameter.\(key)"] = key }
+        let stored = try encoded(first)
+        // A unit builds its settings anew each time it is asked: equal values, a dictionary of its own.
+        for room in [128, 512, 2_048, 8_192] {
+            var again: [String: Any] = [:]
+            again.reserveCapacity(room)
+            for key in (0..<64).reversed() { again["parameter.\(key)"] = key }
+            let settings = again
+            let result = PluginStateCapture.evaluate(component: component, expected: component, stored: stored) { settings }
+            XCTAssertEqual(result, .unchanged, "a plugin nobody touched must not put a new state into the song")
+        }
+    }
+
+    /// What an Audio Unit's document state holds: numbers, a data block, names and nested parts. The same content in
+    /// another order is the same state; one value deep inside, one byte of the block or one key more is a change.
+    func testAChangeDeepInsideTheSettingsIsStillAChange() throws {
+        func settings(cutoff: Double = 0.25, block: Data = Data([1, 2, 3]), extra: Bool = false,
+                      reversed: Bool = false) -> [String: Any] {
+            var part: [String: Any] = [:]
+            let names = (0..<32).map { "name.\($0)" }
+            for name in reversed ? names.reversed() : names { part[name] = name.count }
+            part["cutoff"] = cutoff
+            if extra { part["resonance"] = 0.5 }
+            var out: [String: Any] = [:]
+            out.reserveCapacity(reversed ? 512 : 4)
+            out["data"] = block
+            out["version"] = 3
+            out["preset"] = "Init"
+            out["parts"] = [part, ["on": true]] as [[String: Any]]
+            return out
+        }
+        let stored = try encoded(settings())
+        func verdict(_ next: [String: Any]) -> PluginStateCapture {
+            PluginStateCapture.evaluate(component: component, expected: component, stored: stored) { next }
+        }
+        XCTAssertEqual(verdict(settings(reversed: true)), .unchanged)
+        for next in [settings(cutoff: 0.250_001), settings(block: Data([1, 2, 4])), settings(extra: true)] {
+            guard case .changed = verdict(next) else { return XCTFail("a changed setting must reach the song") }
+        }
+        // A stored state that is no property list of a unit is replaced, not taken for the same.
+        let damaged = PluginStateCapture.evaluate(component: component, expected: component, stored: Data([1, 2])) {
+            settings()
+        }
+        XCTAssertTrue(damaged.wasRead)
+        XCTAssertNotEqual(damaged, .unchanged)
+    }
 }
