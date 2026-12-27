@@ -49,6 +49,20 @@ private final class Spread: HostedProcessor, @unchecked Sendable {
 }
 
 final class RegionBakeTests: XCTestCase {
+
+    func testMovingTheWinningTakeCannotExposeItsHiddenSibling() throws {
+        var (project, track, region, _) = try song()
+        let first = try XCTUnwrap(project.track(track)?.regions.first)
+        let next = RegionID()
+        try Command.placeAudio(track: track, id: next, media: first.media, start: first.start).apply(to: &project)
+        try Command.foldTake(track: track, take: next.rawValue, group: TakeGroupID()).apply(to: &project)
+        let before = project
+        for member in [region, next] {
+            XCTAssertNotNil(RegionBake.placementIssue(in: project, track: track, region: member))
+        }
+        XCTAssertEqual(before, project)
+    }
+
     private let rate = 48_000.0
     private let file: [Float] = (0..<6_000).map { (index: Int) -> Float in
         Float(0.5 * sin(2 * Double.pi * 330 * Double(index) / 48_000))

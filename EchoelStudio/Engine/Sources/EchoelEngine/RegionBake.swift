@@ -23,6 +23,17 @@ import Foundation
 /// beat it sees in playback. The frames start at the region's start and run on while the effects
 /// still sound (a reverb's tail), up to `OfflineRender.maximumRingOutSeconds`.
 public enum RegionBake {
+    /// An insert bake moves one region to a new track. Until the comp can be transferred, refuse a take of a
+    /// folder: the takes it hides would sound.
+    public static func placementIssue(in song: Project, track id: TrackID, region: RegionID) -> String? {
+        guard let source = song.track(id), source.kind == .audio,
+              source.regionIndex(region) != nil else { return "The recording is no longer available." }
+        if source.takeGroup(holding: region.rawValue) != nil {
+            return "This recording is in a take folder. Baking it here could bring back a hidden take."
+        }
+        return nil
+    }
+
     /// The song cut down to the one region on its own track, as the bake renders it. Nil when the
     /// track or the region does not exist or the track is not an audio track.
     public static func project(_ song: Project, track id: TrackID, region regionID: RegionID) -> Project? {

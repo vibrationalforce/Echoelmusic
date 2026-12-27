@@ -3121,6 +3121,10 @@ final class DocumentController {
             lastError = "\(track.name) has no effect to bake."
             return
         }
+        if let issue = RegionBake.placementIssue(in: store.project, track: trackID, region: regionID) {
+            lastError = issue
+            return
+        }
         guard !RegionBake.hearsAnotherTrack(store.project, track: trackID) else {
             lastError = "Nothing was baked: an effect on \(track.name) has a key input from another track, and a bake cannot hear it."
             return
