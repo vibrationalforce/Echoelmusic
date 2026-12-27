@@ -432,4 +432,23 @@ final class SessionQuarterQuantumTests: XCTestCase {
             }
         }
     }
+
+    func testASwungClipOfAnOddNumberOfSixteenthsStartsItsNextPassOnTime() throws {
+        let track = TrackID(), clip = ClipID()
+        var project = Project(tempo: 120)
+        try Command.addTrack(id: track, name: "Synth", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: clip, name: "Three Sixteenths", length: 720).apply(to: &project)
+        try Command.addNotes(clip, [Note(pitch: 60, start: 0, length: 720)]).apply(to: &project)
+        try Command.setSwing(1).apply(to: &project)
+        let core = engine(for: project)
+        core.setNoteOut(slot: 0)
+        core.launch(slot: 0, .launch(clip))
+        core.play()
+        _ = render(core, frames: 18_000 - 100)
+        while core.noteOut.pop() != nil {}
+        _ = render(core, frames: 256)                       // the second pass begins 100 frames in
+        let events = Array(sequence(state: core.noteOut) { $0.pop() })
+        let attacks = events.filter { $0.status == 0x90 && $0.data2 > 0 }
+        XCTAssertEqual(attacks.map { Int($0.frame) }, [100])
+    }
 }

@@ -342,8 +342,14 @@ public struct PlaybackPlan: Equatable, Sendable {
         if let arpeggio, let meter { intervals = arpeggiate(intervals, arpeggio, meter: meter, cap: clip.length) }
         let changes = rests(of: clip).map { Control(tick: 0, kind: $0) }
             + clip.controls.filter { $0.start < clip.length }.map { Control(tick: $0.start, kind: event($0.kind, $0.value)) }
-        return ClipEvents(clip: clip.id, length: clip.length,
-                          events: swing.apply(to: events(from: intervals, controls: changes)))
+        // Swing moves a note's end on an off-beat past a clip that ends there: the next pass would wait for it.
+        let swung = swing.apply(to: events(from: intervals, controls: changes)).map { event in
+            guard event.tick >= clip.length else { return event }
+            var last = event
+            (last.tick, last.nudge) = (clip.length, 0)
+            return last
+        }
+        return ClipEvents(clip: clip.id, length: clip.length, events: swung)
     }
 
     /// One pitch can sound only once on a monophonic MIDI key. Where two notes of the same
