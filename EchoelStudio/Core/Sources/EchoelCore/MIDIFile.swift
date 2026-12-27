@@ -12,12 +12,70 @@ public enum MIDIFile {
 
     public static func data(for project: Project) -> Data {
         let instrumentTracks = project.tracks.filter { $0.kind == .instrument }
+        let meter = project.meterMap
+        let meterChanges = meter.segments.contains { $0.signature != meter.signature(at: 0) }
         var out = header(format: 1, tracks: UInt16(clamping: instrumentTracks.count + 1))
         chunk(conductor(project), to: &out)
         for (track, channel) in zip(instrumentTracks.prefix(Int(UInt16.max) - 1), channels(for: instrumentTracks)) {
-            chunk(events(of: track, channel: channel), to: &out)
+            let events = Self.events(of: track, channel: channel), end = Self.end(of: track)
+            if meterChanges && !meter.isBarLine(end) {
+                // Open: in a song of several meters a clip read back ends on a bar line (`MeterMapTests`), so an end
+                // between two of them stays unwritten there. The file ends with its last event.
+                chunk(events, to: &out)
+            } else {
+                chunk(closing(events, at: end), to: &out, endingAt: end)
+            }
         }
         return out
+    }
+
+    /// Where the arrangement of `track` ends: with its last placed clip, and with a take only as far as
+    /// the comp chooses it. A clip that only waits in the session plays nowhere.
+    private static func end(of track: Track) -> Tick {
+        let windows = PlaybackPlan.takeWindows(of: track)
+        var last: Tick = 0
+        for placement in track.placements {
+            guard let end = Arranging.end(of: placement, in: track), end > placement.start else { continue }
+            let span = placement.start..<end
+            for window in windows[placement.id.rawValue] ?? [span] {
+                let played = window.clamped(to: span)
+                if !played.isEmpty { last = Swift.max(last, played.upperBound) }
+            }
+        }
+        return last
+    }
+
+    /// `events` with the returns to rest on the track's `end` as an import reads them, and none the song does not play.
+    /// It knows that end by the silence before it, or by every wheel and pedal that moved returning there. If all of
+    /// them rest earlier and no note reaches the end, the silence is enough. Returns there would change nothing and
+    /// stay out: a song read back is one clip, which returns where the clips it came from did not. Otherwise
+    /// each return is written once, in the order its wheel or pedal first moved.
+    private static func closing(_ events: [Event], at end: Tick) -> [Event] {
+        var played: [Event] = [], returns: [[UInt8]] = [], moved: [[UInt8]] = [], held: [[UInt8]] = []
+        for event in events {
+            guard let rest = rest(of: event) else { played.append(event); continue }
+            guard event.tick < end else { returns.append(rest); continue }
+            played.append(event)
+            if !moved.contains(rest) { moved.append(rest) }
+            held.removeAll { $0 == rest }
+            if event.bytes != rest { held.append(rest) }
+        }
+        if held.isEmpty, played.allSatisfy({ $0.tick < end }) { return played }
+        return played + moved.filter(returns.contains).map { Event(tick: end, bytes: $0) }
+    }
+
+    /// The message that takes back what `event` moved: the wheel centred, the sustain pedal up.
+    private static func rest(of event: Event) -> [UInt8]? {
+        let status = event.bytes[0]
+        switch status & 0xF0 {
+        case 0xE0:
+            return ControlChange(kind: .pitchBend, start: 0, value: 0).rest.map { [status, UInt8($0 & 0x7F), UInt8($0 >> 7 & 0x7F)] }
+        case 0xB0:
+            let number = event.bytes[1]
+            return ControlChange(kind: .controller(number: Int(number)), start: 0, value: 0).rest.map { [status, number, UInt8($0 & 0x7F)] }
+        default:
+            return nil
+        }
     }
 
     /// Preserve an imported channel. Native melodic tracks take the remaining channels in
