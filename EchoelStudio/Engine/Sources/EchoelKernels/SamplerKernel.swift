@@ -212,7 +212,7 @@ public final class SamplerKernel: SampleLoadingKernel, @unchecked Sendable {
             // A sliced sample is played by pads: the note names the slice, the root key moves nothing.
             let shift = sampler.slices.count > 0 ? 0 : transpose
             let pitch = UInt8(Swift.min(Swift.max(Int(data1 & 0x7F) + shift, 0), 127))
-            held[key] = sampler.startNote(pitch: pitch, velocity: data2 & 0x7F)
+            held[key] = sampler.startNote(pitch: pitch, velocity: data2 & 0x7F, key: data1 & 0x7F)
         case 0x80, 0x90:
             if let voice = held[key] { sampler.noteOff(voice) }
             held[key] = nil

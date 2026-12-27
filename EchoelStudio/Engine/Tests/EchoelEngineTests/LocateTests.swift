@@ -33,6 +33,43 @@ final class LocateTests: XCTestCase {
         XCTAssertEqual(cue.stop(whilePlaying: true), 4 * bar, "and the musician's Stop still returns there")
     }
 
+    func testDocumentOpenRewindsOnceEvenWithoutACue() {
+        var cue = PlayStartCue()
+        XCTAssertTrue(cue.opened(document: 0))
+        cue.set(3 * bar)
+        XCTAssertTrue(cue.opened(document: 1))
+        XCTAssertNil(cue.tick)
+        XCTAssertEqual(cue.returnTick, 0)
+        cue.set(bar)
+        XCTAssertFalse(cue.opened(document: 1), "late delivery from a window")
+        XCTAssertEqual(cue.returnTick, bar)
+        cue.clear()
+        XCTAssertTrue(cue.opened(document: 2), "playback can have moved without a locate")
+        XCTAssertEqual(cue.returnTick, 0)
+    }
+
+    func testRebuildBeforeTheFirstRenderKeepsTheRewindAndAnyLaterLocate() {
+        let core = EngineCore(sampleRate: rate)
+        core.seek(toSample: 96_000)
+        render(core, frames: 256)
+        XCTAssertEqual(core.positionSample, 96_000)
+        XCTAssertEqual(core.positionForGraphRestore, 96_000)
+
+        core.stop()
+        XCTAssertEqual(core.positionSample, 96_000, "no callback during the interruption")
+        let reset = InputGraphPosition(core: core, playing: false, document: 2)
+        XCTAssertEqual(reset.frame(at: rate * 2), 0)
+        XCTAssertFalse(reset.playing)
+        render(core, frames: 256)
+        XCTAssertEqual(core.positionSample, 0, "capture must not consume the rewind")
+
+        core.seek(toSample: 12_345)
+        let located = InputGraphPosition(core: core, playing: false, document: 2)
+        XCTAssertEqual(located.frame(at: rate * 2), 24_690)
+        render(core, frames: 256)
+        XCTAssertEqual(core.positionSample, 12_345)
+    }
+
     func testTheCueStaysInsideWhatASongHolds() {
         var cue = PlayStartCue()
         cue.set(-480)

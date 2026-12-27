@@ -243,3 +243,156 @@ final class LegacySongTests: XCTestCase {
         XCTAssertEqual(fixed.key(at: 1), "r1ee69e1fda31ec7c")
     }
 }
+
+/// The take a row of the earlier app's library holds beside its song, or without one, and the key,
+/// scale and tuning every row was saved with.
+final class LegacyLibraryTakeTests: XCTestCase {
+    private let midi = "A1B2C3D4-0000-4000-8000-000000000001"
+    private let audio = "A1B2C3D4-0000-4000-8000-000000000002"
+    private let part = "C0000000-0000-4000-8000-000000000001"
+
+    private func event(_ id: Int, _ pitch: Int, start: Int = 480, role: String = "lead", velocity: Double = 0.73) -> [String: Any] {
+        ["id": "00000000-0000-4000-8000-0000000000\(10 + id)", "pitch": pitch, "role": role, "startTick": start,
+         "lengthTicks": 240, "startStep": start / 120, "lengthSteps": 2, "velocity": velocity]
+    }
+
+    /// A session as the earlier app wrote it: its two default lanes, and with `clip` a part of these notes on the MIDI lane.
+    private func session(clip notes: [[String: Any]]? = nil, musical: [String: Any]? = nil) throws -> String {
+        let lanes: [[String: Any]] = [["id": midi, "kind": "midi", "name": "MIDI 1"], ["id": audio, "kind": "audio", "name": "Audio 1"]]
+        var regions: [[String: Any]] = [], slots: [[String: Any]] = []
+        if let notes {
+            regions = [["clipID": part, "laneID": midi, "lengthTicks": 1_920, "startTick": 0]]
+            slots = [["id": part, "kind": "midi", "name": "Part", "melody": ["notes": notes]]]
+        }
+        let content: [String: Any] = ["timeline": ["lanes": lanes, "regions": regions], "clipSlots": slots]
+        var envelope: [String: Any] = ["envelopeVersion": 1, "content": content]
+        if let musical { envelope["musical"] = musical }
+        return try JSONSerialization.data(withJSONObject: envelope).base64EncodedString()
+    }
+
+    private func row(_ name: String, notes: [[String: Any]], bars: [[[String: Any]]]? = nil, session: String? = nil) -> [String: Any] {
+        var row: [String: Any] = [
+            "schemaVersion": 1, "name": name, "savedAt": 600_000_000, "artist": "", "styleRaw": "Dub Techno",
+            "modeRaw": "Studio", "fxCharacterRaw": "Auto", "keyRoot": 2, "scaleRaw": "dorian", "bpm": 112.5, "loopBars": 1,
+            "a4Hz": 440, "toneSystemID": "edo12", "patch": ["name": "Archive patch"], "drumSteps": [[Bool]](),
+            "drumAccents": [[Bool]](), "notes": notes,
+        ]
+        if let bars { row["rawTake"] = ["styleRaw": "Dub Techno", "bars": bars] as [String: Any] }
+        if let session { row["session"] = session }
+        return row
+    }
+
+    private func library(_ rows: [[String: Any]]) throws -> LegacySong.Library {
+        LegacySong.libraryRows(try JSONSerialization.data(withJSONObject: rows))
+    }
+
+    private func notes(_ song: Project?) -> [String] {
+        (song?.tracks ?? []).flatMap(\.clips).flatMap(\.notes).map { "\($0.pitch)@\($0.start)" }
+    }
+
+    func testASavedTakeKeepsItsOwnNotesWithOrWithoutASong() throws {
+        // "Received" has no Session: a take from a file or a partner, or one saved before Sessions existed. "Saved" is
+        // such a take saved again: its Session holds the two default lanes and an empty grid.
+        let rows = try library([row("Received", notes: [event(0, 71)]), row("Saved", notes: [event(0, 71)], session: session())])
+        for (index, name) in ["Received", "Saved"].enumerated() {
+            let song = try XCTUnwrap(rows.project(at: index), "\(name) is left out as unreadable")
+            XCTAssertEqual(song.name, name)
+            XCTAssertEqual(song.tempo, 112.5)
+            XCTAssertEqual(notes(song), ["71@960"], name)
+            let lead = try XCTUnwrap(song.tracks.first { $0.name == "Lead" })
+            XCTAssertFalse(lead.mixer.isMuted, "the take is what the row sounded like")
+            XCTAssertEqual(lead.clips.first?.length, 3_840, "one bar, as the earlier app looped it")
+            XCTAssertNoThrow(try song.validate())
+        }
+        XCTAssertEqual(rows.project(at: 1)?.tracks.map(\.name), ["MIDI 1", "Audio 1", "Lead"])
+    }
+
+    func testASavedTakeOfSeveralBarsKeepsThemAll() throws {
+        let bars = [[event(0, 60, start: 0)], [event(1, 62, start: 0)], [], [event(2, 65, start: 960)]]
+        let rows = try library([row("Four Bars", notes: [event(0, 60, start: 0)], bars: bars)])
+        let song = try XCTUnwrap(rows.project(at: 0))
+        XCTAssertEqual(notes(song), ["60@0", "62@3840", "65@13440"])
+        XCTAssertEqual(song.tracks.first?.clips.first?.length, 15_360)
+    }
+
+    func testATakeTheSongAlreadyPlaysIsNotAddedToIt() throws {
+        // The earlier app wrote the take into a clip of the song, at the level its mixer had.
+        let quieter = event(0, 71, velocity: 0.5)
+        let rows = try library([row("In The Song", notes: [event(0, 71)], session: session(clip: [quieter, event(1, 40)]))])
+        XCTAssertEqual(rows.project(at: 0)?.tracks.map(\.name), ["MIDI 1", "Audio 1"])
+        XCTAssertEqual(notes(rows.project(at: 0)).sorted(), ["40@960", "71@960"])
+    }
+
+    func testATakeTheSongLacksComesAlongMuted() throws {
+        // Over a part of the musician's own the earlier app did not write its take into the song.
+        let rows = try library([row("Beside The Song", notes: [event(0, 71)], session: session(clip: [event(1, 40)]))])
+        let song = try XCTUnwrap(rows.project(at: 0))
+        XCTAssertEqual(song.tracks.map(\.name), ["MIDI 1", "Audio 1", "Lead"])
+        XCTAssertEqual(song.tracks.map(\.mixer.isMuted), [false, false, true], "nothing is lost, nothing sounds that did not")
+        XCTAssertEqual(notes(song), ["40@960", "71@960"])
+    }
+
+    func testATakeIsNamedByItsNotesAndASongKeepsTheKeyItHad() throws {
+        // Two takes the earlier app called the same, at the same tempo, are two songs.
+        let rows = try library([row("Piece", notes: [event(0, 71)]), row("Piece", notes: [event(0, 72)]),
+                                row("Piece", notes: [event(0, 71)]), row("Piece", notes: [])])
+        XCTAssertNotEqual(rows.key(at: 0), rows.key(at: 1))
+        XCTAssertEqual(rows.key(at: 0), rows.key(at: 2), "the same take saved twice comes over once")
+        XCTAssertNil(rows.project(at: 3), "a row without a note holds no song")
+        XCTAssertNotNil(rows.key(at: 3))
+
+        // Builds up to 10107 brought songs over under the digest of name, tempo and session. A song that has notes keeps
+        // that key and is not brought over again; one they brought over empty gets another and is.
+        func before(_ name: String, _ session: String) throws -> String {
+            "r" + LegacySong.digest([Data(name.utf8), Data("112.5".utf8), try XCTUnwrap(Data(base64Encoded: session))])
+        }
+        let full = try session(clip: [event(1, 40)]), empty = try session()
+        let songs = try library([row("Song", notes: [event(0, 71)], session: full), row("Shell", notes: [event(0, 71)], session: empty),
+                                 row("Nothing", notes: [], session: empty)])
+        XCTAssertEqual(songs.key(at: 0), try before("Song", full))
+        XCTAssertNotEqual(songs.key(at: 1), try before("Shell", empty))
+        XCTAssertEqual(songs.key(at: 2), try before("Nothing", empty))
+    }
+
+    func testADamagedTakeDropsOnlyWhatIsDamaged() throws {
+        var damaged = row("Damaged", notes: [event(0, 71)])
+        damaged["notes"] = [event(0, 71), "no note", ["pitch": 60, "startTick": Int64.max, "lengthTicks": 240], ["pitch": 400]] as [Any]
+        damaged["rawTake"] = 7
+        damaged["keyRoot"] = "D"
+        damaged["a4Hz"] = 9_000
+        let song = try XCTUnwrap(library([damaged]).project(at: 0))
+        XCTAssertEqual(notes(song), ["71@960"])
+        XCTAssertEqual(song.context.scale, .dorian)
+        XCTAssertEqual(song.context.concertPitch, Project().context.concertPitch)
+        // Damage in the take does not cost the song beside it.
+        var beside = row("Beside", notes: [], session: try session(clip: [event(1, 40)]))
+        beside["notes"] = 7
+        beside["rawTake"] = ["bars": 7]
+        XCTAssertEqual(notes(try library([beside]).project(at: 0)), ["40@960"])
+    }
+
+    func testASavedSongKeepsItsKeyConcertPitchAndToneSystem() throws {
+        // The earlier app wrote them into the session's `musical` part and into the row itself.
+        let musical: [String: Any] = ["keyRoot": 2, "scaleRaw": "bluesMinor", "styleRaw": "Dub Techno", "modeRaw": "Studio",
+                                      "a4Hz": 442.0, "toneSystemID": "maqam-rast"]
+        let inner = row("Rast", notes: [], session: try session(clip: [event(1, 40)], musical: musical))
+        var outer = row("Rast Too", notes: [event(0, 71)])
+        for (key, value) in musical { outer[key] = value }
+        for song in try [library([inner]), library([outer])].map({ try XCTUnwrap($0.project(at: 0)) }) {
+            XCTAssertEqual(song.context.concertPitch, 442, song.name)
+            XCTAssertEqual(song.context.tuning, "maqam-rast", song.name)
+            XCTAssertEqual(song.context.root, 2, song.name)
+            XCTAssertEqual(song.context.scale, .blues, song.name)
+        }
+        // The open song kept none of them itself: the app passes what the earlier app was set to.
+        let timeline = Data(#"{"lanes":[{"id":"\#(midi)","kind":"midi","name":"Keys"}],"regions":[]}"#.utf8)
+        let open = LegacySong.Songs(timeline: timeline, clips: Data("[]".utf8), tempo: 97,
+                                    tonality: .init(keyRoot: 9, scale: "pentatonicMinor", concertPitch: 432, toneSystem: "edo19"),
+                                    library: LegacySong.libraryRows(Data()))
+        let context = try XCTUnwrap(open.project(at: 0)).context
+        XCTAssertEqual(context.root, 9)
+        XCTAssertEqual(context.scale, .minorPentatonic)
+        XCTAssertEqual(context.concertPitch, 432)
+        XCTAssertEqual(context.tuning, "edo19")
+    }
+}

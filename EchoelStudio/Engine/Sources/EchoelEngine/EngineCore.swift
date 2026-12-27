@@ -45,6 +45,8 @@ public final class EngineCore: @unchecked Sendable {
     /// The song loop as start << 32 | end, in ticks; 0 while it is off. One word, so the render
     /// thread never reads a start from one range and an end from another.
     private let loopRange = Atomic<UInt64>(0)
+    /// The loop is only the song's own length: launched clips go on across its wrap (`setLoop`).
+    private let clipsGoOn = Atomic<Bool>(false)
     private let pending = Atomic<UnsafeMutableRawPointer?>(nil)
     /// Whether the render thread writes each loop wrap into `loopWraps` (Loop record): on only while
     /// a take records, so the ring never fills while nothing reads it.
@@ -181,11 +183,11 @@ public final class EngineCore: @unchecked Sendable {
     private let returnOwners: UnsafeMutablePointer<TrackID?>
     private let cursors: UnsafeMutablePointer<Int>
     private let sessions: UnsafeMutablePointer<SessionSlot>
-    /// The events revision each slot last played; a different one means its notes were edited.
-    private let revisions: UnsafeMutablePointer<UInt64>
-    /// Per slot, while a snapshot is taken: its notes changed or its track did, so its cursors
-    /// are pointed at the playhead again. Every other slot keeps the cursors it has.
+    /// Per slot, while a snapshot is taken: its arrangement's notes changed or its track did, so
+    /// its cursor is pointed at the playhead again. Every other slot keeps the cursor it has.
     private let stale: UnsafeMutablePointer<Bool>
+    /// The same for the clip a slot plays in the session.
+    private let staleClip: UnsafeMutablePointer<Bool>
     /// Per slot, in the chunk that takes a snapshot: its playing clip plays another loop now. A
     /// clip that follows the tempo plays a stretch, and its stretch came in (the clip waited
     /// silent), went (a new tempo waits for its own) or replaced another; or the clip stopped or
@@ -198,6 +200,8 @@ public final class EngineCore: @unchecked Sendable {
     private let swapped: UnsafeMutablePointer<Bool>
     /// Whether any slot is `swapped`: the chunk keeps room for the fade.
     private var anySwapped = false
+    /// Whether one of them plays a clip the snapshot no longer has.
+    private var anyDeleted = false
     /// Per audio lane playing its regions, after a tempo change moved the playhead this chunk:
     /// where its fade-out reads, so what fades out is exactly what the old tempo was playing — or
     /// `nothingToFade` when the old tempo played nothing there. A launched clip fades out from
@@ -444,6 +448,10 @@ public final class EngineCore: @unchecked Sendable {
 
     // Main thread only.
     private var published: [SnapshotBox] = []
+    private var midiTimes: LoopRecording.TempoHistory?
+    private let midiGeneration = Atomic<UInt64>(0)
+    private let incomingGeneration = Atomic<UInt64>(0)
+    private let beforeRemap = Atomic<Int64>(0)
 
     /// The media browser's listening (`PreviewPlayer`), added into its pair after the click and
     /// BEFORE the output's guard, so a loud file over a loud song never passes the ceiling
@@ -497,10 +505,10 @@ public final class EngineCore: @unchecked Sendable {
         let sending = (self.slotCapacity + Self.smoothedAudioTracks) * Self.returnCapacity
         sendMemory = .allocate(capacity: sending * 2)
         sendMemory.initialize(repeating: .nan, count: sending * 2)
-        revisions = .allocate(capacity: self.slotCapacity)
-        revisions.initialize(repeating: .max, count: self.slotCapacity)
         stale = .allocate(capacity: self.slotCapacity)
         stale.initialize(repeating: true, count: self.slotCapacity)
+        staleClip = .allocate(capacity: self.slotCapacity)
+        staleClip.initialize(repeating: true, count: self.slotCapacity)
         swapped = .allocate(capacity: self.slotCapacity)
         swapped.initialize(repeating: false, count: self.slotCapacity)
         liveSinceStop = .allocate(capacity: self.slotCapacity)
@@ -601,8 +609,8 @@ public final class EngineCore: @unchecked Sendable {
         cursors.deallocate()
         sessions.deinitialize(count: slotCapacity)
         sessions.deallocate()
-        revisions.deallocate()
         stale.deallocate()
+        staleClip.deallocate()
         swapped.deallocate()
         liveSinceStop.deallocate()
         remapFade.deallocate()
@@ -662,11 +670,40 @@ public final class EngineCore: @unchecked Sendable {
         let last = published.last
         let box = SnapshotBox(limited, lines: CompensationLines(limited, reusing: last?.lines, after: last?.snapshot))
         published.append(box)
+        midiTimes?.record(box.snapshot)
         pending.store(Unmanaged.passUnretained(box).toOpaque(), ordering: .releasing)
         // A box older than the one the render thread acknowledged can no longer be reached:
         // the render thread only ever takes the newest pending one.
         let ack = acknowledged.load(ordering: .acquiring)
         published.removeAll { $0.snapshot.generation < ack }
+    }
+
+    /// Main thread. Include snapshots still playing or pending when Record was pressed.
+    public func beginMIDITiming() {
+        var history = LoopRecording.TempoHistory()
+        for box in published { history.record(box.snapshot) }
+        midiTimes = history
+    }
+
+    public func endMIDITiming() -> LoopRecording.TempoHistory? {
+        defer { midiTimes = nil }
+        return midiTimes
+    }
+
+    /// MIDI and main threads. During a snapshot swap the pre-remap sample still belongs to
+    /// the outgoing generation. Never read a snapshot reference or wait for the renderer.
+    public var midiMoment: LoopRecording.Moment {
+        for _ in 0..<3 {
+            let generation = midiGeneration.load(ordering: .acquiring)
+            let sample = position.load(ordering: .acquiring)
+            let frames = playedFrames
+            let changing = incomingGeneration.load(ordering: .acquiring) != generation
+            let stamped = changing ? beforeRemap.load(ordering: .acquiring) : sample
+            if midiGeneration.load(ordering: .acquiring) == generation {
+                return .init(sample: stamped, played: frames, generation: generation)
+            }
+        }
+        return .init(sample: positionSample, played: playedFrames, generation: midiGeneration.load(ordering: .acquiring))
     }
 
     public func play() { isPlayingFlag.store(true, ordering: .releasing) }
@@ -893,7 +930,10 @@ public final class EngineCore: @unchecked Sendable {
     /// sample it reaches `range.upperBound`, as a seek does (the sequencer's notes released, a key
     /// held live sounding on, cues rebuilt), whatever the buffer size. Nil, an empty range or one
     /// out of the song's reach: no loop.
-    public func setLoop(_ range: Range<Tick>?) {
+    /// `wholeSong`: the loop is only the song's own length, no region anyone chose. Launched clips then go on
+    /// across its wrap instead of starting over with it.
+    public func setLoop(_ range: Range<Tick>?, wholeSong: Bool = false) {
+        clipsGoOn.store(wholeSong, ordering: .relaxed)
         guard let range, range.lowerBound >= 0, range.upperBound > range.lowerBound,
               range.upperBound <= MusicalTime.maximumTick else {
             loopRange.store(0, ordering: .releasing)
@@ -1030,6 +1070,13 @@ public final class EngineCore: @unchecked Sendable {
 
     /// The playhead in samples, for a small leaf view — never for a view body that hosts menus.
     public var positionSample: Int64 { position.load(ordering: .relaxed) }
+
+    /// After the graph stops, a rewind or locate can still be waiting for its
+    /// first render. Carry it across a rebuild without consuming the request.
+    public var positionForGraphRestore: Int64 {
+        let pending = seekRequest.load(ordering: .acquiring)
+        return pending >= 0 ? pending : positionSample
+    }
 
     /// Frames rendered while playing since the core was made. Never goes back: a seek and the
     /// loop's wrap move the playhead, not this. Any thread.
@@ -1219,6 +1266,7 @@ public final class EngineCore: @unchecked Sendable {
         // although Stop has already sent the playhead home.
         let heardAt = playhead
         var seek = roomy ? seekRequest.exchange(-1, ordering: .acquiringAndReleasing) : -1
+        let located = seek >= 0
         let jump = roomy ? jumpRequest.exchange(0, ordering: .relaxed) : 0
         if seek < 0, jump != 0 { seek = Swift.max(0, playhead + jump) }
         // A manual seek wins. A sample offset from a previous tempo map is stale.
@@ -1233,6 +1281,7 @@ public final class EngineCore: @unchecked Sendable {
                     sessions[slot].pendingTick = loop.startTick
                 }
             }
+            if clipsGoOn.load(ordering: .relaxed) { carryClips(over: loop, in: box.snapshot) }
             wraps.add(1, ordering: .relaxed)
             // A full ring drops the wrap: the passes after it stay in the one before (Loop record).
             if wrapFlag.load(ordering: .relaxed) { loopWraps.push(playedCount) }
@@ -1241,6 +1290,7 @@ public final class EngineCore: @unchecked Sendable {
         if seek >= 0 {
             playhead = seek
             position.store(seek, ordering: .relaxed)
+            if located, transportAsked, let snapshot = current?.snapshot { requeueLaunches(snapshot) }
             // While the song plays on, a key held live sounds through the move; at rest (a locate,
             // the second Stop, Stop to a cue) everything ends as before.
             if wasPlaying && transportAsked { releaseNotesAfterMove(wrapping: wrapping) } else { releaseAllNotes() }
@@ -1390,6 +1440,7 @@ public final class EngineCore: @unchecked Sendable {
         anchorArps(snapshot, playing: true)
         follow(snapshot, playing: true, changed: transportMoved)
 
+        restoreControls(in: snapshot, moved: transportMoved)
         if wrapping { resumeChord(at: playhead, in: snapshot) }
 
         while true {
@@ -1557,26 +1608,57 @@ public final class EngineCore: @unchecked Sendable {
         return kernels[slot * builtInCount + index]
     }
 
+    /// What a lane plays on from at `sample`: its launched clip or the arrangement. Nil where the
+    /// session keeps the track silent, or a launch due there takes over, as in the scheduler.
+    private func score(of lane: EngineSnapshot.Lane, at sample: Int64, in snapshot: EngineSnapshot)
+        -> (events: [PlaybackPlan.NoteEvent], index: PlaybackPlan.HeldNotes, cursor: Int, base: Tick)? {
+        let session = sessions[lane.slot]
+        if case .none = session.pending {} else if snapshot.time.sample(at: session.pendingTick) <= sample { return nil }
+        if session.index >= 0 && session.index < lane.clips.count {
+            let clip = lane.clips[session.index]
+            return (clip.events, clip.heldNotes, session.cursor, session.base)
+        }
+        guard !session.overrides else { return nil }
+        return (lane.events, lane.heldNotes, cursors[lane.slot], 0)
+    }
+
     /// Restore the keys crossing a loop entry after the transport has released the old pass.
-    /// Session overrides and launches on the boundary take precedence just as in the scheduler.
     private func resumeChord(at sample: Int64, in snapshot: EngineSnapshot) {
         for lane in snapshot.lanes {
-            let session = sessions[lane.slot]
-            if case .none = session.pending {} else if snapshot.time.sample(at: session.pendingTick) <= sample { continue }
-            let events: [PlaybackPlan.NoteEvent], index: PlaybackPlan.HeldNotes
-            let cursor: Int, base: Tick
-            if session.index >= 0 && session.index < lane.clips.count {
-                let clip = lane.clips[session.index]
-                (events, index, cursor, base) = (clip.events, clip.heldNotes, session.cursor, session.base)
-            } else {
-                guard !session.overrides else { continue }
-                (events, index, cursor, base) = (lane.events, lane.heldNotes, cursors[lane.slot], 0)
-            }
+            guard let (events, index, cursor, base) = score(of: lane, at: sample, in: snapshot) else { continue }
             index.visit(before: cursor, releasingAfter: { off in
                 let event = events[off]
                 return snapshot.time.sample(at: base + event.tick, nudge: event.nudge) > sample
             }, attack: { on in play(events[on], on: lane, offset: 0) },
                bend: { point in play(events[point], on: lane, offset: 0) })
+        }
+    }
+
+    /// After a start, a seek, the loop's wrap or a sweep, the wheel, the pedal and every controller
+    /// a track's notes move go where the song has them at the playhead, as if it had played up to
+    /// here. Without it the second pass of a loop plays without what was set before the loop. A
+    /// wheel or pedal that belongs at rest and is there already stays with the player.
+    private func restoreControls(in snapshot: EngineSnapshot, moved: Bool) {
+        for lane in snapshot.lanes where soundingNotes.takeOwedControls(lane.slot) || moved {
+            guard let (events, index, cursor, _) = score(of: lane, at: playhead, in: snapshot) else { continue }
+            let centre = UInt16(ControlChange.bendCentre)
+            var bent = false, pedalDown = false
+            index.visitControls(before: cursor) { last in
+                switch events[last].kind {
+                case .pitchBend(let value):
+                    bent = value != centre
+                    guard bent else { return }
+                case .control(let number, let value) where Int(number) == ControlChange.sustainPedal:
+                    pedalDown = value >= 64
+                    guard pedalDown else { return }
+                default: break
+                }
+                play(events[last], on: lane, offset: 0)
+            }
+            if !bent, soundingNotes.isSequencerBent(lane.slot) {
+                play(PlaybackPlan.NoteEvent(tick: 0, pitch: 0, kind: .pitchBend(centre)), on: lane, offset: 0)
+            }
+            soundingNotes.controlsRestored(lane.slot, pedalDown: pedalDown)
         }
     }
 
@@ -1592,7 +1674,10 @@ public final class EngineCore: @unchecked Sendable {
             // Live UMP owners are odd. The sequencer owns one resolved note per slot and pitch.
             kernel(lane.slot, lane.builtInIndex)?.bendLiveNote(pitch: event.pitch, owner: Self.sequenceNoteOwner, value: value, detach: false)
             return
-        case .pitchBend, .control: soundingNotes.sequencerMovedControllers(lane.slot)
+        case .control: soundingNotes.sequencerMovedControllers(lane.slot)
+        case .pitchBend(let value):
+            soundingNotes.sequencerMovedControllers(lane.slot)
+            soundingNotes.setSequencerBent(lane.slot, Int(value) != ControlChange.bendCentre)
         }
         if lane.slot == noteOutHeard {
             switch event.kind {
@@ -1630,11 +1715,12 @@ public final class EngineCore: @unchecked Sendable {
         case .noteOn(let velocity): unit.noteOn(pitch: event.pitch, velocity: velocity, offset: offset)
         case .noteOff: unit.noteOff(pitch: event.pitch, offset: offset)
         case let .pitchBend(value):
-            soundingNotes.clearHostedWheel(lane.slot)
+            soundingNotes.setHosted(.wheel, lane.slot, nil)
             unit.control(status: 0xE0, UInt8(value & 0x7F), UInt8(value >> 7 & 0x7F), offset: offset)
         case let .control(number, value):
-            // A sequenced pedal now owns this channel, even while held down.
+            // A sequenced pedal or modulation wheel now owns this channel, even while held.
             if number == 64 || number == 121 { soundingNotes.setLivePedal(lane.slot, down: false) }
+            if number == 1 { soundingNotes.setHosted(.modulation, lane.slot, nil) }
             unit.control(status: 0xB0, number, value, offset: offset)
         }
     }
@@ -1650,7 +1736,14 @@ public final class EngineCore: @unchecked Sendable {
     /// renders the block whole afterwards, so it is told the frame.
     private func silence(_ lane: EngineSnapshot.Lane, offset: Int) {
         releaseBuiltIns(lane.slot)
-        lane.unit?.allNotesOff(offset: offset)
+        sweepUnit(of: lane, offset: offset)
+    }
+
+    /// All notes off to a lane's hosted unit, which also lifts its pedal and centres its wheel.
+    private func sweepUnit(of lane: EngineSnapshot.Lane, offset: Int) {
+        guard let unit = lane.unit else { return }
+        unit.allNotesOff(offset: offset)
+        soundingNotes.setHosted(.wheel, lane.slot, nil)
     }
 
     /// On a loop, seek or Session switch the clip is replaced, but a performer may
@@ -1691,10 +1784,10 @@ public final class EngineCore: @unchecked Sendable {
         while let request = launchRequests.pop() {
             let slot = request.slot
             guard slot >= 0, slot < slotCapacity else { continue }
-            // Resolve ownership on the audio thread. Returning a queued-only track
-            // must leave its sounding notes, cursor and audio regions intact.
-            if case .backToArrangement = request.action, !sessions[slot].overrides,
-               case .launch = sessions[slot].pending {
+            // Resolve ownership on the audio thread. Returning a track that plays the arrangement
+            // already, or a queued-only one, must leave its sounding notes, cursor and audio
+            // regions intact.
+            if case .backToArrangement = request.action, !sessions[slot].overrides {
                 sessions[slot].pending = .none
                 report(slot, nil, .arrangement)
                 continue
@@ -1767,6 +1860,28 @@ public final class EngineCore: @unchecked Sendable {
         if !playing { fireAudio(lane) }
     }
 
+    /// The song's loop wraps, a launched clip goes on: a clip the loop is no whole number of passes of keeps its
+    /// place. Launched into a song with a shorter arrangement, or none, it would never get past the loop's end.
+    private func carryClips(over loop: (start: Int64, end: Int64, startTick: Tick, endTick: Tick), in snapshot: EngineSnapshot) {
+        let left = playhead == loop.end ? loop.endTick : snapshot.time.tick(atSample: playhead)
+        func carry(_ slot: Int, _ length: Tick) {
+            let since = left - sessions[slot].launchTick
+            guard length > 0, since > 0, (left - loop.startTick) % length != 0 else { return }
+            sessions[slot].launchTick = loop.startTick - since % length
+            if let clip = sessions[slot].clip { report(slot, clip, .playing, at: sessions[slot].launchTick) }
+            // The clip waiting behind it still waits.
+            if case .launch(let next) = sessions[slot].pending { report(slot, next, .queued, at: sessions[slot].pendingTick) }
+        }
+        for lane in snapshot.lanes {
+            let index = sessions[lane.slot].index
+            if index >= 0, index < lane.clips.count { carry(lane.slot, lane.clips[index].length) }
+        }
+        for lane in snapshot.audioLanes where lane.slot >= 0 && lane.slot < slotCapacity {
+            guard let clip = sessions[lane.slot].clip else { continue }
+            for each in lane.loops where each.clip == clip { carry(lane.slot, each.loopLength) }
+        }
+    }
+
     private func cancelLaunch(_ clip: ClipID, at boundary: Tick, slot: Int) {
         guard case .launch(let pending) = sessions[slot].pending, pending == clip,
               sessions[slot].pendingTick == boundary else { return }
@@ -1805,6 +1920,17 @@ public final class EngineCore: @unchecked Sendable {
         sessions[slot] = session
     }
 
+    /// The musician went somewhere else in the song: what waits for a bar takes the next one from
+    /// there. One already passed would come at once with every pass of the clip that was skipped,
+    /// one left far ahead would wait for it. A jump onto a clock is a few milliseconds and keeps it.
+    private func requeueLaunches(_ snapshot: EngineSnapshot) {
+        let tick = boundary(after: snapshot.time.tick(atSample: playhead), snapshot)
+        for slot in 0..<slotCapacity where !sessions[slot].isIdle && sessions[slot].pendingTick != tick {
+            sessions[slot].pendingTick = tick
+            if case .launch(let clip) = sessions[slot].pending { report(slot, clip, .queued, at: tick) }
+        }
+    }
+
     /// The first launch boundary at or after `tick` that has not yet been played.
     private func boundary(after tick: Tick, _ snapshot: EngineSnapshot) -> Tick {
         let stored = launchQuantum.load(ordering: .relaxed)
@@ -1836,6 +1962,8 @@ public final class EngineCore: @unchecked Sendable {
                 return
             }
             if !releasedPadScore(lane.slot) { silence(lane, offset: offset) }
+            // The clip starts at its own first event: nothing before it is owed.
+            _ = soundingNotes.takeOwedControls(lane.slot)
             session.overrides = true
             session.clip = clip
             session.index = index
@@ -1892,10 +2020,14 @@ public final class EngineCore: @unchecked Sendable {
         // Before the acknowledgement, while the main thread still keeps the previous box alive.
         if let previous, let box = current { takeOverLines(into: box, from: previous.takeUnretainedValue()) }
         var recountBeats = true
+        beforeRemap.store(playhead, ordering: .relaxed)
+        incomingGeneration.store(snapshot.generation, ordering: .releasing)
         if let previous { recountBeats = followTempo(from: previous.takeUnretainedValue(), to: snapshot) }
+        midiGeneration.store(snapshot.generation, ordering: .releasing)
         if let previous { followRegionGains(from: previous.takeUnretainedValue().snapshot, to: snapshot) }
         unitAutomationPrimed = false
         stale.update(repeating: previous == nil, count: slotCapacity)
+        staleClip.update(repeating: previous == nil, count: slotCapacity)
 
         // A slot handed to a different track, or no track at all, starts silent.
         for slot in 0..<slotCapacity {
@@ -1943,11 +2075,13 @@ public final class EngineCore: @unchecked Sendable {
                 forget(bus: bus)
             }
         }
-        // A playing clip follows its edits; a deleted one stops.
+        // A playing clip follows its edits; a deleted one fades out like a swapped one, whose new
+        // loop is silence, and is gone at the chunk's end (`settleSnapshot`).
         for lane in snapshot.audioLanes where lane.slot >= 0 && lane.slot < slotCapacity {
             guard let clip = sessions[lane.slot].clip, !lane.loops.contains(where: { $0.clip == clip }) else { continue }
-            sessions[lane.slot].clip = nil
-            report(lane.slot, clip, .stopped)
+            swapped[lane.slot] = true
+            anySwapped = true
+            anyDeleted = true
         }
         // A playing clip that plays another loop now (`swapped`): another buffer — a stretch that
         // came in, went or replaced one — or frames where it had none, or none where it had some,
@@ -1968,12 +2102,7 @@ public final class EngineCore: @unchecked Sendable {
         }
         for lane in snapshot.lanes {
             guard let clip = sessions[lane.slot].clip else { continue }
-            let index = clipIndex(clip, in: lane)
-            sessions[lane.slot].index = index
-            if index < 0 {
-                sessions[lane.slot].clip = nil
-                report(lane.slot, clip, .stopped)
-            }
+            sessions[lane.slot].index = clipIndex(clip, in: lane)
         }
         // Every sampler now points at this snapshot's buffer or none. This happens BEFORE the
         // acknowledgement at the chunk's end (`settleSnapshot`): until then the main thread keeps
@@ -2036,12 +2165,28 @@ public final class EngineCore: @unchecked Sendable {
             let stop = arps.configure(slot, settings)
             if stop >= 0, let owner { play(PlaybackPlan.NoteEvent(tick: 0, pitch: UInt8(stop), kind: .noteOff), on: owner, offset: 0) }
         }
-        // Only a track whose notes changed lets go of what it holds: a deleted note must not
-        // hang, but a fader, a pan or a send must not cut a held chord.
-        for lane in snapshot.lanes where revisions[lane.slot] != lane.eventsRevision {
-            silence(lane, offset: 0)
-            revisions[lane.slot] = lane.eventsRevision
-            stale[lane.slot] = true
+        // Only a track whose sounding notes changed lets go of what it holds: a deleted note must
+        // not hang, but a fader, a pan or a send must not cut a held chord, and neither must an
+        // edit of a clip that waits, or of the arrangement under a clip that plays.
+        let was = previous?.takeUnretainedValue().snapshot
+        for lane in snapshot.lanes {
+            let slot = lane.slot, before = was?.lanes.first { $0.slot == slot && $0.track == lane.track }
+            let moved = before?.eventsRevision != lane.eventsRevision
+            if moved { stale[slot] = true }
+            guard sessions[slot].overrides else {
+                if moved { silence(lane, offset: 0) }
+                continue
+            }
+            guard let clip = sessions[slot].clip else { continue }
+            let number = lane.revision(of: clip)
+            if number == nil {
+                sessions[slot].clip = nil
+                report(slot, clip, .stopped)
+            }
+            if number == nil || before?.revision(of: clip) != number {
+                silence(lane, offset: 0)
+                staleClip[slot] = true
+            }
         }
         resync(keeping: true, recountingBeats: recountBeats)
         // Acknowledged at the chunk's end, not here: until then the main thread keeps the
@@ -2057,6 +2202,14 @@ public final class EngineCore: @unchecked Sendable {
     /// read lapses with it: the box it fades out from is gone.
     private func settleSnapshot() {
         playedBox = nil
+        if anyDeleted {
+            anyDeleted = false
+            for lane in current?.snapshot.audioLanes ?? [] where lane.slot >= 0 && lane.slot < slotCapacity {
+                guard let clip = sessions[lane.slot].clip, !lane.loops.contains(where: { $0.clip == clip }) else { continue }
+                sessions[lane.slot].clip = nil
+                report(lane.slot, clip, .stopped)
+            }
+        }
         if anySwapped {
             swapped.update(repeating: false, count: slotCapacity)
             anySwapped = false
@@ -2142,7 +2295,7 @@ public final class EngineCore: @unchecked Sendable {
         let seconds = snapshot.time.tempoMap.seconds(atPosition: was.time.position(atSample: before))
         guard seconds.isFinite else { return signatureChanged }
         playhead = Swift.max(0, Int64((seconds * snapshot.time.sampleRate).rounded(.down)))
-        position.store(playhead, ordering: .relaxed)
+        position.store(playhead, ordering: .releasing)
         for (index, lane) in snapshot.audioLanes.enumerated() where index < Self.smoothedAudioTracks {
             // Nothing found below means nothing played: reading `before` against the new
             // regions would sound audio the old tempo never reached (A10 review, A).
@@ -2283,8 +2436,14 @@ public final class EngineCore: @unchecked Sendable {
                         if soundingNotes.releaseHostedPedal(lane.slot, source: source, unit: identity) {
                             unit.control(status: 0xB0, 64, 0, offset: 0)
                         }
-                        if soundingNotes.releaseHostedWheel(lane.slot, source: source, unit: identity) {
+                        if soundingNotes.releaseHosted(.wheel, lane.slot, source: source, unit: identity) {
                             unit.control(status: 0xE0, 0, 64, offset: 0)
+                        }
+                        if soundingNotes.releaseHosted(.modulation, lane.slot, source: source, unit: identity) {
+                            unit.control(status: 0xB0, 1, 0, offset: 0)
+                        }
+                        if soundingNotes.releaseHosted(.pressure, lane.slot, source: source, unit: identity) {
+                            unit.control(status: 0xD0, 0, 0, offset: 0)
                         }
                     }
                 }
@@ -2308,6 +2467,7 @@ public final class EngineCore: @unchecked Sendable {
             // also on a track that arpeggiates, so a key let go there leaves no stale pitch.
             if released { soundingNotes.liveUp(slot, pitch) }
             if kind == 0xB0, pitch == 123 || pitch == 120 { soundingNotes.liveCleared(slot) }
+            if kind == 0xE0 { soundingNotes.setSequencerBent(slot, false) }
             if devices[slot] == .synth {
                 if kind == 0xE0 {
                     let centred = pitch == 0 && value == 64
@@ -2356,17 +2516,22 @@ public final class EngineCore: @unchecked Sendable {
             // as a host passes them (S-16b), and so do channel pressure, poly pressure and a
             // program change (AUH-5d): `control` sends the two-byte ones with one data byte.
             let passed = kind == 0xE0 || kind == 0xB0 || kind == 0xD0 || kind == 0xC0 || kind == 0xA0
+            let writer = SoundingNotes.Writer(source: source, unit: ObjectIdentifier(unit))
             if kind == 0xE0 {
-                if pitch == 0 && value == 64 {
-                    soundingNotes.clearHostedWheel(slot)
-                } else {
-                    soundingNotes.setHostedWheel(slot, source: source, unit: ObjectIdentifier(unit))
-                }
+                soundingNotes.setHosted(.wheel, slot, pitch == 0 && value == 64 ? nil : writer)
+            } else if kind == 0xD0 {
+                soundingNotes.setHosted(.pressure, slot, pitch == 0 ? nil : writer)
+            } else if kind == 0xB0, pitch == 1 {
+                soundingNotes.setHosted(.modulation, slot, value == 0 ? nil : writer)
             } else if kind == 0xB0, pitch == 64, value >= 64 {
-                soundingNotes.setHostedPedal(slot, source: source, unit: ObjectIdentifier(unit))
+                soundingNotes.setHostedPedal(slot, source: source, unit: writer.unit)
             } else if allOff || (kind == 0xB0 && pitch == 121) {
                 soundingNotes.setLivePedal(slot, down: false)
-                soundingNotes.clearHostedWheel(slot)
+                soundingNotes.setHosted(.wheel, slot, nil)
+                if !allOff {
+                    soundingNotes.setHosted(.modulation, slot, nil)
+                    soundingNotes.setHosted(.pressure, slot, nil)
+                }
             }
             if allOff { unit.allNotesOff(offset: 0) } else if passed { unit.control(status: status, pitch, value, offset: 0) }
         }
@@ -2405,7 +2570,7 @@ public final class EngineCore: @unchecked Sendable {
         automationNext = playhead
         unitAutomationPrimed = false
         // A playing clip keeps its loop phase from where it was launched.
-        for lane in snapshot.lanes where !keeping || stale[lane.slot] {
+        for lane in snapshot.lanes where !keeping || staleClip[lane.slot] {
             var session = sessions[lane.slot]
             guard session.index >= 0, session.index < lane.clips.count else { continue }
             let clip = lane.clips[session.index]
@@ -2532,7 +2697,7 @@ public final class EngineCore: @unchecked Sendable {
     private func releaseAllNotes() {
         for slot in 0..<slotCapacity { releaseBuiltIns(slot) }
         if let snapshot = current?.snapshot {
-            for lane in snapshot.lanes { lane.unit?.allNotesOff(offset: 0) }
+            for lane in snapshot.lanes { sweepUnit(of: lane, offset: 0) }
         }
     }
 
@@ -2558,7 +2723,7 @@ public final class EngineCore: @unchecked Sendable {
                 payOwed(owed.low, from: 0, on: lane)
                 payOwed(owed.high, from: 64, on: lane)
             } else {
-                lane.unit?.allNotesOff(offset: 0)
+                sweepUnit(of: lane, offset: 0)
             }
         }
         for slot in 0..<slotCapacity where !keepsLiveNotes(slot) {

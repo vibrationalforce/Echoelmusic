@@ -270,6 +270,9 @@ final class SamplerTests: XCTestCase {
         XCTAssertEqual(Temperament.standard.ratio(of: 60, from: 60), 1)
         XCTAssertEqual(Temperament(cents: lanes).ratio(of: 62, from: 60), Foundation.pow(2, 2.0 / 12), accuracy: 1e-9,
                        "a class the temperament leaves alone is equal-tempered")
+        // A root key of A sharp plays C at the pitch of D: it is still C the tone system raises.
+        XCTAssertEqual(Temperament(cents: lanes).ratio(of: 62, from: 60, placing: 60),
+                       Foundation.pow(2, (2.0 + 12) / 12), accuracy: 1e-9)
     }
 
     func testAGatedNoteReleasesAndAOneShotDoesNot() throws {

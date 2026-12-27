@@ -309,6 +309,37 @@ final class MediaBrowserTests: XCTestCase {
         XCTAssertEqual(MediaBrowser.pitchText(note: 60, cents: -12.6), "C4 −13 ct")
         XCTAssertEqual(MediaBrowser.pitchText(note: 60, cents: .nan), "C4")
     }
+
+    func testPlacingALoopOfTheSongAgainKeepsItOnTheSongsTempo() throws {
+        /// The song with its loop as the musician left it, and the region the browser then places.
+        func placedAgain(follows: Bool?, mode: WarpMode = .tones) throws -> AudioRegion {
+            let fixture = try song()
+            var project = fixture.0
+            let audio = fixture.audio, track = fixture.track
+            let first = RegionID(), second = RegionID()
+            // As the import leaves a 132-BPM loop in a 120-BPM song: it follows the tempo.
+            try Command.placeAudio(track: track, id: first, media: audio.id, start: 0).apply(to: &project)
+            if let follows {
+                try Command.setRegionWarp(track: track, first, nativeBPM: 132, followsTempo: follows).apply(to: &project)
+                try Command.setRegionWarpMode(track: track, first, mode: mode).apply(to: &project)
+                XCTAssertEqual(MediaBrowser.tempo(of: audio.id, in: project), 132, "the browser shows this tempo beside the file")
+            }
+            for command in try MediaBrowser.commands(placing: audio.id, on: .track(track, at: 7_680), in: project, region: second) {
+                try command.apply(to: &project)
+            }
+            return try XCTUnwrap(project.track(track)?.regions.first { $0.id == second })
+        }
+        let loop = try placedAgain(follows: true, mode: .beats)
+        XCTAssertEqual(loop.nativeBPM, 132)
+        XCTAssertEqual(loop.followsTempo, true, "the same loop, placed again, keeps the song's time")
+        XCTAssertEqual(loop.warpMode, .beats, "and the way it is stretched")
+        let left = try placedAgain(follows: false)
+        XCTAssertEqual(left.nativeBPM, 132)
+        XCTAssertNil(left.followsTempo, "a file the musician took off the tempo stays off it")
+        let plain = try placedAgain(follows: nil)
+        XCTAssertNil(plain.nativeBPM, "no tempo is made up")
+        XCTAssertNil(plain.followsTempo)
+    }
 }
 
 final class SamplerFileChoiceTests: XCTestCase {

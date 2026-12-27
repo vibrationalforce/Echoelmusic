@@ -10,7 +10,7 @@ public struct InputGraphPosition: Sendable {
 
     public init(core: EngineCore, playing: Bool, document: Int = 0) {
         self.document = document
-        sample = core.positionSample
+        sample = core.positionForGraphRestore
         rate = core.sampleRate
         // A count-in belongs to the old recording. A replacement core must stay at the cue
         // if the take ended before its downbeat.

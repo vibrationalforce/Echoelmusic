@@ -465,7 +465,7 @@ final class AudioEngine {
             loopRegion = ArrangementLoopBars.rebase(region, from: old, to: current)
             drawnMeter = loopRegion == nil ? nil : current
         }
-        core?.setLoop(loopRuns ? playedLoop : nil)
+        core?.setLoop(loopRuns ? playedLoop : nil, wholeSong: loopRegion == nil)
     }
 
     /// Bar 1 to the end of the last bar a clip, a note or an audio region reaches, in the bars of
@@ -651,6 +651,7 @@ final class AudioEngine {
                 switch type {
                 case .began:
                     let wasPlaying = self.isPlaying
+                    let document = self.documentGeneration()
                     let wasRecording = self.liveSet.busy || self.take != nil || self.hasRecordingIntent?() == true
                     self.liveSet.handle(.interruption, on: self, reason: "Audio interrupted.")
                     self.mpe.stopLiveThru()
@@ -658,9 +659,11 @@ final class AudioEngine {
                     self.invalidateVoiceReader()
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
                     self.pauseForAudioChange(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
-                    self.interrupted.began(playing: wasPlaying, recording: wasRecording)
+                    self.interrupted.began(playing: wasPlaying, recording: wasRecording, document: document)
                 case .ended:
-                    let restart = self.interrupted.ended(shouldResume: options.contains(.shouldResume))
+                    let document = self.documentGeneration()
+                    let restart = self.interrupted.ended(shouldResume: options.contains(.shouldResume),
+                                                        document: document)
                     self.step("engine: interruption ended", [("buffers", self.renderedBuffers)])
                     if restart { self.play() }
                     else if options.contains(.shouldResume) { self.resume(after: "interruption ended") }
@@ -1390,7 +1393,8 @@ final class AudioEngine {
                     }
                     if let fresh = beforeRateChange?() { project = fresh }
                     resumeTick = project.map {
-                        TimeConversion(tempoMap: playing($0).tempoMap, sampleRate: old.sampleRate).tick(atSample: old.positionSample)
+                        TimeConversion(tempoMap: playing($0).tempoMap, sampleRate: old.sampleRate)
+                            .tick(atSample: old.positionForGraphRestore)
                     }
                 }
                 defer { if inputPosition == nil, let resumeTick { seek(toTick: resumeTick) } }
@@ -1543,7 +1547,8 @@ final class AudioEngine {
     /// `channel` is the input to record, 0-based; one the input lacks records the first. With
     /// `stereo` the take records `channel` and the input after it into a two-channel file, left and
     /// right — when the interface has both; otherwise one channel, as a mono track would.
-    func beginTake(url: URL, channel: Int, stereo: Bool, other: (url: URL, channel: Int)? = nil) throws {
+    func beginTake(url: URL, channel: Int, stereo: Bool, other: (url: URL, channel: Int)? = nil,
+                   onSingleLimit: @escaping @MainActor @Sendable (URL) -> Void) throws {
         // Not while the last take is still being written out: a second writer would drain the same
         // ring, arming would reset the start that take still reads, and its drain task would be lost.
         guard isTrackInputOpen, takeLife.canBegin, let recorder, let core else { throw EngineError.inputClosed }
@@ -1558,7 +1563,7 @@ final class AudioEngine {
             second = (other.url, group)
         }
         let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1,
-                                    ring: recorder.ring, other: second)
+                                    ring: recorder.single.ring, other: second)
         let session = AVAudioSession.sharedInstance()
         // The musician plays to what the headphones play, so a pair that plays later than it reports
         // (its measured offset, `outputOffsetSeconds`) moves the take earlier by as much.
@@ -1581,16 +1586,24 @@ final class AudioEngine {
             while !Task.isCancelled {
                 do {
                     try await writer.drain()
-                    if recordsTwoTracks, await writer.reachedLimit {
-                        await self?.recordingStopped(url, message: "Both tracks reached the recording length limit.")
+                    if await writer.reachedLimit {
+                        if recordsTwoTracks {
+                            await self?.recordingStopped(writer, message: "Both tracks reached the recording length limit.")
+                        } else {
+                            await self?.singleTakeReachedLimit(writer, notify: onSingleLimit)
+                        }
+                        return
+                    }
+                    if recorder.truncatedSingle {
+                        await self?.recordingStopped(writer, message: "Recording stopped because the input buffer filled.")
                         return
                     }
                     if recorder.truncatedGroup {
-                        await self?.recordingStopped(url, message: "The two-track recording ended at the last complete frame.")
+                        await self?.recordingStopped(writer, message: "The two-track recording ended at the last complete frame.")
                         return
                     }
                 } catch {
-                    await self?.recordingStopped(url, message: "The recording stopped because its file could not be written.")
+                    await self?.recordingStopped(writer, message: "The recording stopped because its file could not be written.")
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(50))
@@ -1599,14 +1612,22 @@ final class AudioEngine {
         step("record: take started")
     }
 
-    /// A delayed writer must never pause another take that already owns this graph.
-    private func recordingStopped(_ url: URL, message: String) {
-        guard take?.url == url else { return }
+    /// A file limit is local to this take. Keep transport, monitoring, Clock and MPE running.
+    private func singleTakeReachedLimit(_ writer: TakeWriter, notify: @MainActor @Sendable (URL) -> Void) {
+        guard let take, take.writer === writer, takeLife.phase == .recording else { return }
+        endTakeFromOutside()
+        say("Recording stopped at the file limit.")
+        notify(take.url)
+    }
+
+    /// Ignore stale writers and follow-up reports for a take that has already ended.
+    private func recordingStopped(_ writer: TakeWriter, message: String) {
+        guard let take, take.writer === writer, takeLife.phase == .recording else { return }
         pauseForAudioChange(message)
     }
 
     /// Stops the take and closes its file. Nil when nothing was captured; the empty file is gone.
-    func endTake() async -> RecordedTake? {
+    func endTake() async throws -> RecordedTake? {
         // Never the engine's recorder: after a rebuild that is a different one, or none.
         guard let current = take, takeLife.stop() else { return nil }
         take = nil
@@ -1623,34 +1644,47 @@ final class AudioEngine {
         await drainTask?.value
         drainTask = nil
         step("record: take stopped")
-        // A two-track block accepted before stop must publish all four channels before the final drain.
+        // Both paths publish any block accepted before stop ahead of the final drain.
+        while !recorder.single.isStopped { await Task.yield() }
         if let group = recorder.simultaneous {
             while !group.isStopped { await Task.yield() }
         }
         let frames: Int
+        var cutShort = false
         do {
             frames = try await current.writer.finish()
         } catch {
             failed("record: writing failed", error)
-            lastError = "The take could not be written. Check the free space and record again."
-            return nil
+            frames = await current.writer.frames
+            guard frames > 0, recorder.startSample >= 0 else {
+                lastError = "Recording failed. Check free space and the song’s Media folder for partial CAF files."
+                throw error
+            }
+            // The minutes before the failure are on disk: they land in the song.
+            cutShort = true
+            lastError = "The recording ended early because its file could not be written. Check free space. What was saved until then is kept."
         }
         if await current.writer.reachedLimit {
             let longest = AudioFileImport.spoken(AudioFileImport.longestSeconds(atRate: current.sampleRate))
             lastError = "The take stopped at \(longest), the longest the song can hold at this sample rate."
         }
-        if recorder.truncatedGroup {
+        if recorder.truncatedSingle, !cutShort {
+            lastError = "Recording ended at the last complete frame because the input buffer filled."
+        }
+        if recorder.truncatedGroup, !cutShort {
             lastError = "The two-track recording ended at the last complete frame because the input or disk could not keep up."
         }
         let firstSample = recorder.startSample
-        guard frames > 0, firstSample >= 0 else {
-            try? FileManager.default.removeItem(at: current.url)
-            return nil
+        guard frames > 0 else { return nil }
+        guard firstSample >= 0 else {
+            lastError = "No start position for this take. Check the song’s Media folder for the recorded audio."
+            enum CaptureFailure: Error { case noStartPosition }
+            throw CaptureFailure.noStartPosition
         }
         return RecordedTake(url: current.url, sampleRate: current.sampleRate, startSample: firstSample,
                             channels: current.writer.channels, startPlayed: recorder.startPlayed,
                             latency: current.latency, tempoMap: current.tempoMap,
-                            loop: current.loop, wraps: wraps)
+                            loop: current.loop, wraps: wraps, isCutShort: cutShort)
     }
 
     /// A MIDI take starts: from now on the core reports each wrap of the loop, and the moment the
@@ -1662,26 +1696,32 @@ final class AudioEngine {
         applyLoop()
         core?.setReportsLoopWraps(true)
         captureLoop = activeLoop
+        core?.beginMIDITiming()
         return currentMoment
     }
+
+    /// What a MIDI take ended with, the tempo maps it ran through included.
+    typealias MIDICaptureEnd = (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment,
+                                history: LoopRecording.TempoHistory?)
 
     /// A MIDI take ends: the wraps since `beginLoopCapture`, the loop it began over (as an audio
     /// take keeps `take.loop`) and the moment it ended. Synchronous, against the core the take was
     /// played on.
-    func endLoopCapture() -> (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment) {
+    func endLoopCapture() -> MIDICaptureEnd {
         let end = currentMoment
+        let history = core?.endMIDITiming()
         let wraps = core?.takeLoopWraps() ?? []
         core?.setReportsLoopWraps(false)
         let loop = captureLoop
         captureLoop = nil
         freeMIDITake = false
         applyLoop()
-        return (wraps, loop, end)
+        return (wraps, loop, end, history)
     }
 
     /// The playhead and the played frames, now.
     var currentMoment: LoopRecording.Moment {
-        LoopRecording.Moment(sample: core?.positionSample ?? 0, played: core?.playedFrames ?? 0)
+        core?.midiMoment ?? .init(sample: 0, played: 0)
     }
 
     /// Hands the current project to the render thread. Call on every project change; it is
@@ -2127,8 +2167,10 @@ final class AudioEngine {
 
     /// Another song opened: Play starts and Stop returns at its bar 1 again.
     func forgetCue() {
-        discardInputPositionFromAnotherSong()
-        if cue.tick != nil { cue.clear() }
+        let document = documentGeneration()
+        guard cue.opened(document: document) else { return }
+        inputPosition = nil
+        stop()
     }
 
     private func discardInputPositionFromAnotherSong() {
@@ -2355,7 +2397,10 @@ final class AudioEngine {
     func playheadTick(in project: Project) -> Tick {
         guard let core else { return 0 }
         // The tempo the engine plays: an external clock's, not the song's, while following one.
-        let frame = inputPosition?.frame(at: core.sampleRate) ?? core.positionSample
+        // A second pause during a call must not restore the previous song's
+        // rendered frame while the rewind is waiting for audio to return.
+        let frame = inputPosition?.frame(at: core.sampleRate)
+            ?? (isPlaying || engine.isRunning ? core.positionSample : core.positionForGraphRestore)
         return TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).tick(atSample: frame)
     }
 

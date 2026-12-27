@@ -4,6 +4,29 @@ import XCTest
 
 /// The local log the musician exports: what a line holds, what a run keeps, where it stops.
 final class DiagnosticLogTests: XCTestCase {
+
+    func testFlowRestartKeepsNumericTempoOutOfBothRuns() throws {
+        let url = try folder().appendingPathComponent("flow.log")
+        let old = log(at: url)
+        old.begin(version: "1", build: "7")
+        old.note("tempo: flow step", because: "up")
+        let previous = old.text() + "2026-11-27T10:27:00.000Z  tempo: flow tempo=81.875\n"
+        try Data(previous.utf8).write(to: url, options: .atomic)
+        let next = log(at: url)
+        XCTAssertFalse(next.text().contains("81.875"))
+        XCTAssertTrue(next.text().hasSuffix("  tempo: flow\n"))
+        next.begin(version: "1", build: "8")
+        XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("81.875"))
+        XCTAssertEqual(next.note("tempo: flow", [("tempo", 97.625)]), "tempo: flow")
+        XCTAssertEqual(next.note("transport", [("tempo", 120)]), "transport tempo=120")
+        let shared = next.text()
+        XCTAssertTrue(shared.contains("tempo: flow step (up)"))
+        XCTAssertEqual(shared.components(separatedBy: "  tempo: flow\n").count, 3)
+        XCTAssertFalse(shared.contains("81.875"))
+        XCTAssertFalse(shared.contains("97.625"))
+        XCTAssertFalse(shared.contains("flow tempo="))
+    }
+
     private static let moment = Date(timeIntervalSince1970: 1_792_718_100.25)
 
     private func folder() throws -> URL {

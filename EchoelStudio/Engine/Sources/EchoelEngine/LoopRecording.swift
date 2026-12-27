@@ -66,10 +66,36 @@ public enum LoopRecording {
         public var sample: Int64
         public var played: Int64
 
-        public init(sample: Int64, played: Int64) {
+        /// The snapshot actually rendering this sample, which can lag the latest project edit.
+        public var generation: UInt64
+
+        public init(sample: Int64, played: Int64, generation: UInt64 = 0) {
             self.sample = sample
             self.played = played
+            self.generation = generation
         }
+    }
+
+    /// Main thread only. Keep the tempo changes of this take, never its audio buffers or units.
+    /// A snapshot superseded before rendering has no stamped events.
+    public struct TempoHistory: Sendable {
+        private var changes: [(generation: UInt64, time: TimeConversion)] = []
+
+        mutating func record(_ snapshot: EngineSnapshot) {
+            guard changes.last?.time != snapshot.time else { return }
+            changes.append((snapshot.generation, snapshot.time))
+        }
+
+        func time(at generation: UInt64) -> TimeConversion? {
+            var low = 0, high = changes.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                if changes[mid].generation <= generation { low = mid + 1 } else { high = mid }
+            }
+            return low > 0 ? changes[low - 1].time : changes.first?.time
+        }
+
+        var hasChanges: Bool { changes.count > 1 }
     }
 
     /// The loop a take ran over, in samples of the take's time, and where it wrapped.
@@ -87,7 +113,13 @@ public enum LoopRecording {
 
         /// How many wraps came at or before `played`: the pass that moment is in.
         func pass(at played: Int64) -> Int {
-            wraps.lazy.filter { $0 <= played }.count
+            // The array is sorted. Long overdubs can span thousands of short wraps.
+            var lower = 0, upper = wraps.count
+            while lower < upper {
+                let middle = lower + (upper - lower) / 2
+                if wraps[middle] <= played { lower = middle + 1 } else { upper = middle }
+            }
+            return lower
         }
 
         /// Where the sound played at `moment` was heard — `latency` samples earlier — as its pass
@@ -323,13 +355,15 @@ public enum LoopRecording {
         }
     }
 
-    /// A hosted instrument hears one channel. Its wheel and pedal may belong to
+    /// A hosted instrument hears one channel. Its wheels and pedal may belong to
     /// different ports. Only write the releases for controls this pass moved.
     private struct HostedControls {
         var wheel: UInt8?
         var pedal: UInt8?
+        var modulation: UInt8?
 
-        mutating func reset(source: UInt8?, in take: inout MIDITake, at tick: Tick) {
+        /// All notes off (`sweeping`) leaves the modulation wheel where it is.
+        mutating func reset(source: UInt8?, in take: inout MIDITake, at tick: Tick, sweeping: Bool = false) {
             if let pedal, source == nil || pedal == source {
                 take.control(.controller(number: ControlChange.sustainPedal), value: 0, at: tick)
                 self.pedal = nil
@@ -337,6 +371,10 @@ public enum LoopRecording {
             if let wheel, source == nil || wheel == source {
                 take.control(.pitchBend, value: ControlChange.bendCentre, at: tick)
                 self.wheel = nil
+            }
+            if !sweeping, let modulation, source == nil || modulation == source {
+                take.control(.controller(number: 1), value: 0, at: tick)
+                self.modulation = nil
             }
         }
     }
@@ -412,12 +450,32 @@ public enum LoopRecording {
     public static func midiPasses(_ events: [Event], from start: Moment, to end: Moment, wraps: [Int64],
                                   loop: Range<Tick>?, latency: Int64, time: TimeConversion,
                                   meter: MeterMap, videoPads: Bool = false, hostedInstrument: Bool = false,
-                                  builtInSynth: Bool = false) -> [MIDIPass] {
+                                  builtInSynth: Bool = false, history: TempoHistory? = nil) -> [MIDIPass] {
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
         let looped = recordsPasses(over: loop, meter: meter) && !later.isEmpty
-        let passes = Passes(loop: span, wraps: looped ? later : [], time: time)
-        func tick(_ sample: Int64) -> Tick { time.tick(atSample: Swift.max(0, sample)) }
+        // A short overdub is one clip. Its playhead still wraps, so a held note
+        // belongs to the end of its old bar even if its key-up arrives in the next one.
+        let overdub = loop != nil && !span.isEmpty && !looped && !later.isEmpty
+        let passes = Passes(loop: span, wraps: (looped || overdub) ? later : [],
+                            time: history?.time(at: start.generation) ?? time)
+        var heardPass = 0
+        func locate(_ moment: Moment) -> (pass: Int, tick: Tick) {
+            let heard = passes.locate(moment, latency: latency)
+            let clock = history?.time(at: moment.generation) ?? time
+            var sample = heard.sample
+            if history?.hasChanges == true {
+                // A remap moves the playhead, but not playedFrames. Since the last wrap these
+                // clocks can now have advanced by different amounts. Use the actual playhead.
+                let at = moment.played - Swift.max(0, latency)
+                if heard.pass < passes.pass(at: moment.played) {
+                    sample = clock.sample(at: span.upperBound) - (passes.wraps[heard.pass] - at)
+                } else {
+                    sample = moment.sample - Swift.max(0, latency)
+                }
+            }
+            return (heard.pass, clock.tick(atSample: Swift.max(0, sample)))
+        }
         var takes: [Int: MIDITake] = [:]
         var pads = VideoPadTake()
         let hosted = hostedInstrument && !videoPads
@@ -425,8 +483,13 @@ public enum LoopRecording {
         let synth = builtInSynth && !hosted && !videoPads
         var synthControls: [Int: SynthControls] = [:]
         for event in events {
-            let (pass, sample) = passes.locate(event.moment, latency: latency)
-            let at = tick(sample)
+            let heard = locate(event.moment)
+            if overdub && heard.pass > heardPass {
+                takes[0]?.allNotesOff(at: span.upperBound)
+                heardPass = heard.pass
+            }
+            let pass = overdub ? 0 : heard.pass
+            let at = heard.tick
             if videoPads && event.noteControl == nil,
                pads.record(event, in: &takes[pass, default: MIDITake()], at: at) { continue }
             if let control = event.noteControl {
@@ -465,13 +528,15 @@ public enum LoopRecording {
                     in: &takes[pass, default: MIDITake()], at: at) { continue }
                 if hosted {
                     switch event.data1 {
+                    case 1:
+                        controls[pass, default: HostedControls()].modulation = event.data2 == 0 ? nil : event.source
                     case 64:
                         controls[pass, default: HostedControls()].pedal = event.data2 >= 64 ? event.source : nil
                     case 120, 121, 123:
                         // Channel modes are not clip controls. Capture their effect on the unit.
                         if event.data1 != 121 { takes[pass, default: MIDITake()].allNotesOff(at: at) }
                         controls[pass, default: HostedControls()].reset(source: nil,
-                            in: &takes[pass, default: MIDITake()], at: at)
+                            in: &takes[pass, default: MIDITake()], at: at, sweeping: event.data1 != 121)
                         continue
                     default: break
                     }
@@ -480,17 +545,20 @@ public enum LoopRecording {
             default: break
             }
         }
-        let last = passes.locate(end, latency: latency)
-        let first = passes.locate(start, latency: latency)
+        let last = locate(end)
+        if overdub && last.pass > heardPass {
+            takes[0]?.allNotesOff(at: span.upperBound)
+        }
+        let first = locate(start)
         var result: [MIDIPass] = []
         for pass in takes.keys.sorted() {
             guard let take = takes[pass] else { continue }
             let stop: Tick
             if !looped {
-                stop = tick(last.sample)
+                stop = last.tick
             } else {
-                let from = pass == 0 ? tick(first.sample) : span.lowerBound
-                stop = pass >= last.pass ? tick(last.sample) : span.upperBound
+                let from = pass == 0 ? first.tick : span.lowerBound
+                stop = pass >= last.pass ? last.tick : span.upperBound
                 guard !isTooShort(from..<Swift.max(from, stop), meter: meter) else { continue }
             }
             guard let clip = take.clip(endingAt: stop, meter: meter) else { continue }
@@ -512,6 +580,22 @@ public enum LoopRecording {
                          .foldTake(track: track, take: placement.rawValue, group: TakeGroupID())]
         }
         return commands
+    }
+
+    /// One transaction even when Undo or deletion removed the armed instrument during the take.
+    /// Never reuse a deleted ID or attach a take to an unrelated track at its old index.
+    public static func midiCommands(_ passes: [MIDIPass], track: TrackID, in project: Project,
+                                    loop: Range<Tick>?) -> [Command] {
+        guard !passes.isEmpty else { return [] }
+        if let held = project.track(track), held.kind == .instrument {
+            let limit = loop.map { room(on: held, in: project, over: $0) } ?? passes.count
+            let number = Names.number(after: "Take", taken: held.clips.map(\.name))
+            return midiCommands(newest(passes, room: limit), track: track, firstNumber: number)
+        }
+        let destination = TrackID()
+        let name = Names.unique(TakeRecovery.trackName, taken: project.tracks.map(\.name))
+        return [.addTrack(id: destination, name: name, kind: .instrument, index: nil)]
+            + midiCommands(newest(passes, room: TakeGroup.maximumTakes), track: destination, firstNumber: 1)
     }
 
     // MARK: - Room in the folder

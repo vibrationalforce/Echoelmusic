@@ -81,6 +81,56 @@ public final class AudioRing: @unchecked Sendable {
     }
 }
 
+/// One mono or stereo take. The disk writer drains the same even-sized ring throughout.
+/// Control arms only after the previous writer has closed. One graph callback produces samples.
+public final class SingleInputTake: Sendable {
+    public let ring: AudioRing
+    // 0 stopped, 1 ready, 2 receiving, 3 stopping, 4 short write in callback, 5 truncated.
+    private let state = Atomic<Int>(0)
+
+    public init(capacityFrames: Int) {
+        ring = AudioRing(capacity: Swift.max(1, Swift.min(capacityFrames, Int.max / 2)) * 2)
+    }
+
+    public var isStopped: Bool {
+        let value = state.load(ordering: .acquiring)
+        return value == 0 || value == 5
+    }
+    public var isTruncated: Bool { state.load(ordering: .acquiring) == 5 }
+
+    public func arm() {
+        guard isStopped else { return }
+        state.store(1, ordering: .releasing)
+    }
+
+    public func stop() {
+        while true {
+            let seen = state.load(ordering: .acquiring)
+            guard seen == 1 || seen == 2 else { return }
+            if state.compareExchange(expected: seen, desired: seen == 1 ? 0 : 3,
+                                     ordering: .acquiringAndReleasing).exchanged { return }
+        }
+    }
+
+    /// The callback must pair a successful begin with an end, including on early returns.
+    public func beginBlock() -> Bool {
+        guard state.load(ordering: .acquiring) == 1 else { return false }
+        return state.compareExchange(expected: 1, desired: 2, ordering: .acquiringAndReleasing).exchanged
+    }
+
+    /// Called only inside a block. Keep the contiguous prefix even if the disk catches up
+    /// between two pieces of the same block. Stereo writes always supply even counts.
+    public func write(_ source: UnsafePointer<Float>, count: Int) {
+        guard state.load(ordering: .relaxed) != 4 else { return }
+        if ring.write(source, count: count) < count { state.store(4, ordering: .releasing) }
+    }
+
+    public func endBlock() {
+        let result = state.compareExchange(expected: 2, desired: 1, ordering: .acquiringAndReleasing)
+        if !result.exchanged { state.store(result.original == 4 ? 5 : 0, ordering: .releasing) }
+    }
+}
+
 /// Where a recorded take belongs on the timeline.
 public enum RecordingPlacement {
     /// The take's first frame was captured while the playhead stood at output sample

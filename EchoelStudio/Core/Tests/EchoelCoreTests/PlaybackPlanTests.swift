@@ -81,6 +81,28 @@ final class PlaybackPlanTests: XCTestCase {
                                                  .control(number: 64, value: 127)])
     }
 
+    /// What a start or a loop in the middle needs: the last value of each, and only of those that came.
+    func testTheIndexNamesTheLastValueOfEveryControllerBeforeAnEvent() throws {
+        var (project, track) = try makeProject(notes: [Note(pitch: 60, start: 1_920, length: 480)], placementsAt: [0, bar])
+        let clip = try XCTUnwrap(project.track(track)?.clips.first?.id)
+        try Command.setControls(clip, [ControlChange(kind: .controller(number: 7), start: 0, value: 50),
+                                       ControlChange(kind: .controller(number: 7), start: 240, value: 60),
+                                       ControlChange(kind: .pitchBend, start: 480, value: 100)]).apply(to: &project)
+        let plan = try XCTUnwrap(PlaybackPlan(compiling: project).tracks.first)
+        func standing(at tick: Tick) -> [PlaybackPlan.NoteEvent.Kind] {
+            var found: [PlaybackPlan.NoteEvent.Kind] = []
+            plan.heldNotes.visitControls(before: PlaybackPlan.firstIndex(in: plan.events, atOrAfter: tick)) {
+                found.append(plan.events[$0].kind)
+            }
+            return found
+        }
+        XCTAssertEqual(standing(at: 0), [])
+        XCTAssertEqual(standing(at: 240), [.control(number: 7, value: 50)], "the value on the tick itself is still to come")
+        XCTAssertEqual(standing(at: 1_000), [.pitchBend(100), .control(number: 7, value: 60)])
+        XCTAssertEqual(standing(at: bar + 1), [.pitchBend(8_192), .control(number: 7, value: 50)],
+                       "the wheel is back at rest where the first placement ended")
+    }
+
     func testControllerChangesAreValidatedAtTheDoor() throws {
         var (project, _) = try makeProject(notes: [], placementsAt: [])
         let clip = try XCTUnwrap(project.tracks.first?.clips.first?.id)

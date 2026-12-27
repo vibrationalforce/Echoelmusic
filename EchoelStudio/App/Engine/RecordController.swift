@@ -59,6 +59,14 @@ final class RecordController {
     @ObservationIgnored private let documents: DocumentController
     @ObservationIgnored private let store: ProjectStore
 
+    /// Keep the capture rules even when the instrument or its media disappear before Stop.
+    private struct MIDISource {
+        let id: TrackID
+        let expressivePads: Bool
+        let hostedInstrument: Bool
+        let builtInSynth: Bool
+    }
+
     /// The take, from Record until the engine lets go of it — one value, so a running take is
     /// audio or MIDI, never both and never neither. It replaced a flag and three stored values
     /// that could disagree, and it names the moment that had no name: Stop was pressed, the
@@ -73,7 +81,7 @@ final class RecordController {
         /// clocks: its passes of the loop are counted from there. `latency` is the output latency
         /// in samples at its start, the output's measured offset included — read then, as an audio
         /// take's is, because headphones that drop out end the take with the next output current.
-        case midi(track: TrackID, start: LoopRecording.Moment, latency: Int64)
+        case midi(track: MIDISource, start: LoopRecording.Moment, latency: Int64, document: Int)
         /// Stopped; the engine writes the audio take's file out.
         case committing
     }
@@ -100,8 +108,9 @@ final class RecordController {
         engine.onPausedFromOutside = { [weak self] in
             self?.finishBioPan()
             self?.endMIDITake()
+            let pausedURL = self?.activeAudioURL
             Task {
-                await self?.stopRecording()
+                if let pausedURL, self?.activeAudioURL == pausedURL { await self?.stopRecording() }
                 await self?.inputOpensForUnseenSong()
             }
         }
@@ -214,10 +223,15 @@ final class RecordController {
         // MIDI take would outlive the core it was played on. Asked even while playing: a rebuild
         // that failed at the same rate leaves the transport playing over a stopped engine.
         guard engine.canPlay() else { return }
-        if store.project.track(track)?.kind == .instrument {
+        if let source = store.project.track(track), source.kind == .instrument {
             let start = engine.beginLoopCapture()
             engine.live.startCapture(keepingMPE: keepsMPEPerformance)
-            takePhase = .midi(track: track, start: start, latency: engine.outputLatencySamples)
+            let pads = VideoPadPlan.source(for: source, in: store.project) != nil
+                || WorldKit.isExpressive(track: source, in: store.project)
+            let input = MIDISource(id: track, expressivePads: pads, hostedInstrument: source.instrument.device == .plugin,
+                                   builtInSynth: source.instrument.device == .synth)
+            takePhase = .midi(track: input, start: start, latency: engine.outputLatencySamples,
+                              document: store.documentGeneration)
             beginLoopStatus()
             // Notes played during a count-in land on its downbeat: the playhead waits there.
             if !engine.isPlaying { engine.playForRecording() }
@@ -238,7 +252,9 @@ final class RecordController {
         do {
             let held = store.project.track(track)
             try engine.beginTake(url: file.url, channel: held?.input ?? 0,
-                                 stereo: held?.inputChannels == Track.maximumInputChannels, other: other)
+                                 stereo: held?.inputChannels == Track.maximumInputChannels, other: other) { [weak self] url in
+                self?.closeAtLimit(url)
+            }
         } catch {
             for lane in lanes { documents.discardEmptyTake(lane.file) }
             return
@@ -345,6 +361,12 @@ final class RecordController {
         }
     }
 
+    /// Bind a delayed pause to the file which was active at the time of the interruption.
+    private var activeAudioURL: URL? {
+        guard case .audio(let lanes) = takePhase else { return nil }
+        return lanes.first?.file.url
+    }
+
     func stopRecording() async {
         if let ended = await takeEnds() { await land(ended) }
     }
@@ -375,10 +397,31 @@ final class RecordController {
         }
         takePhase = .committing
         isLoopRecording = false
-        let closed = await engine.endTake()
-        // The engine let go of the take (`TakeLifecycle.finished`): Record may begin the next one.
-        // Nothing else leaves `committing`, so the phase is still it here.
-        takePhase = .none
+        return await closeAudio(lanes)
+    }
+
+    /// Claim the matching take before scheduling any work. A concurrent Stop can still pause
+    /// playback, but cannot close the same file again or interrupt a subsequent take.
+    private func closeAtLimit(_ url: URL) {
+        guard case .audio(let lanes) = takePhase, lanes.count == 1, lanes.first?.file.url == url else { return }
+        takePhase = .committing
+        isLoopRecording = false
+        Task { @MainActor in
+            if let ended = await closeAudio(lanes) { await land(ended) }
+            await inputOpensForUnseenSong()
+        }
+    }
+
+    private func closeAudio(_ lanes: [DocumentController.RecordingLane]) async -> EndedTake? {
+        defer { takePhase = .none }
+        let closed: RecordedTake?
+        do {
+            closed = try await engine.endTake()
+        } catch {
+            // A damaged or unfinalized header is no proof that a file is empty.
+            for lane in lanes { documents.takeAbandoned(lane.file) }
+            return nil
+        }
         guard let take = closed else {
             // Nothing to commit, so this take no longer holds the package (a rename waits while
             // a take runs).
@@ -409,9 +452,10 @@ final class RecordController {
             _ = engine.endLoopCapture()
         case .audio(let lanes):
             takePhase = .committing
-            _ = await engine.endTake()
-            takePhase = .none
-            for lane in lanes { documents.discardEmptyTake(lane.file) }
+            if let ended = await closeAudio(lanes) {
+                // Capture crossed the downbeat before cancellation took effect.
+                await land(ended)
+            }
         case .none, .committing:
             break
         case .bioPan:
@@ -434,14 +478,14 @@ final class RecordController {
     /// Ends a running MIDI take at once and commits it. Synchronous, so it reads the rate and the
     /// position of the core the take was played on.
     func endMIDITake() {
-        guard case .midi(let track, let start, let latency) = takePhase else { return }
+        guard case .midi(let track, let start, let latency, let document) = takePhase else { return }
         takePhase = .none
         isLoopRecording = false
         let events = engine.live.stopCapture()
         let loop = engine.endLoopCapture()
         // The graph is stopped during a rate change. Its count-in may still be waiting for
         // the first downbeat, in which case even keys touched during the clicks are discarded.
-        guard !engine.countsIn else { return }
+        guard !engine.countsIn, document == store.documentGeneration else { return }
         commitMIDI(events.events, original: events.performance, from: start, loop: loop, latency: latency, onto: track)
     }
 
@@ -451,37 +495,30 @@ final class RecordController {
     /// with the ones before it so the newest sounds — the whole loop record still one undo step,
     /// as one take always was (Loop record, `LoopRecording`).
     private func commitMIDI(_ captured: [LiveRouter.Captured], original: LiveRouter.OriginalRecordings?, from start: LoopRecording.Moment,
-                            loop: (wraps: [Int64], loop: Range<Tick>?, end: LoopRecording.Moment),
-                            latency: Int64, onto track: TrackID) {
-        guard let rate = engine.sampleRate, let held = store.project.track(track) else { return }
+                            loop: AudioEngine.MIDICaptureEnd, latency: Int64, onto held: MIDISource) {
+        guard let rate = engine.sampleRate else { return }
         let time = TimeConversion(tempoMap: engine.playedTempoMap(of: store.project), sampleRate: rate)
         let events = captured.map {
-            LoopRecording.Event(moment: LoopRecording.Moment(sample: $0.sample, played: $0.played),
+            LoopRecording.Event(moment: $0.moment,
                                 status: $0.status, data1: $0.data1, data2: $0.data2, owner: $0.owner,
                                 noteControl: $0.noteControl, source: $0.source)
         }
         // The bars of the meter the take was played in (a jam host's while following one).
         let meter = engine.playedMeterMap(of: store.project)
-        let expressivePads = VideoPadPlan.source(for: held, in: store.project) != nil
-            || WorldKit.isExpressive(track: held, in: store.project)
-        var passes = LoopRecording.midiPasses(events, from: start, to: loop.end, wraps: loop.wraps, loop: loop.loop,
-                                              latency: latency, time: time, meter: meter, videoPads: expressivePads,
-                                              hostedInstrument: held.instrument.device == .plugin,
-                                              builtInSynth: held.instrument.device == .synth)
+        let passes = LoopRecording.midiPasses(events, from: start, to: loop.end, wraps: loop.wraps, loop: loop.loop,
+                                              latency: latency, time: time, meter: meter, videoPads: held.expressivePads,
+                                              hostedInstrument: held.hostedInstrument,
+                                              builtInSynth: held.builtInSynth, history: loop.history)
         guard !passes.isEmpty else { return }
-        if passes.count > 1, let span = loop.loop {
-            passes = LoopRecording.newest(passes, room: LoopRecording.room(on: held, in: store.project, over: span))
-        }
-        // One above the track's highest take, never by count: after Take 1 and Take 3 comes Take 4.
-        let number = Names.number(after: "Take", taken: held.clips.map(\.name))
-        // A take over earlier ones joins them as a lane of their take folder and sounds over its
-        // span (Recovery 4); the earlier takes stay, to be comped. Over nothing it stays a clip.
-        let commands = LoopRecording.midiCommands(passes, track: track, firstNumber: number)
+        let commands = LoopRecording.midiCommands(passes, track: held.id, in: store.project, loop: loop.loop)
         let title = passes.count > 1 ? "Loop Record MIDI" : "Record MIDI"
         guard documents.attempt(commands, title: title) else { return }
         // One continuous original spans every pass. Associate it with the first retained clip.
-        if let original, case let .createClip(_, id, _, _) = commands.first {
-            documents.keepMPEPerformance(original, clip: id)
+        if let original {
+            for case let .createClip(_, id, _, _) in commands {
+                documents.keepMPEPerformance(original, clip: id)
+                break
+            }
         }
     }
 

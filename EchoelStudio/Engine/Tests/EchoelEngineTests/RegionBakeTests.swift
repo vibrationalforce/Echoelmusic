@@ -49,6 +49,61 @@ private final class Spread: HostedProcessor, @unchecked Sendable {
 }
 
 final class RegionBakeTests: XCTestCase {
+
+    func testPlacementRefusesMutedAndSoloedSourcesButKeepsPlainBaking() throws {
+        let (original, track, region, _) = try song()
+        XCTAssertNil(RegionBake.placementIssue(in: original, track: track, region: region))
+        for command in [Command.setMute(track, true), Command.setSolo(track, true)] {
+            var changed = original
+            try command.apply(to: &changed)
+            XCTAssertNotNil(RegionBake.placementIssue(in: changed, track: track, region: region))
+        }
+    }
+
+    func testPlacementProtectsAKeySignalUsedByAnotherTrack() throws {
+        var (project, track, region, _) = try song()
+        let other = try XCTUnwrap(project.tracks.last?.id)
+        let insert = InsertID()
+        try Command.addInsert(track: other, id: insert, plugin: StandardEffect.compressor.component,
+                              index: nil).apply(to: &project)
+        try Command.setInsertKeyInput(track: other, insert, key: other).apply(to: &project)
+        XCTAssertNil(RegionBake.placementIssue(in: project, track: track, region: region))
+        try Command.setInsertKeyInput(track: other, insert, key: track).apply(to: &project)
+        XCTAssertFalse(RegionBake.hearsAnotherTrack(project, track: track))
+        XCTAssertNotNil(RegionBake.placementIssue(in: project, track: track, region: region))
+        try Command.setInsertBypass(track: other, insert, true).apply(to: &project)
+        XCTAssertNotNil(RegionBake.placementIssue(in: project, track: track, region: region))
+        try Command.setInsertKeyInput(track: other, insert, key: nil).apply(to: &project)
+        XCTAssertNil(RegionBake.placementIssue(in: project, track: track, region: region))
+    }
+
+    func testPlacementRefusesEnabledModulationOnlyOnTheSourceTrack() throws {
+        var (project, track, region, _) = try song()
+        let other = try XCTUnwrap(project.tracks.last?.id)
+        let unrelated = ModulationRoute(source: .lfo1, target: .pan(other), depth: 0.5)
+        try Command.setModRoute(unrelated).apply(to: &project)
+        XCTAssertNil(RegionBake.placementIssue(in: project, track: track, region: region))
+        var route = ModulationRoute(source: .lfo1, target: .volume(track), depth: 0.5)
+        try Command.setModRoute(route).apply(to: &project)
+        XCTAssertNotNil(RegionBake.placementIssue(in: project, track: track, region: region))
+        route.enabled = false
+        try Command.setModRoute(route).apply(to: &project)
+        XCTAssertNil(RegionBake.placementIssue(in: project, track: track, region: region))
+    }
+
+    func testMovingTheWinningTakeCannotExposeItsHiddenSibling() throws {
+        var (project, track, region, _) = try song()
+        let first = try XCTUnwrap(project.track(track)?.regions.first)
+        let next = RegionID()
+        try Command.placeAudio(track: track, id: next, media: first.media, start: first.start).apply(to: &project)
+        try Command.foldTake(track: track, take: next.rawValue, group: TakeGroupID()).apply(to: &project)
+        let before = project
+        for member in [region, next] {
+            XCTAssertNotNil(RegionBake.placementIssue(in: project, track: track, region: member))
+        }
+        XCTAssertEqual(before, project)
+    }
+
     private let rate = 48_000.0
     private let file: [Float] = (0..<6_000).map { (index: Int) -> Float in
         Float(0.5 * sin(2 * Double.pi * 330 * Double(index) / 48_000))

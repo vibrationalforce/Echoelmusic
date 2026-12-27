@@ -46,6 +46,8 @@ final class LiveRouter: Sendable {
         var keys = LiveKeys()
         /// A pedal can span several tracks. Fold source IDs exactly as LiveKeys and the synth do.
         var pedalDown = [UInt64](repeating: 0, count: LiveKeys.sourceCapacity)
+        /// So can a wheel or the pressure.
+        var expression = LiveExpression()
     }
 
     /// Also what keeps the engine's live ring single-producer (`EngineCore.playLive`): the MIDI
@@ -56,9 +58,7 @@ final class LiveRouter: Sendable {
     /// A note, bend or controller as it was played while a MIDI take records: the output sample
     /// the engine had reached, and the message.
     struct Captured: Sendable {
-        let sample: Int64
-        /// `EngineCore.playedFrames` then: which pass of the loop it was played in (Loop record).
-        let played: Int64
+        let moment: LoopRecording.Moment
         let status: UInt8
         let data1: UInt8
         let data2: UInt8
@@ -210,7 +210,7 @@ final class LiveRouter: Sendable {
             default: return true
             }
             capture.withLock { events in
-                events?.append(Captured(sample: core.positionSample, played: core.playedFrames, status: 0, data1: held.pitch,
+                events?.append(Captured(moment: core.midiMoment, status: 0, data1: held.pitch,
                                         data2: 0, owner: owner, noteControl: control, source: source))
             }
             return true
@@ -269,16 +269,15 @@ final class LiveRouter: Sendable {
                 }
                 guard decided.slot != nil, kind == 0xB0 || kind == 0xE0 else { return }
             }
-            let sample = core.positionSample
-            let played = core.playedFrames
             capture.withLock { events in
                 guard events != nil else { return }
+                let moment = core.midiMoment
                 if isNote {
                     for note in decided.notes {
-                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner, source: source))
+                        events?.append(Captured(moment: moment, status: note.status, data1: note.pitch, data2: note.velocity, owner: noteOwner, source: source))
                     }
                 } else {
-                    events?.append(Captured(sample: sample, played: played, status: status, data1: data1, data2: data2, source: source))
+                    events?.append(Captured(moment: moment, status: status, data1: data1, data2: data2, source: source))
                 }
             }
         }
@@ -305,8 +304,7 @@ final class LiveRouter: Sendable {
     private func releaseKeys(disconnecting source: UInt8? = nil, _ next: (inout LiveKeys) -> LiveKeys.Output?) {
         target.withLock { (state: inout Target) in
             let core = state.core
-            let sample = core?.positionSample ?? 0
-            let played = core?.playedFrames ?? 0
+            let moment = core?.midiMoment ?? .init(sample: 0, played: 0)
             while let output = next(&state.keys) {
                 guard let core else { continue }
                 for note in output {
@@ -318,7 +316,7 @@ final class LiveRouter: Sendable {
                 capture.withLock { events in
                     guard events != nil else { return }
                     for note in output {
-                        events?.append(Captured(sample: sample, played: played, status: note.status, data1: note.pitch, data2: note.velocity, source: source ?? 0))
+                        events?.append(Captured(moment: moment, status: note.status, data1: note.pitch, data2: note.velocity, source: source ?? 0))
                     }
                 }
             }
@@ -326,10 +324,11 @@ final class LiveRouter: Sendable {
                 // A port can have left expression on several tracks. Order one reset after its
                 // releases and before any reconnect, even with no track in focus and no held key.
                 state.pedalDown[Int(source) % LiveKeys.sourceCapacity] = 0
+                state.expression.disconnect(source)
                 state.videoMonitor?.disconnect(source)
                 core?.disconnectLiveSource(source: source)
                 capture.withLock { events in
-                    events?.append(Captured(sample: sample, played: played, status: 0, data1: 0, data2: 0,
+                    events?.append(Captured(moment: moment, status: 0, data1: 0, data2: 0,
                                             noteControl: .videoPadDisconnect, source: source))
                 }
             }
@@ -365,7 +364,9 @@ final class LiveRouter: Sendable {
             state.pedalDown[index] = 0
             return (state.slot, others, LiveKeys.Output())
         }
-        guard let slot = state.slot else { return (nil, 0, LiveKeys.Output()) }
+        // The return of a wheel or of the pressure reaches the tracks it had moved before the played one changed.
+        let others = state.expression.others(source: source, status: status, data1, data2, slot: state.slot)
+        guard let slot = state.slot else { return (nil, others, LiveKeys.Output()) }
         switch kind {
         case 0x90:
             return (slot, 0, state.keys.press(source: source, channel: channel, key: data1, velocity: data2, slot: slot, owner: owner))
@@ -375,7 +376,7 @@ final class LiveRouter: Sendable {
         default:
             break
         }
-        return (slot, 0, LiveKeys.Output())
+        return (slot, others, LiveKeys.Output())
     }
 }
 
@@ -730,6 +731,8 @@ final class MIDIInput {
     /// While pairing: who was connected when the window opened, and whom the musician removed
     /// during it. Neither joins the contact list on the window's account.
     @ObservationIgnored private var pairingPassedOver: [NetworkMIDIAccess.Host] = []
+    /// The hosts connected when the network session last changed (`releaseKeysOfGoneHosts`).
+    @ObservationIgnored private var linkedHosts: [NetworkMIDIAccess.Host] = []
     private static let pairingSeconds = 60
     @ObservationIgnored private let log = Logger(subsystem: "com.echoelmusic.studio", category: "midi")
 
@@ -913,6 +916,11 @@ final class MIDIInput {
         if needsLock {
             needsLock = false
             if abs(gap * secondsPerTick) > PhaseLock.deadband { relock(by: gap, heard.samplesPerTick, at: now) }
+            return
+        }
+        // The sender moved to another tempo, and the song plays at it now: land on its beat.
+        if abs(given - tempo) < 0.01, follower.hasTurned(), abs(gap * secondsPerTick) > PhaseLock.turnThreshold {
+            relock(by: gap, heard.samplesPerTick, at: now)
             return
         }
         switch phase.correct(error: -gap * secondsPerTick) {
@@ -1208,9 +1216,25 @@ final class MIDIInput {
     /// Who is connected changed: the clock source may have come or gone, and while pairing the
     /// host that just connected joins the contact list.
     private func networkSessionChanged() {
+        releaseKeysOfGoneHosts()
         applyClockSource()
         if networkPairing { keepConnectedHosts(MIDINetworkSession.default(), passedOver: pairingPassedOver) }
         refreshNetworkHosts()
+    }
+
+    /// The network session is one source for all its hosts and stays when a host goes, so nothing else ends the keys
+    /// that host held. Which host held which key the packets do not say: another host's held keys end with them.
+    private func releaseKeysOfGoneHosts() {
+        let session = MIDINetworkSession.default()
+        let linked = session.connections().map { Self.accessHost($0.host) }
+        let gone = linkedHosts.contains { host in !linked.contains { $0.isSame(as: host) } }
+        linkedHosts = linked
+        let endpoint = session.sourceEndpoint()
+        guard gone, let number = connected[endpoint] else { return }
+        let original = originalSources[endpoint]
+        router.releaseSource(number, original: original)
+        // A take's original hears nothing more of a source that ended: not while another host still plays.
+        if linked.isEmpty, let original { router.endOriginalSource(original) }
     }
 
     /// Lets a connected host in from now on: it joins the contact list.
@@ -1232,6 +1256,7 @@ final class MIDIInput {
         for connection in session.connections() where Self.accessHost(connection.host).isSame(as: host) {
             _ = session.removeConnection(connection)
         }
+        releaseKeysOfGoneHosts()
         if networkPairing { pairingPassedOver.append(host) }
         refreshNetworkHosts()
     }

@@ -211,6 +211,8 @@ final class DocumentController {
     /// current settings into the song, which they keep to themselves until asked; without it a
     /// built-in effect's tweaks since the app last left the foreground were lost on a switch.
     @ObservationIgnored var beforeLeavingSong: (() -> Void)?
+    /// Synchronous, only after the store has accepted the new document. A refused open keeps its cue.
+    @ObservationIgnored var didOpenProject: (() -> Void)?
 
     /// Quiet time after an edit before the song is written.
     static let autosaveDelay: Duration = .seconds(2)
@@ -569,10 +571,21 @@ final class DocumentController {
 
     /// Save a reviewed portable take as a separate song before switching documents. A refusal
     /// to leave the current song keeps the new package in the user's library.
-    func importEarlierTake(_ take: LegacySharedTake) async throws {
+    func importEarlierTake(_ take: LegacySharedTake, canSwitch: @MainActor () -> Bool) async throws {
+        guard canSwitch(), !packageIsBusy else {
+            lastError = "Finish recording or saving before importing an earlier take. No new song was created."
+            return
+        }
+        let source = songsOpened
         let destination = library
         let url = try await Task.detached(priority: .userInitiated) { try take.save(in: destination) }.value
         refresh()
+        // The user can start a take or open another document while the copy is saved.
+        // Leave the completed copy in the library without interrupting the new session.
+        guard source == songsOpened, canSwitch(), !packageIsBusy else {
+            lastError = "The earlier take was saved to the library. Your current song stayed open."
+            return
+        }
         _ = open(url)
     }
 
@@ -584,6 +597,7 @@ final class DocumentController {
         guard mayLeaveSong(for: nil) else { return false }
         noteOpening(nil)
         store.open(project)
+        didOpenProject?()
         fileName.opened(named: project.name)
         moveSettled()
         currentURL = library.newURL(for: project.name)
@@ -651,6 +665,7 @@ final class DocumentController {
             let another = isUnwritten || awaitsFirstWriteAtFreeName
                 || currentURL.map { $0.standardizedFileURL.path != url.standardizedFileURL.path } ?? true
             store.open(project)
+            didOpenProject?()
             // The open song read again keeps a move it still owes: its document already carries
             // the new name, so taking that as the name it opened with would drop the move.
             if another {
@@ -1585,6 +1600,7 @@ final class DocumentController {
             notes.append("All stems were lowered together by " + amount
                          + " so none peaks above −1 dBTP; their balance is unchanged.")
         }
+        if let missing = MIDIFile.leftOut(of: project) { notes.append(missing) }
         lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
         keep = true
         return folder
@@ -2203,7 +2219,7 @@ final class DocumentController {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try MIDIFile.data(for: project).write(to: url, options: .atomic)
-            lastError = nil
+            lastError = MIDIFile.leftOut(of: project)
             return url
         } catch {
             log.error("MIDI export failed — \(error.localizedDescription, privacy: .private)")
@@ -3120,6 +3136,10 @@ final class DocumentController {
             lastError = "\(track.name) has no effect to bake."
             return
         }
+        if let issue = RegionBake.placementIssue(in: store.project, track: trackID, region: regionID) {
+            lastError = issue
+            return
+        }
         guard !RegionBake.hearsAnotherTrack(store.project, track: trackID) else {
             lastError = "Nothing was baked: an effect on \(track.name) has a key input from another track, and a bake cannot hear it."
             return
@@ -3132,8 +3152,13 @@ final class DocumentController {
             followRenamedSong()
         }
         let song = songsOpened
+        let beforeLoading = store.project
         await mediaLoaded(for: song)
         guard song == songsOpened else { return }
+        guard beforeLoading == store.project else {
+            lastError = "The song changed while loading. Please start Bake Effects again."
+            return
+        }
         plugins.store(into: store)
         let project = store.project
         let buffers = samples
@@ -3153,7 +3178,12 @@ final class DocumentController {
             lastError = "Nothing was baked: \(offline.missing.joined(separator: ", ")) could not load."
             return
         }
-        guard song == songsOpened, let target = newTakeTarget(fileExtension: "wav") else { return }
+        guard song == songsOpened else { return }
+        guard store.project == project else {
+            lastError = "The song changed before rendering. Please start Bake Effects again."
+            return
+        }
+        guard let target = newTakeTarget(fileExtension: "wav") else { return }
         let url = target.url
         let result: Result<(count: Int, channels: Int, buffer: SampleBuffer?), Error> = await Task.detached(priority: .userInitiated) {
             Result {
@@ -3181,6 +3211,14 @@ final class DocumentController {
                     ? "A plugin stopped rendering during the bake. Nothing was changed."
                     : "Could not bake the effects. Nothing was changed."
             }
+            return
+        }
+        // The offline render yielded to the editor. Only replace the region
+        // if the project still matches the rendered snapshot.
+        guard project == store.project else {
+            try? FileManager.default.removeItem(at: url)
+            takeAbandoned(target)
+            lastError = "The song changed during rendering. Your edit was kept. Please start Bake Effects again."
             return
         }
         defer { takeLanded(target.id) }
@@ -3494,12 +3532,13 @@ final class DocumentController {
             reads.append(read)
         }
         let before = store.project
-        guard reads[0].frames == reads[1].frames, reads[0].rate == reads[1].rate else {
+        let shared = Swift.min(reads[0].frames, reads[1].frames)
+        guard take.isCutShort || reads[0].frames == reads[1].frames, reads[0].rate == reads[1].rate else {
             lastError = "The two recorded files have different lengths or rates. Both files remain in the song's Media folder."
             return
         }
         let time = TimeConversion(tempoMap: take.tempoMap, sampleRate: take.sampleRate)
-        let passes = LoopRecording.audioPasses(frameCount: reads[0].frames, startSample: take.startSample,
+        let passes = LoopRecording.audioPasses(frameCount: shared, startSample: take.startSample,
                                               startPlayed: take.startPlayed, latency: take.latency, wraps: take.wraps,
                                               loop: take.loop, time: time, meter: before.meterMap)
         guard !passes.isEmpty else { return }
@@ -3987,7 +4026,9 @@ final class DocumentController {
     /// `.v2` since 2026-10-19: builds 10004–10006 ran without the App Group, found nothing and
     /// still marked the import done under the old name, so a device that ran them would never
     /// import once the group is back. The new name lets every such device look once more.
-    nonisolated private static let importedKey = "studio.importedEarlierSongs.v2"
+    /// `.v3` since 2026-12-27: builds up to 10107 left out every take saved without a song and brought
+    /// others over empty. Each device looks once more, and what it has already stays as it is.
+    nonisolated private static let importedKey = "studio.importedEarlierSongs.v3"
     /// The songs brought over or left out, by key. Rows of the earlier app's files were kept
     /// under another name until 2026-10-22; no build that shipped wrote either.
     nonisolated private static let importedSongsKey = "studio.importedEarlierSongKeys"
@@ -4077,9 +4118,14 @@ final class DocumentController {
         let library = read("Echoel/projects.json.json")
         guard timeline != nil || library != nil else { return (nil, complete) }
         let clips = clipsFile ?? Data("[]".utf8)
-        // The earlier app kept no song tempo; its locked tempo is the one the song was made at.
+        // The earlier app kept no song tempo; its locked tempo is the one the song was made at. Key,
+        // scale, concert pitch and tone system were settings of the app as well.
         let tempo = defaults.bool(forKey: "studio.lockBPM") ? defaults.double(forKey: "studio.lockedBPM") : Tempo.defaultBPM
-        return (LegacySong.Songs(timeline: timeline, clips: clips, tempo: tempo > 0 ? tempo : Tempo.defaultBPM,
+        let tonality = LegacySong.Tonality(keyRoot: defaults.object(forKey: "echoel.keyRoot") as? Int,
+                                           scale: defaults.string(forKey: "echoel.keyScale"),
+                                           concertPitch: defaults.object(forKey: "echoel.a4Hz") as? Double,
+                                           toneSystem: defaults.string(forKey: "toneSystemID"))
+        return (LegacySong.Songs(timeline: timeline, clips: clips, tempo: tempo > 0 ? tempo : Tempo.defaultBPM, tonality: tonality,
                                  library: library.map(LegacySong.libraryRows) ?? LegacySong.libraryRows(Data())), complete)
     }
 }

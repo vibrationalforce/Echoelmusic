@@ -4,6 +4,11 @@ import UniformTypeIdentifiers
 
 struct EarlierTakeImportView: View {
     @Environment(DocumentController.self) private var documents
+    @Environment(RecordController.self) private var recording
+    @Environment(AudioEngine.self) private var engine
+    private var canSwitch: Bool {
+        !recording.isRecording && !recording.isCommitting && !engine.liveSet.busy
+    }
     @Environment(\.dismiss) private var dismiss
     @State private var choosing = false
     @State private var busy = false
@@ -20,11 +25,14 @@ struct EarlierTakeImportView: View {
                 if let preview {
                     EchoelSection(preview.project.name) {
                         Text(preview.report).textSelection(.enabled)
+                        if !canSwitch || documents.packageIsBusy {
+                            Text("Finish recording or saving before opening another song.")
+                        }
                         Button("Save as New Studio Song") {
                             busy = true
                             Task {
                                 do {
-                                    try await documents.importEarlierTake(preview)
+                                    try await documents.importEarlierTake(preview) { canSwitch }
                                     dismiss()
                                 } catch {
                                     problem = error.localizedDescription
@@ -32,6 +40,7 @@ struct EarlierTakeImportView: View {
                                 busy = false
                             }
                         }
+                        .disabled(!canSwitch || documents.packageIsBusy)
                     }
                 }
                 if busy { ProgressView() }

@@ -13,6 +13,52 @@ final class RecordingTests: XCTestCase {
         return Array(out.prefix(n))
     }
 
+    private func append(_ values: [Float], to take: SingleInputTake) {
+        values.withUnsafeBufferPointer { data in
+            if let base = data.baseAddress { take.write(base, count: data.count) }
+        }
+    }
+
+    func testStopWaitsForAnAcceptedSingleTrackBlock() {
+        let take = SingleInputTake(capacityFrames: 2)
+        take.arm()
+        XCTAssertTrue(take.beginBlock())
+        take.stop()
+        take.stop()
+        XCTAssertFalse(take.isStopped)
+        append([1, 2, 3, 4], to: take)
+        take.endBlock()
+        XCTAssertTrue(take.isStopped)
+        XCTAssertFalse(take.isTruncated)
+        XCTAssertFalse(take.beginBlock())
+        XCTAssertEqual(read(take.ring, 8), [1, 2, 3, 4])
+    }
+
+    func testShortWriteEndsAtTheContiguousPrefixEvenIfSpaceReturns() {
+        for stopDuringOverflow in [false, true] {
+            let take = SingleInputTake(capacityFrames: 2)
+            take.arm()
+            XCTAssertTrue(take.beginBlock())
+            append([1, 2, 3, 4, 5, 6], to: take)
+            if stopDuringOverflow { take.stop() }
+            XCTAssertFalse(take.isStopped)
+            XCTAssertEqual(read(take.ring, 8), [1, 2, 3, 4])
+            append([7, 8], to: take)
+            take.endBlock()
+            XCTAssertTrue(take.isTruncated)
+            XCTAssertTrue(take.isStopped)
+            XCTAssertFalse(take.beginBlock())
+            XCTAssertEqual(read(take.ring, 8), [])
+            take.arm()
+            XCTAssertFalse(take.isTruncated)
+            XCTAssertTrue(take.beginBlock())
+            append([9], to: take)
+            take.endBlock()
+            take.stop()
+            XCTAssertEqual(read(take.ring, 8), [9])
+        }
+    }
+
     func testTheRingKeepsOrderAcrossTheWrap() {
         let ring = AudioRing(capacity: 5)
         XCTAssertEqual(write(ring, [1, 2, 3]), 3)

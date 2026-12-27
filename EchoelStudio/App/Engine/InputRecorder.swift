@@ -14,11 +14,10 @@ final class InputRecorder: @unchecked Sendable {
     let liveSetTap = LiveInputTap()
     /// The sink's negotiated width, before starting the engine can change the route.
     let connectedChannels: Int
-    let ring: AudioRing
+    let single: SingleInputTake
     /// Independent, opt-in input one. No reader ever takes samples from the disk writer.
     let voice: VoiceInputBuffer
     private let core: EngineCore
-    private let armed = Atomic<Bool>(false)
     private let start = Atomic<Int64>(-1)
     private let startPlayedFrames = Atomic<Int64>(-1)
     private let channel = Atomic<Int>(0)
@@ -39,7 +38,7 @@ final class InputRecorder: @unchecked Sendable {
         simultaneous = inputChannels >= 4 ? PairedInputTake(capacityFrames: Int(sampleRate * 2)) : nil
         self.core = core
         voice = VoiceInputBuffer(capacity: Int(sampleRate / 2))
-        ring = AudioRing(capacity: Int(Swift.max(sampleRate, 8_000) * 10) * 2)
+        single = SingleInputTake(capacityFrames: Int(Swift.max(sampleRate, 8_000) * 10))
         scratch = .allocate(capacity: Self.scratchFrames)
         scratch.initialize(repeating: 0, count: Self.scratchFrames)
     }
@@ -60,20 +59,22 @@ final class InputRecorder: @unchecked Sendable {
             simultaneous?.arm()
             groupEnabled.store(true, ordering: .releasing)
         } else {
-            armed.store(true, ordering: .releasing)
+            single.arm()
         }
     }
 
     /// Main thread: input after this is no longer recorded. Idempotent.
     func disarm() {
-        armed.store(false, ordering: .releasing)
+        single.stop()
         groupEnabled.store(false, ordering: .releasing)
         simultaneous?.stop()
     }
 
-    /// The output sample the playhead stood at when the take's first frame arrived; −1 before.
+    var truncatedSingle: Bool { secondChannel.load(ordering: .acquiring) < 0 && single.isTruncated }
+
     var truncatedGroup: Bool { secondChannel.load(ordering: .acquiring) >= 0 && simultaneous?.isTruncated == true }
 
+    /// The output sample the playhead stood at when the take's first frame arrived; −1 before.
     var startSample: Int64 { secondChannel.load(ordering: .acquiring) >= 0 ? simultaneous?.startSample ?? -1 : start.load(ordering: .acquiring) }
 
     /// `EngineCore.playedFrames` when the take's first frame arrived: the clock a loop's wraps are
@@ -131,7 +132,8 @@ final class InputRecorder: @unchecked Sendable {
                          skipping: lead, positionAfterBlock: core.positionSample, playedAfterBlock: core.playedFrames)
             return
         }
-        guard armed.load(ordering: .acquiring) else { return }
+        guard single.beginBlock() else { return }
+        defer { single.endBlock() }
         // While a count-in clicks nothing is recorded: the take starts on its downbeat.
         guard core.acceptsRecordedInput else { return }
         var lead = 0
@@ -156,7 +158,7 @@ final class InputRecorder: @unchecked Sendable {
         guard pair else {
             guard left.held > lead else { return }
             copy(left.data + lead * left.stride, lane: left.lane, stride: left.stride, held: left.held - lead) {
-                ring.write($0, count: $1)
+                single.write($0, count: $1)
             }
             return
         }
@@ -171,7 +173,7 @@ final class InputRecorder: @unchecked Sendable {
                 scratch[2 * i] = left.data[(done + i) * left.stride + left.lane]
                 scratch[2 * i + 1] = right.data[(done + i) * right.stride + right.lane]
             }
-            ring.write(scratch, count: 2 * n)
+            single.write(scratch, count: 2 * n)
             done += n
         }
     }
@@ -262,12 +264,13 @@ actor TakeWriter {
     /// empty for one input.
     private var woven: [Float]
     private let ring: AudioRing
-    private var frames = 0
+    /// Frames written so far; after a failed write, what the file holds.
+    private(set) var frames = 0
     /// A take may not outgrow what the song can load again: longer audio is never written, so
     /// the take ends at the limit instead of being refused whole when it is read back.
     private let maximumFrames: Int
 
-    /// Whether the take reached the length limit and later input was dropped.
+    /// True once the last permitted frame has been written, even on an exact fit.
     private(set) var reachedLimit = false
 
     init(url: URL, sampleRate: Double, channels: Int, ring: AudioRing, other: (URL, PairedInputTake)? = nil) throws {
@@ -296,7 +299,11 @@ actor TakeWriter {
     /// Writes whatever is waiting in the ring.
     func drain() throws {
         guard !writeFailed else { throw WriterError.writeFailed }
-        guard let file, let channelData = chunk.floatChannelData else { return }
+        guard !reachedLimit, let file else { return }
+        guard let channelData = chunk.floatChannelData else {
+            writeFailed = true
+            throw WriterError.writeFailed
+        }
         let data = channelData[0]
         let capacity = Int(chunk.frameCapacity)
         while true {
@@ -323,9 +330,9 @@ actor TakeWriter {
                 n = ring.read(into: data, count: capacity)
             }
             guard n > 0 else { return }
-            let kept = Swift.min(n, Swift.max(0, maximumFrames - frames))
-            if kept < n { reachedLimit = true }
-            guard kept > 0 else { continue }
+            let window = TakeLifecycle.WriteWindow(maximum: maximumFrames, written: frames, offered: n)
+            let kept = window.count
+            guard kept > 0 else { reachedLimit = true; return }
             chunk.frameLength = AVAudioFrameCount(kept)
             do {
                 if let otherFile {
@@ -347,14 +354,17 @@ actor TakeWriter {
                 throw error
             }
             frames += kept
+            if window.reachesLimit { reachedLimit = true; return }
         }
     }
 
     /// Writes the rest, closes the file and returns its length in frames.
     func finish() throws -> Int {
+        defer {
+            file = nil
+            otherFile = nil
+        }
         try drain()
-        file = nil
-        otherFile = nil
         return frames
     }
 }
@@ -380,4 +390,6 @@ struct RecordedTake: Sendable {
     /// `EngineCore.playedFrames` at each of its wraps. The take's passes are cut from them.
     let loop: Range<Tick>?
     let wraps: [Int64]
+    /// A write failed: the take is what the file held until then, and of two files one may hold a last piece more.
+    let isCutShort: Bool
 }

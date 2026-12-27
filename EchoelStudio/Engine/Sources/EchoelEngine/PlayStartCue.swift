@@ -11,7 +11,18 @@ public struct PlayStartCue: Equatable, Sendable {
     /// The cue, or nil when Play starts and Stop returns at bar 1.
     public private(set) var tick: Tick?
 
+    private var document: Int?
+
     public init() {}
+
+    /// Reset once per open, even without a cue. A late window notification must
+    /// leave a locate or Play in the new song alone.
+    public mutating func opened(document generation: Int) -> Bool {
+        guard document != generation else { return false }
+        document = generation
+        clear()
+        return true
+    }
 
     /// Puts the cue at `tick`, inside what a song holds.
     public mutating func set(_ tick: Tick) {

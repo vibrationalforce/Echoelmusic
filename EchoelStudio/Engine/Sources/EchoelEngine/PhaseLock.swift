@@ -18,6 +18,9 @@ public struct PhaseLock: Sendable {
     public static let deadband = 0.002
     /// Errors larger than this are a jump, not a drift.
     public static let relockThreshold = 0.08
+    /// What a change of tempo may leave between song and clock to be slid out. More is jumped over once the new tempo
+    /// stands (`ClockFollower.hasTurned`): a slide would leave the two apart for up to 40 seconds.
+    public static let turnThreshold = 0.005
     /// Most one correction moves. An audio region is read at the playhead, so every nudge is a
     /// skip of this size in it; half a millisecond is the most that stays unnoticed.
     public static let maximumNudge = 0.0005

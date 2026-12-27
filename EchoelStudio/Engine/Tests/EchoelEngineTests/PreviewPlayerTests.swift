@@ -265,4 +265,44 @@ final class PreviewPlayerTests: XCTestCase {
         XCTAssertEqual(start.frame, 0)
         XCTAssertGreaterThan(left.map { Swift.abs($0) }.max() ?? 0, 0, "and the take is heard while the song stands")
     }
+
+    func testAReplacedFileFadesOutInsteadOfBeingCut() throws {
+        let player = PreviewPlayer()
+        player.play(try constant(48_000))
+        let before = render(player, frames: 1_024)
+        XCTAssertEqual(before[1_000], PreviewPlayer.level, accuracy: 1e-5)
+        player.play(try constant(48_000, value: 0))          // another file of the song, silent at its start
+        let after = render(player, frames: 1_024)
+        var last = before[1_023], largest: Float = 0
+        for sample in after {
+            largest = Swift.max(largest, abs(sample - last))
+            last = sample
+        }
+        XCTAssertLessThan(largest, 0.01, "the file that sounded ramps down; a step of half scale is a click")
+        XCTAssertEqual(after[500], 0, "and is gone after it")
+        XCTAssertEqual(player.heldTakes, 1)
+    }
+
+    /// Tapping through a list, in blocks far shorter than the ramp: each file fades out before the next one but one
+    /// starts, no step anywhere, and none is kept once it is gone. The last one is shorter than the ramp itself.
+    func testFilesReplacedInQuickSuccessionNeitherClickNorStay() throws {
+        let player = PreviewPlayer()
+        var out: [Float] = [], numbers: [UInt64] = []
+        for file in [try constant(48_000), try constant(48_000, value: -1), try constant(48_000, value: 0.5), try constant(40)] {
+            numbers.append(player.play(file))
+            for _ in 0..<3 { out += render(player, frames: 32) }
+            XCTAssertLessThanOrEqual(player.heldTakes, 3, "the one that plays, the one that leaves, the one that waits")
+        }
+        for _ in 0..<40 { out += render(player, frames: 32) }
+        var last: Float = 0, largest: Float = 0
+        for sample in out {
+            largest = Swift.max(largest, abs(sample - last))
+            last = sample
+        }
+        XCTAssertLessThan(largest, 0.02)
+        XCTAssertEqual(last, 0)
+        XCTAssertEqual(player.heldTakes, 0, "every file is let go")
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertFalse(player.isPlaying(numbers[1]))
+    }
 }

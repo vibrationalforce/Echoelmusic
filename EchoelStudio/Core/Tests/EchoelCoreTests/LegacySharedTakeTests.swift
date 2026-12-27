@@ -201,4 +201,73 @@ final class LegacySharedTakeTests: XCTestCase {
         })
         for field in ["futureControl","future-scale","unknown-tuning","700"] { XCTAssertTrue(preview.report.contains(field)) }
     }
+
+    private func event(_ id: Int, _ pitch: Int, role: String = "lead", start: Int = 0, velocity: Double = 0.8) -> [String: Any] {
+        ["id": "00000000-0000-4000-8000-0000000000\(40 + id)", "pitch": pitch, "role": role, "startTick": start,
+         "lengthTicks": 480, "startStep": start / 120, "lengthSteps": 4, "velocity": velocity]
+    }
+
+    private func arranged(_ bars: [[[String: Any]]], sounding: [[String: Any]], loopBars: Int) throws -> LegacySharedTake {
+        let arrangement: [String: Any] = ["styleRaw": "Dub Techno", "bars": bars]
+        return try LegacySharedTake(data: modified {
+            $0["loopBars"] = loopBars
+            $0["notes"] = sounding
+            $0["rawTake"] = arrangement
+        })
+    }
+
+    func testATakeOfTwoBarsKeepsTheNotesOfItsSecondBar() throws {
+        // 10.79 saves the one sounding bar in `notes` and the whole arrangement, bar by bar, in `rawTake.bars`.
+        let take = try arranged([[event(1, 60)], [event(2, 67)]], sounding: [event(1, 60)], loopBars: 2)
+        let notes = take.project.tracks.flatMap { $0.clips.flatMap(\.notes) }.sorted { $0.start < $1.start }
+        XCTAssertEqual(notes.map(\.pitch), [60, 67])
+        XCTAssertEqual(notes.map(\.start), [0, 3_840])
+        XCTAssertEqual(take.project.tracks.first?.clips.first?.length, 7_680)
+        XCTAssertTrue(take.report.contains("Imported 2 notes on 1 role tracks."), take.report)
+        XCTAssertTrue(take.report.contains("The 2 composed bars follow one another"), take.report)
+    }
+
+    func testComposedBarsKeepTheLevelTheMixerGaveEachRole() throws {
+        // The bars are kept from before the mixer: here it halved the bass and left the lead alone.
+        let first = [event(1, 60, velocity: 0.8), event(2, 36, role: "bass", velocity: 0.8)]
+        let second = [event(3, 64, velocity: 0.4), event(4, 38, role: "bass", velocity: 1)]
+        let sounding = [event(3, 64, velocity: 0.4), event(4, 38, role: "bass", velocity: 0.5)]
+        let take = try arranged([first, second], sounding: sounding, loopBars: 2)
+        let velocities = Dictionary(uniqueKeysWithValues: take.project.tracks.flatMap { track in
+            track.clips.flatMap(\.notes).map { ($0.pitch, $0.velocity) }
+        })
+        XCTAssertEqual(velocities, [60: 101, 64: 50, 36: 50, 38: 63])
+    }
+
+    func testABarThatComesBackKeepsItsNotesUnderTheirOwnIdentities() throws {
+        // The composer writes a bar that returns with the ids it had: A A B A.
+        let a = [event(1, 60)], b = [event(2, 67)]
+        let take = try arranged([a, a, b, a], sounding: a, loopBars: 4)
+        let notes = try XCTUnwrap(take.project.tracks.first?.clips.first).notes.sorted { $0.start < $1.start }
+        XCTAssertEqual(notes.map(\.pitch), [60, 60, 67, 60])
+        XCTAssertEqual(notes.map(\.start), [0, 3_840, 7_680, 11_520])
+        XCTAssertEqual(Set(notes.map(\.id)).count, 4)
+        XCTAssertNoThrow(try take.project.validate())
+    }
+
+    func testATakeTheEarlierAppPlayedAsOneBarStaysThatBar() throws {
+        // One composed bar, or an empty first one: the earlier app opened the bar that sounded.
+        for bars in [[[event(2, 67)]], [[], [event(2, 67)]]] {
+            let take = try arranged(bars, sounding: [event(1, 60)], loopBars: 1)
+            XCTAssertEqual(take.project.tracks.flatMap { $0.clips.flatMap(\.notes) }.map(\.pitch), [60])
+            XCTAssertTrue(take.report.contains("rawTake"), "what is left out is named")
+        }
+        // Bars that cannot be read leave the bar that sounded.
+        let damaged = try LegacySharedTake(data: modified { $0["rawTake"] = ["styleRaw": "Dub Techno", "bars": "none"] })
+        let whole = try LegacySharedTake(data: Data(document.utf8))
+        XCTAssertEqual(damaged.project.tracks.map { $0.clips.map(\.notes) }, whole.project.tracks.map { $0.clips.map(\.notes) })
+    }
+
+    func testTheThreeScalesWithAnotherNameHereComeOver() throws {
+        for (earlier, here) in [("pentatonicMajor", Scale.majorPentatonic), ("pentatonicMinor", .minorPentatonic), ("bluesMinor", .blues)] {
+            let take = try LegacySharedTake(data: modified { $0["scaleRaw"] = earlier })
+            XCTAssertEqual(take.project.context.scale, here)
+            XCTAssertFalse(take.report.contains("Unmapped scale"))
+        }
+    }
 }

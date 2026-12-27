@@ -7,6 +7,15 @@
 /// Render thread only. Everything is allocated in `init`; every method is bit arithmetic on that
 /// storage, guarded by the slot's range, so the render thread calls them freely. No stored static.
 final class SoundingNotes {
+    /// A live port that moved a hosted unit's control last, without retaining the unit.
+    struct Writer {
+        var source: UInt8
+        var unit: ObjectIdentifier
+    }
+
+    /// What a hosted unit has only one of for all its ports, and what brings it back to rest.
+    enum HostedControl { case wheel, modulation, pressure }
+
     struct Slot {
         /// Pitches a live note-on put into the instrument and no live note-off has ended.
         var liveLow: UInt64 = 0
@@ -17,6 +26,10 @@ final class SoundingNotes {
         /// The sequencer sent a controller or a bend since the slot was last swept: its pedal or
         /// wheel may be off rest, and only all notes off puts them back.
         var sequencerMoved = false
+        /// The sequencer left the wheel off centre and nobody has moved it since.
+        var sequencerBent = false
+        /// The slot was swept, so what the song set there before the playhead is gone.
+        var owesControls = true
         /// The last live sustain pedal (controller 64) was down.
         var livePedal = false
         /// The synth has a shared pitch and modulation wheel. Each follows its last
@@ -24,14 +37,33 @@ final class SoundingNotes {
         var synthWheel: UInt8?
         var synthModulation: UInt8?
         var synthPedals: UInt8 = 0
-        /// A hosted unit receives all channels on a single wheel. Keep only the
-        /// most recent writer, without retaining the unit on the render thread.
-        var hostedWheel: (source: UInt8, unit: ObjectIdentifier)?
+        /// A hosted unit receives all channels on a single wheel, one modulation wheel and one
+        /// channel pressure. Keep only the most recent writer of each that is off rest.
+        var hostedWheel: Writer?
+        var hostedModulation: Writer?
+        var hostedPressure: Writer?
         /// The last live CC64 writer can be a different port from the wheel.
-        var hostedPedal: (source: UInt8, unit: ObjectIdentifier)?
+        var hostedPedal: Writer?
         /// A sequenced note ended while the live pedal was down: the instrument still holds it,
         /// parked under the pedal, although it is no longer owed.
         var parkedUnderPedal = false
+
+        subscript(_ control: HostedControl) -> Writer? {
+            get {
+                switch control {
+                case .wheel: hostedWheel
+                case .modulation: hostedModulation
+                case .pressure: hostedPressure
+                }
+            }
+            set {
+                switch control {
+                case .wheel: hostedWheel = newValue
+                case .modulation: hostedModulation = newValue
+                case .pressure: hostedPressure = newValue
+                }
+            }
+        }
     }
 
     private let slots: UnsafeMutablePointer<Slot>
@@ -136,26 +168,24 @@ final class SoundingNotes {
         return (lift, slots[slot].synthPedals != 0, wheel, modulation)
     }
 
-    func setHostedWheel(_ slot: Int, source: UInt8, unit: ObjectIdentifier) {
+    /// `writer` moved a control of the slot's hosted unit off rest; nil when it is at rest again,
+    /// or the sequencer took it over.
+    func setHosted(_ control: HostedControl, _ slot: Int, _ writer: Writer?) {
         guard slot >= 0, slot < count else { return }
-        slots[slot].hostedWheel = (source, unit)
+        slots[slot][control] = writer
     }
 
-    func clearHostedWheel(_ slot: Int) {
-        guard slot >= 0, slot < count else { return }
-        slots[slot].hostedWheel = nil
-    }
-
-    func releaseHostedWheel(_ slot: Int, source: UInt8, unit: ObjectIdentifier) -> Bool {
-        guard slot >= 0, slot < count, let wheel = slots[slot].hostedWheel,
-              wheel.source == source else { return false }
-        slots[slot].hostedWheel = nil
-        return wheel.unit == unit
+    /// Whether `source` left the control of this very unit off rest. It is let go of either way.
+    func releaseHosted(_ control: HostedControl, _ slot: Int, source: UInt8, unit: ObjectIdentifier) -> Bool {
+        guard slot >= 0, slot < count, let writer = slots[slot][control],
+              writer.source == source else { return false }
+        slots[slot][control] = nil
+        return writer.unit == unit
     }
 
     func setHostedPedal(_ slot: Int, source: UInt8, unit: ObjectIdentifier) {
         guard slot >= 0, slot < count else { return }
-        slots[slot].hostedPedal = (source, unit)
+        slots[slot].hostedPedal = Writer(source: source, unit: unit)
     }
 
     func releaseHostedPedal(_ slot: Int, source: UInt8, unit: ObjectIdentifier) -> Bool {
@@ -200,6 +230,30 @@ final class SoundingNotes {
         slots[slot].sequencerMoved = true
     }
 
+    /// Where the sequencer left the wheel. A live wheel takes it over: `false`.
+    func setSequencerBent(_ slot: Int, _ bent: Bool) {
+        guard slot >= 0, slot < count else { return }
+        slots[slot].sequencerBent = bent
+    }
+
+    func isSequencerBent(_ slot: Int) -> Bool {
+        slot >= 0 && slot < count && slots[slot].sequencerBent
+    }
+
+    /// Whether a sweep took the song's controllers since the last call, which settles it.
+    func takeOwedControls(_ slot: Int) -> Bool {
+        guard slot >= 0, slot < count, slots[slot].owesControls else { return false }
+        slots[slot].owesControls = false
+        return true
+    }
+
+    /// The song's controllers stand where the playhead has them. The next move puts them right
+    /// again by itself, so only a pedal it holds down still needs the sweep there.
+    func controlsRestored(_ slot: Int, pedalDown: Bool) {
+        guard slot >= 0, slot < count else { return }
+        slots[slot].sequencerMoved = pedalDown
+    }
+
     /// A video sampler can finish its clip bank without touching the live bank.
     func scoreReleased(_ slot: Int) {
         guard slot >= 0, slot < count else { return }
@@ -210,10 +264,16 @@ final class SoundingNotes {
     }
 
     /// All notes off reached the slot (or its devices were reset): nothing sounds there and
-    /// nothing is owed.
+    /// nothing is owed. A hosted unit may have been told only its keys' releases, and all notes off
+    /// leaves modulation and pressure where they are, so who moved those stays known until the port
+    /// brings them back or is lost.
     func swept(_ slot: Int) {
         guard slot >= 0, slot < count else { return }
-        slots[slot] = Slot()
+        var fresh = Slot()
+        fresh.hostedWheel = slots[slot].hostedWheel
+        fresh.hostedModulation = slots[slot].hostedModulation
+        fresh.hostedPressure = slots[slot].hostedPressure
+        slots[slot] = fresh
     }
 
     /// The pitches the sequencer still owes a note-off for, as two 64-bit words (0…63, 64…127).

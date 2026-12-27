@@ -437,8 +437,9 @@ public struct Sampler: Sendable {
     }
 
     /// Starts a note and names the voice it sounds on; nil when nothing starts (no sample, or
-    /// velocity 0).
-    public mutating func startNote(pitch: UInt8, velocity: UInt8) -> SamplerVoiceHandle? {
+    /// velocity 0). `key` is the one that was played where a root key moved it to `pitch`: the tone
+    /// system places the played key.
+    public mutating func startNote(pitch: UInt8, velocity: UInt8, key: UInt8? = nil) -> SamplerVoiceHandle? {
         guard let sample, velocity > 0 else { return nil }
         var increment = sample.sampleRate / Double(sampleRate)
         var from = 0, to = Int.max, backwards = false
@@ -451,7 +452,8 @@ public struct Sampler: Sendable {
             if tune != 0 { increment *= Double(exp2f(tune / 12)) }
             backwards = slices.reversed[pad] != 0
         } else {
-            increment *= temperament.ratio(of: Int(Swift.min(pitch, 127)), from: Int(sample.rootPitch))
+            increment *= temperament.ratio(of: Int(Swift.min(pitch, 127)), from: Int(sample.rootPitch),
+                                           placing: Int(key ?? pitch))
         }
         if activeVoiceCount == 0 { levelNow = Self.playable(patch.level) }
         nextOrder &+= 1

@@ -322,4 +322,133 @@ final class SessionQuarterQuantumTests: XCTestCase {
         XCTAssertNotNil(firstSound(render(core, frames: 1_024)))
         XCTAssertEqual(reports(core).map(\.state), [.queued, .playing, .queued, .stopped])
     }
+
+    func testDeletingAQueuedClipLeavesThePlayingClipsHeldNoteAlone() throws {
+        let track = TrackID(), pad = ClipID(), other = ClipID()
+        var project = Project(tempo: 120)
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: pad, name: "Pad", length: 4 * bar).apply(to: &project)
+        try Command.addNotes(pad, [Note(pitch: 60, start: 0, length: 4 * bar)]).apply(to: &project)
+        try Command.createClip(track: track, id: other, name: "Other", length: bar).apply(to: &project)
+        try Command.addNotes(other, [Note(pitch: 67, start: 0, length: 240)]).apply(to: &project)
+        let core = EngineCore(sampleRate: rate)
+        core.setClickEnabled(false)
+        var slots = SlotAssigner(capacity: core.slotCapacity)
+        var revisions = EventRevisions()                    // as AudioEngine.send numbers them
+        var generation: UInt64 = 0
+        func publish(_ song: Project) {
+            slots.update(for: song)
+            let plan = PlaybackPlan(compiling: song)
+            generation += 1
+            core.publish(EngineSnapshot(plan: plan, project: song, slots: slots.slots, sampleRate: rate,
+                                        generation: generation, revisions: revisions.update(for: plan)))
+        }
+        publish(project)
+        core.setNoteOut(slot: 0)
+        core.launch(slot: 0, .launch(pad))
+        core.play()
+        _ = render(core, frames: 4_096)                     // the pad sounds
+        core.launch(slot: 0, .launch(other))                // waits for bar 2
+        _ = render(core, frames: 512)
+        while core.noteOut.pop() != nil {}
+        try Command.deleteClip(other).apply(to: &project)   // Delete Clip Everywhere on the queued clip
+        publish(project)
+        _ = render(core, frames: 4_096)
+        XCTAssertNil(core.noteOut.pop(), "only the queued clip went: the pad that plays is held on")
+    }
+
+    func testReturningATrackThatIsAlreadyInTheArrangementLeavesItsHeldNotesAlone() throws {
+        let s = try song()
+        var project = s.project
+        let track = try XCTUnwrap(project.tracks.first?.id)
+        try Command.addNotes(s.clip, [Note(pitch: 67, start: 0, length: bar - 1)]).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: s.clip, start: 0).apply(to: &project)
+        let core = engine(for: project)
+        core.setNoteOut(slot: 0)
+        core.play()
+        _ = render(core, frames: 512)                       // nothing is launched; the long note is held
+        while core.noteOut.pop() != nil {}
+        core.launch(slot: 0, .backToArrangement)            // Return to Arrange in the layer's Clips menu
+        _ = render(core, frames: 4_096)
+        XCTAssertNil(core.noteOut.pop(), "the track already plays the arrangement: nothing is cut")
+    }
+
+    func testLocatingPastAQueuedLaunchPlaysNoneOfTheSkippedPasses() throws {
+        let s = try song()
+        let core = engine(for: s.project)
+        core.setNoteOut(slot: 0)
+        core.play()
+        _ = render(core, frames: 512)
+        core.launch(slot: 0, .launch(s.clip))               // waits for bar 2, sample 96 000
+        _ = render(core, frames: 512)
+        XCTAssertEqual(reports(core).map(\.tick), [bar])
+        while core.noteOut.pop() != nil {}
+        core.seek(toSample: 5 * 96_000)                     // the ruler's tap on bar 6
+        _ = render(core, frames: 256)
+        let events = Array(sequence(state: core.noteOut) { $0.pop() })
+        let attacks = events.filter { $0.status == 0x90 && $0.data2 > 0 }
+        XCTAssertLessThanOrEqual(attacks.count, 1, "one launch is one attack, not one per skipped bar")
+    }
+
+    func testAFourBarSessionClipPlaysAllItsBarsWhileAnEmptySongLoops() throws {
+        let track = TrackID(), clip = ClipID()
+        var project = Project(tempo: 120)
+        try Command.addTrack(id: track, name: "Synth", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: clip, name: "Four Bars", length: 4 * bar).apply(to: &project)
+        let notes = (0..<4).map { Note(pitch: 60 + $0, start: Tick($0) * bar, length: 240) }
+        try Command.addNotes(clip, notes).apply(to: &project)
+        // The loop as AudioEngine.send sets it while Loop is on, its default.
+        let songEnd = Swift.max(PlaybackPlan(compiling: project).songEnd, Arranging.placedEnd(of: project))
+        let core = engine(for: project)
+        core.setNoteOut(slot: 0)
+        core.setLoop(Arranging.songLoop(songEnd: songEnd, meter: project.meterMap), wholeSong: true)
+        core.launch(slot: 0, .launch(clip))
+        core.play()
+        _ = render(core, frames: 4 * 96_000)
+        let events = Array(sequence(state: core.noteOut) { $0.pop() })
+        let heard = events.filter { $0.status == 0x90 && $0.data2 > 0 }.map(\.data1)
+        XCTAssertEqual(heard, [60, 61, 62, 63], "each bar of the clip once")
+        XCTAssertEqual(reports(core).filter { $0.state == .playing }.map(\.tick), [0, -bar, -2 * bar, -3 * bar], "and the session view knows where it stands")
+    }
+
+    /// The song's own loop never restarts a clip; a region the musician chose does, as before.
+    func testAClipOfThreeBarsKeepsItsPlaceAcrossTheSongsLoop() throws {
+        let track = TrackID(), clip = ClipID()
+        var project = Project(tempo: 120)
+        try Command.addTrack(id: track, name: "Synth", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: clip, name: "Three Bars", length: 3 * bar).apply(to: &project)
+        try Command.addNotes(clip, (0..<3).map { Note(pitch: 60 + $0, start: Tick($0) * bar, length: bar + 0) }).apply(to: &project)
+        for (whole, expected) in [(true, [60, 61, 62, 60, 61, 62, 60, 61]), (false, [60, 61, 60, 61, 60, 61, 60, 61])] as [(Bool, [UInt8])] {
+            for frames in [512, 96_000, 1_024 * 7 + 3] {
+                let core = engine(for: project)
+                core.setNoteOut(slot: 0)
+                core.setLoop(0..<2 * bar, wholeSong: whole)
+                core.launch(slot: 0, .launch(clip))
+                core.play()
+                var left = 8 * 96_000
+                while left > 0 { let now = Swift.min(left, frames); _ = render(core, frames: now); left -= now }
+                let events = Array(sequence(state: core.noteOut) { $0.pop() })
+                XCTAssertEqual(events.filter { $0.status == 0x90 && $0.data2 > 0 }.map(\.data1), expected, "\(whole), \(frames)")
+            }
+        }
+    }
+
+    func testASwungClipOfAnOddNumberOfSixteenthsStartsItsNextPassOnTime() throws {
+        let track = TrackID(), clip = ClipID()
+        var project = Project(tempo: 120)
+        try Command.addTrack(id: track, name: "Synth", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: clip, name: "Three Sixteenths", length: 720).apply(to: &project)
+        try Command.addNotes(clip, [Note(pitch: 60, start: 0, length: 720)]).apply(to: &project)
+        try Command.setSwing(1).apply(to: &project)
+        let core = engine(for: project)
+        core.setNoteOut(slot: 0)
+        core.launch(slot: 0, .launch(clip))
+        core.play()
+        _ = render(core, frames: 18_000 - 100)
+        while core.noteOut.pop() != nil {}
+        _ = render(core, frames: 256)                       // the second pass begins 100 frames in
+        let events = Array(sequence(state: core.noteOut) { $0.pop() })
+        let attacks = events.filter { $0.status == 0x90 && $0.data2 > 0 }
+        XCTAssertEqual(attacks.map { Int($0.frame) }, [100])
+    }
 }

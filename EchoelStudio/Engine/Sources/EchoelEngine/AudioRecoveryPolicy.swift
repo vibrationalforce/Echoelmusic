@@ -46,13 +46,18 @@ public struct AudioRecoveryPolicy: Equatable, Sendable {
 
 /// Only ordinary playback can be resumed once after an interruption.
 public struct InterruptionPlayback: Sendable {
-    private var requested = false
+    private var requestedDocument: Int?
 
     public init() {}
-    public mutating func began(playing: Bool, recording: Bool) { requested = playing && !recording }
-    public mutating func ended(shouldResume: Bool) -> Bool {
-        defer { requested = false }
-        return requested && shouldResume
+
+    public mutating func began(playing: Bool, recording: Bool, document: Int = 0) {
+        requestedDocument = playing && !recording ? document : nil
+    }
+
+    /// An open, including a reload of the same URL, ends the old song's permission.
+    public mutating func ended(shouldResume: Bool, document: Int = 0) -> Bool {
+        defer { requestedDocument = nil }
+        return shouldResume && requestedDocument == document
     }
 }
 

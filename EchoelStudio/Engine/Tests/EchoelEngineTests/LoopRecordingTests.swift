@@ -8,6 +8,35 @@ import XCTest
 /// take folder, the newest sounding. One bar at 120 BPM is two seconds, 96 000 frames at 48 kHz; the
 /// loop the musician records over is four bars, 384 000 frames.
 final class LoopRecordingTests: XCTestCase {
+
+    func testOneBarHeldNoteEndsAtWrapWithOrWithoutRelease() throws {
+        for release in [false, true] {
+            var events = [note(60, at: 72_000, sample: 72_000, on: true)]
+            if release { events.append(note(60, at: 97_000, sample: 1_000, on: false)) }
+            let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+                to: .init(sample: 12_000, played: 108_000), wraps: [96_000], loop: 0..<bar,
+                latency: 0, time: time, meter: meter)
+            XCTAssertEqual(passes.count, 1)
+            let n = try XCTUnwrap(passes.first?.notes.first)
+            XCTAssertEqual(n.start, 2_880)
+            XCTAssertEqual(n.length, 960)
+        }
+    }
+
+    func testOneBarOverdubKeepsBothStrikesAcrossSeveralWraps() throws {
+        let events = [note(60, at: 72_000, sample: 72_000, on: true),
+                      note(60, at: 96_200, sample: 200, on: false),
+                      note(60, at: 198_000, sample: 6_000, on: true),
+                      note(60, at: 210_000, sample: 18_000, on: false)]
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+            to: .init(sample: 24_000, played: 216_000), wraps: [96_000, 192_000],
+            loop: 0..<bar, latency: 600, time: time, meter: meter)
+        XCTAssertEqual(passes.count, 1)
+        let notes = try XCTUnwrap(passes.first?.notes)
+        XCTAssertEqual(notes.map(\.start), [216, 2_856])
+        XCTAssertEqual(notes.map(\.length), [480, 968])
+    }
+
     private let rate = 48_000.0
     private let bar: Tick = 3_840
     private let barFrames = 96_000
@@ -261,6 +290,100 @@ final class LoopRecordingTests: XCTestCase {
     private func note(_ pitch: UInt8, at played: Int64, sample: Int64, on: Bool) -> LoopRecording.Event {
         LoopRecording.Event(moment: .init(sample: sample, played: played), status: on ? 0x90 : 0x80,
                             data1: pitch, data2: on ? 100 : 0)
+    }
+
+    private func snapshot(_ bpm: Double, generation: UInt64) -> EngineSnapshot {
+        let project = Project(tempo: bpm)
+        return EngineSnapshot(plan: PlaybackPlan(compiling: project), project: project, slots: [:],
+                              sampleRate: rate, generation: generation, samples: [:])
+    }
+
+    func testMIDITempoChangeKeepsEarlierAndLaterNotesOnTheirBeats() throws {
+        for bpm in [90.0, 140.0] {
+            let after = TimeConversion(bpm: bpm, sampleRate: rate)
+            var history = LoopRecording.TempoHistory()
+            history.record(snapshot(120, generation: 1))
+            history.record(snapshot(bpm, generation: 2))
+            func key(_ on: Bool, _ sample: Int64, generation: UInt64) -> LoopRecording.Event {
+                .init(moment: .init(sample: sample + 480, played: sample + 480, generation: generation),
+                      status: on ? 0x90 : 0x80, data1: 60, data2: on ? 100 : 0)
+            }
+            let events = [key(true, 192_000, generation: 1), key(false, 216_000, generation: 1),
+                          key(true, after.sample(at: 9_600) + 1, generation: 2),
+                          key(false, after.sample(at: 10_560) + 1, generation: 2)]
+            let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0, generation: 1),
+                to: .init(sample: 400_000, played: 400_000, generation: 2), wraps: [], loop: nil,
+                latency: 480, time: after, meter: meter, history: history)
+            let pass = try XCTUnwrap(passes.first)
+            XCTAssertEqual(pass.notes.map { pass.start + $0.start }, [7_680, 9_600])
+            XCTAssertEqual(pass.notes.map(\.length), [960, 960])
+        }
+    }
+
+    func testMIDIHeldAcrossTempoChangeAfterLoopWrap() throws {
+        var history = LoopRecording.TempoHistory()
+        history.record(snapshot(120, generation: 1))
+        history.record(snapshot(90, generation: 2))
+        // In the second pass, 120 to 90 BPM at beat 2.5. The key spans beats 2 to 3.
+        let down = LoopRecording.Event(moment: .init(sample: 24_000, played: 408_000, generation: 1),
+                                       status: 0x90, data1: 60, data2: 100)
+        let up = LoopRecording.Event(moment: .init(sample: 64_001, played: 436_001, generation: 2),
+                                     status: 0x80, data1: 60, data2: 0)
+        let passes = LoopRecording.midiPasses([down, up], from: .init(sample: 0, played: 0, generation: 1),
+            to: .init(sample: 96_000, played: 468_000, generation: 2), wraps: [384_000], loop: loop,
+            latency: 0, time: TimeConversion(bpm: 90, sampleRate: rate), meter: meter, history: history)
+        let note = try XCTUnwrap(passes.first?.notes.first)
+        XCTAssertEqual(note.start, 960)
+        XCTAssertEqual(note.length, 960)
+    }
+
+    func testMIDITimingFollowsRenderedSnapshotAcrossSkippedPublish() throws {
+        let core = EngineCore(sampleRate: rate)
+        var left = [Float](repeating: 0, count: 256)
+        var right = left
+        func render() { core.render(frameCount: 256, left: &left, right: &right) }
+        core.publish(snapshot(120, generation: 1))
+        core.play()
+        render()
+        core.beginMIDITiming()
+        core.publish(snapshot(140, generation: 2))
+        let pending = core.midiMoment
+        XCTAssertEqual(pending.generation, 1)
+        core.publish(snapshot(90, generation: 3))
+        render()
+        let current = core.midiMoment
+        XCTAssertEqual(current.generation, 3)
+        let history = try XCTUnwrap(core.endMIDITiming())
+        XCTAssertEqual(history.time(at: pending.generation), time)
+        XCTAssertEqual(history.time(at: current.generation), TimeConversion(bpm: 90, sampleRate: rate))
+        XCTAssertNil(core.endMIDITiming())
+    }
+
+    func testMIDIRecoveryAfterDeleteOrUndoIsOneUndoableEdit() async throws {
+        let passes = LoopRecording.midiPasses([note(60, at: 0, sample: 0, on: true)],
+            from: .init(sample: 0, played: 0), to: .init(sample: 24_000, played: 24_000),
+            wraps: [], loop: nil, latency: 0, time: time, meter: meter)
+        try await MainActor.run {
+            for undo in [true, false] {
+                let store = ProjectStore(project: Project(tempo: 120))
+                let id = TrackID()
+                try store.perform(.addTrack(id: id, name: "Keys", kind: .instrument, index: nil))
+                if undo { store.undo() } else { try store.perform(.removeTrack(id)) }
+                let before = store.project
+                let commands = LoopRecording.midiCommands(passes, track: id, in: before, loop: nil)
+                try store.perform(commands, title: "Record MIDI")
+                let saved = store.project
+                XCTAssertNil(saved.track(id))
+                let recovered = try XCTUnwrap(saved.tracks.last)
+                XCTAssertEqual(recovered.kind, .instrument)
+                XCTAssertEqual(recovered.clips.first?.notes.first?.pitch, 60)
+                XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(saved)), saved)
+                store.undo()
+                XCTAssertEqual(store.project, before)
+                store.redo()
+                XCTAssertEqual(store.project, saved)
+            }
+        }
     }
 
     func testMIDINotesLandInThePassTheyWerePlayedIn() throws {

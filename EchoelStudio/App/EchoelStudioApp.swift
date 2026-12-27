@@ -98,6 +98,8 @@ struct EchoelStudioApp: App {
         }
         // Play starts a fresh status line: the last export's loudness is no longer news.
         engine.onPlay = { [weak documents] in documents?.playStarted() }
+        // An interruption can end before a window observes the new document.
+        documents.didOpenProject = { [weak engine] in engine?.forgetCue() }
         // Opening another song saves this one first, with the plugins' settings in it.
         documents.beforeLeavingSong = { [weak store, weak engine, weak phoneMotion, weak recording] in
             guard let store, let engine else { return }

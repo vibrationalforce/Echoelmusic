@@ -178,6 +178,70 @@ final class MIDIFileTests: XCTestCase {
         XCTAssertEqual(MIDIFile.variableLength(0x0FFF_FFFF), [0xFF, 0xFF, 0xFF, 0x7F])
         XCTAssertEqual(MIDIFile.variableLength(.max), [0xFF, 0xFF, 0xFF, 0x7F], "clamped to the 28 bits the format holds")
     }
+
+    /// A note bent on its own has no message in a file with one channel per track. The file is written without the bend,
+    /// and the musician is told how many notes that concerns: those the arrangement plays bent, no others.
+    func testBendsOfSingleNotesAreNamedBecauseTheFileCannotHoldThem() throws {
+        var project = Project(tempo: 120)
+        let track = TrackID(), clip = ClipID(), waiting = ClipID()
+        let bend = [Note.PitchBend(offset: 0, value: 0x9000_0000)], rest = [Note.PitchBend(offset: 0, value: 0x8000_0000)]
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: clip, name: "Bent", length: bar).apply(to: &project)
+        try Command.createClip(track: track, id: waiting, name: "Unplaced", length: bar).apply(to: &project)
+        try Command.addNotes(waiting, [Note(pitch: 60, start: 0, length: 480, pitchBends: bend)]).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+        try Command.addNotes(clip, [Note(pitch: 60, start: 0, length: 480),
+                                    Note(pitch: 62, start: 480, length: 480, pitchBends: rest)]).apply(to: &project)
+        try Command.setControls(clip, [ControlChange(kind: .pitchBend, start: 0, value: 12_000)]).apply(to: &project)
+        XCTAssertNil(MIDIFile.leftOut(of: project), "the wheel bends the whole channel and is in the file")
+        try Command.addNotes(clip, [Note(pitch: 64, start: 960, length: 480, pitchBends: bend)]).apply(to: &project)
+        XCTAssertEqual(MIDIFile.leftOut(of: project)?.contains("one note"), true)
+        try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: bar).apply(to: &project)
+        XCTAssertEqual(MIDIFile.leftOut(of: project)?.contains("2 notes"), true, "played twice, missing twice")
+    }
+
+    /// A track's arpeggiator turns a held chord into single steps, in the song and in the audio export alike. The file
+    /// promises "the same notes the engine plays", so it holds those steps, not the held chord. In 7/8 the steps count
+    /// in the song's own bars, and a pattern over several octaves and a latched one are written as they sound.
+    func testTheFileHoldsTheStepsATracksArpeggiatorPlays() throws {
+        let quarter = MusicalTime.ticksPerQuarter
+        let patterns = [Arpeggio(rate: .sixteenth, order: .up, gate: 0.5),
+                        Arpeggio(rate: .eighth, order: .down, gate: 1, latch: true),
+                        Arpeggio(rate: .sixteenth, order: .up, octaves: 3, gate: 0.25)]
+        for (number, arpeggio) in patterns.enumerated() {
+            for signature in [TimeSignature.common, TimeSignature(7, 8)] {
+                var project = Project(tempo: 120, timeSignature: signature)
+                let track = TrackID(), clip = ClipID()
+                try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+                try Command.createClip(track: track, id: clip, name: "Chord", length: bar).apply(to: &project)
+                try Command.addNotes(clip, [60, 64, 67].map { Note(pitch: $0, start: 0, length: quarter) }).apply(to: &project)
+                try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+                try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 2 * bar).apply(to: &project)
+                try Command.setArpeggio(track, arpeggio).apply(to: &project)
+                let played = try XCTUnwrap(PlaybackPlan(compiling: project).tracks.first).events.compactMap { event -> String? in
+                    switch event.kind {
+                    case .noteOn(let velocity): "\(event.tick) on \(event.pitch) \(velocity)"
+                    case .noteOff: "\(event.tick) off \(event.pitch)"
+                    default: nil
+                    }
+                }
+                let written = try read(MIDIFile.data(for: project)).tracks[1].events.compactMap { event -> String? in
+                    switch event.bytes[0] & 0xF0 {
+                    case 0x90: "\(event.tick) on \(event.bytes[1]) \(event.bytes[2])"
+                    case 0x80: "\(event.tick) off \(event.bytes[1])"
+                    default: nil
+                    }
+                }
+                XCTAssertEqual(written, played, "pattern \(number) in \(signature)")
+                if number == 0, signature == .common {
+                    XCTAssertEqual(played.filter { $0.contains("on") }.prefix(4), ["0 on 60 100", "240 on 64 100", "480 on 67 100", "720 on 60 100"])
+                }
+                // One clip on its own keeps the chord: read back onto its track it is not played twice through the arpeggiator.
+                let alone = try read(XCTUnwrap(MIDIFile.data(forClip: clip, in: project))).tracks[0].events
+                XCTAssertEqual(alone.filter { $0.bytes[0] & 0xF0 == 0x90 }.map { $0.bytes[1] }, [60, 64, 67])
+            }
+        }
+    }
 }
 
 extension MIDIFileTests {
