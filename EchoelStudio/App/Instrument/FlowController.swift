@@ -93,7 +93,8 @@ final class FlowController {
         looksSinceWrite = 0
         engine.flowTempo = tempo
         publishShown()
-        DiagnosticLog.app.note("tempo: flow", [("tempo", tempo)])
+        // On a restart the saved tempo may still represent the previous pulse.
+        DiagnosticLog.app.note("tempo: flow")
         ticker?.cancel()
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {

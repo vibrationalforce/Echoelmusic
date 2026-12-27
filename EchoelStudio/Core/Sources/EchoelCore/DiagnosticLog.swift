@@ -91,7 +91,10 @@ public final class DiagnosticLog: @unchecked Sendable {
                      _ fields: [(StaticString, Double)] = []) -> String {
         var line = event.description
         if let reason { line += " (\(reason.description))" }
-        for (name, value) in fields { line += " \(name.description)=\(Self.number(value))" }
+        // The tempo retained after closing Flow can reveal a prior pulse.
+        if event.description != "tempo: flow" {
+            for (name, value) in fields { line += " \(name.description)=\(Self.number(value))" }
+        }
         let time = Self.timestamp(clock())
         lock.lock()
         defer { lock.unlock() }
@@ -142,11 +145,15 @@ public final class DiagnosticLog: @unchecked Sendable {
         return line
     }
 
-    /// The file as it stands: the run before, then the latest run.
+    /// The previous and current runs, redacting legacy Flow tempos even before begin().
     public func text() -> String {
         lock.lock()
         defer { lock.unlock() }
-        return (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        guard let data = try? Data(contentsOf: url) else { return "" }
+        let raw = String(decoding: data, as: UTF8.self)
+        guard raw.contains("  tempo: flow tempo=") else { return raw }
+        return raw.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { String(Self.redactedFlow($0)) }.joined(separator: "\n")
     }
 
     // MARK: - Under the lock
@@ -195,12 +202,18 @@ public final class DiagnosticLog: @unchecked Sendable {
         var kept: [Substring] = []
         var bytes = 0
         for line in text.split(separator: "\n", omittingEmptySubsequences: true).reversed() where isOwn(line) {
-            let size = line.utf8.count + 1
+            let safe = redactedFlow(line)
+            let size = safe.utf8.count + 1
             guard bytes + size <= budget else { break }
-            kept.append(line)
+            kept.append(safe)
             bytes += size
         }
         return kept.reversed().map { String($0) + "\n" }.joined()
+    }
+
+    private static func redactedFlow(_ line: Substring) -> Substring {
+        guard let match = line.range(of: "  tempo: flow tempo=") else { return line }
+        return line[..<line.index(match.lowerBound, offsetBy: "  tempo: flow".count)]
     }
 
     private static func isOwn(_ line: Substring) -> Bool {
