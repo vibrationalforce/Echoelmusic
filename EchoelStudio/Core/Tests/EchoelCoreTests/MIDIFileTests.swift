@@ -179,6 +179,27 @@ final class MIDIFileTests: XCTestCase {
         XCTAssertEqual(MIDIFile.variableLength(.max), [0xFF, 0xFF, 0xFF, 0x7F], "clamped to the 28 bits the format holds")
     }
 
+    /// A note bent on its own has no message in a file with one channel per track. The file is written without the bend,
+    /// and the musician is told how many notes that concerns: those the arrangement plays bent, no others.
+    func testBendsOfSingleNotesAreNamedBecauseTheFileCannotHoldThem() throws {
+        var project = Project(tempo: 120)
+        let track = TrackID(), clip = ClipID(), waiting = ClipID()
+        let bend = [Note.PitchBend(offset: 0, value: 0x9000_0000)], rest = [Note.PitchBend(offset: 0, value: 0x8000_0000)]
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &project)
+        try Command.createClip(track: track, id: clip, name: "Bent", length: bar).apply(to: &project)
+        try Command.createClip(track: track, id: waiting, name: "Unplaced", length: bar).apply(to: &project)
+        try Command.addNotes(waiting, [Note(pitch: 60, start: 0, length: 480, pitchBends: bend)]).apply(to: &project)
+        try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: 0).apply(to: &project)
+        try Command.addNotes(clip, [Note(pitch: 60, start: 0, length: 480),
+                                    Note(pitch: 62, start: 480, length: 480, pitchBends: rest)]).apply(to: &project)
+        try Command.setControls(clip, [ControlChange(kind: .pitchBend, start: 0, value: 12_000)]).apply(to: &project)
+        XCTAssertNil(MIDIFile.leftOut(of: project), "the wheel bends the whole channel and is in the file")
+        try Command.addNotes(clip, [Note(pitch: 64, start: 960, length: 480, pitchBends: bend)]).apply(to: &project)
+        XCTAssertEqual(MIDIFile.leftOut(of: project)?.contains("one note"), true)
+        try Command.placeClip(track: track, id: PlacementID(), clip: clip, start: bar).apply(to: &project)
+        XCTAssertEqual(MIDIFile.leftOut(of: project)?.contains("2 notes"), true, "played twice, missing twice")
+    }
+
     /// A track's arpeggiator turns a held chord into single steps, in the song and in the audio export alike. The file
     /// promises "the same notes the engine plays", so it holds those steps, not the held chord. In 7/8 the steps count
     /// in the song's own bars, and a pattern over several octaves and a latched one are written as they sound.

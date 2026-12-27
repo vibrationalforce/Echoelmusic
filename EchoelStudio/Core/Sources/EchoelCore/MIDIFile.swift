@@ -30,6 +30,22 @@ public enum MIDIFile {
         return out
     }
 
+    /// What the arrangement plays and the file cannot hold, as a line for the musician; nil when the file
+    /// holds all of it. Each track has one MIDI channel there, and a channel bends all its notes at once.
+    public static func leftOut(of project: Project) -> String? {
+        let meter = project.meterMap
+        let bent = project.tracks.filter { $0.kind == .instrument }.reduce(0) { count, track in
+            var intervals = PlaybackPlan.noteIntervals(of: track)
+            if let arpeggio = track.playingArpeggio { intervals = PlaybackPlan.arpeggiate(intervals, arpeggio, meter: meter) }
+            return count + intervals.filter { interval in
+                (interval.bends ?? []).contains { $0.value != 0x8000_0000 && $0.offset < interval.end - interval.start }
+            }.count
+        }
+        guard bent > 0 else { return nil }
+        return bent == 1 ? "The MIDI file holds one note without its own pitch bend, which stays in the song."
+            : "The MIDI file holds \(bent) notes without their own pitch bends, which stay in the song."
+    }
+
     /// Where the arrangement of `track` ends: with its last placed clip, and with a take only as far as
     /// the comp chooses it. A clip that only waits in the session plays nowhere.
     private static func end(of track: Track) -> Tick {

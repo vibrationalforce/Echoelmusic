@@ -1585,6 +1585,7 @@ final class DocumentController {
             notes.append("All stems were lowered together by " + amount
                          + " so none peaks above −1 dBTP; their balance is unchanged.")
         }
+        if let missing = MIDIFile.leftOut(of: project) { notes.append(missing) }
         lastError = notes.isEmpty ? nil : notes.joined(separator: " ")
         keep = true
         return folder
@@ -2203,7 +2204,7 @@ final class DocumentController {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try MIDIFile.data(for: project).write(to: url, options: .atomic)
-            lastError = nil
+            lastError = MIDIFile.leftOut(of: project)
             return url
         } catch {
             log.error("MIDI export failed — \(error.localizedDescription, privacy: .private)")
