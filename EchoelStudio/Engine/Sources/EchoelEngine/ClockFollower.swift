@@ -129,6 +129,16 @@ public struct ClockFollower: Sendable {
         return gap.remainder(dividingBy: Double(loop.upperBound - loop.lowerBound))
     }
 
+    /// Whether a buffer that was rendered with `samplesPerTick` plays at `tempo`. The engine takes a new tempo with
+    /// its next buffer, and a jump asked for now lands in that tempo too. Before such a buffer was heard, the gap to
+    /// the clock and the jump over it would be counted in the old tempo: a song at 100 BPM would land 65 ms off a
+    /// clock at 150, near enough to be slid into place for half a minute instead of being jumped again.
+    public static func plays(_ tempo: Double, samplesPerTick: Double, sampleRate: Double) -> Bool {
+        let expected = 60 * sampleRate / (tempo * Double(MusicalTime.ticksPerQuarter))
+        guard expected.isFinite, expected > 0 else { return false }
+        return Swift.abs(samplesPerTick - expected) <= expected * 0.001
+    }
+
     private mutating func pulse(at time: Double) {
         guard time.isFinite else { return }
         guard let last = lastPulse else { lastPulse = time; return }
