@@ -211,6 +211,8 @@ final class DocumentController {
     /// current settings into the song, which they keep to themselves until asked; without it a
     /// built-in effect's tweaks since the app last left the foreground were lost on a switch.
     @ObservationIgnored var beforeLeavingSong: (() -> Void)?
+    /// Synchronous, only after the store has accepted the new document. A refused open keeps its cue.
+    @ObservationIgnored var didOpenProject: (() -> Void)?
 
     /// Quiet time after an edit before the song is written.
     static let autosaveDelay: Duration = .seconds(2)
@@ -595,6 +597,7 @@ final class DocumentController {
         guard mayLeaveSong(for: nil) else { return false }
         noteOpening(nil)
         store.open(project)
+        didOpenProject?()
         fileName.opened(named: project.name)
         moveSettled()
         currentURL = library.newURL(for: project.name)
@@ -662,6 +665,7 @@ final class DocumentController {
             let another = isUnwritten || awaitsFirstWriteAtFreeName
                 || currentURL.map { $0.standardizedFileURL.path != url.standardizedFileURL.path } ?? true
             store.open(project)
+            didOpenProject?()
             // The open song read again keeps a move it still owes: its document already carries
             // the new name, so taking that as the name it opened with would drop the move.
             if another {

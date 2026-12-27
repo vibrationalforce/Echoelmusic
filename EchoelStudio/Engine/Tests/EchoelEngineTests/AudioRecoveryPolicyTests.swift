@@ -38,6 +38,20 @@ final class AudioRecoveryPolicyTests: XCTestCase {
         XCTAssertEqual(policy.failed(), AudioRecoveryPolicy.settle)
     }
 
+    func testResumeBelongsToTheInterruptedDocumentAndIsConsumedOnce() {
+        for mask in 0..<16 {
+            let playing = mask & 1 != 0
+            let recording = mask & 2 != 0
+            let allowed = mask & 4 != 0
+            let sameDocument = mask & 8 != 0
+            var state = InterruptionPlayback()
+            state.began(playing: playing, recording: recording, document: 0)
+            XCTAssertEqual(state.ended(shouldResume: allowed, document: sameDocument ? 0 : 1),
+                           playing && !recording && allowed && sameDocument, "mask \(mask)")
+            XCTAssertFalse(state.ended(shouldResume: true, document: 0))
+        }
+    }
+
     func testBackgroundActivityAndInterruptedPlayback() {
         for active in 0..<4 {
             XCTAssertTrue(AudioRecoveryPolicy.needsAudio(playing: active == 0, recording: active == 1,

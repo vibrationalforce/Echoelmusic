@@ -1071,6 +1071,13 @@ public final class EngineCore: @unchecked Sendable {
     /// The playhead in samples, for a small leaf view — never for a view body that hosts menus.
     public var positionSample: Int64 { position.load(ordering: .relaxed) }
 
+    /// After the graph stops, a rewind or locate can still be waiting for its
+    /// first render. Carry it across a rebuild without consuming the request.
+    public var positionForGraphRestore: Int64 {
+        let pending = seekRequest.load(ordering: .acquiring)
+        return pending >= 0 ? pending : positionSample
+    }
+
     /// Frames rendered while playing since the core was made. Never goes back: a seek and the
     /// loop's wrap move the playhead, not this. Any thread.
     public var playedFrames: Int64 { played.load(ordering: .acquiring) }

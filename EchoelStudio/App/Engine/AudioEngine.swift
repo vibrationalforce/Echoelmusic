@@ -651,6 +651,7 @@ final class AudioEngine {
                 switch type {
                 case .began:
                     let wasPlaying = self.isPlaying
+                    let document = self.documentGeneration()
                     let wasRecording = self.liveSet.busy || self.take != nil || self.hasRecordingIntent?() == true
                     self.liveSet.handle(.interruption, on: self, reason: "Audio interrupted.")
                     self.mpe.stopLiveThru()
@@ -658,9 +659,11 @@ final class AudioEngine {
                     self.invalidateVoiceReader()
                     self.step("engine: interruption began", [("buffers", self.renderedBuffers)])
                     self.pauseForAudioChange(self.isPlaying ? "Paused: a call, Siri or another app took the audio." : nil)
-                    self.interrupted.began(playing: wasPlaying, recording: wasRecording)
+                    self.interrupted.began(playing: wasPlaying, recording: wasRecording, document: document)
                 case .ended:
-                    let restart = self.interrupted.ended(shouldResume: options.contains(.shouldResume))
+                    let document = self.documentGeneration()
+                    let restart = self.interrupted.ended(shouldResume: options.contains(.shouldResume),
+                                                        document: document)
                     self.step("engine: interruption ended", [("buffers", self.renderedBuffers)])
                     if restart { self.play() }
                     else if options.contains(.shouldResume) { self.resume(after: "interruption ended") }
@@ -1390,7 +1393,8 @@ final class AudioEngine {
                     }
                     if let fresh = beforeRateChange?() { project = fresh }
                     resumeTick = project.map {
-                        TimeConversion(tempoMap: playing($0).tempoMap, sampleRate: old.sampleRate).tick(atSample: old.positionSample)
+                        TimeConversion(tempoMap: playing($0).tempoMap, sampleRate: old.sampleRate)
+                            .tick(atSample: old.positionForGraphRestore)
                     }
                 }
                 defer { if inputPosition == nil, let resumeTick { seek(toTick: resumeTick) } }
@@ -2163,8 +2167,10 @@ final class AudioEngine {
 
     /// Another song opened: Play starts and Stop returns at its bar 1 again.
     func forgetCue() {
-        discardInputPositionFromAnotherSong()
-        if cue.tick != nil { cue.clear() }
+        let document = documentGeneration()
+        guard cue.opened(document: document) else { return }
+        inputPosition = nil
+        stop()
     }
 
     private func discardInputPositionFromAnotherSong() {
@@ -2391,7 +2397,10 @@ final class AudioEngine {
     func playheadTick(in project: Project) -> Tick {
         guard let core else { return 0 }
         // The tempo the engine plays: an external clock's, not the song's, while following one.
-        let frame = inputPosition?.frame(at: core.sampleRate) ?? core.positionSample
+        // A second pause during a call must not restore the previous song's
+        // rendered frame while the rewind is waiting for audio to return.
+        let frame = inputPosition?.frame(at: core.sampleRate)
+            ?? (isPlaying || engine.isRunning ? core.positionSample : core.positionForGraphRestore)
         return TimeConversion(tempoMap: playing(project).tempoMap, sampleRate: core.sampleRate).tick(atSample: frame)
     }
 
