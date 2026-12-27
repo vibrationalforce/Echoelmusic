@@ -3137,8 +3137,13 @@ final class DocumentController {
             followRenamedSong()
         }
         let song = songsOpened
+        let beforeLoading = store.project
         await mediaLoaded(for: song)
         guard song == songsOpened else { return }
+        guard beforeLoading == store.project else {
+            lastError = "The song changed while loading. Please start Bake Effects again."
+            return
+        }
         plugins.store(into: store)
         let project = store.project
         let buffers = samples
@@ -3158,7 +3163,12 @@ final class DocumentController {
             lastError = "Nothing was baked: \(offline.missing.joined(separator: ", ")) could not load."
             return
         }
-        guard song == songsOpened, let target = newTakeTarget(fileExtension: "wav") else { return }
+        guard song == songsOpened else { return }
+        guard store.project == project else {
+            lastError = "The song changed before rendering. Please start Bake Effects again."
+            return
+        }
+        guard let target = newTakeTarget(fileExtension: "wav") else { return }
         let url = target.url
         let result: Result<(count: Int, channels: Int, buffer: SampleBuffer?), Error> = await Task.detached(priority: .userInitiated) {
             Result {
@@ -3186,6 +3196,14 @@ final class DocumentController {
                     ? "A plugin stopped rendering during the bake. Nothing was changed."
                     : "Could not bake the effects. Nothing was changed."
             }
+            return
+        }
+        // The offline render yielded to the editor. Only replace the region
+        // if the project still matches the rendered snapshot.
+        guard project == store.project else {
+            try? FileManager.default.removeItem(at: url)
+            takeAbandoned(target)
+            lastError = "The song changed during rendering. Your edit was kept. Please start Bake Effects again."
             return
         }
         defer { takeLanded(target.id) }
