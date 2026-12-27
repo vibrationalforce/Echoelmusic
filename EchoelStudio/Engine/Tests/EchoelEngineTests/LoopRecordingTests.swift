@@ -485,4 +485,20 @@ extension LoopRecordingTests {
         XCTAssertEqual(first.controls.last.map { $0.start + first.start }, 15_344)
         XCTAssertEqual(passes.last?.controls, [])
     }
+
+    func testATakeRecordedOverAFullTakeFolderStillReachesTheSong() throws {
+        var (project, track, first) = try audioSong(frameCount: barFrames)
+        for _ in 0..<TakeGroup.maximumTakes {
+            let take = RegionID()
+            try Command.placeAudio(track: track, id: take, media: first.id, start: 0).apply(to: &project)
+            try Command.foldTake(track: track, take: take.rawValue, group: TakeGroupID()).apply(to: &project)
+        }
+        XCTAssertEqual(project.track(track)?.takeGroups.first?.takes.count, TakeGroup.maximumTakes)
+        let again = MediaFile(name: "Take 65", path: "Media/take-65.caf", frameCount: barFrames, sampleRate: rate)
+        let passes = LoopRecording.audioPasses(frameCount: barFrames, startSample: 0, startPlayed: 0, latency: 0,
+                                               wraps: [], loop: nil, time: time, meter: meter)
+        let commands = LoopRecording.audioCommands(passes, tracks: [(track: track, media: again)], in: project, loop: nil)
+        XCTAssertNoThrow(try apply(commands, to: &project), "the take is refused whole")
+        XCTAssertTrue(project.tracks.contains { $0.regions.contains { $0.media == again.id } }, "the new take is in the song")
+    }
 }
