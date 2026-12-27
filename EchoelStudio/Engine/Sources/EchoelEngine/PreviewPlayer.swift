@@ -9,8 +9,8 @@ import Synchronization
 /// Threading, as `EngineCore`'s snapshots: the main thread decodes the file (off the render thread,
 /// before `play`), hands the take over through one atomic pointer and keeps every take alive until
 /// the render thread has said it no longer plays it; the render thread never allocates and never
-/// frees. A newer `play` replaces the take that sounds; `stop` fades it out over a few milliseconds
-/// instead of cutting it mid-waveform.
+/// frees. A newer `play` replaces the take that sounds, and `stop` ends it; either way it fades out
+/// over a few milliseconds instead of being cut mid-waveform.
 public final class PreviewPlayer: @unchecked Sendable {
     /// The level a file is heard at until the musician sets another: −6 dB, so a loud file over a
     /// playing song stays under the song.
@@ -36,9 +36,8 @@ public final class PreviewPlayer: @unchecked Sendable {
     private let pending = Atomic<UnsafeMutableRawPointer?>(nil)
     /// Takes up to this number are asked to stop.
     private let stopRequest = Atomic<UInt64>(0)
-    /// The newest take the render thread has taken.
-    private let acknowledged = Atomic<UInt64>(0)
-    /// The newest take the render thread has let go of: played to its end, stopped, or replaced.
+    /// The newest take the render thread has let go of, and every older one with it: played to its
+    /// end, stopped, or replaced and faded out.
     private let released = Atomic<UInt64>(0)
     // Odd tokens reserve the shared output for a program stream. The stream tap
     // drops any block from before the first full, timestamped render without preview.
@@ -71,6 +70,11 @@ public final class PreviewPlayer: @unchecked Sendable {
     /// Where the take ends in its own frames: its length, or a stop's fade-out.
     private var end: Double = 0
     private var stopping = false
+    /// The take `current` replaced, until it has faded out; its position and end as above. A newer
+    /// take waits that long, so there are never more than two.
+    private var leaving: Take?
+    private var leavingElapsed: Int64 = 0
+    private var leavingEnd: Double = 0
 
     public init() {}
 
@@ -195,10 +199,9 @@ public final class PreviewPlayer: @unchecked Sendable {
 
     private func prune() {
         let done = released.load(ordering: .acquiring)
-        let taken = acknowledged.load(ordering: .acquiring)
-        // The render thread reaches the take it acknowledged until it releases it, and a newer one
-        // waiting in `pending`; nothing older.
-        held.removeAll { $0.number <= done || $0.number < taken }
+        // The render thread reaches the take that plays and the one it replaced until it releases
+        // them, and a newer one waiting in `pending`; nothing older.
+        held.removeAll { $0.number <= done }
     }
 
     // MARK: - Render thread
@@ -209,23 +212,27 @@ public final class PreviewPlayer: @unchecked Sendable {
     /// `left` and `right` start at; a take that starts here records both (`start(of:)`).
     public func render(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int,
                        outputRate: Double, hostTime: UInt64 = 0, offset: Int = 0) {
-        if let pointer = pending.exchange(nil, ordering: .acquiringAndReleasing) {
+        guard frames > 0, outputRate.isFinite, outputRate > 0 else { return }
+        if leaving == nil, let pointer = pending.exchange(nil, ordering: .acquiringAndReleasing) {
+            if let replaced = current {
+                let rate = replaced.buffer.sampleRate
+                leavingElapsed = elapsed
+                leavingEnd = Swift.min(end, Double(elapsed) * rate / outputRate + Self.fadeSeconds * rate)
+            }
+            leaving = current
             let take = Unmanaged<Take>.fromOpaque(pointer).takeUnretainedValue()
-            let replaced = current?.number
             current = take
             elapsed = 0
             end = Double(take.buffer.frameCount)
             stopping = false
-            acknowledged.store(take.number, ordering: .releasing)
-            if let replaced { released.store(replaced, ordering: .releasing) }
         }
-        guard frames > 0, outputRate.isFinite, outputRate > 0 else { return }
         let token = programRequest.load(ordering: .acquiring)
         let reserved = token & 1 == 1
         if reserved || (current?.number ?? .max) <= discardThrough.load(ordering: .acquiring) {
             // Clear the render reference before the control thread may prune its held reference.
-            let discarded = current?.number
+            let discarded = current?.number ?? leaving?.number
             current = nil
+            leaving = nil
             if let discarded { released.store(discarded, ordering: .releasing) }
             // A reservation that begins in a later chunk can't certify the earlier
             // frames in that render call. Wait until a full call begins muted.
@@ -236,6 +243,19 @@ public final class PreviewPlayer: @unchecked Sendable {
             return
         }
         var ended: UInt64 = 0
+        if let take = leaving {
+            let buffer = take.buffer
+            let step = buffer.sampleRate / outputRate
+            buffer.add(intoLeft: left, right: right, count: frames, elapsed: leavingElapsed, step: step, offset: 0,
+                       length: leavingEnd, fade: Self.fadeSeconds * buffer.sampleRate, envelope: RegionEnvelope(gain: gain))
+            leavingElapsed += Int64(frames)
+            if Double(leavingElapsed) * step >= leavingEnd { ended = take.number }
+        }
+        if ended > 0 {
+            leaving = nil
+            released.store(ended, ordering: .releasing)
+            ended = 0
+        }
         if let take = current {
             let buffer = take.buffer
             let step = buffer.sampleRate / outputRate
@@ -257,7 +277,8 @@ public final class PreviewPlayer: @unchecked Sendable {
         // thread's `held` with the last reference, and only `released` lets `prune` drop it there:
         // published while a local still held the take, the main thread could let go first and the
         // last release, with the buffer's `free`, would fall on this thread.
-        guard ended > 0 else { return }
+        // `released` speaks for every older take too, so one that ends first waits for the other.
+        guard ended > 0, leaving == nil else { return }
         current = nil
         released.store(ended, ordering: .releasing)
     }
