@@ -731,6 +731,8 @@ final class MIDIInput {
     /// While pairing: who was connected when the window opened, and whom the musician removed
     /// during it. Neither joins the contact list on the window's account.
     @ObservationIgnored private var pairingPassedOver: [NetworkMIDIAccess.Host] = []
+    /// The hosts connected when the network session last changed (`releaseKeysOfGoneHosts`).
+    @ObservationIgnored private var linkedHosts: [NetworkMIDIAccess.Host] = []
     private static let pairingSeconds = 60
     @ObservationIgnored private let log = Logger(subsystem: "com.echoelmusic.studio", category: "midi")
 
@@ -1214,9 +1216,25 @@ final class MIDIInput {
     /// Who is connected changed: the clock source may have come or gone, and while pairing the
     /// host that just connected joins the contact list.
     private func networkSessionChanged() {
+        releaseKeysOfGoneHosts()
         applyClockSource()
         if networkPairing { keepConnectedHosts(MIDINetworkSession.default(), passedOver: pairingPassedOver) }
         refreshNetworkHosts()
+    }
+
+    /// The network session is one source for all its hosts and stays when a host goes, so nothing else ends the keys
+    /// that host held. Which host held which key the packets do not say: another host's held keys end with them.
+    private func releaseKeysOfGoneHosts() {
+        let session = MIDINetworkSession.default()
+        let linked = session.connections().map { Self.accessHost($0.host) }
+        let gone = linkedHosts.contains { host in !linked.contains { $0.isSame(as: host) } }
+        linkedHosts = linked
+        let endpoint = session.sourceEndpoint()
+        guard gone, let number = connected[endpoint] else { return }
+        let original = originalSources[endpoint]
+        router.releaseSource(number, original: original)
+        // A take's original hears nothing more of a source that ended: not while another host still plays.
+        if linked.isEmpty, let original { router.endOriginalSource(original) }
     }
 
     /// Lets a connected host in from now on: it joins the contact list.
@@ -1238,6 +1256,7 @@ final class MIDIInput {
         for connection in session.connections() where Self.accessHost(connection.host).isSame(as: host) {
             _ = session.removeConnection(connection)
         }
+        releaseKeysOfGoneHosts()
         if networkPairing { pairingPassedOver.append(host) }
         refreshNetworkHosts()
     }
