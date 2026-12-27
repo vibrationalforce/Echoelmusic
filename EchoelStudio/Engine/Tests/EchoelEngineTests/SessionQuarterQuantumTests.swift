@@ -372,4 +372,21 @@ final class SessionQuarterQuantumTests: XCTestCase {
         _ = render(core, frames: 4_096)
         XCTAssertNil(core.noteOut.pop(), "the track already plays the arrangement: nothing is cut")
     }
+
+    func testLocatingPastAQueuedLaunchPlaysNoneOfTheSkippedPasses() throws {
+        let s = try song()
+        let core = engine(for: s.project)
+        core.setNoteOut(slot: 0)
+        core.play()
+        _ = render(core, frames: 512)
+        core.launch(slot: 0, .launch(s.clip))               // waits for bar 2, sample 96 000
+        _ = render(core, frames: 512)
+        XCTAssertEqual(reports(core).map(\.tick), [bar])
+        while core.noteOut.pop() != nil {}
+        core.seek(toSample: 5 * 96_000)                     // the ruler's tap on bar 6
+        _ = render(core, frames: 256)
+        let events = Array(sequence(state: core.noteOut) { $0.pop() })
+        let attacks = events.filter { $0.status == 0x90 && $0.data2 > 0 }
+        XCTAssertLessThanOrEqual(attacks.count, 1, "one launch is one attack, not one per skipped bar")
+    }
 }

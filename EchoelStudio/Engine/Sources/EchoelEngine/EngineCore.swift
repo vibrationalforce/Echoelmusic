@@ -1219,6 +1219,7 @@ public final class EngineCore: @unchecked Sendable {
         // although Stop has already sent the playhead home.
         let heardAt = playhead
         var seek = roomy ? seekRequest.exchange(-1, ordering: .acquiringAndReleasing) : -1
+        let located = seek >= 0
         let jump = roomy ? jumpRequest.exchange(0, ordering: .relaxed) : 0
         if seek < 0, jump != 0 { seek = Swift.max(0, playhead + jump) }
         // A manual seek wins. A sample offset from a previous tempo map is stale.
@@ -1241,6 +1242,7 @@ public final class EngineCore: @unchecked Sendable {
         if seek >= 0 {
             playhead = seek
             position.store(seek, ordering: .relaxed)
+            if located, transportAsked, let snapshot = current?.snapshot { requeueLaunches(snapshot) }
             // While the song plays on, a key held live sounds through the move; at rest (a locate,
             // the second Stop, Stop to a cue) everything ends as before.
             if wasPlaying && transportAsked { releaseNotesAfterMove(wrapping: wrapping) } else { releaseAllNotes() }
@@ -1803,6 +1805,17 @@ public final class EngineCore: @unchecked Sendable {
         }
         session.pending = .none
         sessions[slot] = session
+    }
+
+    /// The musician went somewhere else in the song: what waits for a bar takes the next one from
+    /// there. One already passed would come at once with every pass of the clip that was skipped,
+    /// one left far ahead would wait for it. A jump onto a clock is a few milliseconds and keeps it.
+    private func requeueLaunches(_ snapshot: EngineSnapshot) {
+        let tick = boundary(after: snapshot.time.tick(atSample: playhead), snapshot)
+        for slot in 0..<slotCapacity where !sessions[slot].isIdle && sessions[slot].pendingTick != tick {
+            sessions[slot].pendingTick = tick
+            if case .launch(let clip) = sessions[slot].pending { report(slot, clip, .queued, at: tick) }
+        }
     }
 
     /// The first launch boundary at or after `tick` that has not yet been played.
