@@ -569,10 +569,21 @@ final class DocumentController {
 
     /// Save a reviewed portable take as a separate song before switching documents. A refusal
     /// to leave the current song keeps the new package in the user's library.
-    func importEarlierTake(_ take: LegacySharedTake) async throws {
+    func importEarlierTake(_ take: LegacySharedTake, canSwitch: @MainActor () -> Bool) async throws {
+        guard canSwitch(), !packageIsBusy else {
+            lastError = "Finish recording or saving before importing an earlier take. No new song was created."
+            return
+        }
+        let source = songsOpened
         let destination = library
         let url = try await Task.detached(priority: .userInitiated) { try take.save(in: destination) }.value
         refresh()
+        // The user can start a take or open another document while the copy is saved.
+        // Leave the completed copy in the library without interrupting the new session.
+        guard source == songsOpened, canSwitch(), !packageIsBusy else {
+            lastError = "The earlier take was saved to the library. Your current song stayed open."
+            return
+        }
         _ = open(url)
     }
 
