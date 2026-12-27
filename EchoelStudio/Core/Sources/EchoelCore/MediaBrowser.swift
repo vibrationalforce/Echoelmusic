@@ -216,6 +216,14 @@ public enum MediaBrowser {
         return found
     }
 
+    /// The region that says how the song plays the file `media` in time: one that follows the song's
+    /// tempo before one that does not. Nil when the song states no one tempo for the file.
+    private static func warped(_ media: MediaID, in project: Project) -> AudioRegion? {
+        guard let bpm = tempo(of: media, in: project) else { return nil }
+        let regions = project.tracks.filter { $0.kind == .audio }.flatMap(\.regions).filter { $0.media == media && $0.nativeBPM == bpm }
+        return regions.first { $0.followsTempo == true } ?? regions.first
+    }
+
     // MARK: - Filter, search, sort
 
     /// The items of `kind` (all with nil) whose name holds every word of `query`, ignoring case and
@@ -369,8 +377,8 @@ public enum MediaBrowser {
     }
 
     /// The commands that put the open song's file `media` at `destination` — the same commands the
-    /// imports send, without the `addMedia`, since the file is in the song already. One undo step
-    /// when performed together. `newTrack` is the id a new video track takes. `rootKey`, for the
+    /// imports send, without the `addMedia`, since the file is in the song already. A loop the song
+    /// plays in its own time does so where it is placed again. One undo step when performed together. `newTrack` is the id a new video track takes. `rootKey`, for the
     /// sampler only, is the key that plays the file at its own speed — the note the browser measured,
     /// set when the musician chose it; it joins the same undo step.
     public static func commands(placing media: MediaID, on destination: Destination, in project: Project,
@@ -384,7 +392,10 @@ public enum MediaBrowser {
         case let .track(id, start):
             guard file.kind == .audio else { throw PlacementError.wrongKind }
             try track(id, .audio)
-            return [.placeAudio(track: id, id: region, media: media, start: start)]
+            let place = Command.placeAudio(track: id, id: region, media: media, start: start)
+            guard let like = warped(media, in: project), let bpm = like.nativeBPM else { return [place] }
+            return [place, .setRegionWarp(track: id, region, nativeBPM: bpm, followsTempo: like.followsTempo == true),
+                    .setRegionWarpMode(track: id, region, mode: like.warpMode)]
         case .sampler(let id):
             guard file.kind == .audio else { throw PlacementError.wrongKind }
             try track(id, .instrument)
