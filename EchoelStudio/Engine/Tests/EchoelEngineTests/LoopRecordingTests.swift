@@ -8,6 +8,35 @@ import XCTest
 /// take folder, the newest sounding. One bar at 120 BPM is two seconds, 96 000 frames at 48 kHz; the
 /// loop the musician records over is four bars, 384 000 frames.
 final class LoopRecordingTests: XCTestCase {
+
+    func testOneBarHeldNoteEndsAtWrapWithOrWithoutRelease() throws {
+        for release in [false, true] {
+            var events = [note(60, at: 72_000, sample: 72_000, on: true)]
+            if release { events.append(note(60, at: 97_000, sample: 1_000, on: false)) }
+            let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+                to: .init(sample: 12_000, played: 108_000), wraps: [96_000], loop: 0..<bar,
+                latency: 0, time: time, meter: meter)
+            XCTAssertEqual(passes.count, 1)
+            let n = try XCTUnwrap(passes.first?.notes.first)
+            XCTAssertEqual(n.start, 2_880)
+            XCTAssertEqual(n.length, 960)
+        }
+    }
+
+    func testOneBarOverdubKeepsBothStrikesAcrossSeveralWraps() throws {
+        let events = [note(60, at: 72_000, sample: 72_000, on: true),
+                      note(60, at: 96_200, sample: 200, on: false),
+                      note(60, at: 198_000, sample: 6_000, on: true),
+                      note(60, at: 210_000, sample: 18_000, on: false)]
+        let passes = LoopRecording.midiPasses(events, from: .init(sample: 0, played: 0),
+            to: .init(sample: 24_000, played: 216_000), wraps: [96_000, 192_000],
+            loop: 0..<bar, latency: 600, time: time, meter: meter)
+        XCTAssertEqual(passes.count, 1)
+        let notes = try XCTUnwrap(passes.first?.notes)
+        XCTAssertEqual(notes.map(\.start), [216, 2_856])
+        XCTAssertEqual(notes.map(\.length), [480, 968])
+    }
+
     private let rate = 48_000.0
     private let bar: Tick = 3_840
     private let barFrames = 96_000

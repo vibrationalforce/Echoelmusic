@@ -87,7 +87,13 @@ public enum LoopRecording {
 
         /// How many wraps came at or before `played`: the pass that moment is in.
         func pass(at played: Int64) -> Int {
-            wraps.lazy.filter { $0 <= played }.count
+            // The array is sorted. Long overdubs can span thousands of short wraps.
+            var lower = 0, upper = wraps.count
+            while lower < upper {
+                let middle = lower + (upper - lower) / 2
+                if wraps[middle] <= played { lower = middle + 1 } else { upper = middle }
+            }
+            return lower
         }
 
         /// Where the sound played at `moment` was heard — `latency` samples earlier — as its pass
@@ -422,7 +428,11 @@ public enum LoopRecording {
         let later = wraps.filter { $0 > start.played }.sorted()
         let span = loop ?? 0..<1
         let looped = recordsPasses(over: loop, meter: meter) && !later.isEmpty
-        let passes = Passes(loop: span, wraps: looped ? later : [], time: time)
+        // A short overdub is one clip. Its playhead still wraps, so a held note
+        // belongs to the end of its old bar even if its key-up arrives in the next one.
+        let overdub = loop != nil && !span.isEmpty && !looped && !later.isEmpty
+        let passes = Passes(loop: span, wraps: (looped || overdub) ? later : [], time: time)
+        var heardPass = 0
         func tick(_ sample: Int64) -> Tick { time.tick(atSample: Swift.max(0, sample)) }
         var takes: [Int: MIDITake] = [:]
         var pads = VideoPadTake()
@@ -431,8 +441,13 @@ public enum LoopRecording {
         let synth = builtInSynth && !hosted && !videoPads
         var synthControls: [Int: SynthControls] = [:]
         for event in events {
-            let (pass, sample) = passes.locate(event.moment, latency: latency)
-            let at = tick(sample)
+            let heard = passes.locate(event.moment, latency: latency)
+            if overdub && heard.pass > heardPass {
+                takes[0]?.allNotesOff(at: span.upperBound)
+                heardPass = heard.pass
+            }
+            let pass = overdub ? 0 : heard.pass
+            let at = tick(heard.sample)
             if videoPads && event.noteControl == nil,
                pads.record(event, in: &takes[pass, default: MIDITake()], at: at) { continue }
             if let control = event.noteControl {
@@ -489,6 +504,9 @@ public enum LoopRecording {
             }
         }
         let last = passes.locate(end, latency: latency)
+        if overdub && last.pass > heardPass {
+            takes[0]?.allNotesOff(at: span.upperBound)
+        }
         let first = passes.locate(start, latency: latency)
         var result: [MIDIPass] = []
         for pass in takes.keys.sorted() {
