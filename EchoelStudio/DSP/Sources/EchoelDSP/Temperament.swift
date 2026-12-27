@@ -45,10 +45,11 @@ public struct Temperament: Equatable, Sendable {
     /// How much faster than at `root` a pitch plays: the ratio of its frequency here to `root`'s
     /// frequency in twelve equal steps at A = 440 Hz. For a sample recorded at `root`, so that a
     /// sample's root note sounds as recorded only where the temperament leaves that class alone.
-    /// Render-safe.
+    /// `key` is the key that was played where another root key moved it to `pitch`: its class is the
+    /// one the temperament moves. Render-safe.
     @inline(__always)
-    public func ratio(of pitch: Int, from root: Int) -> Double {
-        let semitones = Double(pitch - root) + Double(cents(of: pitch)) / 100
+    public func ratio(of pitch: Int, from root: Int, placing key: Int? = nil) -> Double {
+        let semitones = Double(pitch - root) + Double(cents(of: key ?? pitch)) / 100
         return Foundation.pow(2, semitones / 12)
     }
 }

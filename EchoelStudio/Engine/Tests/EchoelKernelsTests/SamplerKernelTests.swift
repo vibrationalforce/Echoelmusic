@@ -272,5 +272,31 @@ final class SamplerKernelTests: XCTestCase {
         XCTAssertTrue(kernel.isSounding)
         XCTAssertTrue(render(kernel, frames: 480).allSatisfy(\.isFinite))
     }
+
+    /// The song's tone system places the key that is played, whatever the sample's root key: E above a
+    /// root of D with the class E lowered 50 cents is the same interval as D above a root of C with
+    /// the class D lowered 50 cents.
+    func testARootKeyOtherThanCPlaysTheToneSystemOfThePlayedKey() throws {
+        let samples = (0..<48_000).map { (i: Int) -> Float in
+            Float(sin(Double(i) * 2 * Double.pi * 440 / 48_000)) * 0.5
+        }
+        let buffer = try XCTUnwrap(SampleBuffer(samples: samples, sampleRate: 48_000))
+        let root = try address("sampler_root")
+        func play(root note: Float, key: UInt8, lowered lane: Int) -> [Float] {
+            let kernel = SamplerKernel(sampleRate: 48_000)
+            kernel.setParameter(root, note)
+            var cents = SIMD16<Float>.zero
+            cents[lane] = -50
+            kernel.retune(Temperament(cents: cents))
+            kernel.assign(buffer)
+            kernel.receive(status: 0x90, key, 100)
+            return render(kernel, frames: 4_096)
+        }
+        let rootD = play(root: 62, key: 64, lowered: 4)
+        let rootC = play(root: 60, key: 62, lowered: 2)
+        XCTAssertGreaterThan(peak(rootD), 0.1)
+        let largest = zip(rootD, rootC).map { (pair: (Float, Float)) -> Float in abs(pair.0 - pair.1) }.max() ?? 1
+        XCTAssertLessThan(largest, 0.01, "the root key must not choose the pitch class the tone system moves")
+    }
 }
 
