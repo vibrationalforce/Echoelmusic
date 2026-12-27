@@ -3,9 +3,10 @@ import Foundation
 /// A song as a Standard MIDI File (format 1), for any other DAW or notation program: a first
 /// track with the song name, its tempo map, every time signature and the markers, then one track per instrument
 /// track with what the arrangement plays — the same notes the engine plays, overlaps resolved
-/// the same way. Muted tracks are written too, as every DAW does; the receiver decides. The song's
-/// swing is NOT applied: the file holds the notes as written, so a file read back into a song with
-/// swing is not swung twice (the audio export plays it).
+/// the same way and a track's arpeggiator played out, since no other program has it. Muted tracks
+/// are written too, as every DAW does; the receiver decides. The song's swing is NOT applied: the
+/// file holds the notes as written, so a file read back into a song with swing is not swung twice
+/// (the audio export plays it).
 public enum MIDIFile {
     /// Ticks per quarter note in the file: the document's own resolution, so nothing is rounded.
     public static let division = UInt16(MusicalTime.ticksPerQuarter)
@@ -17,7 +18,7 @@ public enum MIDIFile {
         var out = header(format: 1, tracks: UInt16(clamping: instrumentTracks.count + 1))
         chunk(conductor(project), to: &out)
         for (track, channel) in zip(instrumentTracks.prefix(Int(UInt16.max) - 1), channels(for: instrumentTracks)) {
-            let events = Self.events(of: track, channel: channel), end = Self.end(of: track)
+            let events = Self.events(of: track, channel: channel, meter: meter), end = Self.end(of: track)
             if meterChanges && !meter.isBarLine(end) {
                 // Open: in a song of several meters a clip read back ends on a bar line (`MeterMapTests`), so an end
                 // between two of them stays unwritten there. The file ends with its last event.
@@ -95,7 +96,8 @@ public enum MIDIFile {
     }
 
     /// A single performance for a MIDI instrument or another DAW, including a clip that
-    /// only lives in Session. Notes and controllers are written on the clip's own grid.
+    /// only lives in Session. Notes and controllers are written on the clip's own grid, the notes
+    /// as they stand in it: the arpeggiator is the track's, not the clip's.
     /// Its earliest placement supplies the conductor. Session-only clips use song time zero.
     public static func data(forClip id: ClipID, in project: Project) -> Data? {
         guard let location = project.clipLocation(id) else { return nil }
@@ -126,7 +128,7 @@ public enum MIDIFile {
         let tracks = project.tracks.filter { $0.kind == .instrument }
         guard let index = tracks.firstIndex(where: { $0.id == owner.id }) else { return nil }
         let channel = channels(for: tracks)[index]
-        events.append(contentsOf: Self.events(of: isolated, channel: channel).dropFirst())
+        events.append(contentsOf: Self.events(of: isolated, channel: channel, meter: meter).dropFirst())
         var out = header(format: 0, tracks: 1)
         chunk(events, to: &out, endingAt: clip.length)
         return out
@@ -191,9 +193,12 @@ public enum MIDIFile {
         return Event(tick: tick, bytes: meta(0x51, [UInt8(micros >> 16 & 0xFF), UInt8(micros >> 8 & 0xFF), UInt8(micros & 0xFF)]))
     }
 
-    static func events(of track: Track, channel: UInt8) -> [Event] {
+    /// `meter` holds the bars the arpeggiator's steps count in, as in the plan the engine plays.
+    static func events(of track: Track, channel: UInt8, meter: MeterMap) -> [Event] {
         var events = [Event(tick: 0, bytes: meta(0x03, Array(track.name.utf8)))]
-        for event in PlaybackPlan.events(from: PlaybackPlan.noteIntervals(of: track), controls: PlaybackPlan.controls(of: track)) {
+        var intervals = PlaybackPlan.noteIntervals(of: track)
+        if let arpeggio = track.playingArpeggio { intervals = PlaybackPlan.arpeggiate(intervals, arpeggio, meter: meter) }
+        for event in PlaybackPlan.events(from: intervals, controls: PlaybackPlan.controls(of: track)) {
             let pitch = event.pitch & 0x7F
             switch event.kind {
             case .noteOn(let velocity):

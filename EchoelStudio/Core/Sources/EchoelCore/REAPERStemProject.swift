@@ -11,7 +11,7 @@ public enum REAPERStemProject {
         let meter = project.meterMap
         let instruments = project.tracks.filter { $0.kind == .instrument }
         let guides = zip(instruments, MIDIFile.channels(for: instruments)).map { track, channel in
-            (track.name, MIDIFile.events(of: track, channel: channel).dropFirst())
+            (track.name, MIDIFile.events(of: track, channel: channel, meter: meter).dropFirst())
         }
         // REAPER defines a tempo ramp in clock time; Studio defines it in musical ticks.
         // Integrate each interval instead. Every played event, bar-signature change and marker
