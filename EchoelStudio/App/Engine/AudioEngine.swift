@@ -1543,7 +1543,8 @@ final class AudioEngine {
     /// `channel` is the input to record, 0-based; one the input lacks records the first. With
     /// `stereo` the take records `channel` and the input after it into a two-channel file, left and
     /// right — when the interface has both; otherwise one channel, as a mono track would.
-    func beginTake(url: URL, channel: Int, stereo: Bool, other: (url: URL, channel: Int)? = nil) throws {
+    func beginTake(url: URL, channel: Int, stereo: Bool, other: (url: URL, channel: Int)? = nil,
+                   onSingleLimit: @escaping @MainActor @Sendable (URL) -> Void) throws {
         // Not while the last take is still being written out: a second writer would drain the same
         // ring, arming would reset the start that take still reads, and its drain task would be lost.
         guard isTrackInputOpen, takeLife.canBegin, let recorder, let core else { throw EngineError.inputClosed }
@@ -1558,7 +1559,7 @@ final class AudioEngine {
             second = (other.url, group)
         }
         let writer = try TakeWriter(url: url, sampleRate: core.sampleRate, channels: pair ? 2 : 1,
-                                    ring: recorder.ring, other: second)
+                                    ring: recorder.single.ring, other: second)
         let session = AVAudioSession.sharedInstance()
         // The musician plays to what the headphones play, so a pair that plays later than it reports
         // (its measured offset, `outputOffsetSeconds`) moves the take earlier by as much.
@@ -1581,16 +1582,24 @@ final class AudioEngine {
             while !Task.isCancelled {
                 do {
                     try await writer.drain()
-                    if recordsTwoTracks, await writer.reachedLimit {
-                        await self?.recordingStopped(url, message: "Both tracks reached the recording length limit.")
+                    if await writer.reachedLimit {
+                        if recordsTwoTracks {
+                            await self?.recordingStopped(writer, message: "Both tracks reached the recording length limit.")
+                        } else {
+                            await self?.singleTakeReachedLimit(writer, notify: onSingleLimit)
+                        }
+                        return
+                    }
+                    if recorder.truncatedSingle {
+                        await self?.recordingStopped(writer, message: "Recording stopped because the input buffer filled.")
                         return
                     }
                     if recorder.truncatedGroup {
-                        await self?.recordingStopped(url, message: "The two-track recording ended at the last complete frame.")
+                        await self?.recordingStopped(writer, message: "The two-track recording ended at the last complete frame.")
                         return
                     }
                 } catch {
-                    await self?.recordingStopped(url, message: "The recording stopped because its file could not be written.")
+                    await self?.recordingStopped(writer, message: "The recording stopped because its file could not be written.")
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(50))
@@ -1599,14 +1608,22 @@ final class AudioEngine {
         step("record: take started")
     }
 
-    /// A delayed writer must never pause another take that already owns this graph.
-    private func recordingStopped(_ url: URL, message: String) {
-        guard take?.url == url else { return }
+    /// A file limit is local to this take. Keep transport, monitoring, Clock and MPE running.
+    private func singleTakeReachedLimit(_ writer: TakeWriter, notify: @MainActor @Sendable (URL) -> Void) {
+        guard let take, take.writer === writer, takeLife.phase == .recording else { return }
+        endTakeFromOutside()
+        say("Recording stopped at the file limit.")
+        notify(take.url)
+    }
+
+    /// Ignore stale writers and follow-up reports for a take that has already ended.
+    private func recordingStopped(_ writer: TakeWriter, message: String) {
+        guard let take, take.writer === writer, takeLife.phase == .recording else { return }
         pauseForAudioChange(message)
     }
 
     /// Stops the take and closes its file. Nil when nothing was captured; the empty file is gone.
-    func endTake() async -> RecordedTake? {
+    func endTake() async throws -> RecordedTake? {
         // Never the engine's recorder: after a rebuild that is a different one, or none.
         guard let current = take, takeLife.stop() else { return nil }
         take = nil
@@ -1623,7 +1640,8 @@ final class AudioEngine {
         await drainTask?.value
         drainTask = nil
         step("record: take stopped")
-        // A two-track block accepted before stop must publish all four channels before the final drain.
+        // Both paths publish any block accepted before stop ahead of the final drain.
+        while !recorder.single.isStopped { await Task.yield() }
         if let group = recorder.simultaneous {
             while !group.isStopped { await Task.yield() }
         }
@@ -1632,20 +1650,25 @@ final class AudioEngine {
             frames = try await current.writer.finish()
         } catch {
             failed("record: writing failed", error)
-            lastError = "The take could not be written. Check the free space and record again."
-            return nil
+            lastError = "Recording failed. Check free space and the song’s Media folder for partial CAF files."
+            throw error
         }
         if await current.writer.reachedLimit {
             let longest = AudioFileImport.spoken(AudioFileImport.longestSeconds(atRate: current.sampleRate))
             lastError = "The take stopped at \(longest), the longest the song can hold at this sample rate."
         }
+        if recorder.truncatedSingle {
+            lastError = "Recording ended at the last complete frame because the input buffer filled."
+        }
         if recorder.truncatedGroup {
             lastError = "The two-track recording ended at the last complete frame because the input or disk could not keep up."
         }
         let firstSample = recorder.startSample
-        guard frames > 0, firstSample >= 0 else {
-            try? FileManager.default.removeItem(at: current.url)
-            return nil
+        guard frames > 0 else { return nil }
+        guard firstSample >= 0 else {
+            lastError = "No start position for this take. Check the song’s Media folder for the recorded audio."
+            enum CaptureFailure: Error { case noStartPosition }
+            throw CaptureFailure.noStartPosition
         }
         return RecordedTake(url: current.url, sampleRate: current.sampleRate, startSample: firstSample,
                             channels: current.writer.channels, startPlayed: recorder.startPlayed,

@@ -16,6 +16,19 @@
 /// onto the earlier input, early by the gap, and at the latency of a route the take was not
 /// stamped for.
 public struct TakeLifecycle: Equatable, Sendable {
+    /// Plan in frames, never in interleaved samples. Commit a window only after all writes
+    /// succeeded. A final, exact fit must end capture even when no further input arrives.
+    public struct WriteWindow: Equatable, Sendable {
+        public let count: Int
+        public let reachesLimit: Bool
+
+        public init(maximum: Int, written: Int, offered: Int) {
+            let room = max(0, max(0, maximum) - max(0, written))
+            count = min(max(0, offered), room)
+            reachesLimit = count == room
+        }
+    }
+
     public enum Phase: Equatable, Sendable {
         /// No take.
         case idle

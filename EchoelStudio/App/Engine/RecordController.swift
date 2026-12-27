@@ -108,8 +108,9 @@ final class RecordController {
         engine.onPausedFromOutside = { [weak self] in
             self?.finishBioPan()
             self?.endMIDITake()
+            let pausedURL = self?.activeAudioURL
             Task {
-                await self?.stopRecording()
+                if let pausedURL, self?.activeAudioURL == pausedURL { await self?.stopRecording() }
                 await self?.inputOpensForUnseenSong()
             }
         }
@@ -251,7 +252,9 @@ final class RecordController {
         do {
             let held = store.project.track(track)
             try engine.beginTake(url: file.url, channel: held?.input ?? 0,
-                                 stereo: held?.inputChannels == Track.maximumInputChannels, other: other)
+                                 stereo: held?.inputChannels == Track.maximumInputChannels, other: other) { [weak self] url in
+                self?.closeAtLimit(url)
+            }
         } catch {
             for lane in lanes { documents.discardEmptyTake(lane.file) }
             return
@@ -358,6 +361,12 @@ final class RecordController {
         }
     }
 
+    /// Bind a delayed pause to the file which was active at the time of the interruption.
+    private var activeAudioURL: URL? {
+        guard case .audio(let lanes) = takePhase else { return nil }
+        return lanes.first?.file.url
+    }
+
     func stopRecording() async {
         if let ended = await takeEnds() { await land(ended) }
     }
@@ -388,10 +397,31 @@ final class RecordController {
         }
         takePhase = .committing
         isLoopRecording = false
-        let closed = await engine.endTake()
-        // The engine let go of the take (`TakeLifecycle.finished`): Record may begin the next one.
-        // Nothing else leaves `committing`, so the phase is still it here.
-        takePhase = .none
+        return await closeAudio(lanes)
+    }
+
+    /// Claim the matching take before scheduling any work. A concurrent Stop can still pause
+    /// playback, but cannot close the same file again or interrupt a subsequent take.
+    private func closeAtLimit(_ url: URL) {
+        guard case .audio(let lanes) = takePhase, lanes.count == 1, lanes.first?.file.url == url else { return }
+        takePhase = .committing
+        isLoopRecording = false
+        Task { @MainActor in
+            if let ended = await closeAudio(lanes) { await land(ended) }
+            await inputOpensForUnseenSong()
+        }
+    }
+
+    private func closeAudio(_ lanes: [DocumentController.RecordingLane]) async -> EndedTake? {
+        defer { takePhase = .none }
+        let closed: RecordedTake?
+        do {
+            closed = try await engine.endTake()
+        } catch {
+            // A damaged or unfinalized header is no proof that a file is empty.
+            for lane in lanes { documents.takeAbandoned(lane.file) }
+            return nil
+        }
         guard let take = closed else {
             // Nothing to commit, so this take no longer holds the package (a rename waits while
             // a take runs).
@@ -422,9 +452,10 @@ final class RecordController {
             _ = engine.endLoopCapture()
         case .audio(let lanes):
             takePhase = .committing
-            _ = await engine.endTake()
-            takePhase = .none
-            for lane in lanes { documents.discardEmptyTake(lane.file) }
+            if let ended = await closeAudio(lanes) {
+                // Capture crossed the downbeat before cancellation took effect.
+                await land(ended)
+            }
         case .none, .committing:
             break
         case .bioPan:
