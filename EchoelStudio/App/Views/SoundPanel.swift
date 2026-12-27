@@ -191,10 +191,10 @@ struct SoundPanel: View {
             }
             .disabled(documents.isImporting)
             .accessibilityHint("Choose a file to hear before you add it to the song.")
-
-            if !store.project.media.isEmpty {
+            let songSamples = store.project.media.filter { $0.kind == .audio }
+            if !songSamples.isEmpty {
                 Menu {
-                    ForEach(store.project.media) { file in
+                    ForEach(songSamples) { file in
                         Button {
                             try? store.perform(.setInstrumentSample(track.id, file.id))
                         } label: {
