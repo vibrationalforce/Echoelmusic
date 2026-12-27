@@ -212,6 +212,81 @@ final class ClockFollowerTests: XCTestCase {
         XCTAssertEqual(ClockFollower.played(song, tempo: 100, signature: TimeSignature(0, 4)).timeSignature,
                        TimeSignature(3, 4), "one no song can have is not played")
     }
+
+    func testASteadySenderStampedInWholeMillisecondsReadsAsOneTempo() {
+        // Nanoseconds between two pulses; the 120 and 150 BPM senders' crystals are 50 millionths slow.
+        for (bpm, spacing) in [(120, 20_834_375), (128, 19_531_250), (150, 16_667_500)] {
+            var follower = ClockFollower()
+            _ = follower.receive(status: 0xFA, at: 0)
+            var readings = Set<Double>()
+            // One minute of pulses, each stamped at the next whole millisecond. The first eight beats may settle the reading.
+            for pulse in 0...(bpm * ClockFollower.window) {
+                let milliseconds = (pulse * spacing + 999_999) / 1_000_000
+                _ = follower.receive(status: 0xF8, at: Double(milliseconds) / 1_000)
+                if pulse >= 8 * ClockFollower.window, let tempo = follower.tempo { readings.insert(tempo) }
+            }
+            XCTAssertEqual(readings.count, 1, "a steady \(bpm) BPM sender reads \(readings.sorted())")
+        }
+    }
+
+    /// The pulses of a sender whose tempo is each of `tempos` for so many of them, and the tempos read after each.
+    private func read(_ tempos: [(bpm: Double, pulses: Int)], late: (Int) -> Double = { _ in 0 }) -> (follower: ClockFollower, readings: [Double?]) {
+        var follower = ClockFollower(), time = 0.0, pulse = 0, readings: [Double?] = []
+        for (bpm, pulses) in tempos {
+            for _ in 0..<pulses {
+                _ = follower.receive(status: 0xF8, at: time + late(pulse))
+                readings.append(follower.tempo)
+                time += 60 / (bpm * Double(ClockFollower.window))
+                pulse += 1
+            }
+        }
+        return (follower, readings)
+    }
+
+    func testANewTempoIsReadFromItsOwnPulsesAlone() {
+        for (from, to) in [(120.0, 90.0), (90, 140), (120, 124), (120, 121), (174, 87)] {
+            let run = read([(from, 240), (to, 49)])
+            XCTAssertEqual(Set(run.readings[24..<240]), [from], "\(from) to \(to)")
+            // The first pulse at the new spacing is number 241. No reading between the two tempos is ever given.
+            XCTAssertEqual(Set(run.readings[241...]).subtracting([from, to]), [], "\(from) to \(to)")
+            XCTAssertEqual(run.follower.tempo, to, "two quarter notes later at the latest")
+        }
+    }
+
+    func testALatePulseIsNoChangeOfTempo() {
+        // Twelve milliseconds late, more than half the way to the next pulse: alone, and two in a row.
+        for late in [Set([100]), [100, 101]] {
+            let run = read([(120, 400)], late: { late.contains($0) ? 0.012 : 0 })
+            XCTAssertEqual(Set(run.readings[24...]), [120], "\(late.count) late")
+        }
+    }
+
+    func testAnUnevenSenderStillReadsAsOneTempo() {
+        // Pulses up to four milliseconds early or late, always in the same order: a quarter note measures 118 to 122 BPM.
+        var state: UInt64 = 1
+        let shift = (0..<4_000).map { (_: Int) -> Double in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return (Double(state >> 40) / Double(1 << 24) - 0.5) * 0.008
+        }
+        let run = read([(120, 4_000)], late: { shift[$0] })
+        let readings = run.readings[192...].compactMap { $0 }
+        XCTAssertLessThanOrEqual(Set(readings).count, 3, "in a minute and a half: \(Set(readings).sorted())")
+        for reading in Set(readings) { XCTAssertEqual(reading, 120, accuracy: 0.25) }
+    }
+
+    func testTheFollowerSaysOnceThatTheSenderMovedToAnotherTempo() {
+        var steady = read([(120, 400)]).follower
+        XCTAssertFalse(steady.hasTurned(), "the first tempo is no change")
+        var early = read([(120, 240), (100, 20)]).follower
+        XCTAssertFalse(early.hasTurned(), "not before the new tempo has stood for a quarter note")
+        var moved = read([(120, 240), (100, 30)]).follower
+        XCTAssertTrue(moved.hasTurned())
+        XCTAssertFalse(moved.hasTurned(), "once")
+        // Four times slower is taken for a pause at first, and is a change all the same.
+        var slow = read([(200, 240), (45, 60)]).follower
+        XCTAssertEqual(slow.tempo, 45)
+        XCTAssertTrue(slow.hasTurned())
+    }
 }
 
 extension ClockFollowerTests {

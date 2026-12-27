@@ -15,14 +15,43 @@ public struct ClockFollower: Sendable {
         case position(Int)
     }
 
-    /// Pulses averaged for the tempo: one quarter note.
+    /// Pulses in one quarter note: the first tempo comes from that many.
     public static let window = 24
+    /// The last pulses a change of tempo is looked for in: a big one shows within one quarter note, a small one or one of
+    /// an uneven sender takes up to eight.
+    static let windows = [window, 2 * window, 4 * window, 8 * window]
+    /// Windows in a row that show a change before it counts: one or two late pulses are none.
+    static let turnEvidence = 3
+    /// Pulses after a change that give the new tempo: half a quarter note.
+    static let turnPulses = 12
+    /// What time stamps in whole milliseconds and an even sender put between two pulses at most, in seconds, beside the
+    /// tempo. An uneven sender is given as much more (`jitter`).
+    static let evenness = 0.0015
     /// A gap this many times the average is a pause (the sender stopped clocking), not a slow beat.
     static let gapFactor = 4.0
 
-    /// The tempo of the clock, or nil until a quarter note's worth of steady pulses came in.
+    /// The tempo of the clock, or nil until a quarter note's worth of steady pulses came in. It stays the same number
+    /// while the pulses fit it: every other one would have the engine compile the song and stretch its loops again.
     public private(set) var tempo: Double?
+    /// The seconds one pulse lasts at `tempo`, before it was rounded, and the pulses it was averaged over.
+    private var pace: Double?
+    private var measuredOver = 0
+    /// The pulses since the sender took this tempo and the seconds they lasted. Each time they have doubled, their
+    /// average is twice as exact.
+    private var stretch = (pulses: 0, seconds: 0.0)
+    private var refinesAt = 0
+    /// The last pulses of the stretch, as many as the longest window.
     private var intervals: [Double] = []
+    /// A change showed, and too few pulses have come since to tell the new tempo.
+    private var isTurning = false
+    /// How unevenly the pulses come, in seconds: the change from one gap to the next, averaged over a quarter note. A
+    /// new tempo is one such change, uneven pulses are many.
+    private var jitter = 0.0
+    private var lastInterval: Double?
+    /// Windows in a row that ended too late (above zero) or too early (below).
+    private var strikes = 0
+    /// The sender moved on from a tempo it had kept, and `hasTurned` has not said so yet.
+    private var turned = false
     private var lastPulse: Double?
     // CoreMIDI can deliver a batch with a single timestamp. Count every tick for
     // position but wait for the next distinct timestamp before measuring its pace.
@@ -83,9 +112,11 @@ public struct ClockFollower: Sendable {
     /// measurements. Keep a confirmed tempo available for immediate playback.
     private mutating func resetPulseTiming() {
         lastPulse = nil
+        lastInterval = nil
         coincident = 0
+        strikes = 0
         longIntervals.removeAll(keepingCapacity: true)
-        if tempo == nil { intervals.removeAll(keepingCapacity: true) }
+        if tempo == nil { startStretch(with: []) }
     }
 
     /// The tick the sender's next pulse stands for.
@@ -155,7 +186,7 @@ public struct ClockFollower: Sendable {
         // into the next window, or infer a slowdown from one long packet alone.
         guard count <= Self.window, interval.isFinite, interval > 0 else {
             longIntervals.removeAll(keepingCapacity: true)
-            intervals.removeAll(keepingCapacity: true)
+            startStretch(with: [])
             return
         }
         if let tempo, interval > Self.gapFactor * 60 / (tempo * Double(Self.window)) {
@@ -165,20 +196,90 @@ public struct ClockFollower: Sendable {
                 if longIntervals.count >= Self.slowdownEvidence { longIntervals.removeFirst() }
                 return
             }
-            intervals = longIntervals
+            if isSteady { turned = true }
+            startStretch(with: longIntervals)
             longIntervals.removeAll()
             self.tempo = nil
+            pace = nil
+            isTurning = false
             return
         }
         longIntervals.removeAll()
+        if let lastInterval { jitter += (Swift.abs(interval - lastInterval) * Double(count) - jitter) / Double(Self.window) }
+        lastInterval = interval
+        stretch.pulses += count
+        stretch.seconds += interval * Double(count)
         for _ in 0..<count { intervals.append(interval) }
-        if intervals.count > Self.window { intervals.removeFirst(intervals.count - Self.window) }
-        guard intervals.count == Self.window else { return }
-        let mean = intervals.reduce(0, +) / Double(intervals.count)
+        if let longest = Self.windows.last, intervals.count > longest { intervals.removeFirst(intervals.count - longest) }
+        measure()
+    }
+
+    private mutating func startStretch(with last: [Double]) {
+        intervals = last
+        stretch = (last.count, last.reduce(0, +))
+    }
+
+    /// The tempo has stood for a quarter note.
+    private var isSteady: Bool { pace != nil && !isTurning && stretch.pulses >= Self.window }
+
+    /// The tempo of the pulses that came in. It stands until a window ends farther from where it puts the pulses than
+    /// uneven ones explain, a few times in a row on the same side. The pulses since then have the new one.
+    private mutating func measure() {
+        guard let pace, !isTurning else {
+            if stretch.pulses >= (pace == nil ? Self.window : Self.turnPulses) { state() }
+            return
+        }
+        /// How much later than at `pace` the last pulses ended, for every number of them.
+        var late: [Double] = []
+        late.reserveCapacity(intervals.count + 1)
+        late.append(0)
+        for interval in intervals.reversed() { late.append(late[late.count - 1] + interval - pace) }
+        let uneven = Swift.max(Self.evenness, 2.2 * jitter)
+        // Both ends of a window are uneven, and so were those of the pulses the tempo was averaged over.
+        guard let window = Self.windows.first(where: {
+            $0 < late.count && Swift.abs(late[$0]) > uneven * (1 + Double($0) / Double(measuredOver))
+        }) else {
+            strikes = 0
+            if stretch.pulses >= refinesAt { refine(from: pace) }
+            return
+        }
+        strikes = late[window] > 0 ? Swift.max(strikes, 0) + 1 : Swift.min(strikes, 0) - 1
+        guard Swift.abs(strikes) >= Self.turnEvidence else { return }
+        // Before the change the pulses fitted: it lies where the last ones already make up what the window is off.
+        let since = late.firstIndex { Swift.abs($0) >= Swift.abs(late[window]) - uneven } ?? window
+        if isSteady { turned = true }
+        isTurning = true
+        strikes = 0
+        startStretch(with: Array(intervals.suffix(Swift.max(since, 1))))
+        if stretch.pulses >= Self.turnPulses { state() }
+    }
+
+    /// Twice the pulses are twice as exact. A tempo from eight quarter notes stays the number it is unless `PhaseLock`
+    /// would have to slide the song half a millisecond a second for it.
+    private mutating func refine(from pace: Double) {
+        let isShort = measuredOver < 8 * Self.window
+        if isShort || Swift.abs(stretch.seconds / Double(stretch.pulses) - pace) > 0.0005 * pace { state() }
+        refinesAt = 2 * stretch.pulses
+    }
+
+    private mutating func state() {
+        let mean = stretch.seconds / Double(stretch.pulses)
         guard mean.isFinite, mean > 0 else { return }
+        pace = mean
+        measuredOver = stretch.pulses
+        refinesAt = 2 * stretch.pulses
+        isTurning = false
         let bpm = 60 / (mean * Double(Self.window))
         // To a hundredth of a BPM: a sender's jitter must not make the tempo wander.
         tempo = Swift.min(Swift.max((bpm * 100).rounded() / 100, Tempo.range.lowerBound), Tempo.range.upperBound)
+    }
+
+    /// True once when the sender has moved to another tempo and kept it for a quarter note. Until then the song ran at
+    /// the old one, so this is the moment to land on the sender's beat instead of sliding there.
+    public mutating func hasTurned() -> Bool {
+        guard turned, isSteady else { return false }
+        turned = false
+        return true
     }
 }
 

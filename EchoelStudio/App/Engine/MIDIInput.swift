@@ -915,6 +915,11 @@ final class MIDIInput {
             if abs(gap * secondsPerTick) > PhaseLock.deadband { relock(by: gap, heard.samplesPerTick, at: now) }
             return
         }
+        // The sender moved to another tempo, and the song plays at it now: land on its beat.
+        if abs(given - tempo) < 0.01, follower.hasTurned(), abs(gap * secondsPerTick) > PhaseLock.turnThreshold {
+            relock(by: gap, heard.samplesPerTick, at: now)
+            return
+        }
         switch phase.correct(error: -gap * secondsPerTick) {
         case .none: break
         case .nudge(let seconds): engine.nudge(seconds: seconds)
