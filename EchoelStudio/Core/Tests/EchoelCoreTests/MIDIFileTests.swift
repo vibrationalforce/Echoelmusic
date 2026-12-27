@@ -233,3 +233,251 @@ extension MIDIFileTests {
         XCTAssertEqual(parsed.meta(0x2f).first?.tick, 3000)
     }
 }
+
+/// A track is as long as what the arrangement plays on it. The silence behind its last note is in the
+/// file, in the song an import makes of it, and in the file that song writes.
+extension MIDIFileTests {
+    private func phrase(_ length: Tick, pitch: Int = 60, controls: [ControlChange] = []) -> Clip {
+        Clip(name: "Phrase", length: length, notes: [Note(pitch: pitch, start: 120, length: 240)], controls: controls)
+    }
+
+    /// A track with every clip of `placed` at its tick, and `waiting` in the session only.
+    private func track(_ name: String, _ placed: [(clip: Clip, start: Tick)], waiting: [Clip] = []) -> Track {
+        Track(name: name, kind: .instrument, clips: waiting + placed.map(\.clip),
+              placements: placed.map { Placement(clip: $0.clip.id, start: $0.start) })
+    }
+
+    /// The tick of each track's one End of Track, the tempo track's first.
+    private func ends(_ data: Data) throws -> [Int] {
+        try read(data).tracks.map { track in
+            XCTAssertEqual(track.meta(0x2F).count, 1)
+            XCTAssertEqual(track.events.last?.bytes, [0xFF, 0x2F, 0x00])
+            return track.events.last?.tick ?? -1
+        }
+    }
+
+    /// What an empty song becomes when it reads the file, saved and opened again.
+    private func reopened(_ data: Data) throws -> Project {
+        var song = Project(tempo: 120)
+        for command in try MIDIFileImport.commands(for: MIDIFileImport.read(data), fileName: "Copy", in: song) {
+            try command.apply(to: &song)
+        }
+        return try ProjectCodec.decode(ProjectCodec.encode(song))
+    }
+
+    func testAPlacedClipKeepsItsSilentTailThroughImportReopeningAndASecondExport() throws {
+        for length: Tick in [1_440, 15_360] {
+            for start: Tick in [0, 960, 2 * bar] {
+                let data = MIDIFile.data(for: Project(tempo: 120, tracks: [track("Keys", [(phrase(length), start)])]))
+                let file = try read(data)
+                XCTAssertEqual(file.format, 1)
+                XCTAssertEqual(file.tracks[1].notes, ["\(start + 120) on ch1 60 v100", "\(start + 360) off ch1 60"])
+                XCTAssertEqual(try ends(data), [0, Int(start + length)], "to the tick, and the tempo track as it was")
+                XCTAssertEqual(try MIDIFileImport.read(data).tracks.map(\.paddedEnd), [start + length])
+                let copy = try reopened(data)
+                let clip = try XCTUnwrap(copy.tracks.first?.clips.first)
+                XCTAssertEqual(clip.length, start + length)
+                XCTAssertEqual(clip.notes.map(\.start), [start + 120])
+                XCTAssertEqual(clip.notes.map(\.length), [240])
+                XCTAssertEqual(MIDIFile.data(for: copy), data, "a second export writes the same file")
+            }
+        }
+    }
+
+    func testEachTrackEndsWithItsOwnLastPlacedClipAndAnUnplacedOneNeverStretchesIt() throws {
+        let song = Project(tempo: 120, tracks: [
+            track("Keys", [(phrase(15_360), 0), (phrase(1_440, pitch: 67), 960)]),
+            track("Bass", [(phrase(1_440, pitch: 36), 0), (phrase(1_440, pitch: 38), bar)], waiting: [phrase(15_360, pitch: 40)]),
+            track("Lead", [(phrase(1_440, pitch: 72), 960)]),
+            track("Idea", [], waiting: [phrase(15_360, pitch: 80)]),
+        ])
+        let data = MIDIFile.data(for: song)
+        XCTAssertEqual(try ends(data), [0, 15_360, Int(bar) + 1_440, 2_400, 0], "what only waits in the session plays nowhere")
+        let copy = try reopened(data)
+        XCTAssertEqual(copy.tracks.map { $0.clips.map(\.length) }, [[15_360], [bar + 1_440], [2_400]])
+        let again = MIDIFile.data(for: copy)
+        XCTAssertEqual(try ends(again), [0, 15_360, Int(bar) + 1_440, 2_400])
+        XCTAssertEqual(try read(again).tracks.map(\.notes), try read(data).tracks.dropLast().map(\.notes))
+    }
+
+    /// Where the meter changes, a clip read back ends on a bar line (`MeterMapTests`). A silent tail up to
+    /// one is kept to the tick there too; one that ends inside a bar stays the import's to round up.
+    func testASilentTailUpToABarLineSurvivesAChangeOfMeter() throws {
+        let seven = MusicalTime.ticksPerBar(TimeSignature(7, 8)), end = 2 * bar + 2 * seven
+        var song = Project(tempo: 120, tracks: [track("Keys", [(phrase(end), 0)]), track("Bass", [(phrase(bar), bar)])])
+        try Command.setTimeSignatureChange(at: 2 * bar, TimeSignature(7, 8)).apply(to: &song)
+        let data = MIDIFile.data(for: song)
+        XCTAssertEqual(try ends(data), [Int(2 * bar), Int(end), Int(2 * bar)])
+        let copy = try reopened(data)
+        XCTAssertEqual(copy.meterMap, song.meterMap)
+        XCTAssertEqual(copy.tracks.map { $0.clips.map(\.length) }, [[end], [2 * bar]])
+        XCTAssertEqual(MIDIFile.data(for: copy), data, "a second export writes the same file")
+        song.tracks = [track("Keys", [(phrase(480), 2 * bar + seven)])]
+        let inside = try reopened(MIDIFile.data(for: song))
+        XCTAssertEqual(inside.tracks.map { $0.clips.map(\.length) }, [[end]], "one beat into the last bar")
+    }
+
+    /// Of a take folder only what its comp plays counts, and of that only what the take still covers.
+    func testATakeReachesOnlyAsFarAsItsChosenStretches() throws {
+        var song = Project(tempo: 120)
+        let track = TrackID(), old = ClipID(), new = ClipID(), first = PlacementID(), second = PlacementID(), folder = TakeGroupID()
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &song)
+        for (clip, take, pitch) in [(old, first, 60), (new, second, 72)] {
+            try Command.createClip(track: track, id: clip, name: "Take", length: bar).apply(to: &song)
+            try Command.addNotes(clip, [Note(pitch: pitch, start: 120, length: 240)]).apply(to: &song)
+            try Command.placeClip(track: track, id: take, clip: clip, start: 0).apply(to: &song)
+        }
+        try Command.foldTake(track: track, take: second.rawValue, group: folder).apply(to: &song)
+        func check(_ pitch: Int, endsAt end: Tick, _ message: String) throws {
+            let data = MIDIFile.data(for: song)
+            XCTAssertEqual(try read(data).tracks[1].notes, ["120 on ch1 \(pitch) v100", "360 off ch1 \(pitch)"], message)
+            XCTAssertEqual(try ends(data), [0, Int(end)], message)
+            XCTAssertEqual(MIDIFile.data(for: try reopened(data)), data, message)
+        }
+        try check(72, endsAt: bar, "the new take is chosen for the whole bar")
+        try Command.setClipLength(new, length: 1_440).apply(to: &song)
+        try check(72, endsAt: 1_440, "it was cut shorter, and the longer take under it is hidden")
+        try Command.compTake(track: track, group: folder, take: first.rawValue, start: 1_920, end: 2_400).apply(to: &song)
+        try check(72, endsAt: 2_400, "the old take is chosen for half a beat, where it is silent")
+        try Command.setClipLength(new, length: bar).apply(to: &song)
+        try check(72, endsAt: bar, "the new take is whole again and comes back after that half beat")
+        try Command.compTake(track: track, group: folder, take: first.rawValue, start: 0, end: 2_400).apply(to: &song)
+        try Command.setClipLength(old, length: 960).apply(to: &song)
+        try Command.setClipLength(new, length: 1_440).apply(to: &song)
+        try check(60, endsAt: 960, "the new take is chosen only behind its own end")
+    }
+
+    /// The silence behind a return to rest is written like any other. An import keeps that return as played, and
+    /// its one longer clip adds no other to the file, on no way through it.
+    func testSilenceBehindAReturnToRestNeverAddsAnotherReturn() throws {
+        let silence = Clip(name: "Silence", length: 480)
+        for kind in [ControlChange.Kind.pitchBend, .controller(number: 64)] {
+            let played = phrase(960, controls: [ControlChange(kind: kind, start: 480, value: 100)])
+            let data = MIDIFile.data(for: Project(tempo: 120, tracks: [track("Keys", [(played, 0), (silence, 960)])]))
+            XCTAssertEqual(try ends(data), [0, 1_440], "\(kind)")
+            XCTAssertEqual(try reopened(data).tracks.first?.clips.first?.length, 1_440, "\(kind)")
+            XCTAssertEqual(MIDIFile.data(for: try reopened(data)), data, "\(kind)")
+        }
+        // The modulation wheel stays where it was left, so its track keeps the silence.
+        let moved = phrase(960, controls: [ControlChange(kind: .controller(number: 1), start: 480, value: 100)])
+        let data = MIDIFile.data(for: Project(tempo: 120, tracks: [track("Keys", [(moved, 0), (silence, 960)])]))
+        XCTAssertEqual(try ends(data), [0, 1_440])
+        XCTAssertEqual(MIDIFile.data(for: try reopened(data)), data)
+    }
+
+    func testANoteAfterAReturnToRestKeepsTheSilenceBehindIt() throws {
+        for kind in [ControlChange.Kind.pitchBend, .controller(number: 64)] {
+            let played = phrase(960, controls: [ControlChange(kind: kind, start: 480, value: 100)])
+            let last = Clip(name: "Last", length: 480, notes: [Note(pitch: 64, start: 0, length: 120)])
+            let data = MIDIFile.data(for: Project(tempo: 120, tracks: [track("Keys", [(played, 0), (last, 960)])]))
+            XCTAssertEqual(try ends(data), [0, 1_440], "\(kind)")
+            let copy = try reopened(data)
+            XCTAssertEqual(copy.tracks.first?.clips.first?.length, 1_440)
+            XCTAssertEqual(copy.tracks.first?.clips.first?.controls.map(\.start), [480, 960])
+            let again = MIDIFile.data(for: copy)
+            XCTAssertEqual(try ends(again), [0, 1_440])
+            XCTAssertEqual(try read(again).tracks[1].notes, try read(data).tracks[1].notes)
+            XCTAssertEqual(MIDIFile.data(for: try reopened(again)), again, "nothing more is added from then on")
+        }
+    }
+
+    /// The wheel and pedal messages of a file's first instrument track, as "tick kind value".
+    private func moves(_ data: Data) throws -> [String] {
+        try read(data).tracks[1].events.compactMap { event -> String? in
+            switch event.bytes[0] & 0xF0 {
+            case 0xE0: "\(event.tick) wheel \(Int(event.bytes[1]) | Int(event.bytes[2]) << 7)"
+            case 0xB0: "\(event.tick) cc\(event.bytes[1]) \(event.bytes[2])"
+            default: nil
+            }
+        }
+    }
+
+    /// The first file holds every wheel and pedal message the song plays, no other, and ends where the song ends.
+    /// Only a return on the track's end that finds everything at rest is left to the silence.
+    func testTheFirstFileHoldsWhatTheSongPlaysAndAddsNoReturn() throws {
+        func bend(_ start: Tick, _ value: Int = 100) -> ControlChange { ControlChange(kind: .pitchBend, start: start, value: value) }
+        func pedal(_ start: Tick, _ value: Int = 100) -> ControlChange {
+            ControlChange(kind: .controller(number: 64), start: start, value: value)
+        }
+        let silence = Clip(name: "Silence", length: 480)
+        let last = Clip(name: "Last", length: 480, notes: [Note(pitch: 64, start: 0, length: 120)])
+        let held = Clip(name: "Held", length: 480, notes: [Note(pitch: 64, start: 0, length: 480)], controls: [pedal(0), pedal(240, 0)])
+        let cases: [(name: String, placed: [(clip: Clip, start: Tick)], moves: [String], end: Tick)] = [
+            ("silence behind the wheel", [(phrase(960, controls: [bend(480)]), 0), (silence, 960)], ["480 wheel 100", "960 wheel 8192"], 1_440),
+            ("silence behind the pedal", [(phrase(960, controls: [pedal(480)]), 0), (silence, 960)], ["480 cc64 100", "960 cc64 0"], 1_440),
+            ("a note behind both", [(phrase(960, controls: [pedal(240), bend(480)]), 0), (last, 960)],
+             ["240 cc64 100", "480 wheel 100", "960 cc64 0", "960 wheel 8192"], 1_440),
+            ("still moved at the end", [(phrase(1_440, controls: [bend(480)]), 0)], ["480 wheel 100", "1440 wheel 8192"], 1_440),
+            ("taken back by hand", [(phrase(1_440, controls: [pedal(240), pedal(960, 0)]), 0)], ["240 cc64 100", "960 cc64 0"], 1_440),
+            ("one taken back, one not", [(phrase(1_440, controls: [pedal(240), bend(480), pedal(960, 0)]), 0)],
+             ["240 cc64 100", "480 wheel 100", "960 cc64 0", "1440 cc64 0", "1440 wheel 8192"], 1_440),
+            ("taken back under a held note", [(held, 0)], ["0 cc64 100", "240 cc64 0", "480 cc64 0"], 480),
+            ("two clips end together", [(phrase(960, controls: [pedal(480)]), 480), (phrase(1_440, pitch: 67, controls: [bend(240)]), 0)],
+             ["240 wheel 100", "960 cc64 100", "1440 wheel 8192", "1440 cc64 0"], 1_440),
+            ("two pedals end together", [(phrase(1_440, controls: [pedal(240)]), 0), (phrase(960, pitch: 67, controls: [pedal(480)]), 480)],
+             ["240 cc64 100", "960 cc64 100", "1440 cc64 0"], 1_440),
+        ]
+        for one in cases {
+            let data = MIDIFile.data(for: Project(tempo: 120, tracks: [track("Keys", one.placed)]))
+            XCTAssertEqual(try moves(data), one.moves, one.name)
+            XCTAssertEqual(try ends(data), [0, Int(one.end)], one.name)
+            let copy = try reopened(data)
+            XCTAssertEqual(copy.tracks.first?.clips.first?.length, one.end, one.name)
+            XCTAssertEqual(MIDIFile.data(for: copy), data, "\(one.name): a second export writes the same file")
+        }
+    }
+
+    /// Open in the format as it is: a last clip that returns only the pedal while the wheel moved too. The file holds
+    /// what the song plays and ends where it ends, but an import knows an end by both returning there.
+    func testALastClipThatReturnsOnlyThePedalAddsNoReturnOfTheWheel() throws {
+        let bent = phrase(1_440, controls: [ControlChange(kind: .pitchBend, start: 480, value: 100)])
+        let pedalled = phrase(1_440, pitch: 67, controls: [ControlChange(kind: .controller(number: 64), start: 480, value: 100)])
+        let data = MIDIFile.data(for: Project(tempo: 120, tracks: [track("Keys", [(bent, 0), (pedalled, 960)])]))
+        XCTAssertEqual(try moves(data), ["480 wheel 100", "1440 wheel 8192", "1440 cc64 100", "2400 cc64 0"])
+        XCTAssertEqual(try ends(data), [0, 2_400])
+        XCTAssertEqual(try read(MIDIFile.data(for: try reopened(data))).tracks[1].notes, try read(data).tracks[1].notes)
+        XCTAssertEqual(try moves(MIDIFile.data(for: try reopened(data))), try moves(data), "and none is added on the way back")
+    }
+
+    /// Two tracks on one channel, as both hands of a piano in many files: where one hand ends, or rests already,
+    /// nothing lifts the pedal the other holds.
+    func testTheEndOfOneTrackLeavesThePedalOfAnotherOnItsChannelAlone() throws {
+        func pedal(_ start: Tick, _ value: Int) -> ControlChange {
+            ControlChange(kind: .controller(number: 64), start: start, value: value)
+        }
+        let left = Clip(name: "Left", length: 4 * bar, notes: [Note(pitch: 48, start: 5_760, length: 120)],
+                        controls: [pedal(5_760, 127), pedal(9_600, 0)])
+        let pedalled = phrase(bar, controls: [pedal(0, 127), pedal(960, 0)]), down = phrase(bar, controls: [pedal(0, 127)])
+        let rights: [[(clip: Clip, start: Tick)]] = [[(pedalled, 0), (phrase(bar), bar)], [(pedalled, bar)], [(down, 0), (phrase(bar), bar)]]
+        for placed in rights {
+            var song = Project(tempo: 120, tracks: [track("Right", placed), track("Left", [(left, 0)])])
+            song.tracks[0].midiFileChannel = 0
+            song.tracks[1].midiFileChannel = 0
+            let first = MIDIFile.data(for: song), copy = try reopened(first)
+            XCTAssertEqual(MIDIFile.data(for: copy), first, "a second export writes the same file")
+            XCTAssertEqual(try ends(first), [0, Int(2 * bar), Int(4 * bar)])
+            XCTAssertEqual(copy.tracks.map { $0.clips.map(\.length) }, [[2 * bar], [4 * bar]])
+            let lifted = try read(first).tracks.flatMap(\.events).filter { $0.bytes.starts(with: [0xB0, 64]) && 5_760..<9_600 ~= $0.tick }
+            XCTAssertEqual(lifted.map(\.tick), [5_760], "the left hand holds its pedal down to 9,600")
+        }
+    }
+
+    /// Open in the format as it is: an end inside a bar of a changing meter is not written, no pad and no message
+    /// stands in for it, and a clip read back is rounded up to the bar line (`MeterMapTests`).
+    func testAnEndInsideABarOfAChangingMeterIsNeitherPaddedNorWritten() throws {
+        let line = 2 * bar + MusicalTime.ticksPerBar(TimeSignature(7, 8)), length = line + 100
+        for (clip, last) in [(phrase(length), 360), (phrase(length, controls: [ControlChange(kind: .pitchBend, start: 240, value: 100)]), Int(length))] {
+            var song = Project(tempo: 120, tracks: [track("Keys", [(clip, 0)])])
+            try Command.setTimeSignatureChange(at: 2 * bar, TimeSignature(7, 8)).apply(to: &song)
+            try Command.setTimeSignatureChange(at: line, TimeSignature(3, 4)).apply(to: &song)
+            let data = MIDIFile.data(for: song)
+            XCTAssertEqual(try ends(data), [Int(line), last])
+            XCTAssertEqual(try moves(data).count, clip.controls.isEmpty ? 0 : 2)
+        }
+        // The same signature written twice is no change, and the end is kept.
+        var song = Project(tempo: 120, tracks: [track("Keys", [(phrase(1_440), 0)])])
+        try Command.setTimeSignatureChange(at: 2 * bar, .common).apply(to: &song)
+        XCTAssertEqual(try ends(MIDIFile.data(for: song)), [Int(2 * bar), 1_440])
+        XCTAssertEqual(try reopened(MIDIFile.data(for: song)).tracks.first?.clips.first?.length, 1_440)
+    }
+}

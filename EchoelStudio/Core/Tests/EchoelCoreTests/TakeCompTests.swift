@@ -336,6 +336,193 @@ final class TakeCompTests: XCTestCase {
             XCTAssertEqual(store.project, p)
         }
     }
+
+    func testATakeOverTwoFoldersIsHeardAloneOverBoth() throws {
+        var p = Project(tempo: 120)
+        let track = TrackID()
+        let run = MediaFile(name: "Run", path: "Media/run.wav", frameCount: 192_000, sampleRate: 48_000)
+        try Command.addTrack(id: track, name: "Vocal", kind: .audio, index: nil).apply(to: &p)
+        for file in [first, second, run] { try Command.addMedia(file).apply(to: &p) }
+        func record(_ file: MediaFile, at start: Tick) throws {
+            let region = RegionID()
+            try Command.placeAudio(track: track, id: region, media: file.id, start: start).apply(to: &p)
+            try Command.foldTake(track: track, take: region.rawValue, group: TakeGroupID()).apply(to: &p)
+        }
+        // Two takes of bar 1 and two takes of bar 2: two folders. Then one run over both bars.
+        for start: Tick in [0, 3_840] { try record(first, at: start); try record(second, at: start) }
+        XCTAssertEqual(p.track(track)?.takeGroups.count, 2)
+        try record(run, at: 0)
+        XCTAssertEqual(try XCTUnwrap(p.track(track)).playedRegions(in: p).map(\.media), [run.id])
+        XCTAssertEqual(p.track(track)?.takeGroups.map(\.takes.count), [3, 2], "no take is lost")
+    }
+
+    /// A track whose folder over bar 1 holds as many takes as one can, the last one chosen.
+    private func fullFolder() throws -> (project: Project, track: TrackID, last: RegionID) {
+        var p = Project(tempo: 120)
+        let track = TrackID()
+        var last = RegionID()
+        try Command.addTrack(id: track, name: "Vocal", kind: .audio, index: nil).apply(to: &p)
+        for file in [first, second] { try Command.addMedia(file).apply(to: &p) }
+        for _ in 0..<TakeGroup.maximumTakes {
+            last = RegionID()
+            try Command.placeAudio(track: track, id: last, media: first.id, start: 0).apply(to: &p)
+            try Command.foldTake(track: track, take: last.rawValue, group: TakeGroupID()).apply(to: &p)
+        }
+        XCTAssertEqual(p.track(track)?.takeGroups.map(\.takes.count), [TakeGroup.maximumTakes])
+        return (p, track, last)
+    }
+
+    func testAFullFolderRefusesASplitSoTheSavedSongOpensAgain() async throws {
+        let (project, track, last) = try fullFolder()
+        try await MainActor.run {
+            let store = ProjectStore(project: project)
+            XCTAssertThrowsError(try store.perform(.splitRegion(track: track, last, at: 1_920, newID: RegionID()))) {
+                XCTAssertEqual(($0 as? CommandError)?.sentence, "Not done: the take folder is full (64 takes).")
+            }
+            XCTAssertEqual(store.project, project)
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(store.project)), project)
+        }
+    }
+
+    func testATakeRecordedOverAFullFolderStaysBesideItAndSoundsAlone() throws {
+        var (p, track, _) = try fullFolder()
+        for takes in 1...3 {
+            let region = RegionID()
+            try Command.placeAudio(track: track, id: region, media: second.id, start: 0).apply(to: &p)
+            try Command.trimRegion(track: track, region, offset: 0, length: 48_000).apply(to: &p)
+            try Command.foldTake(track: track, take: region.rawValue, group: TakeGroupID()).apply(to: &p)
+            let vocal = try XCTUnwrap(p.track(track))
+            let played = vocal.playedRegions(in: p)
+            XCTAssertEqual(played.filter { $0.start < 1_920 }.map(\.media), [second.id], "over its half bar the new take alone")
+            XCTAssertEqual(played.filter { $0.start >= 1_920 - 20 && $0.media == first.id }.count, 1, "then the folder goes on")
+            XCTAssertEqual(vocal.regions.count, TakeGroup.maximumTakes + takes)
+            XCTAssertEqual(vocal.takeGroups.map(\.takes.count), takes == 1 ? [64] : [64, takes])
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
+        }
+    }
+
+    func testClipsTakenBesideANearlyFullFolderNeverOverfillIt() throws {
+        var (p, track, last) = try fullFolder()
+        try Command.removeRegion(track: track, last).apply(to: &p)
+        for _ in 0..<2 { // two plain parts over the same bar, placed by hand
+            try Command.placeAudio(track: track, id: RegionID(), media: first.id, start: 0).apply(to: &p)
+        }
+        let new = RegionID()
+        try Command.placeAudio(track: track, id: new, media: second.id, start: 0).apply(to: &p)
+        try Command.foldTake(track: track, take: new.rawValue, group: TakeGroupID()).apply(to: &p)
+        let folder = try XCTUnwrap(p.track(track)?.takeGroup(holding: new.rawValue))
+        XCTAssertEqual(folder.takes.count, TakeGroup.maximumTakes)
+        XCTAssertEqual(folder.takes.last, new.rawValue)
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(p)), p)
+    }
+
+    func testConsolidateIsOfferedOnlyWhereEveryTakeOfTheRunIsHeardWhole() throws {
+        var p = Project(tempo: 120)
+        let track = TrackID(), one = ClipID(), two = ClipID(), a = PlacementID(), b = PlacementID()
+        try Command.addTrack(id: track, name: "Keys", kind: .instrument, index: nil).apply(to: &p)
+        for (clip, pitch) in [(one, 60), (two, 72)] {
+            try Command.createClip(track: track, id: clip, name: "Take", length: 3_840).apply(to: &p)
+            try Command.addNotes(clip, [Note(pitch: pitch, start: 0, length: 900)]).apply(to: &p)
+        }
+        try Command.placeClip(track: track, id: a, clip: one, start: 0).apply(to: &p)
+        try Command.placeClip(track: track, id: b, clip: two, start: 0).apply(to: &p)
+        try Command.foldTake(track: track, take: b.rawValue, group: TakeGroupID()).apply(to: &p)
+        func offered(_ id: PlacementID) throws -> Command? {
+            let keys = try XCTUnwrap(p.track(track))
+            return Arranging.consolidated(try XCTUnwrap(keys.placements.first { $0.id == id }), in: keys)
+        }
+        XCTAssertNil(try offered(a), "the rejected take would sound again")
+        XCTAssertNil(try offered(b))
+        // Cut in two and alone in the folder, the newest take sounds whole: its halves join again.
+        let tail = PlacementID()
+        try Command.splitPlacement(track: track, b, at: 1_920, head: ClipID(), tail: ClipID(), placement: tail).apply(to: &p)
+        try Command.removePlacement(track: track, a).apply(to: &p)
+        XCTAssertEqual(p.track(track)?.takeGroups.first?.takes, [b.rawValue, tail.rawValue])
+        try XCTUnwrap(offered(tail)).apply(to: &p)
+        XCTAssertEqual(p.track(track)?.placements.map(\.id), [b])
+        XCTAssertEqual(PlaybackPlan(compiling: p).tracks[0].events.map(\.pitch), [72, 72])
+    }
+
+    /// The folder's comp cut into as many stretches as one may have: takes `one` and `two` in turns.
+    private func alternate(_ one: UUID, _ two: UUID, on track: TrackID, in p: inout Project, stretches: Int) throws {
+        let t = try p.requireTrack(track)
+        p.tracks[t].takeGroups[0].comp = (0..<stretches).map {
+            CompSegment(start: Tick($0) * 2, end: Tick($0) * 2 + 2, take: $0 % 2 == 0 ? one : two)
+        }
+        try Project.validateTakeGroups(of: p.tracks[t])
+    }
+
+    /// A refused command throws, leaves the song it was given byte for byte as it was, and that song opens again.
+    private func assertRefused(_ command: Command, _ p: Project, _ reason: String, line: UInt = #line) throws {
+        var touched = p
+        XCTAssertThrowsError(try command.apply(to: &touched), line: line) {
+            XCTAssertEqual(($0 as? CommandError)?.sentence, "Not done: \(reason).", line: line)
+        }
+        XCTAssertEqual(touched, p, "the refused command changed the song", line: line)
+        XCTAssertEqual(try ProjectCodec.encode(touched), try ProjectCodec.encode(p), line: line)
+        XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(touched)), p, "the song opens again", line: line)
+    }
+
+    /// Splits a take of a folder of `takes`, on an audio or an instrument track, by `Command.apply` alone.
+    private func folder(of takes: Int, midi: Bool) throws -> (project: Project, track: TrackID, ids: [UUID], split: (UUID) -> Command) {
+        var p = Project(tempo: 120)
+        let track = TrackID()
+        var ids: [UUID] = []
+        try Command.addTrack(id: track, name: "Takes", kind: midi ? .instrument : .audio, index: nil).apply(to: &p)
+        if !midi { try Command.addMedia(first).apply(to: &p) }
+        for _ in 0..<takes {
+            let id = UUID()
+            if midi {
+                let clip = ClipID()
+                try Command.createClip(track: track, id: clip, name: "Take", length: 15_360).apply(to: &p)
+                try Command.placeClip(track: track, id: PlacementID(id), clip: clip, start: 0).apply(to: &p)
+            } else {
+                try Command.placeAudio(track: track, id: RegionID(id), media: first.id, start: 0).apply(to: &p)
+            }
+            try Command.foldTake(track: track, take: id, group: TakeGroupID()).apply(to: &p)
+            ids.append(id)
+        }
+        XCTAssertEqual(p.track(track)?.takeGroups.map(\.takes.count), [takes])
+        return (p, track, ids, { take in
+            midi ? .splitPlacement(track: track, PlacementID(take), at: 1_921, head: ClipID(), tail: ClipID(), placement: PlacementID())
+                 : .splitRegion(track: track, RegionID(take), at: 1_921, newID: RegionID())
+        })
+    }
+
+    func testASplitRefusedByTheFolderLeavesTheSongAsItWasWithoutAStore() throws {
+        for midi in [false, true] {
+            let full = try folder(of: TakeGroup.maximumTakes, midi: midi)
+            for take in [full.ids[0], full.ids[63]] {
+                try assertRefused(full.split(take), full.project, "the take folder is full (64 takes)")
+            }
+            // The cut at 1 921 falls inside a stretch of the take cut: one stretch more than a comp may have.
+            var pair = try folder(of: 2, midi: midi)
+            try alternate(pair.ids[0], pair.ids[1], on: pair.track, in: &pair.project, stretches: TakeGroup.maximumSegments)
+            XCTAssertEqual(pair.project.track(pair.track)?.takeGroups[0].comp.first { $0.end > 1_921 }?.take, pair.ids[0])
+            try assertRefused(pair.split(pair.ids[0]), pair.project, "a comp has more than 4096 stretches")
+        }
+    }
+
+    func testASplitThatJustFitsIsDoneAndOpensAgain() throws {
+        for midi in [false, true] {
+            var nearly = try folder(of: TakeGroup.maximumTakes - 1, midi: midi)
+            let before = try XCTUnwrap(nearly.project.track(nearly.track)).takeGroups[0]
+            try nearly.split(nearly.ids[62]).apply(to: &nearly.project)
+            let after = try XCTUnwrap(nearly.project.track(nearly.track)).takeGroups[0]
+            XCTAssertEqual(after.takes.count, TakeGroup.maximumTakes)
+            XCTAssertEqual(Array(after.takes.prefix(63)), before.takes)
+            XCTAssertEqual(after.comp.map(\.take), [nearly.ids[62], after.takes[63]], "both halves sound where the take did")
+            XCTAssertEqual(after.comp.map(\.start), [0, 1_921])
+            XCTAssertEqual(after.comp.last?.end, before.comp.last?.end)
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(nearly.project)), nearly.project)
+
+            var pair = try folder(of: 2, midi: midi)
+            try alternate(pair.ids[0], pair.ids[1], on: pair.track, in: &pair.project, stretches: TakeGroup.maximumSegments - 1)
+            try pair.split(pair.ids[0]).apply(to: &pair.project)
+            XCTAssertEqual(pair.project.track(pair.track)?.takeGroups[0].comp.count, TakeGroup.maximumSegments)
+            XCTAssertEqual(try ProjectCodec.decode(ProjectCodec.encode(pair.project)), pair.project)
+        }
+    }
 }
 
 extension TakeCompTests {

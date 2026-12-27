@@ -904,6 +904,9 @@ final class MIDIInput {
         let now = Double(host) * Double(timebase.numer) / Double(timebase.denom) / 1e9
         guard now - lastPhaseCheck >= 0.25, let theirs = follower.position(at: now), let tempo = follower.tempo,
               let heard = engine.heardPosition(atHostTime: host) else { return }
+        // A tempo just handed to the engine plays from its next buffer on: look again with the next pulse.
+        guard let given = engine.externalTempo, let rate = engine.sampleRate,
+              ClockFollower.plays(given, samplesPerTick: heard.samplesPerTick, sampleRate: rate) else { return }
         lastPhaseCheck = now
         let gap = ClockFollower.phaseGap(clock: theirs, heard: heard.tick, loop: engine.activeLoop)
         let secondsPerTick = 60 / (tempo * Double(MusicalTime.ticksPerQuarter))

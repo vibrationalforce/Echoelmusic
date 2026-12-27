@@ -706,11 +706,16 @@ public enum Arranging {
     }
 
     /// The command that joins the placement with every placement touching or overlapping it, and
-    /// theirs in turn — the run it sits in. Nil when it stands alone.
+    /// theirs in turn — the run it sits in. Nil when it stands alone, and when the run holds a take
+    /// its folder does not play whole: joined, a rejected take would sound again.
     public static func consolidated(_ placement: Placement, in track: Track) -> Command? {
         let spans: [(PlacementID, Tick, Tick)] = track.placements.compactMap { p in Self.end(of: p, in: track).map { (p.id, p.start, $0) } }
         let run = Self.run(containing: placement.id, spans: spans, slack: 0)
         guard run.count >= 2 else { return nil }
+        for (id, start, stop) in spans where run.contains(id) {
+            guard let folder = track.takeGroup(holding: id.rawValue) else { continue }
+            guard TakeComp.chosen(id.rawValue, in: folder.comp) == [start..<stop] else { return nil }
+        }
         return .consolidatePlacements(track: track.id, run, clip: ClipID())
     }
 

@@ -1266,7 +1266,7 @@ extension Command {
             track.placements.sort { $0.start < $1.start }
             track.clips.insert(contentsOf: [head, tail], at: c + 1)
             track.removeClipIfUnused(clip.id)
-            track.splitTake(id.rawValue, at: cut, into: placementID.rawValue)
+            try track.splitTake(id.rawValue, at: cut, into: placementID.rawValue)
             project.tracks[t] = track
 
         case let .consolidatePlacements(trackID, ids, clipID):
@@ -1366,13 +1366,16 @@ extension Command {
             tail.offset = region.offset + head
             tail.length = region.length - head
             tail.fadeIn = nil
-            project.tracks[t].regions[r].length = head
-            project.tracks[t].regions[r].fadeOut = nil
-            Self.holdFades(&project.tracks[t].regions[r])
+            // On a copy: a full take folder refuses the cut, and then the song stays as it was.
+            var track = project.tracks[t]
+            track.regions[r].length = head
+            track.regions[r].fadeOut = nil
+            Self.holdFades(&track.regions[r])
             Self.holdFades(&tail)
-            project.tracks[t].regions.append(tail)
-            project.tracks[t].regions.sort { $0.start < $1.start }
-            project.tracks[t].splitTake(id.rawValue, at: tick, into: newID.rawValue)
+            track.regions.append(tail)
+            track.regions.sort { $0.start < $1.start }
+            try track.splitTake(id.rawValue, at: tick, into: newID.rawValue)
+            project.tracks[t] = track
 
         case let .moveRegion(trackID, id, start), let .trimRegionStart(trackID, id, start):
             let t = try project.requireTrack(trackID)

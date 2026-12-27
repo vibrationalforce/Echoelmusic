@@ -97,8 +97,8 @@ final class ParameterWriter {
     }
 
     /// Writes one point at the playhead and returns its value, nil when nothing was written. A
-    /// new lane first holds the parameter's set value up to where writing began, so nothing
-    /// before it changes.
+    /// new lane first holds the parameter's set value up to where writing began, and a lane that
+    /// has points holds what it played there, so nothing before the first movement changes.
     private func write(_ address: ParameterAddress, _ value: Double, group: String? = nil,
                        continuous: Bool = true) -> Double? {
         let project = store.project
@@ -109,7 +109,7 @@ final class ParameterWriter {
         let lane = project.automation(for: address) ?? AutomationLane(target: address, points: [])
         // A typed value, reset or VoiceOver step never sweeps points between separate touches.
         let points = lane.pointsRecording(clamped, at: now, after: continuous ? written[address] : nil,
-                                          initialValue: current)
+                                          initialValue: current, stepped: descriptor.taper == .stepped)
         let key = group ?? "automation.\(address)"
         do {
             try store.perform(.setAutomation(address, points: points), coalescingKey: continuous ? key : nil)

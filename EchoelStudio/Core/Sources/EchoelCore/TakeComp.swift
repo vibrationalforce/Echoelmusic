@@ -52,6 +52,14 @@ public enum TakeComp {
     /// of one take that touch become one stretch. Rising and non-overlapping in, so out.
     public static func painting(_ comp: [CompSegment], take: UUID, from start: Tick, to end: Tick) -> [CompSegment] {
         guard start < end else { return comp }
+        var result = clearing(comp, from: start, to: end)
+        result.append(CompSegment(start: start, end: end, take: take))
+        result.sort { $0.start < $1.start }
+        return merged(result)
+    }
+
+    /// `comp` with nothing sounding over `start ..< end` and everything else as it was.
+    static func clearing(_ comp: [CompSegment], from start: Tick, to end: Tick) -> [CompSegment] {
         var result: [CompSegment] = []
         for segment in comp {
             if segment.end <= start || segment.start >= end {
@@ -61,9 +69,7 @@ public enum TakeComp {
             if segment.start < start { result.append(CompSegment(start: segment.start, end: start, take: segment.take)) }
             if segment.end > end { result.append(CompSegment(start: end, end: segment.end, take: segment.take)) }
         }
-        result.append(CompSegment(start: start, end: end, take: take))
-        result.sort { $0.start < $1.start }
-        return merged(result)
+        return result
     }
 
     /// `comp` with `take` sounding over the parts of `start ..< end` no stretch covers yet: an
@@ -269,11 +275,15 @@ extension Project {
 extension Track {
     /// A take cut in two at `tick` (Split): the part after the cut, `tail`, joins the folder right
     /// after the take, and the comp's stretches of the take past the cut name it — the folder
-    /// sounds as before.
-    mutating func splitTake(_ head: UUID, at tick: Tick, into tail: UUID) {
+    /// sounds as before. Refused in a full folder: one take more, and the saved song does not open.
+    /// A refusal changes nothing.
+    mutating func splitTake(_ head: UUID, at tick: Tick, into tail: UUID) throws {
         guard let g = takeGroups.firstIndex(where: { $0.takes.contains(head) }),
               let at = takeGroups[g].takes.firstIndex(of: head) else { return }
         var group = takeGroups[g]
+        guard group.takes.count < TakeGroup.maximumTakes else {
+            throw Project.invalid("at", "the take folder is full (\(TakeGroup.maximumTakes) takes)")
+        }
         group.takes.insert(tail, at: at + 1)
         var comp: [CompSegment] = []
         for segment in group.comp {
@@ -285,14 +295,18 @@ extension Track {
             comp.append(CompSegment(start: Swift.max(segment.start, tick), end: segment.end, take: tail))
         }
         group.comp = comp
-        takeGroups[g] = group
+        var track = self
+        track.takeGroups[g] = group
+        try Project.validateTakeGroups(of: track)
+        self = track
     }
 }
 
 extension Project {
     /// `foldTake`: the take joins the folder of a take it overlaps, or a new folder `newGroup`
     /// with every take it overlaps, and sounds over its whole span. Older takes that join fill
-    /// only where nothing is chosen yet.
+    /// only where nothing is chosen yet. A full folder takes no more: the new take stays in the
+    /// song beside it. A folder the take runs over without joining falls silent under it.
     mutating func foldTake(_ take: UUID, on trackID: TrackID, newGroup: TakeGroupID) throws {
         let t = try requireTrack(trackID)
         var track = tracks[t]
@@ -305,27 +319,35 @@ extension Project {
         let others = takes(overlapping: take, on: track)
         guard !others.isEmpty else { return }
         var groups = track.takeGroups
-        let g: Int
+        let crossed = groups.indices.filter { !Set(groups[$0].takes).isDisjoint(with: others) }
+        let free = others.filter { other in !groups.contains { $0.takes.contains(other) } }
+        let joined: Int?
         if let held = groups.firstIndex(where: { $0.takes.contains(take) }) {
-            g = held
-        } else if let joined = groups.firstIndex(where: { !Set($0.takes).isDisjoint(with: others) }) {
-            g = joined
-        } else {
+            joined = held
+        } else if let open = crossed.first(where: { groups[$0].takes.count < TakeGroup.maximumTakes }) {
+            joined = open
+        } else if !free.isEmpty {
             guard !groups.contains(where: { $0.id == newGroup }) else { throw CommandError.duplicateID(newGroup.description) }
             groups.append(TakeGroup(id: newGroup, takes: [], comp: []))
-            g = groups.count - 1
+            joined = groups.count - 1
+        } else {
+            joined = nil
         }
-        let free = others.filter { other in !groups.contains { $0.takes.contains(other) } }
-        for other in free {
-            groups[g].takes.append(other)
-            if let otherSpan = takeSpan(other, on: track) {
-                groups[g].comp = TakeComp.filling(groups[g].comp, take: other, from: otherSpan.lowerBound, to: otherSpan.upperBound)
+        for i in crossed where i != joined {
+            groups[i].comp = TakeComp.clearing(groups[i].comp, from: span.lowerBound, to: span.upperBound)
+        }
+        if let g = joined {
+            groups[g].takes.removeAll { $0 == take }
+            for other in free.prefix(TakeGroup.maximumTakes - 1 - groups[g].takes.count) {
+                groups[g].takes.append(other)
+                if let otherSpan = takeSpan(other, on: track) {
+                    groups[g].comp = TakeComp.filling(groups[g].comp, take: other, from: otherSpan.lowerBound, to: otherSpan.upperBound)
+                }
             }
+            // The new take last: the bottom lane, and what sounds over its span.
+            groups[g].takes.append(take)
+            groups[g].comp = TakeComp.painting(groups[g].comp, take: take, from: span.lowerBound, to: span.upperBound)
         }
-        // The new take last: the bottom lane, and what sounds over its span.
-        groups[g].takes.removeAll { $0 == take }
-        groups[g].takes.append(take)
-        groups[g].comp = TakeComp.painting(groups[g].comp, take: take, from: span.lowerBound, to: span.upperBound)
         track.takeGroups = groups
         try Self.validateTakeGroups(of: track)
         tracks[t] = track

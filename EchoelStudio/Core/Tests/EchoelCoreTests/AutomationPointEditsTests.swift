@@ -146,6 +146,44 @@ final class AutomationPointEditsTests: XCTestCase {
             XCTAssertEqual(store.project, start, "three edits, three undo steps, back where it began")
         }
     }
+
+    func testTheFirstMovementOfAPassLeavesEverythingBeforeItAsItWas() throws {
+        var seed: UInt64 = 7
+        func below(_ limit: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33) % limit
+        }
+        for _ in 0..<300 {
+            var points: [AutomationPoint] = [], at = below(300)
+            for _ in 0...below(5) {
+                points.append(AutomationPoint(tick: Tick(at), value: -Double(below(60)), curve: Double(below(201) - 100) / 100))
+                at += 1 + below(400)
+            }
+            let old = AutomationLane(target: .masterVolume, points: points)
+            let near = points[below(points.count)].tick
+            for touch in [0, 1, near, near + 1, near + 2, Tick(below(1_800))] {
+                for stepped in [false, true] {
+                    var new = old
+                    new.points = old.pointsRecording(-3.5, at: touch, after: nil, initialValue: 0, stepped: stepped)
+                    try AutomationLane.validate(new.points, range: level.range)
+                    func plays(_ lane: AutomationLane, _ tick: Tick) throws -> Double {
+                        try XCTUnwrap(stepped ? lane.heldValue(atPosition: Double(tick)) : lane.value(at: tick))
+                    }
+                    XCTAssertEqual(try plays(new, touch), -3.5)
+                    let moved = try (0..<touch).filter { abs(try plays(new, $0) - plays(old, $0)) > 1e-9 }
+                    XCTAssertEqual(moved.count, 0, "\(points.map(\.tick)) touched at \(touch), stepped \(stepped)")
+                }
+            }
+        }
+    }
+
+    func testALaneWithRoomForOnePointTakesTheMovementWithoutTheHeldOne() throws {
+        let points = (0..<AutomationLane.maximumPoints - 1).map { AutomationPoint(tick: Tick($0 * 4), value: -12) }
+        let lane = AutomationLane(target: .masterVolume, points: points)
+        let moved = lane.pointsRecording(-6, at: 22, after: nil, initialValue: 0)
+        XCTAssertEqual(moved.count, AutomationLane.maximumPoints)
+        XCTAssertNoThrow(try AutomationLane.validate(moved, range: level.range))
+    }
 }
 
 extension AutomationPointEditsTests {
