@@ -471,4 +471,40 @@ final class MIDITimecodeTests: XCTestCase {
         XCTAssertEqual(chase.correction(gap: -1), .relocate)
         XCTAssertEqual(chase.correction(gap: .nan), .nudge(seconds: 0))
     }
+
+    func testTheChaseStopsWhenTheSenderRunsBackwards() {
+        var chase = MTCChase(start: Timecode(hours: 0, minutes: 0, seconds: 0, frames: 0))
+        // Frame 1,000 at 25 fps is second 40.
+        for (data, time) in quarterFrames(fromFrame: 1_000, quarters: 8) { _ = chase.receiveQuarterFrame(data, at: time) }
+        XCTAssertTrue(chase.isRunning)
+        // The sender turns round and spools back at play speed for two seconds: pieces 7 to 0 of ever earlier labels.
+        var time = 40.08
+        var stopped = false
+        for turn in 1...25 {
+            for (data, _) in quarterFrames(fromFrame: 1_000 - Int64(turn) * 2, quarters: 8).reversed() {
+                _ = chase.receiveQuarterFrame(data, at: time)
+                time += 0.01
+                if chase.check(at: time) == .stop { stopped = true }
+            }
+        }
+        XCTAssertTrue(stopped, "nothing readable came for two seconds, so the song must not play on")
+        XCTAssertFalse(chase.isRunning)
+        // Forward again it is followed from its next whole label.
+        var follows = 0
+        for (data, at) in quarterFrames(fromFrame: 1_100, quarters: 8) where chase.receiveQuarterFrame(data, at: at) != nil { follows += 1 }
+        XCTAssertEqual(follows, 1)
+        XCTAssertTrue(chase.isRunning)
+    }
+
+    func testALostQuarterFrameDoesNotStopTheChase() {
+        // Every tenth second one quarter frame is lost on the way: the label it belongs to is missing, the next one is there.
+        var chase = MTCChase(start: Timecode(hours: 0, minutes: 0, seconds: 0, frames: 0))
+        var stops = 0, follows = 0
+        for (index, quarter) in quarterFrames(fromFrame: 0, quarters: 4_000).enumerated() where index % 1_003 != 11 && index % 1_003 != 19 {
+            if chase.receiveQuarterFrame(quarter.0, at: quarter.1) != nil { follows += 1 }
+            if chase.check(at: quarter.1 + 0.005) == .stop { stops += 1 }
+        }
+        XCTAssertEqual(stops, 0)
+        XCTAssertGreaterThan(follows, 480)
+    }
 }

@@ -278,7 +278,8 @@ public struct MTCSysExReader: Sendable {
 }
 
 /// Follows an external MTC (chase): locates at a full frame, runs along with the quarter frames,
-/// and stops when they have stayed away four frames. Positions are seconds of the SONG — the
+/// and stops when they have stayed away four frames or have told no position for eight, as those
+/// of a sender that runs backwards do. Positions are seconds of the SONG — the
 /// timecode less the start offset (01:00:00:00 is bar 1 by default, as the EDL counts). Pure:
 /// it is handed each message with the time it arrived, on any steady clock in seconds.
 public struct MTCChase: Sendable {
@@ -302,6 +303,9 @@ public struct MTCChase: Sendable {
 
     /// Frames without a quarter frame after which the sender counts as stopped.
     public static let timeoutFrames = 4.0
+    /// Frames of quarter frames that make no label after which it no longer plays forward. A label
+    /// comes every two frames, and one lost quarter frame costs two of them.
+    public static let unreadableFrames = 8.0
     /// A gap below this is left alone: MIDI arrives with a jitter of about a millisecond.
     public static let deadband = 0.002
 
@@ -314,6 +318,7 @@ public struct MTCChase: Sendable {
     public private(set) var rate: MTCRate?
     private var decoder = MTCQuarterFrameDecoder()
     private var lastQuarter: Double?
+    private var lastLabel: Double?
 
     public init(start: Timecode, toleranceFrames: Double = 2) {
         self.start = start
@@ -325,6 +330,7 @@ public struct MTCChase: Sendable {
         rate = frame.rate
         isRunning = false
         lastQuarter = nil
+        lastLabel = nil
         decoder.reset()
         return .locate(seconds: Swift.max(seconds - offset(frame.rate), 0))
     }
@@ -337,6 +343,7 @@ public struct MTCChase: Sendable {
         }
         rate = decoded.rate
         isRunning = true
+        lastLabel = time
         let seconds = (Double(frames) + MTCQuarterFrameDecoder.Decoded.latencyFrames) / decoded.rate.framesPerSecond
         return .follow(seconds: seconds - offset(decoded.rate), at: time)
     }
@@ -344,13 +351,15 @@ public struct MTCChase: Sendable {
     /// `start` in seconds of `rate`; a label the rate has not (a dropped one) counts as 0.
     private func offset(_ rate: MTCRate) -> Double { start.seconds(rate: rate) ?? 0 }
 
-    /// Called now and then: a running sender silent for `timeoutFrames` has stopped.
+    /// Called now and then: a running sender silent for `timeoutFrames`, or not to be read for
+    /// `unreadableFrames`, has stopped.
     public mutating func check(at time: Double) -> Action? {
-        guard isRunning, let last = lastQuarter, time.isFinite else { return nil }
+        guard isRunning, let last = lastQuarter, let label = lastLabel, time.isFinite else { return nil }
         let frame = 1 / (rate ?? .fps30).framesPerSecond
-        guard time - last > Self.timeoutFrames * frame else { return nil }
+        guard time - last > Self.timeoutFrames * frame || time - label > Self.unreadableFrames * frame else { return nil }
         isRunning = false
         lastQuarter = nil
+        lastLabel = nil
         decoder.reset()
         return .stop
     }
