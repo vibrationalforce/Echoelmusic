@@ -177,7 +177,12 @@ public struct ParametricEQ: Sendable {
         if active.2 && !was.2 { left.2.reset(); right.2.reset() }
         if active.3 && !was.3 { left.3.reset(); right.3.reset() }
         if active.4 && !was.4 { left.4.reset(); right.4.reset() }
-        set(&left.0, &right.0, .make(.highpass, hz: s.highpass, gain: 0, q: 0.7071, sampleRate: rate))
+        // The 20 Hz sentinel means bypass, not a new cutoff. Hold the previously audible
+        // coefficients through the fade; replacing them first applies a different filter
+        // to the old history while the wet mix is still almost one.
+        if active.0 {
+            set(&left.0, &right.0, .make(.highpass, hz: s.highpass, gain: 0, q: 0.7071, sampleRate: rate))
+        }
         set(&left.1, &right.1, .make(.lowShelf, hz: s.lowFrequency, gain: s.lowGain, q: 0.7071, sampleRate: rate))
         set(&left.2, &right.2, .make(.bell, hz: s.lowMidFrequency, gain: s.lowMidGain, q: s.lowMidQ, sampleRate: rate))
         set(&left.3, &right.3, .make(.bell, hz: s.highMidFrequency, gain: s.highMidGain, q: s.highMidQ, sampleRate: rate))
