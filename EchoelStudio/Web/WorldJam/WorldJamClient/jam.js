@@ -140,12 +140,16 @@
     if (!best) {
       ui("timing").textContent = "Measuring the link. Pads play locally while the clock is unavailable.";
       ui("click").disabled = true;
+      if (s.ready && ui("status").textContent === s.readyText) {
+        status("Measuring again. Pads play locally until timing returns.");
+      }
       s.ready = false;
       return;
     }
     if (!s.ready) {
       const when = s.mode === "bar" ? "one bar later" : s.mode === "beat" ? "one beat later" : "on arrival";
-      status("Link ready. Your partner’s pads play " + when + ".");
+      s.readyText = "Link ready. Your partner’s pads play " + when + ".";
+      status(s.readyText);
       s.ready = true;
     }
     const delay = padDelay(s), unit = s.mode === "beat" ? "beat" : "bar";
@@ -321,7 +325,7 @@
   });
 
   // Only public timing leaves the Jam owner. The guide has no channel or send callback.
-  const wave = echoelResonance(() => {
+  const guideClock = () => {
     const s = session;
     if (!s) return {linked: busy};
     const best = clock(s);
@@ -329,7 +333,12 @@
         s.pc.connectionState !== "connected" || !best || best.rtt > 500 ||
         now() - best.at > 15000 || !Number.isFinite(s.hostAnchor)) return {linked: true};
     return {linked: true, bpm: s.bpm, anchor: s.hostAnchor - (s.host ? 0 : best.offset)};
-  });
+  };
+  const wave = echoelResonance(guideClock);
+  if (typeof attachFlow === "function" && typeof createEchoWorlds === "function") {
+    try { attachFlow(guideClock, createEchoWorlds); }
+    catch { if (ui("flow-hint")) ui("flow-hint").textContent = "Grafik nicht verfügbar."; }
+  }
 
   function wireChannel(s, channel) {
     if (session !== s) { channel.close(); return; }

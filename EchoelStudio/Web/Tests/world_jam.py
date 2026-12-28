@@ -191,6 +191,28 @@ async def check_beat(host, guest):
     await guest.wait_for_function("document.querySelector('#leave').hidden")
 
 
+async def check_flow(page, linked):
+    await page.emulate_media(reduced_motion="reduce")
+    await page.click("#flow-button")
+    assert await page.is_hidden("#flow-canvas")
+    assert "reduzieren" in await page.inner_text("#flow-hint")
+    await page.emulate_media(reduced_motion="no-preference")
+    await page.click("#flow-button")
+    await page.wait_for_function("""!document.querySelector('#flow-canvas').hidden ||
+                                   document.querySelector('#flow-button').getAttribute('aria-pressed') === 'false'""")
+    text = await page.inner_text("#flow-hint")
+    assert await page.is_visible("#flow-canvas"), text
+    assert ("Gemeinsame Jam-Uhr" if linked else "Solo") in text, text
+    sample = """() => document.querySelector('#flow-canvas').toDataURL()"""
+    before = await page.evaluate(sample)
+    assert len(before) > 4000
+    await page.wait_for_function("old => (" + sample + ")() !== old", arg=before, timeout=8000)
+    await page.click("#flow-button")
+    assert await page.is_hidden("#flow-canvas")
+    assert not await page.evaluate("document.documentElement.scrollWidth > innerWidth")
+    print("Elbe flow rendered, motion preference and stop checked:", text, flush=True)
+
+
 async def test(options, url, microphone):
     async with async_playwright() as pw:
         launch = dict(executable_path=options.chromium, args=[
@@ -217,6 +239,9 @@ async def test(options, url, microphone):
                 assert await page.locator("#mic").is_disabled()
                 pages.append(page)
             host, guest = pages
+            if options.director:
+                await check_flow(host, False)
+                assert await host.evaluate("pcs.length === 0")
             await guest.fill("#incoming", "incomplete")
             await guest.click("#accept")
             assert "complete World Jam" in await guest.locator("#status").inner_text()
@@ -239,6 +264,8 @@ async def test(options, url, microphone):
             else:
                 for page in pages:
                     assert await page.evaluate("pcs[0].getConfiguration().iceServers.length === 0")
+            if options.director:
+                await asyncio.gather(check_flow(host, True), check_flow(guest, True))
             await check_diagnostics(host, bool(options.turn))
             for page in pages:
                 await page.click("#r-start")
@@ -375,13 +402,17 @@ async def test(options, url, microphone):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium")
+    parser.add_argument("--director", type=Path)
     parser.add_argument("--turn", help="optional test TURN URI")
     parser.add_argument("--turn-user", default="jam-test")
     parser.add_argument("--turn-password", default="jam-test")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         portable = Path(tmp) / "WorldJam.html"
-        subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "WorldJam/standalone.py", portable], check=True)
+        command = [sys.executable, Path(__file__).resolve().parents[1] / "WorldJam/standalone.py", portable]
+        if options.director:
+            command.extend(["--director", options.director])
+        subprocess.run(command, check=True)
         microphone = Path(tmp) / "microphone.wav"
         with wave.open(str(microphone), "wb") as wav:
             wav.setparams((1, 2, 48000, 0, "NONE", "not compressed"))

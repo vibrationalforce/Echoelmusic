@@ -199,7 +199,7 @@ if (require.main === module) {
     assert.equal(Math.round(h.starts[2].onset),50800);
     assert.equal(Math.round(h.api.studio.link().leadMs),22);
   });
-  test("clock reacquisition after pause and long gaps ignores pre-pause replies and notes", () => {
+  test("clock reacquisition after pause and long gaps ignores pre-pause replies and notes", async () => {
     const h = harness();
     h.warm();
     h.s.pending.set(98,50450);
@@ -208,15 +208,22 @@ if (require.main === module) {
     h.at(50650); h.events.echoelActive();
     h.receive({type:"pong",id:98,t1:50500,t2:50502});
     assert.equal(h.s.probes.length,0);
+    assert.match(h.ui("status").textContent,/Measuring again/);
+    await h.api.playPad(1);
+    assert.equal(h.starts.length,1);
+    assert.equal(h.sent.filter(m => m.type === "pad").length,0);
     h.pad(50600); // Still waiting for fresh timing.
     for (const t of [50700,50900,51100]) h.probe(t,10,10,x=>x);
     h.pad(50645,2);
     h.pad(51090,3);
-    assert.equal(h.starts.length,1);
+    assert.match(h.ui("status").textContent,/Link ready/);
+    assert.equal(h.starts.length,2);
+    h.ui("status").textContent = "Microphone unavailable.";
     h.at(57400); assert.equal(h.api.clock(h.s),null);
     h.probe(57500,10,10,x=>x);
     assert.equal(h.api.clock(h.s),null);
     assert.equal(h.s.probes.length,1);
+    assert.equal(h.ui("status").textContent,"Microphone unavailable.");
   });
   test("asymmetry moves estimated onsets in opposite directions and remains visible as uncertainty", () => {
     for (const skew of [30,-30]) {

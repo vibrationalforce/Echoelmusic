@@ -1,0 +1,12 @@
+#flow-head{color:#f3f8f6}#flow-head .flow-label,#flow-head nav{display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap}
+#flow-head .flow-label{margin-bottom:1rem}#flow-head .flow-label span+span,#flow-screen span{font-size:.72rem;letter-spacing:.11em}
+#flow-screen{border-radius:1rem;overflow:hidden;position:relative;isolation:isolate;height:clamp(10rem,30svh,19rem);min-height:10rem;display:flex;align-items:flex-end;background:#0b2830}
+#flow-screen img,#flow-screen canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+#flow-screen canvas:not([hidden])+img{display:none}
+#flow-screen div{width:100%;background:linear-gradient(transparent,rgba(0,17,22,.95));padding:2rem 1rem 1rem}
+#flow-screen span{color:white}#flow-screen h1{font-size:clamp(1.7rem,8vw,3rem);letter-spacing:-.04em;overflow-wrap:anywhere}
+#flow-head nav{margin:.8rem 0 .4rem}#flow-head a{color:var(--mint);display:inline-flex;align-items:center;min-height:48px;padding:.2rem .35rem}
+#flow-button{font-weight:620;flex:1;background:#a7ebc7;color:#091c19;border-color:#a7ebc7}
+#flow-button[aria-pressed=true]{color:white;background:#113837}
+#flow-hint{min-height:2.9em;font-size:.92rem}#pair-title,#instrument{scroll-margin-top:.75rem}
+@media (max-width:22rem){#flow-button{flex:1 1 100%}}

@@ -92,6 +92,18 @@ jobs:
         run: python -m pip install --disable-pip-version-check playwright==1.62.0
       - name: Exercise two WebRTC peers with a synthetic microphone
         run: runuser -u pwuser -- python EchoelStudio/Web/Tests/world_jam.py
+      - name: Read the reviewed Film Director shader for the optional portable session
+        if: github.ref == 'refs/heads/codex/world-jam-beat-20261228'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 8fbac7a1bf896b771643c7075efe303924a2ba5e
+          path: director-input
+          sparse-checkout: EchoelStudio/Web/DirectorVisuals.html
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Test the actual flow edition and both WebRTC clocks
+        if: github.ref == 'refs/heads/codex/world-jam-beat-20261228'
+        run: runuser -u pwuser -- python EchoelStudio/Web/Tests/world_jam.py --director director-input/EchoelStudio/Web/DirectorVisuals.html
       - name: Check shared editing, playback and lossless exports
         run: |
           runuser -u pwuser -- python EchoelStudio/Web/Tests/together.py --browser chromium
