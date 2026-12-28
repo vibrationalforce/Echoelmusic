@@ -144,6 +144,18 @@ import UIKit
      const before=pic(),names=new Set()
      window.echoelStart('Flight Home','',true,'elbe')
      check(!el('FromField').hidden&&pic()===before,'offer without changing the source')
+     // The optional underwater shot runs inside this bundled WKWebView.
+     // Reduced motion must still hold the frame. Undo restores the original.
+     const glAvailable=!!document.createElement('canvas').getContext('webgl2')
+     el('Flow').click()
+     if(glAvailable){
+       check(el('Flow').getAttribute('aria-pressed')==='true'&&pic()!==before,'underwater image')
+       check(el('Play').disabled&&el('Poster').getAttribute('aria-label').includes('Tiefenstrom'),'underwater hold')
+       el('Undo').click()
+       check(pic()===before,'underwater rollback')
+     }else{
+       check(el('FxMsg').textContent.includes('WebGL')&&pic()===before,'underwater fallback')
+     }
      window.echoelStart('Flight Home','',true,'')
      check(el('FromField').hidden&&pic()===before,'clear field suggestion')
      for(let i=0;i<3;i++){el('Idea'+i).click();names.add(el('Idea'+i).textContent)}

@@ -39,7 +39,9 @@ vm.runInNewContext(`{
     const next=film.validate(p);change(next.fx)
     assert.throws(()=>film.validate(next),RangeError)
   }
-  for(const id of w.ids){
+  assert.deepEqual(w.ids,['weltatem','elbe','genesis','infinity'])
+  assert.deepEqual(w.defaults().shots.map(s=>s.id),w.ids)
+  for(const id of [...w.ids,'strom']){
     const settings=w.defaults(id)
     assert(w.fragment(id).includes('vec3 '+id+'('))
     const times=new Set()
@@ -56,6 +58,25 @@ vm.runInNewContext(`{
     assert(Math.abs(b[0]-1)<1e-10&&b[1]===0&&Math.abs(b[2]-128/255)<1e-10)
     assert.throws(()=>w.sample(settings,384),RangeError)
   }
+  const flow=film.validate(p)
+  flow.fx.world=w.defaults('strom')
+  same(flow)
+  same({...flow,fx:{...flow.fx,source:'video'}})
+  const cut=film.validate(flow)
+  cut.fx.world.shots[2]={id:'genesis',fantasy:0,phase:0}
+  cut.fx.world.shots[3].phase=1
+  same(cut)
+  assert.equal(w.sample(cut.fx.world,191).id,'strom')
+  assert.equal(w.sample(cut.fx.world,192).id,'genesis')
+  assert.equal(w.sample(cut.fx.world,383).t,0)
+  assert.equal(w.sample(cut.fx.world,383).id,'strom')
+  assert.notEqual(w.fragment('strom'),w.fragment('elbe'))
+  for(const id of ['__proto__','stRom','strom ','valueOf',['strom'],null]){
+    assert.throws(()=>w.fragment(id),RangeError)
+    assert.throws(()=>w.prepare(id),RangeError)
+    const bad=film.validate(flow);bad.fx.world.shots[0].id=id
+    assert.throws(()=>film.validate(bad),RangeError)
+  }
   const shelf=createEchoShelf(film.validate)
   const item={project:p,name:'Schnitt 01',note:'Nur im Entwurf',state:'Entwurf'}
   const list=shelf.collect([],[item]),raw=shelf.encode(list)
@@ -67,6 +88,11 @@ vm.runInNewContext(`{
   const extra=Array.from({length:12},(_,i)=>({...item,name:'Fassung '+i,project:{...p,artist:'Auswahl '+i}}))
   assert.throws(()=>shelf.collect(list,extra))
   assert.equal(list.length,1)
+  const variants=shelf.collect(list,[{...item,name:'Tiefenstrom',project:flow}])
+  assert.deepEqual(shelf.read(shelf.encode(variants),[]),variants)
+  const flowScroll=createEchoScroll(cut,'2'.repeat(32))
+  assert(flowScroll.includes('vec3 strom(')&&flowScroll.includes('Elbe · Tiefenstrom'))
+  assert(new TextEncoder().encode(flowScroll).length<=256*1024)
   const scroll=createEchoScroll(p,'1'.repeat(32))
   assert(!scroll.includes(item.note)&&!scroll.includes('echoel.director.shelf'))
   assert(new TextEncoder().encode(scroll).length<256*1024)
@@ -133,4 +159,4 @@ const {echoelWavBands}=context
     bad(b,/./)
   }
 })()
-console.log('PASS · project forms, 4 × 384 world samples, import rejection, collections, scroll size and three-band PCM')
+console.log('PASS · project forms, 4 worlds + Elbe flow × 384 frames, import rejection, collections, scroll size and three-band PCM')

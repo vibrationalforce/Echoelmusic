@@ -9,6 +9,14 @@ Use **Field → Looks → Quick Looks** for a live performance. Each entry reuse
 | Genesis | Standing waves and thin film | Faceted minerals, occlusion, mountainous basin and reflected light | Use the phase slider to place the strongest silhouette at a cut. |
 | Infinity | Rings and depth | Perspective through repeating vaulted arches | Keep a common phase for seamless forward travel. |
 
+## Elbe underwater shot
+
+Choose **Elbe · Tiefenstrom** for a full turn. To dive beneath the surface in just one shot, select **Alle vier im Schnitt**, tap a slot, choose **Nur die aktuelle Szene**, then tap **Elbe · Tiefenstrom**. Use **Rückgängig** to restore the previous shot. Neither the four Field offers nor the default four-shot sequence changes.
+
+The variant uses the existing Director timeline, shader cache, envelopes, privacy controls and export paths. A pixel traces back through four finite-core vortices and two shears. The area-preserving maps are analytic, so scrubbing works in either direction without replaying particle history. The effect depicts suspended sediment in moving water. It does not solve the Navier–Stokes equations or estimate environmental conditions. Fantasy alters the twist and palette. Bass shapes the suspended blue material, mids change the mineral highlights, and treble lifts the particles. Time alone yields a seamless 384-frame turn at constant levels and phase settings.
+
+The new shot ID is `strom`. Use this revision or newer to reopen a project containing it. Older editors reject unknown shots. For earlier builds replace that variant with **Elbe** before saving a separate copy.
+
 ## Shoot and edit
 
 1. Select **Alle vier im Schnitt** for a sequence or tap a world for a full turn. The four animation slots start at frames 0, 96, 192 and 288. They are independent of title edits. Use the scene buttons and choose one scene or all four before changing world, fantasy or start offset.

@@ -28,6 +28,8 @@ EXERCISE = r"""
   press('Sequence')
   if(!supported){
     check(el('FxMsg').textContent.includes('WebGL')&&pic()===original,'Missing GPU must keep original')
+    press('Flow')
+    check(el('FxMsg').textContent.includes('WebGL')&&pic()===original,'No GPU for Elbe flow')
     press('Demo');check(pic()!==original,'Fallback')
     return 'WebGL 2 unavailable. Verified recovery and legacy drawing.'
   }
@@ -44,6 +46,19 @@ EXERCISE = r"""
   }
   check(pictures.size===4,'Repeated image')
   set('Scope','here','change')
+  press('Shot1')
+  const surface=pic()
+  press('Flow')
+  const underwater=pic()
+  check(!pictures.has(underwater)&&el('Flow').getAttribute('aria-pressed')==='true','Flow variant')
+  check(el('Poster').getAttribute('aria-label').includes('Tiefenstrom'),'Flow label')
+  set('Fantasy',100);check(pic()!==underwater,'Flow fantasy')
+  press('Undo');check(pic()===underwater,'Flow undo fantasy')
+  press('Undo');check(pic()===surface,'Flow undo selection')
+  press('Flow')
+  press('Shot2');check(el('W2').getAttribute('aria-pressed')==='true','Flow changed other cuts')
+  press('Shot1');check(pic()===underwater,'Flow deterministic seek')
+  press('Shot3')
   set('Offset',83)
   press('Shot0');check(el('Offset').value==='0','Independent offsets')
   press('Shot3');check(el('Offset').value==='83','Seek')
@@ -63,7 +78,7 @@ EXERCISE = r"""
   check(!el('Site').disabled,'Scroll')
   el('Project').open=true
   el('Shelf').open=false
-  return 'All four WebGL worlds rendered. Seek, fantasy, undo, shelf and transfer checked.'
+  return 'All four WebGL worlds and Elbe flow rendered. Seek, fantasy, undo, shelf and transfer checked.'
 }
 """
 
@@ -94,6 +109,8 @@ def main():
             assert len(data) <= 256 * 1024 and b"Private proof" not in data
             page.goto(exported.as_uri())
             page.locator("#manual").check()
+            page.locator("#s1").click()
+            assert "Tiefenstrom" in page.locator("#part").inner_text()
             page.locator("#s2").click()
             assert "Genesis" in page.locator("#part").inner_text()
         assert not errors and not outside, (errors, outside)

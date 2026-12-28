@@ -1,4 +1,4 @@
-<!doctype html><html lang="de"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eql9jn5jHEGhSrD8evJOpsJaGJJQylPm/eUnoxPZYSs='; style-src 'sha256-CHsRhXZkhsmaSlDFGjgvjZ00fY+P7M/GjVVMsCpHrqk='; media-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Echoel · Film Director</title><style>#ecOffice{--ink:#f1f5f2;--muted:#a3b5b4;--sea:#91ebcf;--surface:#152021;--rim:#2e4141;--ground:#0e1617;display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:12px auto;color:var(--ink);background:var(--ground);border-radius:22px;border:1px solid var(--rim);font:16px/1.45 Atkinson,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere;container:echo / inline-size;color-scheme:dark;scroll-margin-top:12px}
+<!doctype html><html lang="de"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HKFn0m4r2WgDhL3s2xXh+84xbkq2UjUXVyWstGm6/hc='; style-src 'sha256-8Rb8YSpKIIEMgc5zlww7IHZyFgFbX0lpYY3CaZ220R0='; media-src blob:; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Echoel · Film Director</title><style>#ecOffice{--ink:#f1f5f2;--muted:#a3b5b4;--sea:#91ebcf;--surface:#152021;--rim:#2e4141;--ground:#0e1617;display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:12px auto;color:var(--ink);background:var(--ground);border-radius:22px;border:1px solid var(--rim);font:16px/1.45 Atkinson,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere;container:echo / inline-size;color-scheme:dark;scroll-margin-top:12px}
 #ecOffice *,#ecOffice *:before,#ecOffice *:after{box-sizing:border-box}
 #ecOffice [hidden],#ecOffice[hidden]{display:none!important}
 #ecOffice :where(p,h2,h3,pre,label,article,section){margin:0;padding:0;max-width:100%;border:0;background:none;color:inherit;text-align:left}
@@ -120,6 +120,7 @@ html{color-scheme:dark;background:#071011}body{max-width:1080px;padding:0 clamp(
 #ecOffice #ecW1D{border-left-color:#ffb378}
 #ecOffice #ecW2D{border-left-color:#82b5ff}
 #ecOffice #ecW3D{border-left-color:#e9a1f2}
+#ecOffice #ecFlowD{grid-column:1/-1}
 #ecOffice .ecWorldGrid [aria-pressed=true]{background:#244944;color:white;box-shadow:inset 0 0 0 1px var(--sea)}
 #ecOffice .ecWorldSettings{display:grid;gap:12px;min-width:0}
 #ecOffice .ecWorldSettings p,#ecOffice #ecWorldNoteD{margin:0}
@@ -153,6 +154,7 @@ html{color-scheme:dark;background:#071011}body{max-width:1080px;padding:0 clamp(
                   <button type="button" id="ecW1D">Elbe</button>
                   <button type="button" id="ecW2D">Genesis</button>
                   <button type="button" id="ecW3D">Infinity</button>
+                  <button type="button" id="ecFlowD" aria-pressed="false">Elbe · Tiefenstrom</button>
                 </div>
                 <div class="ecRow">
                   <button type="button" class="ecPrimary" id="ecSequenceD">Alle vier im Schnitt</button>
@@ -2023,10 +2025,13 @@ function createEchoStory(){
 // Fixed local programs. Input files select IDs and numerical uniforms only.
 // Each shot shares the Director's frame clock, including nonsequential seeks.
 function createEchoWorlds(){
-  const names=Object.freeze({weltatem:'Weltatem',elbe:'Elbe',genesis:'Genesis',infinity:'Infinity'})
-  const ids=Object.keys(names)
+  // The four Field offers and default cut keep their order. A camera
+  // below the Elbe surface is a separate, opt-in Director shot.
+  const ids=Object.freeze(['weltatem','elbe','genesis','infinity'])
+  const names=Object.freeze({weltatem:'Weltatem',elbe:'Elbe',genesis:'Genesis',infinity:'Infinity',strom:'Elbe · Tiefenstrom'})
+  const validID=id=>typeof id==='string'&&Object.hasOwn(names,id)
   const defaults=(id=null)=>({
-    shots:ids.map(key=>({id:id||key,fantasy:({weltatem:22,elbe:0,genesis:64,infinity:87})[id||key],phase:0})),
+    shots:ids.map(key=>({id:id||key,fantasy:({weltatem:22,elbe:0,genesis:64,infinity:87,strom:63})[id||key],phase:0})),
     bands:'',clean:true,mix:38
   })
   function check(ok){if(!ok)throw new RangeError('Ungültige Welt, Bildfolge oder Pegelspur.')}
@@ -2044,7 +2049,7 @@ function createEchoWorlds(){
     return {shots:ids.map((_,i)=>{
       const s=Object.getOwnPropertyDescriptor(shots,i)?.value
       exact(s,['id','fantasy','phase'])
-      check(ids.includes(s.id)&&bounded(s.fantasy,100)&&bounded(s.phase,383))
+      check(validID(s.id)&&bounded(s.fantasy,100)&&bounded(s.phase,383))
       return {id:s.id,fantasy:s.fantasy,phase:s.phase}
     }),bands,clean,mix}
   }
@@ -2061,7 +2066,102 @@ function createEchoWorlds(){
   }
   const vertex=`#version 300 es
 void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}`
+  const waterNoise=`float el_h(vec2 p){
+  vec3 q=fract(p.xyx*vec3(.113,.137,.157));
+  q+=dot(q,q.yzx+23.17);
+  return fract((q.x+q.z)*q.y);
+}
+float el_n(vec2 p){
+  vec2 i=floor(p),u=fract(p);
+  u=u*u*(3.-2.*u);
+  return mix(mix(el_h(i),el_h(i+vec2(1,0)),u.x),
+             mix(el_h(i+vec2(0,1)),el_h(i+1.),u.x),u.y);
+}
+`
   const library={
+    strom:`${waterNoise}// Analytic backtrace through one smooth vortex. Each radius turns at
+// a different rate. The radius is unchanged, so area is preserved even
+// at the centre, where this finite-core profile has no division by r.
+vec2 st_twist(vec2 p,vec2 origin,float radius,float turn){
+  vec2 q=p-origin;
+  float a=turn/(1.+dot(q,q)/(radius*radius));
+  float c=cos(a),s=sin(a);
+  return origin+mat2(c,s,-s,c)*q;
+}
+// Composition of translations, twists and shears. No frame history:
+// a cut, reverse seek or dropped frame samples the same material point.
+vec2 st_trace(vec2 p,float t,float power){
+  vec2 u=vec2(sin(t),cos(t));
+  p.x+=.014*sin(13.*p.y+t)+.021*u.y;
+  p=st_twist(p,vec2(-.036,.128)+u*.024,.088,-9.2*power-1.47*u.x);
+  p=st_twist(p,vec2(.052,-.188)+u.yx*.035,.092,8.4*power+1.4*u.y);
+  p=st_twist(p,vec2(-.168,-.305)+.013*u,.033,-4.6-.81*u.y);
+  p=st_twist(p,vec2(.129,.33)+.025*u.yx,.052,6.+u.x);
+  p.x+=.029*sin(18.*p.y-t)+.014*cos(36.*p.y+2.*t);
+  p.y+=.018*sin(p.x*21.+t);
+  return p;
+}
+// Suspended particles in material space. Fade warped cells before they
+// alias and fade each dot to zero well before the cell boundary.
+float st_grain(vec2 cell,float size){
+  vec2 id=floor(cell);
+  float aa=length(fwidth(cell));
+  vec2 xy=fract(cell)-.32-.36*vec2(el_h(id),el_h(id+31.8));
+  float h=el_h(id+7.);
+  float r=size*(.35+.65*h);
+  float d=length(xy);
+  aa=clamp(aa*.58,.002,.22);
+  return smoothstep(.49,.94,h)*(1.-smoothstep(.07,.22,aa))*
+    (1.-smoothstep(r-aa,r+aa,d))*r/(r+aa);
+}
+vec3 strom(vec2 uv,float t,float fantasy,vec3 bands){
+  vec2 u=vec2(cos(t),sin(t));
+  vec2 p=uv+.019*u;
+  vec2 q=st_trace(p,t,.88+.18*fantasy);
+  // Turquoise mineral suspension and two thin warm sediment fronts.
+  vec2 f=q*vec2(8.,4.);
+  float a=el_n(f+.44*u),b=el_n(f*2.7+a*.62);
+  float c=el_n(f*6.2+b*.72),d=el_n(f*13.9+c*.38);
+  float ink=.51*a+.28*b+.14*c+.07*d;
+  float z=q.x+.084*sin(9.*q.y+u.x*.72)+.152*(ink-.5)+.013*u.y;
+  float w=max(length(vec2(dFdx(z),dFdy(z))),.00016);
+  float thread=el_n(vec2(176.*z,11.*q.y)+.5*u);
+  float foam=el_n(vec2(384.*z,19.*q.y)+.91*u.yx+thread);
+  float silk=mix(.5,thread,1.-smoothstep(.002,.006,w));
+  float fine=mix(.5,foam,1.-smoothstep(.0008,.003,w));
+  float silt=el_n(mat2(.8,.6,-.6,.8)*uv*396.+u*.8+.36*sin(32.*uv.yx+t));
+  float ridge=exp(-19.*abs(z-.015))+.68*exp(-22.*abs(z+.185));
+  float cyan=smoothstep(.15,.80,ink)*(.27+.91*ridge);
+  float plume=.17+1.36*silk*silk+.60*fine*fine;
+  float edge=min(abs(z+.058),abs(z-.195));
+  float gold=exp(-51.*edge)*(.12+1.05*silk*silk+fine*.31);
+  float line=exp(-edge/(.0016+.32*w))*(.0016/(.0016+.32*w));
+  vec3 deep=mix(vec3(.001,.007,.013),vec3(.006,.004,.022),fantasy);
+  vec3 blue=mix(vec3(.014,.24,.25),vec3(.012,.128,.33),fantasy);
+  vec3 mint=mix(vec3(.36,.9,.72),vec3(.12,1.,.93),fantasy);
+  vec3 ember=mix(vec3(.97,.64,.31),vec3(1.,.38,.074),fantasy);
+  float shafts=el_n(vec2(13.*uv.x-6.*uv.y+.3*u.x,1.8*uv.y+.22*u.y));
+  float top=exp(3.9*(uv.y-.5));
+  vec3 col=deep+blue*(.008+.23*ink+.57*top)*(.4+shafts);
+  col+=blue*cyan*plume*(.93+.43*bands.x);
+  col+=mint*cyan*cyan*plume*plume*(.93+.26*bands.y);
+  col+=ember*(gold*gold*2.4+line*1.35)*(.22+1.26*b+.2*bands.y);
+  col+=vec3(.95,.83,.49)*pow(max(0.,gold),4.)*.52;
+  col+=mint*top*shafts*shafts*.24;
+  float sheen=el_n(vec2(19.,5.)*q+ink+.3*u);
+  col+=mint*.42*sheen*sheen*ridge*ridge*(.79+.56*silt);
+  col+=ember*.38*smoothstep(.71,.99,silt)*exp(-17.*edge)*sheen;
+  col*=.86+.18*silt+.18*sheen;
+  float specks=st_grain(q*76.,.118)+.49*st_grain(q*132.,.132);
+  col+=mix(ember,mint,smoothstep(-.075,.11,z))*specks*(1.21+bands.z);
+  vec2 nearUV=uv+.037*u.yx+vec2(.019*sin(8.*uv.y+t),.022*sin(7.*uv.x-t));
+  col+=mix(mint,ember,.69)*st_grain(nearUV*38.,.065)*(.69+.42*bands.z);
+  float lens=st_grain(nearUV*16.8+.49*u,.109);
+  col+=mint*lens*.074;
+  col*=max(.41,1.-1.93*dot(uv,uv));
+  return pow(1.-exp(-1.81*col),vec3(.72));
+}
+`,
     weltatem:`// A breathing colony of radial membranes. Each lamella has its own pitch,
 // radius and optical density. Back-to-front compositing keeps the core visible.
 vec3 weltatem(vec2 uv, float t, float fantasy, vec3 bands){
@@ -2109,18 +2209,7 @@ vec3 weltatem(vec2 uv, float t, float fantasy, vec3 bands){
 }
 `,
     elbe:`// Tidal basin. All displacement uses harmonics of the shot's phase.
-float el_h(vec2 p){
-  vec3 q=fract(p.xyx*vec3(.113,.137,.157));
-  q+=dot(q,q.yzx+23.17);
-  return fract((q.x+q.z)*q.y);
-}
-float el_n(vec2 p){
-  vec2 i=floor(p),u=fract(p);
-  u=u*u*(3.-2.*u);
-  return mix(mix(el_h(i),el_h(i+vec2(1,0)),u.x),
-             mix(el_h(i+vec2(0,1)),el_h(i+1.),u.x),u.y);
-}
-float el_bar(vec2 p,vec2 a,vec2 b,float w){
+${waterNoise}float el_bar(vec2 p,vec2 a,vec2 b,float w){
   vec2 d=b-a;
   return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.))-w;
 }
@@ -2473,7 +2562,7 @@ vec3 infinity(vec2 uv, float t, float fantasy, vec3 bands){
 `
   }
   function fragment(id){
-    check(ids.includes(id))
+    check(validID(id))
     return `#version 300 es
 precision highp float;
 uniform vec2 sizePx;
@@ -2491,7 +2580,7 @@ void main(){
   const programs=new Map()
   let surface,gl
   function prepare(id){
-    check(ids.includes(id))
+    check(validID(id))
     if(!gl){
       surface=document.createElement('canvas')
       gl=surface.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false})
@@ -3287,6 +3376,7 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
     get('MixRow').hidden=f.source!=='video'
     get('Auto').disabled=!!w&&f.source!=='video'
     for(let i=0;i<4;i++)get('W'+i).setAttribute('aria-pressed',String(s?.id===worlds.ids[i]))
+    get('Flow').setAttribute('aria-pressed',String(s?.id==='strom'))
     get('Scope').disabled=!w
     if(!w){
       set('Scope','all')
@@ -3316,6 +3406,7 @@ function createDirectorPanel({id,on,save,load,allowed,visible,tell}){
     },id?frame:0)
   }
   worlds.ids.forEach((id,i)=>op('W'+i,()=>choose(id)))
+  op('Flow',()=>choose('strom'))
   op('Sequence',()=>choose(null))
   op('FromField',()=>{if(suggested)choose(suggested)})
   op('Unworld',()=>change(f=>{delete f.world;if(f.source==='world')f.source='harbour'}))
