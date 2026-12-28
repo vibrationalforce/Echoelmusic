@@ -402,6 +402,9 @@ struct VoiceStudioView: View {
                 } catch {
                     tell(reason.sentence + " Try a short musical cue.")
                 }
+            } catch EchoelAIWire.Failure.staleProject {
+                guard !Task.isCancelled, generation == token else { return }
+                tell("The song changed. Create a fresh preview.")
             } catch {
                 guard !Task.isCancelled, generation == token else { return }
                 tell("No valid local proposal. Edit the text or try Preview musical cue.")

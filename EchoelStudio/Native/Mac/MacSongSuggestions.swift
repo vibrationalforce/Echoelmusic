@@ -95,7 +95,6 @@ struct MacSongSuggestions: View {
     }
 
     private func previewCue() {
-        guard readiness.isAvailable else { detail = readiness.sentence; return }
         do {
             let cue = try VoiceCue.parse(input, hasHum: false)
             detail = try cue.preview(in: store, selected: nil, bar: 1, tones: [], snap: false).edit.detail

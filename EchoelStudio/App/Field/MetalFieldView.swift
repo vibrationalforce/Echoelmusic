@@ -88,11 +88,9 @@ struct MetalFieldView: UIViewRepresentable {
     }
 }
 
-/// Owns the command queue and the pipeline and renders each frame. `MTKView` calls the delegate on
-/// the main thread (its display link), so the snapshot is read under `MainActor.assumeIsolated`.
 /// When iOS last warned that memory runs short, for the detail level (`FieldDetail.level`). One
-/// observer for the process, set up by the first Field; it touches only this stamp, so its block
-/// (NS_SWIFT_SENDABLE, delivered on the main queue) captures no renderer.
+/// observer for the process starts at app launch. Its block updates the timestamp and log,
+/// runs on the main queue and captures no renderer.
 @MainActor
 enum FieldMemory {
     static private(set) var warnedAt: CFAbsoluteTime = -.infinity
@@ -111,6 +109,8 @@ enum FieldMemory {
     }
 }
 
+/// Owns the command queue and the pipeline and renders each frame. `MTKView` calls the delegate on
+/// the main thread (its display link), so the snapshot is read under `MainActor.assumeIsolated`.
 final class MetalFieldRenderer: NSObject, MTKViewDelegate {
     /// `Theme.Color.background` (black) as Metal's clear colour: the ground the Field draws on.
     /// The other clear colour here, the no-shader grey, is computed from the centre light (data).
