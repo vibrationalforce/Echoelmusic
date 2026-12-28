@@ -50,17 +50,17 @@
   {
     "id": "film",
     "repo": "vibrationalforce/Echoelmusic",
-    "revision": "b31d2390ab70e1679cbe0461151c97e65e3c6f3c",
+    "revision": "9100ac637de37f0235e74851502c5a4d6c2bb93e",
     "path": "EchoelStudio/App/Agent/FilmDirectorView.swift",
-    "sha256": "f93a2220f54503d7bf70f41f070d3ef84b08185b876e944df92840d6ec8373ff",
-    "anchor": "NavigationLink(\"Music Clips\")",
+    "sha256": "2d57da4c089608dfe352d5c097a8470e698db493a5cdf78c7e58ab3f96bf29c3",
+    "anchor": "NavigationLink(\"Avatar Studio · Motion Guide\")",
     "title": [
       "Film, sound, music clips and avatars",
       "Film, Ton, Musikclips und Avatare"
     ],
     "summary": [
-      "In supported builds, open Film Director → Avatar Studio to plan four shots or replace a single take in a silent motion guide. Music Clips creates Reels from arranged video and the song mix. Review the bars and preview before sharing. Subtitles are separate files.",
-      "Öffne in passenden Builds Film Director → Avatar Studio für vier Szenen. Tausche einen Take in der stummen Vorschau. Music Clips erstellt Reels aus Video und Mix im Arrangement. Prüfe Takte und Vorschau vor dem Teilen. Untertitel bleiben separate Dateien."
+      "In supported builds, open Film Director → Avatar Studio to compare three local plans for four shots. Rehearse or replace a take without changing the song. Music Clips creates Reels from arranged video and the song mix. Check the bars and preview before sharing. Subtitles are separate files.",
+      "Öffne in passenden Builds Film Director → Avatar Studio und vergleiche drei lokale Entwürfe mit je vier Einstellungen. Probiere einen Take aus oder ersetze ihn, ohne den Song zu ändern. Music Clips erstellt Reels aus Video und Mix im Arrangement. Prüfe Takte und Vorschau vor dem Teilen. Untertitel bleiben separate Dateien."
     ]
   },
   {

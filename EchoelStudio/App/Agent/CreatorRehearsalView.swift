@@ -247,10 +247,20 @@ extension DirectorVisualPage {
             output: Binding(get: { box.file }, set: { box.file = $0 }),
             problem: Binding(get: { box.problem }, set: { box.problem = $0 }))
         let host = UIHostingController(rootView: editor)
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
-              let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else {
-            throw CocoaError(.fileReadUnknown)
+        // WindowGroup can start its task before the first window becomes key.
+        var foreground: UIViewController?
+        for _ in 0..<150 {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            if let scene = scenes.first(where: { $0.activationState == .foregroundActive }),
+               let window = scene.windows.first(where: { $0.isKeyWindow && !$0.isHidden }),
+               let candidate = window.rootViewController, candidate.view.window === window,
+               !candidate.view.bounds.isEmpty {
+                foreground = candidate
+                break
+            }
+            try await Task.sleep(for: .milliseconds(100))
         }
+        guard let root = foreground else { throw CocoaError(.fileReadUnknown) }
         root.addChild(host)
         host.view.frame = root.view.bounds
         root.view.addSubview(host.view)
@@ -276,19 +286,28 @@ extension DirectorVisualPage {
                 }
             }
         }
-        @MainActor func receive(_ filename: String) async throws -> DirectorVisualFile {
+        @MainActor func receive(_ filename: String, on web: WKWebView) async throws -> DirectorVisualFile {
             for _ in 0..<150 {
                 if !box.problem.isEmpty { throw CocoaError(.fileWriteUnknown) }
-                if let file = box.file, file.url.lastPathComponent == filename { return file }
+                if let file = box.file, file.url.lastPathComponent == filename,
+                   try await run("document.getElementById('ecStatus').textContent", on: web).hasPrefix("Bereit.") {
+                    return file
+                }
                 try await Task.sleep(for: .milliseconds(100))
             }
             throw CocoaError(.fileReadUnknown)
         }
+        // The panel ignores clicks in hidden documents. Wait for the same
+        // visibility gate and native file handler that a user needs.
+        let readiness = """
+        !document.hidden && window.webkit?.messageHandlers?.filmFile
+          ? (document.getElementById('ecBriefD')?.value || '') : ''
+        """
         var ready: WKWebView?
         for _ in 0..<150 {
             if !box.problem.isEmpty { throw CocoaError(.fileReadUnknown) }
-            if let web = surface(host.view), !web.isLoading, web.url?.isFileURL == true,
-               try await run("document.getElementById('ecBriefD')?.value || ''", on: web) == "Flight Home" {
+            if let web = surface(host.view), web.window != nil, !web.isLoading, web.url?.isFileURL == true,
+               try await run(readiness, on: web) == "Flight Home" {
                 ready = web
                 break
             }
@@ -298,23 +317,13 @@ extension DirectorVisualPage {
         guard try await run(FilmDirectorAcceptance.exercise, on: web) == "scroll-requested" else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        let page = try await receive("Echoel-Scrollfilm.html")
+        let page = try await receive("Echoel-Scrollfilm.html", on: web)
         let html = try String(contentsOf: page.url, encoding: .utf8)
         guard html.contains("connect-src 'none'"), html.contains(#""look":"stack""#) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        // Await the native reply before starting the next transfer.
-        var transferDone = false
-        for _ in 0..<100 {
-            if try await run("document.getElementById('ecStatus').textContent", on: web).hasPrefix("Bereit.") {
-                transferDone = true
-                break
-            }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        guard transferDone else { throw CocoaError(.fileWriteUnknown) }
         _ = try await run("document.getElementById('ecMotionD').click(); 'motion-requested'", on: web)
-        let motion = try await receive("Echoel-Motion.json")
+        let motion = try await receive("Echoel-Motion.json", on: web)
         guard let plan = motion.motion, plan.stage.performer == .stack,
               plan.frameCount == 384, plan.stage.shots.count == 4 else {
             throw CocoaError(.fileReadCorruptFile)
