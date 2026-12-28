@@ -1,44 +1,38 @@
-Echoelmusic is a music workstation for iPhone and iPad: instruments, effects, a piano roll and a drum grid, an arrangement timeline, a session grid for live sets, audio and MIDI recording, mixing, automation and export. Your songs are files on your device in an open, documented format, and the app needs no account.
-
+Echoelmusic is a music workstation for iPhone and iPad. Record an idea, shape it in the piano roll and try different combinations in the session grid. No account needed.
 
 TRACKS AND SOUND
 
-- Songs hold instrument, audio and return tracks (up to 32, 64 and 8). Add any kind, or add a drum track that comes with an empty one-bar pattern to fill. Recolor, mute, solo and delete tracks.
-- The built-in 16-voice synth with eleven engines, one Character control per engine, a Clean or Ladder filter, presets and adjustable sound parameters.
-- A synthesized eight-piece drum kit (kick, snare, clap, two toms, closed and open hi-hat, crash) on General MIDI drum note numbers.
-- A sampler that plays an imported audio file (mixed to mono, up to ten minutes) across the keyboard, at its original pitch on C4.
-- Installed third-party Audio Unit instruments (stereo), with their own interface on the track's Sound page; their settings are saved with the song.
-- An insert chain of up to eight effects on every track and the master, from thirty-eight built-in effects (among them EQ, compressor, delay, reverb, limiter and pitch correction), or installed stereo Audio Unit effects.
-- The thirty-eight built-in effects are also available as Audio Units for other apps.
-
+- Add instrument, audio and return tracks. Give each track a color, mute it or listen to it on its own.
+- Play the 16-voice synth. Choose one of eleven engines, turn the Character control and switch between Clean and Ladder filters.
+- Program a drum part in the step grid. Tap to add or remove a hit. Hold the step for an accent.
+- Load your own recording into the sampler. Play it at the original pitch on C4 or move up and down the keyboard to change its pitch.
+- Open compatible Audio Unit instruments on the Sound page of a track. The song stores their settings.
+- Use up to eight insert effects on each track and on the master. Shape a sound with EQ and compression or add space with delay and reverb.
+- Play the included Audio Units in compatible host apps.
 
 PLAY, WRITE AND ARRANGE
 
-- Play any instrument track from the on-screen keys, or live from a MIDI keyboard or controller by USB, Bluetooth or network MIDI. The synth and plugin instruments follow pitch bend, the mod wheel and the sustain pedal; the drum kit and sampler play notes.
-- A piano roll for synth, sampler and plugin tracks: tap to add or remove a note, drag to move it or change its length, on a grid from 1/4 to 1/32 or 1/8 and 1/16 triplets.
-- A step grid for drum tracks, with one row for each kit piece. Tap a step to set or clear a hit, hold it for an accent.
-- Arrange clips on a bar timeline: drag them in whole bars, duplicate them or take them off the timeline. Tap an audio track to import a file at a bar, then move it and trim either edge to the beat.
-- A session grid launches clips and scenes on the next bar, the next quarter note or at once, stops a track or all session clips, and hands every track back to the arrangement.
-
+- Play the on-screen keys or connect a MIDI keyboard. Use USB, Bluetooth or network MIDI to bring a controller into your session.
+- Tap the piano roll to add or remove a note. Drag a note to change its timing or pitch, or adjust its length.
+- Switch between grid divisions from quarter notes to thirty-second notes. Try eighth-note or sixteenth-note triplets for a different rhythmic feel.
+- Move and duplicate clips in whole bars. Tap an audio track to import a recording at a bar, then trim the beginning or end to the beat.
+- Launch clips and scenes immediately, on the next quarter note or on the next bar. Return individual tracks to the arrangement when you want the timeline to take over.
+- Set the first and last bar under Loop in Arrange. For example, repeat bars 5 through 8 with the step controls, without dragging either edge.
 
 MIDI
 
-- Record a MIDI performance onto an armed instrument track. Each take becomes a new clip with its notes, pitch bend and controllers, as one undo step.
-- MIDI Learn maps a knob or fader to a mixer control, a synth parameter or a built-in effect parameter.
-- Send MIDI clock to the outputs you choose, or follow an external MIDI clock.
-- Novation Launchpad Mini MK3, X and Pro MK3 become a window onto the session grid.
-
+- Record a MIDI performance on an instrument track. Each take becomes a clip with its notes, pitch bend and controller data. Undo the whole take in one step.
+- Use MIDI Learn to connect a knob or fader to the mixer, synth or a built-in effect.
+- Send MIDI clock to selected outputs or follow an external clock.
+- Trigger clips from the session grid with a compatible Launchpad.
 
 RECORD, MIX, EXPORT
 
-- Record mono audio from the microphone or one interface input onto an armed audio track. Takes stay on the device.
-- A channel strip for every track and the master, with fader, pan and a peak meter; sends to up to eight return tracks; any track can go to its own output pair of a multichannel interface.
-- Draw automation for volume, pan, sends, synth and plugin parameters, or record it by moving the control while the song plays.
-- A Bluetooth heart-rate chest strap can be a modulation source: route heart rate, HRV or coherence to a fader, pan, send or synth parameter, with depth and inversion per route. With no strap, the control stays where you set it, and an export never reads the strap.
-- Export the arrangement as a 24-bit, 48 kHz stereo WAV with its loudness (LUFS) and true peak reported, as stems (one WAV per track, before the master effects), or as a Standard MIDI file (.mid).
-- Songs save automatically as .echoel files, an open and documented JSON format. The Files app shows them, and a song sent by AirDrop opens in Echoelmusic.
+- Record a mono track from the microphone or one input of your audio interface. Takes stay on the device.
+- Set volume and pan on each channel. Send several tracks to a shared reverb or route individual tracks to separate output pairs on a multichannel interface.
+- Draw automation or move a control during playback to record how it changes over time. Try bringing up a send at the end of a phrase.
+- Open Modulate to connect movement to sound. Try controlling pan by tilting your phone. You choose how far the sound moves and in which direction.
+- Export the mix as a 24-bit, 48 kHz stereo WAV with a report of loudness (LUFS) and true peak. To keep editing elsewhere, export individual stems before the master effects or a Standard MIDI file.
+- Songs save automatically as .echoel files. Find them in the Files app. The song format is open and documented.
 
-
-No account, no ads, no tracking, no server of ours.
-
-Feedback welcome: echoel@tropicaldrones.com
+No account, no ads, no tracking. You decide when to share a file. External services have their own terms.

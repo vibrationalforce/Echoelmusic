@@ -1,44 +1,38 @@
-Echoelmusic ist eine Musik-Workstation für iPhone und iPad: Instrumente, Effekte, Pianorolle, Drum-Raster, Arrangement, Session-Raster für Live-Sets, Audio- und MIDI-Aufnahme, Mischen, Automation und Export. Songs sind offene Dateien auf deinem Gerät; die App braucht kein Konto. Die Oberfläche ist auf Englisch.
-
+Echoelmusic ist eine Musik-Workstation für iPhone und iPad. Nimm eine Idee auf, spiele sie in der Pianorolle weiter und probiere im Session-Raster aus, welche Teile zusammenpassen. Kein Konto nötig. Die App ist auf Englisch.
 
 SPUREN UND KLANG
 
-- Ein Song hat Instrument-, Audio- und Return-Spuren (bis zu 32, 64 und 8). Eine neue Schlagzeugspur bringt ein leeres Ein-Takt-Muster zum Füllen mit. Spuren umfärben, stumm- oder soloschalten und löschen.
-- Der eingebaute Synth mit 16 Stimmen und elf Engines, je einem Character-Regler, Clean- oder Ladder-Filter und Presets.
-- Ein synthetisches Schlagzeug mit acht Teilen auf den General-MIDI-Notennummern.
-- Ein Sampler spielt eine importierte Audiodatei (bis zu zehn Minuten) über die Tastatur, in Originalhöhe auf C4.
-- Installierte Audio-Unit-Instrumente anderer Hersteller (Stereo) mit eigener Oberfläche; ihre Einstellungen speichert der Song.
-- Je Spur und am Master eine Insert-Kette mit bis zu acht Effekten aus achtunddreißig eingebauten (unter anderem EQ, Compressor, Delay, Reverb, Limiter und Pitch Correction) oder installierte Stereo-Audio-Unit-Effekte.
-- Die achtunddreißig eingebauten Effekte gibt es auch als Audio Units für andere Apps.
-
+- Lege Instrument-, Audio- und Return-Spuren an. Gib jeder Spur eine Farbe, schalte sie stumm oder höre sie einzeln an.
+- Spiele den Synth mit 16 Stimmen. Wähle eine der elf Engines, drehe am Character-Regler und wähle zwischen Clean- und Ladder-Filter.
+- Programmiere deine Drums im Step-Raster. Ein Tipp setzt oder löscht einen Schlag. Halte den Schritt für einen Akzent gedrückt.
+- Lade eine eigene Aufnahme in den Sampler. Auf C4 hörst du den Originalton. Spiele die Aufnahme auf der Tastatur höher oder tiefer.
+- Öffne kompatible Audio-Unit-Instrumente auf der Sound-Seite einer Spur. Ihre Einstellungen bleiben im Song gespeichert.
+- Setze bis zu acht Effekte pro Spur und am Master ein. Forme den Klang mit EQ und Kompressor oder arbeite mit Delay und Hall.
+- Nutze die mitgelieferten Audio Units in kompatiblen Host-Apps.
 
 SPIELEN UND ARRANGIEREN
 
-- Jede Instrumentspur über die Bildschirmtasten spielen oder live von einem MIDI-Keyboard oder Controller über USB, Bluetooth oder Netzwerk-MIDI. Synth und Plugin-Instrumente folgen Pitch Bend, Modulationsrad und Sustain-Pedal; Schlagzeug und Sampler spielen Noten.
-- Eine Pianorolle für Synth-, Sampler- und Plugin-Spuren: Tippen setzt oder entfernt eine Note, Ziehen verschiebt sie oder ändert ihre Länge, im Raster von 1/4 bis 1/32 oder in 1/8- und 1/16-Triolen.
-- Ein Step-Raster für Schlagzeugspuren mit einer Zeile je Kit-Teil. Tippen setzt oder löscht einen Schlag, Halten setzt einen Akzent.
-- Clips auf einer Takt-Zeitleiste anordnen: in ganzen Takten ziehen, duplizieren oder herausnehmen. Ein Tipp auf eine Audiospur importiert eine Datei an einem Takt, verschiebbar und an beiden Kanten kürzbar.
-- Ein Session-Raster startet Clips und Szenen zum nächsten Takt, zur nächsten Viertel oder sofort, stoppt eine Spur oder alle Clips und gibt jede Spur ans Arrangement zurück.
-
+- Spiele über die Bildschirmtasten oder ein MIDI-Keyboard. Verbinde einen Controller über USB, Bluetooth oder Netzwerk-MIDI.
+- Tippe in der Pianorolle auf das Raster, um eine Note zu setzen oder zu entfernen. Ziehe sie an eine andere Stelle oder ändere ihre Länge.
+- Wechsle vom Viertel- bis zum Zweiunddreißigstelraster. Für andere rhythmische Akzente stehen Achtel- und Sechzehnteltriolen bereit.
+- Verschiebe oder dupliziere Clips in ganzen Takten. Tippe auf eine Audiospur, um eine Datei einzufügen. Kürze sie am Anfang oder am Ende.
+- Starte Clips und Szenen sofort, auf der nächsten Viertelnote oder zum nächsten Takt. Gib einzelne Spuren an das Arrangement zurück.
+- Stelle in Arrange unter Loop den ersten und letzten Takt ein. Mit den Schritttasten kannst du die Takte 5 bis 8 wiederholen, ohne die Grenzen ziehen zu müssen.
 
 MIDI
 
-- Eine MIDI-Performance auf eine aufnahmebereite Instrumentspur aufnehmen; jeder Take wird ein neuer Clip mit Noten, Pitch Bend und Controllern, ein Rückgängig-Schritt.
-- MIDI Learn legt einen Regler oder Fader auf Mixer-, Synth- oder eingebaute Effekt-Parameter.
-- MIDI-Clock an die gewählten Ausgänge senden oder einer externen MIDI-Clock folgen.
-- Novation Launchpad Mini MK3, X und Pro MK3 werden zum Fenster auf das Session-Raster.
-
+- Nimm MIDI auf einer Instrumentspur auf. Jeder Take wird ein Clip mit Noten, Pitch Bend und Controllerdaten. Du kannst den Take in einem Schritt rückgängig machen.
+- Verbinde über MIDI Learn einen Regler oder Fader mit dem Mixer, dem Synth oder einem eingebauten Effekt.
+- Sende MIDI-Clock an ausgewählte Ausgänge oder folge einer externen Clock.
+- Mit einem kompatiblen Launchpad kannst du Clips im Session-Raster starten.
 
 AUFNAHME, MIX, EXPORT
 
-- Mono-Audio vom Mikrofon oder einem Interface-Eingang auf eine aufnahmebereite Audiospur aufnehmen; Takes bleiben auf dem Gerät.
-- Ein Kanalzug je Spur und für den Master mit Fader, Pan und Peak-Meter; Sends auf bis zu acht Return-Spuren; eigene Ausgangspaare an einem Mehrkanal-Interface je Spur.
-- Automation für Lautstärke, Pan, Sends, Synth- und Plugin-Parameter zeichnen oder beim Abspielen durch Bewegen des Bedienelements aufnehmen.
-- Ein Bluetooth-Herzfrequenz-Brustgurt kann Modulationsquelle sein: Herzfrequenz, HRV oder Kohärenz auf Fader, Pan, Send oder Synth-Parameter legen, mit Tiefe und Umkehrung je Route. Ohne Gurt bleibt das Bedienelement, wo es steht; ein Export liest den Gurt nie.
-- Export des Arrangements als Stereo-WAV (24 Bit, 48 kHz) mit gemeldeter Lautheit (LUFS) und True Peak, als Stems (eine WAV je Spur, vor den Master-Effekten) oder als Standard-MIDI-Datei.
-- Songs speichern sich selbst als .echoel-Dateien (offenes, dokumentiertes JSON), sichtbar in der Dateien-App; ein per AirDrop gesendeter Song öffnet sich in Echoelmusic.
+- Nimm eine Monospur über das Mikrofon oder einen Eingang deines Audiointerfaces auf. Takes bleiben auf dem Gerät.
+- Regle Lautstärke und Panorama pro Spur. Schicke mehrere Spuren per Send an denselben Hall oder wähle eigene Ausgangspaare am Mehrkanal-Interface.
+- Zeichne eine Automation oder bewege beim Abspielen einen Regler, um seinen Verlauf aufzuzeichnen.
+- Öffne Modulate und verbinde die Neigung des iPhones mit dem Panorama. Stärke und Richtung der Bewegung bestimmst du selbst.
+- Exportiere deinen Mix als Stereo-WAV (24 Bit, 48 kHz) mit Lautheit (LUFS) und True Peak. Für die Weiterarbeit kannst du Einzelspuren vor den Master-Effekten oder eine MIDI-Datei ausgeben.
+- Deine Songs werden automatisch als .echoel-Dateien gespeichert. Du findest sie in der Dateien-App. Das Dateiformat ist offen dokumentiert.
 
-
-Kein Konto, keine Werbung, kein Tracking, kein Server von uns.
-
-Feedback willkommen: echoel@tropicaldrones.com
+Kein Konto, keine Werbung, kein Tracking. Du entscheidest, wann du eine Datei teilst. Für externe Dienste gelten die Bedingungen des jeweiligen Anbieters.
