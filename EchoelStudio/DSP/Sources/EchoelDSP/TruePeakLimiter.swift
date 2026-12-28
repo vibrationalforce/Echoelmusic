@@ -176,9 +176,10 @@ public final class TruePeakLimiter: @unchecked Sendable {
     /// One stereo sample: the delayed signal before the gain, and the gain the limiter applies to
     /// it. A chain that scales its output further (Deepmaster's output trim and match) multiplies
     /// in the original's order with this.
-    func step(_ inLeft: Double, _ inRight: Double) -> (left: Double, right: Double, gain: Double) {
+    func step(_ inLeft: Double, _ inRight: Double, driveOverride: Double? = nil) -> (left: Double, right: Double, gain: Double) {
         ceiling += ceilingGlide * (ceilingTarget - ceiling)
-        let x0 = inLeft * drive, x1 = inRight * drive
+        let effectiveDrive = driveOverride ?? drive
+        let x0 = inLeft * effectiveDrive, x1 = inRight * effectiveDrive
         wetLeft[write] = x0
         wetRight[write] = x1
         clock += 1

@@ -17,6 +17,7 @@ public struct EffectParameter: Sendable, Equatable {
     public let unit: Unit
     /// The names of a `choice` parameter's values, index 0 first; empty for every other unit.
     public let choices: [String]
+    public var isLoudnessValue: Bool { identifier == "linkedTarget" || identifier == "linkedReference" }
 
     /// Whether the parameter keeps time with the song: a delay's time and a modulation rate (chorus,
     /// phaser, flanger, tremolo). While times read as note values, a moved control lands on note
@@ -230,6 +231,8 @@ public final class EffectKernel: @unchecked Sendable {
     /// a tape's would (`StereoDelay`), and a second glide on top bent that sweep into a step.
     private static func glidesHere(_ effect: StandardEffect, _ parameter: EffectParameter) -> Bool {
         guard parameter.unit != .choice, parameter.unit != .boolean else { return false }
+        // The linked limiter already glides its signed gain every sample; do not glide calibration fields independently.
+        if parameter.identifier.hasPrefix("linked") { return false }
         return !(effect == .delay && parameter.identifier == "time")
     }
 
@@ -1006,6 +1009,13 @@ public final class EffectKernel: @unchecked Sendable {
             s.discSideHighPass = value(106 + after)
             s.discTrim = value(107 + after)
             s.discHighLimit = value(108 + after)
+            let linked = value(109 + after) >= 0.5
+            let target = value(110 + after), reference = value(111 + after)
+            let referenceGain = value(112 + after), response = value(113 + after)
+            if linked || target != -8 || reference != -70 || referenceGain != 0 || response != 1 {
+                s.linkedLoudness = MasteringCalibration(target: target, reference: reference,
+                                                       referenceGain: referenceGain, response: response, enabled: linked)
+            }
             if s.clamped != deepmaster.settings { deepmaster.settings = s }
         case .duck:
             guard let duck else { return }
@@ -1454,6 +1464,12 @@ public final class EffectKernel: @unchecked Sendable {
             add("discSideHighPass", "Disc Side HP", 30...200, 90, .hertz)
             add("discTrim", "Disc Trim", -18...0, -6, .decibels)
             add("discHighLimit", "Disc High Limit", 0...8, 3, .decibels)
+            // Appended only, keeping every existing AU address and stored value.
+            add("linkedMode", "Target Link", 0...1, 0, .boolean)
+            add("linkedTarget", "Linked Target LUFS-I", -30 ... -5, -8, .amount)
+            add("linkedReference", "Measured Reference LUFS-I", -70...10, -70, .amount)
+            add("linkedGain", "Reference Gain", -24...18, 0, .decibels)
+            add("linkedResponse", "Response LU per dB", 0.5...1, 1, .amount)
         case .deepmasterLive:
             // Deepmaster's controls in their order, without its Lookahead (Live has none), and its
             // ceiling is a sample ceiling that holds on every sample.

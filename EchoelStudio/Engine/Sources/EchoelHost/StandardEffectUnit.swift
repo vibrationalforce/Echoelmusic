@@ -197,7 +197,7 @@ public final class StandardEffectUnit: AUAudioUnit {
             let node = AUParameterTree.createParameter(
                 withIdentifier: parameter.identifier, name: parameter.title,
                 address: AUParameterAddress(parameter.address),
-                min: parameter.range.lowerBound, max: parameter.range.upperBound, unit: unit, unitName: nil,
+                min: parameter.range.lowerBound, max: parameter.range.upperBound, unit: unit, unitName: parameter.isLoudnessValue ? "LUFS" : nil,
                 flags: flags,
                 // A named choice reaches a host as its names: GarageBand and AUM show a menu.
                 valueStrings: parameter.choices.isEmpty ? nil : parameter.choices,

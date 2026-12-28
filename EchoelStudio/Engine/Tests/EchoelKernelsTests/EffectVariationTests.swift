@@ -152,6 +152,8 @@ final class EffectVariationTests: XCTestCase {
         "deepmaster.subSolo", "deepmaster.bassSolo", "deepmaster.lowMidsSolo", "deepmaster.bodySolo",
         "deepmaster.presenceBandSolo", "deepmaster.airBandSolo", "deepmaster.ceiling", "deepmaster.output",
         "deepmaster.push", "deepmaster.vinyl", "deepmaster.discTrim",
+        "deepmaster.linkedMode", "deepmaster.linkedTarget", "deepmaster.linkedReference",
+        "deepmaster.linkedGain", "deepmaster.linkedResponse",
         "envelopeFollower.gain", "harmonics.output", "whirltool.freeze", "tubeStage.input", "tubeStage.output",
         "granularFreeze.freeze",
         "busCompressor.makeup", "tubeEQ.output", "valveCompressor.makeup", "consoleChannel.output",
@@ -162,5 +164,7 @@ final class EffectVariationTests: XCTestCase {
         "deepmasterLive.bodySolo", "deepmasterLive.presenceBandSolo", "deepmasterLive.airBandSolo",
         "deepmasterLive.ceiling", "deepmasterLive.output", "deepmasterLive.push",
         "deepmasterLive.vinyl", "deepmasterLive.discTrim",
+        "deepmasterLive.linkedMode", "deepmasterLive.linkedTarget", "deepmasterLive.linkedReference",
+        "deepmasterLive.linkedGain", "deepmasterLive.linkedResponse",
     ]
 }

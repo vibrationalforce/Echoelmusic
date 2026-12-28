@@ -223,6 +223,8 @@ public final class Deepmaster: @unchecked Sendable {
         public var output: Double = 0
         /// Gain into the limiter, dB, 0 … 18.
         public var push: Double = 0
+        /// Optional persisted output measurement. Older Codable states omit it and stay manual.
+        public var linkedLoudness: MasteringCalibration? = nil
 
         // Vinyl premaster
         /// The vinyl premaster route instead of the digital master.
@@ -326,6 +328,15 @@ public final class Deepmaster: @unchecked Sendable {
             s.ceiling = c(ceiling, -3 ... -0.1, base.ceiling)
             s.output = c(output, -24...0, base.output)
             s.push = c(push, 0...18, base.push)
+            if var calibration = linkedLoudness {
+                // Keep the editable values even with the link disabled or no measured reference.
+                // A missing/invalid reference is stored as the sentinel; the drive cannot use it.
+                calibration.target = c(calibration.target, -30 ... -5, -8)
+                calibration.reference = c(calibration.reference, -70...10, -70)
+                calibration.referenceGain = c(calibration.referenceGain, -24...18, 0)
+                calibration.response = c(calibration.response, 0.5...1, 1)
+                s.linkedLoudness = calibration
+            }
             s.discSideHighPass = c(discSideHighPass, 30...200, base.discSideHighPass)
             s.discTrim = c(discTrim, -18...0, base.discTrim)
             s.discHighLimit = c(discHighLimit, 0...8, base.discHighLimit)
@@ -539,6 +550,11 @@ public final class Deepmaster: @unchecked Sendable {
     private var preClip = (0.0, 0.0)
     private var firstConfiguration = true
     private var firstLiveConfiguration = true
+    private var linkedDrive = MasteringDrive()
+    private var linkedAmplitude: Double?
+    private var hasRendered = false
+    /// Actual limiter input gain, not the measured output LUFS.
+    public var linkedGainDB: Double { linkedDrive.currentDB }
     // Live: the sample limiter (gain, the ceiling gliding to its target over 10 ms, the release
     // coefficient), the push, the band crossfade, the meter.
     private var drive = 1.0, limiterGain = 1.0, liveCeiling = 1.0, ceilingTarget = 1.0, limiterRelease = 0.0
@@ -642,6 +658,8 @@ public final class Deepmaster: @unchecked Sendable {
         liveCeiling = ceilingTarget
         bandBlend = bandTarget
         liveReduction = 0
+        hasRendered = false
+        configureLinkedDrive()
     }
 
     /// Processes `frames` samples in place. The output is the input `latency` samples ago.
@@ -658,6 +676,7 @@ public final class Deepmaster: @unchecked Sendable {
 
     private func configure() {
         let s = settings
+        configureLinkedDrive()
         let fs = internalRate
         routeTarget = s.vinyl ? 1 : 0
         if firstConfiguration {
@@ -718,6 +737,12 @@ public final class Deepmaster: @unchecked Sendable {
                 firstLiveConfiguration = false
             }
         }
+    }
+
+    private func configureLinkedDrive() {
+        if !hasRendered { linkedDrive.prepare(rate: sampleRate) }
+        linkedDrive.configure(manual: settings.push, calibration: settings.linkedLoudness)
+        linkedAmplitude = linkedDrive.active || linkedDrive.moving ? Self.gain(linkedDrive.currentDB) : nil
     }
 
     /// The limiter's settings for Deepmaster's: the character scales the release.
@@ -1058,7 +1083,8 @@ public final class Deepmaster: @unchecked Sendable {
         let dry = (inLeft, inRight)
         var out = liveChain(inLeft * inGain, inRight * inGain)
         let vinyl = vinylPremaster(preClip)
-        out = (out.0 * drive, out.1 * drive)
+        let effectiveDrive = linkedAmplitude ?? drive
+        out = (out.0 * effectiveDrive, out.1 * effectiveDrive)
         let peak = Swift.max(Swift.abs(out.0), Swift.abs(out.1))
         let required = Swift.min(1, liveCeiling / Swift.max(peak, 1e-12))
         limiterGain = Swift.min(required, limiterGain + limiterRelease * (1 - limiterGain))
@@ -1076,6 +1102,11 @@ public final class Deepmaster: @unchecked Sendable {
 
     /// One stereo sample, in double precision: the step the C++ original takes per sample.
     public func tick(_ inLeft: Double, _ inRight: Double) -> (Double, Double) {
+        hasRendered = true
+        if linkedDrive.moving {
+            let gainDB = linkedDrive.tickDB()
+            linkedAmplitude = linkedDrive.active || linkedDrive.moving ? Self.gain(gainDB) : nil
+        }
         if isLive { return liveTick(inLeft, inRight) }
         let factor = Self.factor
         push(inLeft * inGain, 0)
@@ -1091,7 +1122,7 @@ public final class Deepmaster: @unchecked Sendable {
         dryRight[write] = inRight
         let wet = (decimate(0, 2), decimate(factor, 2 + factor))
         let vinyl = transfer((decimate(2 * factor, 18), decimate(3 * factor, 18 + factor)))
-        let limited = limiter.step(wet.0, wet.1)
+        let limited = limiter.step(wet.0, wet.1, driveOverride: linkedAmplitude)
         let back = (write + dryLength - latency) % dryLength
         let dry = (dryLeft[back], dryRight[back])
         write = (write + 1) % dryLength
