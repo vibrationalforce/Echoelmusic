@@ -27,6 +27,7 @@ for suite in ST133Offline ST133Local; do
         -only-testing:"$suite" -resultBundlePath "$bundle" \
         CODE_SIGNING_ALLOWED=NO | tee "$output/$suite.log"
     xcrun xcresulttool get test-results summary --path "$bundle" > "$output/$suite.json"
+    cat "$output/$suite.json"
     python3 - "$suite" "$output/$suite.json" <<'PY'
 import json, sys
 with open(sys.argv[2]) as source:
@@ -35,5 +36,6 @@ expected = {"ST133Offline": 13, "ST133Local": 1}[sys.argv[1]]
 if (s.get("passedTests") != expected or s.get("totalTestCount") != expected
         or s.get("failedTests") != 0 or s.get("skippedTests") != 0):
     raise SystemExit("Missing, skipped, or failing ST-133 tests. Inspect the result bundle.")
+print(f"ST-133 verified {sys.argv[1]} passed={expected} failed=0 skipped=0")
 PY
 done

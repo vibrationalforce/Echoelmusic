@@ -450,6 +450,14 @@ jobs:
           echo "still running 20 s after launch"
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
 
+      - name: ST-133 offline and local StoreKit tests (unsigned iPhone Simulator)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/st133-storekit-776' && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          SIMULATOR_UDID="$SIM_UDID" bash EchoelStudio/Support/Tests/ST133/run.sh
+
       # This branch alone exercises the actual reader on iOS Simulator.
       # Only the three fixed public iReplay test manifests are read, twice.
       # No credentials, segment downloads or production app startup hook.
