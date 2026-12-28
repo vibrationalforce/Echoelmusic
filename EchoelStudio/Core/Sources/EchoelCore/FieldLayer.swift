@@ -74,11 +74,20 @@ public struct FieldLayer: Hashable, Sendable {
         }
     }
 
+    /// The flash guard bounds the footage, not the independently guarded Field. Dim the video
+    /// in linear light BEFORE the blend, including its product term. The preview and export
+    /// both hand these coefficients to the same Metal shader.
+    public func coefficientsForFootage(gain: Double) -> Coefficients {
+        let held = VideoFlashLimit.displayGain(gain)
+        let k = coefficients
+        return Coefficients(video: k.video * held, field: k.field, product: k.product * held)
+    }
+
     /// One channel of the Field over the same channel of the picture.
-    public func mix(video: Double, field: Double) -> Double {
+    public func mix(video: Double, field: Double, footageGain: Double = 1) -> Double {
         let v = Self.light(video)
         let f = Self.light(field)
-        let k = coefficients
+        let k = coefficientsForFootage(gain: footageGain)
         return Swift.min(1, Swift.max(0, v * k.video + f * k.field + v * f * k.product))
     }
 
