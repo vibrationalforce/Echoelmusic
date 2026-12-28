@@ -132,7 +132,17 @@ enum FilmShotRenderer {
         .encoder(writer.error?.localizedDescription ?? "The video encoder stopped.")
     }
 
-    private static func loadStill(_ url: URL, index: Int) throws -> CGImage {
+    /// The browser requests one small frame, using the same decoder and orientation as the film.
+    static func previewStill(_ url: URL) throws -> CGImage {
+        try Task.checkCancellation()
+        guard isLocal(url), let info = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .fileSizeKey]),
+              info.isSymbolicLink != true, let size = info.fileSize, size <= 32 * 1_024 * 1_024 else {
+            throw RenderError.unreadableStill(0)
+        }
+        return try loadStill(url, index: 0, maxPixelSize: 1_024)
+    }
+
+    private static func loadStill(_ url: URL, index: Int, maxPixelSize: Int = 1920) throws -> CGImage {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
@@ -146,7 +156,7 @@ enum FilmShotRenderer {
               Int64(wide.intValue) * Int64(tall.intValue) <= 250_000_000 else { throw RenderError.unreadableStill(index) }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: 1920]
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
               image.width > 0, image.height > 0 else { throw RenderError.unreadableStill(index) }
         return image

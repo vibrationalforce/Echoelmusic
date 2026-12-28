@@ -1616,6 +1616,7 @@ struct SongMenu: View {
                 }
                 // Every sound, video and picture the device holds for Echoel, to hear and place (Recovery 7).
                 Button("Browser…", systemImage: "square.grid.2x2") { router.sheet = .browser }
+                    .accessibilityIdentifier("studio.song.mediaBrowser")
                 // A Standard MIDI File as new instrument tracks; an empty song takes its tempo and meter.
                 Button("Import 10.79 Take…", systemImage: "music.note.list") { router.sheet = .importEarlierTake }
                 Button("Import MIDI…", systemImage: "square.and.arrow.down") { router.sheet = .importMIDI }

@@ -450,6 +450,27 @@ jobs:
           echo "still running 20 s after launch"
           xcrun simctl terminate "$UDID" "$BUNDLE" || true
 
+      # Only the media test branch, never a distribution or signing job. The existing
+      # simulator and the opt-in test target exercise one user-started, offline check.
+      - name: Media browser touch and local file check (iPhone Simulator)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/codex/studio-medien-776' && github.repository == 'vibrationalforce/Echoelmusic' && github.event.repository.private == false
+        working-directory: EchoelStudio
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          xcodegen generate --spec unsigned-touch.yml
+          log="$RUNNER_TEMP/MediaBrowserUI.log"
+          xcodebuild test -jobs 2 -project EchoelTouch.xcodeproj -scheme EchoelTouch \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/MediaBrowserUI" -resultBundlePath "$RUNNER_TEMP/MediaBrowserUI.xcresult" \
+            -only-testing:EchoelSurfaceUITests/MediaBrowserUITests \
+            ONLY_ACTIVE_ARCH=YES ARCHS=arm64 EXCLUDED_ARCHS=x86_64 CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$log"
+          grep -F 'TEST SUCCEEDED' "$log"
+          grep -i 'test case.*testBrowserChecksFilesWithoutOpeningTheSystemPicker.*passed' "$log"
+          echo "Verified the media browser with synthetic files on iPhone Simulator. No physical device or transfer to a recipient." >> "$GITHUB_STEP_SUMMARY"
+
       # This branch alone exercises the actual reader on iOS Simulator.
       # Only the three fixed public iReplay test manifests are read, twice.
       # No credentials, segment downloads or production app startup hook.

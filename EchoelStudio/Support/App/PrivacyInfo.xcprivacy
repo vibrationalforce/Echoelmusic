@@ -52,6 +52,8 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+				<!-- Inspect the file metadata of a user-selected destination before resuming a copy. -->
+				<string>3B52.1</string>
 			</array>
 		</dict>
 	</array>

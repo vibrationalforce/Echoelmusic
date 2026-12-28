@@ -71,7 +71,10 @@ public enum MediaBrowser {
     /// "Drums › Kicks" for a file two folders down. Nil for a file outside `root`. Both paths are
     /// compared with their links resolved, as the system may report either form.
     public static func samplesFolder(of file: URL, in root: URL) -> String? {
-        let rootParts = folderParts(root)
+        samplesFolder(of: file, rootParts: folderParts(root))
+    }
+
+    static func samplesFolder(of file: URL, rootParts: [String]) -> String? {
         let parentParts = folderParts(file.deletingLastPathComponent())
         guard parentParts.count >= rootParts.count, Array(parentParts.prefix(rootParts.count)) == rootParts else {
             return nil
@@ -81,7 +84,7 @@ public enum MediaBrowser {
 
     /// A folder's path as its names, links resolved, without the trailing "/" some Foundation
     /// versions report as a component of a directory URL.
-    private static func folderParts(_ folder: URL) -> [String] {
+    static func folderParts(_ folder: URL) -> [String] {
         var parts = folder.resolvingSymlinksInPath().standardizedFileURL.pathComponents
         while parts.count > 1, parts.last == "/" { parts.removeLast() }
         return parts
@@ -305,11 +308,11 @@ public enum MediaBrowser {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
-    private static func searchWords(_ query: String) -> [String] {
+    static func searchWords(_ query: String) -> [String] {
         fold(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
     }
 
-    private static func matches(_ name: String, words: [String]) -> Bool {
+    static func matches(_ name: String, words: [String]) -> Bool {
         guard !words.isEmpty else { return true }
         let folded = fold(name)
         return words.allSatisfy { folded.contains($0) }

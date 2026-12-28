@@ -20,6 +20,7 @@ struct MediaBrowserView: View {
     @Environment(AudioEngine.self) private var engine
     @Environment(DocumentController.self) private var documents
     @Environment(StreamingController.self) private var streaming
+    @Environment(RecordController.self) private var recording
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var model = MediaBrowserModel()
@@ -28,12 +29,42 @@ struct MediaBrowserView: View {
     @State private var query = ""
     @State private var sort: MediaBrowser.Sort = .name
     @State private var similarTo: String?
-    @State private var isPicking = false
+    private enum FileAction: Identifiable {
+        case pick, destination(URL), share(URL), remove(MediaBrowser.Item)
+        var id: String {
+            switch self {
+            case .pick: "pick"
+            case .destination: "destination"
+            case .share: "share"
+            case .remove(let item): "remove/" + item.id
+            }
+        }
+    }
+
+    @State private var action: FileAction?
+    @State private var pickedArchive: URL?
+    @State private var archiveURL: URL?
+    @State private var transfer = MediaCopyModel()
+    @State private var checkTask: Task<Void, Never>?
+    @State private var checkResult: String?
+    @State private var savedRule: MediaBrowser.Rule?
+    @State private var previousRule: MediaBrowser.Rule?
+
+    private var canReview: Bool {
+        !streaming.isOn && !engine.streamReserved && !engine.liveInputReserved && !engine.voiceInputReserved &&
+        !engine.liveSet.opening && !engine.liveSet.busy && !engine.liveSet.stopping &&
+        !recording.isRecording && !recording.isCommitting && !documents.packageIsBusy
+    }
+
+    private var currentRule: MediaBrowser.Rule {
+        MediaBrowser.Rule(query: query, kind: kind, category: category, sort: sort, window: model.sampleWindow)
+    }
+
     /// The listening level, the browser's own — never the master's (a device setting, not the song's).
     @AppStorage("browser.listeningLevelDB") private var listeningLevel = -6
     /// Listening on outputs 3/4, where the interface has them.
     @AppStorage("browser.listensOnCue") private var listensOnCue = false
-    /// The video whose picture shows at the top of the list, until Stop or another one.
+    /// The video or picture shown at the top of the list, until Stop or another one.
     @State private var watching: MediaBrowser.Item?
     private var display = DisplayFlickerPreference()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,20 +75,34 @@ struct MediaBrowserView: View {
         NavigationStack {
             list
                 .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, folder, category, pitch or BPM")
+                .onChange(of: query) { _, _ in
+                    if model.checkingName != nil { model.clearComparison() }
+                }
                 .navigationTitle("Browser")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
+                .navigationDestination(item: $archiveURL) { url in ArchiveContentsView(url: url) }
         }
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $isPicking) {
-            AudioFilePicker(pick: { url in
-                isPicking = false
-                model.importFile(url, songs: documents.songs, current: documents.currentURL)
-            }, cancel: { isPicking = false }, types: [.audio, .movie, .image])
-            .ignoresSafeArea()
+        .sheet(item: $action, onDismiss: showPickedArchive) { selected in
+            fileAction(selected)
+        }
+        .onChange(of: engine.isPlaying) { _, playing in
+            if playing { checkTask?.cancel(); checkTask = nil }
+        }
+        .onChange(of: canReview) { _, available in
+            if available {
+                reloadWhenReady()
+            } else {
+                stopFileTasks()
+                model.stopWork()
+                watching = nil
+                pickedArchive = nil
+                archiveURL = nil
+            }
         }
         .onAppear {
-            model.reload(songs: documents.songs, current: documents.currentURL)
+            reloadWhenReady()
             engine.preview.setLevel(decibels: Double(listeningLevel))
             engine.preview.setCueOutput(listensOnCue)
         }
@@ -73,7 +118,8 @@ struct MediaBrowserView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { model.stopListening(engine.preview) }
-            if phase == .active { model.reload(songs: documents.songs, current: documents.currentURL) }
+            if phase == .background { stopFileTasks(); model.stopWork(); watching = nil; archiveURL = nil }
+            if phase == .active { reloadWhenReady() }
         }
         .onChange(of: streaming.isOn) { _, on in if on { model.stopListening(engine.preview) } }
         .onChange(of: kind) { _, next in
@@ -82,19 +128,105 @@ struct MediaBrowserView: View {
         .onChange(of: listeningLevel) { _, level in engine.preview.setLevel(decibels: Double(level)) }
         .onChange(of: listensOnCue) { _, on in engine.preview.setCueOutput(on) }
         .task(id: indexInput) {
-            guard scenePhase == .active, !model.isLoading else { return }
+            guard indexInput.active else { return }
             await model.index(soundJobs)
         }
-        .onDisappear { model.stopListening(engine.preview) }
+        .onDisappear {
+            stopFileTasks()
+            model.stopWork()
+            model.stopListening(engine.preview)
+        }
+    }
+
+    private func reloadWhenReady() {
+        guard scenePhase == .active, canReview, archiveURL == nil else { return }
+        model.reload(songs: documents.songs, current: documents.currentURL)
+    }
+
+    private func stopFileTasks() {
+        transfer.stop()
+        checkTask?.cancel()
+        checkTask = nil
+    }
+
+    private func runCheck() {
+        guard checkTask == nil, !transfer.isRunning, canReview, !engine.isPlaying else { return }
+        model.stopListening(engine.preview)
+        checkResult = nil
+        checkTask = Task {
+            let worker = Task.detached(priority: .utility) { try MediaFileCheck.run() }
+            let result = await withTaskCancellationHandler {
+                await worker.result
+            } onCancel: { worker.cancel() }
+            guard !Task.isCancelled else { return }
+            checkTask = nil
+            switch result {
+            case .success(let bytes):
+                checkResult = "Test files passed. Offline WAV preview, search, filters, exact copies, ZIP list, removal protection and resume from \(bytes) bytes verified in temporary storage. External drives and AirDrop require separate checks."
+            case .failure:
+                checkResult = "File check incomplete. Check free space and try again. No song files were used."
+            }
+        }
+    }
+
+    private func showPickedArchive() {
+        defer { pickedArchive = nil }
+        guard let pickedArchive, canReview, scenePhase != .background else { return }
+        archiveURL = pickedArchive
+    }
+
+    @ViewBuilder private func fileAction(_ selected: FileAction) -> some View {
+        switch selected {
+        case .pick:
+            AudioFilePicker(pick: { url in
+                action = nil
+                guard canReview, scenePhase != .background else { return }
+                if url.pathExtension.lowercased() == "zip" {
+                    pickedArchive = url
+                } else {
+                    model.importFile(url, songs: documents.songs, current: documents.currentURL)
+                }
+            }, cancel: { action = nil }, types: [.audio, .movie, .image, .zip])
+            .ignoresSafeArea()
+        case .remove(let item):
+            NavigationStack {
+                List {
+                    EchoelSection("Remove imported copy?") {
+                        Text(verbatim: item.location?.lastPathComponent ?? item.name)
+                        NoteText("This permanently removes the copy in Browser Imports. Files in songs and the original in Files stay where they are.")
+                        Button("Cancel") { action = nil }
+                        Button("Remove Imported Copy", role: .destructive) {
+                            action = nil
+                            guard canRemove, scenePhase == .active else { return }
+                            model.remove(item, songs: documents.songs, current: documents.currentURL)
+                        }
+                        .disabled(!canRemove || !model.items.contains(item))
+                    }
+                }
+                .echoelList()
+                .navigationTitle("Browser Imports")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        case .share(let file):
+            ShareSheet(url: file).ignoresSafeArea()
+        case .destination(let file):
+            AudioFilePicker(pick: { folder in
+                action = nil
+                guard canReview, scenePhase != .background else { return }
+                transfer.start(source: file, folder: folder)
+            }, cancel: { action = nil }, types: [.folder])
+            .ignoresSafeArea()
+        }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button("Import", systemImage: "square.and.arrow.down") {
                 model.stopListening(engine.preview)
-                isPicking = true
+                action = .pick
             }
-                .accessibilityHint("Adds a sound, a video or a picture from Files to the browser")
+                .disabled(!canReview || transfer.isRunning || checkTask != nil || model.checkingName != nil)
+                .accessibilityHint("Adds media from Files or previews a ZIP without extracting it")
         }
         ToolbarItem(placement: .principal) { sortMenu }
         ToolbarItem(placement: .confirmationAction) {
@@ -107,6 +239,28 @@ struct MediaBrowserView: View {
 
     private var sortMenu: some View {
         Menu {
+            Button("Check File Tools", systemImage: "checkmark.circle") { runCheck() }
+                .accessibilityIdentifier("studio.browser.check")
+                .accessibilityHint("Checks temporary test files only. Stop playback before starting.")
+                .disabled(!canReview || engine.isPlaying || checkTask != nil || transfer.isRunning || model.checkingName != nil)
+            Section("Filter for this session") {
+                Button("Save Current Filter") { savedRule = currentRule }
+                if let savedRule {
+                    Button("Apply Saved Filter") {
+                        previousRule = currentRule
+                        apply(savedRule)
+                    }
+                    .disabled(savedRule == currentRule)
+                    Button("Forget Saved Filter") { self.savedRule = nil }
+                }
+                if let previousRule {
+                    Button("Undo Filter Change") {
+                        apply(previousRule)
+                        self.previousRule = nil
+                    }
+                }
+            }
+            .disabled(!canReview || transfer.isRunning || checkTask != nil)
             Picker("Sort by", selection: $sort) {
                 ForEach(MediaBrowser.Sort.allCases, id: \.self) { Text($0.title).tag($0) }
             }
@@ -115,7 +269,71 @@ struct MediaBrowserView: View {
                 .labelStyle(.titleAndIcon)
                 .font(Theme.Font.label)
         }
-        .accessibilityLabel("Sort by \(sort.title)")
+        .accessibilityLabel("Sort by \(sort.title), filters and file check")
+        .accessibilityIdentifier("studio.browser.tools")
+    }
+
+    private func apply(_ rule: MediaBrowser.Rule) {
+        model.clearComparison()
+        similarTo = nil
+        kind = rule.kind
+        query = rule.query
+        category = rule.category
+        sort = rule.sort
+        openWindow(rule.window)
+    }
+
+    private func openWindow(_ window: MediaBrowser.SampleWindow) {
+        model.stopListening(engine.preview)
+        similarTo = nil
+        model.show(window, songs: documents.songs, current: documents.currentURL)
+    }
+
+    @ViewBuilder private var sampleControls: some View {
+        let window = model.sampleWindow
+        if model.samplesCapped || window.page > 0 || !window.search.isEmpty {
+            NoteText("Samples · Page \(window.page + 1) · up to \(MediaBrowser.SampleWindow.limit) sounds. Filters work on this page.")
+            if !window.search.isEmpty {
+                NoteText("Sample folders and names matching “\(window.search)”")
+            }
+            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("Search All Sample Names and Folders") {
+                    let next = MediaBrowser.SampleWindow(search: query)
+                    previousRule = currentRule
+                    query = ""
+                    category = nil
+                    kind = .audio
+                    openWindow(next)
+                }.disabled(model.isLoading)
+            }
+            if window.page > 0 {
+                Button("Previous Samples") {
+                    openWindow(.init(search: window.search, page: window.page - 1))
+                }.disabled(model.isLoading)
+            }
+            if model.samplesCapped {
+                Button("Next Samples") {
+                    openWindow(.init(search: window.search, page: window.page + 1))
+                }.disabled(model.isLoading)
+            }
+            if !window.search.isEmpty || window.page > 0 {
+                Button("Reset Sample Folders") { openWindow(.init()) }
+            }
+        }
+    }
+
+    @ViewBuilder private var comparison: some View {
+        if let source = model.checkingName {
+            EchoelSection("Identical files") {
+                if let copies = model.copies {
+                    NoteText("Copies of \(source) on this page: \(copies.ids.count). Unavailable: \(copies.unavailable). Nothing was removed.")
+                    Button("Show All Files") { model.clearComparison() }
+                } else {
+                    ProgressView("Comparing bytes with \(source)…")
+                    Button("Stop Comparing") { model.clearComparison() }
+                }
+            }
+        }
     }
 
     /// Everything the browser knows: the open song's files as the store has them now, then the rest.
@@ -131,7 +349,8 @@ struct MediaBrowserView: View {
 
     private var indexInput: IndexInput {
         IndexInput(revision: model.indexRevision, media: store.project.media.map(\.id),
-                   active: scenePhase == .active && !model.isLoading)
+                   active: scenePhase == .active && canReview && !model.isLoading && archiveURL == nil &&
+                   checkTask == nil && !transfer.isRunning && model.checkingName == nil)
     }
 
     private var soundJobs: [MediaBrowserModel.SoundJob] {
@@ -141,56 +360,88 @@ struct MediaBrowserView: View {
         }
     }
 
+    private func visible(all: [MediaBrowser.Item], filtered: [MediaBrowser.Item]) -> [MediaBrowser.Item] {
+        if let copies = model.copies { return all.filter { copies.ids.contains($0.id) } }
+        return similarTo.map { matching(filtered, reference: $0) } ?? filtered
+    }
+
     private var list: some View {
         let all = allItems
         let analysis = model.readings.mapValues { MediaBrowser.Analysis(pitch: $0.pitch?.note, bpm: $0.bpm) }
-        let filtered = MediaBrowser.shown(all, kind: kind, query: query, sort: sort, category: category, analysis: analysis)
-        let shown = similarTo.map { matching(filtered, reference: $0) } ?? filtered
+        let filtered = currentRule.apply(to: all, analysis: analysis)
+        let shown = visible(all: all, filtered: filtered)
         return List {
-            EchoelSection {
-                if let similarTo {
-                    NoteText("Similar to " + (all.first { $0.id == similarTo }?.name ?? "unavailable sound"))
-                    NoteText("Up to 64 indexed sounds ranked by measured opening spectrum and peak/RMS shape, not by key or tempo. Listen to decide.")
-                    Button("Clear Similar Sounds") { self.similarTo = nil }
+            if checkTask != nil {
+                ProgressView("Checking temporary files…")
+            } else if let checkResult {
+                EchoelSection("File Check") {
+                    NoteText(checkResult).accessibilityIdentifier("studio.browser.checkResult")
+                    Button("Dismiss Check") { self.checkResult = nil }
                 }
-                kindPicker(counts: MediaBrowser.counts(all), total: all.count)
-                if kind == nil || kind == .audio {
-                    Picker("Sound category", selection: $category) {
-                        Text("All sounds").tag(MediaBrowser.Category?.none)
-                        ForEach(MediaBrowser.Category.allCases, id: \.self) { tag in
-                            Text(tag.rawValue).tag(Optional(tag))
-                        }
-                    }
-                }
-                if !model.isLoading, !all.contains(where: { if case .samples = $0.origin { true } else { false } }) {
-                    NoteText("Put your samples into the Files app, in Echoelmusic › Samples, in folders if you like. They show here to hear and to place.")
-                }
-                if model.isIndexing {
-                    Text("Analysing pitch, tempo and sound shape on this device…").font(Theme.Font.label)
-                }
-                if model.samplesCapped {
-                    NoteText("The Samples folder holds more than \(MediaBrowserModel.samplesLimit) sounds; the browser lists \(MediaBrowserModel.samplesLimit) of them. Fewer folders in Samples bring the rest in.")
-                }
-                if let message = model.message { NoteText(message, tone: .problem) }
-                if streaming.isOn {
-                    NoteText("Listening is off while the stream is live: the stream would carry it.")
-                }
+            }
+            MediaCopySection(model: transfer)
+            comparison
+            if model.checkingName == nil {
+                browserFilters(all)
             }
             listeningSection
             if !display.holdsPicture(), let watching, let file = url(of: watching) {
-                watchingSection(watching, file: file)
+                if watching.kind == .image {
+                    EchoelSection("Picture") {
+                        BrowserStill(url: file, name: watching.name).id(file)
+                        Button("Close Picture") { self.watching = nil }
+                    }
+                } else {
+                    watchingSection(watching, file: file)
+                }
             }
             EchoelSection(footer: footer(shown: shown.count, total: all.count)) {
                 if shown.isEmpty {
-                    NoteText(similarTo == nil ? emptyText(total: all.count) : "No measured matches yet. Clear filters or let indexing finish.")
+                    if model.copies != nil { NoteText("No other identical files on this page.") }
+                    else { NoteText(similarTo == nil ? emptyText(total: all.count) : "No measured matches yet. Clear filters or let indexing finish.") }
                 } else {
                     ForEach(shown) { row($0) }
                 }
             }
         }
         .echoelList()
-        .refreshable { model.reload(songs: documents.songs, current: documents.currentURL) }
+        .refreshable {
+            if !transfer.isRunning && checkTask == nil { reloadWhenReady() }
+        }
         .numberPadHost()
+    }
+
+    private func browserFilters(_ all: [MediaBrowser.Item]) -> some View {
+        EchoelSection {
+            if let similarTo {
+                NoteText("Similar to " + (all.first { $0.id == similarTo }?.name ?? "unavailable sound"))
+                NoteText("Up to 64 indexed sounds ranked by measured opening spectrum and peak/RMS shape, not by key or tempo. Listen to decide.")
+                Button("Clear Similar Sounds") { self.similarTo = nil }
+            }
+            kindPicker(counts: MediaBrowser.counts(all), total: all.count)
+            if kind == nil || kind == .audio {
+                Picker("Sound category", selection: $category) {
+                    Text("All sounds").tag(MediaBrowser.Category?.none)
+                    ForEach(MediaBrowser.Category.allCases, id: \.self) { tag in
+                        Text(tag.rawValue).tag(Optional(tag))
+                    }
+                }
+            }
+            if !model.isLoading, !all.contains(where: { if case .samples = $0.origin { true } else { false } }) {
+                NoteText("Put your samples into the Files app, in Echoelmusic › Samples, in folders if you like. They show here to hear and to place.")
+            }
+            if model.isIndexing {
+                Text("Analysing pitch, tempo and sound shape on this device…").font(Theme.Font.label)
+            }
+            sampleControls.disabled(!canReview || transfer.isRunning || checkTask != nil)
+            if !canReview {
+                NoteText("File tools are paused during recording, input use, streaming or song changes.")
+            }
+            if let message = model.message { NoteText(message, tone: .problem) }
+            if streaming.isOn {
+                NoteText("Listening is off while the stream is live: the stream would carry it.")
+            }
+        }
     }
 
     /// No decoding or file access here: the existing indexing worker produced each fingerprint.
@@ -260,6 +511,10 @@ struct MediaBrowserView: View {
 
     // MARK: - Rows
 
+    private var canRemove: Bool {
+        canReview && !transfer.isRunning && model.checkingName == nil && !model.isLoading && checkTask == nil
+    }
+
     private func row(_ item: MediaBrowser.Item) -> some View {
         MediaBrowserRow(item: item, details: details(of: item), tap: listenAction(item)) {
             listenButton(item)
@@ -276,10 +531,12 @@ struct MediaBrowserView: View {
                 }
             }
         }
-        .swipeActions {
-            if item.origin == .imported {
-                Button("Remove", role: .destructive) {
-                    model.remove(item, songs: documents.songs, current: documents.currentURL)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if item.origin == .imported, canRemove {
+                Button("Remove…", role: .destructive) {
+                    watching = nil
+                    model.stopListening(engine.preview)
+                    action = .remove(item)
                 }
             }
         }
@@ -320,7 +577,7 @@ struct MediaBrowserView: View {
             model.stopListening(engine.preview)
             return
         }
-        guard scenePhase == .active, !isPicking, !streaming.isOn else { return }
+        guard scenePhase == .active, action == nil, !streaming.isOn else { return }
         guard engine.isUp || engine.canPlay() else {
             model.message = "Audio output is unavailable."
             return
@@ -333,19 +590,20 @@ struct MediaBrowserView: View {
     }
 
     @ViewBuilder private func listenButton(_ item: MediaBrowser.Item) -> some View {
-        if item.kind == .video {
+        if item.kind == .video || item.kind == .image {
             let held = display.holdsPicture()
+            let symbol = item.kind == .video ? "play.rectangle" : "photo"
             let shows = watching?.id == item.id
             Button {
                 watching = shows ? nil : item
             } label: {
-                Image(systemName: shows ? "stop.fill" : "play.rectangle")
+                Image(systemName: shows ? "stop.fill" : symbol)
                     .frame(minWidth: Theme.Size.touch, minHeight: Theme.Size.touch)
             }
             .buttonStyle(.borderless)
-            .disabled(held || url(of: item) == nil)
+            .disabled(held || url(of: item) == nil || !canReview)
             .accessibilityLabel(shows ? "Stop watching \(item.name)" : "Watch \(item.name)")
-            .accessibilityHint(held ? "Video previews are off." : "Shows the picture at the top of the list, without its sound.")
+            .accessibilityHint(held ? "Picture previews are off." : "Shows the picture at the top of the list, without its sound.")
         } else if item.canListen {
             ListenButton(name: item.name, take: model.listening?.id == item.id ? model.listening?.take : nil,
                          player: engine.preview, enabled: !streaming.isOn) {
@@ -366,6 +624,24 @@ struct MediaBrowserView: View {
             if destinations.isEmpty {
                 Text(item.kind == .image ? "A song holds no pictures." : "Add an audio or instrument track first.")
             }
+            if let source = item.location {
+                Section("Original File") {
+                    Button("Find Identical Files", systemImage: "doc.on.doc") {
+                        model.stopListening(engine.preview)
+                        model.compare(item, source: source, in: allItems)
+                    }
+                    .disabled(!canReview || model.isLoading || transfer.isRunning || checkTask != nil || model.checkingName != nil)
+                    Button("Share Original…", systemImage: "square.and.arrow.up") {
+                        model.stopListening(engine.preview)
+                        action = .share(source)
+                    }.disabled(!canReview || transfer.isRunning || checkTask != nil)
+                    Button("Copy or Resume in Folder…", systemImage: "folder") {
+                        model.stopListening(engine.preview)
+                        model.clearComparison()
+                        action = .destination(source)
+                    }.disabled(!canReview || transfer.isRunning || checkTask != nil)
+                }
+            }
             ForEach(destinations, id: \.self) { destination in
                 Button(title(of: destination)) { place(item, on: destination) }
                 // The measured note as the sampler's root, only when the musician picks this one.
@@ -380,9 +656,9 @@ struct MediaBrowserView: View {
                 .labelStyle(.iconOnly)
                 .frame(minWidth: Theme.Size.touch, minHeight: Theme.Size.touch)
         }
-        .disabled(destinations.isEmpty || documents.packageIsBusy)
-        .accessibilityLabel("Place \(item.name)")
-        .accessibilityHint(destinations.isEmpty ? "Nowhere in this song takes it" : "On a track, into a sampler or a wavetable")
+        .disabled((destinations.isEmpty && item.location == nil) || documents.packageIsBusy)
+        .accessibilityLabel("Actions for \(item.name)")
+        .accessibilityHint("Place in a song, compare copies, share or copy the original file")
     }
 
     private func title(of destination: MediaBrowser.Destination) -> String {
@@ -521,5 +797,40 @@ struct ListenButton: View {
         .buttonStyle(.borderless)
         .disabled(!enabled && !playing)
         .accessibilityLabel(playing ? "Stop \(name)" : "Listen to \(name)")
+    }
+}
+
+/// Keep a single thumbnail alive only while its preview is visible.
+private struct BrowserStill: View {
+    let url: URL
+    let name: String
+    @State private var frame: CGImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let frame {
+                Image(decorative: frame, scale: 1).resizable().scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 320)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(name)
+            } else if failed {
+                NoteText("Choose a readable picture up to 32 MiB.")
+            } else {
+                ProgressView("Opening picture…")
+            }
+        }
+        .task {
+            let source = url
+            let worker = Task.detached(priority: .utility) { try FilmShotRenderer.previewStill(source) }
+            let result = await withTaskCancellationHandler {
+                await worker.result
+            } onCancel: { worker.cancel() }
+            guard !Task.isCancelled else { return }
+            switch result {
+            case .success(let image): frame = image
+            case .failure: failed = true
+            }
+        }
     }
 }

@@ -122,7 +122,7 @@ final class StudioRouter {
 }
 
 /// The system file picker for one audio file — or, given other types, one video. It hands over
-/// a copy the app may read freely, so no security scope outlives the pick.
+/// a copy for file imports. Folder destinations are opened in place under a scoped grant.
 struct AudioFilePicker: UIViewControllerRepresentable {
     let pick: (URL) -> Void
     let cancel: () -> Void
@@ -131,7 +131,7 @@ struct AudioFilePicker: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(pick: pick, cancel: cancel) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: !types.contains(.folder))
         picker.allowsMultipleSelection = false
         picker.delegate = context.coordinator
         return picker

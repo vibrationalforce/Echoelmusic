@@ -59,8 +59,59 @@ final class MediaBrowserModel {
             .appendingPathComponent(MediaBrowser.samplesFolderName, isDirectory: true)
     }
 
-    /// The most sounds the Samples folder lists, so a very large folder cannot stall the browser.
-    nonisolated static let samplesLimit = 2_000
+    /// One window at a time keeps the existing analysis and preview limits intact.
+    @ObservationIgnored private var scan = BrowserSampleScan()
+    private(set) var sampleWindow = MediaBrowser.SampleWindow()
+    private(set) var copies: MediaBrowser.Copies?
+    private(set) var checkingName: String?
+    @ObservationIgnored private var compareTask: Task<Void, Never>?
+
+    func clearComparison() {
+        compareTask?.cancel()
+        compareTask = nil
+        checkingName = nil
+        copies = nil
+    }
+
+    func compare(_ item: MediaBrowser.Item, source: URL, in page: [MediaBrowser.Item]) {
+        clearComparison()
+        message = nil
+        checkingName = item.name
+        let paths = page.compactMap { candidate in
+            candidate.location.map { (id: candidate.id, url: $0) }
+        }
+        compareTask = Task { [weak self] in
+            let work = Task.detached(priority: .utility) { try MediaBrowser.copies(of: source, among: paths) }
+            do {
+                let found = try await withTaskCancellationHandler {
+                    try await work.value
+                } onCancel: { work.cancel() }
+                guard !Task.isCancelled else { return }
+                self?.copies = found
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.clearComparison()
+                self?.message = "Could not read the original. Refresh and try again."
+            }
+        }
+    }
+
+    func show(_ window: MediaBrowser.SampleWindow, songs: [ProjectLibrary.Entry], current: URL?) {
+        guard window != sampleWindow else { return }
+        let pageOnly = !isLoading && indexRevision > 0
+        sampleWindow = window
+        reload(songs: songs, current: current, samplesOnly: pageOnly)
+    }
+
+    @ObservationIgnored private var workGeneration = 0
+
+    func stopWork() {
+        workGeneration &+= 1
+        loadTask?.cancel()
+        scan = BrowserSampleScan()
+        isLoading = false
+        clearComparison()
+    }
 
     /// Whether the Samples folder held more sounds than the browser lists.
     private(set) var samplesCapped = false
@@ -69,14 +120,19 @@ final class MediaBrowserModel {
 
     /// Reads the library's songs other than `current`, the Samples folder and the imported files,
     /// off the main thread. The Samples folder is made the first time, so the Files app shows it.
-    func reload(songs: [ProjectLibrary.Entry], current: URL?) {
+    func reload(songs: [ProjectLibrary.Entry], current: URL?, samplesOnly: Bool = false) {
         loadTask?.cancel()
+        if !samplesOnly { scan = BrowserSampleScan() }
+        let pages = scan
+        let existing = samplesOnly ? items : []
+        clearComparison()
+        let window = sampleWindow
         isLoading = true
         let open = current?.standardizedFileURL.path
-        let packages = songs.filter { $0.url.standardizedFileURL.path != open }.map { (url: $0.url, name: $0.name) }
+        let packages = (samplesOnly ? [] : songs).filter { $0.url.standardizedFileURL.path != open }.map { (url: $0.url, name: $0.name) }
         let folder = Self.importFolder
         let samples = Self.samplesFolder
-        if let samples { try? FileManager.default.createDirectory(at: samples, withIntermediateDirectories: true) }
+
         let stop = WalkStop()
         loadTask = Task { [weak self] in
             // A detached task does not see this task's cancellation: a newer reload stops the walk
@@ -84,19 +140,29 @@ final class MediaBrowserModel {
             let found = await withTaskCancellationHandler {
                 await Task.detached(priority: .userInitiated) { () -> (items: [MediaBrowser.Item], capped: Bool) in
                     var all: [MediaBrowser.Item] = []
+                    if samplesOnly {
+                        // Only the sample window changed. Avoid decoding every other project and
+                        // probing imported movies again. Pull to refresh still reloads all sources.
+                        all = existing.filter { if case .library = $0.origin { true } else { false } }
+                    }
                     for package in packages {
-                        if Task.isCancelled { return (all, false) }
+                        if stop.isRequested { return (all, false) }
                         let document = package.url.appendingPathComponent(ProjectLibrary.documentName)
                         guard let data = try? Data(contentsOf: document), let project = try? ProjectCodec.decode(data) else { continue }
                         all += MediaBrowser.items(of: project, origin: .library(song: package.name), package: package.url)
                     }
                     var capped = false
                     if let samples {
-                        let listed = Self.samplesItems(in: samples, stop: stop)
+                        try? FileManager.default.createDirectory(at: samples, withIntermediateDirectories: true)
+                        let listed = await pages.read(window, in: samples, stop: stop)
                         all += listed.items
                         capped = listed.capped
                     }
-                    if let folder { all += await Self.importedItems(in: folder) }
+                    if samplesOnly {
+                        all += existing.filter { $0.origin == .imported }
+                    } else if let folder, !stop.isRequested {
+                        all += await Self.importedItems(in: folder, stop: stop)
+                    }
                     return (all, capped)
                 }.value
             } onCancel: {
@@ -110,41 +176,17 @@ final class MediaBrowserModel {
         }
     }
 
-    /// The sounds in the Samples folder and its subfolders, measured from their headers, at most
-    /// `samplesLimit` of them. Synchronous on purpose: a directory enumerator may not be walked
-    /// from an async context.
-    nonisolated private static func samplesItems(in folder: URL, stop: WalkStop) -> (items: [MediaBrowser.Item], capped: Bool) {
-        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil,
-                                                          options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
-            return ([], false)
-        }
-        var items: [MediaBrowser.Item] = []
-        while let next = walker.nextObject() {
-            if stop.isRequested { return (items, false) }
-            guard let url = next as? URL, kind(of: url) == .audio,
-                  let subfolder = MediaBrowser.samplesFolder(of: url, in: folder) else { continue }
-            // Only what plays: a pack's MIDI files count as audio by type but hold no sound.
-            guard let header = try? AudioFileImport.header(of: url), header.sampleRate > 0 else { continue }
-            if items.count >= samplesLimit { return (items, true) }
-            let path = url.resolvingSymlinksInPath().standardizedFileURL.path
-            items.append(MediaBrowser.Item(id: "samples:" + path, name: url.deletingPathExtension().lastPathComponent,
-                                           kind: .audio, origin: .samples(folder: subfolder), location: url,
-                                           duration: Double(header.frameCount) / header.sampleRate,
-                                           sampleRate: header.sampleRate))
-        }
-        return (items, false)
-    }
-
     /// The files in the import folder that are a sound, a video or a picture, measured from their
     /// headers. A file nothing can read is listed without a length, never with one made up.
-    nonisolated private static func importedItems(in folder: URL) async -> [MediaBrowser.Item] {
+    nonisolated private static func importedItems(in folder: URL, stop: WalkStop) async -> [MediaBrowser.Item] {
         let fm = FileManager.default
         guard let urls = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
             return []
         }
         var items: [MediaBrowser.Item] = []
         for url in urls {
-            guard let kind = kind(of: url) else { continue }
+            if stop.isRequested { break }
+            guard let kind = kind(of: url), let key = BrowserImport.fileKey(url) else { continue }
             let name = url.deletingPathExtension().lastPathComponent
             var duration: Double?
             var rate: Double?
@@ -161,7 +203,7 @@ final class MediaBrowserModel {
             case .image:
                 break
             }
-            items.append(MediaBrowser.Item(id: "imported/\(url.lastPathComponent)", name: name, kind: kind,
+            items.append(MediaBrowser.Item(id: "imported/\(key)", name: name, kind: kind,
                                            origin: .imported, location: url, duration: duration, sampleRate: rate))
         }
         return items
@@ -206,7 +248,7 @@ final class MediaBrowserModel {
                 next = pending.removeValue(forKey: job.id)
             }
             guard let job = next else { continue }
-            let key = await Task.detached(priority: .utility) { job.url.flatMap(Self.fileKey) }.value
+            let key = await Task.detached(priority: .utility) { job.url.flatMap(BrowserImport.fileKey) }.value
             guard !Task.isCancelled else { return }
             let result: SoundReading
             if let key, let cached = Self.fileReadings[key] {
@@ -248,14 +290,6 @@ final class MediaBrowserModel {
         return SoundReading(pitch: pitch, bpm: bpm, fingerprint: fingerprint)
     }
 
-    /// A file's identity for the cache: its path, size and date, so a changed file is measured again.
-    nonisolated static func fileKey(_ url: URL) -> String? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
-        let size = (attributes[.size] as? NSNumber)?.int64Value ?? -1
-        let date = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        return "\(url.standardizedFileURL.path)|\(size)|\(date)"
-    }
-
     // MARK: - Importing into the browser
 
     /// Copies a picked file (the picker's own copy) into the import folder, then reads it.
@@ -268,18 +302,22 @@ final class MediaBrowserModel {
             message = "This file is not a sound, a video or a picture."
             return
         }
+        let generation = workGeneration
         Task { [weak self] in
             let copied = await Task.detached(priority: .userInitiated) { () -> Bool in
                 let fm = FileManager.default
                 do {
+                    guard BrowserImport.fileKey(source) != nil else { return false }
                     try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                    guard try fm.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory
+                        else { return false }
                     try fm.copyItem(at: source, to: Self.freeName(for: source, in: folder))
                     return true
                 } catch {
                     return false
                 }
             }.value
-            guard let self else { return }
+            guard let self, self.workGeneration == generation else { return }
             if copied {
                 self.message = nil
                 self.reload(songs: songs, current: current)
@@ -309,10 +347,16 @@ final class MediaBrowserModel {
 
     /// Takes an imported file out of the browser: only its own copy, never a song's file.
     func remove(_ item: MediaBrowser.Item, songs: [ProjectLibrary.Entry], current: URL?) {
-        guard item.origin == .imported, let url = item.location, let folder = Self.importFolder,
-              url.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path else { return }
-        try? FileManager.default.removeItem(at: url)
-        reload(songs: songs, current: current)
+        guard !isLoading, items.contains(item), let folder = Self.importFolder else { return }
+        let generation = workGeneration
+        Task { [weak self] in
+            let removed = await Task.detached(priority: .userInitiated) {
+                BrowserImport.removeImport(item, from: folder)
+            }.value
+            guard let self, self.workGeneration == generation else { return }
+            self.message = removed ? nil : "The file changed or is unavailable. Check it before trying again."
+            self.reload(songs: songs, current: current)
+        }
     }
 
     // MARK: - Listening
@@ -396,5 +440,20 @@ final class WalkStop: @unchecked Sendable {
         lock.lock()
         requested = true
         lock.unlock()
+    }
+}
+
+
+/// Serialize access to the folder enumerator without blocking the main or audio thread.
+private actor BrowserSampleScan {
+    private let pages = MediaBrowser.SamplePages()
+
+    func read(_ window: MediaBrowser.SampleWindow, in folder: URL,
+              stop: WalkStop) -> (items: [MediaBrowser.Item], capped: Bool) {
+        pages.read(window, in: folder, cancelled: { stop.isRequested },
+                   isAudio: { MediaBrowserModel.kind(of: $0) == .audio }) { url in
+            guard let h = try? AudioFileImport.header(of: url), h.sampleRate > 0 else { return nil }
+            return (Double(h.frameCount) / h.sampleRate, h.sampleRate)
+        }
     }
 }
