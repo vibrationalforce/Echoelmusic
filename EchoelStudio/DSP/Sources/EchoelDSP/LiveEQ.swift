@@ -42,14 +42,18 @@ public final class LiveEQ: @unchecked Sendable {
         /// 0.1 … 10: the bell's sharpness, a shelf's steepness.
         public var q: Double
         public var place: Place
+        /// Balance of the EQ delta in Stereo placement. Negative favours Mid, positive Side,
+        /// zero leaves both at full strength. Does not pan or attenuate the dry signal.
+        public var midSideFocus: Double
 
         public init(shape: Shape = .bell, frequency: Double = 1_000, gain: Double = 0, q: Double = 0.7071,
-                    place: Place = .stereo) {
+                    place: Place = .stereo, midSideFocus: Double = 0) {
             self.shape = shape
             self.frequency = frequency
             self.gain = gain
             self.q = q
             self.place = place
+            self.midSideFocus = midSideFocus
         }
 
         /// Every value inside its range; a value that is not a number takes the default.
@@ -59,7 +63,8 @@ public final class LiveEQ: @unchecked Sendable {
                 value.isFinite ? Swift.min(Swift.max(value, range.lowerBound), range.upperBound) : fallback
             }
             return Band(shape: shape, frequency: clamp(frequency, 20...20_000, base.frequency),
-                        gain: clamp(gain, -18...18, base.gain), q: clamp(q, 0.1...10, base.q), place: place)
+                        gain: clamp(gain, -18...18, base.gain), q: clamp(q, 0.1...10, base.q), place: place,
+                        midSideFocus: clamp(midSideFocus, -1...1, 0))
         }
     }
 
@@ -164,8 +169,12 @@ public final class LiveEQ: @unchecked Sendable {
         guard index >= 0, index < Self.bandCount else { return }
         let clean = band.clamped
         guard clean != bands[index] else { return }
+        let previous = bands[index]
         bands[index] = clean
-        bandStages[index] = Self.stage(for: clean, rate: sampleRate)
+        if clean.shape != previous.shape || clean.frequency != previous.frequency ||
+            clean.gain != previous.gain || clean.q != previous.q {
+            bandStages[index] = Self.stage(for: clean, rate: sampleRate)
+        }
     }
 
     /// Empties every filter.
@@ -275,8 +284,19 @@ public final class LiveEQ: @unchecked Sendable {
                     let dl = Self.delta(stage, state, xl)
                     let dr = Self.delta(stage, state + 2, xr)
                     if live {
-                        if dl != 0 { xl += dl }
-                        if dr != 0 { xr += dr }
+                        let focus = bands[index].midSideFocus
+                        // Reweight only the linear correction, not the dry signal; both
+                        // existing L/R filter histories keep running through automation.
+                        if focus == 0 {
+                            if dl != 0 { xl += dl }
+                            if dr != 0 { xr += dr }
+                        } else {
+                            let mid = (dl + dr) * 0.5 * (1 - Swift.max(focus, 0))
+                            let side = (dl - dr) * 0.5 * (1 + Swift.min(focus, 0))
+                            let left = mid + side, right = mid - side
+                            if left != 0 { xl += left }
+                            if right != 0 { xr += right }
+                        }
                     }
                 case .mid:
                     let d = Self.delta(stage, state, (xl + xr) * 0.5)

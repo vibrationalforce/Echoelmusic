@@ -1090,13 +1090,14 @@ public final class EffectKernel: @unchecked Sendable {
         case .liveEQ:
             guard let liveEQ else { return }
             // Five controls per band (shape, frequency, gain, Q, place), then the two cuts and the output.
+            let cuts = LiveEQ.bandCount * 5
             for index in 0..<LiveEQ.bandCount {
                 let at = index * 5
                 liveEQ.setBand(index, LiveEQ.Band(shape: LiveEQ.Shape(rawValue: Int(value(at).rounded())) ?? .bell,
                                                   frequency: value(at + 1), gain: value(at + 2), q: value(at + 3),
-                                                  place: LiveEQ.Place(rawValue: Int(value(at + 4).rounded())) ?? .stereo))
+                                                  place: LiveEQ.Place(rawValue: Int(value(at + 4).rounded())) ?? .stereo,
+                                                  midSideFocus: value(cuts + 5 + index)))
             }
-            let cuts = LiveEQ.bandCount * 5
             liveEQ.lowCut = LiveEQ.Cut(frequency: value(cuts), slope: LiveEQ.Slope(rawValue: Int(value(cuts + 1).rounded())) ?? .off)
             liveEQ.highCut = LiveEQ.Cut(frequency: value(cuts + 2), slope: LiveEQ.Slope(rawValue: Int(value(cuts + 3).rounded())) ?? .off)
             liveEQ.output = value(cuts + 4)
@@ -1584,6 +1585,10 @@ public final class EffectKernel: @unchecked Sendable {
             add("highCutFrequency", "High Cut Freq", 20...20_000, 12_000, .hertz)
             choose("highCutSlope", "High Cut Slope", LiveEQ.slopeNames, 0)
             add("output", "Output", -24...12, 0, .decibels)
+            // Append: previous sessions identify paths and automation by their old addresses.
+            for band in 1...LiveEQ.bandCount {
+                add("band\(band)MidSideFocus", "Band \(band) Focus (Mid − / Side +, Stereo only)", -1...1, 0, .amount)
+            }
         }
         return list
     }
