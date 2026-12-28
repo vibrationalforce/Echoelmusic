@@ -16,6 +16,8 @@ struct StepGridView: View {
     let audition: (Int, Int) -> Void
     var canvas = EditorCanvasZoom(.steps)
     @State private var editing = false
+    @State private var motion = false
+    let motionDraft: StepMotionDraft
     @State private var variationSeed: UInt64 = 0
     @Binding var selected: StepEditing.Cell?
 
@@ -78,13 +80,29 @@ struct StepGridView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                Toggle("Edit step values", isOn: $editing)
-                if editing {
+                HStack(spacing: Theme.Space.m) {
+                    Toggle("Edit step values", isOn: $editing)
+                    Button {
+                        motion.toggle()
+                        if motion { editing = false }
+                    } label: {
+                        Label(motion ? "Close" : motionDraft.hasDraft ? "Motion •" : "Motion",
+                              systemImage: "waveform.path")
+                            .frame(minHeight: Theme.Size.touch)
+                    }
+                    .accessibilityLabel(motion ? "Close motion editor" : "Edit step motion")
+                    .accessibilityIdentifier("steps.motion")
+                }
+                if motion {
+                    StepMotionPanel(clip: clip, step: step, color: color, draft: motionDraft)
+                } else if editing {
                     if let selected { inspector(selected) } else { Text("Tap a step to edit its hits.") }
                 }
             }.padding(Theme.Space.s).background(Theme.Color.surface)
         }
-        .onChange(of: editing) { _, active in if !active { selected = nil } }
+        .onChange(of: editing) { _, active in
+            if active { motion = false } else { selected = nil }
+        }
         .onChange(of: step) { _, _ in selected = nil }
         .onChange(of: clip.id) { _, _ in selected = nil }
         .numberPadHost()
@@ -131,7 +149,7 @@ struct StepGridView: View {
             }
         }
         Menu("Repeat Lane Cycle", systemImage: "repeat") {
-            ForEach([3, 5, 7, 8, 12, 16], id: \.self) { cycle in
+            ForEach([3, 5, 7, 8, 12, 15, 16], id: \.self) { cycle in
                 Button("\(cycle) steps") { repeatLane(lane, cycleSteps: cycle) }
                     .disabled(step <= 0 || Tick(cycle) * step >= clip.length)
                     .accessibilityHint("Repeat this pad's first \(cycle) steps; keep the other pads unchanged.")
@@ -312,6 +330,9 @@ struct StepGridView: View {
                         }.disabled(Tick(count) > min(step, clip.length - hit.start + (hit.start % step)))
                     }
                 }.accessibilityLabel("Repeat step").accessibilityValue("\(hits.count) hits")
+            }
+            if !drumKit {
+                StepChordControls(clip: clip, cell: cell, step: step, audition: audition)
             }
         } else if cell.range(in: clip, step: step) != nil {
             Button("Add Hit") { toggle(DrumLane(pitch: cell.pitch, name: ""), cell.index) }

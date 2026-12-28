@@ -20,6 +20,8 @@ struct ClipEditorView: View {
     @State private var alternateEditor = false
     @State private var rollSelection: Set<NoteID> = []
     @State private var stepSelection: StepEditing.Cell?
+    @State private var motionDraft = StepMotionDraft()
+    @State private var confirmDiscardMotion = false
     @State private var compositionTarget: ClipComposition.Target?
     @State private var page: Page = .notes
     enum Page: Hashable { case notes, sound }
@@ -86,12 +88,16 @@ struct ClipEditorView: View {
         .onChange(of: track.flatMap { editedClip($0)?.id }) { _, _ in
             rollSelection.removeAll()
             stepSelection = nil
+            motionDraft = StepMotionDraft()
+            confirmDiscardMotion = false
         }
         .onDisappear { engine.stopAudition() }
         .onChange(of: store.documentGeneration) { _, _ in
             compositionTarget = nil
             rollSelection.removeAll()
             stepSelection = nil
+            motionDraft = StepMotionDraft()
+            confirmDiscardMotion = false
         }
         .onChange(of: alternateEditor) { _, _ in stepSelection = nil }
         .onChange(of: page) { _, _ in
@@ -100,6 +106,13 @@ struct ClipEditorView: View {
         }
         .onChange(of: recording.isRecording) { _, active in if active { engine.stopAudition() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { engine.stopAudition() } }
+        .interactiveDismissDisabled(motionDraft.hasDraft)
+        .alert("Discard motion drafts?", isPresented: $confirmDiscardMotion) {
+            Button("Discard and close", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("Review and apply the cycles in Steps to keep them in the song.")
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -111,7 +124,8 @@ struct ClipEditorView: View {
             let meter = store.project.clipMeter(clip.id)
             let choice = snap.stepGridChoice(meter: meter)
             StepGridView(clip: clip, color: Theme.Color.track(track.colorIndex), step: choice.editorStep(meter: meter),
-                         drumKit: track.instrument.device == .drums, audition: audition, selected: $stepSelection)
+                         drumKit: track.instrument.device == .drums, audition: audition,
+                         motionDraft: motionDraft, selected: $stepSelection)
         } else if let track, let clip = editedClip(track) {
             PianoRoll(clip: clip, color: Theme.Color.track(track.colorIndex), grid: grid(for: clip),
                       snap: snap, audition: audition, selected: $rollSelection)
@@ -175,7 +189,9 @@ struct ClipEditorView: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Done") {
+                if motionDraft.hasDraft { confirmDiscardMotion = true } else { dismiss() }
+            }.keyboardShortcut(.cancelAction)
         }
         ToolbarItemGroup(placement: .bottomBar) {
             if let track, let clip = editedClip(track) {
