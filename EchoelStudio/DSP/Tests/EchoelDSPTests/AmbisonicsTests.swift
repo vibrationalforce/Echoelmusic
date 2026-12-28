@@ -224,6 +224,37 @@ final class AmbisonicsTests: XCTestCase {
         }
     }
 
+    func testFirstOrderRotationMatchesThreeIndependentPlaneTurns() {
+        // Do not reuse the composed 3×3 coefficients. Turn two coordinates at a time in
+        // Double, compare against the production Float transform, and exercise mixed angles.
+        func turn(_ a: Double, _ b: Double, degrees: Int) -> (Double, Double) {
+            let angle = Double(degrees) * .pi / 180
+            return (a * cos(angle) - b * sin(angle), a * sin(angle) + b * cos(angle))
+        }
+        let angles = [-180, -135, -90, -30, 0, 30, 45, 90, 180]
+        for yaw in angles {
+            for pitch in angles {
+                for roll in angles {
+                    let (yr, zr) = turn(2, 3, degrees: roll)
+                    let (xp, zp) = turn(1, zr, degrees: pitch)
+                    let (xy, yy) = turn(xp, yr, degrees: yaw)
+                    let got = FirstOrderRotation(yawDegrees: Float(yaw), pitchDegrees: Float(pitch),
+                                                 rollDegrees: Float(roll)).rotate(y: 2, z: 3, x: 1)
+                    let label = "yaw \(yaw), pitch \(pitch), roll \(roll)"
+                    XCTAssertEqual(Double(got.y), yy, accuracy: 3e-6, label)
+                    XCTAssertEqual(Double(got.z), zp, accuracy: 3e-6, label)
+                    XCTAssertEqual(Double(got.x), xy, accuracy: 3e-6, label)
+                    XCTAssertEqual(Double(got.y * got.y + got.z * got.z + got.x * got.x),
+                                   14, accuracy: 1e-5, label)
+                }
+            }
+        }
+        let mixed = FirstOrderRotation(yawDegrees: 30, pitchDegrees: 45, rollDegrees: 60).rotate(y: 2, z: 3, x: 1)
+        XCTAssertEqual(mixed.y, -2.1731237, accuracy: 2e-6)
+        XCTAssertEqual(mixed.z, 2.9925118, accuracy: 2e-6)
+        XCTAssertEqual(mixed.x, -0.5678083, accuracy: 2e-6)
+    }
+
     func testAYawTurnsASourceAlongTheAzimuthAndPitchAndRollTiltItUp() {
         let yaw = FirstOrderRotation(yawDegrees: 40, pitchDegrees: 0, rollDegrees: 0)
         let source = gains(30, 10, order: 1)
