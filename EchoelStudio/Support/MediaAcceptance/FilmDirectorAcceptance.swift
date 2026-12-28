@@ -142,6 +142,10 @@ import UIKit
      const set=(n,v,t='input')=>{el(n).value=String(v);el(n).dispatchEvent(new Event(t,{bubbles:true}))}
      const pic=(n='Poster')=>el(n).toDataURL()
      const before=pic(),names=new Set()
+     window.echoelStart('Flight Home','',true,'elbe')
+     check(!el('FromField').hidden&&pic()===before,'offer without changing the source')
+     window.echoelStart('Flight Home','',true,'')
+     check(el('FromField').hidden&&pic()===before,'clear field suggestion')
      for(let i=0;i<3;i++){el('Idea'+i).click();names.add(el('Idea'+i).textContent)}
      check(names.size===3&&pic()===before,'ideas')
      el('Idea0').click();el('Choose').click()

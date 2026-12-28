@@ -99,6 +99,18 @@ struct DirectorVisualPage: UIViewRepresentable {
     let active, hold: Bool
     @Binding var output: DirectorVisualFile?
     @Binding var problem: String
+    @AppStorage(FieldPattern.storageKey) var patternName = FieldPattern.rings.rawValue
+    @AppStorage(FieldPattern.blendStorageKey) var partnerName = ""
+    @AppStorage(FieldPattern.blendMixStorageKey) var mixPercent = FieldPattern.standardMixPercent
+    @AppStorage(FieldFold.storageKey) var foldSegments = 1
+    @AppStorage(FieldMeter.storageKey) var meterName = FieldMeter.off.rawValue
+
+    // Offer a matching world once at startup. No live readings, media or paths cross here.
+    private var suggestedWorld: String {
+        FieldLookPreset.directorWorld(storedPattern: patternName, storedPartner: partnerName,
+                                      mixPercent: mixPercent, storedFold: foldSegments,
+                                      storedMeter: meterName) ?? ""
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -168,10 +180,11 @@ struct DirectorVisualPage: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard !closed, let page, webView.url?.standardizedFileURL == page else { return }
-            let args: [String: Any] = ["brief": String(owner.brief.prefix(1_200)), "srt": excerpt(owner.srt), "hold": owner.hold]
+            let args: [String: Any] = ["brief": String(owner.brief.prefix(1_200)), "srt": excerpt(owner.srt),
+                                       "hold": owner.hold, "world": owner.suggestedWorld]
             // Only literal program text. All user data crosses as WebKit arguments.
             ready = true
-            webView.callAsyncJavaScript("await window.echoelStart(brief,srt,hold); return true", arguments: args, in: nil, in: .page) {
+            webView.callAsyncJavaScript("await window.echoelStart(brief,srt,hold,world); return true", arguments: args, in: nil, in: .page) {
                 [weak self, weak webView] result in
                 if case .failure = result {
                     webView?.isHidden = true

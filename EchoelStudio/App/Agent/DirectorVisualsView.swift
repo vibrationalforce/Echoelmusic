@@ -4,8 +4,8 @@ import Foundation
 import ImageIO
 import SwiftUI
 
-/// One local page shared by the director and the avatar editor. The only native inputs are a draft and
-/// optional, clip-relative subtitles. There is no project or media URL bridge.
+/// One local page shared by the director and the avatar editor. Inputs are a draft,
+/// optional clip-relative subtitles and an optional matching Field preset ID. No media URLs or live readings cross.
 struct DirectorVisualsView: View {
     let brief: String
     let srt: String
@@ -100,6 +100,7 @@ private enum VisualPart: Sendable {
             switch name {
             case "Echoel-Film.mp4": limit = 97 * 1024 * 1024
             case "Echoel-Film.json", "Echoel-Film.srt", "Echoel-Film.vtt": limit = 65_536
+            case "Echoel-Sammlung.json": limit = 384 * 1024
             case "Echoel-Standbild.png": limit = 12 * 1024 * 1024
             case "Echoel-Scrollfilm.html": limit = 256 * 1024
             case "Echoel-Motion.json": limit = MotionGuide.byteLimit
@@ -166,6 +167,24 @@ private actor VisualWriter {
                 defer { try? input.close() }
                 guard let header = try input.read(upToCount: 12), header.count == 12,
                       header[4..<8].elementsEqual("ftyp".utf8) else { throw VisualTransferError.invalid }
+            case "Echoel-Sammlung.json":
+                // Export snapshots only. Loading and nested project validation stay in the shared editor.
+                let data = try Data(contentsOf: url)
+                guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      object.count == 2, object["kind"] as? String == "echoel.director.shelf.v1",
+                      let items = object["items"] as? [[String: Any]], (1...12).contains(items.count) else {
+                    throw VisualTransferError.invalid
+                }
+                for item in items {
+                    guard item.count == 4, let name = item["name"] as? String, (1...48).contains(name.utf16.count),
+                          let note = item["note"] as? String, note.utf16.count <= 180,
+                          let state = item["state"] as? String,
+                          ["Entwurf", "In Prüfung", "Ausgewählt", "Archiv"].contains(state),
+                          let snapshot = item["project"] as? [String: Any],
+                          let kind = snapshot["kind"] as? String,
+                          ["echoel.director.v1", "echoel.director.v2", "echoel.director.v3", "echoel.director.v4"].contains(kind)
+                    else { throw VisualTransferError.invalid }
+                }
             case "Echoel-Film.json":
                 // Keep the full nested validator in the shared editor. The native
                 // hand-off only admits the known top-level document shapes.
