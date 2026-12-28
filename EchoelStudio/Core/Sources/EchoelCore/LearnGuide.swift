@@ -60,6 +60,8 @@ public enum StudioPlace: String, CaseIterable, Sendable {
     case setTempo, launchScene, setKey, muteOrUnmuteTrack, stop, exportStemsAction
     // Help with the song's frame: its key, a style's parts, exact lengths.
     case findKey, styles, useStyle, tempoCalculator, useForSong, idea, another, addToTrack
+    // Genesis: generated parts with locks, new seeds, small steps and a blend between variations.
+    case genesis, randomize, evolve, morph, listen, addTracks
 
     /// The name as it stands on the screen (or, for a button drawn as an icon, as VoiceOver says it).
     public var title: String {
@@ -243,6 +245,12 @@ public enum StudioPlace: String, CaseIterable, Sendable {
         case .idea: "Idea…"
         case .another: "Another"
         case .addToTrack: "Add to Track"
+        case .genesis: "Genesis…"
+        case .randomize: "Randomize"
+        case .evolve: "Evolve"
+        case .morph: "Morph"
+        case .listen: "Listen"
+        case .addTracks: "Add Tracks"
         }
     }
 
@@ -433,11 +441,14 @@ public enum LearnGuide {
                 "“Styles…”, there too, lists styles by family. A style's page shows what it is usually made of: a tempo, a time signature, a scale, a tone system and a swing. Tick the parts you want, and “Use Style” sets them in one step; the key's root stays yours and no note is written. The lines on sound and mix under it are reference notes, not rules.",
                 "“Tempo Calculator…” shows bar and note lengths at the song's tempo, or at one you type or tap, in seconds, milliseconds and hertz, with samples and video frames. No value is rounded: a long one is shortened with three dots, and a long press shows it whole, as on every value field of the app.",
                 "“Idea…”, there too, proposes chords for the song's key, one a bar, with a bass line if you want one. “Another” gives the next idea. Nothing is written until “Add to Track”, which puts the idea on the track as a new clip after its last one, and one Undo takes it back. The key, the tempo and the sound stay yours.",
+                "“Genesis…”, there too, writes chords, bass, melody, arpeggio and texture for the song's key from seeds, on the device; no model runs. Up to eight variations are offered at once. “Randomize” gives every part that is not locked a new seed, “Evolve” changes one bar of each part that is not locked, and “Morph” takes bars from the variation you pick, more of them the further you set it. A locked part keeps its notes. “Listen” plays the result on its own; nothing is written until “Add Tracks”, which adds one track per part after the song, and one Undo takes them all back.",
             ],
             paths: [[.songMenu, .composeSection, .findKey], [.songMenu, .composeSection, .styles],
-                    [.songMenu, .composeSection, .tempoCalculator], [.songMenu, .composeSection, .idea]],
+                    [.songMenu, .composeSection, .tempoCalculator], [.songMenu, .composeSection, .idea],
+                    [.songMenu, .composeSection, .genesis]],
             keywords: ["key", "scale", "style", "genre", "tempo", "calculator", "delay", "hertz", "swing", "exact",
-                       "idea", "chords", "compose", "progression"]),
+                       "idea", "chords", "compose", "progression", "genesis", "bass", "melody", "arpeggio", "texture",
+                       "generate", "variation", "seed", "lock", "evolve", "morph"]),
         LearnChapter(
             id: "export", title: "Export to Resolve, DAWproject, MIDI, Stems and Spatial",
             summary: "Take the song to another app, an editor or a DAW.",

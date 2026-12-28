@@ -53,13 +53,13 @@ public enum OfflineRender {
                               samples: [MediaID: SampleBuffer] = [:], units: [TrackID: any HostedInstrument] = [:],
                               effects: [TrackID: [any HostedProcessor]] = [:], masterEffects: [any HostedProcessor] = [],
                               isolating: TrackID? = nil, frameCount: Int? = nil,
-                              headphoneSpatial: Bool = false) -> Result {
+                              headphoneSpatial: Bool = false, arrangementSwingOrigin: Tick = 0) -> Result {
         var left: [Float] = [], right: [Float] = []
         let summary = render(project, sampleRate: sampleRate, tailSeconds: tailSeconds, ringOutSeconds: ringOutSeconds,
                              samples: samples,
                              units: units, effects: effects, masterEffects: masterEffects,
                              isolating: isolating, frameCount: frameCount,
-                             headphoneSpatial: headphoneSpatial) { l, r, count in
+                             headphoneSpatial: headphoneSpatial, arrangementSwingOrigin: arrangementSwingOrigin) { l, r, count in
             left.append(contentsOf: UnsafeBufferPointer(start: l, count: count))
             right.append(contentsOf: UnsafeBufferPointer(start: r, count: count))
         }
@@ -78,8 +78,8 @@ public enum OfflineRender {
     /// after hours of rendering (review 2026-10-28, 2.3). 0 for an empty song; 64-bit, since a
     /// song may be longer than 2³² samples.
     public static func fixedFrameCount(_ project: Project, sampleRate: Double = 48_000, tailSeconds: Double = 2,
-                                       samples: [MediaID: SampleBuffer] = [:]) -> Int64 {
-        let plan = PlaybackPlan(compiling: project)
+                                       samples: [MediaID: SampleBuffer] = [:], arrangementSwingOrigin: Tick = 0) -> Int64 {
+        let plan = PlaybackPlan(compiling: project, arrangementSwingOrigin: arrangementSwingOrigin)
         let rate = renderRate(sampleRate)
         var slots = SlotAssigner(capacity: Track.limit(for: .instrument))
         slots.update(for: project)
@@ -113,9 +113,9 @@ public enum OfflineRender {
                               effects: [TrackID: [any HostedProcessor]] = [:], masterEffects: [any HostedProcessor] = [],
                               isolating: TrackID? = nil, frameCount: Int? = nil,
                               headphoneSpatial: Bool = false,
-                              blockFrames: Int = 16_384,
+                              blockFrames: Int = 16_384, arrangementSwingOrigin: Tick = 0,
                               into write: (UnsafePointer<Float>, UnsafePointer<Float>, Int) throws -> Void) rethrows -> Summary {
-        let plan = PlaybackPlan(compiling: project)
+        let plan = PlaybackPlan(compiling: project, arrangementSwingOrigin: arrangementSwingOrigin)
         let rate = renderRate(sampleRate)
         let core = EngineCore(sampleRate: rate)
         core.setClickEnabled(false)
