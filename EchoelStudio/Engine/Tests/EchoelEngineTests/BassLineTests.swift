@@ -134,6 +134,28 @@ final class BassLineTests: XCTestCase {
         XCTAssertTrue(disabled == separate)
     }
 
+    func testJoiningClipsAndReopeningKeepsAcidTiesAndNewAttacksDistinct() throws {
+        for overlap: Tick in [0, 1, quarter / 4] {
+            var song = Project(tempo: 150)
+            let track = TrackID(), clip = ClipID(), merged = ClipID()
+            let first = PlacementID(), second = PlacementID()
+            try Command.addTrack(id: track, name: "Bass", kind: .instrument, index: nil).apply(to: &song)
+            try Command.loadInstrumentPreset(track, name: "Echoel Acid").apply(to: &song)
+            try Command.createClip(track: track, id: clip, name: "Gate", length: bar).apply(to: &song)
+            let note = Note(pitch: 36, velocity: 86, start: 0, length: quarter / 2 + overlap)
+            try Command.addNotes(clip, [note]).apply(to: &song)
+            try Command.placeClip(track: track, id: first, clip: clip, start: 0).apply(to: &song)
+            try Command.placeClip(track: track, id: second, clip: clip, start: quarter / 2).apply(to: &song)
+            let before = live(song, frames: 28_800, block: 256)
+            try Command.consolidatePlacements(track: track, [second, first], clip: merged).apply(to: &song)
+            let reopened = try ProjectCodec.decode(ProjectCodec.encode(song))
+            let lane = try XCTUnwrap(PlaybackPlan(compiling: reopened).tracks.first)
+            XCTAssertEqual(lane.events.filter(\.continuesIntoOverlap).count, overlap > 0 ? 1 : 0)
+            XCTAssertEqual(lane.events, try XCTUnwrap(lane.clips.first).events)
+            XCTAssertTrue(before == live(reopened, frames: before.count, block: 333))
+        }
+    }
+
     func testABassLinePlaysTheSameLiveAndInTheExport() throws {
         for preset in ["808 Glide", "Reese Bass", "Pocket Pulse", "Echoel Acid"] {
             let project = try line(preset)
