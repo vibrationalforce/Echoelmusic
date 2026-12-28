@@ -2395,6 +2395,8 @@ final class DocumentController {
         let exportedSong = songsOpened
         let songName = openSongName
         // One export from the mix to the film: the slot is held across both.
+        let screenID = StudioIdleTimer.beginPictureExport()
+        defer { StudioIdleTimer.update(nil, for: screenID) }
         isExporting = true
         defer {
             isExporting = false
@@ -2800,6 +2802,8 @@ final class DocumentController {
         try checkSong()
         guard !packageIsBusy else { throw BeatReelRenderer.Failure.changed }
         guard let pass = FieldLayerPass.make() else { throw VideoExport.ExportError.noFieldLayer }
+        let screenID = StudioIdleTimer.beginPictureExport()
+        defer { StudioIdleTimer.update(nil, for: screenID) }
         isExporting = true
         defer {
             isExporting = false
@@ -2887,6 +2891,8 @@ final class DocumentController {
             }
             fieldPass = pass
         }
+        let screenID = StudioIdleTimer.beginPictureExport()
+        defer { StudioIdleTimer.update(nil, for: screenID) }
         if options.immersive {
             guard options.range == nil, options.codec == .h264, options.shape != .spherical,
                   options.loudness == .off,

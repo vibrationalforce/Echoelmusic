@@ -23,7 +23,14 @@ enum FilmHapExport {
         }
     }
 
+    @MainActor
     static func render(_ source: URL, to directory: URL) async throws -> Output {
+        let screenID = StudioIdleTimer.beginPictureExport()
+        defer { StudioIdleTimer.update(nil, for: screenID) }
+        return try await write(source, to: directory)
+    }
+
+    private static func write(_ source: URL, to directory: URL) async throws -> Output {
         try Task.checkCancellation()
         let fm = FileManager.default
         func local(_ url: URL) -> Bool { url.isFileURL && (url.host == nil || url.host == "" || url.host == "localhost") }

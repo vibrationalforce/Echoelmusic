@@ -26,7 +26,14 @@ enum FilmShotRenderer {
         }
     }
 
+    @MainActor
     static func render(_ shots: [FilmStoryboard.Shot], to outputURL: URL, stills: [Int: URL] = [:]) async throws {
+        let screenID = StudioIdleTimer.beginPictureExport()
+        defer { StudioIdleTimer.update(nil, for: screenID) }
+        try await write(shots, to: outputURL, stills: stills)
+    }
+
+    private static func write(_ shots: [FilmStoryboard.Shot], to outputURL: URL, stills: [Int: URL]) async throws {
         try Task.checkCancellation()
         try FilmStoryboard(title: "Shots", continuity: "", shots: shots).validate()
         guard stills.keys.allSatisfy(shots.indices.contains) else { throw RenderError.invalidBoard }
