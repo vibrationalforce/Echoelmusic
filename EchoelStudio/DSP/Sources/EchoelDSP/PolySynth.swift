@@ -112,6 +112,7 @@ public struct SynthVoice: Sendable {
     private var isGliding = false
     /// Struck at accent velocity: the filter envelope opens further.
     private var accented = false
+    private var acidSweep: AcidSweep
     /// The velocity's gain now and where it is going: a fresh note takes it at once, a note
     /// struck again while it sounds glides there like the level does, because a jump from a hard
     /// to a soft velocity mid-waveform is a click (audit 2026-10-23).
@@ -158,6 +159,7 @@ public struct SynthVoice: Sendable {
         level = Self.voiceLevel(patch)
         character = Self.clampedCharacter(patch.character)
         source = EngineSource(sampleRate: sampleRate)
+        acidSweep = AcidSweep(sampleRate: sampleRate)
         self.sampleRate = sampleRate
         noteBendPole = Self.pole(PolySynth.bendGlide, sampleRate)
         onsetCoefficient = 1 - expf(-2 * .pi * 420 / sampleRate)
@@ -203,6 +205,8 @@ public struct SynthVoice: Sendable {
         isGliding = false
         gainTarget = Self.velocityGain(velocity, patch: patch)
         accented = Self.isAccented(velocity, patch: patch)
+        if wasSilent { acidSweep.reset() }
+        if patch.engine == .acid && accented { acidSweep.strike(depth: Self.clampedAccent(patch.accent)) }
         if wasSilent {
             gain = gainTarget
             oscillator.reset()
@@ -247,16 +251,21 @@ public struct SynthVoice: Sendable {
                         temperament: Temperament) {
         let target = temperament.frequency(of: Int(pitch)) / sampleRate
         guard target.isFinite, target > 0, increment.isFinite, increment > 0 else { return }
-        self.pitch = pitch
         startOrder = order
+        gainTarget = Self.velocityGain(velocity, patch: patch)
+        accented = Self.isAccented(velocity, patch: patch)
+        if patch.engine == .acid {
+            if accented { acidSweep.strike(depth: Self.clampedAccent(patch.accent)) }
+            // A tie must not restart a glide already in progress, or round-trip Hz via log2.
+            if self.pitch == pitch { return }
+        }
+        self.pitch = pitch
         glideOctaves = log2f(increment)
         glideTarget = log2f(target)
         let seconds = patch.slide.isFinite ? Swift.min(Swift.max(patch.slide, 0.001), 10) : 0.001
         // A time constant of a third of the slide: the glide is 95 % there when the time is up.
         glidePole = Self.pole(seconds / 3, sampleRate)
         isGliding = true
-        gainTarget = Self.velocityGain(velocity, patch: patch)
-        accented = Self.isAccented(velocity, patch: patch)
     }
 
     fileprivate mutating func assignNoteOwner(_ owner: UInt64) {
@@ -292,6 +301,7 @@ public struct SynthVoice: Sendable {
     }
 
     mutating func apply(_ patch: SynthPatch) {
+        if patch.engine != .acid { acidSweep.reset() }
         oscillator.waveform = patch.waveform
         filter.mode = patch.filterMode
         ampEnvelope.update(patch.ampEnvelope)
@@ -308,7 +318,8 @@ public struct SynthVoice: Sendable {
         guard ampEnvelope.isActive else { return }
         let first = buffer.startIndex
         var amount = patch.filterEnvelopeAmount.isFinite ? Swift.min(Swift.max(patch.filterEnvelopeAmount, 0), 8) : 0
-        if accented { amount += PolySynth.accentOctaves * Self.clampedAccent(patch.accent) }
+        let acid = patch.engine == .acid
+        if accented && !acid { amount += PolySynth.accentOctaves * Self.clampedAccent(patch.accent) }
         let targetOctaves = Self.octaves(patch.cutoff) + noteBrightnessOctaves
         let targetResonance = Self.clampedResonance(patch.resonance)
         let targetLevel = Self.voiceLevel(patch) * notePressureGain
@@ -325,8 +336,10 @@ public struct SynthVoice: Sendable {
             character = targetCharacter + (character - targetCharacter) * characterPole
             gain = gainTarget + (gain - gainTarget) * levelPole
             let modulation = filterEnvelope.next()
+            let sweep = acid ? acidSweep.next() : 0
             if controlCountdown <= 0 {
-                let hz = exp2f(cutoffOctaves + amount * modulation)
+                let lift = acid ? sweep * (1.25 + 1.5 * resonance) : 0
+                let hz = exp2f(cutoffOctaves + amount * modulation + lift)
                 if usesLadder {
                     ladder.setResonance(resonance)
                     ladder.setCutoff(hz)
@@ -504,13 +517,13 @@ public struct PolySynth: Sendable {
         lastStartClock = clock
     }
 
-    /// The voice a new key slides on: with Slide on, the newest held voice of another pitch, if it
-    /// started before this sample — a key struck at the same moment is a chord, not a slide.
+    /// Slide joins the most recent held key. On Acid a repeated pitch ties its own
+    /// voice. Simultaneous keys remain a chord, and a released key always retriggers.
     private func slideVoice(for pitch: UInt8) -> Int? {
         guard patch.slide.isFinite, patch.slide > 0, lastStartClock != clock else { return nil }
         var newest: (index: Int, order: UInt64)?
         for (i, voice) in voices.enumerated() where voice.isActive && voice.isHeld {
-            if voice.pitch == pitch { return nil }
+            if voice.pitch == pitch { return patch.engine == .acid ? i : nil }
             if newest.map({ voice.startOrder > $0.order }) ?? true { newest = (i, voice.startOrder) }
         }
         return newest?.index

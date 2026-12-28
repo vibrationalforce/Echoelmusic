@@ -211,7 +211,7 @@ final class StoredNamesTests: XCTestCase {
         XCTAssertEqual(SynthParameter.waveform.choices, ["Sine", "Saw", "Square", "Triangle"],
                        "a lane stores the waveform's index")
         XCTAssertEqual(SynthParameter.engine.choices, ["Classic", "Supersaw", "FM", "Sub", "Morph", "Mallet", "DDSP", "Choir",
-                                                       "Pluck", "Wavetable", "Texture"],
+                                                       "Pluck", "Wavetable", "Texture", "Acid"],
                        "a lane stores the engine's index; a new engine goes at the end")
         XCTAssertEqual(SynthParameter.filter.choices, ["Clean", "Ladder"], "a lane stores the filter's index")
         XCTAssertEqual(SynthParameter.textureRule.choices, ["90", "30", "110", "150", "184", "45", "73", "105"],
@@ -271,7 +271,7 @@ final class StoredNamesTests: XCTestCase {
     /// offers, so a name stays.
     func testEveryStoredPresetNameStillNamesAPreset() {
         let names = ["Init", "Pluck", "Warm Pad", "Sub Bass", "Square Lead", "Soft Keys", "Choir Ah", "Choir Oo", "Low Chant",
-                     "Reese Bass", "808 Glide", "Cell Texture", "Pocket Pulse"]
+                     "Reese Bass", "808 Glide", "Cell Texture", "Pocket Pulse", "Echoel Acid"]
         XCTAssertEqual(Set(InstrumentPreset.all.map(\.name)), Set(names), "never rename a preset; add a new one here")
         XCTAssertEqual(InstrumentSettings().preset, InstrumentPreset.initial.name)
     }

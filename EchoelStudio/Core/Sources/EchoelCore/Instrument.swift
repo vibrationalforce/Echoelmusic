@@ -201,9 +201,9 @@ public struct SynthParameter: Sendable, Equatable {
             case .release: SynthParameter("synth.release", "Release", .seconds, 0.001...10, 0.25, .exponential)
             case .level: SynthParameter("synth.level", "Level", .amount, 0...1, 0.25, .linear)
             // The engine stores the index of its choice: a new engine goes at the end.
-            case .engine: SynthParameter("synth.engine", "Engine", .choice, 0...10, 0, .stepped,
+            case .engine: SynthParameter("synth.engine", "Engine", .choice, 0...11, 0, .stepped,
                                          choices: ["Classic", "Supersaw", "FM", "Sub", "Morph", "Mallet", "DDSP", "Choir",
-                                                   "Pluck", "Wavetable", "Texture"])
+                                                   "Pluck", "Wavetable", "Texture", "Acid"])
             case .character: SynthParameter("synth.character", "Character", .amount, 0...1, 0.5, .linear)
             case .filter: SynthParameter("synth.filter", "Filter", .choice, 0...1, 0, .stepped, choices: ["Clean", "Ladder"])
             // The vibrato with the modulation wheel at rest (W12): what a route moves with the pulse.
@@ -480,6 +480,11 @@ public struct InstrumentPreset: Sendable, Equatable {
                                           .filterAmount: 3.2, .filterDecay: 0.045, .attack: 0.001, .decay: 0.075,
                                           .sustain: 0.08, .release: 0.018, .level: 0.34, .accent: 0.3,
                                           .onsetSoftness: 0.7]),
+        // One bass voice through the existing ladder. A 150 BPM sixteenth is 100 ms.
+        InstrumentPreset("Echoel Acid", family: .bass, [.engine: 11, .waveform: 1, .character: 0.58, .filter: 1,
+                                          .cutoff: 295, .resonance: 0.68, .filterAmount: 2.45, .filterDecay: 0.16,
+                                          .attack: 0.002, .decay: 0.14, .sustain: 0.63, .release: 0.039,
+                                          .level: 0.32, .slide: 0.065, .accent: 0.66, .onsetSoftness: 0.28]),
     ]
 
     public static func named(_ name: String) -> InstrumentPreset? {

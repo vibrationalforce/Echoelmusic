@@ -206,6 +206,14 @@ public final class SynthKernel: @unchecked Sendable {
         synth.noteOff(pitch: pitch, source: source)
     }
 
+    public func sequencedNoteOff(pitch: UInt8, continuesIntoOverlap: Bool) {
+        if continuesIntoOverlap {
+            commitParameters()
+            if synth.patch.engine == .acid && synth.patch.slide > 0 { return }
+        }
+        synth.noteOff(pitch: pitch)
+    }
+
     public func releasePedalledSource(_ source: UInt8) {
         synth.releasePedalledSource(source)
     }
